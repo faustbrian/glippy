@@ -21,6 +21,8 @@ the documented compatibility policy.
 - [context-cancel-leak](#context-cancel-leak)
 - [context-key](#context-key)
 - [context-todo](#context-todo)
+- [context/no-background](#contextno-background)
+- [context/no-stored-context](#contextno-stored-context)
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
@@ -71,6 +73,7 @@ the documented compatibility policy.
 - [invalid-struct-tag](#invalid-struct-tag)
 - [invalid-test-signature](#invalid-test-signature)
 - [invalid-unmarshal-target](#invalid-unmarshal-target)
+- [lifecycle/no-global-goroutine](#lifecycleno-global-goroutine)
 - [lifecycle/no-init](#lifecycleno-init)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
@@ -765,6 +768,117 @@ result, err := load(context.TODO())
 
 ```go
 result, err := load(ctx)
+```
+
+## context/no-background
+
+Replacing an available lifecycle with a root context loses cancellation and deadlines.
+
+Replacing an available lifecycle with a root context loses cancellation and deadlines. Propagate the
+caller context or create roots only in approved composition packages.
+
+context.Background, context.TODO, and context.WithoutCancel are resolved through type information,
+including aliases and dot imports. The exact composition-root packages listed in entrypoints may
+create root or detached contexts.
+
+The restriction rules context-background and context-todo report the same calls without package
+exemptions; enable either set, not both. go vet lostcancel remains authoritative for dropped
+cancellation functions.
+
+Configured by [lint.policy] `entrypoints`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the exact packages in entrypoints are exempt; package trees are not.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Propagate the caller's context
+
+**Incorrect**
+
+```go
+result, err := load(context.Background())
+```
+
+**Correct**
+
+```go
+result, err := load(ctx)
+```
+
+## context/no-stored-context
+
+Struct storage obscures who owns context cancellation and lifetime.
+
+Struct storage obscures who owns context cancellation and lifetime. Pass context through each
+operation instead of retaining it.
+
+Embedded, aliased, and context-compatible struct field types are checked. The exact reviewed
+packages listed in context-owners may retain a context.
+
+Configured by [lint.policy] `context-owners`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the exact packages in context-owners are exempt; package trees are not.
+- A package that does not import context directly is not checked, even when a field uses another
+  package's alias of context.Context.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Pass context per operation
+
+**Incorrect**
+
+```go
+type Service struct { ctx context.Context }
+```
+
+**Correct**
+
+```go
+func (Service) Load(ctx context.Context) error
 ```
 
 ## contradictory-condition
@@ -3300,6 +3414,59 @@ json.Unmarshal(data, value)
 
 ```go
 json.Unmarshal(data, &value)
+```
+
+## lifecycle/no-global-goroutine
+
+Goroutines started during package initialization have no caller-visible lifetime, shutdown, or error owner.
+
+Goroutines started during package initialization have no caller-visible lifetime, shutdown, or error
+owner. Move startup behind explicit construction or Start and expose cancellation, waiting, and
+error contracts.
+
+The analyzer follows only code proven to execute directly from package-level variable initializers,
+including immediately invoked and deferred function literals.
+
+The rule has no [lint.policy] configuration. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Stored callbacks and calls through named helpers are not followed.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Start work explicitly
+
+**Incorrect**
+
+```go
+var ready = func() bool { go serve(); return true }()
+```
+
+**Correct**
+
+```go
+var callback = func() { go serve() }
 ```
 
 ## lifecycle/no-init
