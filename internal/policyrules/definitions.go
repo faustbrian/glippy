@@ -380,11 +380,14 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"transactions"},
 		owner: "platform-runtime",
-		overlaps: "golangci-lint sqlclosecheck remains authoritative for rows, statements, and pgx " +
-			"query results; it does not establish transaction rollback ownership.",
+		overlaps: "golangci-lint sqlclosecheck remains authoritative for rows, statements, named " +
+			"statements, and pgx query results. Glippy's sql-transaction-not-completed proves " +
+			"database/sql completion on every path; this rule owns the configured immediate-defer " +
+			"contract, so enabling both can report one missing rollback twice.",
 		documentation: "After a call to a constructor listed in transactions, the zero-based result " +
 			"must have its rollback-method deferred immediately, either right after the call or after " +
-			"one exact err != nil guard that returns or branches out. Returning the transaction at once " +
+			"one err != nil (or nil != err) guard whose last statement is return, break, continue, or " +
+			"goto. Returning the transaction at once " +
 			"transfers ownership to the caller.",
 		example: rules.Example{
 			Title: "Defer rollback before transactional work",
@@ -395,6 +398,9 @@ var definitions = []definition{
 			"The contract is structural: conditional defers, helper defers, work before the defer, " +
 				"and rollback inside a deferred function literal are reported.",
 			"It does not prove that the rollback runs or succeeds.",
+			"Only assignment statements directly inside a {} block are checked; calls in case bodies, " +
+				"init statements, var declarations, bare calls, field or index targets, function " +
+				"values, and an out-of-range result are not reported.",
 		},
 	},
 	{
