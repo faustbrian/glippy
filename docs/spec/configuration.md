@@ -366,12 +366,14 @@ pointer to `backend-clients`. A `[[packages]]` entry MUST fail when it allows
 imports without denying any, or when it declares no layer, context, denied
 import, or blocking function. Each policy rule validates the keys it owns when
 it is constructed from the policy, so `glippy config check` reports invalid
-policy for every registered policy rule. The go-analysis `version`, `rules`,
+policy for every registered policy rule. The go-analysis `version`,
 `exceptions`, and `generated` keys have no `[lint.policy]` equivalent: the
-version is the configuration version, rule status is `lint.rules`, and the
-other two are replaced as ADR 0023 describes. A configured policy MUST
-contribute to configuration and cache identity; an empty or absent table MUST
-NOT change it.
+version is the configuration version, and the other two are replaced as ADR
+0023 describes. go-analysis `rules.<id>.status` becomes the rule's severity in
+`lint.rules`, and its promotion record becomes a `[lint.policy.promotions]`
+entry. A configured policy MUST
+contribute to configuration and cache identity; an absent table, an empty
+table, or a table of only empty lists MUST NOT change it.
 
 ## Discovery And Precedence
 

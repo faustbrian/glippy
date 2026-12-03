@@ -911,6 +911,7 @@ func cloneLint(value Lint) Lint {
 	for id, options := range value.RuleOptions {
 		result.RuleOptions[id] = options
 	}
+	result.Policy = value.Policy.Clone()
 	result.Overrides = make([]LintOverride, len(value.Overrides))
 	for index, override := range value.Overrides {
 		result.Overrides[index] = LintOverride{

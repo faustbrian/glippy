@@ -408,11 +408,11 @@ and updated docs.
 3. `lint.fail-on`: configuration, outcome and exit mapping in every command
    and reporter, `config show`, documentation.
 4. Upgrade `golang.org/x/tools` to v0.53.0 with corpus regression evidence.
-5. `[lint.policy]` schema, part one: decoding, canonical identity, and
-   validation for entrypoints, init packages, context owners, layers,
-   contexts, packages, constructors, transactions, forbidden APIs, and backend
-   clients.
-6. `[lint.policy]` schema, part two: the remaining keys and promotion records.
+5. `[lint.policy]` schema: decoding of every key, canonical identity, and the
+   document-level checks go-analysis makes before constructing analyzers.
+   Because go-analysis validates each field inside its analyzer constructor,
+   field validation moves into the rule slices with those constructors.
+6. Promotion records and a policy summary in `config show`.
 7. Adapter extensions: the policy-bound factory and test-variant exclusion,
    with the upstream provenance check.
 8. Equivalence harness and the YAML-to-TOML converter.

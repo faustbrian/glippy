@@ -82,6 +82,10 @@ package = "example.com/service/internal/ports/..."
 required-suffix = "Port"
 allowed-names = ["Compatibility"]
 
+[[lint.policy.interface-names]]
+package = "example.com/service/internal/handlers/..."
+required-prefix = "Handle"
+
 [[lint.policy.metric-label-types]]
 package = "example.com/service/internal/model"
 name = "UserID"

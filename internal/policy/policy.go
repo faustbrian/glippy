@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
+	"slices"
 )
 
 // Policy is the [lint.policy] table. Package values are exact import paths or
@@ -204,9 +204,21 @@ func (p Policy) Validate() error {
 	return nil
 }
 
-// IsZero reports whether no policy field is configured.
+// IsZero reports whether no policy value is configured. Empty lists configure
+// nothing, exactly as absent lists do.
 func (p Policy) IsZero() bool {
-	return reflect.ValueOf(p).IsZero()
+	return string(p.CanonicalBytes()) == "{}"
+}
+
+// Clone returns an independent deep copy, so callers that receive the policy
+// cannot change another holder's lists.
+func (p Policy) Clone() Policy {
+	var clone Policy
+	if err := json.Unmarshal(p.CanonicalBytes(), &clone); err != nil {
+		panic(fmt.Sprintf("clone policy: %v", err))
+	}
+	clone.AdapterRoots = slices.Clone(p.AdapterRoots)
+	return clone
 }
 
 // CanonicalBytes returns a deterministic identity for the configured policy.

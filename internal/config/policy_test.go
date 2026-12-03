@@ -120,6 +120,10 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 				RequiredSuffix: "Port",
 				AllowedNames: []string{"Compatibility"},
 			},
+			{
+				Package: "example.com/service/internal/handlers/...",
+				RequiredPrefix: "Handle",
+			},
 		},
 		MetricLabelTypes: []policy.NamedTypePolicy{
 			{Package: "example.com/service/internal/model", Name: "UserID"},
@@ -207,6 +211,17 @@ func TestParseRejectsInvalidLintPolicy(t *testing.T) {
 			want: `lint.policy: package policy "example.com/domain/..." allows imports without a deny policy`,
 		},
 		{
+			name: "empty reserved adapter roots",
+			policy: "[lint.policy]\nadapter-roots = []\n",
+			want: "lint.policy: adapter-roots are unsupported without a typed backend client policy",
+		},
+		{
+			name: "allow without deny or classification",
+			policy: "[[lint.policy.packages]]\npattern = \"example.com/domain/...\"\n" +
+				"allow-imports = [\"example.com/infra/approved\"]\n",
+			want: `lint.policy: package policy "example.com/domain/..." allows imports without a deny policy`,
+		},
+		{
 			name: "no enforceable package policy",
 			policy: "[[lint.policy.packages]]\npattern = \"example.com/domain/...\"\n",
 			want: `lint.policy: package policy "example.com/domain/..." has no enforceable policy`,
@@ -258,11 +273,15 @@ func TestLintPolicyEntersIdentityOnlyWhenConfigured(t *testing.T) {
 	}
 	withoutTable := parse("")
 	emptyTable := parse("[lint.policy]\n")
+	emptyLists := parse("[lint.policy]\nentrypoints = []\ncontext-owners = []\n")
 	configured := parse("[lint.policy]\nentrypoints = [\"example.com/cmd/a\"]\n")
 	changed := parse("[lint.policy]\nentrypoints = [\"example.com/cmd/b\"]\n")
 
 	if !bytes.Equal(withoutTable.CanonicalBytes(), emptyTable.CanonicalBytes()) {
 		t.Fatal("an empty [lint.policy] table changed configuration identity")
+	}
+	if !bytes.Equal(withoutTable.CanonicalBytes(), emptyLists.CanonicalBytes()) {
+		t.Fatal("a [lint.policy] table of empty lists changed configuration identity")
 	}
 	if !bytes.Equal(withoutTable.CanonicalBytes(), config.Defaults().CanonicalBytes()) {
 		t.Fatal("an unconfigured policy changed the default configuration identity")
