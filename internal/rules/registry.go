@@ -746,6 +746,12 @@ func validateRuleID(metadata Metadata) error {
 	return nil
 }
 
+// IsPolicyRuleID reports whether id has the category-prefixed shape that only
+// policy rules may use.
+func IsPolicyRuleID(id string) bool {
+	return policyRuleIDPattern.MatchString(id)
+}
+
 // exactIDOnlyPreset reports whether a group may be selected only rule by rule.
 func exactIDOnlyPreset(preset Preset) bool {
 	return preset == PresetRestriction || preset == PresetPolicy

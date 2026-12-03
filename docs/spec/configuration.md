@@ -371,7 +371,30 @@ policy for every registered policy rule. The go-analysis `version`,
 version is the configuration version, and the other two are replaced as ADR
 0023 describes. go-analysis `rules.<id>.status` becomes the rule's severity in
 `lint.rules`, and its promotion record becomes a `[lint.policy.promotions]`
-entry. A configured policy MUST
+entry.
+
+A policy rule that `lint.rules` sets to `error` is blocking and MUST have a
+promotion record keyed by its rule ID; a record for a rule that `lint.rules`
+does not set to `error`, or for a rule outside the policy group, MUST fail.
+`version` MUST be a semantic version and `evidence` MUST be non-empty:
+
+```toml
+[lint.rules]
+"lifecycle/no-init" = "error"
+"context/no-background" = "warn"
+
+[lint.policy.promotions."lifecycle/no-init"]
+version = "1.0.0"
+evidence = "zero findings across the application corpus"
+```
+
+Path overrides and command-line lint levels are subtree or invocation policy,
+not promotions, and need no record. `lint.warnings-as-errors` is an escalation
+of every warning, not a promotion, and also needs none; a project that keeps
+policy rules advisory under `fail-on = "error"` therefore leaves it off. Rolling a promotion back sets the rule to
+`warn` and removes its record in the same change. `glippy config show` prints
+`lint.policy: configured` and every promotion record when a policy is
+configured, and nothing about policy otherwise. A configured policy MUST
 contribute to configuration and cache identity; an absent table, an empty
 table, or a table of only empty lists MUST NOT change it.
 

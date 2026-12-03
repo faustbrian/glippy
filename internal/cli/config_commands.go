@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/filesystem"
 	"github.com/faustbrian/glippy/internal/goversion"
+	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -387,6 +389,7 @@ func renderEffectiveConfiguration(
 	fmt.Fprintf(&output, "presets: %s\n", strings.Join(presets, ","))
 	fmt.Fprintf(&output, "warnings-as-errors: %t\n", loaded.Lint.WarningsAsErrors)
 	fmt.Fprintf(&output, "fail-on: %s\n", loaded.Lint.FailOn)
+	writePolicySummary(&output, loaded.Lint.Policy)
 	fmt.Fprintf(
 		&output,
 		"path overrides: configured=%d matched=%s path=%s\n",
@@ -777,4 +780,29 @@ func baselineDescription(
 		policy.ReportStale,
 		expiry,
 	)
+}
+
+// writePolicySummary reports a configured [lint.policy] and its promotion
+// records. An unconfigured policy prints nothing, so existing output is
+// unchanged.
+func writePolicySummary(output *bytes.Buffer, configured policy.Policy) {
+	if configured.IsZero() {
+		return
+	}
+	output.WriteString("lint.policy: configured\n")
+	ruleIDs := make([]string, 0, len(configured.Promotions))
+	for ruleID := range configured.Promotions {
+		ruleIDs = append(ruleIDs, ruleID)
+	}
+	sort.Strings(ruleIDs)
+	for _, ruleID := range ruleIDs {
+		promotion := configured.Promotions[ruleID]
+		fmt.Fprintf(
+			output,
+			"promotion %s: version=%s evidence=%q\n",
+			ruleID,
+			promotion.Version,
+			promotion.Evidence,
+		)
+	}
 }

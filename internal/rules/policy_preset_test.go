@@ -166,3 +166,20 @@ func TestRegistryOnlyFilterAcceptsPolicyRuleIDs(t *testing.T) {
 		t.Fatalf("Only selection = %#v", selection)
 	}
 }
+
+func TestIsPolicyRuleIDMatchesOnlyCategoryPrefixedIDs(t *testing.T) {
+	t.Parallel()
+
+	for id, want := range
+		map[string]bool{
+			"lifecycle/no-init": true,
+			"no-init": false,
+			"a/b/c": false,
+			"Lifecycle/no-init": false,
+			"lifecycle/": false,
+		} {
+		if got := rules.IsPolicyRuleID(id); got != want {
+			t.Fatalf("IsPolicyRuleID(%q) = %v, want %v", id, got, want)
+		}
+	}
+}

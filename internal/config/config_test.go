@@ -1133,6 +1133,10 @@ func TestParseAcceptsQuotedPolicyRuleIDKeys(t *testing.T) {
 "lifecycle/no-init" = "error"
 "context/no-background" = "warn"
 
+[lint.policy.promotions."lifecycle/no-init"]
+version = "1.0.0"
+evidence = "zero findings across the corpus"
+
 [[lint.overrides]]
 paths = ["cmd/**"]
 
