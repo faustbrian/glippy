@@ -321,6 +321,58 @@ target-dependent fixes.
 individual package load and persistent cache entry MUST additionally bind its
 resolved target fields, so results from two matrix entries cannot collide.
 
+## Organization Policy
+
+`[lint.policy]` configures the `policy` rule group
+([ADR 0023](../decisions/0023-organization-policy-rules.md)). Its keys mirror
+the go-analysis v1 YAML schema field for field; each snake_case key is spelled
+in kebab-case, and structure, value types, and meaning are unchanged. Package
+values are exact import paths or trailing `/...` package trees, so they do not
+depend on the project root. Configuring a key never enables a rule; policy
+rules are still selected by exact ID in `lint.rules`.
+
+| Key | go-analysis key | Shape |
+| --- | --- | --- |
+| `entrypoints` | `entrypoints` | package list |
+| `init-packages` | `init_packages` | package list |
+| `context-owners` | `context_owners` | package list |
+| `http-timeout-exceptions` | `http_timeout_exceptions` | package list |
+| `interface-provider-packages` | `interface_provider_packages` | package list |
+| `idempotent-mutation-packages` | `idempotent_mutation_packages` | package list |
+| `outbox-relay-packages` | `outbox_relay_packages` | package list |
+| `typed-identifier-packages` | `typed_identifier_packages` | package list |
+| `typed-identifier-allowed-packages` | `typed_identifier_allowed_packages` | package list |
+| `backend-error-boundaries` | `backend_error_boundaries` | package list |
+| `[[packages]]` | `packages` | `pattern`, `layer`, `context`, `allow-imports`, `deny-imports`, `blocking-functions` |
+| `[[layers]]`, `[[contexts]]` | `layers`, `contexts` | `name`, `may-import` |
+| `[[constructors]]` | `constructors` | `package`, `symbols` |
+| `[[resource-constructors]]` | `resource_constructors` | `package`, `symbol`, `cleanup-result`, `allowed-packages` |
+| `[[transactions]]` | `transactions` | `package`, `symbol`, `result`, `rollback-method` |
+| `[[lock-sensitive-calls]]` | `lock_sensitive_calls` | `package`, `symbol`, `allowed-packages` |
+| `[[sensitive-types]]` | `sensitive_types` | `package`, `name` |
+| `[[sensitive-sinks]]` | `sensitive_sinks` | `package`, `symbol`, `arguments`, `variadic-from`, `allowed-packages` |
+| `[[forbidden-apis]]` | `forbidden_apis` | `package`, `symbol`, `replacement`, `allowed-packages` |
+| `[[backend-clients]]` | `backend_clients` | `package`, `allowed-packages` |
+| `[[mutable-globals]]` | `mutable_globals` | `package` |
+| `[[interface-names]]` | `interface_names` | `package`, `required-prefix`, `required-suffix`, `allowed-names` |
+| `[[metric-label-types]]`, `[[metric-label-name-types]]` | `metric_label_types`, `metric_label_name_types` | `package`, `name` |
+| `[[metric-label-sinks]]`, `[[metric-label-name-sinks]]` | `metric_label_sinks`, `metric_label_name_sinks` | `package`, `symbol`, `arguments`, `variadic-from` |
+| `[[backend-error-sources]]` | `backend_error_sources` | `package`, `symbol`, `result` |
+| `[[backend-error-passthroughs]]` | `backend_error_passthroughs` | `package`, `symbol`, `result`, `arguments`, `variadic-from` |
+| `[[goroutine-fanout]]` | `goroutine_fanout` | `package`, `max-static` |
+
+Unknown keys MUST fail. The reserved `adapter-roots` key MUST fail with a
+pointer to `backend-clients`. A `[[packages]]` entry MUST fail when it allows
+imports without denying any, or when it declares no layer, context, denied
+import, or blocking function. Each policy rule validates the keys it owns when
+it is constructed from the policy, so `glippy config check` reports invalid
+policy for every registered policy rule. The go-analysis `version`, `rules`,
+`exceptions`, and `generated` keys have no `[lint.policy]` equivalent: the
+version is the configuration version, rule status is `lint.rules`, and the
+other two are replaced as ADR 0023 describes. A configured policy MUST
+contribute to configuration and cache identity; an empty or absent table MUST
+NOT change it.
+
 ## Discovery And Precedence
 
 Without `--config`, Glippy discovers one project configuration by walking upward

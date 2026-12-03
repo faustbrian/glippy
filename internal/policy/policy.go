@@ -1,0 +1,221 @@
+// Package policy holds the typed organization policy that configures the
+// policy rule group (ADR 0023). Its fields mirror the go-analysis v1 YAML
+// schema field for field, with snake_case keys spelled in kebab-case to match
+// the rest of .glippy.toml.
+package policy
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+)
+
+// Policy is the [lint.policy] table. Package values are exact import paths or
+// trailing "/..." package trees. Each rule reads only the fields it owns;
+// configuring a field does not enable a rule.
+type Policy struct {
+	Packages []PackagePolicy `toml:"packages" json:"packages,omitempty"`
+	Entrypoints []string `toml:"entrypoints" json:"entrypoints,omitempty"`
+	InitPackages []string `toml:"init-packages" json:"init_packages,omitempty"`
+	ContextOwners []string `toml:"context-owners" json:"context_owners,omitempty"`
+	HTTPTimeoutExceptions []string `toml:"http-timeout-exceptions" json:"http_timeout_exceptions,omitempty"`
+	Constructors []ConstructorPolicy `toml:"constructors" json:"constructors,omitempty"`
+	ResourceConstructors []ResourceConstructorPolicy `toml:"resource-constructors" json:"resource_constructors,omitempty"`
+	Transactions []TransactionPolicy `toml:"transactions" json:"transactions,omitempty"`
+	LockSensitiveCalls []LockSensitiveCallPolicy `toml:"lock-sensitive-calls" json:"lock_sensitive_calls,omitempty"`
+	SensitiveTypes []NamedTypePolicy `toml:"sensitive-types" json:"sensitive_types,omitempty"`
+	SensitiveSinks []SensitiveSinkPolicy `toml:"sensitive-sinks" json:"sensitive_sinks,omitempty"`
+	ForbiddenAPIs []ForbiddenAPIPolicy `toml:"forbidden-apis" json:"forbidden_apis,omitempty"`
+	BackendClients []BackendClientPolicy `toml:"backend-clients" json:"backend_clients,omitempty"`
+	MutableGlobals []MutableGlobalPolicy `toml:"mutable-globals" json:"mutable_globals,omitempty"`
+	InterfaceProviderPackages []string `toml:"interface-provider-packages" json:"interface_provider_packages,omitempty"`
+	IdempotentMutationPackages []string `toml:"idempotent-mutation-packages" json:"idempotent_mutation_packages,omitempty"`
+	OutboxRelayPackages []string `toml:"outbox-relay-packages" json:"outbox_relay_packages,omitempty"`
+	TypedIdentifierPackages []string `toml:"typed-identifier-packages" json:"typed_identifier_packages,omitempty"`
+	TypedIdentifierAllowedPackages []string `toml:"typed-identifier-allowed-packages" json:"typed_identifier_allowed_packages,omitempty"`
+	InterfaceNames []InterfaceNamePolicy `toml:"interface-names" json:"interface_names,omitempty"`
+	MetricLabelTypes []NamedTypePolicy `toml:"metric-label-types" json:"metric_label_types,omitempty"`
+	MetricLabelSinks []MetricLabelSinkPolicy `toml:"metric-label-sinks" json:"metric_label_sinks,omitempty"`
+	MetricLabelNameTypes []NamedTypePolicy `toml:"metric-label-name-types" json:"metric_label_name_types,omitempty"`
+	MetricLabelNameSinks []MetricLabelSinkPolicy `toml:"metric-label-name-sinks" json:"metric_label_name_sinks,omitempty"`
+	BackendErrorBoundaries []string `toml:"backend-error-boundaries" json:"backend_error_boundaries,omitempty"`
+	BackendErrorSources []BackendErrorFlowPolicy `toml:"backend-error-sources" json:"backend_error_sources,omitempty"`
+	BackendErrorPassthroughs []BackendErrorPassthroughPolicy `toml:"backend-error-passthroughs" json:"backend_error_passthroughs,omitempty"`
+	GoroutineFanout []GoroutineFanoutPolicy `toml:"goroutine-fanout" json:"goroutine_fanout,omitempty"`
+	Layers []DirectionPolicy `toml:"layers" json:"layers,omitempty"`
+	Contexts []DirectionPolicy `toml:"contexts" json:"contexts,omitempty"`
+	// AdapterRoots is reserved and always rejected, as in go-analysis:
+	// unassociated global roots cannot express which dependency each adapter
+	// owns. Use BackendClients instead.
+	AdapterRoots []string `toml:"adapter-roots" json:"-"`
+}
+
+// PackagePolicy classifies one package tree and declares its import and
+// blocking-API policy.
+type PackagePolicy struct {
+	Pattern string `toml:"pattern" json:"pattern"`
+	Layer string `toml:"layer" json:"layer,omitempty"`
+	Context string `toml:"context" json:"context,omitempty"`
+	AllowImports []string `toml:"allow-imports" json:"allow_imports,omitempty"`
+	DenyImports []string `toml:"deny-imports" json:"deny_imports,omitempty"`
+	BlockingFunctions []string `toml:"blocking-functions" json:"blocking_functions,omitempty"`
+}
+
+// DirectionPolicy names one layer or bounded context and the other partitions
+// it may import.
+type DirectionPolicy struct {
+	Name string `toml:"name" json:"name"`
+	MayImport []string `toml:"may-import" json:"may_import,omitempty"`
+}
+
+// ConstructorPolicy names constructors that must not start goroutines.
+type ConstructorPolicy struct {
+	Package string `toml:"package" json:"package"`
+	Symbols []string `toml:"symbols" json:"symbols"`
+}
+
+// ResourceConstructorPolicy names a callable whose cleanup result must be kept.
+type ResourceConstructorPolicy struct {
+	Package string `toml:"package" json:"package"`
+	Symbol string `toml:"symbol" json:"symbol"`
+	CleanupResult int `toml:"cleanup-result" json:"cleanup_result"`
+	AllowedPackages []string `toml:"allowed-packages" json:"allowed_packages,omitempty"`
+}
+
+// TransactionPolicy names a transaction constructor whose result must defer
+// its rollback method immediately.
+type TransactionPolicy struct {
+	Package string `toml:"package" json:"package"`
+	Symbol string `toml:"symbol" json:"symbol"`
+	Result int `toml:"result" json:"result"`
+	RollbackMethod string `toml:"rollback-method" json:"rollback_method"`
+}
+
+// LockSensitiveCallPolicy names a callable forbidden while a lock is held.
+type LockSensitiveCallPolicy struct {
+	Package string `toml:"package" json:"package"`
+	Symbol string `toml:"symbol" json:"symbol"`
+	AllowedPackages []string `toml:"allowed-packages" json:"allowed_packages,omitempty"`
+}
+
+// NamedTypePolicy names one exact package-level type.
+type NamedTypePolicy struct {
+	Package string `toml:"package" json:"package"`
+	Name string `toml:"name" json:"name"`
+}
+
+// SensitiveSinkPolicy names a callable and the argument positions that must
+// not receive a sensitive value.
+type SensitiveSinkPolicy struct {
+	Package string `toml:"package" json:"package"`
+	Symbol string `toml:"symbol" json:"symbol"`
+	Arguments []int `toml:"arguments" json:"arguments,omitempty"`
+	VariadicFrom *int `toml:"variadic-from" json:"variadic_from,omitempty"`
+	AllowedPackages []string `toml:"allowed-packages" json:"allowed_packages,omitempty"`
+}
+
+// MetricLabelSinkPolicy names a metric callable and its label positions.
+type MetricLabelSinkPolicy struct {
+	Package string `toml:"package" json:"package"`
+	Symbol string `toml:"symbol" json:"symbol"`
+	Arguments []int `toml:"arguments" json:"arguments,omitempty"`
+	VariadicFrom *int `toml:"variadic-from" json:"variadic_from,omitempty"`
+}
+
+// ForbiddenAPIPolicy names an organization-forbidden callable and its
+// replacement.
+type ForbiddenAPIPolicy struct {
+	Package string `toml:"package" json:"package"`
+	Symbol string `toml:"symbol" json:"symbol"`
+	Replacement string `toml:"replacement" json:"replacement"`
+	AllowedPackages []string `toml:"allowed-packages" json:"allowed_packages,omitempty"`
+}
+
+// BackendClientPolicy names a backend package tree and the adapter trees that
+// may import it.
+type BackendClientPolicy struct {
+	Package string `toml:"package" json:"package"`
+	AllowedPackages []string `toml:"allowed-packages" json:"allowed_packages"`
+}
+
+// MutableGlobalPolicy opts one package tree into shared-state enforcement.
+type MutableGlobalPolicy struct {
+	Package string `toml:"package" json:"package"`
+}
+
+// InterfaceNamePolicy requires interface name affixes in one package tree.
+type InterfaceNamePolicy struct {
+	Package string `toml:"package" json:"package"`
+	RequiredPrefix string `toml:"required-prefix" json:"required_prefix,omitempty"`
+	RequiredSuffix string `toml:"required-suffix" json:"required_suffix,omitempty"`
+	AllowedNames []string `toml:"allowed-names" json:"allowed_names,omitempty"`
+}
+
+// BackendErrorFlowPolicy names a backend callable's error result.
+type BackendErrorFlowPolicy struct {
+	Package string `toml:"package" json:"package"`
+	Symbol string `toml:"symbol" json:"symbol"`
+	Result int `toml:"result" json:"result"`
+}
+
+// BackendErrorPassthroughPolicy names a wrapper that preserves backend errors.
+type BackendErrorPassthroughPolicy struct {
+	Package string `toml:"package" json:"package"`
+	Symbol string `toml:"symbol" json:"symbol"`
+	Result int `toml:"result" json:"result"`
+	Arguments []int `toml:"arguments" json:"arguments,omitempty"`
+	VariadicFrom *int `toml:"variadic-from" json:"variadic_from,omitempty"`
+}
+
+// GoroutineFanoutPolicy bounds loop-expanded goroutine launches in one tree.
+type GoroutineFanoutPolicy struct {
+	Package string `toml:"package" json:"package"`
+	MaxStatic int `toml:"max-static" json:"max_static"`
+}
+
+// Validate applies the checks go-analysis makes on the shared policy document
+// before any analyzer is constructed. Each policy rule validates the fields it
+// owns when it is constructed from the policy.
+func (p Policy) Validate() error {
+	if p.AdapterRoots != nil {
+		return errors.New(
+			"adapter-roots are unsupported without a typed backend client policy; use backend-clients",
+		)
+	}
+	for _, packagePolicy := range p.Packages {
+		classified := packagePolicy.Layer != "" || packagePolicy.Context != ""
+		if len(packagePolicy.AllowImports) > 0 && len(packagePolicy.DenyImports) == 0 {
+			return fmt.Errorf(
+				"package policy %q allows imports without a deny policy",
+				packagePolicy.Pattern,
+			)
+		}
+		hasEnforceablePolicy := classified ||
+			len(packagePolicy.DenyImports) > 0 ||
+			len(packagePolicy.BlockingFunctions) > 0
+		if !hasEnforceablePolicy {
+			return fmt.Errorf(
+				"package policy %q has no enforceable policy",
+				packagePolicy.Pattern,
+			)
+		}
+	}
+	return nil
+}
+
+// IsZero reports whether no policy field is configured.
+func (p Policy) IsZero() bool {
+	return reflect.ValueOf(p).IsZero()
+}
+
+// CanonicalBytes returns a deterministic identity for the configured policy.
+// List order is retained, so reordering a list changes identity even when the
+// rules treat it as a set; that only costs a cache miss.
+func (p Policy) CanonicalBytes() []byte {
+	encoded, err := json.Marshal(p)
+	if err != nil {
+		panic(fmt.Sprintf("encode policy identity: %v", err))
+	}
+	return encoded
+}
