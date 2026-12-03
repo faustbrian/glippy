@@ -149,9 +149,9 @@ severity, preset membership, exact analysis tier, and available fix safety.
 `--preset` MUST filter exact preset membership, `--fixable` MUST require at
 least one declared fix, and `--tier` MUST accept exactly `lexical`, `syntax`,
 `types`, `cfg`, or `ssa`. Filters MUST compose and MUST NOT load project state.
-The accepted preset filters MUST include `nursery`, while `restriction` and
-`migration` remain discoverable metadata filters rather than selectable
-configuration groups.
+The accepted preset filters MUST include `nursery`, while `restriction`,
+`policy`, and `migration` remain discoverable metadata filters rather than
+selectable configuration groups.
 
 `glippy explain <rule>` MUST accept exactly one rule ID and an optional `--json`
 flag before or after it. Text MUST render the complete human documentation and

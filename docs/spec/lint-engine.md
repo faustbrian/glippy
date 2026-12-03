@@ -17,6 +17,14 @@ node interests where applicable, generated-file policy, diagnostic categories,
 fix availability and safety, typed options schema, deprecation metadata, known
 limitations, and paired incorrect/correct examples.
 
+A rule ID MUST be one lowercase kebab-case name such as `nil-error-wrap`,
+except that a rule in the `policy` preset MUST instead use exactly one
+lowercase kebab-case category, a slash, and one lowercase kebab-case name,
+such as `lifecycle/no-init`. A policy rule MUST NOT belong to any other preset,
+and no other rule MAY use the prefixed form. Rule-ID consumers, including
+configuration, suppressions, baselines, `explain`, rule filters, and lint
+levels, MUST accept both forms unchanged.
+
 Every native node-scoped types-tier rule MUST declare node interests. It MUST
 receive only matching AST nodes together with the root package's shared
 `go/types.Package`, `types.Info`, opaque package ID, package file set, package

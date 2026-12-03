@@ -263,6 +263,11 @@ func TestParseRejectsAmbiguousOrInvalidPresetGroups(t *testing.T) {
 			want: "lint preset \"restriction\" must be enabled rule by rule",
 		},
 		{
+			name: "policy wholesale",
+			input: "version = 1\n[lint]\npresets = [\"policy\"]\n",
+			want: "lint preset \"policy\" must be enabled rule by rule",
+		},
+		{
 			name: "migration without target",
 			input: "version = 1\n[lint]\npresets = [\"migration\"]\n",
 			want: "lint preset \"migration\" requires an explicit migration target",

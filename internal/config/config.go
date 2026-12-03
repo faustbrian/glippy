@@ -60,6 +60,7 @@ const (
 	PresetNursery = rules.PresetNursery
 	PresetRestriction = rules.PresetRestriction
 	PresetMigration = rules.PresetMigration
+	PresetPolicy = rules.PresetPolicy
 )
 
 // Profile identifies one curated, versioned lint policy.
@@ -557,7 +558,7 @@ func Parse(path string, input []byte, options ParseOptions) (Config, error) {
 		for _, configured := range decoded.Lint.Presets {
 			preset := Preset(configured)
 			switch preset {
-			case PresetRestriction:
+			case PresetRestriction, PresetPolicy:
 				return Config{}, semanticError(
 					path,
 					"lint preset %q must be enabled rule by rule",
