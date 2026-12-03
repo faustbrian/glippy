@@ -139,3 +139,30 @@ func TestRegistrySelectsPolicyRulesOnlyByExactID(t *testing.T) {
 		t.Fatalf("exact policy selection = %#v", exactSelection)
 	}
 }
+
+func TestRegistryOnlyFilterAcceptsPolicyRuleIDs(t *testing.T) {
+	t.Parallel()
+
+	registry, err := rules.NewRegistry(
+		metadataRule{metadata: validMetadata("correctness-rule")},
+		metadataRule{metadata: policyMetadata("lifecycle/no-init")},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.ResolveOptions(
+		rules.ResolveOptions{
+			Presets: []rules.Preset{rules.PresetCorrectness},
+			Overrides: map[string]rules.Severity{
+				"lifecycle/no-init": rules.SeverityWarn,
+			},
+			Only: []string{"lifecycle/no-init"},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selection) != 1 || selection[0].ID != "lifecycle/no-init" {
+		t.Fatalf("Only selection = %#v", selection)
+	}
+}

@@ -291,15 +291,15 @@ The default `correctness` preset group is limited to incorrect, unsafe,
 ineffective, misleading, or highly suspicious behavior with measured signal.
 Suspicious, performance, complexity, style, pedantic, and nursery groups are
 composable opt-ins. Nursery rules remain outside curated profiles while their
-signal and cost are validated over the pinned corpus. Restriction rules are
-selected individually rather than as a group; migration rules require an
-explicit target contract.
+signal and cost are validated over the pinned corpus. Restriction and policy
+rules are selected individually rather than as a group; migration rules
+require an explicit target contract.
 
 The file driver MUST union selected preset groups, apply explicit rule
 overrides, apply ordered command-line lint levels, escalate warnings when
 configured, and resolve typed options once. Command-line levels MUST preserve
-the `--only`, `--except`, warning-set, restriction, migration, and irreversible
-forbid semantics defined by the CLI contract.
+the `--only`, `--except`, warning-set, restriction, policy, migration, and
+irreversible forbid semantics defined by the CLI contract.
 It MUST then record the maximum enabled requirement, execute the shared syntax
 runner once, and apply the source-versioned suppression index before returning
 reporter-facing records. Unsuppressed diagnostics, suppressed diagnostics,

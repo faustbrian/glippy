@@ -1140,7 +1140,9 @@ func (b *lspBackend) CodeActions(
 					DiagnosticSeverity: editorSeverity(diagnostic.Severity),
 					DiagnosticMessage: diagnostic.Message,
 					DiagnosticDocumentationURI: lintRuleDocumentationURL +
-						diagnostic.RuleID,
+						glippyreport.RuleDocumentationAnchor(
+							diagnostic.RuleID,
+						),
 					DiagnosticWithheldFixes: editorWithheldFixes(
 						diagnostic.WithheldFixes,
 					),
@@ -1311,7 +1313,8 @@ func editorAnalysis(
 				Range: diagnostic.Range,
 				Severity: severity,
 				Code: diagnostic.RuleID,
-				DocumentationURI: lintRuleDocumentationURL + diagnostic.RuleID,
+				DocumentationURI: lintRuleDocumentationURL +
+					glippyreport.RuleDocumentationAnchor(diagnostic.RuleID),
 				Message: diagnostic.Message,
 				Related: related,
 				WithheldFixes: editorWithheldFixes(diagnostic.WithheldFixes),

@@ -261,8 +261,8 @@ and MUST apply consistently to checks, baselines, and fixes.
 `lint` and combined `check` MUST accept ordered `-A`/`--allow`,
 `-W`/`--warn`, `-D`/`--deny`, and `-F`/`--forbid` directives. Each directive
 MUST target one or more comma-separated exact rule IDs, selectable preset
-groups including `nursery`, or the special `warnings` set. Restriction MUST
-target exact rule IDs, and migration MUST remain target-gated. Directives MUST
+groups including `nursery`, or the special `warnings` set. Restriction and
+policy MUST target exact rule IDs, and migration MUST remain target-gated. Directives MUST
 apply in argument order after configured policy and `--only` eligibility;
 `--except` MUST remain an absolute exclusion, and configured warning escalation
 MUST apply last. The

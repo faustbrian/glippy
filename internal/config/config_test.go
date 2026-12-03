@@ -1120,3 +1120,48 @@ func TestLoadRejectsInvalidContractFileSelection(t *testing.T) {
 		)
 	}
 }
+
+func TestParseAcceptsQuotedPolicyRuleIDKeys(t *testing.T) {
+	t.Parallel()
+
+	parsed, err := config.Parse(
+		"policy.toml",
+		[]byte(
+			`version = 1
+
+[lint.rules]
+"lifecycle/no-init" = "error"
+"context/no-background" = "warn"
+
+[[lint.overrides]]
+paths = ["cmd/**"]
+
+[lint.overrides.rules]
+"context/no-background" = "off"
+`,
+		),
+		config.ParseOptions{
+			KnownRules: []string{"context/no-background", "lifecycle/no-init"},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Lint.Rules["lifecycle/no-init"] != config.SeverityError ||
+		parsed.Lint.Rules["context/no-background"] != config.SeverityWarn {
+		t.Fatalf("Lint.Rules = %#v", parsed.Lint.Rules)
+	}
+	if len(parsed.Lint.Overrides) != 1 ||
+		parsed.Lint.Overrides[0].Rules["context/no-background"] != config.SeverityOff {
+		t.Fatalf("Lint.Overrides = %#v", parsed.Lint.Overrides)
+	}
+
+	_, err = config.Parse(
+		"policy.toml",
+		[]byte("version = 1\n[lint.rules]\n\"lifecycle/no-unsafe\" = \"warn\"\n"),
+		config.ParseOptions{KnownRules: []string{"lifecycle/no-init"}},
+	)
+	if err == nil || !strings.Contains(err.Error(), "lifecycle/no-unsafe") {
+		t.Fatalf("Parse() error = %v, want unknown policy rule", err)
+	}
+}

@@ -550,3 +550,45 @@ func TestPublishedRuleCatalogIsCurrent(t *testing.T) {
 		t.Fatal("docs/lint-rules.md is stale; run go generate ./internal/report")
 	}
 }
+
+func TestRenderRuleCatalogMarkdownLinksPolicyRulesToGitHubHeadingIDs(t *testing.T) {
+	t.Parallel()
+
+	registry, err := rules.NewRegistry(
+		documentedRule{
+			metadata: rules.Metadata{
+				ID: "lifecycle/no-init",
+				Summary: "reports package init functions",
+				Documentation: "Package init hides ordering and lifecycle ownership.",
+				DefaultSeverity: rules.SeverityWarn,
+				Presets: []rules.Preset{rules.PresetPolicy},
+				MinimumGoVersion: "1.25",
+				Requirement: rules.RequireLexical,
+				Categories: []rules.Category{rules.CategoryMaintainability},
+				Examples: []rules.Example{
+					{
+						Incorrect: "func init() {}",
+						Correct: "func New() *Runtime",
+					},
+				},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := report.RenderRuleCatalogMarkdown(registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range
+		[]string{"- [lifecycle/no-init](#lifecycleno-init)\n", "## lifecycle/no-init\n"} {
+		if !strings.Contains(string(got), want) {
+			t.Fatalf("RenderRuleCatalogMarkdown() missing %q:\n%s", want, got)
+		}
+	}
+	if anchor := report.RuleDocumentationAnchor("nil-error-wrap"); anchor != "nil-error-wrap" {
+		t.Fatalf("RuleDocumentationAnchor(native) = %q", anchor)
+	}
+}
