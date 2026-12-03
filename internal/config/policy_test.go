@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -462,5 +463,44 @@ func TestParseRequiresPromotionRecordsForExactlyBlockingPolicyRules(t *testing.T
 			overridden.Lint.Policy,
 			err,
 		)
+	}
+}
+
+func TestParseRunsRegisteredPolicyValidation(t *testing.T) {
+	t.Parallel()
+
+	var validated policy.Policy
+	options := config.ParseOptions{
+		ValidatePolicy: func(configured policy.Policy) error {
+			validated = configured
+			if len(configured.Entrypoints) > 1 {
+				return errors.New(
+					"lint.policy: context/no-background: duplicate entrypoint",
+				)
+			}
+			return nil
+		},
+	}
+	_, err := config.Parse(
+		"policy.toml",
+		[]byte(
+			"version = 1\n[lint.policy]\nentrypoints = [\"example.com/a\", \"example.com/a\"]\n",
+		),
+		options,
+	)
+	if err == nil ||
+		err.Error() !=
+			"policy.toml: lint.policy: context/no-background: duplicate entrypoint" {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	parsed, err := config.Parse(
+		"policy.toml",
+		[]byte("version = 1\n[lint.policy]\nentrypoints = [\"example.com/a\"]\n"),
+		options,
+	)
+	if err != nil ||
+		!reflect.DeepEqual(validated.Entrypoints, []string{"example.com/a"}) ||
+		!reflect.DeepEqual(parsed.Lint.Policy.Entrypoints, validated.Entrypoints) {
+		t.Fatalf("Parse() = %#v, %v; validated %#v", parsed.Lint.Policy, err, validated)
 	}
 }

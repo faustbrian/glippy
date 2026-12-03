@@ -203,13 +203,7 @@ func runConfig(
 			err,
 		)
 	}
-	loaded, err := config.Load(
-		selection,
-		config.ParseOptions{
-			KnownRules: registry.IDs(),
-			RuleOptions: registry.OptionSchemas(),
-		},
-	)
+	loaded, err := config.Load(selection, configParseOptions(registry))
 	if err != nil {
 		return report(
 			stderr,

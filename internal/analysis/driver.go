@@ -9,6 +9,7 @@ import (
 
 	"github.com/faustbrian/glippy/internal/baseline"
 	"github.com/faustbrian/glippy/internal/config"
+	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 	"github.com/faustbrian/glippy/internal/suppressions"
@@ -34,6 +35,8 @@ type RunOptions struct {
 	Except []string
 	RequireSuppressionReason bool
 	SuppressionExpiryCutoff string
+	// Policy is the resolved [lint.policy] table that constructs policy rules.
+	Policy policy.Policy
 	Cache *PackageCacheOptions
 	Statistics *Statistics
 	Profiler PhaseProfiler
