@@ -156,6 +156,15 @@ func union[T eco.Wide | eco.Narrow](value T) {
 	}
 }
 
+func comparableUnion[T interface {
+	comparable
+	eco.Wide | eco.Narrow
+}](value T) {
+	switch value {
+	case T(eco.WideA):
+	}
+}
+
 func mixed[T eco.Wide | eco.Other](value T) {
 	switch value {
 	case T(eco.WideA):
@@ -209,6 +218,12 @@ const KeptA Kept = 0
 
 //exhaustive:ignore
 const KeptB Kept = 1
+
+//exhaustive:ignore
+type (
+	//exhaustive:bogus
+	Grouped int
+)
 
 func check(skipped Skipped, kept Kept) {
 	switch skipped {
@@ -280,18 +295,21 @@ func check(biome eco.Biome, kind reflect.Kind) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("diagnostics with ignored members = %q", got)
 	}
-	_, err := runEnumRuleResult(
-		t,
-		"missing-enum-switch-case",
-		map[string]rules.OptionValue{"ignore-enum-types": rules.StringOption("(")},
-		files,
-	)
-	if err == nil ||
-		!strings.Contains(
-			err.Error(),
-			"missing-enum-switch-case: option ignore-enum-types",
-		) {
-		t.Fatalf("invalid pattern error = %v", err)
+	for _, option := range []string{"ignore-enum-types", "ignore-enum-members"} {
+		_, err := runEnumRuleResult(
+			t,
+			"missing-enum-switch-case",
+			map[string]rules.OptionValue{option: rules.StringOption("(")},
+			files,
+		)
+		if err == nil ||
+			!strings.Contains(
+				err.Error(),
+				"missing-enum-switch-case: option " + option,
+			) ||
+			strings.Count(err.Error(), "missing-enum-switch-case") != 1 {
+			t.Fatalf("invalid %s pattern error = %v", option, err)
+		}
 	}
 }
 

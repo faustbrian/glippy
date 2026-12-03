@@ -60,7 +60,7 @@ func (missingEnumSwitchCaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 	if !ok || ctx == nil || ctx.Info() == nil || ctx.Syntax() != file {
 		return nil, fmt.Errorf("missing-enum-switch-case requires a typed file")
 	}
-	ignoreTypes, ignoreMembers, err := enumIgnorePatterns(ctx, "missing-enum-switch-case")
+	ignoreTypes, ignoreMembers, err := enumIgnorePatterns(ctx)
 	if err != nil {
 		return nil, err
 	}

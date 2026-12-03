@@ -138,7 +138,7 @@ func collectPackageEnums(ctx *TypesContext) *packageEnums {
 					ignoreAll := ignored(declaration.Doc)
 					for _, spec := range declaration.Specs {
 						typeSpec := spec.(*ast.TypeSpec)
-						if ignored(typeSpec.Doc) || ignoreAll {
+						if ignoreAll || ignored(typeSpec.Doc) {
 							if object := ctx.Info().Defs[typeSpec.Name];
 								object != nil {
 								ignoredTypes[object.Type()] = struct{}{}
@@ -219,19 +219,33 @@ func enumMembersOf(ctx *TypesContext, typeName *types.TypeName) ([]enumMember, b
 		members, found := enumsOfPackage(ctx).members[typeName]
 		return members, found
 	}
-	scope := typeName.Pkg().Scope()
-	var members []enumMember
-	for _, name := range scope.Names() {
-		constant, ok := scope.Lookup(name).(*types.Const)
-		if !ok {
-			continue
+	members, found := importedEnums(ctx, typeName.Pkg())[typeName]
+	return members, found
+}
+
+// importedEnums collects the enums of one imported package once per
+// analyzed package.
+func importedEnums(ctx *TypesContext, imported *types.Package) map[*types.TypeName][]enumMember {
+	build := func() any {
+		result := make(map[*types.TypeName][]enumMember)
+		scope := imported.Scope()
+		for _, name := range scope.Names() {
+			constant, ok := scope.Lookup(name).(*types.Const)
+			if !ok {
+				continue
+			}
+			owner, member, ok := enumMemberOf(ctx.fileSet, constant)
+			if ok {
+				result[owner] = append(result[owner], member)
+			}
 		}
-		owner, member, ok := enumMemberOf(ctx.fileSet, constant)
-		if ok && owner == typeName {
-			members = append(members, member)
-		}
+		return result
 	}
-	return members, len(members) > 0
+	key := "imported-enum-members:" + imported.Path()
+	if syntax := ctx.PackageSyntax(); syntax != nil {
+		return syntax.memoized(key, build).(map[*types.TypeName][]enumMember)
+	}
+	return ctx.memoized(key, build).(map[*types.TypeName][]enumMember)
 }
 
 type enumTypeMembers struct {
@@ -277,6 +291,9 @@ func enumTypesFrom(
 	case *types.Alias:
 		return enumTypesFrom(ctx, types.Unalias(typ), typeParameter)
 	case *types.Named:
+		if typ.Obj().Pkg() == nil {
+			return nil, false
+		}
 		if members, ok := enumMembersOf(ctx, typ.Obj()); ok {
 			return []enumTypeMembers{{typeName: typ.Obj(), members: members}}, true
 		}
@@ -462,7 +479,7 @@ func (c *enumChecklist) missingList() string {
 
 // enumIgnorePatterns compiles a rule's ignore-enum-types and
 // ignore-enum-members options; an invalid pattern fails the run.
-func enumIgnorePatterns(ctx *TypesContext, ruleID string) (*regexp.Regexp, *regexp.Regexp, error) {
+func enumIgnorePatterns(ctx *TypesContext) (*regexp.Regexp, *regexp.Regexp, error) {
 	compile := func(name string) (*regexp.Regexp, error) {
 		pattern, _ := ctx.StringOption(name)
 		if pattern == "" {
@@ -470,7 +487,7 @@ func enumIgnorePatterns(ctx *TypesContext, ruleID string) (*regexp.Regexp, *rege
 		}
 		compiled, err := regexp.Compile(pattern)
 		if err != nil {
-			return nil, fmt.Errorf("%s: option %s: %w", ruleID, name, err)
+			return nil, fmt.Errorf("option %s: %w", name, err)
 		}
 		return compiled, nil
 	}
