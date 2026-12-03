@@ -5,7 +5,7 @@ with one rule registry, preset model, suppression syntax, baseline format,
 deterministic reporter, and fix coordinator. It does **not** claim to replace
 the complete `go vet` command.
 
-This boundary was refreshed on 2026-10-13 against Go 1.27.2 and x/tools v0.50.0.
+This boundary was refreshed on 2026-12-03 against Go 1.27.2 and x/tools v0.53.0.
 It must be revisited when either dependency changes its analyzer catalog or
 behavior.
 
@@ -16,6 +16,13 @@ in Go 1.27 source (use `%p`), while older source follows its previous semantics.
 `unused-result` excludes direct calls in a `testing.B.Loop` body, and
 `unsafe-host-port` safely handles multi-valued call arguments. Rule IDs, presets,
 and fix-safety classifications are unchanged.
+
+The [x/tools v0.53.0 refresh](research/go-frontend-audit.md#xtools-v0530-refresh)
+gives `suspicious-string-conversion` a third suggestion, `format-code-point`,
+which formats integers wider than 32 bits with `%c` and so preserves the
+conversion's result, and makes `format-number-decimal` use `fmt.Sprintf("%d",
+x)`. A `printf` wrapper that forwards to both a print and an `Errorf`-style
+function is now treated as `Errorf`-like, so `%w` in it is no longer reported.
 
 ## Directly Adapted Analyzers
 
