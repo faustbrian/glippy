@@ -409,9 +409,9 @@ func newPackageSessionEntry(
 	packageCount := 0
 	for _, root := range roots {
 		compactRoot, variantDependencyFiles, variantDependencyDirs, variantMutableFiles, variantMutableIgnoredFiles, variantMutableDirs, variantPackageCount, ok := compactPackageSessionRoot(
-				root,
-				options.Dir,
-			)
+			root,
+			options.Dir,
+		)
 		if !ok {
 			return packageSessionEntry{}, false
 		}
@@ -563,9 +563,9 @@ func (entry packageSessionEntry) refreshed(
 			}
 		}
 		compactRoot, variantDependencyFiles, variantDependencyDirs, _, _, _, variantPackageCount, ok := compactPackageSessionRoot(
-				root,
-				projectRoot,
-			)
+			root,
+			projectRoot,
+		)
 		if !ok {
 			return packageSessionEntry{}, false
 		}

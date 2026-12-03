@@ -1325,7 +1325,9 @@ func TestRunCombinedCheckHonorsLintAndFormatConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	duplicatePath := filepath.Join(root, "duplicate.go")
-	duplicateInput := []byte("package sample\n\nfunc d(x bool) {\n\tif x {} else if x {}\n}\n")
+	duplicateInput := []byte(
+		"package sample\n\nfunc d(x bool) {\n\tif x {\n\t} else if x {\n\t}\n}\n",
+	)
 	if err := os.WriteFile(duplicatePath, duplicateInput, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1917,7 +1919,8 @@ func TestMapFormatTasksBoundsConcurrencyAndPreservesTaskOrder(t *testing.T) {
 				for observed := maximum.Load();
 					current > observed &&
 						!maximum.CompareAndSwap(observed, current);
-					observed = maximum.Load() {}
+					observed = maximum.Load() {
+				}
 				started <- task.file.Path
 				<-release
 				active.Add(-1)

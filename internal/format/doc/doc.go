@@ -51,6 +51,9 @@ type node struct {
 	flatKnown bool
 	columnSensitive bool
 	forcesBreak bool
+	// breakable reports whether the node contains a line boundary, so its
+	// broken form can occupy more than one line.
+	breakable bool
 	children []ID
 	first ID
 	second ID
@@ -113,6 +116,7 @@ func (a *Arena) Text(value string) ID {
 			flatWidth: utf8.RuneCountInString(value),
 			flatKnown: !columnSensitive,
 			columnSensitive: columnSensitive,
+			breakable: strings.Contains(value, "\n"),
 		},
 	)
 }
@@ -132,6 +136,7 @@ func (a *Arena) Verbatim(value string) ID {
 			flatWidth: utf8.RuneCountInString(value),
 			flatKnown: !columnSensitive,
 			columnSensitive: columnSensitive,
+			breakable: strings.Contains(value, "\n"),
 		},
 	)
 }
@@ -140,6 +145,7 @@ func (a *Arena) Verbatim(value string) ID {
 func (a *Arena) Concat(parts ...ID) ID {
 	filtered := make([]ID, 0, len(parts))
 	forcesBreak := false
+	breakable := false
 	flatWidth := 0
 	flatKnown := true
 	for _, part := range parts {
@@ -150,6 +156,7 @@ func (a *Arena) Concat(parts ...ID) ID {
 			filtered = append(filtered, part)
 			partNode := a.nodes[part.index]
 			forcesBreak = forcesBreak || partNode.forcesBreak
+			breakable = breakable || partNode.breakable
 			flatKnown = flatKnown && partNode.flatKnown
 			flatWidth = saturatedWidthSum(flatWidth, partNode.flatWidth)
 		}
@@ -167,6 +174,7 @@ func (a *Arena) Concat(parts ...ID) ID {
 			flatWidth: flatWidth,
 			flatKnown: flatKnown,
 			forcesBreak: forcesBreak,
+			breakable: breakable,
 		},
 	)
 }
@@ -184,6 +192,7 @@ func (a *Arena) Group(body ID) ID {
 			flatWidth: bodyNode.flatWidth,
 			flatKnown: bodyNode.flatKnown,
 			forcesBreak: bodyNode.forcesBreak,
+			breakable: bodyNode.breakable,
 		},
 	)
 }
@@ -208,6 +217,7 @@ func (a *Arena) GroupWithIndependentTail(body, lookahead, tail ID) ID {
 			forcesBreak: bodyNode.forcesBreak ||
 				tailNode.forcesBreak ||
 				a.nodes[lookahead.index].forcesBreak,
+			breakable: bodyNode.breakable || tailNode.breakable,
 		},
 	)
 }
@@ -225,24 +235,25 @@ func (a *Arena) Indent(body ID) ID {
 			flatWidth: bodyNode.flatWidth,
 			flatKnown: bodyNode.flatKnown,
 			forcesBreak: bodyNode.forcesBreak,
+			breakable: bodyNode.breakable,
 		},
 	)
 }
 
 // SoftLine emits nothing in flat mode and a newline in broken mode.
 func (a *Arena) SoftLine() ID {
-	return a.append(node{kind: kindSoftLine, flatKnown: true})
+	return a.append(node{kind: kindSoftLine, flatKnown: true, breakable: true})
 }
 
 // Line emits one space in flat mode and a newline in broken mode.
 func (a *Arena) Line() ID {
-	return a.append(node{kind: kindLine, flatWidth: 1, flatKnown: true})
+	return a.append(node{kind: kindLine, flatWidth: 1, flatKnown: true, breakable: true})
 }
 
 // HardLine always emits a newline and prevents an enclosing group from
 // flattening across it.
 func (a *Arena) HardLine() ID {
-	return a.append(node{kind: kindHardLine})
+	return a.append(node{kind: kindHardLine, breakable: true})
 }
 
 // IfBreak selects broken when the current group is broken and flat otherwise.
@@ -259,6 +270,7 @@ func (a *Arena) IfBreak(broken, flat ID) ID {
 			flatKnown: a.nodes[flat.index].flatKnown,
 			forcesBreak: a.nodes[broken.index].forcesBreak ||
 				a.nodes[flat.index].forcesBreak,
+			breakable: a.nodes[broken.index].breakable || a.nodes[flat.index].breakable,
 		},
 	)
 }
@@ -274,13 +286,14 @@ func (a *Arena) LineSuffix(body ID) ID {
 			kind: kindLineSuffix,
 			first: body,
 			forcesBreak: a.nodes[body.index].forcesBreak,
+			breakable: a.nodes[body.index].breakable,
 		},
 	)
 }
 
 // LineSuffixBoundary emits a line boundary when a suffix is pending.
 func (a *Arena) LineSuffixBoundary() ID {
-	return a.append(node{kind: kindLineSuffixBoundary})
+	return a.append(node{kind: kindLineSuffixBoundary, breakable: true})
 }
 
 // BreakParent prevents an enclosing group from selecting its flat form.
@@ -495,7 +508,7 @@ func (a *Arena) RenderWithMarkers(root ID, options Options) (RenderResult, error
 				}
 			}
 			tailIndent := current.indent
-			if mode == modeBroken {
+			if mode == modeBroken && a.nodes[value.first.index].breakable {
 				tailIndent++
 			}
 			stack = append(
@@ -571,6 +584,7 @@ func (a *Arena) RenderWithMarkers(root ID, options Options) (RenderResult, error
 
 func (a *Arena) fits(remaining int, options Options, continuation []command, first command) bool {
 	budget := options.FitBudget
+	suffixPending := false
 	stack := []command{first}
 	continuationIndex := len(continuation) - 1
 	for remaining >= 0 && (len(stack) > 0 || continuationIndex >= 0) {
@@ -668,7 +682,7 @@ func (a *Arena) fits(remaining int, options Options, continuation []command, fir
 				bodyMode = modeBroken
 			}
 			tailIndent := current.indent
-			if bodyMode == modeBroken {
+			if bodyMode == modeBroken && a.nodes[value.first.index].breakable {
 				tailIndent++
 			}
 			stack = append(
@@ -711,8 +725,14 @@ func (a *Arena) fits(remaining int, options Options, continuation []command, fir
 				stack,
 				command{id: selected, indent: current.indent, mode: current.mode},
 			)
-		case kindLineSuffix, kindLineSuffixBoundary:
-			return false
+		case kindLineSuffix:
+			// A deferred suffix, such as a trailing comment, is emitted at
+			// the next line boundary and does not narrow the current line.
+			suffixPending = true
+		case kindLineSuffixBoundary:
+			if suffixPending {
+				return remaining >= 0
+			}
 		case kindBreakParent:
 		case kindSourceMarker:
 		default:

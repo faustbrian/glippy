@@ -266,7 +266,7 @@ func TestFormatFragmentsPreserveCommentsOwnedInsideTheSelectedBoundary(t *testin
 			name: "expression comments",
 			kind: source.FragmentExpression,
 			input: "/* leading */ foo+/* middle */bar /* trailing */\n",
-			want: "/* leading */\nfoo +\n\t/* middle */ bar /* trailing */\n",
+			want: "/* leading */\nfoo + /* middle */ bar /* trailing */\n",
 		},
 		{
 			name: "expression leading line comment",
@@ -561,6 +561,84 @@ func TestFormatPreservesCaseHeaderComments(t *testing.T) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestFormatGofmtFixedPointRegressions covers layouts that gofmt previously
+// rewrote although they belong to no documented gofmt divergence class.
+func TestFormatGofmtFixedPointRegressions(t *testing.T) {
+	t.Parallel()
+
+	for _, fixture := range
+		[]string{
+			"comments/case-block-comments",
+			"comments/label-comments",
+			"assignments/unbreakable-target",
+			"blocks/empty-control-blocks",
+			"comments/trailing-line-suffixes",
+			"comments/case-list-block-comments",
+		} {
+		t.Run(
+			fixture,
+			func(t *testing.T) {
+				t.Parallel()
+
+				input, err := os.ReadFile(
+					"../../testdata/format/" + fixture + ".input",
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, err := os.ReadFile(
+					"../../testdata/format/" + fixture + ".golden",
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				options := glippyformat.Options{
+					Width: 100,
+					TabWidth: 8,
+					FitBudget: 1_000,
+				}
+				file, err := source.Load(filepath.Base(fixture) + ".go", input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := glippyformat.File(file, options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(got, want) {
+					t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
+				}
+				reformatted, err := source.Load(filepath.Base(fixture) + ".go", got)
+				if err != nil {
+					t.Fatal(err)
+				}
+				again, err := glippyformat.File(reformatted, options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(again, got) {
+					t.Fatalf("File() is not idempotent:\n%s", again)
+				}
+				gofmtOutput, err := format.Source(got)
+				if err != nil {
+					t.Fatalf(
+						"gofmt rejected output under %s: %v",
+						runtime.Version(),
+						err,
+					)
+				}
+				if !bytes.Equal(gofmtOutput, got) {
+					t.Fatalf(
+						"layout is not a gofmt fixed point under %s:\n%s",
+						runtime.Version(),
+						gofmtOutput,
+					)
+				}
+			},
+		)
 	}
 }
 

@@ -1,0 +1,15 @@
+package blocks
+
+func wait(values []int, ready chan int, done bool) {
+	for !done {}
+	for index := 0; index < len(values); index++ {}
+	for range values {}
+	if done {} else if len(values) == 0 {} else {}
+	switch len(values) {}
+	switch any(values).(type) {}
+	{}
+	select {}
+	go func() {}()
+}
+
+func empty() {}

@@ -612,3 +612,52 @@ func BenchmarkRenderAdversarialSiblings(b *testing.B) {
 		)
 	}
 }
+
+func TestRenderKeepsFittingGroupFlatBeforeLineSuffix(t *testing.T) {
+	t.Parallel()
+
+	arena := NewArena()
+	document := arena.Concat(
+		arena.Group(arena.Concat(arena.Text("call("), arena.SoftLine(), arena.Text("a)"))),
+		arena.LineSuffix(arena.Text(" // trailing comment wider than the remaining width")),
+		arena.HardLine(),
+		arena.Text("next"),
+	)
+
+	got, err := arena.Render(document, Options{Width: 10, TabWidth: 8, FitBudget: 1_000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "call(a) // trailing comment wider than the remaining width\nnext"
+	if got != want {
+		t.Fatalf("Render() = %q, want %q", got, want)
+	}
+}
+
+func TestRenderIndependentTailKeepsIndentAfterUnbreakableBody(t *testing.T) {
+	t.Parallel()
+
+	arena := NewArena()
+	tail := arena.Group(
+		arena.Concat(
+			arena.Text(" = call("),
+			arena.Indent(arena.Concat(arena.SoftLine(), arena.Text("argument"))),
+			arena.SoftLine(),
+			arena.Text(")"),
+		),
+	)
+	document := arena.GroupWithIndependentTail(
+		arena.Text("unbreakableTarget"),
+		arena.Text(" ="),
+		tail,
+	)
+
+	got, err := arena.Render(document, Options{Width: 12, TabWidth: 8, FitBudget: 1_000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "unbreakableTarget = call(\n\targument\n)"
+	if got != want {
+		t.Fatalf("Render() = %q, want %q", got, want)
+	}
+}

@@ -1,0 +1,14 @@
+package comments
+
+func classify(x int) {
+	switch x {
+	case a, /* trails a */
+		b,
+		/* leads c */ c,
+		d,
+		/* own line */
+		e,
+		f:
+		g()
+	}
+}

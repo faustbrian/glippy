@@ -1,0 +1,20 @@
+package comments
+
+func run(first, second int, ready chan int) int {
+	value := combine(first, second) // keep the call flat
+
+	combine(first, second) // expression statement
+
+	defer combine(first, second) // deferred call
+
+	ready <- combine(first, second) // send
+
+	total := first + second /* block suffix */
+
+	return first + second // return
+}
+
+func wide(first, second int) {
+	result := combineEverythingTogether(firstArgumentWithLongName, secondArgumentWithLongName) // over width
+	_ = result
+}

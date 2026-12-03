@@ -40,6 +40,9 @@ same construct uses its canonical broken form one column below that boundary.
   classic `for`, and switch headers remain in those headers.
 - Explicit empty statements remain visible when their removal could change a
   label's target. Implicit empty statements before `}` remain invisible.
+- An empty `if`, `else`, `for`, `switch`, type switch, or plain block closes
+  on the next line, as gofmt prints it. Empty function bodies, function
+  literals, and `select {}` stay on one line.
 
 At width 100, the compressed fixture
 [`compressed-if.input`](../testdata/format/motivating/compressed-if.input)
@@ -161,7 +164,9 @@ rather than moving the callee away from `:=` or `=`. A selector-chain target
 that fits through the assignment operator remains flat when the right-hand side
 breaks; an independently over-width target still uses the selector-chain broken
 form. A line comment after the assignment operator is the exception and forces
-the right-hand side to the next line.
+the right-hand side to the next line. A target that exceeds the width but has
+no break opportunity, such as a long index expression, gives the right-hand
+side no extra continuation indentation.
 
 A single selector remains atomic. A selector chain that does not fit breaks
 after each dot with one continuation indentation level. The tested chain is
@@ -185,7 +190,19 @@ Comment text is preserved byte-for-byte. Glippy may normalize placement and
 indentation only within its proven ownership model. Trailing line comments act
 as line suffixes, punctuation remains before them, and ambiguous comments force
 a stable broken layout rather than migration across an operand, element,
-declaration, statement, case, or field boundary.
+declaration, statement, case, or field boundary. A trailing comment does not
+count toward the width of the code before it, so it never forces that code to
+break; the comment itself may exceed the width.
+
+Comments before a label stay at the enclosing body indentation. Comments before
+a case or communication clause move to the clause keyword column, except a
+group containing a multiline block comment indented deeper than the keyword,
+which stays at body indentation so its preserved continuation lines remain
+aligned. Both placements match gofmt.
+
+In a case expression list, a block comment keeps the source line it shares
+with the preceding comma or the following expression, which keeps the list
+broken.
 
 A trailing `//nolint` comment is also a physical-line ownership contract used
 by external analyzers. When a width-driven break would move the diagnostic

@@ -1557,7 +1557,7 @@ func (l *lowerer) function(function *ast.FuncDecl) (doc.ID, error) {
 	}
 	var bodyTail doc.ID
 	if function.Body != nil {
-		bodyTail, err = l.blockTail(function.Body)
+		bodyTail, err = l.blockTail(function.Body, false)
 		if err != nil {
 			return doc.ID{}, err
 		}
@@ -1958,15 +1958,18 @@ func (l *lowerer) fieldWithType(
 	return l.arena.Group(l.arena.Concat(parts...)), nil
 }
 
-func (l *lowerer) block(block *ast.BlockStmt) (doc.ID, error) {
-	tail, err := l.blockTail(block)
+func (l *lowerer) block(block *ast.BlockStmt, emptyBreaks bool) (doc.ID, error) {
+	tail, err := l.blockTail(block, emptyBreaks)
 	if err != nil {
 		return doc.ID{}, err
 	}
 	return l.arena.Concat(l.arena.Text("{"), tail), nil
 }
 
-func (l *lowerer) blockTail(block *ast.BlockStmt) (doc.ID, error) {
+// blockTail lowers a block after its opening brace. When emptyBreaks is set,
+// an empty block places its closing brace on the next line, as gofmt does for
+// control-statement and plain blocks; function bodies and select stay `{}`.
+func (l *lowerer) blockTail(block *ast.BlockStmt, emptyBreaks bool) (doc.ID, error) {
 	opening, openingFound := l.source.PhysicalOffset(block.Lbrace)
 	closing, closingFound := l.source.PhysicalOffset(block.Rbrace)
 	if !openingFound || !closingFound {
@@ -1996,6 +1999,9 @@ func (l *lowerer) blockTail(block *ast.BlockStmt) (doc.ID, error) {
 				l.arena.HardLine(),
 				l.arena.Text("}"),
 			), nil
+		}
+		if emptyBreaks {
+			return l.arena.Concat(l.arena.HardLine(), l.arena.Text("}")), nil
 		}
 		return l.arena.Text("}"), nil
 	}
@@ -2061,6 +2067,29 @@ func (l *lowerer) statementRange(
 				return nil, errors.New("following statement has no physical offset")
 			}
 		}
+		if len(leading) > 0 && statementIsOutdented(statement) {
+			bodyLevel, err := l.outdentedStatementBodyLevelComments(leading, statement)
+			if err != nil {
+				return nil, err
+			}
+			if bodyLevel {
+				loweredStatements = append(
+					loweredStatements,
+					loweredStatement{
+						document: l.boundaryCommentsBody(leading),
+						blankBefore: blankBefore,
+					},
+				)
+				blankBefore, err = l.hasStatementBlankGap(
+					leading[len(leading) - 1].Range.End,
+					statementStart,
+				)
+				if err != nil {
+					return nil, err
+				}
+				leading = nil
+			}
+		}
 		lowered, err := l.statementWithLimit(statement, limit)
 		if err != nil {
 			return nil, err
@@ -2095,8 +2124,17 @@ func (l *lowerer) statementRange(
 		}
 	}
 	if trailingBoundary := l.commentsBetween(boundary, closing); len(trailingBoundary) > 0 {
-		outdented := len(statements) > 0 &&
-			statementIsClause(statements[len(statements) - 1])
+		outdented := false
+		if len(statements) > 0 && statementIsClause(statements[len(statements) - 1]) {
+			bodyLevel, err := l.clauseBodyLevelComments(
+				trailingBoundary,
+				statements[len(statements) - 1],
+			)
+			if err != nil {
+				return nil, err
+			}
+			outdented = !bodyLevel
+		}
 		blankBefore := false
 		if len(statements) > 0 {
 			var err error
@@ -2118,6 +2156,49 @@ func (l *lowerer) statementRange(
 		)
 	}
 	return loweredStatements, nil
+}
+
+// outdentedStatementBodyLevelComments reports whether comments before a
+// label or clause stay at the enclosing body indentation instead of moving
+// to the outdented statement. Gofmt always keeps comments before a label at
+// body indentation.
+func (l *lowerer) outdentedStatementBodyLevelComments(
+	comments []source.Comment,
+	statement ast.Stmt,
+) (bool, error) {
+	if _, labeled := statement.(*ast.LabeledStmt); labeled {
+		return true, nil
+	}
+	return l.clauseBodyLevelComments(comments, statement)
+}
+
+// clauseBodyLevelComments reports whether comments between case or
+// communication clauses stay at clause-body indentation. A multiline block
+// comment keeps its continuation lines byte-for-byte, so moving its opener to
+// the clause keyword column would misalign those lines. Gofmt likewise keeps
+// a comment that is not aligned with the following clause keyword at body
+// indentation.
+func (l *lowerer) clauseBodyLevelComments(
+	comments []source.Comment,
+	clause ast.Stmt,
+) (bool, error) {
+	keyword, found := l.source.PhysicalOffset(clause.Pos())
+	if !found {
+		return false, errors.New("clause keyword has no physical offset")
+	}
+	keywordColumn := l.physicalColumn(keyword)
+	for _, comment := range comments {
+		if strings.HasPrefix(comment.Raw, "/*") &&
+			strings.Contains(comment.Raw, "\n") &&
+			l.physicalColumn(comment.Range.Start) > keywordColumn {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (l *lowerer) physicalColumn(offset int) int {
+	return offset - (bytes.LastIndexByte(l.physical[:offset], '\n') + 1)
 }
 
 func hasNolintComment(comments []source.Comment) bool {
@@ -2308,13 +2389,13 @@ func (l *lowerer) statement(statement ast.Stmt) (doc.ID, error) {
 	case *ast.LabeledStmt:
 		return l.labeledStatement(value)
 	case *ast.BlockStmt:
-		return l.block(value)
+		return l.block(value, true)
 	case *ast.SwitchStmt:
 		return l.switchStatement(value)
 	case *ast.TypeSwitchStmt:
 		return l.typeSwitchStatement(value)
 	case *ast.SelectStmt:
-		body, err := l.block(value.Body)
+		body, err := l.block(value.Body, false)
 		if err != nil {
 			return doc.ID{}, err
 		}
@@ -2401,7 +2482,7 @@ func (l *lowerer) forStatement(statement *ast.ForStmt) (doc.ID, error) {
 	if err != nil {
 		return doc.ID{}, err
 	}
-	tail, err := l.blockTail(statement.Body)
+	tail, err := l.blockTail(statement.Body, true)
 	if err != nil {
 		return doc.ID{}, err
 	}
@@ -2774,7 +2855,7 @@ func (l *lowerer) rangeStatement(statement *ast.RangeStmt) (doc.ID, error) {
 	if err != nil {
 		return doc.ID{}, err
 	}
-	tail, err := l.blockTail(statement.Body)
+	tail, err := l.blockTail(statement.Body, true)
 	if err != nil {
 		return doc.ID{}, err
 	}
@@ -2996,7 +3077,7 @@ func (l *lowerer) switchStatement(statement *ast.SwitchStmt) (doc.ID, error) {
 	if err != nil {
 		return doc.ID{}, err
 	}
-	tail, err := l.blockTail(statement.Body)
+	tail, err := l.blockTail(statement.Body, true)
 	if err != nil {
 		return doc.ID{}, err
 	}
@@ -3022,7 +3103,7 @@ func (l *lowerer) typeSwitchStatement(statement *ast.TypeSwitchStmt) (doc.ID, er
 	if err != nil {
 		return doc.ID{}, err
 	}
-	tail, err := l.blockTail(statement.Body)
+	tail, err := l.blockTail(statement.Body, true)
 	if err != nil {
 		return doc.ID{}, err
 	}
@@ -3403,6 +3484,59 @@ func (l *lowerer) caseClauseHeader(clause *ast.CaseClause, colon int) (doc.ID, e
 				),
 			)
 		} else if len(beforeCurrent) > 0 {
+			// A block comment keeps the source line it shares with the comma
+			// or with the next expression. Joining both lines would move a
+			// comment that trails one expression to lead the other, which
+			// gofmt then reattaches across the comma.
+			afterComma := l.samePhysicalLine(
+				comma.Range.End,
+				beforeCurrent[0].Range.Start,
+			)
+			beforeNext := l.samePhysicalLine(
+				beforeCurrent[len(beforeCurrent) - 1].Range.End,
+				current.start,
+			)
+			if !afterComma || !beforeNext {
+				comments, err := l.inlineCommentsWithSpacing(
+					beforeCurrent,
+					afterComma,
+					!afterComma && beforeNext,
+				)
+				if err != nil {
+					return doc.ID{}, err
+				}
+				var next doc.ID
+				switch {
+				case afterComma:
+					next = l.arena.Indent(
+						l.arena.Concat(
+							l.arena.HardLine(),
+							current.document,
+						),
+					)
+					parts = append(parts, comments, next)
+				case beforeNext:
+					next = l.arena.Indent(
+						l.arena.Concat(
+							l.arena.HardLine(),
+							comments,
+							current.document,
+						),
+					)
+					parts = append(parts, next)
+				default:
+					next = l.arena.Indent(
+						l.arena.Concat(
+							l.arena.HardLine(),
+							comments,
+							l.arena.HardLine(),
+							current.document,
+						),
+					)
+					parts = append(parts, next)
+				}
+				continue
+			}
 			beforeCurrentDocument, err := l.inlineComments(beforeCurrent, true)
 			if err != nil {
 				return doc.ID{}, err
@@ -3782,7 +3916,7 @@ func (l *lowerer) ifStatement(statement *ast.IfStmt) (doc.ID, error) {
 			parts = []doc.ID{l.arena.Group(l.arena.Concat(parts...))}
 		}
 	}
-	tail, err := l.blockTail(statement.Body)
+	tail, err := l.blockTail(statement.Body, true)
 	if err != nil {
 		return doc.ID{}, err
 	}
@@ -4240,7 +4374,7 @@ func (l *lowerer) expression(expression ast.Expr) (doc.ID, error) {
 		if err != nil {
 			return doc.ID{}, err
 		}
-		bodyTail, err := l.blockTail(value.Body)
+		bodyTail, err := l.blockTail(value.Body, false)
 		if err != nil {
 			return doc.ID{}, err
 		}
