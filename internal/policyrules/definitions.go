@@ -73,6 +73,9 @@ var definitions = []definition{
 			"Dynamic interface calls, heap-stored errors, and unlisted helpers are not followed; an " +
 				"unlisted helper is a classification boundary.",
 			"Tracing visits at most 256 values per returned error and stops silently beyond that.",
+			"Exported functions containing a defer statement, and errors read back through " +
+				"pointers, closures, or address-taken locals, are not traced.",
+			"With cgo enabled, a boundary package with cgo files fails analysis, as in go-analysis.",
 		},
 	},
 	{

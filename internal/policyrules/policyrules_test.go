@@ -121,7 +121,7 @@ func locked() {
 
 func Fetch() error { return nil }
 
-func LoadAll() error { return Fetch() }
+func LoadAll() error { return fmt.Errorf("load: %w", Fetch()) }
 
 type Tx struct{}
 
@@ -236,12 +236,21 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 	}
 
 	variadicFromZero := 0
+	variadicFromOne := 1
 	base := func() policy.Policy {
 		return policy.Policy{
 			InterfaceProviderPackages: []string{"example.com/service"},
 			BackendErrorBoundaries: []string{"example.com/service"},
 			BackendErrorSources: []policy.BackendErrorFlowPolicy{
 				{Package: "example.com/service", Symbol: "Fetch", Result: 0},
+			},
+			BackendErrorPassthroughs: []policy.BackendErrorPassthroughPolicy{
+				{
+					Package: "fmt",
+					Symbol: "Errorf",
+					Result: 0,
+					VariadicFrom: &variadicFromOne,
+				},
 			},
 			LockSensitiveCalls: []policy.LockSensitiveCallPolicy{
 				{Package: "example.com/service", Symbol: "Notify"},
@@ -453,6 +462,13 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"api/backend-error-boundary"},
 			},
 			{
+				name: "backend-error-passthroughs",
+				exempt: func(p *policy.Policy) {
+					p.BackendErrorPassthroughs = nil
+				},
+				exempted: []string{"api/backend-error-boundary"},
+			},
+			{
 				name: "sensitive-types",
 				exempt: func(p *policy.Policy) {
 					p.SensitiveTypes = nil
@@ -573,6 +589,14 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 				policy.Policy{
 					BackendErrorSources: []policy.BackendErrorFlowPolicy{
 						{Package: "a", Symbol: "F", Result: -1},
+					},
+				},
+			},
+			{
+				"api/backend-error-boundary",
+				policy.Policy{
+					BackendErrorPassthroughs: []policy.BackendErrorPassthroughPolicy{
+						{Package: "fmt", Symbol: "Errorf"},
 					},
 				},
 			},
