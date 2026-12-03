@@ -93,8 +93,10 @@ import (
 	"fmt"
 
 	kafka "github.com/faustbrian/go-kafka/v2"
+	money "github.com/faustbrian/go-money/v3"
 	"log"
 	"net/http"
+	"strconv"
 	"sync"
 	"unsafe"
 )
@@ -149,7 +151,7 @@ func commit() error {
 
 type UserID string
 
-type Invoice struct{ Amount float64 }
+func charge(value float64) { _, _ = money.Parse(strconv.FormatFloat(value, 'f', 2, 64)) }
 
 func Label(value string) {}
 
@@ -194,7 +196,11 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 		map[string]string{
 			"go.mod": "module example.com/service\n\ngo 1.26.0\n\n" +
 				"require github.com/faustbrian/go-kafka/v2 v2.0.0\n\n" +
-				"replace github.com/faustbrian/go-kafka/v2 => ./kafka\n",
+				"require github.com/faustbrian/go-money/v3 v3.0.0\n\n" +
+				"replace github.com/faustbrian/go-kafka/v2 => ./kafka\n\n" +
+				"replace github.com/faustbrian/go-money/v3 => ./money\n",
+			"money/go.mod": "module github.com/faustbrian/go-money/v3\n\ngo 1.26.0\n",
+			"money/money.go": "package money\n\nfunc Parse(string) (int, error) { return 0, nil }\n",
 			"service.go": policyFixture,
 			"kafka/go.mod": "module github.com/faustbrian/go-kafka/v2\n\ngo 1.26.0\n",
 			"kafka/kafka.go": "package kafka\n\nimport \"context\"\n\ntype Producer struct{}\n\n" +

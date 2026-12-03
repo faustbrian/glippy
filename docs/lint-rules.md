@@ -4964,11 +4964,12 @@ None.
 ### Known limitations
 
 - Data flow does not follow comparisons, struct fields, maps, globals, or stores inside closures,
-  stops at another go-money call's result, and stops after 256 values per call.
+  stops at another go-money call's result, and stops after 256 values per call; a float read from a
+  field or global still counts once it is the loaded value.
 - Local variables, unnamed parameters and results, maps, embedded fields, names ending in a currency
   code such as PriceUSD, integer amounts, and floats that never reach go-money are not reported.
-- With cgo enabled, a package with cgo files that refers to go-money fails analysis, as in
-  go-analysis.
+- With cgo enabled, a package that has cgo files and refers to go-money fails the whole run, as it
+  does in go-analysis.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
