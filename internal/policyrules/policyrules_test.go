@@ -41,6 +41,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"context/blocking-api-context",
 		"context/no-background",
 		"context/no-stored-context",
+		"domain/typed-identifier",
 		"http/client-timeout",
 		"http/no-default-client",
 		"lifecycle/cleanup-ownership",
@@ -253,6 +254,7 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 	variadicFromOne := 1
 	base := func() policy.Policy {
 		return policy.Policy{
+			TypedIdentifierPackages: []string{"example.com/..."},
 			InterfaceProviderPackages: []string{"example.com/service"},
 			BackendErrorBoundaries: []string{"example.com/service"},
 			BackendErrorSources: []policy.BackendErrorFlowPolicy{
@@ -492,6 +494,15 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"architecture/import-boundary"},
 			},
 			{
+				name: "typed-identifier-allowed-packages",
+				exempt: func(p *policy.Policy) {
+					p.TypedIdentifierAllowedPackages = []string{
+						"example.com/service",
+					}
+				},
+				exempted: []string{"domain/typed-identifier"},
+			},
+			{
 				name: "outbox-relay-packages",
 				exempt: func(p *policy.Policy) {
 					p.OutboxRelayPackages = []string{"example.com/service"}
@@ -651,6 +662,13 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 					BackendClients: []policy.BackendClientPolicy{
 						{Package: "a/*", AllowedPackages: []string{"b"}},
 					},
+				},
+			},
+			{
+				"domain/typed-identifier",
+				policy.Policy{
+					TypedIdentifierPackages: []string{"a/..."},
+					TypedIdentifierAllowedPackages: []string{"b"},
 				},
 			},
 			{

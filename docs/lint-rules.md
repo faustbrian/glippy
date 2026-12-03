@@ -41,6 +41,7 @@ the documented compatibility policy.
 - [deprecated-ioutil](#deprecated-ioutil)
 - [direct-panic](#direct-panic)
 - [discarded-error](#discarded-error)
+- [domain/typed-identifier](#domaintyped-identifier)
 - [duplicate-condition](#duplicate-condition)
 - [empty-branch](#empty-branch)
 - [errors-as-target](#errors-as-target)
@@ -1851,6 +1852,68 @@ persist(value)
 
 ```go
 if err := persist(value); err != nil { return err }
+```
+
+## domain/typed-identifier
+
+Identifiers declared as bare strings or integers are interchangeable, so a swapped shipment and order ID compiles and becomes a data bug.
+
+Identifiers declared as bare strings or integers are interchangeable, so a swapped shipment and
+order ID compiles and becomes a data bug. Declare a named identifier type such as type ShipmentID
+string, or mark a reviewed wire declaration with //analysis:untyped-identifier and a reason.
+
+Inactive until typed-identifier-packages lists governed packages or /... trees;
+typed-identifier-allowed-packages exempts packages or trees inside them, such as wire DTOs. The rule
+inspects parameters and named results of exported functions and methods of exported types and
+interfaces, and exported fields of exported structs. A name whose last word is id, uuid, or key in
+any case, typed string, int, int64, uint64, []byte, a uuid package's UUID, one pointer to one of
+those, or an alias of one, is reported; keys after a credential word such as api, secret, or signing
+are not. Mark a reviewed wire declaration with //analysis:untyped-identifier and a reason on its own
+line directly above it; a marker without a reason is reported.
+
+Configured by [lint.policy] `typed-identifier-packages` and `typed-identifier-allowed-packages`.
+Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Named types, type parameters, other integer kinds, arrays, slices, maps, embedded fields, function
+  literals, and declared function types are not reported.
+- Struct tags do not exempt a field; move a DTO to an allowed package or mark it.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Declare a named identifier type
+
+**Incorrect**
+
+```go
+func Cancel(ctx context.Context, shipmentID string) error
+```
+
+**Correct**
+
+```go
+func Cancel(ctx context.Context, shipmentID ShipmentID) error
 ```
 
 ## duplicate-condition
