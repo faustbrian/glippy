@@ -5143,6 +5143,10 @@ None.
 
 - Calls through stored function values and arbitrary helpers are not followed; a helper is the
   review boundary.
+- The rule is inactive until both its types and sinks keys are set.
+- Only direct conversions keep the evidence; concatenation, formatting, and other expressions drop
+  it.
+- Values held in interfaces, struct fields, and channels are not tracked.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
@@ -5202,6 +5206,10 @@ None.
 
 - Calls through stored function values and arbitrary helpers are not followed; a helper is the
   normalization boundary.
+- The rule is inactive until both its types and sinks keys are set.
+- Only direct conversions keep the evidence; concatenation, formatting, and other expressions drop
+  it.
+- Values held in interfaces, struct fields, and channels are not tracked.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
