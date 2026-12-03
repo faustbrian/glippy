@@ -34,8 +34,10 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 	want := []string{
 		"context/no-background",
 		"context/no-stored-context",
+		"http/no-default-client",
 		"lifecycle/no-global-goroutine",
 		"lifecycle/no-init",
+		"lifecycle/no-process-control",
 		"security/no-unsafe",
 	}
 	if got := registry.IDs(); !slices.Equal(got, want) {
@@ -164,7 +166,10 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 			{
 				name: "entrypoints",
 				exempt: policy.Policy{Entrypoints: []string{"example.com/service"}},
-				exempted: []string{"context/no-background"},
+				exempted: []string{
+					"context/no-background",
+					"lifecycle/no-process-control",
+				},
 			},
 			{
 				name: "context-owners",
