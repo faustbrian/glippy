@@ -53,7 +53,9 @@ func New() *analysis.Analyzer {
 // PackageMayDeclare reports whether a compiled source may declare a sum type,
 // so packages without the directive never need fact computation.
 func PackageMayDeclare(source []byte) bool {
-	return bytes.Contains(source, []byte(Directive))
+	// go/scanner drops carriage returns from comment text, so the
+	// directive may be split by them in the raw bytes.
+	return bytes.Contains(bytes.ReplaceAll(source, []byte("\r"), nil), []byte(Directive))
 }
 
 // declarationsFact lists a package's sum types and their variant names.

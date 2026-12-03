@@ -45,7 +45,7 @@ func missingSumTypeCaseRule() (rules.Rule, error) {
 				KnownLimitations: []string{
 					"A sum type declared in another package is known only through a direct import of that package, as upstream.",
 					"Variants are the non-generic named types of the declaring package; interface variants are never required.",
-					"Generated files and packages with type errors are excluded.",
+					"Findings in generated files and packages with type errors are excluded. Declarations in generated files still count, but a package made only of generated files exports no declarations while it is itself selected for linting, so its sum types are checked only when it is analyzed as a dependency.",
 				},
 				Examples: []rules.Example{
 					{

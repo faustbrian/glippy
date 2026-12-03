@@ -91,16 +91,16 @@ var notAType = 1
 func TestMissingSumTypeCaseReportsUpstreamScenarios(t *testing.T) {
 	t.Parallel()
 
-	got := runSumTypeRule(t, nil)
+	got := runSumTypeRule(t, "./...", nil)
 	want := []string{
-		"marker/marker.go:4: //sumtype:decl must precede a type declaration",
-		"shape/shape.go:22: interface 'Open' is not sealed (sealing requires at least one unexported method)",
-		"shape/shape.go:25: type 'Number' is not an interface",
-		"shape/shape.go:29: type 'Inner' is not defined at package scope",
-		"shape/shape.go:33: missing cases in type switch of sum type shape.Shape: Triangle",
-		"use/use.go:6: missing cases in type switch of sum type shape.Shape: Square, Triangle",
-		"use/use.go:14: missing cases in type switch of sum type shape.Shape: Square, Triangle",
-		"use/use.go:19: missing cases in type switch of sum type shape.Shape: Square",
+		"marker/marker.go:4:1: //sumtype:decl must precede a type declaration",
+		"shape/shape.go:22:6: interface 'Open' is not sealed (sealing requires at least one unexported method)",
+		"shape/shape.go:25:6: type 'Number' is not an interface",
+		"shape/shape.go:29:7: type 'Inner' is not defined at package scope",
+		"shape/shape.go:33:2: missing cases in type switch of sum type shape.Shape: Triangle",
+		"use/use.go:6:2: missing cases in type switch of sum type shape.Shape: Square, Triangle",
+		"use/use.go:14:2: missing cases in type switch of sum type shape.Shape: Square, Triangle",
+		"use/use.go:19:2: missing cases in type switch of sum type shape.Shape: Square",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf(
@@ -111,24 +111,47 @@ func TestMissingSumTypeCaseReportsUpstreamScenarios(t *testing.T) {
 	}
 }
 
+func TestMissingSumTypeCaseUsesDependencyFacts(t *testing.T) {
+	t.Parallel()
+
+	// Only use/ is selected, so shape/ is a dependency whose facts come
+	// through the //sumtype:decl dependency filter.
+	got := runSumTypeRule(t, "./use", nil)
+	want := []string{
+		"use/use.go:6:2: missing cases in type switch of sum type shape.Shape: Square, Triangle",
+		"use/use.go:14:2: missing cases in type switch of sum type shape.Shape: Square, Triangle",
+		"use/use.go:19:2: missing cases in type switch of sum type shape.Shape: Square",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("dependency diagnostics = %q", got)
+	}
+}
+
 func TestMissingSumTypeCaseOptions(t *testing.T) {
 	t.Parallel()
 
-	got := runSumTypeRule(
-		t,
-		map[string]rules.OptionValue{
-			"default-signifies-exhaustive": rules.BooleanOption(true),
-			"include-shared-interfaces": rules.BooleanOption(true),
-		},
-	)
-	for _, line := range got {
-		if strings.HasPrefix(line, "use/use.go:6:") ||
-			strings.HasPrefix(line, "use/use.go:19:") {
-			t.Fatalf("option-covered switch reported: %q", got)
+	lines := func(got []string) string {
+		var result []string
+		for _, diagnostic := range got {
+			if strings.HasPrefix(diagnostic, "use/") {
+				result = append(result, strings.SplitN(diagnostic, ":", 3)[1])
+			}
 		}
+		return strings.Join(result, ",")
 	}
-	if !strings.Contains(strings.Join(got, "\n"), "use/use.go:14: ") {
-		t.Fatalf("panicking default no longer reported: %q", got)
+	for option, want := range
+		map[string]string{
+			"default-signifies-exhaustive": "14,19",
+			"include-shared-interfaces": "6,14",
+		} {
+		got := runSumTypeRule(
+			t,
+			"./...",
+			map[string]rules.OptionValue{option: rules.BooleanOption(true)},
+		)
+		if lines(got) != want {
+			t.Fatalf("%s reported use lines %s, want %s", option, lines(got), want)
+		}
 	}
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
@@ -143,7 +166,7 @@ func TestMissingSumTypeCaseOptions(t *testing.T) {
 	}
 }
 
-func runSumTypeRule(t *testing.T, options map[string]rules.OptionValue) []string {
+func runSumTypeRule(t *testing.T, pattern string, options map[string]rules.OptionValue) []string {
 	t.Helper()
 	root := t.TempDir()
 	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/sum\n\ngo 1.25.0\n")
@@ -169,7 +192,7 @@ func runSumTypeRule(t *testing.T, options map[string]rules.OptionValue) []string
 		},
 		analysis.PackageLoadOptions{
 			Dir: root,
-			Patterns: []string{"./..."},
+			Patterns: []string{pattern},
 			ModuleMode: analysis.ModuleReadonly,
 		},
 	)
@@ -187,13 +210,16 @@ func runSumTypeRule(t *testing.T, options map[string]rules.OptionValue) []string
 			t.Fatal(err)
 		}
 		for _, diagnostic := range file.Diagnostics {
-			line := strings.Count(string(content[:diagnostic.Range.Start]), "\n") + 1
+			before := string(content[:diagnostic.Range.Start])
+			line := strings.Count(before, "\n") + 1
+			column := len(before) - strings.LastIndex(before, "\n")
 			got = append(
 				got,
 				fmt.Sprintf(
-					"%s:%d: %s",
+					"%s:%d:%d: %s",
 					filepath.ToSlash(relative),
 					line,
+					column,
 					diagnostic.Message,
 				),
 			)
