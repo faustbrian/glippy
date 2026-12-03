@@ -92,6 +92,9 @@ type packageAnalyzerRule struct {
 	admission map[*goanalysis.Analyzer]struct{}
 	dependencyFactFilter *AnalyzerDependencyFactFilter
 	externalFactExecution *AnalyzerExternalFactExecution
+	// policyFactory constructs each runtime graph from [lint.policy]; it is
+	// set only for organization policy rules.
+	policyFactory PolicyAnalyzerFactory
 }
 
 type packageAnalyzerStep struct {

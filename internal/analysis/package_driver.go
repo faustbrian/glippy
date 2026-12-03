@@ -185,6 +185,7 @@ func RunPackages(
 		cachePlan,
 		registry,
 		ordinaryPackageAnalyzers,
+		options.Policy,
 	)
 	if err != nil {
 		return result, err
@@ -212,6 +213,7 @@ func RunPackages(
 			cachePlan,
 			registry,
 			factPackageAnalyzers,
+			options.Policy,
 			packageErrors,
 		)
 		if err != nil {

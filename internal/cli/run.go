@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/completion"
 	"github.com/faustbrian/glippy/internal/config"
 	glippydiff "github.com/faustbrian/glippy/internal/diff"
@@ -1600,13 +1601,7 @@ func formatOptionsForSelection(selection config.Selection) (glippyformat.Options
 			err,
 		)
 	}
-	loaded, err := config.Load(
-		selection,
-		config.ParseOptions{
-			KnownRules: registry.IDs(),
-			RuleOptions: registry.OptionSchemas(),
-		},
-	)
+	loaded, err := config.Load(selection, configParseOptions(registry))
 	if err != nil {
 		return glippyformat.Options{}, configurationErrorExitCode(err), err
 	}
@@ -1615,6 +1610,16 @@ func formatOptionsForSelection(selection config.Selection) (glippyformat.Options
 		TabWidth: loaded.Format.TabWidth,
 		FitBudget: defaultFormatOptions.FitBudget,
 	}, ExitSuccess, nil
+}
+
+// configParseOptions validates configuration against the registry: rule IDs,
+// rule options, and the [lint.policy] fields every policy rule owns.
+func configParseOptions(registry *rules.Registry) config.ParseOptions {
+	return config.ParseOptions{
+		KnownRules: registry.IDs(),
+		RuleOptions: registry.OptionSchemas(),
+		ValidatePolicy: analysis.PolicyValidator(registry),
+	}
 }
 
 func configurationErrorExitCode(err error) int {

@@ -14,6 +14,7 @@ import (
 	goanalysis "golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/packages"
 
+	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -100,6 +101,7 @@ func runPackageAnalyzers(
 	cachePlan *packageCachePlan,
 	registry *rules.Registry,
 	selection []rules.Selection,
+	configured policy.Policy,
 ) ([]rules.Diagnostic, error) {
 	if len(selection) == 0 {
 		return []rules.Diagnostic{}, nil
@@ -119,7 +121,7 @@ func runPackageAnalyzers(
 	if loaded.Requirement < rules.RequireTypes {
 		return nil, fmt.Errorf("package analyzer execution requires a typed package load")
 	}
-	active, err := preparePackageAnalyzers(registry, selection)
+	active, err := preparePackageAnalyzers(registry, selection, configured)
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +136,12 @@ func runPackageAnalyzers(
 	owners := make(map[string]string, len(ownedFiles))
 	for _, owned := range ownedFiles {
 		owners[owned.file.path] = owned.package_.ID
+	}
+	ordinaryPackages := make(map[string]struct{}, len(packages_))
+	for _, pkg := range packages_ {
+		if pkg.ForTest == "" {
+			ordinaryPackages[pkg.ID] = struct{}{}
+		}
 	}
 
 	diagnostics := make([]rules.Diagnostic, 0)
@@ -153,6 +161,10 @@ func runPackageAnalyzers(
 				return nil, err
 			}
 			if pkg.IllTyped && !analyzer.metadata.RunDespiteTypeErrors {
+				continue
+			}
+			excludeTests := excludesTestVariants(analyzer.metadata)
+			if excludeTests && !analyzesProductionSources(pkg, ordinaryPackages) {
 				continue
 			}
 			if !packageAnalyzerOwnsEligibleFile(
@@ -183,6 +195,9 @@ func runPackageAnalyzers(
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", analyzer.metadata.ID, err)
 			}
+			if excludeTests {
+				produced = withoutTestFileDiagnostics(produced)
+			}
 			diagnostics = append(diagnostics, produced...)
 		}
 	}
@@ -197,6 +212,7 @@ func runPackageFactAnalyzers(
 	cachePlan *packageCachePlan,
 	registry *rules.Registry,
 	selection []rules.Selection,
+	configured policy.Policy,
 	packageErrors bool,
 ) ([]rules.Diagnostic, error) {
 	if len(selection) == 0 {
@@ -211,7 +227,7 @@ func runPackageFactAnalyzers(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	active, err := preparePackageAnalyzers(registry, selection)
+	active, err := preparePackageAnalyzers(registry, selection, configured)
 	if err != nil {
 		return nil, err
 	}
@@ -266,6 +282,7 @@ func runPackageFactAnalyzers(
 func preparePackageAnalyzers(
 	registry *rules.Registry,
 	selection []rules.Selection,
+	configured policy.Policy,
 ) ([]activePackageAnalyzer, error) {
 	ordered := slices.Clone(selection)
 	sort.Slice(
@@ -323,7 +340,7 @@ func preparePackageAnalyzers(
 				selected.ID,
 			)
 		}
-		adapted, err := adapted.forRun(selected.Options)
+		adapted, err := adapted.forRun(selected.Options, configured)
 		if err != nil {
 			return nil, fmt.Errorf("selected package analyzer %q: %w", selected.ID, err)
 		}
@@ -339,22 +356,34 @@ func preparePackageAnalyzers(
 	return result, nil
 }
 
-func (r *packageAnalyzerRule) forRun(options rules.OptionSet) (*packageAnalyzerRule, error) {
+func (r *packageAnalyzerRule) forRun(
+	options rules.OptionSet,
+	configured policy.Policy,
+) (*packageAnalyzerRule, error) {
 	if r.factory == nil {
 		return r, nil
 	}
-	instance, err := callAnalyzerFactory(r.factory)
-	if err != nil {
-		return nil, err
-	}
-	if err := validateAnalyzerFactoryInstance(
-		instance,
-		r.analyzer.Name,
-		r.contract,
-		r.admission,
-	);
-		err != nil {
-		return nil, err
+	var instance *goanalysis.Analyzer
+	var err error
+	if r.policyFactory != nil {
+		instance, err = r.policyInstance(configured)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		instance, err = callAnalyzerFactory(r.factory)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateAnalyzerFactoryInstance(
+			instance,
+			r.analyzer.Name,
+			r.contract,
+			r.admission,
+		);
+			err != nil {
+			return nil, err
+		}
 	}
 	if err := bindAnalyzerFlags(
 		instance,
@@ -377,6 +406,7 @@ func (r *packageAnalyzerRule) forRun(options rules.OptionSet) (*packageAnalyzerR
 	runtime.analyzer = snapshot
 	runtime.steps = steps
 	runtime.factory = nil
+	runtime.policyFactory = nil
 	return &runtime, nil
 }
 
