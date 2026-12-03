@@ -49,8 +49,8 @@ recorded these further divergence classes:
 7. uniform spacing around binary operators, where gofmt drops the spaces
    around higher-precedence operators, as in `2*x + n`;
 8. byte-preserved multiline block comments and `//nolint`-preserved statements
-   whose enclosing nesting depth Glippy changes keep their source continuation
-   indentation, which gofmt re-indents; and
+   placed at a column other than their source column keep their source
+   continuation indentation, which gofmt re-indents; and
 9. continuation indentation of names in a comment-forced broken struct field
    name list, which gofmt removes.
 

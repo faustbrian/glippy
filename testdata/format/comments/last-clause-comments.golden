@@ -7,6 +7,7 @@ func classify(value int, ready chan int) {
 		// Case-aligned comment before the closing brace.
 	}
 	switch value {
+	// Body-indented comment before the first clause.
 	case 1:
 		work()
 		// Body-indented comment before the closing brace.

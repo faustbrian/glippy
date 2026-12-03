@@ -9,3 +9,9 @@ func generic[FirstTypeParameter any, SecondTypeParameter comparable, ThirdTypePa
 var literal = func(firstParameterWithALongName int, secondParameterWithALongName string, third bool, fourth bool) {}
 
 var short = func() {}
+
+func suppressed(
+	first int, //nolint:unused
+	second int,
+) {
+}

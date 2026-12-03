@@ -243,8 +243,8 @@ classes. The audit found these defects, now corrected with fixtures in
   indentation. It now stays at body indentation, which is also gofmt's
   placement.
 - An empty `if`, `else`, `for`, `switch`, type switch, or plain block rendered
-  as `{}`. It now closes on the next line, as gofmt prints it. Function
-  bodies, function literals, and `select {}` keep `{}`.
+  as `{}`. It now closes on the next line, as gofmt prints it.
+  `select {}` keeps `{}`; empty function bodies follow the rule below.
 - A trailing comment made the renderer treat the line as full, so the last
   breakable construct of the statement broke even when it fit. A trailing
   comment no longer narrows the line.

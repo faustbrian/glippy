@@ -2100,7 +2100,10 @@ func (l *lowerer) statementRange(
 				return nil, errors.New("following statement has no physical offset")
 			}
 		}
-		if len(leading) > 0 && statementIsOutdented(statement) {
+		// Gofmt keeps comments at body indentation only before a label or
+		// a clause that follows another clause.
+		if len(leading) > 0 &&
+			(statementIsLabel(statement) || index > 0 && statementIsClause(statement)) {
 			bodyLevel, err := l.outdentedStatementBodyLevelComments(leading, statement)
 			if err != nil {
 				return nil, err
@@ -2300,6 +2303,11 @@ func statementIsOutdented(statement ast.Stmt) bool {
 	default:
 		return false
 	}
+}
+
+func statementIsLabel(statement ast.Stmt) bool {
+	_, labeled := statement.(*ast.LabeledStmt)
+	return labeled
 }
 
 func statementIsClause(statement ast.Stmt) bool {
@@ -3507,57 +3515,53 @@ func (l *lowerer) caseClauseHeader(clause *ast.CaseClause, colon int) (doc.ID, e
 				),
 			)
 		} else if len(beforeCurrent) > 0 {
-			// A block comment keeps the source line it shares with the comma
-			// or with the next expression. Joining both lines would move a
+			// When the comma and the next expression are on different source
+			// lines, each block comment keeps the line it shares with the
+			// comma or with the next expression. Joining them would move a
 			// comment that trails one expression to lead the other, which
 			// gofmt then reattaches across the comma.
-			afterComma := l.samePhysicalLine(
-				comma.Range.End,
-				beforeCurrent[0].Range.Start,
-			)
-			beforeNext := l.samePhysicalLine(
-				beforeCurrent[len(beforeCurrent) - 1].Range.End,
-				current.start,
-			)
-			if !afterComma || !beforeNext {
-				comments, err := l.inlineCommentsWithSpacing(
-					beforeCurrent,
-					afterComma,
-					!afterComma && beforeNext,
-				)
-				if err != nil {
-					return doc.ID{}, err
+			if !l.samePhysicalLine(comma.Range.End, current.start) {
+				split := 0
+				for split < len(beforeCurrent) &&
+					l.samePhysicalLine(
+						comma.Range.End,
+						beforeCurrent[split].Range.Start,
+					) {
+					split++
 				}
-				var next doc.ID
-				switch {
-				case afterComma:
-					next = l.arena.Indent(
-						l.arena.Concat(
-							l.arena.HardLine(),
-							current.document,
-						),
+				onComma, onNext := beforeCurrent[:split], beforeCurrent[split:]
+				if len(onComma) > 0 {
+					commaDocument, err := l.inlineCommentsWithSpacing(
+						onComma,
+						true,
+						false,
 					)
-					parts = append(parts, comments, next)
-				case beforeNext:
-					next = l.arena.Indent(
-						l.arena.Concat(
-							l.arena.HardLine(),
-							comments,
-							current.document,
-						),
-					)
-					parts = append(parts, next)
-				default:
-					next = l.arena.Indent(
-						l.arena.Concat(
-							l.arena.HardLine(),
-							comments,
-							l.arena.HardLine(),
-							current.document,
-						),
-					)
-					parts = append(parts, next)
+					if err != nil {
+						return doc.ID{}, err
+					}
+					parts = append(parts, commaDocument)
 				}
+				line := []doc.ID{l.arena.HardLine()}
+				if len(onNext) > 0 {
+					joined := l.samePhysicalLine(
+						onNext[len(onNext) - 1].Range.End,
+						current.start,
+					)
+					nextDocument, err := l.inlineCommentsWithSpacing(
+						onNext,
+						false,
+						joined,
+					)
+					if err != nil {
+						return doc.ID{}, err
+					}
+					line = append(line, nextDocument)
+					if !joined {
+						line = append(line, l.arena.HardLine())
+					}
+				}
+				line = append(line, current.document)
+				parts = append(parts, l.arena.Indent(l.arena.Concat(line...)))
 				continue
 			}
 			beforeCurrentDocument, err := l.inlineComments(beforeCurrent, true)

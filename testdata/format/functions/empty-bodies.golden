@@ -26,3 +26,9 @@ var literal = func(
 }
 
 var short = func() {}
+
+func suppressed(
+	first int, //nolint:unused
+	second int,
+) {
+}

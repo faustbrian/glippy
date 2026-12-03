@@ -7,7 +7,8 @@ func classify(x int) {
 		/* leads c */ c,
 		d,
 		/* own line */
-		e, f:
+		e, /* trails e */
+		/* leads f */ f:
 		g()
 	}
 }

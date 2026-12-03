@@ -491,6 +491,7 @@ func (a *Arena) RenderWithMarkers(root ID, options Options) (RenderResult, error
 			if value.text != "" {
 				writeIndent()
 				output.WriteString(value.text)
+				lines += strings.Count(value.text, "\n")
 				column = advanceColumn(column, value.text, options.TabWidth)
 			}
 		case kindConcat:
@@ -799,9 +800,12 @@ func (a *Arena) fits(remaining int, options Options, continuation []command, fir
 			// the next line boundary and does not narrow the current line.
 			suffixPending = true
 		case kindLineSuffixBoundary:
-			if suffixPending {
-				return remaining >= 0
+			// The renderer may hold suffixes from before this simulation, so
+			// a boundary without a simulated suffix stays conservative.
+			if !suffixPending {
+				return false
 			}
+			return remaining >= 0
 		case kindTailAfterBody:
 			stack = append(
 				stack,
