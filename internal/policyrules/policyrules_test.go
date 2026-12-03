@@ -34,6 +34,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 	registry := registry(t)
 	want := []string{
 		"api/interface-placement",
+		"context/blocking-api-context",
 		"context/no-background",
 		"context/no-stored-context",
 		"http/client-timeout",
@@ -42,6 +43,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"lifecycle/no-global-goroutine",
 		"lifecycle/no-init",
 		"lifecycle/no-process-control",
+		"safety/no-mutable-global",
 		"security/no-unsafe",
 		"security/sensitive-sink",
 	}
@@ -85,6 +87,10 @@ import (
 type Token string
 
 type Client interface{ Call() }
+
+var clients = map[string]int{}
+
+func Load(id string) error { return nil }
 
 func New() *holder {
 	go func() {}()
@@ -175,6 +181,15 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 	base := func() policy.Policy {
 		return policy.Policy{
 			InterfaceProviderPackages: []string{"example.com/service"},
+			MutableGlobals: []policy.MutableGlobalPolicy{
+				{Package: "example.com/service"},
+			},
+			Packages: []policy.PackagePolicy{
+				{
+					Pattern: "example.com/service",
+					BlockingFunctions: []string{"Load"},
+				},
+			},
 			Constructors: []policy.ConstructorPolicy{
 				{Package: "example.com/service", Symbols: []string{"New"}},
 			},
@@ -255,6 +270,20 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"lifecycle/no-constructor-goroutine"},
 			},
 			{
+				name: "mutable-globals",
+				exempt: func(p *policy.Policy) {
+					p.MutableGlobals = nil
+				},
+				exempted: []string{"safety/no-mutable-global"},
+			},
+			{
+				name: "packages blocking-functions",
+				exempt: func(p *policy.Policy) {
+					p.Packages = nil
+				},
+				exempted: []string{"context/blocking-api-context"},
+			},
+			{
 				name: "sensitive-types",
 				exempt: func(p *policy.Policy) {
 					p.SensitiveTypes = nil
@@ -293,6 +322,26 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 			{
 				"http/client-timeout",
 				policy.Policy{HTTPTimeoutExceptions: []string{"a/*"}},
+			},
+			{
+				"safety/no-mutable-global",
+				policy.Policy{
+					MutableGlobals: []policy.MutableGlobalPolicy{
+						{Package: "a/..."},
+						{Package: "a/b"},
+					},
+				},
+			},
+			{
+				"context/blocking-api-context",
+				policy.Policy{
+					Packages: []policy.PackagePolicy{
+						{
+							Pattern: "a",
+							BlockingFunctions: []string{"bad symbol"},
+						},
+					},
+				},
 			},
 			{
 				"api/interface-placement",

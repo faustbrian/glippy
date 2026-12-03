@@ -4,10 +4,12 @@ import (
 	goanalysis "golang.org/x/tools/go/analysis"
 
 	"github.com/faustbrian/glippy/internal/policy"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/blockingcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/constructorgoroutine"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/globalgoroutine"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/httpclienttimeout"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/interfaceplacement"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/mutableglobal"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nobackground"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nodefaulthttp"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/noinit"
@@ -43,6 +45,38 @@ var definitions = []definition{
 		},
 		limitations: []string{
 			"Constraint-only interfaces, unexported interfaces, and local declarations are accepted.",
+		},
+	},
+	{
+		rule: blockingcontext.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			var policies []blockingcontext.Policy
+			for _, packagePolicy := range configured.Packages {
+				if len(packagePolicy.BlockingFunctions) == 0 {
+					continue
+				}
+				policies = append(
+					policies,
+					blockingcontext.Policy{
+						Package: packagePolicy.Pattern,
+						Functions: packagePolicy.BlockingFunctions,
+					},
+				)
+			}
+			return blockingcontext.New(blockingcontext.Options{Policies: policies})
+		},
+		policyKeys: []string{"packages"},
+		owner: "platform-runtime",
+		documentation: "The exported functions or Type.Method symbols listed in blocking-functions on " +
+			"an exact [[lint.policy.packages]] entry must accept a context. Context-compatible " +
+			"parameter types are resolved semantically.",
+		example: rules.Example{
+			Title: "Accept the caller's context",
+			Incorrect: "func Load(id string) error",
+			Correct: "func Load(ctx context.Context, id string) error",
+		},
+		limitations: []string{
+			"Only the listed symbols are checked; other blocking functions are not inferred.",
 		},
 	},
 	{
@@ -228,6 +262,33 @@ var definitions = []definition{
 			"Only the exact packages in entrypoints are exempt; package trees are not.",
 			"Only direct calls are reported: calls through a function value, log.Panic, " +
 				"runtime.Goexit, and syscall.Exit are not.",
+		},
+	},
+	{
+		rule: mutableglobal.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			var policies []mutableglobal.Policy
+			for _, mutable := range configured.MutableGlobals {
+				policies = append(policies, mutableglobal.Policy(mutable))
+			}
+			return mutableglobal.New(mutableglobal.Options{Policies: policies})
+		},
+		policyKeys: []string{"mutable-globals"},
+		owner: "platform-architecture",
+		overlaps: "golangci-lint gochecknoglobals owns a blanket style prohibition; disable it for " +
+			"packages governed by this rule to avoid duplicate diagnostics.",
+		documentation: "Package variables whose effective type is a pointer, slice, map, channel, " +
+			"function, non-error interface, struct, array, or unsafe.Pointer are reported in the exact " +
+			"packages or trailing /... trees listed in mutable-globals; overlapping entries are " +
+			"rejected. Scalars, constants, and error sentinels are accepted.",
+		example: rules.Example{
+			Title: "Inject shared state",
+			Incorrect: "var clients = map[string]*Client{}",
+			Correct: "var defaultPort = 443",
+		},
+		limitations: []string{
+			"The rule is inactive until mutable-globals lists a package.",
+			"It does not decide whether a composite value is actually mutated at runtime.",
 		},
 	},
 	{

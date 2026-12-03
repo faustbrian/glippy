@@ -22,6 +22,7 @@ the documented compatibility policy.
 - [context-cancel-leak](#context-cancel-leak)
 - [context-key](#context-key)
 - [context-todo](#context-todo)
+- [context/blocking-api-context](#contextblocking-api-context)
 - [context/no-background](#contextno-background)
 - [context/no-stored-context](#contextno-stored-context)
 - [contradictory-condition](#contradictory-condition)
@@ -109,6 +110,7 @@ the documented compatibility policy.
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
+- [safety/no-mutable-global](#safetyno-mutable-global)
 - [security/no-unsafe](#securityno-unsafe)
 - [security/sensitive-sink](#securitysensitive-sink)
 - [self-assignment](#self-assignment)
@@ -830,6 +832,59 @@ result, err := load(context.TODO())
 
 ```go
 result, err := load(ctx)
+```
+
+## context/blocking-api-context
+
+Blocking APIs without context cannot propagate cancellation or deadlines.
+
+Blocking APIs without context cannot propagate cancellation or deadlines. Accept context.Context and
+propagate it through blocking operations.
+
+The exported functions or Type.Method symbols listed in blocking-functions on an exact
+[[lint.policy.packages]] entry must accept a context. Context-compatible parameter types are
+resolved semantically.
+
+Configured by [lint.policy] `packages`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the listed symbols are checked; other blocking functions are not inferred.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Accept the caller's context
+
+**Incorrect**
+
+```go
+func Load(id string) error
+```
+
+**Correct**
+
+```go
+func Load(ctx context.Context, id string) error
 ```
 
 ## context/no-background
@@ -5411,6 +5466,64 @@ file, err := os.Open(path)
 if err != nil { return err }
 _, err = file.Read(buffer)
 file.Close()
+```
+
+## safety/no-mutable-global
+
+Composite package variables hide shared ownership and mutable process state.
+
+Composite package variables hide shared ownership and mutable process state. Construct the state
+explicitly and inject its owner into dependent components.
+
+Package variables whose effective type is a pointer, slice, map, channel, function, non-error
+interface, struct, array, or unsafe.Pointer are reported in the exact packages or trailing /...
+trees listed in mutable-globals; overlapping entries are rejected. Scalars, constants, and error
+sentinels are accepted.
+
+golangci-lint gochecknoglobals owns a blanket style prohibition; disable it for packages governed by
+this rule to avoid duplicate diagnostics.
+
+Configured by [lint.policy] `mutable-globals`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule is inactive until mutable-globals lists a package.
+- It does not decide whether a composite value is actually mutated at runtime.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Inject shared state
+
+**Incorrect**
+
+```go
+var clients = map[string]*Client{}
+```
+
+**Correct**
+
+```go
+var defaultPort = 443
 ```
 
 ## security/no-unsafe
