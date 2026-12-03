@@ -7,6 +7,7 @@ format: line-width=100 tab-width=8
 profile: default
 presets: correctness
 warnings-as-errors: false
+fail-on: warn
 path overrides: configured=0 matched=none path=.
 rule append-no-values: warn (profile default)
 rule atomic-update-assignment: warn (profile default)
@@ -91,6 +92,7 @@ format: line-width=100 tab-width=8
 profile: recommended
 presets: correctness
 warnings-as-errors: false
+fail-on: warn
 path overrides: configured=0 matched=none path=.
 rule almost-swapped: warn (profile recommended)
 rule append-no-values: warn (profile recommended)
@@ -194,6 +196,7 @@ format: line-width=100 tab-width=8
 profile: strict
 presets: correctness,suspicious,performance,complexity,style
 warnings-as-errors: false
+fail-on: warn
 path overrides: configured=0 matched=none path=.
 rule almost-swapped: warn (profile strict)
 rule append-no-values: warn (profile strict)
@@ -328,6 +331,7 @@ format: line-width=100 tab-width=8
 profile: pedantic
 presets: correctness,suspicious,performance,complexity,style,pedantic
 warnings-as-errors: false
+fail-on: warn
 path overrides: configured=0 matched=none path=.
 rule almost-swapped: warn (profile pedantic)
 rule append-no-values: warn (profile pedantic)

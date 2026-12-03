@@ -1505,6 +1505,7 @@ func lintOptionsForSelection(
 			ProfileRules: loaded.Lint.ProfileRules,
 			Presets: loaded.Lint.Presets,
 			WarningsAsErrors: loaded.Lint.WarningsAsErrors,
+			AdvisoryWarnings: loaded.Lint.FailOn == config.SeverityError,
 			Overrides: loaded.Lint.Rules,
 			RuleOptions: loaded.Lint.RuleOptions,
 			PathRoot: pathRoot,
@@ -2597,7 +2598,7 @@ func lintFixExitCode(executions []lintFixExecution) int {
 
 func lintResultExitCode(results []analysis.Result) int {
 	for _, result := range results {
-		if len(result.Diagnostics) > 0 ||
+		if hasFailingDiagnostic(result) ||
 			len(result.BaselineProblems) > 0 ||
 			len(result.SuppressionProblems) > 0 ||
 			len(result.UnusedSuppressions) > 0 {
@@ -2605,6 +2606,19 @@ func lintResultExitCode(results []analysis.Result) int {
 		}
 	}
 	return ExitSuccess
+}
+
+// hasFailingDiagnostic reports whether a visible diagnostic produces the
+// findings outcome. Every visible diagnostic does, except a warn diagnostic in
+// a result whose configuration sets lint.fail-on = "error".
+func hasFailingDiagnostic(result analysis.Result) bool {
+	for _, diagnostic := range result.Diagnostics {
+		advisory := result.AdvisoryWarnings && diagnostic.Severity == rules.SeverityWarn
+		if !advisory {
+			return true
+		}
+	}
+	return false
 }
 
 func lintPackageResultExitCode(result analysis.PackageResult) int {

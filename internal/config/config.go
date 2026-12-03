@@ -171,6 +171,10 @@ type Lint struct {
 	ProfileRules map[string]Severity
 	Presets []Preset
 	WarningsAsErrors bool
+	// FailOn is the lowest visible diagnostic severity that produces the
+	// findings outcome: SeverityWarn (the default) or SeverityError. It only
+	// decides the outcome, so it is not part of the configuration identity.
+	FailOn Severity
 	Rules map[string]Severity
 	RuleOptions map[string]rules.OptionSet
 	Overrides []LintOverride
@@ -267,6 +271,7 @@ type lintConfig struct {
 	Preset *string `toml:"preset"`
 	Presets []string `toml:"presets"`
 	WarningsAsErrors *bool `toml:"warnings-as-errors"`
+	FailOn *string `toml:"fail-on"`
 	Rules map[string]string `toml:"rules"`
 	RuleOptions map[string]map[string]any `toml:"rule-options"`
 	Overrides []lintOverrideConfig `toml:"overrides"`
@@ -309,6 +314,7 @@ func Defaults() Config {
 		Lint: Lint{
 			Rules: make(map[string]Severity),
 			RuleOptions: make(map[string]rules.OptionSet),
+			FailOn: SeverityWarn,
 			Baseline: Baseline{ReportStale: true},
 		},
 		Cache: Cache{MaxEntries: DefaultCacheMaxEntries, MaxBytes: DefaultCacheMaxBytes},
@@ -598,6 +604,19 @@ func Parse(path string, input []byte, options ParseOptions) (Config, error) {
 	}
 	if decoded.Lint.WarningsAsErrors != nil {
 		result.Lint.WarningsAsErrors = *decoded.Lint.WarningsAsErrors
+	}
+	if decoded.Lint.FailOn != nil {
+		failOn := Severity(*decoded.Lint.FailOn)
+		if failOn != SeverityWarn && failOn != SeverityError {
+			return Config{}, semanticError(
+				path,
+				"lint.fail-on must be %q or %q, got %q",
+				SeverityWarn,
+				SeverityError,
+				failOn,
+			)
+		}
+		result.Lint.FailOn = failOn
 	}
 	if decoded.Lint.Baseline.Path != nil {
 		if !baseline.ValidPath(*decoded.Lint.Baseline.Path) {

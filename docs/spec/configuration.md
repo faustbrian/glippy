@@ -69,6 +69,7 @@ contract-files = [".glippy-contracts.toml"]
 [lint]
 profile = "strict"
 warnings-as-errors = false
+fail-on = "warn"
 
 [lint.suppressions]
 require-reason = false
@@ -143,6 +144,18 @@ escalate every enabled rule whose final severity after group selection and
 per-rule overrides is `warn` to `error`. It MUST NOT enable an `off` rule or
 alter an existing `error`. The resolved escalation policy and normalized group
 set MUST contribute to configuration and cache identity.
+
+`lint.fail-on` MUST be `warn` or `error` and MUST default to `warn`. It names
+the lowest visible diagnostic severity that produces the `findings` outcome.
+With `warn`, every visible diagnostic is a finding. With `error`, a visible
+`warn` diagnostic MUST still be reported by every reporter but MUST NOT by
+itself produce the `findings` outcome or exit status 1; visible `error`
+diagnostics, baseline problems, suppression problems, and unused suppressions
+still do. Warning escalation and command-line lint levels apply first, so
+`warnings-as-errors = true` or `-D warnings` makes every enabled warning fail
+again. Because the field decides only the outcome, it MUST NOT contribute to
+configuration or cache identity. It maps go-analysis advisory status onto
+`warn` and blocking status onto `error` (ADR 0023).
 
 Policy precedence is profile composition, explicit `lint.rules`, matching
 `lint.overrides` in declaration order, `--only` and `--except` filtering,
