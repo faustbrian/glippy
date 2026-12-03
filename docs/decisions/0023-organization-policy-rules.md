@@ -205,9 +205,10 @@ evidence = "zero findings across the application corpus; see evidence file"
 ```
 
 `version` is a semantic version and `evidence` is non-empty, exactly as in
-go-analysis. Path overrides and command-line levels are invocation or
-subtree policy and do not require records; only the project-wide
-`lint.rules` severity is the promotion decision. Records enter canonical
+go-analysis. Path overrides, command-line levels, and warning escalation are
+invocation, subtree, or project-wide escalation policy and do not require
+records; only the project-wide `lint.rules` severity is the promotion
+decision. Records enter canonical
 configuration identity and `config show`.
 
 Reason: the records are the reviewed governance evidence for every blocking

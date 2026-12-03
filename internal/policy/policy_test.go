@@ -126,6 +126,9 @@ func TestPolicyCloneIsIndependent(t *testing.T) {
 			},
 		},
 		AdapterRoots: []string{"example.com/adapter"},
+		Promotions: map[string]policy.Promotion{
+			"lifecycle/no-init": {Version: "1.0.0", Evidence: "reviewed"},
+		},
 	}
 	clone := original.Clone()
 	if !bytes.Equal(clone.CanonicalBytes(), original.CanonicalBytes()) ||
@@ -136,10 +139,15 @@ func TestPolicyCloneIsIndependent(t *testing.T) {
 	clone.SensitiveSinks[0].Arguments[0] = 9
 	*clone.SensitiveSinks[0].VariadicFrom = 9
 	clone.AdapterRoots[0] = "changed"
+	clone.Promotions["lifecycle/no-init"] = policy.Promotion{
+		Version: "2.0.0",
+		Evidence: "changed",
+	}
 	if original.Entrypoints[0] != "example.com/cmd" ||
 		original.SensitiveSinks[0].Arguments[0] != 0 ||
 		variadic != 1 ||
-		original.AdapterRoots[0] != "example.com/adapter" {
+		original.AdapterRoots[0] != "example.com/adapter" ||
+		original.Promotions["lifecycle/no-init"].Version != "1.0.0" {
 		t.Fatalf("Clone() shares state with the original: %#v", original)
 	}
 	if (policy.Policy{}).Clone().AdapterRoots != nil {

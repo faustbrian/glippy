@@ -389,7 +389,9 @@ evidence = "zero findings across the application corpus"
 ```
 
 Path overrides and command-line lint levels are subtree or invocation policy,
-not promotions, and need no record. Rolling a promotion back sets the rule to
+not promotions, and need no record. `lint.warnings-as-errors` is an escalation
+of every warning, not a promotion, and also needs none; a project that keeps
+policy rules advisory under `fail-on = "error"` therefore leaves it off. Rolling a promotion back sets the rule to
 `warn` and removes its record in the same change. `glippy config show` prints
 `lint.policy: configured` and every promotion record when a policy is
 configured, and nothing about policy otherwise. A configured policy MUST

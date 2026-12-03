@@ -723,7 +723,8 @@ func Parse(path string, input []byte, options ParseOptions) (Config, error) {
 		}
 		result.Lint.Rules[rule] = severity
 	}
-	if err := validatePromotions(result.Lint.Rules, result.Lint.Policy.Promotions); err != nil {
+	if err := validatePromotions(result.Lint.Rules, result.Lint.Policy.Promotions, knownRules);
+		err != nil {
 		return Config{}, semanticError(path, "%v", err)
 	}
 	for index, override := range decoded.Lint.Overrides {
@@ -911,6 +912,7 @@ func (c Config) LintForExecution() Lint {
 func validatePromotions(
 	configured map[string]Severity,
 	promotions map[string]policy.Promotion,
+	knownRules map[string]struct{},
 ) error {
 	ruleIDs := make([]string, 0, len(configured))
 	for ruleID := range configured {
@@ -933,6 +935,9 @@ func validatePromotions(
 	}
 	sort.Strings(promotedIDs)
 	for _, ruleID := range promotedIDs {
+		if _, known := knownRules[ruleID]; !known {
+			return fmt.Errorf("unknown lint rule %q in lint.policy.promotions", ruleID)
+		}
 		if !rules.IsPolicyRuleID(ruleID) {
 			return fmt.Errorf(
 				"promotion for %q names a rule outside the policy group",

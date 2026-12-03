@@ -19,7 +19,11 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parsed, err := config.Parse("policy-complete.toml", input, config.ParseOptions{})
+	parsed, err := config.Parse(
+		"policy-complete.toml",
+		input,
+		config.ParseOptions{KnownRules: []string{"lifecycle/no-init"}},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,6 +168,12 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 			{Name: "orders", MayImport: []string{"shared"}},
 			{Name: "shared"},
 		},
+		Promotions: map[string]policy.Promotion{
+			"lifecycle/no-init": {
+				Version: "1.0.0",
+				Evidence: "zero findings across the owned corpus",
+			},
+		},
 	}
 	if !reflect.DeepEqual(parsed.Lint.Policy, want) {
 		t.Fatalf("Lint.Policy =\n%#v\nwant\n%#v", parsed.Lint.Policy, want)
@@ -275,6 +285,31 @@ func TestLintPolicyEntersIdentityOnlyWhenConfigured(t *testing.T) {
 	emptyTable := parse("[lint.policy]\n")
 	emptyLists := parse("[lint.policy]\nentrypoints = []\ncontext-owners = []\n")
 	configured := parse("[lint.policy]\nentrypoints = [\"example.com/cmd/a\"]\n")
+	promotionRules := config.ParseOptions{KnownRules: []string{"lifecycle/no-init"}}
+	promoted := func(evidence string) config.Config {
+		t.Helper()
+		parsed, err := config.Parse(
+			"policy.toml",
+			[]byte(
+				"version = 1\n[lint.rules]\n\"lifecycle/no-init\" = \"error\"\n" +
+					"[lint.policy.promotions.\"lifecycle/no-init\"]\nversion = \"1.0.0\"\n" +
+					"evidence = \"" +
+					evidence +
+					"\"\n",
+			),
+			promotionRules,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return parsed
+	}
+	if bytes.Equal(promoted("first").CanonicalBytes(), promoted("second").CanonicalBytes()) {
+		t.Fatal("promotion evidence did not enter configuration identity")
+	}
+	if promoted("first").Lint.Policy.IsZero() {
+		t.Fatal("a policy with only promotion records is IsZero")
+	}
 	changed := parse("[lint.policy]\nentrypoints = [\"example.com/cmd/b\"]\n")
 
 	if !bytes.Equal(withoutTable.CanonicalBytes(), emptyTable.CanonicalBytes()) {
@@ -349,6 +384,12 @@ func TestParseRequiresPromotionRecordsForExactlyBlockingPolicyRules(t *testing.T
 			want: `promotion for "lifecycle/no-init" requires lint.rules to set it to error`,
 		},
 		{
+			name: "record for unknown rule",
+			input: "[lint.policy.promotions.\"lifecycle/no-inti\"]\nversion = \"1.0.0\"\n" +
+				"evidence = \"reviewed\"\n",
+			want: `unknown lint rule "lifecycle/no-inti" in lint.policy.promotions`,
+		},
+		{
 			name: "record for native rule",
 			input: "[lint.rules]\nnil-error-wrap = \"error\"\n" +
 				"[lint.policy.promotions.nil-error-wrap]\nversion = \"1.0.0\"\nevidence = \"reviewed\"\n",
@@ -388,6 +429,22 @@ func TestParseRequiresPromotionRecordsForExactlyBlockingPolicyRules(t *testing.T
 					t.Fatalf("Parse() error = %v, want %q", err, test.want)
 				}
 			},
+		)
+	}
+
+	escalated, err := config.Parse(
+		"policy.toml",
+		[]byte(
+			"version = 1\n[lint]\nwarnings-as-errors = true\n" +
+				"[lint.rules]\n\"context/no-background\" = \"warn\"\n",
+		),
+		known,
+	)
+	if err != nil || len(escalated.Lint.Policy.Promotions) != 0 {
+		t.Fatalf(
+			"warning escalation promotion requirement = %#v, %v",
+			escalated.Lint.Policy,
+			err,
 		)
 	}
 
