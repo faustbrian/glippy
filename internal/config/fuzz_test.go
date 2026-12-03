@@ -19,6 +19,19 @@ func FuzzParseDeterministic(f *testing.F) {
 	)
 	f.Add([]byte("version = 1\n[lint.suppressions]\nexpiry-cutoff = \"2026-08-11\"\n"))
 	f.Add([]byte("version = 1\n[lint.suppressions]\nexpiry-cutoff = \"2026-02-30\"\n"))
+	f.Add(
+		[]byte(
+			"version = 1\n[lint.policy]\nentrypoints = [\"example.com/cmd\"]\n" +
+				"[[lint.policy.sensitive-sinks]]\npackage = \"fmt\"\nsymbol = \"Sprintf\"\n" +
+				"arguments = []\nvariadic-from = 1\n",
+		),
+	)
+	f.Add(
+		[]byte(
+			"version = 1\n[[lint.policy.packages]]\npattern = \"example.com/a/...\"\n" +
+				"allow-imports = [\"example.com/b\"]\n",
+		),
+	)
 	f.Add([]byte("version = 1\nunknown = true\n"))
 	f.Add([]byte("version = [\n"))
 

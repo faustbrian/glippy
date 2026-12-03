@@ -1,0 +1,131 @@
+# Every [lint.policy] key, converted from the go-analysis v1.4.0
+# configuration reference example.
+version = 1
+
+[lint.policy]
+entrypoints = ["example.com/service/cmd/service"]
+init-packages = ["example.com/service/internal/runtimeinit"]
+context-owners = ["example.com/service/internal/requeststate"]
+http-timeout-exceptions = ["example.com/service/internal/streaming"]
+interface-provider-packages = ["example.com/service/internal/providers/..."]
+idempotent-mutation-packages = ["example.com/service/internal/adapter/jsonrpc/..."]
+outbox-relay-packages = ["example.com/service/internal/outboxrelay"]
+typed-identifier-packages = ["example.com/service/internal/domain/..."]
+typed-identifier-allowed-packages = ["example.com/service/internal/domain/wire"]
+backend-error-boundaries = ["example.com/service/api/..."]
+
+[[lint.policy.layers]]
+name = "domain"
+may-import = ["shared"]
+
+[[lint.policy.layers]]
+name = "infrastructure"
+may-import = ["domain", "shared"]
+
+[[lint.policy.layers]]
+name = "shared"
+
+[[lint.policy.contexts]]
+name = "orders"
+may-import = ["shared"]
+
+[[lint.policy.contexts]]
+name = "shared"
+
+[[lint.policy.packages]]
+pattern = "example.com/service/domain/..."
+layer = "domain"
+context = "orders"
+deny-imports = ["example.com/service/infrastructure/..."]
+allow-imports = ["example.com/service/infrastructure/approved"]
+
+[[lint.policy.packages]]
+pattern = "example.com/service/internal/repository"
+blocking-functions = ["Repository.Load"]
+
+[[lint.policy.constructors]]
+package = "example.com/service/internal/worker"
+symbols = ["New", "Builder.Build"]
+
+[[lint.policy.resource-constructors]]
+package = "example.com/service/internal/pool"
+symbol = "Open"
+cleanup-result = 1
+allowed-packages = ["example.com/service/internal/pool"]
+
+[[lint.policy.transactions]]
+package = "database/sql"
+symbol = "DB.BeginTx"
+result = 0
+rollback-method = "Rollback"
+
+[[lint.policy.lock-sensitive-calls]]
+package = "example.com/service/internal/callbacks"
+symbol = "Notify"
+allowed-packages = ["example.com/service/internal/callbacks"]
+
+[[lint.policy.forbidden-apis]]
+package = "example.com/legacy/backend"
+symbol = "NewClient"
+replacement = "example.com/service/internal/adapter.NewClient"
+allowed-packages = ["example.com/service/internal/adapter"]
+
+[[lint.policy.backend-clients]]
+package = "database/sql"
+allowed-packages = ["example.com/service/internal/adapter/sql/..."]
+
+[[lint.policy.mutable-globals]]
+package = "example.com/service/internal/..."
+
+[[lint.policy.interface-names]]
+package = "example.com/service/internal/ports/..."
+required-suffix = "Port"
+allowed-names = ["Compatibility"]
+
+[[lint.policy.interface-names]]
+package = "example.com/service/internal/handlers/..."
+required-prefix = "Handle"
+
+[[lint.policy.metric-label-types]]
+package = "example.com/service/internal/model"
+name = "UserID"
+
+[[lint.policy.metric-label-sinks]]
+package = "example.com/service/internal/metrics"
+symbol = "Counter.Label"
+arguments = [0]
+
+[[lint.policy.metric-label-name-types]]
+package = "example.com/service/internal/request"
+name = "MetricName"
+
+[[lint.policy.metric-label-name-sinks]]
+package = "example.com/service/internal/metrics"
+symbol = "Counter.LabelName"
+arguments = [0]
+
+[[lint.policy.backend-error-sources]]
+package = "example.com/backend"
+symbol = "Client.Load"
+result = 1
+
+[[lint.policy.backend-error-passthroughs]]
+package = "fmt"
+symbol = "Errorf"
+result = 0
+variadic-from = 1
+
+[[lint.policy.goroutine-fanout]]
+package = "example.com/service/internal/worker/..."
+max-static = 8
+
+[[lint.policy.sensitive-types]]
+package = "example.com/security"
+name = "Token"
+
+[[lint.policy.sensitive-sinks]]
+package = "log/slog"
+symbol = "Logger.Log"
+arguments = [2]
+variadic-from = 3
+allowed-packages = ["example.com/service/internal/audit"]

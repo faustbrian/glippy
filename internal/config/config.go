@@ -21,6 +21,7 @@ import (
 	"github.com/faustbrian/glippy/internal/baseline"
 	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/filesystem"
+	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -180,6 +181,8 @@ type Lint struct {
 	Overrides []LintOverride
 	Suppressions Suppressions
 	Baseline Baseline
+	// Policy is the [lint.policy] table that configures the policy rule group.
+	Policy policy.Policy
 }
 
 // LintOverride applies exact rule severities to matching project-relative paths.
@@ -277,6 +280,7 @@ type lintConfig struct {
 	Overrides []lintOverrideConfig `toml:"overrides"`
 	Suppressions suppressionConfig `toml:"suppressions"`
 	Baseline baselineConfig `toml:"baseline"`
+	Policy policy.Policy `toml:"policy"`
 }
 
 type lintOverrideConfig struct {
@@ -605,6 +609,10 @@ func Parse(path string, input []byte, options ParseOptions) (Config, error) {
 	if decoded.Lint.WarningsAsErrors != nil {
 		result.Lint.WarningsAsErrors = *decoded.Lint.WarningsAsErrors
 	}
+	if err := decoded.Lint.Policy.Validate(); err != nil {
+		return Config{}, semanticError(path, "lint.policy: %v", err)
+	}
+	result.Lint.Policy = decoded.Lint.Policy
 	if decoded.Lint.FailOn != nil {
 		failOn := Severity(*decoded.Lint.FailOn)
 		if failOn != SeverityWarn && failOn != SeverityError {
@@ -903,6 +911,7 @@ func cloneLint(value Lint) Lint {
 	for id, options := range value.RuleOptions {
 		result.RuleOptions[id] = options
 	}
+	result.Policy = value.Policy.Clone()
 	result.Overrides = make([]LintOverride, len(value.Overrides))
 	for index, override := range value.Overrides {
 		result.Overrides[index] = LintOverride{
