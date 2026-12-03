@@ -216,6 +216,9 @@ type Cache struct {
 type ParseOptions struct {
 	KnownRules []string
 	RuleOptions map[string][]rules.OptionMetadata
+	// ValidatePolicy, when set, constructs the registered policy rules from
+	// the decoded [lint.policy] table so rule-owned fields are validated too.
+	ValidatePolicy func(policy.Policy) error
 }
 
 // Error is one path-aware configuration diagnostic.
@@ -611,6 +614,11 @@ func Parse(path string, input []byte, options ParseOptions) (Config, error) {
 	}
 	if err := decoded.Lint.Policy.Validate(); err != nil {
 		return Config{}, semanticError(path, "lint.policy: %v", err)
+	}
+	if options.ValidatePolicy != nil {
+		if err := options.ValidatePolicy(decoded.Lint.Policy); err != nil {
+			return Config{}, semanticError(path, "%v", err)
+		}
 	}
 	result.Lint.Policy = decoded.Lint.Policy
 	if decoded.Lint.FailOn != nil {

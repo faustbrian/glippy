@@ -687,6 +687,22 @@ unsupported CFG, SSA, analyzer flag value kind, cross-file related location, or
 multi-file fix behavior MUST be rejected with a clear
 compatibility diagnostic.
 
+An organization policy rule (ADR 0023) MUST be adapted through a policy
+factory instead of flag bindings. The factory receives the resolved
+`[lint.policy]` table and returns a fresh analyzer graph or an error, as a
+go-analysis `New(Options)` constructor does. The rule MUST belong only to the
+`policy` preset, run at the types tier, declare no rule options, and use no
+facts. Admission MUST construct two graphs from the empty policy, which MUST be
+valid, and apply the ordinary factory contract checks. Every typed invocation
+MUST construct its graph from an independent copy of the configured policy and
+MUST validate it against the admission contract. Configuration loading MUST
+construct every registered policy rule from the configured policy, whether or
+not the rule is enabled, and MUST report a construction error as invalid
+configuration naming the rule. A factory panic MUST be contained as such an
+error. Policy rules MUST NOT run on augmented test variants or external test
+packages, so `_test.go` files are never analyzed by them, matching the
+go-analysis driver's test-free package load.
+
 Rule documentation and `explain` output MUST derive from the same immutable
 registry metadata and examples. Human `explain` output MUST include the rule
 ID, summary, full documentation, default severity, presets, minimum Go version,

@@ -1484,13 +1484,7 @@ func lintOptionsForSelection(
 	except []string,
 	lintLevels []rules.LintLevelDirective,
 ) (lintTaskOptions, int, error) {
-	loaded, err := config.Load(
-		selection,
-		config.ParseOptions{
-			KnownRules: registry.IDs(),
-			RuleOptions: registry.OptionSchemas(),
-		},
-	)
+	loaded, err := config.Load(selection, configParseOptions(registry))
 	if err != nil {
 		return lintTaskOptions{}, configurationErrorExitCode(err), err
 	}
@@ -1515,6 +1509,7 @@ func lintOptionsForSelection(
 			Except: slices.Clone(except),
 			RequireSuppressionReason: loaded.Lint.Suppressions.RequireReason,
 			SuppressionExpiryCutoff: loaded.Lint.Suppressions.ExpiryCutoff,
+			Policy: loaded.Lint.Policy,
 		},
 		buildSelection: loaded.Analysis,
 		format: glippyformat.Options{
