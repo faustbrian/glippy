@@ -16,6 +16,7 @@ import (
 	"golang.org/x/tools/go/analysis/passes/timeformat"
 
 	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/policyrules"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -124,6 +125,11 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewWriterNotFinalizedRule(),
 	)
 	all = append(all, rules.NewAlmostSwappedRule())
+	policyRules, err := policyrules.Rules()
+	if err != nil {
+		return nil, err
+	}
+	all = append(all, policyRules...)
 	registry, err := rules.NewRegistry(all...)
 	if err != nil {
 		return nil, fmt.Errorf("construct product rule registry: %w", err)
