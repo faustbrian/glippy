@@ -34,11 +34,13 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 	want := []string{
 		"context/no-background",
 		"context/no-stored-context",
+		"http/client-timeout",
 		"http/no-default-client",
 		"lifecycle/no-global-goroutine",
 		"lifecycle/no-init",
 		"lifecycle/no-process-control",
 		"security/no-unsafe",
+		"security/sensitive-sink",
 	}
 	if got := registry.IDs(); !slices.Equal(got, want) {
 		t.Fatalf("IDs() = %v, want %v", got, want)
@@ -71,10 +73,15 @@ const policyFixture = `package service
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"unsafe"
 )
+
+type Token string
+
+var client = &http.Client{}
 
 type holder struct{ ctx context.Context }
 
@@ -86,6 +93,7 @@ func run() {
 	_ = context.Background()
 	_ = http.DefaultClient
 	_ = unsafe.Sizeof(0)
+	fmt.Println(Token("secret"))
 	log.Fatal("stop")
 }
 `
@@ -153,19 +161,36 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 		return slices.Compact(reported)
 	}
 
-	if got := run(policy.Policy{}); !slices.Equal(got, registry.IDs()) {
-		t.Fatalf("empty policy rules = %v, want every rule", got)
+	variadicFromZero := 0
+	base := func() policy.Policy {
+		return policy.Policy{
+			SensitiveTypes: []policy.NamedTypePolicy{
+				{Package: "example.com/service", Name: "Token"},
+			},
+			SensitiveSinks: []policy.SensitiveSinkPolicy{
+				{
+					Package: "fmt",
+					Symbol: "Println",
+					VariadicFrom: &variadicFromZero,
+				},
+			},
+		}
+	}
+	if got := run(base()); !slices.Equal(got, registry.IDs()) {
+		t.Fatalf("base policy rules = %v, want every rule", got)
 	}
 	everyRule := registry.IDs()
 	for _, test := range
 		[]struct {
 			name string
-			exempt policy.Policy
+			exempt func(*policy.Policy)
 			exempted []string
 		}{
 			{
 				name: "entrypoints",
-				exempt: policy.Policy{Entrypoints: []string{"example.com/service"}},
+				exempt: func(p *policy.Policy) {
+					p.Entrypoints = []string{"example.com/service"}
+				},
 				exempted: []string{
 					"context/no-background",
 					"lifecycle/no-process-control",
@@ -173,17 +198,40 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 			},
 			{
 				name: "context-owners",
-				exempt: policy.Policy{
-					ContextOwners: []string{"example.com/service"},
+				exempt: func(p *policy.Policy) {
+					p.ContextOwners = []string{"example.com/service"}
 				},
 				exempted: []string{"context/no-stored-context"},
 			},
 			{
 				name: "init-packages",
-				exempt: policy.Policy{
-					InitPackages: []string{"example.com/service"},
+				exempt: func(p *policy.Policy) {
+					p.InitPackages = []string{"example.com/service"}
 				},
 				exempted: []string{"lifecycle/no-init"},
+			},
+			{
+				name: "http-timeout-exceptions",
+				exempt: func(p *policy.Policy) {
+					p.HTTPTimeoutExceptions = []string{"example.com/service"}
+				},
+				exempted: []string{"http/client-timeout"},
+			},
+			{
+				name: "sensitive-sinks allowed-packages",
+				exempt: func(p *policy.Policy) {
+					p.SensitiveSinks[0].AllowedPackages = []string{
+						"example.com/service",
+					}
+				},
+				exempted: []string{"security/sensitive-sink"},
+			},
+			{
+				name: "sensitive-types",
+				exempt: func(p *policy.Policy) {
+					p.SensitiveTypes = nil
+				},
+				exempted: []string{"security/sensitive-sink"},
 			},
 		} {
 		want := slices.DeleteFunc(
@@ -192,7 +240,9 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				return slices.Contains(test.exempted, id)
 			},
 		)
-		if got := run(test.exempt); !slices.Equal(got, want) {
+		configured := base()
+		test.exempt(&configured)
+		if got := run(configured); !slices.Equal(got, want) {
 			t.Fatalf(
 				"%s exempts %v, want only %v exempted",
 				test.name,
