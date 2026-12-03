@@ -520,6 +520,13 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"lifecycle/unbounded-goroutine-fanout"},
 			},
 			{
+				name: "goroutine-fanout package",
+				exempt: func(p *policy.Policy) {
+					p.GoroutineFanout[0].Package = "example.com/other/..."
+				},
+				exempted: []string{"lifecycle/unbounded-goroutine-fanout"},
+			},
+			{
 				name: "typed-identifier-allowed-packages",
 				exempt: func(p *policy.Policy) {
 					p.TypedIdentifierAllowedPackages = []string{

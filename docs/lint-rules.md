@@ -4402,14 +4402,16 @@ fixed worker pool, a proven bounded semaphore, or synchronous per-iteration comp
 goroutine-fanout lists exact packages or /... trees with a max-static from 1 through 1024. Nested
 loop bounds are multiplied; constant integer ranges, arrays, literal slices and maps, constant
 strings, and canonical counter loops are static. Runtime-sized slices, maps, channels, and counters,
-infinite loops, and static products above max-static are reported. Immediately invoked and deferred
-function literals are followed. A positive sync.WaitGroup.Add before the launch with Done in the
-closure and Wait before the next iteration, or a statically sized buffered-channel token sent before
-the launch and received by a deferred closure, is accepted when its bound is within max-static.
+infinite loops, and static products above max-static are reported. Immediately invoked
+function-literal statements and deferred function literals are followed. A positive
+sync.WaitGroup.Add before the launch with Done in the closure and Wait before the next iteration, or
+a statically sized buffered-channel token sent before the launch and received by a deferred closure,
+is accepted when its bound is within max-static.
 
-loop-capture (go vet loopclosure) remains authoritative for loop-variable capture and
-waitgroup-misuse (Staticcheck SA2000) for WaitGroup.Add placement; this rule owns configured fan-out
-bounds, so keep those rules enabled.
+loop-capture remains authoritative for loop-variable capture and waitgroup-misuse for WaitGroup.Add
+inside launched goroutines (go-analysis defers to go vet loopclosure and Staticcheck SA2000);
+waitgroup-misuse does not report launches nested in loops. This rule owns configured fan-out bounds,
+so keep both enabled.
 
 Configured by [lint.policy] `goroutine-fanout`. Owner: platform-runtime.
 
@@ -4434,7 +4436,11 @@ None.
 
 ### Known limitations
 
-- Stored callbacks are not followed.
+- Launches through named helpers or spawner APIs such as errgroup.Group.Go are not recognized, and
+  loops inside function literals that are passed to calls, returned, assigned, launched with go,
+  stored, or used in package-level initializers are not analyzed.
+- The accepted WaitGroup and buffered-channel forms are matched syntactically and do not prove
+  release on every path.
 - Limiters other than the WaitGroup and buffered-channel forms need a reviewed suppression.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
