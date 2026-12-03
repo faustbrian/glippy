@@ -77,19 +77,18 @@ var definitions = []definition{
 		owner: "platform-runtime",
 		overlaps: "golangci-lint noctx remains authoritative for outbound request context and gosec " +
 			"G114 for HTTP server timeouts; this rule owns explicit http.Client timeout construction.",
-		documentation: "net/http.Client is resolved through type information, including aliases and dot " +
-			"imports. Keyed literals with a missing or statically non-positive Timeout, " +
-			"new(http.Client), and explicit zero-value client declarations are reported; non-constant " +
-			"timeouts are accepted as explicit configuration. Exact packages with reviewed streaming " +
-			"ownership are listed in http-timeout-exceptions.",
+		documentation: "Keyed http.Client literals with a missing or non-positive constant Timeout, " +
+			"new(http.Client), and zero-value client declarations are reported. Construct the client " +
+			"with its timeout; list reviewed streaming packages in http-timeout-exceptions.",
 		example: rules.Example{
 			Title: "Bound the client",
 			Incorrect: "client := &http.Client{}",
 			Correct: "client := &http.Client{Timeout: 10 * time.Second}",
 		},
 		limitations: []string{
-			"Unkeyed http.Client literals are left to go vet.",
+			"Unkeyed literals are left to go vet; later assignments to Timeout are not modeled.",
 			"Only the exact packages in http-timeout-exceptions are exempt; package trees are not.",
+			"An element literal that omits its http.Client type makes the analyzer fail, as upstream.",
 		},
 	},
 	{
@@ -210,19 +209,19 @@ var definitions = []definition{
 		owner: "platform-security",
 		overlaps: "gosec G101 remains authoritative for hardcoded credentials; this rule owns " +
 			"typed values flowing into configured sinks.",
-		documentation: "Configure exact named sensitive-types and sink functions or methods with " +
-			"zero-based arguments, an optional variadic-from position, and reviewed caller packages. " +
-			"Pointers, arrays, slices, and maps containing configured types retain the sensitive " +
-			"evidence.",
+		documentation: "Configure exact sensitive-types and sink callables with zero-based arguments " +
+			"or variadic-from; the rule reports nothing until both are set. Pointers, arrays, slices, " +
+			"and maps of configured types keep the evidence; messages number arguments from 1.",
 		example: rules.Example{
 			Title: "Log an explicit representation",
-			Incorrect: "slog.Any(\"token\", token)",
+			Incorrect: "slog.Any(\"token\", token) // with Token and slog.Any configured",
 			Correct: "slog.String(\"token\", token.Redacted())",
 		},
 		limitations: []string{
 			"An explicit conversion to an unannotated type removes the evidence; expose reviewed " +
 				"redaction APIs instead.",
 			"Structs that only reference a configured type are not themselves sensitive.",
+			"Values held in interfaces and calls through function values are not tracked.",
 		},
 	},
 }

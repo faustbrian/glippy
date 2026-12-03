@@ -2,6 +2,7 @@ package policyrules_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,7 +100,7 @@ func run() {
 `
 
 // TestPolicyKeysReachTheirAnalyzers runs every ported rule over one fixture,
-// first with an empty policy and then with each exempting key set to the
+// first with a base policy and then with each exempting key set to the
 // fixture package, mirroring the go-analysis driver's option mapping.
 func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 	t.Parallel()
@@ -249,6 +250,36 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				got,
 				test.exempted,
 			)
+		}
+	}
+}
+
+func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
+	t.Parallel()
+
+	validate := analysis.PolicyValidator(registry(t))
+	for _, test := range
+		[]struct {
+			ruleID string
+			configured policy.Policy
+		}{
+			{
+				"http/client-timeout",
+				policy.Policy{HTTPTimeoutExceptions: []string{"a/*"}},
+			},
+			{
+				"security/sensitive-sink",
+				policy.Policy{
+					SensitiveSinks: []policy.SensitiveSinkPolicy{
+						{Package: "fmt", Symbol: "Println"},
+					},
+				},
+			},
+		} {
+		err := validate(test.configured)
+		var policyError *analysis.PolicyError
+		if !errors.As(err, &policyError) || policyError.RuleID != test.ruleID {
+			t.Fatalf("PolicyValidator(%s) error = %v", test.ruleID, err)
 		}
 	}
 }
