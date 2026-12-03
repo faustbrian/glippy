@@ -521,20 +521,25 @@ var definitions = []definition{
 		owner: "platform-runtime",
 		overlaps: "api/forbidden-call could forbid individual publish symbols, but this rule owns the " +
 			"broker inventory and relay ownership; do not list the same methods in forbidden-apis.",
-		documentation: "Every resolved reference to a known broker publish method (go-kafka, " +
-			"go-rabbitmq-queues, go-rabbitmq-streams, amqp091-go, streadway/amqp, and franz-go kgo, at " +
-			"any module major version) is reported outside the relay packages or /... trees listed in " +
-			"outbox-relay-packages. With none listed, every direct publish outside the broker modules " +
-			"and go-transactional-outbox is reported. Write the event through the transactional outbox " +
-			"in the state change's transaction instead.",
+		documentation: "Every resolved reference (calls, method values, method expressions, and promoted " +
+			"methods) to a broker publish method is reported outside the relay packages or /... trees " +
+			"in outbox-relay-packages; with none listed, every direct publish outside the broker " +
+			"modules and go-transactional-outbox is reported. Covered, at any module major version: " +
+			"go-kafka Producer.Publish, PublishAsync, PublishBatch, PublishRecord and " +
+			"Transaction.Publish; go-kafka/kafkaservice and go-kafka/adapters/service " +
+			"Producer.Publish; go-rabbitmq-queues and go-rabbitmq-streams Producer.Publish, " +
+			"PublishAsync and PublishBatch; amqp091-go Channel.Publish, PublishWithContext, " +
+			"PublishWithDeferredConfirm and PublishWithDeferredConfirmWithContext; streadway/amqp " +
+			"Channel.Publish; and franz-go kgo Client.Produce, ProduceSync and TryProduce.",
 		example: rules.Example{
 			Title: "Publish through the outbox",
 			Incorrect: "producer.Publish(ctx, message)",
 			Correct: "err = writer.Insert(ctx, tx, envelope)\nreturn tx.Commit(ctx)",
 		},
 		limitations: []string{
-			"Calls through an application-declared publisher interface are not resolved; the " +
-				"adapter implementing it is reported instead, unless it is a relay.",
+			"Publication through an application-declared interface or type-parameter constraint is " +
+				"not resolved to the client and is not reported; only an analyzed adapter that calls a " +
+				"listed publish method directly is reported, unless it is in a relay package.",
 			"The rule does not prove that the outbox write shares the state change's transaction.",
 		},
 	},
