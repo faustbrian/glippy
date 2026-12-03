@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/policy"
 	glippyreport "github.com/faustbrian/glippy/internal/report"
 	"github.com/faustbrian/glippy/internal/rules"
 )
@@ -335,5 +336,58 @@ func match(values []string, ready bool) bool {
 				}
 			},
 		)
+	}
+}
+
+func TestConfigShowSummarizesPolicyAndPromotions(t *testing.T) {
+	t.Parallel()
+
+	root := writeFailOnProject(t, "[lint.policy]\nentrypoints = [\"example.com/failon/cmd\"]\n")
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := Run([]string{"config", "show", root}, strings.NewReader(""), &stdout, &stderr)
+	if exitCode != ExitSuccess ||
+		stderr.Len() != 0 ||
+		!strings.Contains(
+			stdout.String(),
+			"\nfail-on: warn\nlint.policy: configured\npath overrides:",
+		) {
+		t.Fatalf(
+			"config show = exit %d, stdout %q, stderr %q",
+			exitCode,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+}
+
+func TestWritePolicySummaryListsPromotionsInRuleOrder(t *testing.T) {
+	t.Parallel()
+
+	var output bytes.Buffer
+	writePolicySummary(&output, policy.Policy{})
+	if output.Len() != 0 {
+		t.Fatalf("unconfigured policy summary = %q", output.String())
+	}
+	writePolicySummary(
+		&output,
+		policy.Policy{
+			Promotions: map[string]policy.Promotion{
+				"security/sensitive-sink": {
+					Version: "1.0.0",
+					Evidence: "no findings",
+				},
+				"lifecycle/no-init": {
+					Version: "1.0.0",
+					Evidence: "corpus \"clean\"",
+				},
+			},
+		},
+	)
+	want := "lint.policy: configured\n" +
+		"promotion lifecycle/no-init: version=1.0.0 evidence=\"corpus \\\"clean\\\"\"\n" +
+		"promotion security/sensitive-sink: version=1.0.0 evidence=\"no findings\"\n"
+	if output.String() != want {
+		t.Fatalf("policy summary = %q, want %q", output.String(), want)
 	}
 }

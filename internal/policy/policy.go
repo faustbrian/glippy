@@ -8,7 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
+	"strings"
+)
+
+// semanticVersionPattern is the go-analysis promotion version grammar.
+var semanticVersionPattern = regexp.MustCompile(
+	`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`,
 )
 
 // Policy is the [lint.policy] table. Package values are exact import paths or
@@ -45,10 +52,21 @@ type Policy struct {
 	GoroutineFanout []GoroutineFanoutPolicy `toml:"goroutine-fanout" json:"goroutine_fanout,omitempty"`
 	Layers []DirectionPolicy `toml:"layers" json:"layers,omitempty"`
 	Contexts []DirectionPolicy `toml:"contexts" json:"contexts,omitempty"`
+	// Promotions records the reviewed decision behind every policy rule that
+	// lint.rules sets to "error", keyed by rule ID (go-analysis
+	// rules.<id>.promotion).
+	Promotions map[string]Promotion `toml:"promotions" json:"promotions,omitempty"`
 	// AdapterRoots is reserved and always rejected, as in go-analysis:
 	// unassociated global roots cannot express which dependency each adapter
 	// owns. Use BackendClients instead.
 	AdapterRoots []string `toml:"adapter-roots" json:"-"`
+}
+
+// Promotion is the evidence for promoting one policy rule from advisory
+// (warn) to blocking (error).
+type Promotion struct {
+	Version string `toml:"version" json:"version"`
+	Evidence string `toml:"evidence" json:"evidence"`
 }
 
 // PackagePolicy classifies one package tree and declares its import and
@@ -182,6 +200,20 @@ func (p Policy) Validate() error {
 		return errors.New(
 			"adapter-roots are unsupported without a typed backend client policy; use backend-clients",
 		)
+	}
+	promotedRules := make([]string, 0, len(p.Promotions))
+	for ruleID := range p.Promotions {
+		promotedRules = append(promotedRules, ruleID)
+	}
+	slices.Sort(promotedRules)
+	for _, ruleID := range promotedRules {
+		promotion := p.Promotions[ruleID]
+		if !semanticVersionPattern.MatchString(promotion.Version) {
+			return fmt.Errorf("promotion for %q requires a semantic version", ruleID)
+		}
+		if strings.TrimSpace(promotion.Evidence) == "" {
+			return fmt.Errorf("promotion for %q requires non-empty evidence", ruleID)
+		}
 	}
 	for _, packagePolicy := range p.Packages {
 		classified := packagePolicy.Layer != "" || packagePolicy.Context != ""

@@ -2,6 +2,13 @@
 # configuration reference example.
 version = 1
 
+[lint.rules]
+"lifecycle/no-init" = "error"
+
+[lint.policy.promotions."lifecycle/no-init"]
+version = "1.0.0"
+evidence = "zero findings across the owned corpus"
+
 [lint.policy]
 entrypoints = ["example.com/service/cmd/service"]
 init-packages = ["example.com/service/internal/runtimeinit"]
