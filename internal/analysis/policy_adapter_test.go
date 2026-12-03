@@ -69,6 +69,8 @@ func TestAdaptPolicyAnalyzerFactoryRejectsNonPolicyContracts(t *testing.T) {
 	withOptions.Metadata.Options = []rules.OptionMetadata{
 		{Name: "enabled", Summary: "enable reporting", Kind: rules.OptionBoolean},
 	}
+	notGenerated := policyAdapterOptions("lifecycle/no-init")
+	notGenerated.Metadata.RunOnGenerated = false
 	unaudited := policyAdapterOptions("lifecycle/no-init")
 	unaudited.ReadOnlyAudited = false
 	invalidEmptyPolicy := func(policy.Policy) (*goanalysis.Analyzer, error) {
@@ -101,6 +103,12 @@ func TestAdaptPolicyAnalyzerFactoryRejectsNonPolicyContracts(t *testing.T) {
 			factory: newInitPolicyAnalyzer,
 			options: syntaxTier,
 			want: `adapt policy analyzer "lifecycle/no-init": policy rules run at the types tier`,
+		},
+		{
+			name: "generated files excluded",
+			factory: newInitPolicyAnalyzer,
+			options: notGenerated,
+			want: `adapt policy analyzer "lifecycle/no-init": policy rules analyze generated files`,
 		},
 		{
 			name: "rule options",
@@ -181,7 +189,12 @@ func TestPolicyAnalyzerUsesConfiguredPolicyAndSkipsTestVariants(t *testing.T) {
 		filepath.Join(root, "runtime_test.go"),
 		"package policyinit_test\n\nfunc init() {}\n",
 	)
-	run := func(configured policy.Policy) []string {
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "testonly", "only_test.go"),
+		"package testonly\n\nfunc init() {}\n",
+	)
+	run := func(configured policy.Policy, patterns ...string) []string {
 		t.Helper()
 		result, err := analysis.RunPackages(
 			context.Background(),
@@ -195,7 +208,7 @@ func TestPolicyAnalyzerUsesConfiguredPolicyAndSkipsTestVariants(t *testing.T) {
 			},
 			analysis.PackageLoadOptions{
 				Dir: root,
-				Patterns: []string{"."},
+				Patterns: patterns,
 				Tests: true,
 				ModuleMode: analysis.ModuleReadonly,
 			},
@@ -216,11 +229,18 @@ func TestPolicyAnalyzerUsesConfiguredPolicyAndSkipsTestVariants(t *testing.T) {
 		return paths
 	}
 
-	if got := run(policy.Policy{}); !slices.Equal(got, []string{productionPath}) {
+	if got := run(policy.Policy{}, "./..."); !slices.Equal(got, []string{productionPath}) {
 		t.Fatalf("empty policy diagnostics = %v, want only %s", got, productionPath)
 	}
+	// A single test-file input loads only the augmented test variant, which
+	// then owns the production file; its policy findings must not be lost.
+	testFileQuery := "file=" + filepath.Join(root, "runtime_internal_test.go")
+	if got := run(policy.Policy{}, testFileQuery);
+		!slices.Equal(got, []string{productionPath}) {
+		t.Fatalf("test-file input diagnostics = %v, want only %s", got, productionPath)
+	}
 	allowed := policy.Policy{InitPackages: []string{"example.com/policyinit"}}
-	if got := run(allowed); len(got) != 0 {
+	if got := run(allowed, "./..."); len(got) != 0 {
 		t.Fatalf("allowed init package diagnostics = %v", got)
 	}
 }
@@ -318,6 +338,7 @@ func TestPolicyAnalyzerFactoryFailuresAreContained(t *testing.T) {
 	}
 	err = validate(policy.Policy{Entrypoints: []string{"example.com/cmd"}})
 	if err == nil ||
+		!strings.HasPrefix(err.Error(), "lint.policy: lifecycle/no-init: ") ||
 		!strings.Contains(err.Error(), `returned analyzer "renamed"; want "noinit"`) {
 		t.Fatalf("drifting factory error = %v", err)
 	}

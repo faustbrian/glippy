@@ -3,8 +3,10 @@ package analysis
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	goanalysis "golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/rules"
@@ -56,6 +58,12 @@ func AdaptPolicyAnalyzerFactory(
 			ruleID,
 		)
 	}
+	if !options.Metadata.RunOnGenerated {
+		return nil, fmt.Errorf(
+			"adapt policy analyzer %q: policy rules analyze generated files, as go-analysis does by default",
+			ruleID,
+		)
+	}
 	if len(options.FlagBindings) != 0 || len(options.Metadata.Options) != 0 {
 		return nil, fmt.Errorf(
 			"adapt policy analyzer %q: policy rules take [lint.policy], not rule options",
@@ -90,6 +98,12 @@ func AdaptPolicyAnalyzerFactory(
 		)
 	}
 	packageRule.policyFactory = factory
+	// Admission is over; runtime graphs come only from policyInstance. The
+	// admission closure, which records errors in shared state, must not run
+	// again.
+	packageRule.factory = func() *goanalysis.Analyzer {
+		panic("policy analyzers are constructed from [lint.policy] only")
+	}
 	return packageRule, nil
 }
 
@@ -128,7 +142,7 @@ func (r *packageAnalyzerRule) policyInstance(
 		r.admission,
 	);
 		err != nil {
-		return nil, err
+		return nil, &PolicyError{RuleID: r.metadata.ID, Err: err}
 	}
 	return instance, nil
 }
@@ -143,6 +157,34 @@ func callPolicyAnalyzerFactory(
 		}
 	}()
 	return factory(configured)
+}
+
+// analyzesProductionSources reports whether a test-excluding rule runs on pkg.
+// The ordinary package is analyzed. Its augmented test variant stands in only
+// when the load selected no ordinary package, as when the input is one
+// _test.go file; the variant then owns the production files. External test
+// packages contain only test files and are never analyzed.
+func analyzesProductionSources(pkg *packages.Package, ordinaryPackages map[string]struct{}) bool {
+	if pkg.ForTest == "" {
+		return true
+	}
+	if pkg.PkgPath != pkg.ForTest {
+		return false
+	}
+	_, ordinaryLoaded := ordinaryPackages[pkg.ForTest]
+	return !ordinaryLoaded
+}
+
+// withoutTestFileDiagnostics drops diagnostics in _test.go files, which a
+// test-excluding rule may produce only while it analyzes an augmented variant.
+func withoutTestFileDiagnostics(diagnostics []rules.Diagnostic) []rules.Diagnostic {
+	kept := diagnostics[:0]
+	for _, diagnostic := range diagnostics {
+		if !strings.HasSuffix(diagnostic.Path, "_test.go") {
+			kept = append(kept, diagnostic)
+		}
+	}
+	return kept
 }
 
 // excludesTestVariants reports whether a package rule must skip augmented

@@ -137,6 +137,12 @@ func runPackageAnalyzers(
 	for _, owned := range ownedFiles {
 		owners[owned.file.path] = owned.package_.ID
 	}
+	ordinaryPackages := make(map[string]struct{}, len(packages_))
+	for _, pkg := range packages_ {
+		if pkg.ForTest == "" {
+			ordinaryPackages[pkg.ID] = struct{}{}
+		}
+	}
 
 	diagnostics := make([]rules.Diagnostic, 0)
 	for _, analyzer := range active {
@@ -157,7 +163,8 @@ func runPackageAnalyzers(
 			if pkg.IllTyped && !analyzer.metadata.RunDespiteTypeErrors {
 				continue
 			}
-			if pkg.ForTest != "" && excludesTestVariants(analyzer.metadata) {
+			excludeTests := excludesTestVariants(analyzer.metadata)
+			if excludeTests && !analyzesProductionSources(pkg, ordinaryPackages) {
 				continue
 			}
 			if !packageAnalyzerOwnsEligibleFile(
@@ -187,6 +194,9 @@ func runPackageAnalyzers(
 			}
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", analyzer.metadata.ID, err)
+			}
+			if excludeTests {
+				produced = withoutTestFileDiagnostics(produced)
 			}
 			diagnostics = append(diagnostics, produced...)
 		}
