@@ -49,6 +49,7 @@ the documented compatibility policy.
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
 - [http-response-body-used-after-close](#http-response-body-used-after-close)
+- [http/client-timeout](#httpclient-timeout)
 - [http/no-default-client](#httpno-default-client)
 - [identical-branches](#identical-branches)
 - [ignored-append-result](#ignored-append-result)
@@ -107,6 +108,7 @@ the documented compatibility policy.
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
 - [security/no-unsafe](#securityno-unsafe)
+- [security/sensitive-sink](#securitysensitive-sink)
 - [self-assignment](#self-assignment)
 - [shadowed-error](#shadowed-error)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
@@ -2242,6 +2244,65 @@ response, err := http.Get(url)
 if err != nil { return err }
 _, err = io.ReadAll(response.Body)
 response.Body.Close()
+```
+
+## http/client-timeout
+
+HTTP clients without explicit positive timeouts can retain blocked operations and resources indefinitely.
+
+HTTP clients without explicit positive timeouts can retain blocked operations and resources
+indefinitely. Set Client.Timeout to a positive reviewed duration, or isolate an intentional
+streaming client in an approved package.
+
+Keyed http.Client literals with a missing or non-positive constant Timeout, new(http.Client), and
+zero-value client declarations are reported. Construct the client with its timeout; list reviewed
+streaming packages in http-timeout-exceptions.
+
+golangci-lint noctx remains authoritative for outbound request context and gosec G114 for HTTP
+server timeouts; this rule owns explicit http.Client timeout construction.
+
+Configured by [lint.policy] `http-timeout-exceptions`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Unkeyed literals are left to go vet; later assignments to Timeout are not modeled.
+- Only the exact packages in http-timeout-exceptions are exempt; package trees are not.
+- An element literal that omits its http.Client type makes the analyzer fail, as upstream.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Bound the client
+
+**Incorrect**
+
+```go
+client := &http.Client{}
+```
+
+**Correct**
+
+```go
+client := &http.Client{Timeout: 10 * time.Second}
 ```
 
 ## http/no-default-client
@@ -5291,6 +5352,65 @@ import "unsafe"
 
 ```go
 import "encoding/binary"
+```
+
+## security/sensitive-sink
+
+Sensitive typed values can leak through logs, telemetry, errors, formatting, and URLs.
+
+Sensitive typed values can leak through logs, telemetry, errors, formatting, and URLs. Pass an
+explicitly redacted representation or remove the value from the configured sink.
+
+Configure exact sensitive-types and sink callables with zero-based arguments or variadic-from; the
+rule reports nothing until both are set. Pointers, arrays, slices, and maps of configured types keep
+the evidence; messages number arguments from 1.
+
+gosec G101 remains authoritative for hardcoded credentials; this rule owns typed values flowing into
+configured sinks.
+
+Configured by [lint.policy] `sensitive-types` and `sensitive-sinks`. Owner: platform-security.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An explicit conversion to an unannotated type removes the evidence; expose reviewed redaction APIs
+  instead.
+- Structs that only reference a configured type are not themselves sensitive.
+- Values held in interfaces and calls through function values are not tracked.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Log an explicit representation
+
+**Incorrect**
+
+```go
+slog.Any("token", token) // with Token and slog.Any configured
+```
+
+**Correct**
+
+```go
+slog.String("token", token.Redacted())
 ```
 
 ## self-assignment
