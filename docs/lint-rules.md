@@ -10,6 +10,8 @@ the documented compatibility policy.
 ## Rules
 
 - [almost-swapped](#almost-swapped)
+- [api/forbidden-call](#apiforbidden-call)
+- [api/interface-naming](#apiinterface-naming)
 - [api/interface-placement](#apiinterface-placement)
 - [append-no-values](#append-no-values)
 - [atomic-update-assignment](#atomic-update-assignment)
@@ -202,6 +204,118 @@ right = left
 
 ```go
 left, right = right, left
+```
+
+## api/forbidden-call
+
+Repository-specific forbidden APIs preserve deprecated dependencies and boundary bypasses.
+
+Repository-specific forbidden APIs preserve deprecated dependencies and boundary bypasses. Use the
+configured replacement or move the call into a reviewed adapter.
+
+Calls to the exact package functions or Type.Method symbols listed in forbidden-apis are reported
+with their replacement, outside the reviewed caller packages. Aliases, dot imports, methods, and
+generic calls are resolved through type information.
+
+Staticcheck SA1019 remains authoritative for documented Go deprecations; this rule owns
+organization-specific migrations.
+
+Configured by [lint.policy] `forbidden-apis`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct calls are reported; references through function values are not.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Call the configured replacement
+
+**Incorrect**
+
+```go
+legacy.NewClient()
+```
+
+**Correct**
+
+```go
+adapter.NewClient()
+```
+
+## api/interface-naming
+
+Organization interface names communicate stable architectural roles at API boundaries.
+
+Organization interface names communicate stable architectural roles at API boundaries. Rename the
+interface to match its configured role or add an exact reviewed compatibility name.
+
+Exported package-scope interfaces usable as runtime values in the exact packages or trailing /...
+trees of interface-names must carry the configured exported required-prefix, required-suffix, or
+both; allowed-names lists exact compatibility names. Overlapping entries are rejected.
+
+Staticcheck ST1003 remains authoritative for Go initialism spelling; this rule owns configured
+architectural-role prefixes and suffixes.
+
+Configured by [lint.policy] `interface-names`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Unexported interfaces, concrete types, and constraint-only interfaces are accepted.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Name the interface for its role
+
+**Incorrect**
+
+```go
+type Client interface { Call() } // when suffix Port is required
+```
+
+**Correct**
+
+```go
+type ClientPort interface { Call() }
 ```
 
 ## api/interface-placement

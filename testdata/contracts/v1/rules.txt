@@ -1,4 +1,6 @@
 almost-swapped	default=warn	presets=suspicious	tier=types	fixes=none
+api/forbidden-call	default=warn	presets=policy	tier=types	fixes=none
+api/interface-naming	default=warn	presets=policy	tier=types	fixes=none
 api/interface-placement	default=warn	presets=policy	tier=types	fixes=none
 append-no-values	default=warn	presets=correctness	tier=types	fixes=none
 atomic-update-assignment	default=warn	presets=correctness	tier=types	fixes=none

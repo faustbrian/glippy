@@ -33,6 +33,8 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 
 	registry := registry(t)
 	want := []string{
+		"api/forbidden-call",
+		"api/interface-naming",
 		"api/interface-placement",
 		"context/blocking-api-context",
 		"context/no-background",
@@ -91,6 +93,10 @@ type Client interface{ Call() }
 var clients = map[string]int{}
 
 func Load(id string) error { return nil }
+
+func Legacy() {}
+
+func callLegacy() { Legacy() }
 
 func New() *holder {
 	go func() {}()
@@ -181,6 +187,16 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 	base := func() policy.Policy {
 		return policy.Policy{
 			InterfaceProviderPackages: []string{"example.com/service"},
+			InterfaceNames: []policy.InterfaceNamePolicy{
+				{Package: "example.com/service", RequiredSuffix: "Port"},
+			},
+			ForbiddenAPIs: []policy.ForbiddenAPIPolicy{
+				{
+					Package: "example.com/service",
+					Symbol: "Legacy",
+					Replacement: "example.com/service.Modern",
+				},
+			},
 			MutableGlobals: []policy.MutableGlobalPolicy{
 				{Package: "example.com/service"},
 			},
@@ -285,6 +301,22 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"context/blocking-api-context"},
 			},
 			{
+				name: "interface-names allowed-names",
+				exempt: func(p *policy.Policy) {
+					p.InterfaceNames[0].AllowedNames = []string{"Client"}
+				},
+				exempted: []string{"api/interface-naming"},
+			},
+			{
+				name: "forbidden-apis allowed-packages",
+				exempt: func(p *policy.Policy) {
+					p.ForbiddenAPIs[0].AllowedPackages = []string{
+						"example.com/service",
+					}
+				},
+				exempted: []string{"api/forbidden-call"},
+			},
+			{
 				name: "sensitive-types",
 				exempt: func(p *policy.Policy) {
 					p.SensitiveTypes = nil
@@ -341,6 +373,22 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 							Pattern: "a",
 							BlockingFunctions: []string{"bad symbol"},
 						},
+					},
+				},
+			},
+			{
+				"api/forbidden-call",
+				policy.Policy{
+					ForbiddenAPIs: []policy.ForbiddenAPIPolicy{
+						{Package: "a", Symbol: "F"},
+					},
+				},
+			},
+			{
+				"api/interface-naming",
+				policy.Policy{
+					InterfaceNames: []policy.InterfaceNamePolicy{
+						{Package: "a"},
 					},
 				},
 			},
