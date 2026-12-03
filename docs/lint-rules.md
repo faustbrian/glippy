@@ -49,6 +49,7 @@ the documented compatibility policy.
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
 - [http-response-body-used-after-close](#http-response-body-used-after-close)
+- [http/no-default-client](#httpno-default-client)
 - [identical-branches](#identical-branches)
 - [ignored-append-result](#ignored-append-result)
 - [impossible-comparison](#impossible-comparison)
@@ -75,6 +76,7 @@ the documented compatibility policy.
 - [invalid-unmarshal-target](#invalid-unmarshal-target)
 - [lifecycle/no-global-goroutine](#lifecycleno-global-goroutine)
 - [lifecycle/no-init](#lifecycleno-init)
+- [lifecycle/no-process-control](#lifecycleno-process-control)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
@@ -2242,6 +2244,61 @@ _, err = io.ReadAll(response.Body)
 response.Body.Close()
 ```
 
+## http/no-default-client
+
+Process-global HTTP defaults hide connection, timeout, and shutdown ownership.
+
+Process-global HTTP defaults hide connection, timeout, and shutdown ownership. Construct and inject
+an explicit http.Client and cloned transport with reviewed timeouts.
+
+http.DefaultClient and http.DefaultTransport are resolved as typed package variables. The exact
+ownership transfer http.DefaultTransport.(*http.Transport).Clone() is accepted.
+
+golangci-lint noctx remains authoritative for contextless HTTP convenience calls; this rule owns
+direct use of the shared globals.
+
+The rule has no [lint.policy] configuration. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Convenience functions such as http.Get are left to golangci-lint noctx.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Inject an owned client
+
+**Incorrect**
+
+```go
+response, err := http.DefaultClient.Do(request)
+```
+
+**Correct**
+
+```go
+response, err := client.Do(request)
+```
+
 ## identical-branches
 
 detects identical if and else branches
@@ -3520,6 +3577,64 @@ func init() { register() }
 
 ```go
 func NewRegistry() *Registry { return register() }
+```
+
+## lifecycle/no-process-control
+
+Library process termination bypasses caller-owned error handling and cleanup.
+
+Library process termination bypasses caller-owned error handling and cleanup. Return a classified
+error and let an approved entrypoint terminate the process.
+
+panic, the log.Fatal variants, and os.Exit are detected semantically outside the exact packages
+listed in entrypoints. Return a classified error and let the approved process entrypoint choose the
+exit code after cleanup.
+
+The restriction rules direct-panic and process-exit report the same calls without package
+exemptions; enable either set, not both.
+
+Configured by [lint.policy] `entrypoints`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the exact packages in entrypoints are exempt; package trees are not.
+- Only direct calls are reported: calls through a function value, log.Panic, runtime.Goexit, and
+  syscall.Exit are not.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Return the failure to the caller
+
+**Incorrect**
+
+```go
+log.Fatal(err)
+```
+
+**Correct**
+
+```go
+return fmt.Errorf("load: %w", err)
 ```
 
 ## lock-held-across-blocking-call

@@ -6,7 +6,9 @@ import (
 	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/globalgoroutine"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nobackground"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nodefaulthttp"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/noinit"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/noprocesscontrol"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nostoredcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nounsafe"
 	"github.com/faustbrian/glippy/internal/rules"
@@ -61,6 +63,24 @@ var definitions = []definition{
 		},
 	},
 	{
+		rule: nodefaulthttp.Rule,
+		construct: fresh(nodefaulthttp.Analyzer),
+		owner: "platform-runtime",
+		overlaps: "golangci-lint noctx remains authoritative for contextless HTTP convenience calls; " +
+			"this rule owns direct use of the shared globals.",
+		documentation: "http.DefaultClient and http.DefaultTransport are resolved as typed package " +
+			"variables. The exact ownership transfer http.DefaultTransport.(*http.Transport).Clone() " +
+			"is accepted.",
+		example: rules.Example{
+			Title: "Inject an owned client",
+			Incorrect: "response, err := http.DefaultClient.Do(request)",
+			Correct: "response, err := client.Do(request)",
+		},
+		limitations: []string{
+			"Convenience functions such as http.Get are left to golangci-lint noctx.",
+		},
+	},
+	{
 		rule: globalgoroutine.Rule,
 		construct: fresh(globalgoroutine.Analyzer),
 		owner: "platform-runtime",
@@ -95,6 +115,31 @@ var definitions = []definition{
 		limitations: []string{
 			"Only the exact packages in init-packages are exempt; package trees are not.",
 			"Any function named init is reported, including a method named init.",
+		},
+	},
+	{
+		rule: noprocesscontrol.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return noprocesscontrol.New(
+				noprocesscontrol.Options{AllowedPackages: configured.Entrypoints},
+			), nil
+		},
+		policyKeys: []string{"entrypoints"},
+		owner: "platform-runtime",
+		overlaps: "The restriction rules direct-panic and process-exit report the same calls " +
+			"without package exemptions; enable either set, not both.",
+		documentation: "panic, the log.Fatal variants, and os.Exit are detected semantically outside " +
+			"the exact packages listed in entrypoints. Return a classified error and let the approved " +
+			"process entrypoint choose the exit code after cleanup.",
+		example: rules.Example{
+			Title: "Return the failure to the caller",
+			Incorrect: "log.Fatal(err)",
+			Correct: "return fmt.Errorf(\"load: %w\", err)",
+		},
+		limitations: []string{
+			"Only the exact packages in entrypoints are exempt; package trees are not.",
+			"Only direct calls are reported: calls through a function value, log.Panic, " +
+				"runtime.Goexit, and syscall.Exit are not.",
 		},
 	},
 	{
