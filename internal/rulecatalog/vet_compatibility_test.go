@@ -1295,7 +1295,7 @@ func defects(value uint8, number int, items []int, host string, start time.Time)
 		got[diagnostic.RuleID]++
 		wantFixes := map[string][]string{
 			"suspicious-string-conversion": {
-				"convert-single-rune",
+				"format-code-point",
 				"format-number-decimal",
 			},
 			"unreachable-code": {"remove-unreachable-code"},
@@ -1981,7 +1981,11 @@ func TestRemainingVetCompatibilityPackMetadata(t *testing.T) {
 		}
 	}
 	wantFixes := map[string][]string{
-		"suspicious-string-conversion": {"format-number-decimal", "convert-single-rune"},
+		"suspicious-string-conversion": {
+			"format-number-decimal",
+			"convert-single-rune",
+			"format-code-point",
+		},
 		"unreachable-code": {"remove-unreachable-code"},
 		"unsafe-host-port": {"use-net-join-host-port"},
 	}
@@ -2368,4 +2372,40 @@ func runVetCompatibilityPolicy(
 		t.Fatal(err)
 	}
 	return result
+}
+
+func TestSuspiciousStringConversionOffersBehaviorPreservingFixByWidth(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+type code int64
+
+func (code) String() string { return "code" }
+
+func conversions(narrow uint16, wide int64, method code) (string, string, string) {
+	return string(narrow), string(wide), string(method)
+}
+`
+	result := runVetCompatibilityRules(t, input, []string{"suspicious-string-conversion"})
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 3 {
+		t.Fatalf("suspicious-string-conversion result = %#v", result.Files)
+	}
+	want := [][]string{
+		{"convert-single-rune", "format-number-decimal"},
+		{"format-code-point", "format-number-decimal"},
+		{},
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		names := make([]string, len(diagnostic.Fixes))
+		for fixIndex, fix := range diagnostic.Fixes {
+			if fix.Safety != rules.FixSuggestion || len(fix.Edits) == 0 {
+				t.Fatalf("diagnostic %d fix %d = %#v", index, fixIndex, fix)
+			}
+			names[fixIndex] = fix.Name
+		}
+		if !reflect.DeepEqual(names, want[index]) {
+			t.Fatalf("diagnostic %d fixes = %v, want %v", index, names, want[index])
+		}
+	}
 }

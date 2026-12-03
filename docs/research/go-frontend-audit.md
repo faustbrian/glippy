@@ -144,6 +144,55 @@ CLI, release-builder, and gofmt compatibility tests are the local verification
 boundary; no aggregate external corpus campaign or native release matrix is
 implied by this source audit.
 
+## x/tools v0.53.0 Refresh
+
+Date: 2026-12-03
+
+Glippy will host the go-analysis organization policy rules
+([ADR 0023](../decisions/0023-organization-policy-rules.md)), whose v1.4.0
+release is built with x/tools v0.53.0. Two of those rules build SSA programs
+from pass state, so Glippy moves to the same x/tools release before they are
+ported. The required module closure updates x/mod to v0.43.0, x/sync to
+v0.25.0, and x/sys to v0.50.0. The Go toolchain is unchanged.
+
+The [dependency comparison](https://github.com/golang/tools/compare/v0.50.0...v0.53.0)
+changes these adapted analyzers outside tests:
+
+- `copylock`, `shift`, `nilness`, and `printf` iterate type-parameter type
+  sets through `typeparams.TypeSetOf` instead of structural or normal terms.
+  `nilness` now treats a type parameter as nillable only when every type in
+  its type set is, and reports index dereferences for type sets that mix
+  pointers to arrays and slices.
+- `printf` treats a wrapper that forwards to both a `Printf`-style and an
+  `Errorf`-style function as `Errorf`-like regardless of call order, so `%w`
+  in it is no longer reported. Previously the result depended on call order.
+- `stringintconv` moved into the shared `intconv` package. Its diagnostic text
+  is unchanged. The decimal fix is renamed "Format number as decimal (changes
+  behavior)" and uses `fmt.Sprintf("%d", x)`. The rune fix is now offered only
+  for types of at most 32 bits and constants in the int32 range. Wider
+  integers instead get "Convert single rune to string (preserves behavior)",
+  which uses `fmt.Sprintf("%c", x)` and which Glippy maps to the new suggestion
+  `format-code-point`. When neither behavior-preserving fix applies, as for a
+  wide type with methods, a wide or mixed type parameter, or a wide untyped
+  constant, the diagnostic now has no fix where it previously offered the rune
+  fix. `suspicious-string-conversion` keeps its ID, preset, severity, and
+  suggestion-only fix safety.
+- `httpresponse`, `slog`, `tests`, and `unmarshal` change only internal
+  receiver and field helpers.
+
+`go/ssa`, `go/packages`, `unitchecker`, `objectpath`, and `typeutil` also
+change. The existing adapted-vet, fact-runner, typed, SSA, and CLI tests are the
+regression boundary for them.
+
+Corpus evidence: the pre- and post-upgrade binaries ran `glippy lint
+--reporter=json ./...` with every selectable group over 14 local modules
+(Glippy, go-analysis, go-jsonrpc, go-idempotency, go-log, go-math, go-cache,
+go-http-client, go-kafka, go-config, go-cli, go-event-sourcing, go-money, and
+go-identifier) with `GOWORK=off` and read-only module mode. All 14 reports,
+468 diagnostics in total, and their exit statuses were byte-identical. Four
+modules report the same unresolved-dependency package problems under both
+binaries.
+
 ## Fidelity Matrix
 
 | Concern | Standard frontend | Required Glippy state |
