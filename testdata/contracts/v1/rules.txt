@@ -10,6 +10,8 @@ context-background	default=warn	presets=restriction	tier=types	fixes=none
 context-cancel-leak	default=warn	presets=correctness	tier=control-flow	fixes=none
 context-key	default=warn	presets=suspicious	tier=types	fixes=none
 context-todo	default=warn	presets=restriction	tier=types	fixes=none
+context/no-background	default=warn	presets=policy	tier=types	fixes=none
+context/no-stored-context	default=warn	presets=policy	tier=types	fixes=none
 contradictory-condition	default=warn	presets=correctness	tier=types	fixes=none
 copied-lock	default=warn	presets=correctness	tier=types	fixes=none
 dangerous-remove-all	default=warn	presets=suspicious	tier=ssa	fixes=none
@@ -60,6 +62,7 @@ invalid-strconv-argument	default=warn	presets=correctness	tier=types	fixes=none
 invalid-struct-tag	default=warn	presets=correctness	tier=types	fixes=none
 invalid-test-signature	default=warn	presets=correctness	tier=types	fixes=none
 invalid-unmarshal-target	default=warn	presets=correctness	tier=types	fixes=none
+lifecycle/no-global-goroutine	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/no-init	default=warn	presets=policy	tier=types	fixes=none
 lock-held-across-blocking-call	default=warn	presets=suspicious	tier=control-flow	fixes=none
 lock-not-released	default=warn	presets=suspicious	tier=control-flow	fixes=none

@@ -4,13 +4,77 @@ import (
 	goanalysis "golang.org/x/tools/go/analysis"
 
 	"github.com/faustbrian/glippy/internal/policy"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/globalgoroutine"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nobackground"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/noinit"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nostoredcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nounsafe"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
 // definitions lists the ported rules in rule ID order.
 var definitions = []definition{
+	{
+		rule: nobackground.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return nobackground.New(
+				nobackground.Options{AllowedPackages: configured.Entrypoints},
+			), nil
+		},
+		policyKeys: []string{"entrypoints"},
+		owner: "platform-runtime",
+		overlaps: "The restriction rules context-background and context-todo report the same " +
+			"calls without package exemptions; enable either set, not both. go vet lostcancel " +
+			"remains authoritative for dropped cancellation functions.",
+		documentation: "context.Background, context.TODO, and context.WithoutCancel are resolved through " +
+			"type information, including aliases and dot imports. The exact composition-root packages " +
+			"listed in entrypoints may create root or detached contexts.",
+		example: rules.Example{
+			Title: "Propagate the caller's context",
+			Incorrect: "result, err := load(context.Background())",
+			Correct: "result, err := load(ctx)",
+		},
+		limitations: []string{
+			"Only the exact packages in entrypoints are exempt; package trees are not.",
+		},
+	},
+	{
+		rule: nostoredcontext.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return nostoredcontext.New(
+				nostoredcontext.Options{AllowedPackages: configured.ContextOwners},
+			), nil
+		},
+		policyKeys: []string{"context-owners"},
+		owner: "platform-runtime",
+		documentation: "Embedded, aliased, and context-compatible struct field types are checked. The " +
+			"exact reviewed packages listed in context-owners may retain a context.",
+		example: rules.Example{
+			Title: "Pass context per operation",
+			Incorrect: "type Service struct { ctx context.Context }",
+			Correct: "func (Service) Load(ctx context.Context) error",
+		},
+		limitations: []string{
+			"Only the exact packages in context-owners are exempt; package trees are not.",
+			"A package that does not import context directly is not checked, even when a field uses " +
+				"another package's alias of context.Context.",
+		},
+	},
+	{
+		rule: globalgoroutine.Rule,
+		construct: fresh(globalgoroutine.Analyzer),
+		owner: "platform-runtime",
+		documentation: "The analyzer follows only code proven to execute directly from package-level " +
+			"variable initializers, including immediately invoked and deferred function literals.",
+		example: rules.Example{
+			Title: "Start work explicitly",
+			Incorrect: "var ready = func() bool { go serve(); return true }()",
+			Correct: "var callback = func() { go serve() }",
+		},
+		limitations: []string{
+			"Stored callbacks and calls through named helpers are not followed.",
+		},
+	},
 	{
 		rule: noinit.Rule,
 		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
