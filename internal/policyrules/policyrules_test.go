@@ -148,13 +148,34 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 	if got := run(policy.Policy{}); !slices.Equal(got, registry.IDs()) {
 		t.Fatalf("empty policy rules = %v, want every rule", got)
 	}
-	exempt := policy.Policy{
-		Entrypoints: []string{"example.com/service"},
-		ContextOwners: []string{"example.com/service"},
-		InitPackages: []string{"example.com/service"},
-	}
-	want := []string{"security/no-unsafe"}
-	if got := run(exempt); !slices.Equal(got, want) {
-		t.Fatalf("exempted rules = %v, want %v", got, want)
+	everyRule := registry.IDs()
+	for _, test := range
+		[]struct {
+			name string
+			exempt policy.Policy
+			exempted []string
+		}{
+			{
+				name: "init-packages",
+				exempt: policy.Policy{
+					InitPackages: []string{"example.com/service"},
+				},
+				exempted: []string{"lifecycle/no-init"},
+			},
+		} {
+		want := slices.DeleteFunc(
+			slices.Clone(everyRule),
+			func(id string) bool {
+				return slices.Contains(test.exempted, id)
+			},
+		)
+		if got := run(test.exempt); !slices.Equal(got, want) {
+			t.Fatalf(
+				"%s exempts %v, want only %v exempted",
+				test.name,
+				got,
+				test.exempted,
+			)
+		}
 	}
 }

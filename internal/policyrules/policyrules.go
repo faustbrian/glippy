@@ -26,6 +26,10 @@ type definition struct {
 	construct analysis.PolicyAnalyzerFactory
 	// policyKeys names the [lint.policy] keys the rule reads.
 	policyKeys []string
+	// owner is the go-analysis governance owner of the rule.
+	owner string
+	// overlaps names neighboring rules and tools and how the work is split.
+	overlaps string
 	documentation string
 	example rules.Example
 	limitations []string
@@ -59,11 +63,15 @@ func Rules() ([]rules.Rule, error) {
 
 func (d definition) metadata() rules.Metadata {
 	documentation := d.rule.Rationale + " " + d.rule.Remediation + "\n\n" + d.documentation
+	if d.overlaps != "" {
+		documentation += "\n\n" + d.overlaps
+	}
 	if len(d.policyKeys) == 0 {
 		documentation += "\n\nThe rule has no [lint.policy] configuration."
 	} else {
 		documentation += "\n\nConfigured by [lint.policy] " + quotedList(d.policyKeys) + "."
 	}
+	documentation += " Owner: " + d.owner + "."
 	return rules.Metadata{
 		ID: d.rule.ID,
 		Summary: d.rule.Rationale,

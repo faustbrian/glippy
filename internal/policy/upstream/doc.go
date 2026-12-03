@@ -6,9 +6,11 @@
 // Every file is an upstream file whose import paths moved from
 // github.com/faustbrian/go-analysis/ to this package and which Glippy's
 // formatter then laid out. PROVENANCE records, for each file, the SHA-256 of
-// its upstream token stream (Go files) or bytes (fixtures), and
+// its upstream token stream (Go files; only line breaks and trailing commas
+// in broken lists are ignored) or bytes (fixtures), and
 // TestUpstreamProvenance fails when a local file no longer matches it, so any
 // change to ported behavior is a deliberate, reviewed edit of the manifest.
+// The port checks the upstream directory against the recorded go.sum hash.
 //
 // Port more packages from a go-analysis v1.4.0 module directory with:
 //

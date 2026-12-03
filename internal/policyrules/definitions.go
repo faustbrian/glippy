@@ -19,6 +19,7 @@ var definitions = []definition{
 			), nil
 		},
 		policyKeys: []string{"init-packages"},
+		owner: "platform-runtime",
 		documentation: "Every package init function is reported outside the exact reviewed packages " +
 			"listed in init-packages. Move the work into an explicit constructor invoked by the " +
 			"composition root.",
@@ -29,11 +30,15 @@ var definitions = []definition{
 		},
 		limitations: []string{
 			"Only the exact packages in init-packages are exempt; package trees are not.",
+			"Any function named init is reported, including a method named init.",
 		},
 	},
 	{
 		rule: nounsafe.Rule,
 		construct: fresh(nounsafe.Analyzer),
+		owner: "platform-security",
+		overlaps: "gosec G103 may remain enabled as advisory detail on individual unsafe calls; " +
+			"this rule owns the policy prohibition.",
 		documentation: "Imports of unsafe and cgo and go:linkname directives are reported. Isolate a " +
 			"required bridge behind a narrow, reviewed suppression.",
 		example: rules.Example{

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/mod/sumdb/dirhash"
+
 	glippyformat "github.com/faustbrian/glippy/internal/format"
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -39,10 +41,11 @@ type provenanceEntry struct {
 }
 
 // tokenDigest hashes a Go file's token stream: every token kind and literal,
-// comments included, without whitespace, automatically inserted semicolons,
-// or a comma directly before a closing bracket. Glippy's formatter only
-// changes what this ignores (it adds trailing commas when it breaks a list),
-// so a formatted copy hashes like its upstream original.
+// comments included, without whitespace. Statement separators are hashed
+// alike whether written as ";" or produced by a line break, and a separator
+// or comma directly before ")" or "}" is dropped, so only the formatter's
+// layout choices (line breaks and trailing commas in broken lists) are
+// ignored; every token that can change the program is hashed.
 func tokenDigest(contents []byte) (string, error) {
 	fileSet := token.NewFileSet()
 	file := fileSet.AddFile("input.go", -1, len(contents))
@@ -57,21 +60,19 @@ func tokenDigest(contents []byte) (string, error) {
 		scanner.ScanComments,
 	)
 	hash := sha256.New()
-	pendingComma := false
+	pending := token.ILLEGAL
 	for {
 		_, kind, literal := scan.Scan()
 		if kind == token.EOF {
 			break
 		}
-		if kind == token.SEMICOLON && literal == "\n" {
-			continue
+		closesList := kind == token.RPAREN || kind == token.RBRACE
+		if pending != token.ILLEGAL && !closesList {
+			fmt.Fprintf(hash, "%d\x00\x00", pending)
 		}
-		closing := kind == token.RBRACE || kind == token.RPAREN || kind == token.RBRACK
-		if pendingComma && !closing {
-			fmt.Fprintf(hash, "%d\x00\x00", token.COMMA)
-		}
-		pendingComma = kind == token.COMMA
-		if pendingComma {
+		pending = token.ILLEGAL
+		if kind == token.COMMA || kind == token.SEMICOLON {
+			pending = kind
 			continue
 		}
 		fmt.Fprintf(hash, "%d\x00%s\x00", kind, literal)
@@ -189,6 +190,13 @@ func TestPortFromUpstream(t *testing.T) {
 	packages := os.Getenv("GLIPPY_POLICY_PORT")
 	if upstream == "" || packages == "" {
 		t.Skip("set GLIPPY_POLICY_UPSTREAM and GLIPPY_POLICY_PORT to port packages")
+	}
+	moduleHash, err := dirhash.HashDir(upstream, upstreamModule + "@" + upstreamVersion, dirhash.Hash1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moduleHash != upstreamSum {
+		t.Fatalf("%s hashes to %s, not the recorded %s", upstream, moduleHash, upstreamSum)
 	}
 	entries := make(map[string]provenanceEntry)
 	if _, err := os.Stat(manifestName); err == nil {

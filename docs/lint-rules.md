@@ -3312,7 +3312,7 @@ by the composition root.
 Every package init function is reported outside the exact reviewed packages listed in init-packages.
 Move the work into an explicit constructor invoked by the composition root.
 
-Configured by [lint.policy] `init-packages`.
+Configured by [lint.policy] `init-packages`. Owner: platform-runtime.
 
 - Default severity: `warn`
 - Presets: `policy`
@@ -3336,6 +3336,7 @@ None.
 ### Known limitations
 
 - Only the exact packages in init-packages are exempt; package trees are not.
+- Any function named init is reported, including a method named init.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
@@ -4965,7 +4966,10 @@ an approved package.
 Imports of unsafe and cgo and go:linkname directives are reported. Isolate a required bridge behind
 a narrow, reviewed suppression.
 
-The rule has no [lint.policy] configuration.
+gosec G103 may remain enabled as advisory detail on individual unsafe calls; this rule owns the
+policy prohibition.
+
+The rule has no [lint.policy] configuration. Owner: platform-security.
 
 - Default severity: `warn`
 - Presets: `policy`
