@@ -21,6 +21,7 @@ import (
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nostoredcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nounsafe"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/sensitivesink"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/transactionrollback"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -361,6 +362,39 @@ var definitions = []definition{
 			"Only the exact packages in entrypoints are exempt; package trees are not.",
 			"Only direct calls are reported: calls through a function value, log.Panic, " +
 				"runtime.Goexit, and syscall.Exit are not.",
+		},
+	},
+	{
+		rule: transactionrollback.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			var transactions []transactionrollback.Transaction
+			for _, transaction := range configured.Transactions {
+				transactions = append(
+					transactions,
+					transactionrollback.Transaction(transaction),
+				)
+			}
+			return transactionrollback.New(
+				transactionrollback.Options{Transactions: transactions},
+			)
+		},
+		policyKeys: []string{"transactions"},
+		owner: "platform-runtime",
+		overlaps: "golangci-lint sqlclosecheck remains authoritative for rows, statements, and pgx " +
+			"query results; it does not establish transaction rollback ownership.",
+		documentation: "After a call to a constructor listed in transactions, the zero-based result " +
+			"must have its rollback-method deferred immediately, either right after the call or after " +
+			"one exact err != nil guard that returns or branches out. Returning the transaction at once " +
+			"transfers ownership to the caller.",
+		example: rules.Example{
+			Title: "Defer rollback before transactional work",
+			Incorrect: "tx, err := db.BeginTx(ctx, nil)\nif err != nil { return err }\nreturn tx.Commit()",
+			Correct: "tx, err := db.BeginTx(ctx, nil)\nif err != nil { return err }\ndefer tx.Rollback()",
+		},
+		limitations: []string{
+			"The contract is structural: conditional defers, helper defers, work before the defer, " +
+				"and rollback inside a deferred function literal are reported.",
+			"It does not prove that the rollback runs or succeeds.",
 		},
 	},
 	{
