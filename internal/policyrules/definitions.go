@@ -12,6 +12,7 @@ import (
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/httpclienttimeout"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/interfacenaming"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/interfaceplacement"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/metriccardinality"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/mutableglobal"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nobackground"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nodefaulthttp"
@@ -363,6 +364,66 @@ var definitions = []definition{
 		},
 	},
 	{
+		rule: metriccardinality.LabelNameRule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return metriccardinality.NewLabelName(
+				metriccardinality.LabelNameOptions{
+					AttackerControlledTypes: metricTypes(
+						configured.MetricLabelNameTypes,
+					),
+					Sinks: metricSinks(configured.MetricLabelNameSinks),
+				},
+			)
+		},
+		policyKeys: []string{"metric-label-name-types", "metric-label-name-sinks"},
+		owner: "platform-observability",
+		overlaps: "golangci-lint promlinter remains authoritative for static Prometheus naming and " +
+			"help conventions; this rule owns typed attacker-controlled label names.",
+		documentation: "Values of the exact types in metric-label-name-types must not reach the " +
+			"zero-based argument or variadic-from positions of the callables in " +
+			"metric-label-name-sinks. Direct conversions are followed to their source; map the input " +
+			"through a fixed allowlist instead.",
+		example: rules.Example{
+			Title: "Map request input to a fixed label name",
+			Incorrect: "counter.LabelName(string(requestName), \"value\")",
+			Correct: "counter.LabelName(allowedName(requestName), \"value\")",
+		},
+		limitations: []string{
+			"Calls through stored function values and arbitrary helpers are not followed; a helper " +
+				"is the review boundary.",
+		},
+	},
+	{
+		rule: metriccardinality.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return metriccardinality.New(
+				metriccardinality.Options{
+					HighCardinalityTypes: metricTypes(
+						configured.MetricLabelTypes,
+					),
+					Sinks: metricSinks(configured.MetricLabelSinks),
+				},
+			)
+		},
+		policyKeys: []string{"metric-label-types", "metric-label-sinks"},
+		owner: "platform-observability",
+		overlaps: "golangci-lint promlinter remains authoritative for Prometheus naming and help " +
+			"conventions; this rule owns configured typed cardinality flows.",
+		documentation: "Values of the exact types in metric-label-types must not reach the zero-based " +
+			"argument or variadic-from positions of the callables in metric-label-sinks. Pointer, " +
+			"slice, array, and map containers keep the evidence, and direct conversions such as " +
+			"string(id) are followed to their source.",
+		example: rules.Example{
+			Title: "Label with a bounded category",
+			Incorrect: "counter.Label(string(userID))",
+			Correct: "counter.Label(Bucket(userID))",
+		},
+		limitations: []string{
+			"Calls through stored function values and arbitrary helpers are not followed; a helper " +
+				"is the normalization boundary.",
+		},
+	},
+	{
 		rule: mutableglobal.Rule,
 		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
 			var policies []mutableglobal.Policy
@@ -443,4 +504,22 @@ var definitions = []definition{
 			"Values held in interfaces and calls through function values are not tracked.",
 		},
 	},
+}
+
+// metricTypes and metricSinks convert the policy elements, which declare the
+// same fields as the upstream metric option types.
+func metricTypes(configured []policy.NamedTypePolicy) []metriccardinality.HighCardinalityType {
+	var converted []metriccardinality.HighCardinalityType
+	for _, named := range configured {
+		converted = append(converted, metriccardinality.HighCardinalityType(named))
+	}
+	return converted
+}
+
+func metricSinks(configured []policy.MetricLabelSinkPolicy) []metriccardinality.Sink {
+	var converted []metriccardinality.Sink
+	for _, sink := range configured {
+		converted = append(converted, metriccardinality.Sink(sink))
+	}
+	return converted
 }
