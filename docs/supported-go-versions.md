@@ -25,13 +25,13 @@ minimum. The current built-in rules support Go 1.25 through Go 1.27.
 
 Gox v0.1.0 release archives were built with Go 1.26.5 for macOS and Linux on
 amd64 and arm64. They do not require a separately installed Go runtime.
-The module retains `go 1.27.0` as its minimum and recommends Go 1.27.2 through
-`toolchain go1.27.2`. Current CI, corpus, fuzz, and release workflows pin Go
-1.27.2. The Go command may choose a newer compatible toolchain according to the
+The module retains `go 1.27.0` as its minimum and recommends Go 1.27.4 through
+`toolchain go1.27.4`. Current CI, corpus, fuzz, and release workflows pin Go
+1.27.4. The Go command may choose a newer compatible toolchain according to the
 user's toolchain policy; `GOTOOLCHAIN=local` disables automatic selection.
 Windows and other operating systems are unsupported.
 
-The [Go 1.27.2 formatting audit](research/go-frontend-audit.md#go-1272-toolchain-refresh)
+The [Go 1.27.4 formatting audit](research/go-frontend-audit.md#go-1274-toolchain-refresh)
 records upstream gofmt changes and their impact on Glippy's independent printer.
 The patch refresh does not change the supported source-language range or
 Glippy's formatting policy.

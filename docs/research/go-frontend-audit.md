@@ -193,6 +193,77 @@ go-identifier) with `GOWORK=off` and read-only module mode. All 14 reports,
 modules report the same unresolved-dependency package problems under both
 binaries.
 
+## Go 1.27.4 Toolchain Refresh
+
+Date: 2026-12-03
+
+The latest Go release is [Go 1.27.4](https://go.dev/dl/), at
+[`go1.27.4`](https://github.com/golang/go/releases/tag/go1.27.4). No Go 1.28
+beta or release candidate exists; the release list at
+`https://go.dev/dl/?mode=json&include=all` ends at go1.27.4, go1.27.3,
+go1.27.2, go1.27.1, go1.27.0, and the go1.27 release candidates.
+
+The complete [Go 1.27.2 to Go 1.27.4 comparison](https://github.com/golang/go/compare/go1.27.2...go1.27.4)
+contains 28 commits. None touches `src/go/printer`, `src/go/format`,
+`src/cmd/gofmt`, `src/text/tabwriter`, `src/go/parser`, `src/go/scanner`,
+`src/go/ast`, `src/go/token`, `src/go/doc/comment`, or `doc/go_spec.html`.
+Go 1.27.3 changes only `crypto/x509`; Go 1.27.4 changes the compiler, linker,
+cgo flag validation, `crypto`, `net`, `net/http`, and the runtime. The patch
+update therefore requires no formatter or frontend port and admits no new
+syntax.
+
+The upstream development branch has changes for the unreleased Go 1.28:
+untyped composite literals in the parser and spec, printer parenthesization of
+composite literals and function types, and a symlink truncation fix in
+`cmd/gofmt`. They are not applicable until Go 1.28 is released and admitted
+as a new source-language family.
+
+### Gofmt Corpus Audit
+
+Glippy formatted every selected file of the Go 1.27.4 standard library
+(`GOROOT/src`, 5,845 files) and of a private Go monorepo (4,738 files)
+through `glippy fmt --stdin-filepath`, reformatted each result to check byte
+idempotency, and ran Go 1.27.4 `gofmt -l` on the output. Standard-library
+modules whose `go.mod` selects Go 1.24 or older were excluded as unsupported
+source. Glippy reported no parse, validation, or idempotency failure. Gofmt
+accepted every output as valid Go.
+
+Gofmt rewrites most outputs because of the divergence classes in
+[ADR 0004](../decisions/0004-gofmt-compatibility.md). Each rewrite was
+classified by comparing the scanner token streams and lines of Glippy's output
+and gofmt's output. No rewrite changes a token other than through those
+classes. The audit found these defects, now corrected with fixtures in
+`TestFormatGofmtFixedPointRegressions`:
+
+- A comment group before a label moved to the label's outdented column.
+  Gofmt keeps it at body indentation, and Glippy now does too.
+- A multiline block comment between case or communication clauses that was
+  indented deeper than the next clause keyword moved its opener to the
+  keyword column while its byte-preserved continuation lines kept the body
+  indentation. It now stays at body indentation, which is also gofmt's
+  placement.
+- An empty `if`, `else`, `for`, `switch`, type switch, or plain block rendered
+  as `{}`. It now closes on the next line, as gofmt prints it. Function
+  bodies, function literals, and `select {}` keep `{}`.
+- A trailing comment made the renderer treat the line as full, so the last
+  breakable construct of the statement broke even when it fit. A trailing
+  comment no longer narrows the line.
+- An over-width assignment target without a break opportunity gave the
+  right-hand side an extra continuation level, leaving the closing delimiter
+  indented past its statement. The extra level now applies only when the
+  target can break.
+- A block comment that ended a case-list line after a comma, or began a line
+  before the next case expression, was joined into a flat list where it led
+  the wrong expression and gofmt moved the comma across it. The case list now
+  keeps those source line breaks.
+
+Remaining rewrites are recorded divergence classes, not defects. ADR 0004 now
+names the ones this audit added. Line-structure rewrites are class 1 header
+breaks that gofmt joins (after an `if`, `switch`, or `for` semicolon, after
+`range`, and after a send arrow whose value breaks) and class 9 empty bodies.
+Same-line rewrites are class 5 alignment, class 7 operator spacing, and
+classes 8, 10, and 11 indentation. No rewrite was left unclassified.
+
 ## Fidelity Matrix
 
 | Concern | Standard frontend | Required Glippy state |
