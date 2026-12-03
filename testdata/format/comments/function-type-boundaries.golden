@@ -16,6 +16,7 @@ func use() {
 		return value
 	}
 	line := func // after literal func line
-	() /* before line literal body */ {}
+	() /* before line literal body */ {
+	}
 	_, _ = transform, line
 }

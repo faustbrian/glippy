@@ -1437,11 +1437,11 @@ func TestBuildAdjudicationTemplateRejectsUnboundResultArtifacts(t *testing.T) {
 							files := report["files"].([]any)
 							report["files"] = append(files, files[0])
 							report["summary"].(map[string]any)["files"] = float64(
-									2,
-								)
+								2,
+							)
 							report["summary"].(map[string]any)["changed"] = float64(
-									2,
-								)
+								2,
+							)
 							result["file_count"] = float64(2)
 							result["difference_count"] = float64(2)
 						},

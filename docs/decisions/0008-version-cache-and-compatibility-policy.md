@@ -6,7 +6,7 @@
 
 ## Context And Evidence
 
-The current build toolchain is Go 1.27.2 with x/tools v0.53.0. Standard
+The current build toolchain is Go 1.27.4 with x/tools v0.53.0. Standard
 parser and printer behavior can drift with the build toolchain. Typed analysis
 also depends on module/workspace state, build selection, environment, dependency
 export data, and overlays. The implemented cache foundation proves canonical
@@ -41,10 +41,10 @@ the refreshed build.
 ## Decision
 
 Glippy supports Go 1.25 through Go 1.27 source. Release archives will be built
-with Go 1.27.2 and will have no external Go runtime dependency. Source
-installation retains the module's Go 1.27.0 minimum and recommends Go 1.27.2
+with Go 1.27.4 and will have no external Go runtime dependency. Source
+installation retains the module's Go 1.27.0 minimum and recommends Go 1.27.4
 through its toolchain directive. The supported source-language range is
-unchanged; the [patch refresh audit](../research/go-frontend-audit.md#go-1272-toolchain-refresh)
+unchanged; the [patch refresh audit](../research/go-frontend-audit.md#go-1274-toolchain-refresh)
 records the formatter impact. Windows is intentionally unsupported; the
 admitted release targets are macOS and Linux on amd64 and
 arm64.

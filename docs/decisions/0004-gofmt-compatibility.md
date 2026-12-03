@@ -43,6 +43,17 @@ The initial divergence classes are:
 6. preserved explicit versus implicit empty-statement spelling that gofmt
    normalizes.
 
+The [Go 1.27.4 corpus audit](../research/go-frontend-audit.md#gofmt-corpus-audit)
+recorded these further divergence classes:
+
+7. uniform spacing around binary operators, where gofmt drops the spaces
+   around higher-precedence operators, as in `2*x + n`;
+8. byte-preserved multiline block comments and `//nolint`-preserved statements
+   placed at a column other than their source column keep their source
+   continuation indentation, which gofmt re-indents; and
+9. continuation indentation of names in a comment-forced broken struct field
+   name list, which gofmt removes.
+
 Every difference discovered by the corpus must be classified as intentional
 Glippy layout, accepted toolchain difference, unsupported syntax/version,
 source-fidelity defect, semantic-risk defect, or unresolved investigation.

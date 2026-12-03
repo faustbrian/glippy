@@ -266,7 +266,7 @@ func TestFormatFragmentsPreserveCommentsOwnedInsideTheSelectedBoundary(t *testin
 			name: "expression comments",
 			kind: source.FragmentExpression,
 			input: "/* leading */ foo+/* middle */bar /* trailing */\n",
-			want: "/* leading */\nfoo +\n\t/* middle */ bar /* trailing */\n",
+			want: "/* leading */\nfoo + /* middle */ bar /* trailing */\n",
 		},
 		{
 			name: "expression leading line comment",
@@ -350,7 +350,7 @@ func TestFormatPreservesFieldListBoundaryComments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "package comments\n\nfunc run(\n\t/* first parameter */\n\tvalue int,\n\tother string, /* trailing parameter */\n) (\n\t/* first result */\n\tstring,\n\terror, /* trailing result */\n) {\n\treturn \"\", nil\n}\n\nfunc Generic[\n\t/* first type parameter */\n\tT any,\n\tU comparable, /* trailing type parameter */\n](value T) {}\n\nfunc empty(\n\t/* empty parameter list */\n) {}\n"
+	want := "package comments\n\nfunc run(\n\t/* first parameter */\n\tvalue int,\n\tother string, /* trailing parameter */\n) (\n\t/* first result */\n\tstring,\n\terror, /* trailing result */\n) {\n\treturn \"\", nil\n}\n\nfunc Generic[\n\t/* first type parameter */\n\tT any,\n\tU comparable, /* trailing type parameter */\n](value T) {\n}\n\nfunc empty(\n\t/* empty parameter list */\n) {\n}\n"
 	if string(got) != want {
 		t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
 	}
@@ -373,7 +373,7 @@ func TestFormatPreservesFieldListLineCommentsAfterCommas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "package comments\n\nfunc run(\n\tvalue int, // first parameter\n\tother string, // second parameter\n) {}\n"
+	want := "package comments\n\nfunc run(\n\tvalue int, // first parameter\n\tother string, // second parameter\n) {\n}\n"
 	if string(got) != want {
 		t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
 	}
@@ -549,6 +549,117 @@ func TestFormatPreservesCaseHeaderComments(t *testing.T) {
 		t.Fatal(err)
 	}
 	file, err := source.Load("case_headers.go", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := glippyformat.File(
+		file,
+		glippyformat.Options{Width: 100, TabWidth: 8, FitBudget: 1_000},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestFormatGofmtFixedPointRegressions covers layouts that gofmt previously
+// rewrote although they belong to no documented gofmt divergence class.
+func TestFormatGofmtFixedPointRegressions(t *testing.T) {
+	t.Parallel()
+
+	for _, fixture := range
+		[]string{
+			"comments/case-block-comments",
+			"comments/label-comments",
+			"assignments/unbreakable-target",
+			"blocks/empty-control-blocks",
+			"comments/trailing-line-suffixes",
+			"comments/case-list-block-comments",
+			"comments/last-clause-comments",
+			"functions/empty-bodies",
+		} {
+		t.Run(
+			fixture,
+			func(t *testing.T) {
+				t.Parallel()
+
+				input, err := os.ReadFile(
+					"../../testdata/format/" + fixture + ".input",
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, err := os.ReadFile(
+					"../../testdata/format/" + fixture + ".golden",
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				options := glippyformat.Options{
+					Width: 100,
+					TabWidth: 8,
+					FitBudget: 1_000,
+				}
+				file, err := source.Load(filepath.Base(fixture) + ".go", input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := glippyformat.File(file, options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(got, want) {
+					t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
+				}
+				reformatted, err := source.Load(filepath.Base(fixture) + ".go", got)
+				if err != nil {
+					t.Fatal(err)
+				}
+				again, err := glippyformat.File(reformatted, options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(again, got) {
+					t.Fatalf("File() is not idempotent:\n%s", again)
+				}
+				gofmtOutput, err := format.Source(got)
+				if err != nil {
+					t.Fatalf(
+						"gofmt rejected output under %s: %v",
+						runtime.Version(),
+						err,
+					)
+				}
+				if !bytes.Equal(gofmtOutput, got) {
+					t.Fatalf(
+						"layout is not a gofmt fixed point under %s:\n%s",
+						runtime.Version(),
+						gofmtOutput,
+					)
+				}
+			},
+		)
+	}
+}
+
+// TestFormatPlacesCommentBeforeFirstClauseAtClauseColumn pins gofmt's
+// opener placement for a comment before the first clause. The output is not
+// a gofmt fixed point because gofmt also re-indents the byte-preserved
+// continuation lines (ADR 0004 class 8).
+func TestFormatPlacesCommentBeforeFirstClauseAtClauseColumn(t *testing.T) {
+	t.Parallel()
+
+	input, err := os.ReadFile("../../testdata/format/comments/first-clause-block-comment.input")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("../../testdata/format/comments/first-clause-block-comment.golden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := source.Load("first_clause_block_comment.go", input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2797,14 +2908,14 @@ func TestFormatUsesDeterministicDelimitedListWidthBoundaries(t *testing.T) {
 			input: "package boundary\nfunc transform(firstArgument int,secondArgument string){}\n",
 			width: 59,
 			flat: "package boundary\n\nfunc transform(firstArgument int, secondArgument string) {}\n",
-			broken: "package boundary\n\nfunc transform(\n\tfirstArgument int,\n\tsecondArgument string,\n) {}\n",
+			broken: "package boundary\n\nfunc transform(\n\tfirstArgument int,\n\tsecondArgument string,\n) {\n}\n",
 		},
 		{
 			name: "function results",
 			input: "package boundary\nfunc transform()(firstResult int,secondResult error){}\n",
 			width: 57,
 			flat: "package boundary\n\nfunc transform() (firstResult int, secondResult error) {}\n",
-			broken: "package boundary\n\nfunc transform() (\n\tfirstResult int,\n\tsecondResult error,\n) {}\n",
+			broken: "package boundary\n\nfunc transform() (\n\tfirstResult int,\n\tsecondResult error,\n) {\n}\n",
 		},
 	}
 	for _, test := range tests {
@@ -3115,7 +3226,7 @@ func TestFormatPreservesClauseBoundaryComments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "package control\n\nfunc run(value int, ready <-chan int) {\n\tswitch value {\n\tcase 1:\n\t\tfirst() // trailing\n\t// between cases\n\tcase 2:\n\t\tsecond()\n\t// before switch close\n\t}\n\tselect {\n\tcase <-ready:\n\t\tuse() // trailing\n\t// between communications\n\tdefault:\n\t\twait()\n\t// before select close\n\t}\n}\n"
+	want := "package control\n\nfunc run(value int, ready <-chan int) {\n\tswitch value {\n\tcase 1:\n\t\tfirst() // trailing\n\t// between cases\n\tcase 2:\n\t\tsecond()\n\t\t// before switch close\n\t}\n\tselect {\n\tcase <-ready:\n\t\tuse() // trailing\n\t// between communications\n\tdefault:\n\t\twait()\n\t\t// before select close\n\t}\n}\n"
 	if string(got) != want {
 		t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
 	}
@@ -3544,7 +3655,7 @@ func TestFormatKeepsSingleTypeParameterFlatWhenParametersBreak(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "package wrapping\n\nfunc runInteractive[T any](\n\tctx context.Context,\n\tprompt Prompt[T],\n\texecution Execution,\n) (result T, resultErr error) {}\n"
+	want := "package wrapping\n\nfunc runInteractive[T any](\n\tctx context.Context,\n\tprompt Prompt[T],\n\texecution Execution,\n) (result T, resultErr error) {\n}\n"
 	if string(got) != want {
 		t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
 	}
@@ -3590,7 +3701,7 @@ func TestFormatKeepsMethodReceiverFlatWhenParametersBreak(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "package receiver\n\ntype Tool struct{}\n\nfunc (t *Tool) Execute(\n\tfirstParameter string,\n\tsecondParameter string,\n) {}\n"
+	want := "package receiver\n\ntype Tool struct{}\n\nfunc (t *Tool) Execute(\n\tfirstParameter string,\n\tsecondParameter string,\n) {\n}\n"
 	if string(got) != want {
 		t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
 	}
@@ -3613,7 +3724,7 @@ func TestFormatKeepsNonCanonicalReceiverListsBreakable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "package receiver\n\ntype Tool struct{}\n\nfunc (\n\tleft, right *Tool,\n) MultiName(\n\tfirstParameter string,\n\tsecondParameter string,\n) {}\n\nfunc (\n\tleft *Tool,\n\tright *Tool,\n) MultiField(\n\tfirstParameter string,\n\tsecondParameter string,\n) {}\n"
+	want := "package receiver\n\ntype Tool struct{}\n\nfunc (\n\tleft, right *Tool,\n) MultiName(\n\tfirstParameter string,\n\tsecondParameter string,\n) {\n}\n\nfunc (\n\tleft *Tool,\n\tright *Tool,\n) MultiField(\n\tfirstParameter string,\n\tsecondParameter string,\n) {\n}\n"
 	if string(got) != want {
 		t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
 	}
