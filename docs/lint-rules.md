@@ -92,6 +92,7 @@ the documented compatibility policy.
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
 - [manual-min-max](#manual-min-max)
+- [messaging/outbox-only](#messagingoutbox-only)
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-sum-type-case](#missing-sum-type-case)
@@ -4539,6 +4540,68 @@ if current < candidate { current = candidate }
 
 ```go
 current = max(current, candidate)
+```
+
+## messaging/outbox-only
+
+Publishing to a broker outside the transactional outbox can emit events for state changes that roll back, or lose events for changes that commit.
+
+Publishing to a broker outside the transactional outbox can emit events for state changes that roll
+back, or lose events for changes that commit. Write the event to the transactional outbox in the
+state change's database transaction and let a configured relay package publish it.
+
+Every resolved reference to a known broker publish method (go-kafka, go-rabbitmq-queues,
+go-rabbitmq-streams, amqp091-go, streadway/amqp, and franz-go kgo, at any module major version) is
+reported outside the relay packages or /... trees listed in outbox-relay-packages. With none listed,
+every direct publish outside the broker modules and go-transactional-outbox is reported. Write the
+event through the transactional outbox in the state change's transaction instead.
+
+api/forbidden-call could forbid individual publish symbols, but this rule owns the broker inventory
+and relay ownership; do not list the same methods in forbidden-apis.
+
+Configured by [lint.policy] `outbox-relay-packages`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Calls through an application-declared publisher interface are not resolved; the adapter
+  implementing it is reported instead, unless it is a relay.
+- The rule does not prove that the outbox write shares the state change's transaction.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Publish through the outbox
+
+**Incorrect**
+
+```go
+producer.Publish(ctx, message)
+```
+
+**Correct**
+
+```go
+err = writer.Insert(ctx, tx, envelope)
+return tx.Commit(ctx)
 ```
 
 ## missing-enum-map-key

@@ -50,6 +50,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"lifecycle/no-init",
 		"lifecycle/no-process-control",
 		"lifecycle/transaction-rollback",
+		"messaging/outbox-only",
 		"observability/dynamic-label-name",
 		"observability/high-cardinality-label",
 		"safety/no-mutable-global",
@@ -324,10 +325,18 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 			},
 		}
 	}
-	if got := run(base()); !slices.Equal(got, registry.IDs()) {
-		t.Fatalf("base policy rules = %v, want every rule", got)
+	// Rules whose findings need third-party modules are proven on their
+	// upstream fixtures through the policy mapping in internal tests instead.
+	needsExternalModules := []string{"messaging/outbox-only"}
+	everyRule := slices.DeleteFunc(
+		registry.IDs(),
+		func(id string) bool {
+			return slices.Contains(needsExternalModules, id)
+		},
+	)
+	if got := run(base()); !slices.Equal(got, everyRule) {
+		t.Fatalf("base policy rules = %v, want %v", got, everyRule)
 	}
-	everyRule := registry.IDs()
 	for _, test := range
 		[]struct {
 			name string
@@ -632,6 +641,10 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 						{Package: "a/*", AllowedPackages: []string{"b"}},
 					},
 				},
+			},
+			{
+				"messaging/outbox-only",
+				policy.Policy{OutboxRelayPackages: []string{"example.com/*"}},
 			},
 			{
 				"api/interface-placement",

@@ -23,6 +23,7 @@ import (
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/noprocesscontrol"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nostoredcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nounsafe"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/outboxonly"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/sensitivesink"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/transactionrollback"
 	"github.com/faustbrian/glippy/internal/rules"
@@ -507,6 +508,34 @@ var definitions = []definition{
 			"Only assignment statements directly inside a {} block are checked; calls in case bodies, " +
 				"init statements, var declarations, bare calls, field or index targets, function " +
 				"values, and an out-of-range result are not reported.",
+		},
+	},
+	{
+		rule: outboxonly.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return outboxonly.New(
+				outboxonly.Options{RelayPackages: configured.OutboxRelayPackages},
+			)
+		},
+		policyKeys: []string{"outbox-relay-packages"},
+		owner: "platform-runtime",
+		overlaps: "api/forbidden-call could forbid individual publish symbols, but this rule owns the " +
+			"broker inventory and relay ownership; do not list the same methods in forbidden-apis.",
+		documentation: "Every resolved reference to a known broker publish method (go-kafka, " +
+			"go-rabbitmq-queues, go-rabbitmq-streams, amqp091-go, streadway/amqp, and franz-go kgo, at " +
+			"any module major version) is reported outside the relay packages or /... trees listed in " +
+			"outbox-relay-packages. With none listed, every direct publish outside the broker modules " +
+			"and go-transactional-outbox is reported. Write the event through the transactional outbox " +
+			"in the state change's transaction instead.",
+		example: rules.Example{
+			Title: "Publish through the outbox",
+			Incorrect: "producer.Publish(ctx, message)",
+			Correct: "err = writer.Insert(ctx, tx, envelope)\nreturn tx.Commit(ctx)",
+		},
+		limitations: []string{
+			"Calls through an application-declared publisher interface are not resolved; the " +
+				"adapter implementing it is reported instead, unless it is a relay.",
+			"The rule does not prove that the outbox write shares the state change's transaction.",
 		},
 	},
 	{
