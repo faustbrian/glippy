@@ -196,10 +196,10 @@ count toward the width of the code before it, so it never forces that code to
 break; the comment itself may exceed the width.
 
 Comments before a label stay at the enclosing body indentation. Comments before
-a case or communication clause move to the clause keyword column, except a
-group containing a multiline block comment indented deeper than the keyword,
-which stays at body indentation so its preserved continuation lines remain
-aligned. Comments after the last clause, before the closing brace, take the
+a case or communication clause move to the clause keyword column. Before a
+clause that follows another clause, a group containing a multiline block
+comment indented deeper than the keyword instead stays at body indentation so
+its preserved continuation lines remain aligned. Comments after the last clause, before the closing brace, take the
 clause body indentation. These placements match gofmt.
 
 In a case expression list, a block comment keeps the source line it shares

@@ -644,6 +644,37 @@ func TestFormatGofmtFixedPointRegressions(t *testing.T) {
 	}
 }
 
+// TestFormatPlacesCommentBeforeFirstClauseAtClauseColumn pins gofmt's
+// opener placement for a comment before the first clause. The output is not
+// a gofmt fixed point because gofmt also re-indents the byte-preserved
+// continuation lines (ADR 0004 class 8).
+func TestFormatPlacesCommentBeforeFirstClauseAtClauseColumn(t *testing.T) {
+	t.Parallel()
+
+	input, err := os.ReadFile("../../testdata/format/comments/first-clause-block-comment.input")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("../../testdata/format/comments/first-clause-block-comment.golden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := source.Load("first_clause_block_comment.go", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := glippyformat.File(
+		file,
+		glippyformat.Options{Width: 100, TabWidth: 8, FitBudget: 1_000},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestFormatPreservesCommunicationHeaderComments(t *testing.T) {
 	t.Parallel()
 

@@ -1,0 +1,11 @@
+package comments
+
+func classify(value int) {
+	switch value {
+		/*
+		 * Deeper than the first case.
+		 */
+	case 1:
+		work()
+	}
+}
