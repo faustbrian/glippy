@@ -282,12 +282,17 @@ Port each analyzer as a `go/analysis` analyzer and run it through the typed
 package adapter. Do not rewrite rules on the native fact engine during the
 port.
 
-The analyzer sources move into `internal/policy/analyzers/<package>` as a
-verbatim copy of go-analysis v1.4.0, with only the import path of the shared
-metadata package rewritten. Each slice records the source module hash, and a
-test compares the copied files with the recorded upstream bytes after that
-rewrite, so any later divergence is a deliberate, reviewed change. Upstream
-`analysistest` fixtures move with their analyzers and must pass unchanged.
+The analyzer sources move into `internal/policy/upstream`, which mirrors the
+go-analysis v1.4.0 module layout, as copies whose only changes are the
+`github.com/faustbrian/go-analysis/` import prefix and Glippy's own
+formatting, which Glippy's CI requires. The port verifies the source module
+against its recorded `go.sum` hash. A manifest records, per file, the
+SHA-256 of the upstream token stream for Go sources (layout-only differences
+such as line breaks and trailing commas in broken lists are the only things
+it ignores) and of the exact bytes for fixtures, and a test fails when a copy
+drifts, so any later divergence is a deliberate, reviewed change. Upstream
+`analysistest` fixtures move with their analyzers byte for byte and must pass
+unchanged.
 
 Reason: identical code over an identical pass is the lowest-risk route to
 identical findings. A rewrite onto native facts would make every finding a new

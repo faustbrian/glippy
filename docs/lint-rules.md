@@ -71,6 +71,7 @@ the documented compatibility policy.
 - [invalid-struct-tag](#invalid-struct-tag)
 - [invalid-test-signature](#invalid-test-signature)
 - [invalid-unmarshal-target](#invalid-unmarshal-target)
+- [lifecycle/no-init](#lifecycleno-init)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
@@ -100,6 +101,7 @@ the documented compatibility policy.
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
+- [security/no-unsafe](#securityno-unsafe)
 - [self-assignment](#self-assignment)
 - [shadowed-error](#shadowed-error)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
@@ -3300,6 +3302,59 @@ json.Unmarshal(data, value)
 json.Unmarshal(data, &value)
 ```
 
+## lifecycle/no-init
+
+Package init hides ordering, failure, and lifecycle ownership.
+
+Package init hides ordering, failure, and lifecycle ownership. Expose an explicit constructor called
+by the composition root.
+
+Every package init function is reported outside the exact reviewed packages listed in init-packages.
+Move the work into an explicit constructor invoked by the composition root.
+
+Configured by [lint.policy] `init-packages`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the exact packages in init-packages are exempt; package trees are not.
+- Any function named init is reported, including a method named init.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Construct explicitly
+
+**Incorrect**
+
+```go
+func init() { register() }
+```
+
+**Correct**
+
+```go
+func NewRegistry() *Registry { return register() }
+```
+
 ## lock-held-across-blocking-call
 
 detects known blocking calls made while a sync lock is held
@@ -4899,6 +4954,61 @@ file, err := os.Open(path)
 if err != nil { return err }
 _, err = file.Read(buffer)
 file.Close()
+```
+
+## security/no-unsafe
+
+Unsafe, cgo, and linkname bypass Go safety boundaries.
+
+Unsafe, cgo, and linkname bypass Go safety boundaries. Use a safe Go API or isolate the operation in
+an approved package.
+
+Imports of unsafe and cgo and go:linkname directives are reported. Isolate a required bridge behind
+a narrow, reviewed suppression.
+
+gosec G103 may remain enabled as advisory detail on individual unsafe calls; this rule owns the
+policy prohibition.
+
+The rule has no [lint.policy] configuration. Owner: platform-security.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule reports the import or directive, not each unsafe operation.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Use a safe representation API
+
+**Incorrect**
+
+```go
+import "unsafe"
+```
+
+**Correct**
+
+```go
+import "encoding/binary"
 ```
 
 ## self-assignment
