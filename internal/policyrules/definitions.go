@@ -13,6 +13,7 @@ import (
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/globalgoroutine"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/goroutinefanout"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/httpclienttimeout"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/idempotentmutation"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/importboundary"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/interfacenaming"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/interfaceplacement"
@@ -725,6 +726,46 @@ var definitions = []definition{
 			"Only direct conversions keep the evidence; concatenation, formatting, and other " +
 				"expressions drop it.",
 			"Values held in interfaces, struct fields, and channels are not tracked.",
+		},
+	},
+	{
+		rule: idempotentmutation.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return idempotentmutation.New(
+				idempotentmutation.Options{
+					Packages: configured.IdempotentMutationPackages,
+				},
+			)
+		},
+		policyKeys: []string{"idempotent-mutation-packages"},
+		owner: "platform-runtime",
+		documentation: "Inactive until idempotent-mutation-packages lists governed packages or /... " +
+			"trees. There the rule inspects go-jsonrpc Registry.Register calls (every method is " +
+			"presumed to mutate; RegisterSystem is not inspected), net/http ServeMux.Handle and " +
+			"HandleFunc and the package-level http.Handle and HandleFunc whose constant pattern starts " +
+			"with POST, PUT, PATCH, or DELETE, and go-router Builder.Register calls whose router.Route " +
+			"literal lists one of those methods as a constant. A registration passes when its handler " +
+			"expression refers to a go-idempotency entry point (Middleware.Handler, Middleware.Call, " +
+			"Middleware.Handle, Runner.Run, Processor.Handle, or Service.Begin) directly, through a " +
+			"wrapping call, a method value, a function literal, or one hop into a same-package " +
+			"function, method, or ServeHTTP body, or when the whole registry, builder, or mux is " +
+			"routed through such middleware. Mark a naturally idempotent operation with " +
+			"//analysis:idempotent and a reason on its own line directly above the registration; a " +
+			"marker without a reason is reported.",
+		example: rules.Example{
+			Title: "Route mutations through go-idempotency",
+			Incorrect: "return registry.Register(\"orders.create\", createHandler(service))",
+			Correct: "return registry.Register(\"orders.create\", createHandler(middleware))",
+		},
+		limitations: []string{
+			"Other routers, go-router Mount and group middleware, routes built outside the Register " +
+				"argument, non-constant methods, and registrations whose arguments come from one " +
+				"multi-value call are not inspected.",
+			"Idempotency behind an application interface, in another package, more than one hop " +
+				"away, or without go-idempotency is not recognized; registration through an " +
+				"application-declared registrar interface is not reported.",
+			"Referring to go-idempotency keys, constants, or errors without beginning the operation " +
+				"does not count as routing.",
 		},
 	},
 	{
