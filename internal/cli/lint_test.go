@@ -6405,7 +6405,7 @@ func run() {
 			stderr.String(),
 		)
 	}
-	want := "package sample\n\nfunc run() {\n\tfor {\n\t\tselect {\n\t\tdefault:\n\t\t// the select already ends here\n\t\t}\n\t}\n}\n"
+	want := "package sample\n\nfunc run() {\n\tfor {\n\t\tselect {\n\t\tdefault:\n\t\t\t// the select already ends here\n\t\t}\n\t}\n}\n"
 	if got, err := os.ReadFile(path); err != nil || string(got) != want {
 		t.Fatalf("runLintFix(suggestion) source = %q, error = %v", got, err)
 	}
