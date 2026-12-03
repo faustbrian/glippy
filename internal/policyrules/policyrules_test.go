@@ -37,6 +37,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"api/forbidden-call",
 		"api/interface-naming",
 		"api/interface-placement",
+		"architecture/import-boundary",
 		"context/blocking-api-context",
 		"context/no-background",
 		"context/no-stored-context",
@@ -299,12 +300,14 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 			MutableGlobals: []policy.MutableGlobalPolicy{
 				{Package: "example.com/service"},
 			},
+			Layers: []policy.DirectionPolicy{{Name: "domain"}},
 			Packages: []policy.PackagePolicy{
 				{
 					Pattern: "example.com/service",
 					BlockingFunctions: []string{"Load"},
 				},
 				{Pattern: "example.com/other/...", Layer: "domain"},
+				{Pattern: "example.com/service", DenyImports: []string{"net/http"}},
 			},
 			Constructors: []policy.ConstructorPolicy{
 				{Package: "example.com/service", Symbols: []string{"New"}},
@@ -395,7 +398,7 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 			{
 				name: "packages blocking-functions",
 				exempt: func(p *policy.Policy) {
-					p.Packages = nil
+					p.Packages[0].BlockingFunctions = nil
 				},
 				exempted: []string{"context/blocking-api-context"},
 			},
@@ -467,6 +470,13 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 					p.BackendErrorPassthroughs = nil
 				},
 				exempted: []string{"api/backend-error-boundary"},
+			},
+			{
+				name: "packages allow-imports",
+				exempt: func(p *policy.Policy) {
+					p.Packages[2].AllowImports = []string{"net/http"}
+				},
+				exempted: []string{"architecture/import-boundary"},
 			},
 			{
 				name: "sensitive-types",
@@ -597,6 +607,15 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 				policy.Policy{
 					BackendErrorPassthroughs: []policy.BackendErrorPassthroughPolicy{
 						{Package: "fmt", Symbol: "Errorf"},
+					},
+				},
+			},
+			{
+				"architecture/import-boundary",
+				policy.Policy{
+					Layers: []policy.DirectionPolicy{
+						{Name: "a", MayImport: []string{"b"}},
+						{Name: "b", MayImport: []string{"a"}},
 					},
 				},
 			},

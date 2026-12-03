@@ -11,6 +11,7 @@ import (
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/forbiddenapi"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/globalgoroutine"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/httpclienttimeout"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/importboundary"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/interfacenaming"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/interfaceplacement"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/lockacrosscall"
@@ -157,6 +158,23 @@ var definitions = []definition{
 		},
 		limitations: []string{
 			"Constraint-only interfaces, unexported interfaces, and local declarations are accepted.",
+		},
+	},
+	{
+		rule: importboundary.Rule,
+		construct: newImportBoundary,
+		policyKeys: []string{"packages", "backend-clients", "layers", "contexts"},
+		owner: "platform-architecture",
+		overlaps: "Authoritative over depguard package policy; gomodguard_v2 keeps go.mod policy.",
+		documentation: "Imports are checked against packages deny-imports and allow-imports, acyclic " +
+			"layers and contexts, and backend-clients adapter trees; overlaps are invalid.",
+		example: rules.Example{
+			Title: "Depend inward through ports",
+			Incorrect: "import \"example.com/service/infrastructure/sql\" // in domain",
+			Correct: "import \"example.com/service/domain/ports\"",
+		},
+		limitations: []string{
+			"A direction is enforced only when both packages are classified for that dimension.",
 		},
 	},
 	{
@@ -657,4 +675,38 @@ func metricSinks(configured []policy.MetricLabelSinkPolicy) []metriccardinality.
 		converted = append(converted, metriccardinality.Sink(sink))
 	}
 	return converted
+}
+
+// newImportBoundary maps [lint.policy] as the go-analysis driver does.
+func newImportBoundary(configured policy.Policy) (*goanalysis.Analyzer, error) {
+	var options importboundary.Options
+	for _, entry := range configured.Packages {
+		if entry.Layer != "" || entry.Context != "" {
+			class := importboundary.PackageClass{
+				Package: entry.Pattern,
+				Layer: entry.Layer,
+				Context: entry.Context,
+			}
+			options.Packages = append(options.Packages, class)
+		}
+		if len(entry.DenyImports) > 0 {
+			deny := importboundary.Policy{
+				Package: entry.Pattern,
+				DenyImports: entry.DenyImports,
+				AllowImports: entry.AllowImports,
+			}
+			options.Policies = append(options.Policies, deny)
+		}
+	}
+	for _, client := range configured.BackendClients {
+		restricted := importboundary.RestrictedDependency(client)
+		options.RestrictedDependencies = append(options.RestrictedDependencies, restricted)
+	}
+	for _, layer := range configured.Layers {
+		options.Layers = append(options.Layers, importboundary.Direction(layer))
+	}
+	for _, context := range configured.Contexts {
+		options.Contexts = append(options.Contexts, importboundary.Direction(context))
+	}
+	return importboundary.New(options)
 }
