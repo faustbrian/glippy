@@ -163,16 +163,20 @@ changes these adapted analyzers outside tests:
   `nilness` now treats a type parameter as nillable only when every type in
   its type set is, and reports index dereferences for type sets that mix
   pointers to arrays and slices.
-- `printf` treats a wrapper that forwards to both a print function and an
-  `Errorf`-style function as `Errorf`-like, so `%w` in it is no longer
-  reported.
+- `printf` treats a wrapper that forwards to both a `Printf`-style and an
+  `Errorf`-style function as `Errorf`-like regardless of call order, so `%w`
+  in it is no longer reported. Previously the result depended on call order.
 - `stringintconv` moved into the shared `intconv` package. Its diagnostic text
   is unchanged. The decimal fix is renamed "Format number as decimal (changes
-  behavior)" and uses `fmt.Sprintf("%d", x)`. Integers wider than 32 bits get
-  a new behavior-preserving fix, "Convert single rune to string (preserves
-  behavior)", which uses `fmt.Sprintf("%c", x)`. Glippy maps it to the new
-  suggestion `format-code-point`; `suspicious-string-conversion` keeps its ID,
-  preset, severity, and suggestion-only fix safety.
+  behavior)" and uses `fmt.Sprintf("%d", x)`. The rune fix is now offered only
+  for types of at most 32 bits and constants in the int32 range. Wider
+  integers instead get "Convert single rune to string (preserves behavior)",
+  which uses `fmt.Sprintf("%c", x)` and which Glippy maps to the new suggestion
+  `format-code-point`. When neither behavior-preserving fix applies, as for a
+  wide type with methods, a wide or mixed type parameter, or a wide untyped
+  constant, the diagnostic now has no fix where it previously offered the rune
+  fix. `suspicious-string-conversion` keeps its ID, preset, severity, and
+  suggestion-only fix safety.
 - `httpresponse`, `slog`, `tests`, and `unmarshal` change only internal
   receiver and field helpers.
 

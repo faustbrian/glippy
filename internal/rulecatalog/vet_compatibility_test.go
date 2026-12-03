@@ -2379,17 +2379,22 @@ func TestSuspiciousStringConversionOffersBehaviorPreservingFixByWidth(t *testing
 
 	input := `package sample
 
-func conversions(narrow uint16, wide int64) (string, string) {
-	return string(narrow), string(wide)
+type code int64
+
+func (code) String() string { return "code" }
+
+func conversions(narrow uint16, wide int64, method code) (string, string, string) {
+	return string(narrow), string(wide), string(method)
 }
 `
 	result := runVetCompatibilityRules(t, input, []string{"suspicious-string-conversion"})
-	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 2 {
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 3 {
 		t.Fatalf("suspicious-string-conversion result = %#v", result.Files)
 	}
 	want := [][]string{
 		{"convert-single-rune", "format-number-decimal"},
 		{"format-code-point", "format-number-decimal"},
+		{},
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		names := make([]string, len(diagnostic.Fixes))

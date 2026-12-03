@@ -5405,7 +5405,8 @@ in the suspicious preset.
 ### Fixes
 
 - `format-number-decimal` (`suggestion`): format the integer as decimal text
-- `convert-single-rune` (`suggestion`): make the intended code-point conversion explicit
+- `convert-single-rune` (`suggestion`): make the intended code-point conversion explicit for values
+  of at most 32 bits
 - `format-code-point` (`suggestion`): format a wider integer as its code point with %c, preserving
   the result
 

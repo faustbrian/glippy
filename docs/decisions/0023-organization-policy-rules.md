@@ -48,8 +48,8 @@ Facts about go-analysis v1.4.0 that constrain the port:
   Advisory findings never fail a run. Blocking status requires a semantic
   `promotion.version` and a non-empty `promotion.evidence` record. Severity
   (`info`, `warning`, `error`) only labels report descriptors.
-- go-analysis builds with `golang.org/x/tools` v0.53.0; Glippy currently
-  pins v0.50.0.
+- go-analysis builds with `golang.org/x/tools` v0.53.0; Glippy pinned
+  v0.50.0 when this decision was accepted.
 
 Glippy facts that constrain the design:
 

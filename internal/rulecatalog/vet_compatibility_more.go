@@ -78,7 +78,7 @@ func suspiciousStringConversionRule() (rules.Rule, error) {
 			{
 				Message: "Convert a single rune to a string",
 				Name: "convert-single-rune",
-				Description: "make the intended code-point conversion explicit",
+				Description: "make the intended code-point conversion explicit for values of at most 32 bits",
 				Safety: rules.FixSuggestion,
 			},
 			{
