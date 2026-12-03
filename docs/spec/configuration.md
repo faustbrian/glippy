@@ -112,9 +112,9 @@ Omitting `lint.profile`, `lint.preset`, and `lint.presets` MUST select the
 A configuration MUST NOT combine `lint.profile` with `lint.preset` or
 `lint.presets`. Selecting either preset field explicitly disables profile
 composition, including when `lint.presets = []`. Nursery rules are explicit
-opt-ins and no profile includes them. Restriction rules remain exact-ID-only
-and migration rules remain unavailable without an explicit target; no profile
-includes either group.
+opt-ins and no profile includes them. Restriction and policy rules remain
+exact-ID-only and migration rules remain unavailable without an explicit
+target; no profile includes any of these groups.
 
 `lint.presets` MUST be an order-independent list of unique preset groups. Glippy
 MUST canonicalize configured groups in this order: `correctness`, `suspicious`,
@@ -131,10 +131,12 @@ reporting boundaries, severities, and fix contracts that it ships. New nursery
 rules and promotions follow the
 [compatibility policy](../compatibility-policy.md#lint-rules-and-presets). A
 `restriction` rule MUST be enabled only through its exact ID in `lint.rules`;
-the restriction group MUST NOT be selected wholesale. The `migration` group
+the restriction group MUST NOT be selected wholesale. A `policy` rule follows
+the same exact-ID-only boundary, and its category-prefixed ID is written as a
+quoted key such as `"lifecycle/no-init" = "error"`. The `migration` group
 remains unavailable until configuration supplies an explicit migration target.
-Unknown groups, duplicates, wholesale `restriction`, and untargeted `migration`
-MUST fail.
+Unknown groups, duplicates, wholesale `restriction` or `policy`, and
+untargeted `migration` MUST fail.
 
 `lint.warnings-as-errors` MUST default to `false`. When `true`, Glippy MUST
 escalate every enabled rule whose final severity after group selection and

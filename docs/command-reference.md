@@ -275,8 +275,8 @@ whose costs would need a separate transaction profile.
 A target is an exact rule ID, one of `correctness`, `suspicious`,
 `performance`, `complexity`, `style`, `pedantic`, or `nursery`, or the special
 target `warnings`. Comma-separated targets are accepted without whitespace.
-`restriction` must use exact rule IDs, and `migration` remains unavailable
-without an explicit migration target.
+`restriction` and `policy` must use exact rule IDs, and `migration` remains
+unavailable without an explicit migration target.
 
 Directives apply in command-line order after configured presets, global
 per-rule overrides, and matching path overrides. `--only` determines the
