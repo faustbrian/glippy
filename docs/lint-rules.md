@@ -3781,7 +3781,7 @@ call it, defer it, or transfer it to the resource owner.
 
 Calls to the exact package functions or Type.Method symbols listed in resource-constructors are
 reported when their zero-based cleanup-result position is blank or all results are discarded,
-outside the reviewed allowed-packages.
+outside the reviewed allowed-packages. Messages number results from 1.
 
 golangci-lint bodyclose remains authoritative for HTTP response bodies and sqlclosecheck for
 database/sql resources; do not configure those contracts here.
@@ -3810,6 +3810,9 @@ None.
 ### Known limitations
 
 - A named binding is accepted without proving that the cleanup is later called.
+- Only direct calls are matched; function and method values are not.
+- Unknown symbols are ignored and cleanup-result is not checked against the result count, so an
+  out-of-range position reports only wholly discarded calls.
 - package and allowed-packages are exact import paths; a trailing /... is accepted but matches
   nothing.
 - Test files and external test packages are never analyzed, because go-analysis loads packages

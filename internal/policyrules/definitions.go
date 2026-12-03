@@ -267,7 +267,8 @@ var definitions = []definition{
 			"sqlclosecheck for database/sql resources; do not configure those contracts here.",
 		documentation: "Calls to the exact package functions or Type.Method symbols listed in " +
 			"resource-constructors are reported when their zero-based cleanup-result position is " +
-			"blank or all results are discarded, outside the reviewed allowed-packages.",
+			"blank or all results are discarded, outside the reviewed allowed-packages. Messages " +
+			"number results from 1.",
 		example: rules.Example{
 			Title: "Keep the cleanup result",
 			Incorrect: "resource, _, err := resourceapi.Open()",
@@ -275,6 +276,9 @@ var definitions = []definition{
 		},
 		limitations: []string{
 			"A named binding is accepted without proving that the cleanup is later called.",
+			"Only direct calls are matched; function and method values are not.",
+			"Unknown symbols are ignored and cleanup-result is not checked against the result " +
+				"count, so an out-of-range position reports only wholly discarded calls.",
 			"package and allowed-packages are exact import paths; a trailing /... is accepted but " +
 				"matches nothing.",
 		},
