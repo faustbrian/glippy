@@ -6351,9 +6351,11 @@ Builder.Register calls whose router.Route literal lists one of those methods as 
 registration passes when its handler expression refers to a go-idempotency entry point
 (Middleware.Handler, Middleware.Call, Middleware.Handle, Runner.Run, Processor.Handle, or
 Service.Begin) directly, through a wrapping call, a method value, a function literal, or one hop
-into a same-package function, method, or ServeHTTP body, or when the whole registry, builder, or mux
-is routed through such middleware. Mark a naturally idempotent operation with //analysis:idempotent
-and a reason on its own line directly above the registration; a marker without a reason is reported.
+into a same-package function, method, or ServeHTTP body, or when the registry, builder, or mux
+variable or field is passed directly to an entry point, to jsonrpc.NewDispatcher with a routing
+WithMiddleware option, or assigned from router.New with one; the wrapped result need not be the
+handler that is served. Mark a naturally idempotent operation with //analysis:idempotent and a
+reason on its own line directly above the registration; a marker without a reason is reported.
 
 Configured by [lint.policy] `idempotent-mutation-packages`. Owner: platform-runtime.
 
@@ -6378,12 +6380,13 @@ None.
 
 ### Known limitations
 
-- Other routers, go-router Mount and group middleware, routes built outside the Register argument,
-  non-constant methods, and registrations whose arguments come from one multi-value call are not
-  inspected.
-- Idempotency behind an application interface, in another package, more than one hop away, or
-  without go-idempotency is not recognized; registration through an application-declared registrar
-  interface is not reported.
+- Other routers, go-router Mount, routes built outside the Register argument, non-constant methods,
+  net/http patterns without a method (which accept every method), go-router routes whose constant
+  Methods list no mutating method, and registrations whose arguments come from one multi-value call
+  are not inspected.
+- Idempotency behind an application interface, in another package, more than one hop away, in a
+  go-router group's middleware, or without go-idempotency is not recognized; registration through an
+  application-declared registrar interface is not reported.
 - Referring to go-idempotency keys, constants, or errors without beginning the operation does not
   count as routing.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
@@ -6401,6 +6404,7 @@ return registry.Register("orders.create", createHandler(service))
 **Correct**
 
 ```go
+// createHandler calls middleware.Call
 return registry.Register("orders.create", createHandler(middleware))
 ```
 

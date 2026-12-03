@@ -748,21 +748,25 @@ var definitions = []definition{
 			"expression refers to a go-idempotency entry point (Middleware.Handler, Middleware.Call, " +
 			"Middleware.Handle, Runner.Run, Processor.Handle, or Service.Begin) directly, through a " +
 			"wrapping call, a method value, a function literal, or one hop into a same-package " +
-			"function, method, or ServeHTTP body, or when the whole registry, builder, or mux is " +
-			"routed through such middleware. Mark a naturally idempotent operation with " +
+			"function, method, or ServeHTTP body, or when the registry, builder, or mux variable or " +
+			"field is passed directly to an entry point, to jsonrpc.NewDispatcher with a routing " +
+			"WithMiddleware option, or assigned from router.New with one; the wrapped result need " +
+			"not be the handler that is served. Mark a naturally idempotent operation with " +
 			"//analysis:idempotent and a reason on its own line directly above the registration; a " +
 			"marker without a reason is reported.",
 		example: rules.Example{
 			Title: "Route mutations through go-idempotency",
 			Incorrect: "return registry.Register(\"orders.create\", createHandler(service))",
-			Correct: "return registry.Register(\"orders.create\", createHandler(middleware))",
+			Correct: "// createHandler calls middleware.Call\n" +
+				"return registry.Register(\"orders.create\", createHandler(middleware))",
 		},
 		limitations: []string{
-			"Other routers, go-router Mount and group middleware, routes built outside the Register " +
-				"argument, non-constant methods, and registrations whose arguments come from one " +
-				"multi-value call are not inspected.",
+			"Other routers, go-router Mount, routes built outside the Register argument, non-constant " +
+				"methods, net/http patterns without a method (which accept every method), go-router " +
+				"routes whose constant Methods list no mutating method, and registrations whose " +
+				"arguments come from one multi-value call are not inspected.",
 			"Idempotency behind an application interface, in another package, more than one hop " +
-				"away, or without go-idempotency is not recognized; registration through an " +
+				"away, in a go-router group's middleware, or without go-idempotency is not recognized; registration through an " +
 				"application-declared registrar interface is not reported.",
 			"Referring to go-idempotency keys, constants, or errors without beginning the operation " +
 				"does not count as routing.",
