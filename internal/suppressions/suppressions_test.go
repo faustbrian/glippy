@@ -610,3 +610,41 @@ func diagnostic(file *source.File, ruleID string, sourceRange source.Range) rule
 func validRange(candidate source.Range, size int) bool {
 	return candidate.Start >= 0 && candidate.End >= candidate.Start && candidate.End <= size
 }
+
+func TestParseAcceptsCategoryPrefixedPolicyRuleIDs(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n" +
+		"//glippy:ignore lifecycle/no-init -- reviewed runtime registration\n" +
+		"func init() {}\n"
+	file := loadFile(t, input)
+	index, problems := suppressions.Parse(
+		file,
+		suppressions.ParseOptions{
+			KnownRules: []string{"lifecycle/no-init"},
+			RequireReason: true,
+		},
+	)
+	if len(problems) != 0 {
+		t.Fatalf("Parse() problems = %#v", problems)
+	}
+	directives := index.Directives()
+	if len(directives) != 1 ||
+		directives[0].RuleID != "lifecycle/no-init" ||
+		directives[0].Reason != "reviewed runtime registration" {
+		t.Fatalf("Directives() = %#v", directives)
+	}
+
+	_, problems = suppressions.Parse(
+		loadFile(
+			t,
+			"package sample\n//glippy:ignore lifecycle/no-unsafe -- reason\nfunc run() {}\n",
+		),
+		suppressions.ParseOptions{KnownRules: []string{"lifecycle/no-init"}},
+	)
+	if len(problems) != 1 ||
+		problems[0].Kind != suppressions.ProblemUnknownRule ||
+		problems[0].Message != "suppression names unknown rule lifecycle/no-unsafe" {
+		t.Fatalf("Parse() problems = %#v, want one unknown policy rule", problems)
+	}
+}

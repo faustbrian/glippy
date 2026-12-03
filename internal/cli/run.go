@@ -588,7 +588,8 @@ func parseRulePreset(value string) (rules.Preset, bool) {
 		rules.PresetPedantic,
 		rules.PresetNursery,
 		rules.PresetRestriction,
-		rules.PresetMigration:
+		rules.PresetMigration,
+		rules.PresetPolicy:
 		return preset, true
 	default:
 		return "", false

@@ -17,7 +17,10 @@ const (
 	Fish Shell = "fish"
 )
 
-var ruleIDPattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
+// ruleIDPattern accepts native rule IDs and category-prefixed policy rule IDs.
+var ruleIDPattern = regexp.MustCompile(
+	`^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*/)?[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`,
+)
 
 // Render returns one complete completion script for shell. Rule IDs are
 // validated and ordered before interpolation into shell-owned word lists.
@@ -103,7 +106,7 @@ _glippy_completion() {
 			return
 			;;
 		rules:--preset)
-			COMPREPLY=( $(compgen -W "correctness suspicious performance complexity style pedantic nursery restriction migration" -- "$current") )
+			COMPREPLY=( $(compgen -W "correctness suspicious performance complexity style pedantic nursery restriction migration policy" -- "$current") )
 			return
 			;;
 		rules:--tier)
@@ -280,7 +283,7 @@ _glippy() {
 			;;
 		rules)
 			_arguments \
-				'--preset=[filter by preset]:preset:(correctness suspicious performance complexity style pedantic nursery restriction migration)' \
+				'--preset=[filter by preset]:preset:(correctness suspicious performance complexity style pedantic nursery restriction migration policy)' \
 				'--fixable[show only rules with fixes]' \
 				'--tier=[filter by exact analysis tier]:tier:(lexical syntax types cfg ssa)'
 			;;
@@ -368,7 +371,7 @@ complete -c glippy -n '__fish_seen_subcommand_from lint check' -l new-from -r -d
 complete -c glippy -n '__fish_seen_subcommand_from lsp' -l fix-suggestions -d 'Offer suggestion code actions'
 complete -c glippy -n '__fish_seen_subcommand_from lsp' -l fix-unsafe -d 'Offer unsafe code actions'
 
-complete -c glippy -n '__fish_seen_subcommand_from rules' -l preset -r -a 'correctness suspicious performance complexity style pedantic nursery restriction migration' -d 'Filter by preset'
+complete -c glippy -n '__fish_seen_subcommand_from rules' -l preset -r -a 'correctness suspicious performance complexity style pedantic nursery restriction migration policy' -d 'Filter by preset'
 complete -c glippy -n '__fish_seen_subcommand_from rules' -l fixable -d 'Show only rules with fixes'
 complete -c glippy -n '__fish_seen_subcommand_from rules' -l tier -r -a 'lexical syntax types cfg ssa' -d 'Filter by exact analysis tier'
 complete -c glippy -n '__fish_seen_subcommand_from explain' -l json -d 'Render versioned JSON'

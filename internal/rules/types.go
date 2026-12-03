@@ -84,6 +84,10 @@ const (
 	PresetNursery Preset = "nursery"
 	PresetRestriction Preset = "restriction"
 	PresetMigration Preset = "migration"
+	// PresetPolicy holds organization policy rules. Like restriction rules,
+	// they are enabled only by exact rule ID, and only they carry a category
+	// prefix such as "lifecycle/" in their IDs.
+	PresetPolicy Preset = "policy"
 )
 
 // Category classifies the observable concern reported by a rule.

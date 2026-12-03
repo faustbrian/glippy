@@ -21,7 +21,7 @@ deferred status is an explicit gate, not silent approval.
 | CI analysis target matrices | ADR 0020; typed lint, combined check, baselines, reporters, and cache identity implement the bounded matrix contract |
 | Project semantic contracts | ADR 0021; strict static contract files seed exact versioned effects without executable plugins |
 | Curated lint profiles | ADR 0022; default, recommended, strict, and pedantic compose versioned policy before exact overrides |
-| Organization policy rules | ADR 0023, proposed; go-analysis rules join an exact-ID-only `policy` group with typed `[lint.policy]` configuration, unchanged rule IDs, and a corpus equivalence proof |
+| Organization policy rules | ADR 0023; go-analysis rules join an exact-ID-only `policy` group with typed `[lint.policy]` configuration, unchanged rule IDs, and a corpus equivalence proof |
 | Suppression syntax and reasons | ADR 0006, lint specification, and public suppression reference; exact-rule grammar implemented |
 | Fix safety and conflicts | ADR 0006 and fix specification |
 | Configuration discovery | ADR 0007 and schema-version-1 configuration contract; strict discovery and precedence implemented |

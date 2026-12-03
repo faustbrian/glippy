@@ -442,3 +442,47 @@ func baselineDiagnostic(
 		Range: range_,
 	}
 }
+
+func TestBaselineRoundTripsCategoryPrefixedPolicyRuleIDs(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	file := loadBaselineFile(t, filepath.Join(root, "internal", "bootstrap", "file.go"))
+	diagnostic := baselineDiagnostic(
+		file,
+		"context/no-background",
+		"nobackground",
+		source.Range{Start: 26, End: 34},
+	)
+	document, err := baseline.Generate(
+		root,
+		[]baseline.InputFile{{File: file, Diagnostics: []rules.Diagnostic{diagnostic}}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := baseline.Encode(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := baseline.Parse(
+		".glippy-baseline.json",
+		encoded,
+		baseline.ParseOptions{KnownRules: []string{"context/no-background"}},
+	)
+	if err != nil {
+		t.Fatalf("Parse() rejected a policy rule ID: %v", err)
+	}
+	if len(parsed.Entries) != 1 || parsed.Entries[0].RuleID != "context/no-background" {
+		t.Fatalf("Parse() entries = %#v", parsed.Entries)
+	}
+
+	_, err = baseline.Parse(
+		".glippy-baseline.json",
+		encoded,
+		baseline.ParseOptions{KnownRules: []string{"context/no-stored-context"}},
+	)
+	if err == nil || !strings.Contains(err.Error(), `unknown rule "context/no-background"`) {
+		t.Fatalf("Parse() error = %v, want unknown policy rule", err)
+	}
+}

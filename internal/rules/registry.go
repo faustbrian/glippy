@@ -12,6 +12,9 @@ import (
 
 var (
 	ruleIDPattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
+	policyRuleIDPattern = regexp.MustCompile(
+		`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`,
+	)
 	goVersionPattern = regexp.MustCompile(`^1\.(?:0|[1-9][0-9]*)$`)
 )
 
@@ -182,8 +185,8 @@ func (r *Registry) ResolveOptions(options ResolveOptions) ([]Selection, error) {
 		if !validPreset(preset) {
 			return nil, fmt.Errorf("unknown preset %q", preset)
 		}
-		if preset == PresetRestriction {
-			return nil, fmt.Errorf("restriction preset must be enabled rule by rule")
+		if exactIDOnlyPreset(preset) {
+			return nil, fmt.Errorf("%s preset must be enabled rule by rule", preset)
 		}
 		if preset == PresetMigration {
 			return nil, fmt.Errorf("migration preset requires an explicit target")
@@ -385,9 +388,10 @@ func (r *Registry) validateLintLevels(
 			}
 			preset := Preset(target)
 			if validPreset(preset) {
-				if preset == PresetRestriction {
+				if exactIDOnlyPreset(preset) {
 					return nil, fmt.Errorf(
-						"restriction lint level must target exact rule IDs",
+						"%s lint level must target exact rule IDs",
+						preset,
 					)
 				}
 				if preset == PresetMigration {
@@ -492,8 +496,8 @@ func MaximumRequirement(selection []Selection) Requirement {
 }
 
 func validateMetadata(metadata Metadata, packageWide bool) error {
-	if !ruleIDPattern.MatchString(metadata.ID) {
-		return fmt.Errorf("invalid rule ID %q", metadata.ID)
+	if err := validateRuleID(metadata); err != nil {
+		return err
 	}
 	if strings.TrimSpace(metadata.Summary) == "" {
 		return fmt.Errorf("%s: summary is required", metadata.ID)
@@ -715,6 +719,38 @@ func validSeverity(value Severity) bool {
 	}
 }
 
+// validateRuleID enforces the two rule ID shapes. Organization policy rules
+// keep the "category/name" IDs their diagnostics and baselines already embed;
+// every other rule uses one unprefixed kebab-case name.
+func validateRuleID(metadata Metadata) error {
+	policyRule := slices.Contains(metadata.Presets, PresetPolicy)
+	if !policyRule {
+		if !ruleIDPattern.MatchString(metadata.ID) {
+			return fmt.Errorf("invalid rule ID %q", metadata.ID)
+		}
+		return nil
+	}
+
+	if !policyRuleIDPattern.MatchString(metadata.ID) {
+		return fmt.Errorf(
+			"invalid policy rule ID %q: policy rule IDs use category/name",
+			metadata.ID,
+		)
+	}
+	if len(metadata.Presets) != 1 {
+		return fmt.Errorf(
+			"%s: a policy rule must belong only to the policy preset",
+			metadata.ID,
+		)
+	}
+	return nil
+}
+
+// exactIDOnlyPreset reports whether a group may be selected only rule by rule.
+func exactIDOnlyPreset(preset Preset) bool {
+	return preset == PresetRestriction || preset == PresetPolicy
+}
+
 func validPreset(value Preset) bool {
 	switch value {
 	case PresetCorrectness,
@@ -725,7 +761,8 @@ func validPreset(value Preset) bool {
 		PresetPedantic,
 		PresetNursery,
 		PresetRestriction,
-		PresetMigration:
+		PresetMigration,
+		PresetPolicy:
 		return true
 	default:
 		return false

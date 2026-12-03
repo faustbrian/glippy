@@ -17,6 +17,20 @@ func TestRunRulesListsAndFiltersCanonicalMetadata(t *testing.T) {
 	registry, err := rules.NewRegistry(
 		explainMetadataRule{
 			metadata: rules.Metadata{
+				ID: "lifecycle/no-init",
+				Summary: "policy",
+				Documentation: "Policy.",
+				DefaultSeverity: rules.SeverityWarn,
+				Presets: []rules.Preset{rules.PresetPolicy},
+				MinimumGoVersion: "1.22",
+				Requirement: rules.RequireTypes,
+				NodeInterests: []rules.NodeKind{rules.NodeCallExpr},
+				Categories: []rules.Category{rules.CategoryMaintainability},
+				Examples: []rules.Example{{Incorrect: "bad()", Correct: "good()"}},
+			},
+		},
+		explainMetadataRule{
+			metadata: rules.Metadata{
 				ID: "delta-rule",
 				Summary: "delta",
 				Documentation: "Delta.",
@@ -90,7 +104,12 @@ func TestRunRulesListsAndFiltersCanonicalMetadata(t *testing.T) {
 			want: "alpha-rule\tdefault=warn\tpresets=correctness\ttier=syntax\tfixes=none\n" +
 				"beta-rule\tdefault=off\tpresets=pedantic\ttier=ssa\tfixes=suggestion\n" +
 				"delta-rule\tdefault=off\tpresets=nursery\ttier=types\tfixes=none\n" +
-				"gamma-rule\tdefault=warn\tpresets=correctness\ttier=ssa\tfixes=none\n",
+				"gamma-rule\tdefault=warn\tpresets=correctness\ttier=ssa\tfixes=none\n" +
+				"lifecycle/no-init\tdefault=warn\tpresets=policy\ttier=types\tfixes=none\n",
+		},
+		{
+			arguments: []string{"rules", "--preset=policy"},
+			want: "lifecycle/no-init\tdefault=warn\tpresets=policy\ttier=types\tfixes=none\n",
 		},
 		{
 			arguments: []string{"rules", "--preset=nursery"},

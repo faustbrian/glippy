@@ -34,7 +34,7 @@ func RenderRuleCatalogMarkdown(registry *rules.Registry) ([]byte, error) {
 		return []byte(output.String()), nil
 	}
 	for _, id := range ids {
-		fmt.Fprintf(&output, "- [%s](#%s)\n", id, id)
+		fmt.Fprintf(&output, "- [%s](#%s)\n", id, RuleDocumentationAnchor(id))
 	}
 	output.WriteByte('\n')
 
@@ -49,6 +49,14 @@ func RenderRuleCatalogMarkdown(registry *rules.Registry) ([]byte, error) {
 		}
 	}
 	return []byte(output.String()), nil
+}
+
+// RuleDocumentationAnchor returns the fragment GitHub assigns to a rule's
+// catalog heading. GitHub drops "/" from heading IDs, so the policy rule
+// heading "lifecycle/no-init" is reached through "#lifecycleno-init"; every
+// other rule ID is already its own fragment.
+func RuleDocumentationAnchor(ruleID string) string {
+	return strings.ReplaceAll(ruleID, "/", "")
 }
 
 func writeRuleMarkdown(output *strings.Builder, metadata rules.Metadata) {

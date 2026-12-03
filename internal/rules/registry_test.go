@@ -646,6 +646,14 @@ func TestRegistryRejectsInvalidLintLevelTargets(t *testing.T) {
 			want: "restriction lint level must target exact rule IDs",
 		},
 		{
+			name: "policy group",
+			directive: rules.LintLevelDirective{
+				Level: rules.LintWarn,
+				Targets: []string{"policy"},
+			},
+			want: "policy lint level must target exact rule IDs",
+		},
+		{
 			name: "migration group",
 			directive: rules.LintLevelDirective{
 				Level: rules.LintWarn,

@@ -30,7 +30,7 @@ func TestRenderProducesDeterministicShellCompletions(t *testing.T) {
 				"--generate-baseline=",
 				"--new-from=",
 				"--preset --preset= --fixable --tier --tier=",
-				"correctness suspicious performance complexity style pedantic nursery restriction migration",
+				"correctness suspicious performance complexity style pedantic nursery restriction migration policy",
 				"lexical syntax types cfg ssa",
 				"--json",
 				"text short json github sarif",
@@ -63,7 +63,7 @@ func TestRenderProducesDeterministicShellCompletions(t *testing.T) {
 				"lsp)",
 				"--fix-suggestions[offer suggestion code actions]",
 				"--profile=[select starter lint profile]:profile:(default recommended strict pedantic)",
-				"preset:(correctness suspicious performance complexity style pedantic nursery restriction migration)",
+				"preset:(correctness suspicious performance complexity style pedantic nursery restriction migration policy)",
 				"duplicate-condition ineffective-break",
 			},
 		},
@@ -85,7 +85,7 @@ func TestRenderProducesDeterministicShellCompletions(t *testing.T) {
 				" -a help -d 'Show command help'",
 				" -s h -l help -d 'Show help'",
 				" -l preset ",
-				"-a 'correctness suspicious performance complexity style pedantic nursery restriction migration'",
+				"-a 'correctness suspicious performance complexity style pedantic nursery restriction migration policy'",
 				" -l fixable ",
 				" -l tier ",
 				" -l json ",
@@ -182,5 +182,20 @@ func TestRenderRejectsUnsupportedShellAndUnsafeRuleID(t *testing.T) {
 	if _, err := completion.Render(completion.Bash, []string{"valid-rule", "$(unsafe)"});
 		err == nil {
 		t.Fatal("Render() accepted an unsafe rule ID")
+	}
+	for _, unsafeID := range []string{"lifecycle/", "/no-init", "a/b/c", "Lifecycle/no-init"} {
+		if _, err := completion.Render(completion.Bash, []string{unsafeID}); err == nil {
+			t.Fatalf("Render() accepted malformed rule ID %q", unsafeID)
+		}
+	}
+	script, err := completion.Render(
+		completion.Bash,
+		[]string{"valid-rule", "lifecycle/no-init"},
+	)
+	if err != nil {
+		t.Fatalf("Render() rejected a policy rule ID: %v", err)
+	}
+	if !strings.Contains(string(script), "lifecycle/no-init valid-rule") {
+		t.Fatalf("Render() omitted the ordered policy rule ID:\n%s", script)
 	}
 }
