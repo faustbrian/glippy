@@ -352,8 +352,9 @@ documentation only.
 
 ### Equivalence proof
 
-Add a generic harness under `internal/policyequivalence` (test-only tooling,
-not shipped in the binary). Given a manifest of module directories, a
+Add a generic harness in the nested module `tools/policyequivalence` (test-only
+tooling, not shipped in the binary; a separate module so its go-analysis and
+YAML dependencies never enter Glippy's own module). Given a manifest of module directories, a
 go-analysis binary with a YAML policy, and a Glippy binary with the converted
 TOML policy, it runs both tools on each module with the same toolchain,
 `GOOS`, `GOARCH`, `CGO_ENABLED`, and `GOWORK=off`, and compares:
@@ -367,7 +368,7 @@ TOML policy, it runs both tools on each module with the same toolchain,
 Both comparisons must be byte-identical for every module, and each tool's
 repeated run must be byte-identical. The harness also converts a go-analysis
 YAML policy to the TOML schema mechanically, so the conversion itself is
-tested; the converter is not a CLI command. Every rule slice runs the harness
+tested; the converter is not a Glippy command. Every rule slice runs the harness
 on the monorepo application corpus with go-analysis restricted to the rules
 ported so far, and attaches the per-application result as evidence. Private
 repository paths and reports stay in the consumer repository, never in
