@@ -89,6 +89,7 @@ the documented compatibility policy.
 - [lifecycle/no-init](#lifecycleno-init)
 - [lifecycle/no-process-control](#lifecycleno-process-control)
 - [lifecycle/transaction-rollback](#lifecycletransaction-rollback)
+- [lifecycle/unbounded-goroutine-fanout](#lifecycleunbounded-goroutine-fanout)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
@@ -4389,6 +4390,72 @@ return tx.Commit()
 tx, err := db.BeginTx(ctx, nil)
 if err != nil { return err }
 defer tx.Rollback()
+```
+
+## lifecycle/unbounded-goroutine-fanout
+
+Loop-driven goroutine launches can make concurrency scale with untrusted or unbounded work.
+
+Loop-driven goroutine launches can make concurrency scale with untrusted or unbounded work. Use a
+fixed worker pool, a proven bounded semaphore, or synchronous per-iteration completion.
+
+goroutine-fanout lists exact packages or /... trees with a max-static from 1 through 1024. Nested
+loop bounds are multiplied; constant integer ranges, arrays, literal slices and maps, constant
+strings, and canonical counter loops are static. Runtime-sized slices, maps, channels, and counters,
+infinite loops, and static products above max-static are reported. Immediately invoked and deferred
+function literals are followed. A positive sync.WaitGroup.Add before the launch with Done in the
+closure and Wait before the next iteration, or a statically sized buffered-channel token sent before
+the launch and received by a deferred closure, is accepted when its bound is within max-static.
+
+loop-capture (go vet loopclosure) remains authoritative for loop-variable capture and
+waitgroup-misuse (Staticcheck SA2000) for WaitGroup.Add placement; this rule owns configured fan-out
+bounds, so keep those rules enabled.
+
+Configured by [lint.policy] `goroutine-fanout`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Stored callbacks are not followed.
+- Limiters other than the WaitGroup and buffered-channel forms need a reviewed suppression.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Use a fixed worker count
+
+**Incorrect**
+
+```go
+for _, item := range request.Items {
+	go process(item)
+}
+```
+
+**Correct**
+
+```go
+for range 8 {
+	go worker(jobs)
+}
 ```
 
 ## lock-held-across-blocking-call

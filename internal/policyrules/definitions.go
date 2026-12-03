@@ -11,6 +11,7 @@ import (
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/floatamount"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/forbiddenapi"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/globalgoroutine"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/goroutinefanout"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/httpclienttimeout"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/importboundary"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/interfacenaming"
@@ -550,6 +551,43 @@ var definitions = []definition{
 			"Only assignment statements directly inside a {} block are checked; calls in case bodies, " +
 				"init statements, var declarations, bare calls, field or index targets, function " +
 				"values, and an out-of-range result are not reported.",
+		},
+	},
+	{
+		rule: goroutinefanout.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			policies := make(
+				[]goroutinefanout.Policy,
+				0,
+				len(configured.GoroutineFanout),
+			)
+			for _, entry := range configured.GoroutineFanout {
+				policies = append(policies, goroutinefanout.Policy(entry))
+			}
+			return goroutinefanout.New(goroutinefanout.Options{Policies: policies})
+		},
+		policyKeys: []string{"goroutine-fanout"},
+		owner: "platform-runtime",
+		overlaps: "loop-capture (go vet loopclosure) remains authoritative for loop-variable capture " +
+			"and waitgroup-misuse (Staticcheck SA2000) for WaitGroup.Add placement; this rule owns " +
+			"configured fan-out bounds, so keep those rules enabled.",
+		documentation: "goroutine-fanout lists exact packages or /... trees with a max-static from 1 " +
+			"through 1024. Nested loop bounds are multiplied; constant integer ranges, arrays, " +
+			"literal slices and maps, constant strings, and canonical counter loops are static. " +
+			"Runtime-sized slices, maps, channels, and counters, infinite loops, and static products " +
+			"above max-static are reported. Immediately invoked and deferred function literals are " +
+			"followed. A positive sync.WaitGroup.Add before the launch with Done in the closure and " +
+			"Wait before the next iteration, or a statically sized buffered-channel token sent before " +
+			"the launch and received by a deferred closure, is accepted when its bound is within " +
+			"max-static.",
+		example: rules.Example{
+			Title: "Use a fixed worker count",
+			Incorrect: "for _, item := range request.Items {\n\tgo process(item)\n}",
+			Correct: "for range 8 {\n\tgo worker(jobs)\n}",
+		},
+		limitations: []string{
+			"Stored callbacks are not followed.",
+			"Limiters other than the WaitGroup and buffered-channel forms need a reviewed suppression.",
 		},
 	},
 	{
