@@ -5,12 +5,14 @@ import (
 
 	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/globalgoroutine"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/httpclienttimeout"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nobackground"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nodefaulthttp"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/noinit"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/noprocesscontrol"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nostoredcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nounsafe"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/sensitivesink"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -60,6 +62,33 @@ var definitions = []definition{
 			"Only the exact packages in context-owners are exempt; package trees are not.",
 			"A package that does not import context directly is not checked, even when a field uses " +
 				"another package's alias of context.Context.",
+		},
+	},
+	{
+		rule: httpclienttimeout.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return httpclienttimeout.New(
+				httpclienttimeout.Options{
+					AllowedPackages: configured.HTTPTimeoutExceptions,
+				},
+			)
+		},
+		policyKeys: []string{"http-timeout-exceptions"},
+		owner: "platform-runtime",
+		overlaps: "golangci-lint noctx remains authoritative for outbound request context and gosec " +
+			"G114 for HTTP server timeouts; this rule owns explicit http.Client timeout construction.",
+		documentation: "Keyed http.Client literals with a missing or non-positive constant Timeout, " +
+			"new(http.Client), and zero-value client declarations are reported. Construct the client " +
+			"with its timeout; list reviewed streaming packages in http-timeout-exceptions.",
+		example: rules.Example{
+			Title: "Bound the client",
+			Incorrect: "client := &http.Client{}",
+			Correct: "client := &http.Client{Timeout: 10 * time.Second}",
+		},
+		limitations: []string{
+			"Unkeyed literals are left to go vet; later assignments to Timeout are not modeled.",
+			"Only the exact packages in http-timeout-exceptions are exempt; package trees are not.",
+			"An element literal that omits its http.Client type makes the analyzer fail, as upstream.",
 		},
 	},
 	{
@@ -157,6 +186,42 @@ var definitions = []definition{
 		},
 		limitations: []string{
 			"The rule reports the import or directive, not each unsafe operation.",
+		},
+	},
+	{
+		rule: sensitivesink.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			// The policy element types declare the same fields as the upstream
+			// option types, so each element converts directly.
+			var types []sensitivesink.SensitiveType
+			for _, sensitive := range configured.SensitiveTypes {
+				types = append(types, sensitivesink.SensitiveType(sensitive))
+			}
+			var sinks []sensitivesink.Sink
+			for _, sink := range configured.SensitiveSinks {
+				sinks = append(sinks, sensitivesink.Sink(sink))
+			}
+			return sensitivesink.New(
+				sensitivesink.Options{SensitiveTypes: types, Sinks: sinks},
+			)
+		},
+		policyKeys: []string{"sensitive-types", "sensitive-sinks"},
+		owner: "platform-security",
+		overlaps: "gosec G101 remains authoritative for hardcoded credentials; this rule owns " +
+			"typed values flowing into configured sinks.",
+		documentation: "Configure exact sensitive-types and sink callables with zero-based arguments " +
+			"or variadic-from; the rule reports nothing until both are set. Pointers, arrays, slices, " +
+			"and maps of configured types keep the evidence; messages number arguments from 1.",
+		example: rules.Example{
+			Title: "Log an explicit representation",
+			Incorrect: "slog.Any(\"token\", token) // with Token and slog.Any configured",
+			Correct: "slog.String(\"token\", token.Redacted())",
+		},
+		limitations: []string{
+			"An explicit conversion to an unannotated type removes the evidence; expose reviewed " +
+				"redaction APIs instead.",
+			"Structs that only reference a configured type are not themselves sensitive.",
+			"Values held in interfaces and calls through function values are not tracked.",
 		},
 	},
 }
