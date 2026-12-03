@@ -58,7 +58,7 @@ func suspiciousStringConversionRule() (rules.Rule, error) {
 			Categories: []rules.Category{rules.CategoryCorrectness},
 			KnownLimitations: []string{
 				"Byte, rune, and untyped-rune conversions are excluded because their code-point intent is explicit.",
-				"Both upstream repairs are suggestions: decimal formatting and explicit rune conversion have different semantics.",
+				"Every upstream repair is a suggestion: decimal formatting changes behavior, while explicit rune conversion and %c formatting preserve the code-point result.",
 			},
 			Examples: []rules.Example{
 				{
@@ -70,7 +70,7 @@ func suspiciousStringConversionRule() (rules.Rule, error) {
 		},
 		[]analysis.AnalyzerFixMapping{
 			{
-				Message: "Format the number as a decimal",
+				Message: "Format number as decimal (changes behavior)",
 				Name: "format-number-decimal",
 				Description: "format the integer as decimal text",
 				Safety: rules.FixSuggestion,
@@ -78,7 +78,13 @@ func suspiciousStringConversionRule() (rules.Rule, error) {
 			{
 				Message: "Convert a single rune to a string",
 				Name: "convert-single-rune",
-				Description: "make the intended code-point conversion explicit",
+				Description: "make the intended code-point conversion explicit for values of at most 32 bits",
+				Safety: rules.FixSuggestion,
+			},
+			{
+				Message: "Convert single rune to string (preserves behavior)",
+				Name: "format-code-point",
+				Description: "format a wider integer as its code point with %c, preserving the result",
 				Safety: rules.FixSuggestion,
 			},
 		},

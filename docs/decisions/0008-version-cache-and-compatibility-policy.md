@@ -2,11 +2,11 @@
 
 - Status: accepted
 - Date: 2026-08-09
-- Refreshed: 2026-10-13
+- Refreshed: 2026-12-03
 
 ## Context And Evidence
 
-The current build toolchain is Go 1.27.2 with x/tools v0.50.0. Standard
+The current build toolchain is Go 1.27.2 with x/tools v0.53.0. Standard
 parser and printer behavior can drift with the build toolchain. Typed analysis
 also depends on module/workspace state, build selection, environment, dependency
 export data, and overlays. The implemented cache foundation proves canonical

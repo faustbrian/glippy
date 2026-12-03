@@ -5405,7 +5405,10 @@ in the suspicious preset.
 ### Fixes
 
 - `format-number-decimal` (`suggestion`): format the integer as decimal text
-- `convert-single-rune` (`suggestion`): make the intended code-point conversion explicit
+- `convert-single-rune` (`suggestion`): make the intended code-point conversion explicit for values
+  of at most 32 bits
+- `format-code-point` (`suggestion`): format a wider integer as its code point with %c, preserving
+  the result
 
 ### Configuration
 
@@ -5414,8 +5417,8 @@ None.
 ### Known limitations
 
 - Byte, rune, and untyped-rune conversions are excluded because their code-point intent is explicit.
-- Both upstream repairs are suggestions: decimal formatting and explicit rune conversion have
-  different semantics.
+- Every upstream repair is a suggestion: decimal formatting changes behavior, while explicit rune
+  conversion and %c formatting preserve the code-point result.
 
 ### Example: Choose digits or a code point explicitly
 
