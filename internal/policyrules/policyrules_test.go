@@ -295,6 +295,16 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 				policy.Policy{HTTPTimeoutExceptions: []string{"a/*"}},
 			},
 			{
+				"api/interface-placement",
+				policy.Policy{InterfaceProviderPackages: []string{"a/...", "a/b"}},
+			},
+			{
+				"lifecycle/no-constructor-goroutine",
+				policy.Policy{
+					Constructors: []policy.ConstructorPolicy{{Package: "a"}},
+				},
+			},
+			{
 				"security/sensitive-sink",
 				policy.Policy{
 					SensitiveSinks: []policy.SensitiveSinkPolicy{

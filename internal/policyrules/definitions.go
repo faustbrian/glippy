@@ -35,7 +35,7 @@ var definitions = []definition{
 			"method-count thresholds; this rule owns configured declaration placement.",
 		documentation: "Exported package-scope interfaces usable as runtime values are reported in " +
 			"the exact packages or trailing /... trees listed in interface-provider-packages. " +
-			"Move the smallest required interface to its consumer.",
+			"Overlapping entries are rejected. Move the smallest required interface to its consumer.",
 		example: rules.Example{
 			Title: "Declare the interface where it is consumed",
 			Incorrect: "type Client interface { Call() } // in a provider package",
@@ -167,7 +167,8 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"constructors"},
 		owner: "platform-runtime",
-		documentation: "The constructor functions or Type.Method symbols listed in constructors must " +
+		documentation: "The constructor functions or Type.Method symbols listed for an exact package in " +
+			"constructors must " +
 			"not start goroutines. Directly executed flow is followed, including immediate and " +
 			"deferred function literals.",
 		example: rules.Example{
@@ -177,6 +178,9 @@ var definitions = []definition{
 		},
 		limitations: []string{
 			"Stored or returned callbacks are ignored because their execution is not established.",
+			"Calls through named helpers and function literals passed to other calls are not followed.",
+			"A trailing /... in a constructors package is accepted but matches nothing, and unknown " +
+				"symbols are ignored.",
 		},
 	},
 	{

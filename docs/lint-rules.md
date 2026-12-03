@@ -207,8 +207,8 @@ Provider-owned interfaces couple consumers to abstractions they do not require. 
 interface in the consuming package and accept it at the use site.
 
 Exported package-scope interfaces usable as runtime values are reported in the exact packages or
-trailing /... trees listed in interface-provider-packages. Move the smallest required interface to
-its consumer.
+trailing /... trees listed in interface-provider-packages. Overlapping entries are rejected. Move
+the smallest required interface to its consumer.
 
 golangci-lint ireturn keeps return-site interface policy and interfacebloat method-count thresholds;
 this rule owns configured declaration placement.
@@ -3599,8 +3599,9 @@ Constructors that start goroutines hide lifetime, shutdown, and error ownership 
 Constructors that start goroutines hide lifetime, shutdown, and error ownership from callers. Start
 work explicitly after construction and expose cancellation, waiting, and error contracts.
 
-The constructor functions or Type.Method symbols listed in constructors must not start goroutines.
-Directly executed flow is followed, including immediate and deferred function literals.
+The constructor functions or Type.Method symbols listed for an exact package in constructors must
+not start goroutines. Directly executed flow is followed, including immediate and deferred function
+literals.
 
 Configured by [lint.policy] `constructors`. Owner: platform-runtime.
 
@@ -3626,6 +3627,9 @@ None.
 ### Known limitations
 
 - Stored or returned callbacks are ignored because their execution is not established.
+- Calls through named helpers and function literals passed to other calls are not followed.
+- A trailing /... in a constructors package is accepted but matches nothing, and unknown symbols are
+  ignored.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
