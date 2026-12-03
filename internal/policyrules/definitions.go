@@ -4,6 +4,7 @@ import (
 	goanalysis "golang.org/x/tools/go/analysis"
 
 	"github.com/faustbrian/glippy/internal/policy"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/backenderror"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/blockingcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/cleanupownership"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/constructorgoroutine"
@@ -28,6 +29,52 @@ import (
 
 // definitions lists the ported rules in rule ID order.
 var definitions = []definition{
+	{
+		rule: backenderror.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			var sources []backenderror.Flow
+			for _, source := range configured.BackendErrorSources {
+				sources = append(sources, backenderror.Flow(source))
+			}
+			var passthroughs []backenderror.Passthrough
+			for _, passthrough := range configured.BackendErrorPassthroughs {
+				passthroughs = append(
+					passthroughs,
+					backenderror.Passthrough(passthrough),
+				)
+			}
+			return backenderror.New(
+				backenderror.Options{
+					Boundaries: configured.BackendErrorBoundaries,
+					Sources: sources,
+					Passthroughs: passthroughs,
+				},
+			)
+		},
+		policyKeys: []string{
+			"backend-error-boundaries",
+			"backend-error-sources",
+			"backend-error-passthroughs",
+		},
+		owner: "platform-architecture",
+		overlaps: "golangci-lint errorlint remains authoritative for errors.Is, errors.As, and " +
+			"wrapping syntax; this rule owns configured backend provenance at exported boundaries.",
+		documentation: "An error from a result listed in backend-error-sources must not be returned " +
+			"unclassified from an exported function, or an exported method of an exported type, in " +
+			"the packages or /... trees of backend-error-boundaries. SSA follows the result through " +
+			"local assignments, branches, interface conversions, generic calls, and the wrappers " +
+			"listed in backend-error-passthroughs.",
+		example: rules.Example{
+			Title: "Map backend failures to a package-owned error",
+			Incorrect: "func Load() error { return backend.Load() }",
+			Correct: "func Load() error {\n\tif err := backend.Load(); err != nil { return ErrUnavailable }\n\treturn nil\n}",
+		},
+		limitations: []string{
+			"Dynamic interface calls, heap-stored errors, and unlisted helpers are not followed; an " +
+				"unlisted helper is a classification boundary.",
+			"Tracing visits at most 256 values per returned error and stops silently beyond that.",
+		},
+	},
 	{
 		rule: forbiddenapi.Rule,
 		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {

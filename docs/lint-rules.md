@@ -10,6 +10,7 @@ the documented compatibility policy.
 ## Rules
 
 - [almost-swapped](#almost-swapped)
+- [api/backend-error-boundary](#apibackend-error-boundary)
 - [api/forbidden-call](#apiforbidden-call)
 - [api/interface-naming](#apiinterface-naming)
 - [api/interface-placement](#apiinterface-placement)
@@ -209,6 +210,69 @@ right = left
 
 ```go
 left, right = right, left
+```
+
+## api/backend-error-boundary
+
+Backend errors crossing public boundaries leak implementation contracts and unstable classification.
+
+Backend errors crossing public boundaries leak implementation contracts and unstable classification.
+Map the backend failure to a stable package-owned error before returning it.
+
+An error from a result listed in backend-error-sources must not be returned unclassified from an
+exported function, or an exported method of an exported type, in the packages or /... trees of
+backend-error-boundaries. SSA follows the result through local assignments, branches, interface
+conversions, generic calls, and the wrappers listed in backend-error-passthroughs.
+
+golangci-lint errorlint remains authoritative for errors.Is, errors.As, and wrapping syntax; this
+rule owns configured backend provenance at exported boundaries.
+
+Configured by [lint.policy] `backend-error-boundaries`, `backend-error-sources` and
+`backend-error-passthroughs`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Dynamic interface calls, heap-stored errors, and unlisted helpers are not followed; an unlisted
+  helper is a classification boundary.
+- Tracing visits at most 256 values per returned error and stops silently beyond that.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Map backend failures to a package-owned error
+
+**Incorrect**
+
+```go
+func Load() error { return backend.Load() }
+```
+
+**Correct**
+
+```go
+func Load() error {
+	if err := backend.Load(); err != nil { return ErrUnavailable }
+	return nil
+}
 ```
 
 ## api/forbidden-call
