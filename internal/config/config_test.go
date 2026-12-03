@@ -1165,3 +1165,54 @@ paths = ["cmd/**"]
 		t.Fatalf("Parse() error = %v, want unknown policy rule", err)
 	}
 }
+
+func TestParseFailOnSelectsOutcomeThresholdOutsideIdentity(t *testing.T) {
+	t.Parallel()
+
+	if config.Defaults().Lint.FailOn != config.SeverityWarn {
+		t.Fatalf("Defaults().Lint.FailOn = %q, want warn", config.Defaults().Lint.FailOn)
+	}
+	parse := func(lint string) (config.Config, error) {
+		return config.Parse(
+			"fail-on.toml",
+			[]byte("version = 1\n[lint]\n" + lint),
+			config.ParseOptions{},
+		)
+	}
+	omitted, err := parse("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	warn, err := parse("fail-on = \"warn\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	errorOnly, err := parse("fail-on = \"error\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if omitted.Lint.FailOn != config.SeverityWarn ||
+		warn.Lint.FailOn != config.SeverityWarn ||
+		errorOnly.Lint.FailOn != config.SeverityError {
+		t.Fatalf(
+			"FailOn = %q, %q, %q",
+			omitted.Lint.FailOn,
+			warn.Lint.FailOn,
+			errorOnly.Lint.FailOn,
+		)
+	}
+	if !bytes.Equal(omitted.CanonicalBytes(), errorOnly.CanonicalBytes()) {
+		t.Fatal("lint.fail-on changed configuration identity")
+	}
+
+	for _, invalid := range []string{"off", "warning", "Error", ""} {
+		_, err := parse("fail-on = \"" + invalid + "\"\n")
+		want := `lint.fail-on must be "warn" or "error", got "` + invalid + `"`
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("Parse(fail-on %q) error = %v, want %q", invalid, err, want)
+		}
+	}
+	if _, err := parse("fail-on = 1\n"); err == nil {
+		t.Fatal("Parse() accepted a non-string lint.fail-on")
+	}
+}

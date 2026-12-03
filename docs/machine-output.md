@@ -176,6 +176,9 @@ instead of being flattened into this array.
 | 130 | `canceled` | Cancellation or deadline expiry |
 
 The process exit status and `outcome.exit_code` describe the same category.
+Under `lint.fail-on = "error"`, a report whose only visible diagnostics have
+`warn` severity has the `success` outcome while still listing those
+diagnostics.
 Cancellation terminates the incomplete invocation rather than participating in
 the ordinary finding-severity order.
 

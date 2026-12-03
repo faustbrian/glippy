@@ -386,6 +386,7 @@ func renderEffectiveConfiguration(
 	}
 	fmt.Fprintf(&output, "presets: %s\n", strings.Join(presets, ","))
 	fmt.Fprintf(&output, "warnings-as-errors: %t\n", loaded.Lint.WarningsAsErrors)
+	fmt.Fprintf(&output, "fail-on: %s\n", loaded.Lint.FailOn)
 	fmt.Fprintf(
 		&output,
 		"path overrides: configured=%d matched=%s path=%s\n",

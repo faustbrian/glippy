@@ -151,7 +151,9 @@ Ordinary lint is non-writing. Fix-class flags may write source, while
 `correctness` preset group enables the current high-signal default rules.
 Projects compose additional groups with `lint.presets`, escalate every
 resolved warning with `lint.warnings-as-errors`, and retain final per-rule
-control through `lint.rules`. The legacy singular `lint.preset` remains
+control through `lint.rules`. `lint.fail-on = "error"` keeps warnings visible
+but lets only `error` diagnostics fail the run, the advisory model used by the
+organization policy rules. The legacy singular `lint.preset` remains
 accepted for v0.1 configuration compatibility but cannot be combined with
 `lint.presets`. Ordered `[[lint.overrides]]` entries apply exact rule
 severities to matching project-relative paths before command-line lint levels:

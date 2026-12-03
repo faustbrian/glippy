@@ -278,7 +278,9 @@ equals-form targets.
 Both analysis paths run enabled syntax rules and never write source. The typed
 path additionally runs types-tier, CFG-tier, and SSA-tier rules over the shared
 package result. Visible rule diagnostics, suppression problems, and unused
-suppressions exit with findings; suppressed diagnostics alone do not. Required
+suppressions exit with findings; suppressed diagnostics alone do not. When the
+selected configuration sets `lint.fail-on = "error"`, visible `warn`
+diagnostics are reported but do not by themselves exit with findings. Required
 package-list, parse, type, or source-model problems exit with source error even
 when valid partial file results remain reportable. A completed typed load with
 prerequisite problems remains a complete report rather than an internal tool
