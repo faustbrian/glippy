@@ -52,6 +52,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"lifecycle/no-process-control",
 		"lifecycle/transaction-rollback",
 		"messaging/outbox-only",
+		"money/no-float-amount",
 		"observability/dynamic-label-name",
 		"observability/high-cardinality-label",
 		"safety/no-mutable-global",
@@ -147,6 +148,8 @@ func commit() error {
 }
 
 type UserID string
+
+type Invoice struct{ Amount float64 }
 
 func Label(value string) {}
 
