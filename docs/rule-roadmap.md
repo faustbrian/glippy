@@ -404,6 +404,34 @@ The first six tracks focus on correctness and suspicious behavior. The last
 three remain opt-in unless release evidence justifies a compatibility-reviewed
 preset change.
 
+## Clippy Catch-Up Queue
+
+Glippy tracks rust-clippy `main` at
+[`3de4326`](https://github.com/rust-lang/rust-clippy/commit/3de432653c83ad8aafdd320e2754d2d6f54e40cb)
+(2026-12-02): Rust 1.100 stable plus the unreleased 1.101 cycle. The
+[2026-12-03 catch-up review](research/2026-12-03-clippy-catch-up.md) gives
+every clippy change since the previous reference a disposition and ranks the
+Go ports below. Names are working labels, not reserved rule IDs, and hit
+counts are syntactic estimates over `shipitfi/mono/apps` and the golib
+modules.
+
+| Rank | Candidate | Clippy source | Group | Estimated hits |
+| ---: | --- | --- | --- | --- |
+| 1 | `regexp-compile-in-loop` exit-path precision | `regex_creation_in_loops` | performance | 0 |
+| 2 | `case-folded-literal-mismatch` | `match_str_case` | correctness | 0 of 86 case-folded comparisons |
+| 3 | `mismatched-bit-width` | `mismatched_bit_width_type` | suspicious | 0 |
+| 4 | `test-failure-omits-value` | `assert_is_empty` | pedantic | 68 |
+| 5 | `if-as-logical-operator` | `ifs_as_logical_ops` | pedantic | 118 |
+| 6 | `approximate-math-constant` | `approx_constant` | style | 1 |
+| 7 | `manual-bit-length` | `manual_bit_width` | style | 0 |
+| 8 | `manual-hypot` | `imprecise_flops` | suspicious | 0 |
+| 9 | `redundant-full-slice` | `unnecessary_as_slice` | style | near 0 once typed |
+| 10 | `empty-deprecation-notice` | `deprecated_attributes_without_note` | pedantic | 0 |
+| 11 | `undocumented-must-call` | `undocumented_may_panic_call` | restriction | 1 production site |
+
+The top-ranked ports are implemented one rule per pull request after the
+policy group consolidation. Each still needs its own admission record.
+
 ## Admission Evidence
 
 Before implementation, each candidate receives its own record under
