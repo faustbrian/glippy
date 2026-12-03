@@ -445,18 +445,18 @@ application monorepo and the reusable `go-*` modules.
 | Rank | Candidate | Defect class | Estimated hits |
 | ---: | --- | --- | --- |
 | 1 | `pooled-value-escape` | Memory and aliasing | 1, confirmed |
-| 2 | `ineffective-omitempty` | API misuse | 10 |
-| 3 | `swallowed-error` | Error handling | 3 |
+| 2 | `ineffective-omitempty` | API misuse | 10, lower bound |
+| 3 | `swallowed-error` | Error handling | 7, 1 to 2 likely real |
 | 4 | `read-before-finalize` | Resource lifetimes | 0 |
 | 5 | `mixed-atomic-access` | Concurrency | 0 |
 | 6 | `abandoned-unbuffered-send` | Concurrency | 0 |
 | 7 | `non-strict-sort-comparator` | Closed sets and ordering | 0 |
 | 8 | `http-error-without-return` | API misuse | 0 |
-| 9 | `unchecked-split-index` | Numeric safety | about 0 |
-| 10 | `string-rune-truncation` | Numeric safety | 9 |
-| 11 | `query-in-loop` | Resource lifetimes | 100 |
-| 12 | `reentrant-lock` | Concurrency | few expected |
-| 13 | `unchecked-type-assertion` on untrusted data | Closed sets | up to 121 |
+| 9 | `context-grows-in-loop` | Concurrency | 0 |
+| 10 | `unchecked-split-index` | Numeric safety | about 0 |
+| 11 | `string-rune-truncation` | Numeric safety | 9 |
+| 12 | `query-in-loop` | Resource lifetimes | 100 |
+| 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 121, lower bound |
 | 14 | `sleep-in-test` | Code smell | 258, tests only |
 | 15 | `goroutine-without-recover` | Concurrency | 58 |
 
