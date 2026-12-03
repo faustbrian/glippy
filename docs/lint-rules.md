@@ -1863,13 +1863,17 @@ order ID compiles and becomes a data bug. Declare a named identifier type such a
 string, or mark a reviewed wire declaration with //analysis:untyped-identifier and a reason.
 
 Inactive until typed-identifier-packages lists governed packages or /... trees;
-typed-identifier-allowed-packages exempts packages or trees inside them, such as wire DTOs. The rule
-inspects parameters and named results of exported functions and methods of exported types and
-interfaces, and exported fields of exported structs. A name whose last word is id, uuid, or key in
-any case, typed string, int, int64, uint64, []byte, a uuid package's UUID, one pointer to one of
-those, or an alias of one, is reported; keys after a credential word such as api, secret, or signing
-are not. Mark a reviewed wire declaration with //analysis:untyped-identifier and a reason on its own
-line directly above it; a marker without a reason is reported.
+typed-identifier-allowed-packages exempts packages or trees inside them, such as wire DTOs.
+Overlapping entries in either list, an allowed entry outside every governed entry, and an allowed
+/... tree under an exact governed package are invalid. The rule inspects parameters and named
+results of exported functions and methods of exported types and interfaces, and exported fields of
+exported structs. A name whose last word is id, uuid, or key in any case, typed string, int, int64,
+uint64, []byte, a uuid package's UUID, one pointer to one of those, or an alias of one, is reported.
+An upper-case run is one word, so HTTPKey ends in Key, and an upper-case final word ending in ID or
+KEY after at least three letters, such as CustomerVATID, also matches, while PAID and VOID do not.
+Keys after a credential word such as api, secret, or signing are not reported. Mark a reviewed wire
+declaration with //analysis:untyped-identifier and a reason on its own line directly above it; a
+marker without a reason is reported.
 
 Configured by [lint.policy] `typed-identifier-packages` and `typed-identifier-allowed-packages`.
 Owner: platform-architecture.
@@ -1895,8 +1899,9 @@ None.
 
 ### Known limitations
 
-- Named types, type parameters, other integer kinds, arrays, slices, maps, embedded fields, function
-  literals, and declared function types are not reported.
+- Named types other than a uuid package's UUID, type parameters, other integer kinds, arrays such as
+  [16]byte, slices other than []byte such as IDs []string, maps, embedded fields, function literals,
+  and declared function types are not reported.
 - Struct tags do not exempt a field; move a DTO to an allowed package or mark it.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
