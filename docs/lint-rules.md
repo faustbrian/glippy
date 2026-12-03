@@ -75,6 +75,7 @@ the documented compatibility policy.
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
 - [manual-min-max](#manual-min-max)
+- [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [mixed-receiver-type](#mixed-receiver-type)
 - [must-use-result](#must-use-result)
@@ -3519,6 +3520,62 @@ if current < candidate { current = candidate }
 
 ```go
 current = max(current, candidate)
+```
+
+## missing-enum-map-key
+
+detects map literals keyed by an enum that omit some members
+
+A map literal keyed by an enum-like defined type often serves as a lookup table for every member.
+This restriction rule requires a non-empty literal of such a map to list every member as a key, so
+adding a member fails each table that does not cover it. It shares the enum definition of
+missing-enum-switch-case, follows nishanths/exhaustive v0.13.0, and honors its //exhaustive:ignore
+directive on the literal or any enclosing statement or declaration.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `ignore-enum-members` (`string`; optional, default `""`): Go regular expression of
+  import/path.Member names that are never required
+- `ignore-enum-types` (`string`; optional, default `""`): Go regular expression of import/path.Type
+  enum types that are never checked
+
+### Known limitations
+
+- Empty map literals and nested literals whose map type is elided are not checked, as upstream.
+- Only constant identifiers and package-qualified constants used as keys count.
+- Members of an enum declared in another package come from its type information, so an
+  //exhaustive:ignore on that package's declarations is not visible; use ignore-enum-types or
+  ignore-enum-members instead.
+- Directive errors on type and const declarations are reported by missing-enum-switch-case only.
+- Generated files and packages with type errors are excluded.
+
+### Example: List every member in an enum lookup table
+
+**Incorrect**
+
+```go
+names := map[Direction]string{North: "north", South: "south"}
+```
+
+**Correct**
+
+```go
+names := map[Direction]string{North: "north", South: "south", East: "east", West: "west"}
 ```
 
 ## missing-enum-switch-case
