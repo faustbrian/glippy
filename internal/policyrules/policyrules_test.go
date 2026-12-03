@@ -41,6 +41,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"context/no-stored-context",
 		"http/client-timeout",
 		"http/no-default-client",
+		"lifecycle/cleanup-ownership",
 		"lifecycle/no-constructor-goroutine",
 		"lifecycle/no-global-goroutine",
 		"lifecycle/no-init",
@@ -97,6 +98,10 @@ func Load(id string) error { return nil }
 func Legacy() {}
 
 func callLegacy() { Legacy() }
+
+func Open() (int, func(), error) { return 0, func() {}, nil }
+
+func useOpen() { _, _, _ = Open() }
 
 func New() *holder {
 	go func() {}()
@@ -187,6 +192,9 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 	base := func() policy.Policy {
 		return policy.Policy{
 			InterfaceProviderPackages: []string{"example.com/service"},
+			ResourceConstructors: []policy.ResourceConstructorPolicy{
+				{Package: "example.com/service", Symbol: "Open", CleanupResult: 1},
+			},
 			InterfaceNames: []policy.InterfaceNamePolicy{
 				{Package: "example.com/service", RequiredSuffix: "Port"},
 			},
@@ -317,6 +325,15 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"api/forbidden-call"},
 			},
 			{
+				name: "resource-constructors allowed-packages",
+				exempt: func(p *policy.Policy) {
+					p.ResourceConstructors[0].AllowedPackages = []string{
+						"example.com/service",
+					}
+				},
+				exempted: []string{"lifecycle/cleanup-ownership"},
+			},
+			{
 				name: "sensitive-types",
 				exempt: func(p *policy.Policy) {
 					p.SensitiveTypes = nil
@@ -389,6 +406,14 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 				policy.Policy{
 					InterfaceNames: []policy.InterfaceNamePolicy{
 						{Package: "a"},
+					},
+				},
+			},
+			{
+				"lifecycle/cleanup-ownership",
+				policy.Policy{
+					ResourceConstructors: []policy.ResourceConstructorPolicy{
+						{Package: "a", Symbol: "Open", CleanupResult: -1},
 					},
 				},
 			},
