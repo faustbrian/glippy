@@ -189,6 +189,7 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 					Pattern: "example.com/service",
 					BlockingFunctions: []string{"Load"},
 				},
+				{Pattern: "example.com/other/...", Layer: "domain"},
 			},
 			Constructors: []policy.ConstructorPolicy{
 				{Package: "example.com/service", Symbols: []string{"New"}},

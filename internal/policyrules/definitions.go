@@ -68,8 +68,7 @@ var definitions = []definition{
 		policyKeys: []string{"packages"},
 		owner: "platform-runtime",
 		documentation: "The exported functions or Type.Method symbols listed in blocking-functions on " +
-			"an exact [[lint.policy.packages]] entry must accept a context. Context-compatible " +
-			"parameter types are resolved semantically.",
+			"an exact [[lint.policy.packages]] entry must accept a context.",
 		example: rules.Example{
 			Title: "Accept the caller's context",
 			Incorrect: "func Load(id string) error",
@@ -77,6 +76,10 @@ var definitions = []definition{
 		},
 		limitations: []string{
 			"Only the listed symbols are checked; other blocking functions are not inferred.",
+			"A trailing /... in a packages pattern is accepted but matches nothing for " +
+				"blocking-functions, and unknown symbols are ignored.",
+			"A package that does not import context directly is reported even when a parameter " +
+				"uses another package's alias of context.Context.",
 		},
 	},
 	{
@@ -280,7 +283,8 @@ var definitions = []definition{
 		documentation: "Package variables whose effective type is a pointer, slice, map, channel, " +
 			"function, non-error interface, struct, array, or unsafe.Pointer are reported in the exact " +
 			"packages or trailing /... trees listed in mutable-globals; overlapping entries are " +
-			"rejected. Scalars, constants, and error sentinels are accepted.",
+			"rejected. Scalars, constants, and variables of the predeclared error type are " +
+			"accepted; sentinels of other error types are reported.",
 		example: rules.Example{
 			Title: "Inject shared state",
 			Incorrect: "var clients = map[string]*Client{}",

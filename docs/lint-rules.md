@@ -842,8 +842,7 @@ Blocking APIs without context cannot propagate cancellation or deadlines. Accept
 propagate it through blocking operations.
 
 The exported functions or Type.Method symbols listed in blocking-functions on an exact
-[[lint.policy.packages]] entry must accept a context. Context-compatible parameter types are
-resolved semantically.
+[[lint.policy.packages]] entry must accept a context.
 
 Configured by [lint.policy] `packages`. Owner: platform-runtime.
 
@@ -869,6 +868,10 @@ None.
 ### Known limitations
 
 - Only the listed symbols are checked; other blocking functions are not inferred.
+- A trailing /... in a packages pattern is accepted but matches nothing for blocking-functions, and
+  unknown symbols are ignored.
+- A package that does not import context directly is reported even when a parameter uses another
+  package's alias of context.Context.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
@@ -5477,8 +5480,8 @@ explicitly and inject its owner into dependent components.
 
 Package variables whose effective type is a pointer, slice, map, channel, function, non-error
 interface, struct, array, or unsafe.Pointer are reported in the exact packages or trailing /...
-trees listed in mutable-globals; overlapping entries are rejected. Scalars, constants, and error
-sentinels are accepted.
+trees listed in mutable-globals; overlapping entries are rejected. Scalars, constants, and variables
+of the predeclared error type are accepted; sentinels of other error types are reported.
 
 golangci-lint gochecknoglobals owns a blanket style prohibition; disable it for packages governed by
 this rule to avoid duplicate diagnostics.
