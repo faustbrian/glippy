@@ -118,6 +118,12 @@ func (c Config) CanonicalBytes() []byte {
 		encoded = append(encoded, 0)
 	}
 	encoded = appendCanonicalString(encoded, c.Lint.Baseline.ExpiryCutoff)
+	// An unconfigured policy adds nothing, so configurations written before
+	// [lint.policy] existed keep their identity.
+	if !c.Lint.Policy.IsZero() {
+		encoded = appendCanonicalString(encoded, "lint.policy")
+		encoded = appendCanonicalBytes(encoded, c.Lint.Policy.CanonicalBytes())
+	}
 	return encoded
 }
 
