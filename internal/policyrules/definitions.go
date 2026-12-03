@@ -48,6 +48,8 @@ var definitions = []definition{
 		},
 		limitations: []string{
 			"Only direct calls are reported; references through function values are not.",
+			"package and allowed-packages are exact import paths; a trailing /... is accepted but " +
+				"matches nothing, and unknown symbols are ignored.",
 		},
 	},
 	{
@@ -74,6 +76,8 @@ var definitions = []definition{
 		},
 		limitations: []string{
 			"Unexported interfaces, concrete types, and constraint-only interfaces are accepted.",
+			"Exported aliases of interfaces declared elsewhere are reported, and more than 1024 " +
+				"entries or allowed names per entry are rejected.",
 		},
 	},
 	{

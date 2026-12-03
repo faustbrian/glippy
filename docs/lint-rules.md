@@ -244,6 +244,8 @@ None.
 ### Known limitations
 
 - Only direct calls are reported; references through function values are not.
+- package and allowed-packages are exact import paths; a trailing /... is accepted but matches
+  nothing, and unknown symbols are ignored.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
@@ -300,6 +302,8 @@ None.
 ### Known limitations
 
 - Unexported interfaces, concrete types, and constraint-only interfaces are accepted.
+- Exported aliases of interfaces declared elsewhere are reported, and more than 1024 entries or
+  allowed names per entry are rejected.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
