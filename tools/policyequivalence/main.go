@@ -1,7 +1,10 @@
 // Command policyequivalence proves that Glippy's policy rules report exactly
-// what go-analysis reports (ADR 0023) by comparing both tools' findings module
-// by module. It is test tooling and is not part of the Glippy binary.
+// what go-analysis reports (ADR 0023). It converts a go-analysis policy to a
+// .glippy.toml and compares both tools' findings module by module. It is
+// test tooling and is not part of the Glippy binary.
 //
+//	policyequivalence convert -policy analysis.yml [-rules id,id] \
+//	    [-goos linux -goarch amd64 -cgo=false]
 //	policyequivalence compare -golib-analysis BIN -glippy BIN \
 //	    -policy analysis.yml -config .glippy.toml [-rules id,id] DIR...
 //
@@ -39,12 +42,14 @@ func main() {
 
 func run(arguments []string, stdout, stderr io.Writer) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(stderr, "usage: policyequivalence compare ...")
+		fmt.Fprintln(stderr, "usage: policyequivalence convert|compare ...")
 		return 2
 	}
 	var err error
 	exitCode := 0
 	switch arguments[0] {
+	case "convert":
+		err = runConvert(arguments[1:], stdout)
 	case "compare":
 		exitCode, err = runCompare(arguments[1:], stdout)
 	default:
@@ -55,6 +60,44 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	return exitCode
+}
+
+func runConvert(arguments []string, stdout io.Writer) error {
+	flags := flag.NewFlagSet("convert", flag.ContinueOnError)
+	policyPath := flags.String("policy", "", "go-analysis YAML policy")
+	ruleList := flags.String(
+		"rules",
+		"",
+		"comma-separated rule IDs; default every go-analysis rule",
+	)
+	goos := flags.String("goos", "linux", "analysis GOOS")
+	goarch := flags.String("goarch", "amd64", "analysis GOARCH")
+	cgo := flags.Bool("cgo", false, "analysis CGO_ENABLED")
+	if err := flags.Parse(arguments); err != nil {
+		return err
+	}
+	if *policyPath == "" || flags.NArg() != 0 {
+		return errors.New("convert requires -policy and no arguments")
+	}
+	ruleIDs, err := selectedRules(*ruleList)
+	if err != nil {
+		return err
+	}
+	contents, err := os.ReadFile(*policyPath)
+	if err != nil {
+		return err
+	}
+	converted, err := ConvertPolicy(
+		*policyPath,
+		contents,
+		Target{GOOS: *goos, GOARCH: *goarch, CGOEnabled: *cgo},
+		ruleIDs,
+	)
+	if err != nil {
+		return err
+	}
+	_, err = stdout.Write(converted)
+	return err
 }
 
 // comparison holds the resolved inputs shared by every module.

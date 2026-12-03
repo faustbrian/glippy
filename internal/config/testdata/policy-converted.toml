@@ -1,0 +1,60 @@
+version = 1
+
+[analysis]
+cgo-enabled = false
+goarch = 'amd64'
+goos = 'linux'
+
+[lint]
+fail-on = 'error'
+presets = []
+
+[lint.policy]
+entrypoints = ['example.com/service/cmd/service']
+init-packages = ['example.com/service/internal/runtimeinit']
+
+[lint.policy.promotions]
+[lint.policy.promotions.'lifecycle/no-init']
+evidence = 'reviewed corpus'
+version = '1.0.0'
+
+[[lint.policy.sensitive-sinks]]
+arguments = [2]
+package = 'log/slog'
+symbol = 'Logger.Log'
+variadic-from = 3
+
+[[lint.policy.transactions]]
+package = 'database/sql'
+result = 0
+rollback-method = 'Rollback'
+symbol = 'DB.BeginTx'
+
+[lint.rules]
+'api/backend-error-boundary' = 'warn'
+'api/forbidden-call' = 'warn'
+'api/interface-naming' = 'warn'
+'api/interface-placement' = 'warn'
+'architecture/import-boundary' = 'warn'
+'context/blocking-api-context' = 'warn'
+'context/no-background' = 'warn'
+'context/no-stored-context' = 'warn'
+'domain/typed-identifier' = 'warn'
+'http/client-timeout' = 'warn'
+'http/no-default-client' = 'warn'
+'lifecycle/cleanup-ownership' = 'warn'
+'lifecycle/lock-across-call' = 'warn'
+'lifecycle/no-constructor-goroutine' = 'warn'
+'lifecycle/no-global-goroutine' = 'warn'
+'lifecycle/no-init' = 'error'
+'lifecycle/no-process-control' = 'warn'
+'lifecycle/transaction-rollback' = 'warn'
+'lifecycle/unbounded-goroutine-fanout' = 'warn'
+'messaging/outbox-only' = 'warn'
+'money/no-float-amount' = 'warn'
+'observability/dynamic-label-name' = 'warn'
+'observability/high-cardinality-label' = 'warn'
+'resilience/idempotent-mutation' = 'warn'
+'safety/no-mutable-global' = 'warn'
+'security/no-unsafe' = 'off'
+'security/sensitive-sink' = 'warn'
