@@ -65,8 +65,9 @@ func use(take func(map[eco.Biome]int)) map[eco.Biome]int {
 `,
 		},
 	)
-	// Matches exhaustive v0.13.0 with -check map, except line 39, which
-	// only the Glippy suppression hides.
+	// Matches the exhaustive v0.13.0 analyzer with -check map, except line
+	// 39, which only the Glippy suppression hides. golangci-lint's default
+	// uniq-by-line output would also fold the two line 41 findings.
 	want := []string{
 		"use/use.go:16: missing-keys: missing keys in map of key type eco.Biome: eco.Savanna, eco.Desert|eco.Sand",
 		"use/use.go:18: missing-keys: missing keys in map of key type eco.Biome: eco.Savanna, eco.Desert|eco.Sand",
@@ -87,16 +88,9 @@ func use(take func(map[eco.Biome]int)) map[eco.Biome]int {
 func TestMissingEnumMapKeyOptionsAndMetadata(t *testing.T) {
 	t.Parallel()
 
-	got := runEnumRule(
-		t,
-		"missing-enum-map-key",
-		map[string]rules.OptionValue{
-			"ignore-enum-members": rules.StringOption(`\.(Desert|Sand)$`),
-			"ignore-enum-types": rules.StringOption(`^time\.Weekday$`),
-		},
-		map[string]string{
-			"eco/eco.go": enumFixturePackage,
-			"use/use.go": `package use
+	files := map[string]string{
+		"eco/eco.go": enumFixturePackage,
+		"use/use.go": `package use
 
 import (
 	"time"
@@ -107,8 +101,36 @@ import (
 var days = map[time.Weekday]int{time.Monday: 1}
 
 var biomes = map[eco.Biome]int{eco.Tundra: 1, eco.Savanna: 2}
+
+var mood = map[Mood]int{Happy: 1}
+
+type Mood int
+
+const (
+	Happy Mood = iota
+	Sad
+)
 `,
+	}
+	want := []string{
+		"use/use.go:9: missing-keys: missing keys in map of key type time.Weekday: time.Sunday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday",
+		"use/use.go:11: missing-keys: missing keys in map of key type eco.Biome: eco.Desert|eco.Sand",
+		"use/use.go:13: missing-keys: missing keys in map of key type use.Mood: use.Sad",
+	}
+	if got := runEnumRule(t, "missing-enum-map-key", nil, files);
+		!reflect.DeepEqual(got, want) {
+		t.Fatalf("diagnostics without options = %q", got)
+	}
+	got := runEnumRule(
+		t,
+		"missing-enum-map-key",
+		map[string]rules.OptionValue{
+			"ignore-enum-members": rules.StringOption(`^example\.com/enum/use\.Sad$`),
+			"ignore-enum-types": rules.StringOption(
+				`^(time\.Weekday|example\.com/enum/eco\.Biome)$`,
+			),
 		},
+		files,
 	)
 	if len(got) != 0 {
 		t.Fatalf("diagnostics = %q", got)

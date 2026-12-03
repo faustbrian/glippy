@@ -18,7 +18,7 @@ func (missingEnumMapKeyRule) Metadata() Metadata {
 	return Metadata{
 		ID: "missing-enum-map-key",
 		Summary: "detects map literals keyed by an enum that omit some members",
-		Documentation: "A map literal keyed by an enum-like defined type often serves as a lookup table for every member. This restriction rule requires a non-empty literal of such a map to list every member as a key, so adding a member fails each table that does not cover it. It shares the enum definition of missing-enum-switch-case, follows nishanths/exhaustive v0.13.0, and honors its //exhaustive:ignore directive on the literal or any enclosing statement or declaration.",
+		Documentation: "A map literal keyed by an enum-like defined type often serves as a lookup table for every member. This restriction rule requires a non-empty literal of such a map to list every member as a key, so adding a member fails each table that does not cover it. It shares the enum definition of missing-enum-switch-case, follows nishanths/exhaustive v0.13.0, and honors its //exhaustive:ignore directive on the literal, an enclosing composite literal, return, assignment, call, index, or unary expression, or an enclosing var or const declaration; comments on other statements, including expression statements and struct field keys, are not read.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
