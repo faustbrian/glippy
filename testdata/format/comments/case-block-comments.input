@@ -1,0 +1,48 @@
+package comments
+
+func classify(value int, ready chan int) {
+	switch value {
+	case 1:
+		work()
+
+		/*
+		 * Body-indented multiline comment before the next case.
+		 * Its continuation lines keep their source indentation.
+		 */
+	case 2:
+		work()
+	/*
+	 * Case-aligned multiline comment.
+	 */
+	case 3:
+		work()
+		/* body-indented
+		   multiline comment directly before default */
+	default:
+		work()
+		// Line comment before a case.
+	case 4:
+		work()
+		/*
+		 * Body-indented multiline comment before the closing brace.
+		 */
+	}
+	switch value.(type) {
+	case int:
+		work()
+		/*
+			int closes here.
+		*/
+	case string:
+		work()
+	}
+	select {
+	case <-ready:
+		work()
+		/*
+		 * Body-indented multiline comment before the next communication.
+		 */
+	default:
+		work()
+	}
+}

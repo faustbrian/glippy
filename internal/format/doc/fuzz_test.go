@@ -10,6 +10,7 @@ func FuzzRenderDeterministic(f *testing.F) {
 	f.Add([]byte{0, 2, 0, 6, 5, 4}, uint8(20), uint8(4), uint16(32))
 	f.Add([]byte{0, 8, 9, 0, 11}, uint8(1), uint8(1), uint16(1))
 	f.Add([]byte{0, 12, 0, 6}, uint8(12), uint8(8), uint16(32))
+	f.Add([]byte{0, 1, 0, 4, 13}, uint8(2), uint8(8), uint16(64))
 
 	f.Fuzz(
 		func(t *testing.T, shape []byte, rawWidth, rawTabWidth uint8, rawBudget uint16) {
@@ -19,7 +20,7 @@ func FuzzRenderDeterministic(f *testing.F) {
 			arena := NewArena()
 			documents := []ID{arena.Empty()}
 			for offset, operation := range shape {
-				switch operation % 13 {
+				switch operation % 14 {
 				case 0:
 					documents = append(
 						documents,
@@ -76,6 +77,12 @@ func FuzzRenderDeterministic(f *testing.F) {
 						documents[len(documents) - 1],
 						arena.Text("("),
 						arena.Text("()"),
+					)
+				case 13:
+					documents[len(documents) - 1] = arena.TailAfterBody(
+						documents[len(documents) - 1],
+						arena.Concat(arena.HardLine(), arena.Text("}")),
+						arena.Text("}"),
 					)
 				}
 			}

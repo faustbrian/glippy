@@ -1,0 +1,13 @@
+package assignments
+
+func update(root map[string]any) {
+	root["Latest_Package_Status"].(map[string]any)["Delivery_Progress_With_A_Much_Longer_Key_Than_Fits"] = json.Number(
+		"1.5",
+	)
+	state.latestPackageStatus.deliveryProgressWithAVeryLongFieldNameThatCannotBreakAtAll = convert(
+		first,
+		second,
+	)
+	fits := convert(first, second)
+	_ = fits
+}

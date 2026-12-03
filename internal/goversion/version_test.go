@@ -47,7 +47,7 @@ func TestResolveUsesWorkspaceWhenNoModuleOwnsPath(t *testing.T) {
 func TestResolveAcceptsNewestSupportedSourceVersion(t *testing.T) {
 	t.Parallel()
 
-	for _, directive := range []string{"1.27.0", "1.27.2"} {
+	for _, directive := range []string{"1.27.0", "1.27.2", "1.27.4"} {
 		t.Run(
 			directive,
 			func(t *testing.T) {
