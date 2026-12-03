@@ -5,14 +5,17 @@ func /* after func keyword */ Plain /* before parameters */() /* before result *
 }
 
 func // after func keyword line
-Line() {}
+Line() {
+}
 
 func /* before receiver */ (
 	receiver Receiver,
-) /* before method name */ Method /* before method parameters */() /* before method body */ {}
+) /* before method name */ Method /* before method parameters */() /* before method body */ {
+}
 
 func Generic /* before type parameters */[
 	Value any,
-] /* before generic parameters */() /* before generic body */ {}
+] /* before generic parameters */() /* before generic body */ {
+}
 
 func External /* before external parameters */()

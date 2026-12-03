@@ -350,7 +350,7 @@ func TestFormatPreservesFieldListBoundaryComments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "package comments\n\nfunc run(\n\t/* first parameter */\n\tvalue int,\n\tother string, /* trailing parameter */\n) (\n\t/* first result */\n\tstring,\n\terror, /* trailing result */\n) {\n\treturn \"\", nil\n}\n\nfunc Generic[\n\t/* first type parameter */\n\tT any,\n\tU comparable, /* trailing type parameter */\n](value T) {}\n\nfunc empty(\n\t/* empty parameter list */\n) {}\n"
+	want := "package comments\n\nfunc run(\n\t/* first parameter */\n\tvalue int,\n\tother string, /* trailing parameter */\n) (\n\t/* first result */\n\tstring,\n\terror, /* trailing result */\n) {\n\treturn \"\", nil\n}\n\nfunc Generic[\n\t/* first type parameter */\n\tT any,\n\tU comparable, /* trailing type parameter */\n](value T) {\n}\n\nfunc empty(\n\t/* empty parameter list */\n) {\n}\n"
 	if string(got) != want {
 		t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
 	}
@@ -373,7 +373,7 @@ func TestFormatPreservesFieldListLineCommentsAfterCommas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "package comments\n\nfunc run(\n\tvalue int, // first parameter\n\tother string, // second parameter\n) {}\n"
+	want := "package comments\n\nfunc run(\n\tvalue int, // first parameter\n\tother string, // second parameter\n) {\n}\n"
 	if string(got) != want {
 		t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
 	}
@@ -577,6 +577,8 @@ func TestFormatGofmtFixedPointRegressions(t *testing.T) {
 			"blocks/empty-control-blocks",
 			"comments/trailing-line-suffixes",
 			"comments/case-list-block-comments",
+			"comments/last-clause-comments",
+			"functions/empty-bodies",
 		} {
 		t.Run(
 			fixture,
@@ -2875,14 +2877,14 @@ func TestFormatUsesDeterministicDelimitedListWidthBoundaries(t *testing.T) {
 			input: "package boundary\nfunc transform(firstArgument int,secondArgument string){}\n",
 			width: 59,
 			flat: "package boundary\n\nfunc transform(firstArgument int, secondArgument string) {}\n",
-			broken: "package boundary\n\nfunc transform(\n\tfirstArgument int,\n\tsecondArgument string,\n) {}\n",
+			broken: "package boundary\n\nfunc transform(\n\tfirstArgument int,\n\tsecondArgument string,\n) {\n}\n",
 		},
 		{
 			name: "function results",
 			input: "package boundary\nfunc transform()(firstResult int,secondResult error){}\n",
 			width: 57,
 			flat: "package boundary\n\nfunc transform() (firstResult int, secondResult error) {}\n",
-			broken: "package boundary\n\nfunc transform() (\n\tfirstResult int,\n\tsecondResult error,\n) {}\n",
+			broken: "package boundary\n\nfunc transform() (\n\tfirstResult int,\n\tsecondResult error,\n) {\n}\n",
 		},
 	}
 	for _, test := range tests {
@@ -3193,7 +3195,7 @@ func TestFormatPreservesClauseBoundaryComments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "package control\n\nfunc run(value int, ready <-chan int) {\n\tswitch value {\n\tcase 1:\n\t\tfirst() // trailing\n\t// between cases\n\tcase 2:\n\t\tsecond()\n\t// before switch close\n\t}\n\tselect {\n\tcase <-ready:\n\t\tuse() // trailing\n\t// between communications\n\tdefault:\n\t\twait()\n\t// before select close\n\t}\n}\n"
+	want := "package control\n\nfunc run(value int, ready <-chan int) {\n\tswitch value {\n\tcase 1:\n\t\tfirst() // trailing\n\t// between cases\n\tcase 2:\n\t\tsecond()\n\t\t// before switch close\n\t}\n\tselect {\n\tcase <-ready:\n\t\tuse() // trailing\n\t// between communications\n\tdefault:\n\t\twait()\n\t\t// before select close\n\t}\n}\n"
 	if string(got) != want {
 		t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
 	}
@@ -3622,7 +3624,7 @@ func TestFormatKeepsSingleTypeParameterFlatWhenParametersBreak(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "package wrapping\n\nfunc runInteractive[T any](\n\tctx context.Context,\n\tprompt Prompt[T],\n\texecution Execution,\n) (result T, resultErr error) {}\n"
+	want := "package wrapping\n\nfunc runInteractive[T any](\n\tctx context.Context,\n\tprompt Prompt[T],\n\texecution Execution,\n) (result T, resultErr error) {\n}\n"
 	if string(got) != want {
 		t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
 	}
@@ -3668,7 +3670,7 @@ func TestFormatKeepsMethodReceiverFlatWhenParametersBreak(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "package receiver\n\ntype Tool struct{}\n\nfunc (t *Tool) Execute(\n\tfirstParameter string,\n\tsecondParameter string,\n) {}\n"
+	want := "package receiver\n\ntype Tool struct{}\n\nfunc (t *Tool) Execute(\n\tfirstParameter string,\n\tsecondParameter string,\n) {\n}\n"
 	if string(got) != want {
 		t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
 	}
@@ -3691,7 +3693,7 @@ func TestFormatKeepsNonCanonicalReceiverListsBreakable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "package receiver\n\ntype Tool struct{}\n\nfunc (\n\tleft, right *Tool,\n) MultiName(\n\tfirstParameter string,\n\tsecondParameter string,\n) {}\n\nfunc (\n\tleft *Tool,\n\tright *Tool,\n) MultiField(\n\tfirstParameter string,\n\tsecondParameter string,\n) {}\n"
+	want := "package receiver\n\ntype Tool struct{}\n\nfunc (\n\tleft, right *Tool,\n) MultiName(\n\tfirstParameter string,\n\tsecondParameter string,\n) {\n}\n\nfunc (\n\tleft *Tool,\n\tright *Tool,\n) MultiField(\n\tfirstParameter string,\n\tsecondParameter string,\n) {\n}\n"
 	if string(got) != want {
 		t.Fatalf("File() =\n%s\nwant:\n%s", got, want)
 	}

@@ -1,0 +1,18 @@
+package comments
+
+func classify(value int, ready chan int) {
+	switch value {
+	case 1:
+		work()
+		// Case-aligned comment before the closing brace.
+	}
+	switch value {
+	case 1:
+		work()
+		// Body-indented comment before the closing brace.
+	}
+	select {
+	case <-ready:
+		// Comment in an empty last communication clause.
+	}
+}

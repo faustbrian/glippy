@@ -1589,7 +1589,40 @@ func (l *lowerer) function(function *ast.FuncDecl) (doc.ID, error) {
 	if err != nil {
 		return doc.ID{}, err
 	}
-	return l.arena.Concat(header, bodyTail), nil
+	return l.functionBody(header, function.Body, bodyTail), nil
+}
+
+// functionBody joins a function header and its lowered body tail. Like
+// gofmt, an empty body stays `{}` only when the header renders on one line;
+// after a header that breaks, the closing brace moves to the next line.
+func (l *lowerer) functionBody(header doc.ID, body *ast.BlockStmt, tail doc.ID) doc.ID {
+	if !l.emptyBlock(body) {
+		return l.arena.Concat(header, tail)
+	}
+	return l.arena.TailAfterBody(
+		header,
+		l.arena.Concat(l.arena.HardLine(), l.arena.Text("}")),
+		l.arena.Text("}"),
+	)
+}
+
+// emptyBlock reports whether a block has neither statements nor comments.
+func (l *lowerer) emptyBlock(block *ast.BlockStmt) bool {
+	if len(block.List) > 0 {
+		return false
+	}
+	opening, openingFound := l.source.PhysicalOffset(block.Lbrace)
+	closing, closingFound := l.source.PhysicalOffset(block.Rbrace)
+	if !openingFound || !closingFound {
+		return false
+	}
+	first := sort.Search(
+		len(l.comments),
+		func(index int) bool {
+			return l.comments[index].Range.Start > opening
+		},
+	)
+	return first == len(l.comments) || l.comments[first].Range.Start >= closing
 }
 
 func (l *lowerer) receiverList(keywordPosition token.Pos, fields *ast.FieldList) (doc.ID, error) {
@@ -2124,17 +2157,6 @@ func (l *lowerer) statementRange(
 		}
 	}
 	if trailingBoundary := l.commentsBetween(boundary, closing); len(trailingBoundary) > 0 {
-		outdented := false
-		if len(statements) > 0 && statementIsClause(statements[len(statements) - 1]) {
-			bodyLevel, err := l.clauseBodyLevelComments(
-				trailingBoundary,
-				statements[len(statements) - 1],
-			)
-			if err != nil {
-				return nil, err
-			}
-			outdented = !bodyLevel
-		}
 		blankBefore := false
 		if len(statements) > 0 {
 			var err error
@@ -2149,8 +2171,9 @@ func (l *lowerer) statementRange(
 		loweredStatements = append(
 			loweredStatements,
 			loweredStatement{
+				// Gofmt indents comments after the last clause to the clause
+				// body whatever their source column.
 				document: l.commentsDocument(trailingBoundary),
-				outdented: outdented,
 				blankBefore: blankBefore,
 			},
 		)
@@ -4397,7 +4420,7 @@ func (l *lowerer) expression(expression ast.Expr) (doc.ID, error) {
 		if err != nil {
 			return doc.ID{}, err
 		}
-		return l.arena.Concat(header, bodyTail), nil
+		return l.functionBody(header, value.Body, bodyTail), nil
 	case *ast.StructType:
 		return l.aggregateType(value.Struct, "struct", value.Fields, false)
 	case *ast.InterfaceType:

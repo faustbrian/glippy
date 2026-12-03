@@ -42,6 +42,7 @@ const (
 	kindLineSuffixBoundary
 	kindBreakParent
 	kindSourceMarker
+	kindTailAfterBody
 )
 
 type node struct {
@@ -301,6 +302,30 @@ func (a *Arena) BreakParent() ID {
 	return a.append(node{kind: kindBreakParent, forcesBreak: true})
 }
 
+// TailAfterBody renders body, then broken when rendering body emitted a line
+// break and flat otherwise. Fit decisions measure body followed by flat.
+func (a *Arena) TailAfterBody(body, broken, flat ID) ID {
+	if !a.valid(body) || !a.valid(broken) || !a.valid(flat) {
+		return a.append(node{kind: kindInvalid, forcesBreak: true})
+	}
+	bodyNode := a.nodes[body.index]
+	flatNode := a.nodes[flat.index]
+	return a.append(
+		node{
+			kind: kindTailAfterBody,
+			first: body,
+			second: broken,
+			third: flat,
+			flatWidth: saturatedWidthSum(bodyNode.flatWidth, flatNode.flatWidth),
+			flatKnown: bodyNode.flatKnown && flatNode.flatKnown,
+			forcesBreak: bodyNode.forcesBreak || flatNode.forcesBreak,
+			breakable: bodyNode.breakable ||
+				a.nodes[broken.index].breakable ||
+				flatNode.breakable,
+		},
+	)
+}
+
 // SourceMarker records the current rendered byte offset without emitting text.
 func (a *Arena) SourceMarker(mark SourceMark) ID {
 	return a.append(node{kind: kindSourceMarker, mark: mark, flatKnown: true})
@@ -330,6 +355,9 @@ type command struct {
 	indent int
 	mode layoutMode
 	action commandAction
+	// lines is the rendered line count when an actionTail command was
+	// scheduled.
+	lines int
 }
 
 type commandAction uint8
@@ -337,6 +365,7 @@ type commandAction uint8
 const (
 	actionDocument commandAction = iota
 	actionLine
+	actionTail
 )
 
 // Render renders root without backtracking. Fit simulation is capped by the
@@ -366,6 +395,7 @@ func (a *Arena) RenderWithMarkers(root ID, options Options) (RenderResult, error
 	var pendingMarkers []SourceMark
 	column := 0
 	pendingIndent := -1
+	lines := 0
 
 	flushMarkers := func() {
 		for _, mark := range pendingMarkers {
@@ -388,6 +418,7 @@ func (a *Arena) RenderWithMarkers(root ID, options Options) (RenderResult, error
 	writeLine := func(indent int) {
 		flushMarkers()
 		output.WriteByte('\n')
+		lines++
 		column = 0
 		pendingIndent = indent
 	}
@@ -415,6 +446,17 @@ func (a *Arena) RenderWithMarkers(root ID, options Options) (RenderResult, error
 			} else {
 				writeLine(current.indent)
 			}
+			continue
+		}
+		if current.action == actionTail {
+			tail := a.nodes[current.id.index].third
+			if lines > current.lines {
+				tail = a.nodes[current.id.index].second
+			}
+			stack = append(
+				stack,
+				command{id: tail, indent: current.indent, mode: current.mode},
+			)
 			continue
 		}
 		if !a.valid(current.id) {
@@ -560,6 +602,22 @@ func (a *Arena) RenderWithMarkers(root ID, options Options) (RenderResult, error
 			if len(suffixes) > 0 {
 				scheduleLine(current.indent)
 			}
+		case kindTailAfterBody:
+			stack = append(
+				stack,
+				command{
+					id: current.id,
+					indent: current.indent,
+					mode: current.mode,
+					action: actionTail,
+					lines: lines,
+				},
+				command{
+					id: value.first,
+					indent: current.indent,
+					mode: current.mode,
+				},
+			)
 		case kindBreakParent:
 		case kindSourceMarker:
 			if pendingIndent >= 0 {
@@ -607,6 +665,17 @@ func (a *Arena) fits(remaining int, options Options, continuation []command, fir
 		}
 		if !a.valid(current.id) {
 			return false
+		}
+		if current.action == actionTail {
+			stack = append(
+				stack,
+				command{
+					id: a.nodes[current.id.index].third,
+					indent: current.indent,
+					mode: current.mode,
+				},
+			)
+			continue
 		}
 		value := a.nodes[current.id.index]
 		if current.mode == modeFlat && value.flatKnown {
@@ -733,6 +802,20 @@ func (a *Arena) fits(remaining int, options Options, continuation []command, fir
 			if suffixPending {
 				return remaining >= 0
 			}
+		case kindTailAfterBody:
+			stack = append(
+				stack,
+				command{
+					id: value.third,
+					indent: current.indent,
+					mode: current.mode,
+				},
+				command{
+					id: value.first,
+					indent: current.indent,
+					mode: current.mode,
+				},
+			)
 		case kindBreakParent:
 		case kindSourceMarker:
 		default:

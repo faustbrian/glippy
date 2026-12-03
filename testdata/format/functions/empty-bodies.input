@@ -1,0 +1,11 @@
+package functions
+
+func flat(first int) {}
+
+func broken(firstParameterWithALongName int, secondParameterWithALongName string, third bool, fourth bool) {}
+
+func generic[FirstTypeParameter any, SecondTypeParameter comparable, ThirdTypeParameter any](value FirstTypeParameter) {}
+
+var literal = func(firstParameterWithALongName int, secondParameterWithALongName string, third bool, fourth bool) {}
+
+var short = func() {}
