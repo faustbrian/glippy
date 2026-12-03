@@ -151,7 +151,9 @@ With `warn`, every visible diagnostic is a finding. With `error`, a visible
 `warn` diagnostic MUST still be reported by every reporter but MUST NOT by
 itself produce the `findings` outcome or exit status 1; visible `error`
 diagnostics, baseline problems, suppression problems, and unused suppressions
-still do. Warning escalation and command-line lint levels apply first, so
+still do. In fix modes, a validated preview change and a rejected selected fix
+also remain findings whatever the threshold, because each reports pending
+source work rather than a diagnostic severity. Warning escalation and command-line lint levels apply first, so
 `warnings-as-errors = true` or `-D warnings` makes every enabled warning fail
 again. Because the field decides only the outcome, it MUST NOT contribute to
 configuration or cache identity. It maps go-analysis advisory status onto

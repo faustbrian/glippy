@@ -161,7 +161,9 @@ Glippy reports these suppression problems in source order:
 
 Invalid and expired directives do not hide diagnostics. Visible diagnostics,
 suppression problems, and unused suppressions produce the findings exit
-category. A valid suppression by itself does not.
+category. A valid suppression by itself does not. Under
+`lint.fail-on = "error"`, a visible `warn` diagnostic alone does not either,
+but suppression problems and unused suppressions still do.
 
 Text output identifies the physical location and problem kind. JSON output
 uses the versioned lint or combined-check schema and keeps visible diagnostics,

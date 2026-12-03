@@ -312,7 +312,9 @@ The syntax-only CLI check MUST bind every discovered file to its selected typed
 configuration before analysis, process normalized file paths deterministically,
 and retain completed results when reporting an incomplete JSON failure. It MUST
 classify visible diagnostics, suppression problems, and unused directives as
-findings while allowing fully suppressed diagnostics to succeed. No check path
+findings while allowing fully suppressed diagnostics to succeed. Under
+`lint.fail-on = "error"`, a visible `warn` diagnostic MUST NOT by itself be a
+finding. No check path
 may invoke the fix coordinator or replace source bytes.
 
 The CLI MUST choose package analysis only when the maximum enabled requirement

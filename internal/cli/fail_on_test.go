@@ -228,3 +228,112 @@ func TestConfigShowReportsFailOnThreshold(t *testing.T) {
 		)
 	}
 }
+
+func TestFailOnErrorKeepsEveryReporterAndNonDiagnosticFindings(t *testing.T) {
+	t.Parallel()
+
+	advisory := "[lint]\npresets = [\"performance\"]\nfail-on = \"error\"\n"
+	for _, reporter := range []string{"text", "short", "github", "sarif"} {
+		reporter := reporter
+		for _, command := range []string{"lint", "check"} {
+			command := command
+			t.Run(
+				reporter + "/" + command,
+				func(t *testing.T) {
+					t.Parallel()
+					root := writeFailOnProject(t, advisory)
+					var stdout bytes.Buffer
+					var stderr bytes.Buffer
+					exitCode := Run(
+						[]string{
+							command,
+							"--reporter=" + reporter,
+							filepath.Join(root, "sample.go"),
+						},
+						strings.NewReader(""),
+						&stdout,
+						&stderr,
+					)
+					if exitCode != ExitSuccess ||
+						stderr.Len() != 0 ||
+						!strings.Contains(
+							stdout.String(),
+							"regexp-compile-in-loop",
+						) {
+						t.Fatalf(
+							"Run(%s %s) = exit %d, stdout %q, stderr %q",
+							command,
+							reporter,
+							exitCode,
+							stdout.String(),
+							stderr.String(),
+						)
+					}
+				},
+			)
+		}
+	}
+
+	tests := []struct {
+		name string
+		lint string
+		source string
+		arguments []string
+	}{
+		{
+			name: "unused suppression",
+			lint: advisory,
+			source: "package sample\n\n//glippy:ignore regexp-compile-in-loop -- reviewed\nfunc run() {}\n",
+		},
+		{
+			name: "error beside warn",
+			lint: advisory + "[lint.rules]\nredundant-bool-comparison = \"error\"\n",
+			source: `package sample
+
+import "regexp"
+
+func match(values []string, ready bool) bool {
+	for _, value := range values {
+		regexp.MatchString("constant", value)
+	}
+	return ready == true
+}
+`,
+		},
+		{
+			name: "fix preview change",
+			lint: "[lint]\npresets = [\"style\"]\nfail-on = \"error\"\n",
+			source: "package sample\n\nfunc ready(value bool) bool {\n\treturn value == true\n}\n",
+			arguments: []string{"--fix", "--diff"},
+		},
+	}
+	for _, test := range tests {
+		test := test
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+				root := writeFailOnProject(t, test.lint)
+				path := filepath.Join(root, "sample.go")
+				if err := os.WriteFile(path, []byte(test.source), 0o600);
+					err != nil {
+					t.Fatal(err)
+				}
+				arguments := append([]string{"lint"}, test.arguments...)
+				arguments = append(arguments, path)
+				var stdout bytes.Buffer
+				var stderr bytes.Buffer
+				exitCode := Run(arguments, strings.NewReader(""), &stdout, &stderr)
+				if exitCode != ExitFindings || stderr.Len() != 0 {
+					t.Fatalf(
+						"Run(%q) = exit %d, stdout %q, stderr %q",
+						arguments,
+						exitCode,
+						stdout.String(),
+						stderr.String(),
+					)
+				}
+			},
+		)
+	}
+}
