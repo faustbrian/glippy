@@ -72,10 +72,12 @@ type parameter is checked when every constraint term is a known enum type and
 all terms share one basic kind; the required set is the union of members.
 
 A map composite literal whose key type resolves to enum types is checked the
-same way; empty literals are skipped. Directives are read from the switch
-statement's comment map entry, and for map literals from the literal and its
-enclosing return, index, call, unary, assignment, declaration, and value-spec
-nodes.
+same way; empty literals and literals with an elided type, such as nested
+`{...}` values, are skipped. Directives are read from the switch statement's
+comment map entry. For a map literal they are read from every composite
+literal, return, index, call, unary, assignment, declaration, and value-spec
+node on the path from the file to the literal, including outer composite
+literals, because the upstream loop's `break` leaves only its inner `switch`.
 
 Flags relevant to the monorepo:
 
@@ -131,8 +133,8 @@ for the whole package, and a missing asserted-expression type panics.
 
 | | exhaustive v0.13.0 | go-check-sumtype ae6904d |
 | --- | --- | --- |
-| Non-test Go | 1,667 lines, 12 files | 785 lines, 8 files |
-| Test data | 3,404 lines, 65 files | 15 fixture packages |
+| Non-test Go | 1,667 lines, 12 files | 699 lines, 8 files |
+| Test data | 3,404 lines, 65 files | 14 fixture packages |
 | Representation | AST, `go/types`, object facts | AST, `go/types`, package facts |
 | CFG or SSA | none | none |
 | License | BSD-3-Clause | MIT or Unlicense |
@@ -201,8 +203,8 @@ Go has no enum declaration, so the enum rules apply a heuristic to every
 defined basic type with constants, including standard-library types such as
 `time.Month`, and the strict no-default policy is a project choice; Clippy's
 equivalent `wildcard_enum_match_arm` is a restriction lint for the same
-reason. Adding a rule to the default `correctness` group after v1.0 needs
-corpus noise evidence and an adoption-affecting release. `missing-sum-type-case`
+reason. Adding a rule to the default `correctness` group needs corpus noise
+evidence and an adoption-affecting release. `missing-sum-type-case`
 only fires on explicitly annotated interfaces and is the candidate for later
 promotion once corpus evidence exists.
 
@@ -215,10 +217,10 @@ exhaustive defaults match them, and upstream go-check-sumtype's
 | Rule | Option | Kind | Default |
 | --- | --- | --- | --- |
 | `missing-enum-switch-case` | `default-signifies-exhaustive` | boolean | false |
-| `missing-enum-switch-case` | `ignore-enum-types` | string regexp | empty |
-| `missing-enum-switch-case` | `ignore-enum-members` | string regexp | empty |
-| `missing-enum-map-key` | `ignore-enum-types` | string regexp | empty |
-| `missing-enum-map-key` | `ignore-enum-members` | string regexp | empty |
+| `missing-enum-switch-case` | `ignore-enum-types` | string | empty |
+| `missing-enum-switch-case` | `ignore-enum-members` | string | empty |
+| `missing-enum-map-key` | `ignore-enum-types` | string | empty |
+| `missing-enum-map-key` | `ignore-enum-members` | string | empty |
 | `missing-sum-type-case` | `default-signifies-exhaustive` | boolean | false |
 | `missing-sum-type-case` | `include-shared-interfaces` | boolean | false |
 
@@ -237,29 +239,44 @@ ignore-enum-types = '^reflect\.Kind$'
 ignore-enum-types = '^reflect\.Kind$'
 ```
 
-An invalid regular expression fails configuration loading. The
+The two ignore options hold Go regular expressions. Rule options are checked
+only for kind at configuration load, so an invalid pattern fails the
+analysis run with an error naming the rule and option rather than being
+ignored. The
 `explicit-exhaustive-*`, `default-case-required`, and `package-scope-only`
 modes are not ported: no consumer uses them, and each can be added later as
 a backward-compatible option. Enum discovery always covers every scope, as
 upstream does by default. Generated files follow Glippy's native policy,
-which excludes them, matching golangci-lint's default exclusion.
+which excludes files with the standard `// Code generated ... DO NOT EDIT.`
+marker. golangci-lint's `lax` exclusion also matches looser markers, so the
+parity run measures that difference.
 
 ## Directives
 
 - `//exhaustive:ignore` on a switch, a map literal or its enclosing
   statement, or a type or const declaration in the same package keeps
   upstream behavior.
-- `//exhaustive:enforce`, `//exhaustive:ignore-default-case-required`, and
-  `//exhaustive:enforce-default-case-required` are accepted and have no
-  effect, exactly as upstream with the monorepo's flags.
-- An unknown or conflicting `//exhaustive:` directive is reported by the
-  rule that reads it, with upstream's message.
+- `//exhaustive:enforce-default-case-required` on a switch requires a
+  `default` clause even when every member is listed, and reports
+  `missing default case in switch of type pkg.T` without one, as upstream
+  does regardless of flags.
+- `//exhaustive:enforce` and `//exhaustive:ignore-default-case-required` are
+  accepted and have no effect, exactly as upstream with the monorepo's flags.
+- An unknown or conflicting `//exhaustive:` directive on a switch or map
+  literal is reported by the rule that reads it, with upstream's message.
+  Upstream reports a bad directive on a type or const declaration once per
+  package; `missing-enum-switch-case` alone owns that report so enabling
+  both enum rules does not duplicate it.
 - `//sumtype:decl` keeps upstream meaning. A declaration that is not an
-  interface, not sealed, or has no type spec is reported as a finding of
-  `missing-sum-type-case` instead of failing the run.
-- golangci-lint's `//nolint:exhaustive` is not read. The monorepo has ten,
-  all on map literals in tests; its switch replaces each with
-  `//glippy:ignore-line missing-enum-map-key -- <reason>`.
+  interface, not sealed, not declared at package scope, or has no type spec
+  is reported as a finding of `missing-sum-type-case` instead of failing the
+  run.
+- golangci-lint's `//nolint:exhaustive` is not read. The monorepo has 65 in
+  32 files at `69c60b8`, six of them in non-test files. Sixty-four trail a
+  map literal line, including named map types, and become
+  `//glippy:ignore-line missing-enum-map-key -- <reason>`. One sits on its
+  own line before a switch in `apps/rate/internal/bootstrap` and becomes
+  `//glippy:ignore missing-enum-switch-case -- <reason>`.
 
 ## Diagnostics
 
@@ -286,8 +303,8 @@ Each slice is one pull request under 800 counted lines including tests.
 
 1. This note.
 2. `missing-enum-switch-case`: enum discovery for local and imported enums,
-   type-parameter unions, directives, the three options, fixtures, and
-   regenerated rule documentation.
+   type-parameter unions, directives including the default-case directive,
+   the three options, fixtures, and regenerated rule documentation.
 3. `missing-enum-map-key`: map literals on the shared discovery.
 4. `missing-sum-type-case`: the analyzer, its package fact and dependency
    filter, adapter registration, fixtures, and documentation.
@@ -296,7 +313,9 @@ Each slice is one pull request under 800 counted lines including tests.
 
 ## Revisit Triggers
 
-Port an unported exhaustive mode when a consumer needs it. Read imported
+Port an unported exhaustive mode when a consumer needs it. Move regular
+expression validation to configuration load if the rule-option contract
+gains per-rule validators. Read imported
 enum directives only if a consumer relies on `//exhaustive:ignore` across
 packages. Promote `missing-sum-type-case` toward `correctness` after corpus
 evidence shows its findings are defects. NilAway stays out of scope.
