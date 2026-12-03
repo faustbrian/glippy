@@ -293,3 +293,117 @@ func TestLintPolicyEntersIdentityOnlyWhenConfigured(t *testing.T) {
 		t.Fatal("a policy value change did not change configuration identity")
 	}
 }
+
+func TestParseRequiresPromotionRecordsForExactlyBlockingPolicyRules(t *testing.T) {
+	t.Parallel()
+
+	known := config.ParseOptions{
+		KnownRules: []string{
+			"context/no-background",
+			"lifecycle/no-init",
+			"nil-error-wrap",
+		},
+	}
+	promotion := "[lint.policy.promotions.\"lifecycle/no-init\"]\n" +
+		"version = \"1.0.0\"\nevidence = \"zero findings across the corpus\"\n"
+	parsed, err := config.Parse(
+		"policy.toml",
+		[]byte(
+			"version = 1\n[lint.rules]\n\"lifecycle/no-init\" = \"error\"\n" +
+				"\"context/no-background\" = \"warn\"\nnil-error-wrap = \"error\"\n" +
+				promotion,
+		),
+		known,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]policy.Promotion{
+		"lifecycle/no-init": {
+			Version: "1.0.0",
+			Evidence: "zero findings across the corpus",
+		},
+	}
+	if !reflect.DeepEqual(parsed.Lint.Policy.Promotions, want) {
+		t.Fatalf("Promotions = %#v", parsed.Lint.Policy.Promotions)
+	}
+
+	tests := []struct {
+		name string
+		input string
+		want string
+	}{
+		{
+			name: "blocking policy rule without record",
+			input: "[lint.rules]\n\"lifecycle/no-init\" = \"error\"\n",
+			want: `policy rule "lifecycle/no-init" is set to error and requires a [lint.policy.promotions] record`,
+		},
+		{
+			name: "record for advisory rule",
+			input: "[lint.rules]\n\"lifecycle/no-init\" = \"warn\"\n" + promotion,
+			want: `promotion for "lifecycle/no-init" requires lint.rules to set it to error`,
+		},
+		{
+			name: "record for unconfigured rule",
+			input: promotion,
+			want: `promotion for "lifecycle/no-init" requires lint.rules to set it to error`,
+		},
+		{
+			name: "record for native rule",
+			input: "[lint.rules]\nnil-error-wrap = \"error\"\n" +
+				"[lint.policy.promotions.nil-error-wrap]\nversion = \"1.0.0\"\nevidence = \"reviewed\"\n",
+			want: `promotion for "nil-error-wrap" names a rule outside the policy group`,
+		},
+		{
+			name: "non-semantic version",
+			input: "[lint.rules]\n\"lifecycle/no-init\" = \"error\"\n" +
+				"[lint.policy.promotions.\"lifecycle/no-init\"]\nversion = \"v1.0\"\nevidence = \"reviewed\"\n",
+			want: `lint.policy: promotion for "lifecycle/no-init" requires a semantic version`,
+		},
+		{
+			name: "blank evidence",
+			input: "[lint.rules]\n\"lifecycle/no-init\" = \"error\"\n" +
+				"[lint.policy.promotions.\"lifecycle/no-init\"]\nversion = \"1.0.0\"\nevidence = \" \"\n",
+			want: `lint.policy: promotion for "lifecycle/no-init" requires non-empty evidence`,
+		},
+		{
+			name: "unknown promotion field",
+			input: "[lint.policy.promotions.\"lifecycle/no-init\"]\nversion = \"1.0.0\"\n" +
+				"evidence = \"reviewed\"\nstatus = \"blocking\"\n",
+			want: "status",
+		},
+	}
+	for _, test := range tests {
+		test := test
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+				_, err := config.Parse(
+					"policy.toml",
+					[]byte("version = 1\n" + test.input),
+					known,
+				)
+				if err == nil || !strings.Contains(err.Error(), test.want) {
+					t.Fatalf("Parse() error = %v, want %q", err, test.want)
+				}
+			},
+		)
+	}
+
+	overridden, err := config.Parse(
+		"policy.toml",
+		[]byte(
+			"version = 1\n[[lint.overrides]]\npaths = [\"cmd/**\"]\n" +
+				"[lint.overrides.rules]\n\"lifecycle/no-init\" = \"error\"\n",
+		),
+		known,
+	)
+	if err != nil || len(overridden.Lint.Policy.Promotions) != 0 {
+		t.Fatalf(
+			"path override promotion requirement = %#v, %v",
+			overridden.Lint.Policy,
+			err,
+		)
+	}
+}

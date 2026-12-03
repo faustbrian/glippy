@@ -723,6 +723,9 @@ func Parse(path string, input []byte, options ParseOptions) (Config, error) {
 		}
 		result.Lint.Rules[rule] = severity
 	}
+	if err := validatePromotions(result.Lint.Rules, result.Lint.Policy.Promotions); err != nil {
+		return Config{}, semanticError(path, "%v", err)
+	}
 	for index, override := range decoded.Lint.Overrides {
 		number := index + 1
 		if len(override.Paths) == 0 {
@@ -900,6 +903,50 @@ func (c Config) LintForExecution() Lint {
 		}
 	}
 	return resolved
+}
+
+// validatePromotions requires a promotion record for exactly the policy rules
+// that lint.rules sets to "error", as go-analysis requires one for exactly its
+// blocking rules. Path overrides and command-line levels are not promotions.
+func validatePromotions(
+	configured map[string]Severity,
+	promotions map[string]policy.Promotion,
+) error {
+	ruleIDs := make([]string, 0, len(configured))
+	for ruleID := range configured {
+		ruleIDs = append(ruleIDs, ruleID)
+	}
+	sort.Strings(ruleIDs)
+	for _, ruleID := range ruleIDs {
+		blocking := rules.IsPolicyRuleID(ruleID) && configured[ruleID] == SeverityError
+		if _, promoted := promotions[ruleID]; blocking && !promoted {
+			return fmt.Errorf(
+				"policy rule %q is set to error and requires a [lint.policy.promotions] record",
+				ruleID,
+			)
+		}
+	}
+
+	promotedIDs := make([]string, 0, len(promotions))
+	for ruleID := range promotions {
+		promotedIDs = append(promotedIDs, ruleID)
+	}
+	sort.Strings(promotedIDs)
+	for _, ruleID := range promotedIDs {
+		if !rules.IsPolicyRuleID(ruleID) {
+			return fmt.Errorf(
+				"promotion for %q names a rule outside the policy group",
+				ruleID,
+			)
+		}
+		if configured[ruleID] != SeverityError {
+			return fmt.Errorf(
+				"promotion for %q requires lint.rules to set it to error",
+				ruleID,
+			)
+		}
+	}
+	return nil
 }
 
 func cloneLint(value Lint) Lint {
