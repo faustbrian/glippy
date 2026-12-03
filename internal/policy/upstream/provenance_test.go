@@ -191,7 +191,11 @@ func TestPortFromUpstream(t *testing.T) {
 	if upstream == "" || packages == "" {
 		t.Skip("set GLIPPY_POLICY_UPSTREAM and GLIPPY_POLICY_PORT to port packages")
 	}
-	moduleHash, err := dirhash.HashDir(upstream, upstreamModule + "@" + upstreamVersion, dirhash.Hash1)
+	moduleHash, err := dirhash.HashDir(
+		upstream,
+		upstreamModule + "@" + upstreamVersion,
+		dirhash.Hash1,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
