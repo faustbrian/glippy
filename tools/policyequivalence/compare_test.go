@@ -219,6 +219,7 @@ func TestRunReportsUsageFailures(t *testing.T) {
 			{},
 			{"unknown"},
 			{"convert"},
+			{"convert", "-policy", "analysis.yml", "-rules", "missing/rule"},
 			{"compare", "-glippy", "glippy"},
 			{
 				"compare",
