@@ -41,8 +41,9 @@ same construct uses its canonical broken form one column below that boundary.
 - Explicit empty statements remain visible when their removal could change a
   label's target. Implicit empty statements before `}` remain invisible.
 - An empty `if`, `else`, `for`, `switch`, type switch, or plain block closes
-  on the next line, as gofmt prints it. Empty function bodies, function
-  literals, and `select {}` stay on one line.
+  on the next line, as gofmt prints it. `select {}` stays on one line. An
+  empty function or function-literal body stays `{}` when its header fits on
+  one line and closes on the next line after a header that breaks.
 
 At width 100, the compressed fixture
 [`compressed-if.input`](../testdata/format/motivating/compressed-if.input)
@@ -198,7 +199,8 @@ Comments before a label stay at the enclosing body indentation. Comments before
 a case or communication clause move to the clause keyword column, except a
 group containing a multiline block comment indented deeper than the keyword,
 which stays at body indentation so its preserved continuation lines remain
-aligned. Both placements match gofmt.
+aligned. Comments after the last clause, before the closing brace, take the
+clause body indentation. These placements match gofmt.
 
 In a case expression list, a block comment keeps the source line it shares
 with the preceding comma or the following expression, which keeps the list

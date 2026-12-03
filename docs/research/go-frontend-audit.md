@@ -252,6 +252,10 @@ classes. The audit found these defects, now corrected with fixtures in
   right-hand side an extra continuation level, leaving the closing delimiter
   indented past its statement. The extra level now applies only when the
   target can break.
+- Comments after the last case or communication clause took the clause
+  keyword column, and an empty function body after a broken signature
+  rendered as `) {}`. Both now follow gofmt: the comments take body
+  indentation and the body closes on the next line.
 - A block comment that ended a case-list line after a comma, or began a line
   before the next case expression, was joined into a flat list where it led
   the wrong expression and gofmt moved the comma across it. The case list now
@@ -259,10 +263,10 @@ classes. The audit found these defects, now corrected with fixtures in
 
 Remaining rewrites are recorded divergence classes, not defects. ADR 0004 now
 names the ones this audit added. Line-structure rewrites are class 1 header
-breaks that gofmt joins (after an `if`, `switch`, or `for` semicolon, after
-`range`, and after a send arrow whose value breaks) and class 9 empty bodies.
-Same-line rewrites are class 5 alignment, class 7 operator spacing, and
-classes 8, 10, and 11 indentation. No rewrite was left unclassified.
+breaks that gofmt joins: after an `if`, `switch`, or `for` semicolon, after
+`range`, and after a send arrow whose value breaks. Same-line rewrites are
+class 5 alignment, class 7 operator spacing, and class 8 and 9 indentation.
+No rewrite was left unclassified.
 
 ## Fidelity Matrix
 

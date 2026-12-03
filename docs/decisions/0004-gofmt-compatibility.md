@@ -48,15 +48,11 @@ recorded these further divergence classes:
 
 7. uniform spacing around binary operators, where gofmt drops the spaces
    around higher-precedence operators, as in `2*x + n`;
-8. comments after the last case or communication clause at the clause keyword
-   column, which gofmt indents to the clause body;
-9. an empty function body `{}` after a broken signature, which gofmt closes on
-   the next line;
-10. byte-preserved multiline block comments and `//nolint`-preserved statements
-    whose enclosing nesting depth Glippy changes keep their source
-    continuation indentation, which gofmt re-indents; and
-11. continuation indentation of names in a comment-forced broken struct
-    field name list, which gofmt removes.
+8. byte-preserved multiline block comments and `//nolint`-preserved statements
+   whose enclosing nesting depth Glippy changes keep their source continuation
+   indentation, which gofmt re-indents; and
+9. continuation indentation of names in a comment-forced broken struct field
+   name list, which gofmt removes.
 
 Every difference discovered by the corpus must be classified as intentional
 Glippy layout, accepted toolchain difference, unsupported syntax/version,
