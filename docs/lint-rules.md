@@ -503,8 +503,9 @@ Boundary bypasses couple inner packages to forbidden implementation details.
 Boundary bypasses couple inner packages to forbidden implementation details. Move the dependency
 behind an approved port or adapter.
 
-Imports are checked against packages deny-imports and allow-imports, acyclic layers and contexts,
-and backend-clients adapter trees; overlaps are invalid.
+Imports are checked, in order, against packages deny-imports and allow-imports, backend-clients
+adapter trees, and acyclic layers and contexts; each import reports at most one violation, and
+overlaps are invalid.
 
 Authoritative over depguard package policy; gomodguard_v2 keeps go.mod policy.
 

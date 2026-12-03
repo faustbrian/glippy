@@ -166,8 +166,9 @@ var definitions = []definition{
 		policyKeys: []string{"packages", "backend-clients", "layers", "contexts"},
 		owner: "platform-architecture",
 		overlaps: "Authoritative over depguard package policy; gomodguard_v2 keeps go.mod policy.",
-		documentation: "Imports are checked against packages deny-imports and allow-imports, acyclic " +
-			"layers and contexts, and backend-clients adapter trees; overlaps are invalid.",
+		documentation: "Imports are checked, in order, against packages deny-imports and allow-imports, " +
+			"backend-clients adapter trees, and acyclic layers and contexts; each import reports at " +
+			"most one violation, and overlaps are invalid.",
 		example: rules.Example{
 			Title: "Depend inward through ports",
 			Incorrect: "import \"example.com/service/infrastructure/sql\" // in domain",
@@ -677,7 +678,6 @@ func metricSinks(configured []policy.MetricLabelSinkPolicy) []metriccardinality.
 	return converted
 }
 
-// newImportBoundary maps [lint.policy] as the go-analysis driver does.
 func newImportBoundary(configured policy.Policy) (*goanalysis.Analyzer, error) {
 	var options importboundary.Options
 	for _, entry := range configured.Packages {

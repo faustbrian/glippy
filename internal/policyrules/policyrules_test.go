@@ -398,7 +398,7 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 			{
 				name: "packages blocking-functions",
 				exempt: func(p *policy.Policy) {
-					p.Packages[0].BlockingFunctions = nil
+					p.Packages = slices.Delete(p.Packages, 0, 1)
 				},
 				exempted: []string{"context/blocking-api-context"},
 			},
@@ -616,6 +616,20 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 					Layers: []policy.DirectionPolicy{
 						{Name: "a", MayImport: []string{"b"}},
 						{Name: "b", MayImport: []string{"a"}},
+					},
+				},
+			},
+			{
+				"architecture/import-boundary",
+				policy.Policy{
+					Contexts: []policy.DirectionPolicy{{Name: "Bad Name"}},
+				},
+			},
+			{
+				"architecture/import-boundary",
+				policy.Policy{
+					BackendClients: []policy.BackendClientPolicy{
+						{Package: "a/*", AllowedPackages: []string{"b"}},
 					},
 				},
 			},
