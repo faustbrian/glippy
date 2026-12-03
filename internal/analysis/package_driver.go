@@ -273,6 +273,7 @@ func RunPackages(
 				Suppressed: application.Suppressed,
 				UnusedSuppressions: application.Unused,
 				SuppressionProblems: problems,
+				AdvisoryWarnings: options.AdvisoryWarnings,
 			},
 		)
 	}

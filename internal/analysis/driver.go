@@ -22,6 +22,9 @@ type RunOptions struct {
 	Preset rules.Preset
 	Presets []rules.Preset
 	WarningsAsErrors bool
+	// AdvisoryWarnings reports visible warn diagnostics without letting them
+	// alone produce the findings outcome (configuration lint.fail-on = "error").
+	AdvisoryWarnings bool
 	Overrides map[string]rules.Severity
 	RuleOptions map[string]rules.OptionSet
 	PathRoot string
@@ -52,6 +55,9 @@ type Result struct {
 	Suppressed []suppressions.SuppressedDiagnostic
 	UnusedSuppressions []suppressions.Directive
 	SuppressionProblems []suppressions.Problem
+	// AdvisoryWarnings records the outcome policy that produced this result:
+	// when true, visible warn diagnostics are reported but are not findings.
+	AdvisoryWarnings bool
 }
 
 // Run resolves, schedules, and suppresses native syntax diagnostics.
@@ -95,6 +101,7 @@ func Run(
 		Suppressed: []suppressions.SuppressedDiagnostic{},
 		UnusedSuppressions: []suppressions.Directive{},
 		SuppressionProblems: []suppressions.Problem{},
+		AdvisoryWarnings: options.AdvisoryWarnings,
 	}
 	for _, selected := range selection {
 		if selected.Requirement != rules.RequireSyntax {
