@@ -42,6 +42,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"http/client-timeout",
 		"http/no-default-client",
 		"lifecycle/cleanup-ownership",
+		"lifecycle/lock-across-call",
 		"lifecycle/no-constructor-goroutine",
 		"lifecycle/no-global-goroutine",
 		"lifecycle/no-init",
@@ -87,6 +88,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"sync"
 	"unsafe"
 )
 
@@ -105,6 +107,16 @@ func callLegacy() { Legacy() }
 func Open() (int, func(), error) { return 0, func() {}, nil }
 
 func useOpen() { _, _, _ = Open() }
+
+var mutex sync.Mutex
+
+func Notify() {}
+
+func locked() {
+	mutex.Lock()
+	Notify()
+	mutex.Unlock()
+}
 
 type Tx struct{}
 
@@ -222,6 +234,9 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 	base := func() policy.Policy {
 		return policy.Policy{
 			InterfaceProviderPackages: []string{"example.com/service"},
+			LockSensitiveCalls: []policy.LockSensitiveCallPolicy{
+				{Package: "example.com/service", Symbol: "Notify"},
+			},
 			Transactions: []policy.TransactionPolicy{
 				{
 					Package: "example.com/service",
@@ -413,6 +428,15 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"lifecycle/transaction-rollback"},
 			},
 			{
+				name: "lock-sensitive-calls allowed-packages",
+				exempt: func(p *policy.Policy) {
+					p.LockSensitiveCalls[0].AllowedPackages = []string{
+						"example.com/service",
+					}
+				},
+				exempted: []string{"lifecycle/lock-across-call"},
+			},
+			{
 				name: "sensitive-types",
 				exempt: func(p *policy.Policy) {
 					p.SensitiveTypes = nil
@@ -517,6 +541,14 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 				policy.Policy{
 					Transactions: []policy.TransactionPolicy{
 						{Package: "a", Symbol: "Begin", Result: -1},
+					},
+				},
+			},
+			{
+				"lifecycle/lock-across-call",
+				policy.Policy{
+					LockSensitiveCalls: []policy.LockSensitiveCallPolicy{
+						{Package: "a"},
 					},
 				},
 			},

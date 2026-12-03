@@ -80,6 +80,7 @@ the documented compatibility policy.
 - [invalid-test-signature](#invalid-test-signature)
 - [invalid-unmarshal-target](#invalid-unmarshal-target)
 - [lifecycle/cleanup-ownership](#lifecyclecleanup-ownership)
+- [lifecycle/lock-across-call](#lifecyclelock-across-call)
 - [lifecycle/no-constructor-goroutine](#lifecycleno-constructor-goroutine)
 - [lifecycle/no-global-goroutine](#lifecycleno-global-goroutine)
 - [lifecycle/no-init](#lifecycleno-init)
@@ -3834,6 +3835,70 @@ resource, _, err := resourceapi.Open()
 
 ```go
 resource, cleanup, err := resourceapi.Open()
+```
+
+## lifecycle/lock-across-call
+
+Callbacks and blocking I/O under an internal lock can deadlock, amplify contention, and transfer lock-order control.
+
+Callbacks and blocking I/O under an internal lock can deadlock, amplify contention, and transfer
+lock-order control. Copy required state, release the lock, then invoke the configured callback or
+I/O operation.
+
+Calls to the exact package functions or Type.Method symbols listed in lock-sensitive-calls are
+reported when the same sync.Mutex or sync.RWMutex is held on every path reaching the call, outside
+the reviewed allowed-packages. Deferred unlocks keep the lock held through the function.
+
+go vet copylocks remains authoritative for lock copying and Staticcheck SA2001 for empty critical
+sections. Glippy's lock-held-across-blocking-call covers fixed standard-library blocking calls; this
+rule owns the configured callbacks and I/O.
+
+Configured by [lint.policy] `lock-sensitive-calls`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Locks held on only some paths, deferred and goroutine calls, nested function bodies, and lock
+  expressions without a stable identity are not reported.
+- Analysis fails for a function above 4096 control-flow blocks or 256 lock identities.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Release the lock before external calls
+
+**Incorrect**
+
+```go
+mutex.Lock()
+backend.Call()
+mutex.Unlock()
+```
+
+**Correct**
+
+```go
+state := copyState()
+mutex.Unlock()
+backend.Call(state)
 ```
 
 ## lifecycle/no-constructor-goroutine
