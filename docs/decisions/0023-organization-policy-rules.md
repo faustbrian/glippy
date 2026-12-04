@@ -451,9 +451,13 @@ and updated docs.
     module corpus, then the go-analysis archive.
 
 Slices split further where needed to keep each pull request within the
-800-line review limit, which counts copied upstream fixtures; the order above
-is kept. For example, slice 9 ships as three pull requests, and
-`safety/no-mutable-global` follows slice 11 in its own change.
+800-line review limit, which counts copied upstream fixtures. For example,
+slice 9 ships as three pull requests, and `safety/no-mutable-global` follows
+slice 11. Rules whose copied package alone exceeds that limit
+(`messaging/outbox-only`, `domain/typed-identifier`,
+`money/no-float-amount`, `lifecycle/unbounded-goroutine-fanout`, and
+`resilience/idempotent-mutation`) need an explicit size exception and may land
+after the later rules; every slice still carries its equivalence evidence.
 
 The golangci-lint overlap mapping is a separate proposal on the tracking
 issue and changes nothing in this plan.

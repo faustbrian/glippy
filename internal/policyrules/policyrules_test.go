@@ -33,6 +33,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 
 	registry := registry(t)
 	want := []string{
+		"api/backend-error-boundary",
 		"api/forbidden-call",
 		"api/interface-naming",
 		"api/interface-placement",
@@ -117,6 +118,10 @@ func locked() {
 	Notify()
 	mutex.Unlock()
 }
+
+func Fetch() error { return nil }
+
+func LoadAll() error { return fmt.Errorf("load: %w", Fetch()) }
 
 type Tx struct{}
 
@@ -231,9 +236,22 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 	}
 
 	variadicFromZero := 0
+	variadicFromOne := 1
 	base := func() policy.Policy {
 		return policy.Policy{
 			InterfaceProviderPackages: []string{"example.com/service"},
+			BackendErrorBoundaries: []string{"example.com/service"},
+			BackendErrorSources: []policy.BackendErrorFlowPolicy{
+				{Package: "example.com/service", Symbol: "Fetch", Result: 0},
+			},
+			BackendErrorPassthroughs: []policy.BackendErrorPassthroughPolicy{
+				{
+					Package: "fmt",
+					Symbol: "Errorf",
+					Result: 0,
+					VariadicFrom: &variadicFromOne,
+				},
+			},
 			LockSensitiveCalls: []policy.LockSensitiveCallPolicy{
 				{Package: "example.com/service", Symbol: "Notify"},
 			},
@@ -437,6 +455,20 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"lifecycle/lock-across-call"},
 			},
 			{
+				name: "backend-error-boundaries",
+				exempt: func(p *policy.Policy) {
+					p.BackendErrorBoundaries = nil
+				},
+				exempted: []string{"api/backend-error-boundary"},
+			},
+			{
+				name: "backend-error-passthroughs",
+				exempt: func(p *policy.Policy) {
+					p.BackendErrorPassthroughs = nil
+				},
+				exempted: []string{"api/backend-error-boundary"},
+			},
+			{
 				name: "sensitive-types",
 				exempt: func(p *policy.Policy) {
 					p.SensitiveTypes = nil
@@ -549,6 +581,22 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 				policy.Policy{
 					LockSensitiveCalls: []policy.LockSensitiveCallPolicy{
 						{Package: "a"},
+					},
+				},
+			},
+			{
+				"api/backend-error-boundary",
+				policy.Policy{
+					BackendErrorSources: []policy.BackendErrorFlowPolicy{
+						{Package: "a", Symbol: "F", Result: -1},
+					},
+				},
+			},
+			{
+				"api/backend-error-boundary",
+				policy.Policy{
+					BackendErrorPassthroughs: []policy.BackendErrorPassthroughPolicy{
+						{Package: "fmt", Symbol: "Errorf"},
 					},
 				},
 			},
