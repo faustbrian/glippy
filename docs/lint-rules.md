@@ -11007,6 +11007,8 @@ None.
 - Uses are counted across every module package and test in the load, so lint the whole tree; a
   partial load, or a nested module under the internal directory's parent that the load leaves out,
   can hide the only use. Modules whose own path has an internal element are skipped.
+- Loads that do not include every test variant, such as file= queries from editors, report nothing,
+  because they cannot see the package's importers.
 - A type error in any loaded module package disables the rule for the load, because its syntax may
   have lost the only use.
 - A reference from another dead declaration still counts as a use, so only the outermost of two dead

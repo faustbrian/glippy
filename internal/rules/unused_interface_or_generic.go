@@ -31,6 +31,7 @@ func (unusedInterfaceOrGenericRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only exported declarations in internal packages are reported; unexported ones with no use are unused-identifier's, and exported API outside internal packages may have users in other modules.",
 			"Uses are counted across every module package and test in the load, so lint the whole tree; a partial load, or a nested module under the internal directory's parent that the load leaves out, can hide the only use. Modules whose own path has an internal element are skipped.",
+			"Loads that do not include every test variant, such as file= queries from editors, report nothing, because they cannot see the package's importers.",
 			"A type error in any loaded module package disables the rule for the load, because its syntax may have lost the only use.",
 			"A reference from another dead declaration still counts as a use, so only the outermost of two dead abstractions that mention each other is reported.",
 			"In a module with a main package, an exported generic function nothing calls is also reported by unreachable-from-main when both rules are enabled.",
@@ -53,7 +54,9 @@ func (unusedInterfaceOrGenericRule) RunPackage(ctx *PackageContext) ([]PackageFi
 	if ctx == nil || ctx.Info() == nil || ctx.Package() == nil || ctx.FileSet() == nil {
 		return nil, fmt.Errorf("unused-interface-or-generic requires type information")
 	}
-	if !internalPackagePath(ctx.Package().Path()) {
+	// A load without every test variant, such as a file= query from an editor,
+	// cannot see the package's importers, so it cannot prove anything unused.
+	if !internalPackagePath(ctx.Package().Path()) || !ctx.Tests().Loaded {
 		return []PackageFinding{}, nil
 	}
 	// A module whose own path has an internal element is importable by its

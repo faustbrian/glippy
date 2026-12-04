@@ -179,7 +179,7 @@ func TestUnusedInterfaceOrGenericSkipsLoadsWithTypeErrors(t *testing.T) {
 	writeFixture(
 		t,
 		filepath.Join(root, "internal", "kit", "kit.go"),
-		"package kit\n\nfunc Map[T any](value T) T { return value }\n",
+		"package kit\n\nfunc Map[T any](value T) T { return value }\n\nfunc Dead[T any](value T) T { return value }\n",
 	)
 	writeFixture(
 		t,
@@ -210,6 +210,36 @@ func TestUnusedInterfaceOrGenericSkipsLoadsWithTypeErrors(t *testing.T) {
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("unused-interface-or-generic ill-typed result = %#v", file)
+		}
+	}
+}
+
+func TestUnusedInterfaceOrGenericStaysSilentForFileQueries(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/app\n\ngo 1.25.0\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "internal", "kit", "kit.go"),
+		"package kit\n\nfunc Map[T any](value T) T { return value }\n\ntype Store interface{ Load() }\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "cmd", "app", "main.go"),
+		"package main\n\nimport \"example.com/app/internal/kit\"\n\nvar _ kit.Store\n\nfunc main() { _ = kit.Map(1) }\n",
+	)
+	result := runUnusedInterfaceOrGenericIn(
+		t,
+		root,
+		[]string{"file=" + filepath.Join(root, "internal", "kit", "kit.go")},
+	)
+	if len(result.Files) == 0 {
+		t.Fatalf("unused-interface-or-generic file query analyzed nothing: %#v", result)
+	}
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("unused-interface-or-generic file query result = %#v", file)
 		}
 	}
 }

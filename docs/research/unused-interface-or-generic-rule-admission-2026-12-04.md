@@ -32,13 +32,19 @@ whether an exported internal interface or generic has any use.
 The rule reports, in non-test files of packages whose import path has an
 `internal` element:
 
-- an exported generic function or generic type that nothing in the module
-  refers to outside its own declaration and, for a type, its own methods,
-  since those references cannot instantiate it with a concrete type; and
+- an exported generic function or generic type that no loaded module
+  package refers to outside its own declaration and, for a type, its own
+  methods, since those references cannot instantiate it with a concrete
+  type; and
 - an exported, non-generic interface with at least one method and no type
-  terms that nothing in the module refers to outside its declaration and
-  that no named type declared in the module, or a pointer to one,
-  implements.
+  terms that no loaded module package refers to outside its declaration and
+  that no package-level named type of its module, or of a module nested
+  below it, implements directly or through a pointer.
+
+The rule reports only when the load includes every test variant of its
+packages. A `file=` query, which editors and file arguments use, loads one
+package's variants and cannot see its importers, so the rule stays silent
+there.
 
 Uses are collected from every module package in the load, including
 in-package and external tests and other modules such as nested adapter
