@@ -26,9 +26,10 @@ func (writeOnlyStateRule) Metadata() Metadata {
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		Categories: []Category{CategoryMaintainability, CategorySuspicious},
+		TargetMatrix: TargetMatrixMerge{Intersect: true},
 		KnownLimitations: []string{
 			"Only unexported package-level variables and unexported fields of package-level struct types that no exported declaration exposes are checked; other packages can compare, hash, or reflect on values of an exposed type, and exported state may be read by other packages and modules.",
-			"Packages with cgo files and variables named by go:linkname are skipped, because their reads can be invisible to Go.",
+			"Packages that use cgo and variables named by go:linkname are skipped, because their reads can be invisible to Go; with cgo disabled, files that import C are excluded from the build and their reads are not seen.",
 			"A write is an assignment, increment, compound assignment, or composite literal element whose target is the field or variable itself, or an element of an array value it holds; writing through a slice, map, or pointer reads the reference, and every other reference, such as taking its address, calling a method on it, or passing it to a function, counts as a read.",
 			"Comparing structs, switching on them, using them as map keys, or passing them as type arguments to generic code counts as reading every field.",
 			"Package variables declared in test files are not checked, because they are usually benchmark sinks.",
@@ -58,11 +59,9 @@ func (writeOnlyStateRule) RunPackage(ctx *PackageContext) ([]PackageFinding, err
 		}
 		fileSet, info, files, package_ = variant.FileSet(), variant.Info(), variant.Files(), variant.Package()
 	}
-	// Reads in cgo files are not visible in the typed syntax.
-	for _, file := range files {
-		if file.Syntax() != nil && buildConstrainedFileImportsC(file.Syntax()) {
-			return []PackageFinding{}, nil
-		}
+	// The typed syntax omits cgo files, so their reads are invisible.
+	if cgoPackage(package_) {
+		return []PackageFinding{}, nil
 	}
 	state := newWriteOnlyAnalysis(info, files, exposedTypes(package_))
 	targets := make(map[string]PackageFile)
@@ -353,6 +352,13 @@ func (s *writeOnlyAnalysis) collectReads(file *ast.File) {
 							value.Rhs[index],
 						)
 					}
+				} else if len(value.Rhs) == 1 {
+					// A multi-value call assigned to an interface target.
+					for _, target := range value.Lhs {
+						if types.IsInterface(s.info.TypeOf(target)) {
+							s.readAllFields(s.info.TypeOf(value.Rhs[0]))
+						}
+					}
 				}
 			case *ast.SendStmt:
 				if channel, ok := s.info.TypeOf(value.Chan).Underlying().(*types.Chan);
@@ -523,6 +529,15 @@ func (s *writeOnlyAnalysis) returnReads(body *ast.BlockStmt, signature *types.Si
 							result,
 						)
 					}
+				} else if len(value.Results) == 1 {
+					// A multi-value call returned into interface results.
+					for variable := range signature.Results().Variables() {
+						if types.IsInterface(variable.Type()) {
+							s.readAllFields(
+								s.info.TypeOf(value.Results[0]),
+							)
+						}
+					}
 				}
 			}
 			return true
@@ -573,10 +588,15 @@ func (s *writeOnlyAnalysis) readAllFields(type_ types.Type) {
 	}
 }
 
-// buildConstrainedFileImportsC reports whether a file imports "C".
-func buildConstrainedFileImportsC(file *ast.File) bool {
-	for _, imported := range file.Imports {
-		if imported.Path != nil && imported.Path.Value == `"C"` {
+// cgoPackage reports whether a package uses cgo. go/packages type-checks
+// cgo files only in generated form, which links the package to runtime/cgo,
+// and the analyzed syntax leaves them out.
+func cgoPackage(package_ *types.Package) bool {
+	if package_ == nil {
+		return false
+	}
+	for _, imported := range package_.Imports() {
+		if imported.Path() == "runtime/cgo" {
 			return true
 		}
 	}

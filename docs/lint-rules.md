@@ -1419,7 +1419,8 @@ None.
   are left to error-handling rules.
 - Functions in build-constrained files, which may have other implementations, functions named by
   go:linkname or exported to cgo, stub bodies that only panic, and zero-sized or underscore-named
-  parameters are not checked.
+  parameters are not checked, and packages that use cgo are skipped because calls in cgo files are
+  invisible.
 - Callers that Go cannot see, such as assembly or another package's go:linkname pull, are not
   counted.
 - A parameter passed only to the function's own recursive call counts as read.
@@ -12020,7 +12021,7 @@ removed. unused-identifier and Staticcheck count a write as a use, so they do no
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Target matrix: union
+- Target matrix: intersection
 - Categories: `maintainability`, `suspicious`
 
 ### Fixes
@@ -12036,8 +12037,9 @@ None.
 - Only unexported package-level variables and unexported fields of package-level struct types that
   no exported declaration exposes are checked; other packages can compare, hash, or reflect on
   values of an exposed type, and exported state may be read by other packages and modules.
-- Packages with cgo files and variables named by go:linkname are skipped, because their reads can be
-  invisible to Go.
+- Packages that use cgo and variables named by go:linkname are skipped, because their reads can be
+  invisible to Go; with cgo disabled, files that import C are excluded from the build and their
+  reads are not seen.
 - A write is an assignment, increment, compound assignment, or composite literal element whose
   target is the field or variable itself, or an element of an array value it holds; writing through
   a slice, map, or pointer reads the reference, and every other reference, such as taking its

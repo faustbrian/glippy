@@ -30,8 +30,9 @@ The rule checks unexported package-level variables declared in non-test
 files and unexported fields of package-level struct types without struct
 tags, when no exported declaration exposes the struct type: other packages
 can compare, hash, or reflect on values of an exposed type, which reads its
-unexported fields. Packages with cgo files and variables named by
-`go:linkname` are skipped. It reports one when the package and its in-package tests assign it at
+unexported fields. Packages that use cgo, detected by their link to
+`runtime/cgo` because their cgo files are left out of the analyzed syntax,
+and variables named by `go:linkname` are skipped. It reports one when the package and its in-package tests assign it at
 least once and never read it.
 
 A write is an assignment, increment, compound assignment, range assignment,
