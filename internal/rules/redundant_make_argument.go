@@ -40,7 +40,7 @@ func (redundantMakeArgumentRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"A channel buffer size is reported only when it is written as an integer literal with the value zero; a named constant of zero may be platform-specific or a debugging value.",
 			"A zero size hint for a map is not reported, matching Staticcheck.",
-			"A slice capacity is reported only when it is written the same way as the length and both are free of side effects: identifiers, literals, field and package selectors, indexing, dereferences, operators other than channel receives, conversions, and len, cap, min, and max calls. Staticcheck also reports repeated function calls such as make([]T, f(), f()), whose two calls can return different values.",
+			"A slice capacity is reported only when it is written the same way as the length and both are free of side effects: identifiers, literals, field and package selectors, indexing, slicing, type assertions, dereferences, operators other than channel receives, conversions, and len, cap, min, and max calls. Staticcheck also reports repeated function calls such as make([]T, f(), f()) and receives such as make([]T, <-ch, <-ch), whose two evaluations can return different values, and sizes such as function literals that Glippy does not compare.",
 			"A diagnostic has no automatic fix when removing the argument would discard a comment.",
 		},
 		Examples: []Example{
@@ -111,8 +111,7 @@ func redundantMakeArgumentFinding(
 	removedRange.Start = callRange.Start + int(call.Args[last - 1].End() - call.Pos())
 	kept := make([]string, 0, last)
 	for _, argument := range call.Args[:last] {
-		text, _ := ctx.File().Slice(nestedSourceRange(callRange, call.Pos(), argument))
-		kept = append(kept, strings.Join(strings.Fields(text), " "))
+		kept = append(kept, types.ExprString(argument))
 	}
 	finding := Finding{
 		MessageKey: "redundant-make-argument",
@@ -160,17 +159,53 @@ func zeroIntegerLiteral(info *types.Info, expression ast.Expr) bool {
 }
 
 // channelCoreType reports whether a type is a channel, or a type parameter
-// whose constraint's terms all share one channel underlying type.
+// whose constraint has type terms that all have channel underlying types.
 func channelCoreType(type_ types.Type) bool {
-	_, isChannel := unusedCoreType(type_).(*types.Chan)
+	if parameter, isParameter := types.Unalias(type_).(*types.TypeParam); isParameter {
+		terms, channels := channelConstraintTerms(parameter.Constraint())
+		return terms > 0 && channels
+	}
+	_, isChannel := type_.Underlying().(*types.Chan)
 	return isChannel
+}
+
+// channelConstraintTerms counts a constraint's type terms, including those of
+// embedded interfaces, and reports whether every term has a channel
+// underlying type. A type parameter's constraint is always an interface.
+func channelConstraintTerms(constraint types.Type) (int, bool) {
+	count := 0
+	for embedded := range constraint.Underlying().(*types.Interface).EmbeddedTypes() {
+		terms := []types.Type{embedded}
+		if union, isUnion := embedded.(*types.Union); isUnion {
+			terms = terms[:0]
+			for term := range union.Terms() {
+				terms = append(terms, term.Type())
+			}
+		}
+		for _, term := range terms {
+			if _, isInterface := term.Underlying().(*types.Interface); isInterface {
+				nested, channels := channelConstraintTerms(term)
+				if !channels {
+					return count, false
+				}
+				count += nested
+				continue
+			}
+			if _, isChannel := term.Underlying().(*types.Chan); !isChannel {
+				return count, false
+			}
+			count++
+		}
+	}
+	return count, true
 }
 
 // repeatableSameExpression reports whether two expressions are spelled the
 // same, ignoring parentheses, refer to the same objects, and can be
 // evaluated once instead of twice without changing the program: they call
 // only conversions and the len, cap, min, and max builtins and receive from
-// no channel.
+// no channel. Type assertions, indexing, slicing, and dereferences can
+// panic, but the first evaluation panics in exactly the same case.
 func repeatableSameExpression(info *types.Info, first, second ast.Expr) bool {
 	first, second = ast.Unparen(first), ast.Unparen(second)
 	switch left := first.(type) {
@@ -207,6 +242,21 @@ func repeatableSameExpression(info *types.Info, first, second ast.Expr) bool {
 		return ok &&
 			repeatableSameExpression(info, left.X, right.X) &&
 			repeatableSameExpression(info, left.Index, right.Index)
+	case *ast.SliceExpr:
+		right, ok := second.(*ast.SliceExpr)
+		return ok &&
+			left.Slice3 == right.Slice3 &&
+			repeatableSameExpression(info, left.X, right.X) &&
+			repeatableSameOptional(info, left.Low, right.Low) &&
+			repeatableSameOptional(info, left.High, right.High) &&
+			repeatableSameOptional(info, left.Max, right.Max)
+	case *ast.TypeAssertExpr:
+		right, ok := second.(*ast.TypeAssertExpr)
+		return ok &&
+			left.Type != nil &&
+			right.Type != nil &&
+			types.Identical(info.TypeOf(left.Type), info.TypeOf(right.Type)) &&
+			repeatableSameExpression(info, left.X, right.X)
 	case *ast.CallExpr:
 		right, ok := second.(*ast.CallExpr)
 		if !ok ||
@@ -226,6 +276,15 @@ func repeatableSameExpression(info *types.Info, first, second ast.Expr) bool {
 	default:
 		return false
 	}
+}
+
+// repeatableSameOptional compares optional slice indexes, which match when
+// both are absent or both are the same repeatable expression.
+func repeatableSameOptional(info *types.Info, first, second ast.Expr) bool {
+	if first == nil || second == nil {
+		return first == second
+	}
+	return repeatableSameExpression(info, first, second)
 }
 
 // repeatableCallee reports whether a call's function is a type, which makes

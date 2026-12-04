@@ -47,6 +47,14 @@ func run(flag bool) {
 		return 4
 	}
 	_ = callback
+
+	var outer func() int
+	outer = func() int {
+		var inner int
+		inner = 5
+		return inner
+	}
+	_ = outer
 }
 
 func generic[T any](items []T) []T {
@@ -72,6 +80,7 @@ func TestSplitDeclarationAssignmentReportsMergeablePairsWithSafeFixes(t *testing
 		{"z", "var z int64 = 2"},
 		{"counter", "var counter int = value(/* seed */ 3)"},
 		{"callback", "var callback func() int = func() int {\n\t\treturn 4\n\t}"},
+		{"inner", "var inner int = 5"},
 		{"copied", "var copied []T = append(items[:0:0], items...)"},
 	}
 	if len(diagnostics) != len(want) {
@@ -101,7 +110,17 @@ func TestSplitDeclarationAssignmentReportsMergeablePairsWithSafeFixes(t *testing
 		}
 	}
 	fixed := applyFirstFixes(t, input, diagnostics)
-	requireNoFindingsAfterFix(t, "split-declaration-assignment", fixed)
+	second := runOnePedanticRule(t, "split-declaration-assignment", fixed).Files[0].Diagnostics
+	if len(second) != 1 ||
+		second[0].Fixes[0].Edits[0].NewText !=
+			"var outer func() int = func() int {\n\t\tvar inner int = 5\n\t\treturn inner\n\t}" {
+		t.Fatalf("split-declaration-assignment second run = %#v", second)
+	}
+	requireNoFindingsAfterFix(
+		t,
+		"split-declaration-assignment",
+		applyFirstFixes(t, fixed, second),
+	)
 }
 
 func TestSplitDeclarationAssignmentIgnoresPairsThatCannotMerge(t *testing.T) {

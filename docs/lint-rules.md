@@ -8435,10 +8435,11 @@ None.
   zero; a named constant of zero may be platform-specific or a debugging value.
 - A zero size hint for a map is not reported, matching Staticcheck.
 - A slice capacity is reported only when it is written the same way as the length and both are free
-  of side effects: identifiers, literals, field and package selectors, indexing, dereferences,
-  operators other than channel receives, conversions, and len, cap, min, and max calls. Staticcheck
-  also reports repeated function calls such as make([]T, f(), f()), whose two calls can return
-  different values.
+  of side effects: identifiers, literals, field and package selectors, indexing, slicing, type
+  assertions, dereferences, operators other than channel receives, conversions, and len, cap, min,
+  and max calls. Staticcheck also reports repeated function calls such as make([]T, f(), f()) and
+  receives such as make([]T, <-ch, <-ch), whose two evaluations can return different values, and
+  sizes such as function literals that Glippy does not compare.
 - A diagnostic has no automatic fix when removing the argument would discard a comment.
 
 ### Example: Leave out the default capacity
@@ -9304,8 +9305,8 @@ None.
 - Statements in switch and select case clauses are not reported, matching Staticcheck, which
   inspects only blocks.
 - A diagnostic has no automatic fix when merging the statements would discard a comment.
-- When the assigned value is a closure whose body holds another reported pair, the two fixes overlap
-  and neither applies in that run.
+- When the assigned value is a closure whose body holds a reportable pair, only the inner pair is
+  reported, so the fixes never overlap; the next run reports the outer pair.
 
 ### Example: Declare the variable with its value
 
@@ -9778,6 +9779,8 @@ None.
 - Literals whose address is taken, such as &T{v.a, v.b}, are not reported because a conversion
   cannot be addressed; Staticcheck also reports the form wrapped in parentheses, &(T{v.a, v.b}).
 - Literals with an elided type inside another composite literal are not reported.
+- A copy into the same type is not reported even when one side names it through an alias;
+  Staticcheck reports that form.
 - A diagnostic has no automatic fix when replacing the literal would discard a comment.
 
 ### Example: Convert the value instead of copying its fields

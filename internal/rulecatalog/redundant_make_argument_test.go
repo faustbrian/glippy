@@ -28,7 +28,15 @@ type I interface {
 	chan int
 }
 
-func run(x int, u uint, a []int, m map[string][]int, w holder, p *int) {
+type C interface {
+	chan int
+}
+
+type receive interface {
+	<-chan int
+}
+
+func run(x int, u uint, a []int, m map[string][]int, w holder, p *int, boxed any) {
 	_ = make(chan int, 0)
 	_ = make(channel, 0)
 	_ = make(chan int, 0x0)
@@ -51,6 +59,10 @@ func run(x int, u uint, a []int, m map[string][]int, w holder, p *int) {
 	_ = make([]int, a[0], a[0])
 	_ = make([]int, len(m["k"]), len(m["k"]))
 	_ = make([]int, *p, *p)
+	_ = make([]int, len(a[1:]), len(a[1:]))
+	_ = make([]int, len(a[1:2:3]), len(a[1:2:3]))
+	_ = make([]int, boxed.(int), boxed.(int))
+	_ = make([]byte, len("a  b"), len("a  b"))
 	_ = make(
 		[]int,
 		x,
@@ -60,6 +72,21 @@ func run(x int, u uint, a []int, m map[string][]int, w holder, p *int) {
 
 func generic[T chan int, C chan T, P I, S ~[]int](n int) (T, C, P, S) {
 	return make(T, 0), make(C, 0), make(P, 0), make(S, n, n)
+}
+
+func self[T chan T]() T {
+	return make(T, 0)
+}
+
+func element[T any]() chan T {
+	return make(chan T, 0)
+}
+
+func nested[P interface {
+	C
+	any
+}, U chan int | channel, R receive]() (P, U, R) {
+	return make(P, 0), make(U, 0), make(R, 0)
 }
 `
 	result := runOnePedanticRule(t, "redundant-make-argument", input)
@@ -82,7 +109,7 @@ func generic[T chan int, C chan T, P I, S ~[]int](n int) (T, C, P, S) {
 		{slice, "use make(values, (x))"},
 		{slice, "use make([]int, len(a))"},
 		{slice, "use make([]int, cap(a))"},
-		{slice, "use make([]int, x+1)"},
+		{slice, "use make([]int, x + 1)"},
 		{slice, "use make([]int, -x)"},
 		{slice, "use make([]int, int(u))"},
 		{slice, "use make([]int, min(x, 4))"},
@@ -92,11 +119,20 @@ func generic[T chan int, C chan T, P I, S ~[]int](n int) (T, C, P, S) {
 		{slice, "use make([]int, a[0])"},
 		{slice, "use make([]int, len(m[\"k\"]))"},
 		{slice, "use make([]int, *p)"},
+		{slice, "use make([]int, len(a[1:]))"},
+		{slice, "use make([]int, len(a[1:2:3]))"},
+		{slice, "use make([]int, boxed.(int))"},
+		{slice, "use make([]byte, len(\"a  b\"))"},
 		{slice, "use make([]int, x)"},
 		{channel, "use make(T)"},
 		{channel, "use make(C)"},
 		{channel, "use make(P)"},
 		{slice, "use make(S, n)"},
+		{channel, "use make(T)"},
+		{channel, "use make(chan T)"},
+		{channel, "use make(P)"},
+		{channel, "use make(U)"},
+		{channel, "use make(R)"},
 	}
 	if len(diagnostics) != len(want) {
 		t.Fatalf("redundant-make-argument result = %#v", diagnostics)
@@ -120,7 +156,7 @@ func generic[T chan int, C chan T, P I, S ~[]int](n int) (T, C, P, S) {
 			"_ = make(chan int)\n\t_ = make(channel)\n\t_ = make(chan int)\n",
 			"_ = (make)(chan int)\n\t_ = make(/* kind */ chan int,)\n",
 			"_ = make(values, (x))\n",
-			"_ = make([]int, *p)\n\t_ = make(\n\t\t[]int,\n\t\tx,\n\t)\n",
+			"_ = make([]byte, len(\"a  b\"))\n\t_ = make(\n\t\t[]int,\n\t\tx,\n\t)\n",
 			"return make(T), make(C), make(P), make(S, n)\n",
 		} {
 		if !strings.Contains(fixed, expected) {
@@ -185,7 +221,14 @@ func sizes(x, y int, a, b []int, ch chan int, w holder, p, q *int, values2 value
 	_ = make([]int, x+1, x)
 	_ = make([]int, a[0], x)
 	_ = make([]int, 1, x)
-	_ = make([]int, boxed.(int), boxed.(int))
+	_ = make([]int, boxed.(int), boxed.(int8))
+	_ = make([]int, len(a[1:]), len(a[2:]))
+	_ = make([]int, len(a[1:]), len(a[1:2]))
+	_ = make([]int, len(a[1:2:3]), len(a[1:2]))
+	_ = make([]int, len(a[1:]), len(b[1:]))
+	_ = make([]int, boxed.(int), x)
+	_ = make([]int, len(a[1:]), x)
+	_ = make([]int, len([]int{1}), len([]int{1}))
 	_ = make([]int, len(values2.items()), len(values2.items()))
 	_ = len(a)
 	_ = fmt.Sprint(x)
@@ -194,8 +237,12 @@ func sizes(x, y int, a, b []int, ch chan int, w holder, p, q *int, values2 value
 
 func (values) items() []int { return nil }
 
-func generic[S []int]() S {
-	return make(S, 0)
+type slices interface {
+	[]int
+}
+
+func generic[S []int, N interface{ slices }]() (S, N) {
+	return make(S, 0), make(N, 0)
 }
 `
 	result := runOnePedanticRule(t, "redundant-make-argument", input)

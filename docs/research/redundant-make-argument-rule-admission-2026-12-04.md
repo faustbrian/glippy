@@ -33,17 +33,23 @@ its source range, when either:
   side effects.
 
 An expression is free of side effects when it is built from identifiers,
-literals, field and package selectors, indexing, dereferences, unary and
-binary operators other than channel receives, conversions, and calls of the
-`len`, `cap`, `min` and `max` builtins.
+literals, field and package selectors, indexing, slicing, type assertions,
+dereferences, unary and binary operators other than channel receives,
+conversions, and calls of the `len`, `cap`, `min` and `max` builtins.
+Indexing, slicing, type assertions and dereferences can panic, but the first
+evaluation panics in exactly the same case.
+
+A type parameter's core type is a channel when its constraint has type
+terms, including those of embedded interfaces, and every term has a channel
+underlying type.
 
 ## Near Misses
 
 These do not report, and each has a fixture: a zero length for a slice,
 including a type parameter whose core type is a slice, a named constant of
 zero, a nonzero buffer, zero written as `0*1`, `^-1` or `0.0`, a zero size
-hint for a map, different length and capacity in every expression form the
-rule compares, the same value spelled differently such as `1` and `0x1`,
+hint for a map, a constraint with a slice term in an embedded interface,
+different length and capacity in every expression form the rule compares, the same value spelled differently such as `1` and `0x1`,
 function and method calls, channel receives, the `copy` builtin, type
 assertions, a local variable named `make`, and other builtins and calls.
 
@@ -53,8 +59,10 @@ A report is an argument whose removal leaves the program unchanged. The
 named-constant and map cases follow Staticcheck: a constant of zero may be
 platform-specific or left from debugging, and Staticcheck does not report a
 zero map hint. Staticcheck also reports a repeated call such as
-`make([]T, f(), f())`; its two calls may return different values or have
-effects, so Glippy reports only side-effect-free sizes.
+`make([]T, f(), f())` and a repeated receive such as
+`make([]T, <-ch, <-ch)`; their two evaluations may return different values
+or have effects, so Glippy reports only side-effect-free sizes. Sizes built
+from other forms, such as function literals, are not compared.
 
 ## Staticcheck Parity
 

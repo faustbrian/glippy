@@ -45,6 +45,16 @@ type tagged struct {
 
 type alias = t2
 
+type T1 struct {
+	A int
+	B int
+}
+
+type T2 struct {
+	A int
+	B int
+}
+
 type T3[T any] struct {
 	A T
 	B T
@@ -55,7 +65,7 @@ type T4[T any] struct {
 	B T
 }
 
-func run(v1 t1, v2 alias, pair T3[int]) {
+func run(v1 t1, v2 alias, pair T3[int], one T1) {
 	_ = t2{v1.a, v1.b}
 	_ = t2{a: v1.a, b: v1.b}
 	_ = t2{b: v1.b, a: v1.a}
@@ -66,6 +76,9 @@ func run(v1 t1, v2 alias, pair T3[int]) {
 	_ = (t2{v1.a, v1.b}).a
 	_ = T4[int]{pair.A, pair.B}
 	_ = T4[int]{A: pair.A, B: pair.B}.A
+	_ = T2{pair.A, pair.B}
+	_ = T4[int]{one.A, one.B}
+	_ = T2{one.A, one.B}
 }
 
 func generic[T any](value T3[T]) T4[T] {
@@ -84,6 +97,9 @@ func generic[T any](value T3[T]) T4[T] {
 		"struct literal copies every field of v1 (type t1) into t2",
 		"struct literal copies every field of pair (type T3[int]) into T4[int]",
 		"struct literal copies every field of pair (type T3[int]) into T4[int]",
+		"struct literal copies every field of pair (type T3[int]) into T2",
+		"struct literal copies every field of one (type T1) into T4[int]",
+		"struct literal copies every field of one (type T1) into T2",
 		"struct literal copies every field of value (type T3[T]) into T4[T]",
 	}
 	diagnostics := result.Files[0].Diagnostics
@@ -109,7 +125,7 @@ func generic[T any](value T3[T]) T4[T] {
 		[]string{
 			"_ = t2(v1)\n\t_ = t2(v1)\n\t_ = t2(v1)\n\t_ = t3(v1)\n\t_ = tagged(v1)\n",
 			"_ = alias(v1)\n\t_ = t1(v2)\n\t_ = (t2(v1)).a\n",
-			"_ = T4[int](pair)\n\t_ = T4[int](pair).A\n",
+			"_ = T4[int](pair)\n\t_ = T4[int](pair).A\n\t_ = T2(pair)\n\t_ = T4[int](one)\n\t_ = T2(one)\n",
 			"return T4[T](value)\n",
 		} {
 		if !strings.Contains(fixed, want) {
@@ -151,6 +167,8 @@ type wrapper struct {
 
 type pointer *t1
 
+type alias = t2
+
 type ints []int
 
 type files struct {
@@ -170,7 +188,7 @@ type T4[T any] struct {
 
 func value() t1 { return t1{} }
 
-func run(v1, v2 t1, p *t1, named pointer, w wrapper, anonymous struct{ a, b int }, t3 T3[int]) {
+func run(v1, v2 t1, p *t1, named pointer, w wrapper, anonymous struct{ a, b int }, t3 T3[int], aliased alias) {
 	_ = t1{v1.a, v1.b}
 	_ = t2{v1.a, v2.b}
 	_ = t2{v1.b, v1.a}
@@ -191,6 +209,8 @@ func run(v1, v2 t1, p *t1, named pointer, w wrapper, anonymous struct{ a, b int 
 	_ = &(t2{v1.a, v1.b})
 	_ = files{os.Stdin, os.Stdout}
 	_ = T4[any]{t3.A, t3.B}
+	_ = t2{aliased.a, aliased.b}
+	_ = alias{aliased.a, aliased.b}
 }
 `
 	result := runOnePedanticRule(t, "struct-literal-conversion", input)

@@ -40,7 +40,7 @@ func (splitDeclarationAssignmentRule) Metadata() Metadata {
 			"The pair is not reported when the assigned value refers to the variable, or when the block assigns the variable more than once, including inside closures.",
 			"Statements in switch and select case clauses are not reported, matching Staticcheck, which inspects only blocks.",
 			"A diagnostic has no automatic fix when merging the statements would discard a comment.",
-			"When the assigned value is a closure whose body holds another reported pair, the two fixes overlap and neither applies in that run.",
+			"When the assigned value is a closure whose body holds a reportable pair, only the inner pair is reported, so the fixes never overlap; the next run reports the outer pair.",
 		},
 		Examples: []Example{
 			{
@@ -123,10 +123,38 @@ func splitDeclarationAssignment(
 		object == nil ||
 		info.ObjectOf(target) != object ||
 		expressionUsesObject(info, assignment.Rhs[0], object) ||
-		splitDeclarationAssignmentCount(info, block, object) > 1 {
+		splitDeclarationAssignmentCount(info, block, object) > 1 ||
+		splitDeclarationAssignmentNested(info, assignment.Rhs[0]) {
 		return nil, nil, nil, false
 	}
 	return declaration, specification, assignment, true
+}
+
+// splitDeclarationAssignmentNested reports whether a value, such as a
+// closure, holds a block with a reportable pair. The outer pair is then left
+// for a later run, so the two fixes never overlap.
+func splitDeclarationAssignmentNested(info *types.Info, value ast.Expr) bool {
+	found := false
+	ast.Inspect(
+		value,
+		func(node ast.Node) bool {
+			block, isBlock := node.(*ast.BlockStmt)
+			if found || !isBlock {
+				return !found
+			}
+			for index := 1; index < len(block.List); index++ {
+				_, _, _, pair := splitDeclarationAssignment(
+					info,
+					block,
+					block.List[index - 1],
+					block.List[index],
+				)
+				found = found || pair
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 // splitDeclarationAssignmentCount counts the assignment statements in the

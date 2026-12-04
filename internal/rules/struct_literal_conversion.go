@@ -42,6 +42,7 @@ func (structLiteralConversionRule) Metadata() Metadata {
 			"Both struct types must be declared in the same package, because types in different packages that match only by coincidence can stop matching when one of them gains a field.",
 			"Literals whose address is taken, such as &T{v.a, v.b}, are not reported because a conversion cannot be addressed; Staticcheck also reports the form wrapped in parentheses, &(T{v.a, v.b}).",
 			"Literals with an elided type inside another composite literal are not reported.",
+			"A copy into the same type is not reported even when one side names it through an alias; Staticcheck reports that form.",
 			"A diagnostic has no automatic fix when replacing the literal would discard a comment.",
 		},
 		Examples: []Example{
@@ -204,7 +205,7 @@ func structLiteralConversionSource(
 	sourceNamed := structLiteralNamedType(sourceType)
 	if sourceNamed == nil ||
 		sourceNamed.Obj().Pkg() != targetNamed.Obj().Pkg() ||
-		sourceType == targetType {
+		types.Identical(sourceType, targetType) {
 		return none, false
 	}
 	sourceStruct, isStruct := sourceType.Underlying().(*types.Struct)

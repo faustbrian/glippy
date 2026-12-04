@@ -33,12 +33,12 @@ The rule reports a composite literal, at its source range, when:
 - the two struct types are identical when tags are ignored, so they have the
   same field names, types, embedding, and order.
 
-These are exactly the conditions under which the Go specification allows
-the conversion `T(v)`.
+Under these conditions the Go specification allows the conversion `T(v)`.
 
 ## Near Misses
 
 These do not report, and each has a fixture: a copy into the same type,
+including one where a side names the type through an alias,
 fields from two different variables, swapped or partial fields, an empty
 literal, a literal value or call result among the fields, fields copied
 through a pointer or a named pointer type, nested selectors such as
@@ -65,9 +65,11 @@ alone because a conversion cannot be addressed.
 Every Staticcheck v0.8.1 S1016 fixture under `go1.0`, `go1.8`, `go1.9` and
 `go1.18` reports the same twelve positives at the same positions in Glippy,
 and the fixed sources build. Staticcheck's go1.7 fixture expects tags to
-block the conversion, which no longer applies to Go 1.25 and later. One
-deliberate difference: Staticcheck reports `&(T{v.a, v.b})`, whose suggested
-conversion cannot be addressed, and Glippy does not.
+block the conversion, which no longer applies to Go 1.25 and later. Two
+deliberate differences: Staticcheck reports `&(T{v.a, v.b})`, whose suggested
+conversion cannot be addressed, and a copy into the same type when one side
+names it through an alias, whose conversion does nothing; Glippy reports
+neither.
 
 ## Preset
 
