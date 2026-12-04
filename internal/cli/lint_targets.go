@@ -11,10 +11,21 @@ import (
 	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/config"
 	"github.com/faustbrian/glippy/internal/rules"
+	"github.com/faustbrian/glippy/internal/source"
 	"github.com/faustbrian/glippy/internal/suppressions"
 )
 
 func runLintTargetMatrix(
+	ctx context.Context,
+	registry *rules.Registry,
+	task lintPackageTask,
+) (analysis.PackageResult, error) {
+	combined, err := runLintTargets(ctx, registry, task)
+	intersectTargetMatrixFindings(&combined, registry)
+	return combined, err
+}
+
+func runLintTargets(
 	ctx context.Context,
 	registry *rules.Registry,
 	task lintPackageTask,
@@ -61,6 +72,141 @@ func runLintTargetMatrix(
 		omitUnprovenMatrixUnusedSuppressions(&combined)
 	}
 	return combined, matrixErr
+}
+
+// intersectTargetMatrixFindings drops the findings of rules that merge a
+// target matrix by intersection unless every target that compiled the
+// finding's file reported it. A finding under one of the rule's package
+// message keys must instead be reported by every target that compiled its
+// package, in any of the package's files. It is then kept once, preferably in
+// a file every such target compiled, and attributed to all of them.
+func intersectTargetMatrixFindings(result *analysis.PackageResult, registry *rules.Registry) {
+	type packageFinding struct {
+		packageID string
+		ruleID string
+		messageKey string
+		message string
+	}
+	type anchor struct {
+		path string
+		range_ source.Range
+		complete bool
+	}
+	merges := make(map[string]rules.TargetMatrixMerge)
+	mergeFor := func(ruleID string) rules.TargetMatrixMerge {
+		merge, found := merges[ruleID]
+		if !found {
+			metadata, _ := registry.Metadata(ruleID)
+			merge = metadata.TargetMatrix
+			merges[ruleID] = merge
+		}
+		return merge
+	}
+	packageScoped := func(diagnostic rules.Diagnostic) bool {
+		merge := mergeFor(diagnostic.RuleID)
+		return merge.Intersect &&
+			slices.Contains(merge.PackageMessageKeys, diagnostic.MessageKey)
+	}
+	packageTargets := make(map[string][]string)
+	for _, file := range result.Files {
+		packageTargets[file.PackageID] = mergeTargetNames(
+			packageTargets[file.PackageID],
+			file.Targets,
+		)
+	}
+	packageReporters := make(map[packageFinding][]string)
+	anchors := make(map[packageFinding]anchor)
+	for _, file := range result.Files {
+		complete := slices.Equal(file.Targets, packageTargets[file.PackageID])
+		for _, diagnostic := range targetMatrixFileDiagnostics(file) {
+			if !packageScoped(diagnostic) {
+				continue
+			}
+			key := packageFinding{
+				file.PackageID,
+				diagnostic.RuleID,
+				diagnostic.MessageKey,
+				diagnostic.Message,
+			}
+			packageReporters[key] = mergeTargetNames(
+				packageReporters[key],
+				diagnostic.Targets,
+			)
+			if current, found := anchors[key];
+				!found || (complete && !current.complete) {
+				anchors[key] = anchor{file.Path, diagnostic.Range, complete}
+			}
+		}
+	}
+	for index := range result.Files {
+		file := &result.Files[index]
+		filter := func(diagnostic *rules.Diagnostic) bool {
+			if !packageScoped(*diagnostic) {
+				return mergeFor(diagnostic.RuleID).Intersect &&
+					!slices.Equal(diagnostic.Targets, file.Targets)
+			}
+			key := packageFinding{
+				file.PackageID,
+				diagnostic.RuleID,
+				diagnostic.MessageKey,
+				diagnostic.Message,
+			}
+			kept := anchors[key]
+			if !slices.Equal(packageReporters[key], packageTargets[file.PackageID]) ||
+				kept.path != file.Path ||
+				kept.range_ != diagnostic.Range {
+				return true
+			}
+			diagnostic.Targets = slices.Clone(packageReporters[key])
+			return false
+		}
+		file.Diagnostics = filterTargetMatrixDiagnostics(file.Diagnostics, filter)
+		file.PreexistingDiagnostics = filterTargetMatrixDiagnostics(
+			file.PreexistingDiagnostics,
+			filter,
+		)
+		file.Baselined = filterTargetMatrixDiagnostics(file.Baselined, filter)
+		suppressed := file.Suppressed[:0]
+		for index := range file.Suppressed {
+			if !filter(&file.Suppressed[index].Diagnostic) {
+				suppressed = append(suppressed, file.Suppressed[index])
+			}
+		}
+		file.Suppressed = suppressed
+	}
+}
+
+// filterTargetMatrixDiagnostics removes the diagnostics drop reports, which
+// may also update the diagnostics it keeps.
+func filterTargetMatrixDiagnostics(
+	diagnostics []rules.Diagnostic,
+	drop func(*rules.Diagnostic) bool,
+) []rules.Diagnostic {
+	kept := diagnostics[:0]
+	for index := range diagnostics {
+		if !drop(&diagnostics[index]) {
+			kept = append(kept, diagnostics[index])
+		}
+	}
+	return kept
+}
+
+func targetMatrixFileDiagnostics(file analysis.Result) []rules.Diagnostic {
+	result := make(
+		[]rules.Diagnostic,
+		0,
+		len(file.Diagnostics) +
+			len(file.PreexistingDiagnostics) +
+			len(file.Baselined) +
+			len(file.Suppressed),
+	)
+	result = append(result, file.Diagnostics...)
+	result = append(result, file.PreexistingDiagnostics...)
+	result = append(result, file.Baselined...)
+	for _, suppressed := range file.Suppressed {
+		result = append(result, suppressed.Diagnostic)
+	}
+	return result
 }
 
 func omitUnprovenMatrixUnusedSuppressions(result *analysis.PackageResult) {

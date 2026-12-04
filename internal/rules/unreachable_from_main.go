@@ -35,6 +35,10 @@ func (unreachableFromMainRule) Metadata() Metadata {
 		Requirement: RequireTypes,
 		RequiresDependencySyntax: true,
 		Categories: []Category{CategoryMaintainability},
+		TargetMatrix: TargetMatrixMerge{
+			Intersect: true,
+			PackageMessageKeys: []string{"unmatched-root"},
+		},
 		Options: []OptionMetadata{
 			{
 				Name: "include-tests",
@@ -52,7 +56,7 @@ func (unreachableFromMainRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Reachability is judged from the main packages in the load, so lint the whole module; a load without a main package reports nothing, and a load that omits some main packages reports what only those reach. A configured root in a loaded package that matches no function is reported on that package.",
 			"Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are not seen; list such entry points in roots.",
-			"The result holds for one GOOS, GOARCH, and build-tag configuration; code used only under other tags is reported.",
+			"The result holds for one GOOS, GOARCH, cgo, and build-tag selection, so code used only under another is reported unless analysis.targets lists it; a target matrix reports only what every target compiling the file reports, and a root is unmatched only when no target compiling its package resolves it.",
 			"Methods promoted into a generic exported type from an embedded internal type are not entry points, so they are reported when only that type's users could call them.",
 			"Configured roots declared only in test files are reported as unmatched while include-tests is off, because test files are then not loaded into the analysis.",
 			"A module nested below the application's path can import its internal packages; its public API counts as an entry point only when the load includes it, for example through a go.work workspace.",
