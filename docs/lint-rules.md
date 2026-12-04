@@ -123,6 +123,7 @@ the documented compatibility policy.
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
+- [pooled-value-escape](#pooled-value-escape)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
 - [redundant-bool-comparison](#redundant-bool-comparison)
@@ -6343,6 +6344,74 @@ if err != nil { return err }
 value, err := first()
 if err != nil { return err }
 value, err = second()
+```
+
+## pooled-value-escape
+
+detects values used or returned after they are put back into a sync.Pool
+
+A value passed to (*sync.Pool).Put belongs to the pool: any goroutine may take it with Get, reset
+it, and overwrite it. Returning the pooled value, a slice of it, or the bytes of a pooled
+bytes.Buffer from a function that defers the Put hands the caller memory the pool already owns, and
+so does using the value after an immediate Put. The caller then reads data that a concurrent user of
+the pool can change at any moment, which is a use-after-free in all but name. Copy the data before
+the Put, for example with bytes.Clone or buf.String(), or return the value to the pool only after
+its last use.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a local variable passed directly to (*sync.Pool).Put is tracked, either in a defer statement,
+  in a deferred function literal, or in a statement of its own.
+- An alias is the pooled variable itself, a slice expression or dereference of it, the result of
+  Bytes or AvailableBuffer on a pooled *bytes.Buffer, or a local variable that is only ever assigned
+  one of those; other derived values, such as fields or method results of other types, are not
+  followed.
+- After a deferred Put, only return statements in the same block as the defer, or nested inside it,
+  are checked, and bare returns of named results are not; values stored elsewhere before the
+  function returns are not reported.
+- After an immediate Put, only the following statements of the same block are checked, up to the
+  first statement that assigns the pooled variable again.
+- No fix is offered because whether to copy the data or move the Put is a program decision.
+
+### Example: Copy the bytes before the deferred Put runs
+
+**Incorrect**
+
+```go
+buf := pool.Get().(*bytes.Buffer)
+defer pool.Put(buf)
+buf.Reset()
+buf.WriteString(value)
+return buf.Bytes()
+```
+
+**Correct**
+
+```go
+buf := pool.Get().(*bytes.Buffer)
+defer pool.Put(buf)
+buf.Reset()
+buf.WriteString(value)
+return bytes.Clone(buf.Bytes())
 ```
 
 ## printf-arguments
