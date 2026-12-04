@@ -51,6 +51,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"lifecycle/no-init",
 		"lifecycle/no-process-control",
 		"lifecycle/transaction-rollback",
+		"lifecycle/unbounded-goroutine-fanout",
 		"messaging/outbox-only",
 		"money/no-float-amount",
 		"observability/dynamic-label-name",
@@ -150,6 +151,12 @@ func commit() error {
 }
 
 type UserID string
+
+func fan() {
+	for range 8 {
+		go func() {}()
+	}
+}
 
 func charge(value float64) { _, _ = money.Parse(strconv.FormatFloat(value, 'f', 2, 64)) }
 
@@ -264,6 +271,9 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 	base := func() policy.Policy {
 		return policy.Policy{
 			TypedIdentifierPackages: []string{"example.com/..."},
+			GoroutineFanout: []policy.GoroutineFanoutPolicy{
+				{Package: "example.com/service", MaxStatic: 4},
+			},
 			InterfaceProviderPackages: []string{"example.com/service"},
 			BackendErrorBoundaries: []string{"example.com/service"},
 			BackendErrorSources: []policy.BackendErrorFlowPolicy{
@@ -503,6 +513,20 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"architecture/import-boundary"},
 			},
 			{
+				name: "goroutine-fanout max-static",
+				exempt: func(p *policy.Policy) {
+					p.GoroutineFanout[0].MaxStatic = 8
+				},
+				exempted: []string{"lifecycle/unbounded-goroutine-fanout"},
+			},
+			{
+				name: "goroutine-fanout package",
+				exempt: func(p *policy.Policy) {
+					p.GoroutineFanout[0].Package = "example.com/other/..."
+				},
+				exempted: []string{"lifecycle/unbounded-goroutine-fanout"},
+			},
+			{
 				name: "typed-identifier-allowed-packages",
 				exempt: func(p *policy.Policy) {
 					p.TypedIdentifierAllowedPackages = []string{
@@ -670,6 +694,14 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 				policy.Policy{
 					BackendClients: []policy.BackendClientPolicy{
 						{Package: "a/*", AllowedPackages: []string{"b"}},
+					},
+				},
+			},
+			{
+				"lifecycle/unbounded-goroutine-fanout",
+				policy.Policy{
+					GoroutineFanout: []policy.GoroutineFanoutPolicy{
+						{Package: "a", MaxStatic: 2000},
 					},
 				},
 			},
