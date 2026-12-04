@@ -466,6 +466,39 @@ application monorepo and the reusable `go-*` modules.
 
 Each candidate needs its own admission record before implementation.
 
+## Expert Guidance Queue
+
+The [expert guidance survey](research/go-expert-guidance-2026-12-04.md) maps
+written Go guidance onto lint checks: the Go Proverbs, Effective Go, Code
+Review Comments, Common Mistakes, Go team blog posts, the Uber and Google
+style guides, Dave Cheney, Peter Bourgon, Mat Ryer, spf13, 100 Go Mistakes,
+and Ardan Labs. It records existing coverage, the conflicts between sources
+and the position Glippy takes on each, and ranks the remaining gaps. Names
+are working labels, not reserved rule IDs, and hits are syntactic estimates
+over the private application monorepo and the reusable `go-*` modules,
+production code unless noted.
+
+| Rank | Candidate | Source | Group | Estimated hits |
+| ---: | --- | --- | --- | --- |
+| 1 | `numcpu-parallelism` | Effective Go, Go 1.25 GOMAXPROCS | suspicious | 5 |
+| 2 | `log-and-return-error` | Uber, Google, Cheney | suspicious | 0 |
+| 3 | `ineffective-recover` | Effective Go | correctness | 0 |
+| 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21 |
+| 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77 |
+| 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound |
+| 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49 |
+| 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests |
+| 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only |
+| 10 | `error-message-match` in tests | Google, Cheney | pedantic | 2,277, tests only |
+| 11 | `shadowed-predeclared` | Uber | pedantic | 221 |
+| 12 | `embedded-mutex` | Uber, 100 Go Mistakes | pedantic | 8 |
+| 13 | `blank-import-in-library` | Code Review Comments, Google | restriction | 16 |
+
+The survey recommends that DEVELOP-6422's `static-worker-pool` stay a
+restriction rather than join a curated preset, because the Go team's own
+pipelines and Effective Go examples use fixed worker pools. Each candidate
+needs its own admission record before implementation.
+
 ## Admission Evidence
 
 Before implementation, each candidate receives its own record under
