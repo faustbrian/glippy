@@ -50,6 +50,7 @@ the documented compatibility policy.
 - [deprecated-ioutil](#deprecated-ioutil)
 - [direct-panic](#direct-panic)
 - [discarded-error](#discarded-error)
+- [discarded-pure-result](#discarded-pure-result)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [duplicate-condition](#duplicate-condition)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
@@ -2502,6 +2503,69 @@ persist(value)
 
 ```go
 if err := persist(value); err != nil { return err }
+```
+
+## discarded-pure-result
+
+detects call statements that discard the result of a function without side effects
+
+A pure function, such as strings.TrimSpace or a helper that only computes a value from its
+arguments, has no side effects: its only effect is its result. A call statement that discards that
+result does nothing, which usually means the result was meant to be assigned, as in s =
+strings.TrimSpace(s). Purity comes from Glippy's cross-package purity facts for the selected modules
+and a standard-library table matching Staticcheck. This is the Glippy counterpart of Staticcheck's
+SA4017.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only call statements are reported; an explicit blank assignment such as _ = f() states the discard
+  on purpose and is not reported, as in Staticcheck.
+- Only statically resolved calls to functions proven pure are reported; interface calls, function
+  values, closures, calls passing a function value, and functions in third-party modules are treated
+  as having side effects.
+- A function is pure only when it has a result, takes basic or basic-field struct parameters,
+  touches no memory outside its own frame, and calls only other pure functions, so most functions
+  taking slices, maps, or pointers are never reported.
+- Calls that unused-result reports, such as fmt.Sprintf, errors.New, and String or Error methods,
+  are left to that rule.
+- Functions in test files that take a *testing.B are skipped, because benchmarks call pure functions
+  only to measure them.
+- A fmt.Sprint-family call is pure even when an argument's String method has side effects, as in
+  Staticcheck.
+- No fix is offered because the call may be meant to be assigned or removed.
+
+### Example: Use the trimmed value
+
+**Incorrect**
+
+```go
+strings.TrimSpace(name)
+```
+
+**Correct**
+
+```go
+name = strings.TrimSpace(name)
 ```
 
 ## domain/typed-identifier
