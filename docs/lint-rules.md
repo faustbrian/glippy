@@ -170,6 +170,7 @@ the documented compatibility policy.
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
+- [test-context-not-t-context](#test-context-not-t-context)
 - [test-failure-omits-value](#test-failure-omits-value)
 - [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
@@ -9131,6 +9132,66 @@ pool.Put(bytes.Buffer{})
 
 ```go
 pool.Put(&bytes.Buffer{})
+```
+
+## test-context-not-t-context
+
+detects context.Background and context.TODO in tests that can use t.Context
+
+Since Go 1.24, testing.T, testing.B, testing.F, and testing.TB provide a Context method whose
+context is canceled just before the test's cleanup functions run. A test that starts work with
+context.Background or context.TODO instead gives that work no cancellation tied to the test, so
+goroutines and requests it starts can outlive the test and leak into the next one. The Google style
+guide asks tests to use the test's context.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked, and only calls inside a function or function literal that can see
+  a named *testing.T, *testing.B, *testing.F, or testing.TB parameter.
+- Calls inside a cleanup callback, a function literal passed to a testing Cleanup method directly or
+  through a local variable, are not reported, nor are calls whose result is stored in a context
+  variable, or a context derived from it, that such a callback in the same test uses, because the
+  test's context is canceled before cleanup runs.
+- Code that runs during cleanup but is not recognized as such is still reported: a helper called
+  from a cleanup callback, a teardown closure returned by another function, and a context stored in
+  a struct field or passed into a client that cleanup uses. The help says to use the test's context
+  unless the code runs during cleanup.
+- Past a function whose testing parameter is blank or unnamed, and for a *testing.F seen from inside
+  a function literal, where F.Context panics in the fuzz target, nothing is reported.
+- No fix is offered because the test's context is canceled when the test ends, which changes
+  behavior for work that must outlive it.
+
+### Example: Use the test's context
+
+**Incorrect**
+
+```go
+func TestFetch(t *testing.T) { item, err := client.Fetch(context.Background(), "id") }
+```
+
+**Correct**
+
+```go
+func TestFetch(t *testing.T) { item, err := client.Fetch(t.Context(), "id") }
 ```
 
 ## test-failure-omits-value
