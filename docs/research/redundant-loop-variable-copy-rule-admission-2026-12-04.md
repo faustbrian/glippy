@@ -1,0 +1,97 @@
+# Redundant Loop Variable Copy Rule Admission, 2026-12-04
+
+## Defect
+
+A copy of a loop variable is redundant since Go 1.22:
+
+```go
+for _, exchange := range topology.Exchanges {
+	exchange := exchange
+	go apply(exchange)
+}
+```
+
+Before Go 1.22 every iteration shared one loop variable, so the
+[common mistakes page](https://go.dev/wiki/CommonMistakes#using-goroutines-on-loop-iterator-variables)
+advised copying it before capturing it. Since
+[Go 1.22](https://go.dev/doc/go1.22#language) each iteration declares its own
+variables, so the copy only adds noise and suggests a hazard that no longer
+exists. This is rank 8 of the
+[expert guidance survey](go-expert-guidance-2026-12-04.md).
+
+## Existing Coverage
+
+The compiler, `go vet`, and Staticcheck's default set do not report it. The
+`modernize` suite's `forvar` analyzer removes copies in range loops, but it
+runs only in four applications. No Glippy rule covers it.
+
+## Contract
+
+The rule reports the first statement of a `for` or `range` body, at its
+source range, when it is a short variable declaration `x := x` or
+`a, b := a, b` whose every right-hand side is a variable that the loop
+declares with `:=` and whose left-hand side reuses the same name, in a file
+whose language version is Go 1.22 or later.
+
+In a three-clause `for` loop, the copy is reported only when the body never
+assigns to it, increments it, takes its address, ranges into it, or uses it
+as a selector base, because changing the loop variable itself would change
+the loop; in a range loop nothing reads the variable after the body, so the
+copy is always redundant.
+
+## Near Misses
+
+These do not report, and each has a fixture: a copy that is not the first
+statement, a copy under a new name, a copy of a variable declared outside
+the loop, a range loop that assigns with `=`, three-clause copies that are
+incremented, assigned, address-taken, or used for a pointer-receiver method
+call, a copy mixed with a new value, a loop with an empty body, and a file
+whose `//go:build go1.21` constraint lowers its language version.
+
+## False-Positive Boundary
+
+Within the contract a report is a copy whose removal cannot change behavior.
+The three-clause exclusions are conservative: a selector on the copy may be
+a harmless field read, but it is left alone. Copies later in the body or
+inside closures are not reported.
+
+## Preset
+
+The rule joins the `style` preset with the style and complexity categories,
+as the survey recommends.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+The rule needs types to match loop variables by identity and to read each
+file's language version. It visits `for` and `range` statements, skips
+generated files and packages with type errors, supports Go 1.25 and later,
+and honors ordinary suppressions.
+
+## Fix
+
+The safe fix `remove-loop-variable-copy` deletes the copy statement. It is
+withheld when a comment starts inside the statement or on the line where it
+ends, so deleting the statement would leave the comment behind.
+
+## Frequency, Cost, And Dogfood
+
+A read-only run over the private application monorepo's Go applications at
+`34d19cd7f0` and every module under the local `go-*` checkouts reported 3
+application and 3 library production copies, as the survey estimated, plus
+705 application and 877 library test copies. The production hits are range
+copies in track's legacy migration stores and in `go-rabbitmq-queues`'
+`topology_apply.go`; sampled test hits are copies such as `path := path` and
+`fixture := fixture` at the top of table loops. Every hit is a real redundant copy. The survey's syntactic test
+count was higher because it also counted copies that are not the first
+statement of the body. Eight local library checkouts had type errors from
+work in progress and were skipped.
+
+Each loop costs a check of its first statement, plus one body walk for a
+three-clause loop. The focused benchmark is
+`BenchmarkRedundantLoopVariableCopyPackageAnalysis`.
+
+## Compatibility
+
+This is a new rule in the style preset and does not change the default
+preset or any existing rule, so it is a minor change. The curated strict and
+pedantic profiles, which enable `style`, now include it.

@@ -129,6 +129,7 @@ the documented compatibility policy.
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
 - [redundant-full-slice](#redundant-full-slice)
+- [redundant-loop-variable-copy](#redundant-loop-variable-copy)
 - [redundant-nil-check](#redundant-nil-check)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
@@ -6650,6 +6651,59 @@ process(values[:])
 
 ```go
 process(values)
+```
+
+## redundant-loop-variable-copy
+
+detects x := x copies of loop variables that are already per-iteration since Go 1.22
+
+Before Go 1.22 every iteration of a loop shared one variable, so code that captured it in a closure
+or goroutine copied it first with x := x, as the Go wiki's common mistakes page advised. Since Go
+1.22 each iteration declares its own variables, so the copy does nothing except add noise and
+suggest a hazard that no longer exists. The rule reports a copy that is the first statement of a
+loop body in a file whose language version is Go 1.22 or later.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-loop-variable-copy` (`safe`): remove the copy statement
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a copy that is the first statement of the loop body, and copies every name to itself, is
+  reported; a copy later in the body or inside a closure is not.
+- In a three-clause for loop the copy is reported only when the body never writes to it, takes its
+  address, or uses it as a selector base, because writing to the loop variable itself would change
+  the loop.
+- Files whose language version is before Go 1.22, through a //go:build constraint, are not reported.
+- A diagnostic has no automatic fix when a comment shares a line with the copy.
+
+### Example: Use the per-iteration variable directly
+
+**Incorrect**
+
+```go
+for _, item := range items { item := item; go handle(item) }
+```
+
+**Correct**
+
+```go
+for _, item := range items { go handle(item) }
 ```
 
 ## redundant-nil-check

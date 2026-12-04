@@ -488,7 +488,7 @@ production code unless noted.
 | 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77 |
 | 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound |
 | 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49 |
-| 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests |
+| 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests; admitted to style with a safe fix, see [record](research/redundant-loop-variable-copy-rule-admission-2026-12-04.md) |
 | 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only |
 | 10 | `error-message-match` in tests | Google, Cheney | pedantic | 2,277, tests only |
 | 11 | `shadowed-predeclared` | Uber | pedantic | 221 |
