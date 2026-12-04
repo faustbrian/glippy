@@ -83,6 +83,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewNetIPBytesEqualRule(),
 		rules.NewNonOctalFileModeRule(),
 		rules.NewNonSliceSortRule(),
+		rules.NewNumCPUParallelismRule(),
 		rules.NewOverwrittenErrorRule(),
 		rules.NewOverlappingEncoderSlicesRule(),
 		rules.NewPooledValueEscapeRule(),

@@ -120,6 +120,7 @@ the documented compatibility policy.
 - [nilness](#nilness)
 - [non-octal-file-mode](#non-octal-file-mode)
 - [non-slice-sort](#non-slice-sort)
+- [numcpu-parallelism](#numcpu-parallelism)
 - [observability/dynamic-label-name](#observabilitydynamic-label-name)
 - [observability/high-cardinality-label](#observabilityhigh-cardinality-label)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
@@ -6174,6 +6175,66 @@ sort.Slice(&values, less)
 
 ```go
 sort.Slice(values, less)
+```
+
+## numcpu-parallelism
+
+detects runtime.NumCPU results that size worker pools, buffers, loops, or GOMAXPROCS
+
+runtime.NumCPU reports the processors visible to the process, not the CPU budget it may use. Since
+Go 1.25 the runtime sets GOMAXPROCS from the cgroup CPU limit, so in a container limited to two CPUs
+on a 32-core node runtime.GOMAXPROCS(0) returns 2 while runtime.NumCPU returns 32. Sizing worker
+counts, buffers, or loops from NumCPU then starts far more parallel work than the process can run,
+and passing it to runtime.GOMAXPROCS turns off the container-aware default. Effective Go sizes
+parallelism from runtime.GOMAXPROCS(0) to honor the user's resource request.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`, `value-spec`, `key-value-expr`, `call-expr`, `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `performance`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A runtime.NumCPU result is followed only through parentheses, conversions, the +, -, *, /, %, <<,
+  and >> operators, and the min and max builtins; a value stored in a variable first, or returned
+  from a helper, is not followed.
+- An assignment, variable declaration, or keyed composite-literal field counts as a worker count
+  only when the destination name contains worker, concurren, parallel, goroutine, pool, thread, or
+  procs, ignoring case, so a metric named that way is reported and a worker count named otherwise is
+  not.
+- Only <, <=, >, and >= loop conditions and range operands count as loop bounds; a != condition is
+  not reported, and a loop that walks per-CPU data is reported like any other loop bound.
+- Call arguments other than the sizes passed to make and the value passed to runtime.GOMAXPROCS are
+  not followed, so limits such as errgroup.Group.SetLimit and semaphore.NewWeighted are not
+  reported.
+- No fix is offered because replacing the value changes how much work the program starts.
+
+### Example: Size workers from GOMAXPROCS
+
+**Incorrect**
+
+```go
+config.Workers = runtime.NumCPU()
+```
+
+**Correct**
+
+```go
+config.Workers = runtime.GOMAXPROCS(0)
 ```
 
 ## observability/dynamic-label-name
