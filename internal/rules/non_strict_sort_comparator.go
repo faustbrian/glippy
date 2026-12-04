@@ -29,7 +29,7 @@ func (nonStrictSortComparatorRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only function literals passed directly to sort.Slice, sort.SliceStable, or sort.SliceIsSorted, and Less methods with the sort.Interface signature on types that also have Len and Swap, are checked.",
-			"A <= or >= comparison, or a negated < or >, is reported when one operand refers to the first index parameter and the other to the second, or one operand refers to both and the other is the constant 0, and it is a returned expression, the condition of an if whose body is return true, or an operand of && and || in either, outside nested calls and function literals. Locals initialized from one parameter and never reassigned count as that parameter. Comparisons against a threshold, as in partition comparators, comparisons whose && chain also requires the operands to differ, and comparisons after an if that returns when the same operands are equal are not reported; less functions built from helpers or stored in variables are not followed.",
+			"A <= or >= comparison, or a negated < or >, is reported when one operand refers to the first index parameter and the other to the second, or one operand refers to both and the other is the constant 0, and it is a returned expression, the condition of an if whose body is return true, or an operand of && and || in either, outside nested calls and function literals. Locals initialized from one parameter and never reassigned count as that parameter. Comparisons against a threshold, as in partition comparators, comparisons whose && chain also requires the operands to differ, and comparisons after an if in the same statement list that returns anything but true when the same operands are equal are not reported; a three-way comparison is not matched against a != of the elements it compares, so strings.Compare(a, b) <= 0 && a != b is still reported; less functions built from helpers or stored in variables are not followed.",
 			"No fix is offered because the tie-breaking order is a program decision.",
 		},
 		Examples: []Example{
@@ -92,7 +92,20 @@ func (nonStrictSortComparatorRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 			case *ast.FuncLit:
 				return false
 			case *ast.BlockStmt:
-				guards = append(guards, equalityGuards(value)...)
+				guards = append(
+					guards,
+					equalityGuards(ctx.Info(), value.List, value.End())...,
+				)
+			case *ast.CaseClause:
+				guards = append(
+					guards,
+					equalityGuards(ctx.Info(), value.Body, value.End())...,
+				)
+			case *ast.CommClause:
+				guards = append(
+					guards,
+					equalityGuards(ctx.Info(), value.Body, value.End())...,
+				)
 			case *ast.ReturnStmt:
 				if len(value.Results) == 1 {
 					leaves = append(
@@ -167,31 +180,30 @@ func (l nonStrictLeaf) guarded(guards []equalityGuard) bool {
 	return false
 }
 
-// equalityGuard is an if a == b whose body ends in a return, covering the
-// rest of its block.
+// equalityGuard is an if a == b whose body ends in a return of anything but
+// the constant true, covering the rest of its statement list.
 type equalityGuard struct {
 	comparison *ast.BinaryExpr
 	from token.Pos
 	to token.Pos
 }
 
-func equalityGuards(block *ast.BlockStmt) []equalityGuard {
+func equalityGuards(info *types.Info, list []ast.Stmt, end token.Pos) []equalityGuard {
 	var guards []equalityGuard
-	for _, statement := range block.List {
+	for _, statement := range list {
 		branch, _ := statement.(*ast.IfStmt)
 		if branch == nil || branch.Else != nil || len(branch.Body.List) == 0 {
 			continue
 		}
 		condition, _ := ast.Unparen(branch.Cond).(*ast.BinaryExpr)
-		_, returns := branch.Body.List[len(branch.Body.List) - 1].(*ast.ReturnStmt)
-		if condition != nil && condition.Op == token.EQL && returns {
+		last, _ := branch.Body.List[len(branch.Body.List) - 1].(*ast.ReturnStmt)
+		if condition != nil &&
+			condition.Op == token.EQL &&
+			last != nil &&
+			!returnsTrue(info, &ast.BlockStmt{List: []ast.Stmt{last}}) {
 			guards = append(
 				guards,
-				equalityGuard{
-					comparison: condition,
-					from: branch.End(),
-					to: block.End(),
-				},
+				equalityGuard{comparison: condition, from: branch.End(), to: end},
 			)
 		}
 	}

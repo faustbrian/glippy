@@ -39,7 +39,7 @@ func (goroutineWithoutRecoverRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"Only go statements that start a function literal, or a function or method declared in the same package, are checked; goroutines started through other packages, function values, errgroup.Group.Go, or similar helpers are not.",
-			"Only the leading defer statements of the goroutine body count, because a panic before a defer is registered is not contained; declarations and assignments of constants, names, function literals, composite literals, and fields read without a pointer indirection may come before them. A leading defer is a panic boundary when it defers a function literal that calls recover, calls a function whose name contains recover in any letter case, or calls a function declared in the same package whose body calls recover; defer recover() itself does nothing and does not count. Leading defers that do not recover count only when their arguments and method receivers are evaluated without a possible panic. Whether the recovering code re-panics or a helper actually recovers is not checked further.",
+			"Only the leading defer statements of the goroutine body count, because a panic before a defer is registered is not contained; declarations and assignments of constants, names, function literals, composite literals, and fields read without a pointer indirection may come before them. A leading defer is a panic boundary when it defers a function literal that calls recover, calls a function whose name contains recover in any letter case, or calls a function declared in the same package whose body calls recover; defer recover() itself does nothing and does not count. Leading defers, including the recovering one, count only when their arguments and method receivers are evaluated without a possible panic; a method value of an interface or one reached through a pointer may panic. Whether the recovering code re-panics or a helper actually recovers is not checked further.",
 			"Defers registered before the recovering one run after it, so a panic raised while they run is not contained; this is not checked.",
 			"Test files are excluded by default; include-tests enables the same policy for tests.",
 			"No fix is offered because how to report a recovered panic is a program decision.",
@@ -200,7 +200,7 @@ func hasRecoverDefer(ctx *TypesContext, body *ast.BlockStmt) bool {
 			return false
 		}
 		if deferRecovers(ctx, deferred.Call) {
-			return true
+			return deferEvaluationPanicFree(ctx.Info(), deferred.Call)
 		}
 		if !deferEvaluationPanicFree(ctx.Info(), deferred.Call) {
 			return false
@@ -295,9 +295,9 @@ func panicFreeSetup(info *types.Info, statement ast.Stmt) bool {
 // panicFreeExpression reports whether evaluating the expression cannot
 // panic: constants, names, function literals, composite literals of such
 // values, their addresses, and fields read without a pointer indirection. A
-// map literal's keys must be such values too, and a key of an interface key
-// type must be a constant or of a comparable non-interface type, because
-// hashing an incomparable dynamic value panics.
+// map literal's keys must be such values too, and a constant or of a
+// comparable type that holds no interface, because hashing an incomparable
+// dynamic value panics.
 func panicFreeExpression(info *types.Info, expression ast.Expr) bool {
 	expression = ast.Unparen(expression)
 	if info.Types[expression].Value != nil {
@@ -310,7 +310,7 @@ func panicFreeExpression(info *types.Info, expression ast.Expr) bool {
 		mapType, _ := info.TypeOf(value).Underlying().(*types.Map)
 		for _, element := range value.Elts {
 			if pair, ok := element.(*ast.KeyValueExpr); ok {
-				if mapType != nil && !panicFreeMapKey(info, mapType, pair.Key) {
+				if mapType != nil && !panicFreeMapKey(info, pair.Key) {
 					return false
 				}
 				element = pair.Value
@@ -341,29 +341,56 @@ func panicFreeExpression(info *types.Info, expression ast.Expr) bool {
 // for any pointer operand, even when the method takes that pointer as its
 // receiver, so a direct pointer-receiver method is checked separately.
 func methodValueDereferences(selection *types.Selection) bool {
+	signature, _ := selection.Obj().Type().(*types.Signature)
+	if signature == nil || signature.Recv() == nil {
+		return true
+	}
+	// A method value of a nil interface panics when it is evaluated.
+	if types.IsInterface(signature.Recv().Type()) {
+		return true
+	}
 	if _, pointer := selection.Recv().Underlying().(*types.Pointer); !pointer {
 		return selection.Indirect()
 	}
 	if len(selection.Index()) > 1 {
 		return true
 	}
-	signature, _ := selection.Obj().Type().(*types.Signature)
-	if signature == nil || signature.Recv() == nil {
-		return true
-	}
 	_, pointerReceiver := signature.Recv().Type().Underlying().(*types.Pointer)
 	return !pointerReceiver
 }
 
-func panicFreeMapKey(info *types.Info, mapType *types.Map, key ast.Expr) bool {
+func panicFreeMapKey(info *types.Info, key ast.Expr) bool {
 	if !panicFreeExpression(info, key) {
 		return false
 	}
-	if !types.IsInterface(mapType.Key()) || info.Types[ast.Unparen(key)].Value != nil {
+	if info.Types[ast.Unparen(key)].Value != nil {
 		return true
 	}
-	keyType := info.TypeOf(key)
-	return keyType != nil && !types.IsInterface(keyType) && types.Comparable(keyType)
+	return hashableWithoutInterfaces(info.TypeOf(key))
+}
+
+// hashableWithoutInterfaces reports whether hashing any value of the type
+// cannot panic: it is comparable and holds no interface, whose dynamic value
+// may be incomparable.
+func hashableWithoutInterfaces(valueType types.Type) bool {
+	if valueType == nil || !types.Comparable(valueType) {
+		return false
+	}
+	switch value := valueType.Underlying().(type) {
+	case *types.Interface, *types.TypeParam:
+		return false
+	case *types.Struct:
+		for index := range value.NumFields() {
+			if !hashableWithoutInterfaces(value.Field(index).Type()) {
+				return false
+			}
+		}
+		return true
+	case *types.Array:
+		return hashableWithoutInterfaces(value.Elem())
+	default:
+		return true
+	}
 }
 
 func calleeName(expression ast.Expr) string {

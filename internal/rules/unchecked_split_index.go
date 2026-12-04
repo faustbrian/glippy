@@ -28,7 +28,7 @@ func (uncheckedSplitIndexRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only strings and bytes Split, SplitN, SplitAfter, SplitAfterN, Fields, and FieldsFunc results whose input is not a constant are tracked, indexed with a constant directly or through a variable whose last assignment statement that ends before the index is such a call. Indexes from 1 are reported for the split functions, which return at least one part for a non-empty separator and a non-zero count, and from 0 for the fields functions, a constant empty separator and a constant zero count. Slice expressions are not checked.",
+			"Only strings and bytes Split, SplitN, SplitAfter, SplitAfterN, Fields, and FieldsFunc results whose input is not a constant are tracked, indexed with a constant directly or through a variable whose last assignment ending before the index assigns such a call. Indexes from 1 are reported for the split functions, which return at least one part for a non-empty separator and a non-zero count, and from 0 for the fields functions, a constant empty separator and a constant zero count. Slice expressions are not checked.",
 			"Any len or cap call on the variable, or passing it to another function, between the variable's last assignment and the index counts as a check, whether or not it guards the index; so does a strings or bytes Contains, Count, Index, or LastIndex call on the same input and separator anywhere earlier in the function.",
 			"No fix is offered because the right handling of malformed input is a program decision.",
 		},

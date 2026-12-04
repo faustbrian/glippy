@@ -3334,10 +3334,10 @@ None.
   composite literals, and fields read without a pointer indirection may come before them. A leading
   defer is a panic boundary when it defers a function literal that calls recover, calls a function
   whose name contains recover in any letter case, or calls a function declared in the same package
-  whose body calls recover; defer recover() itself does nothing and does not count. Leading defers
-  that do not recover count only when their arguments and method receivers are evaluated without a
-  possible panic. Whether the recovering code re-panics or a helper actually recovers is not checked
-  further.
+  whose body calls recover; defer recover() itself does nothing and does not count. Leading defers,
+  including the recovering one, count only when their arguments and method receivers are evaluated
+  without a possible panic; a method value of an interface or one reached through a pointer may
+  panic. Whether the recovering code re-panics or a helper actually recovers is not checked further.
 - Defers registered before the recovering one run after it, so a panic raised while they run is not
   contained; this is not checked.
 - Test files are excluded by default; include-tests enables the same policy for tests.
@@ -7211,8 +7211,10 @@ None.
   operand of && and || in either, outside nested calls and function literals. Locals initialized
   from one parameter and never reassigned count as that parameter. Comparisons against a threshold,
   as in partition comparators, comparisons whose && chain also requires the operands to differ, and
-  comparisons after an if that returns when the same operands are equal are not reported; less
-  functions built from helpers or stored in variables are not followed.
+  comparisons after an if in the same statement list that returns anything but true when the same
+  operands are equal are not reported; a three-way comparison is not matched against a != of the
+  elements it compares, so strings.Compare(a, b) <= 0 && a != b is still reported; less functions
+  built from helpers or stored in variables are not followed.
 - No fix is offered because the tie-breaking order is a program decision.
 
 ### Example: Use a strict comparison
@@ -10582,10 +10584,10 @@ None.
 
 - Only strings and bytes Split, SplitN, SplitAfter, SplitAfterN, Fields, and FieldsFunc results
   whose input is not a constant are tracked, indexed with a constant directly or through a variable
-  whose last assignment statement that ends before the index is such a call. Indexes from 1 are
-  reported for the split functions, which return at least one part for a non-empty separator and a
-  non-zero count, and from 0 for the fields functions, a constant empty separator and a constant
-  zero count. Slice expressions are not checked.
+  whose last assignment ending before the index assigns such a call. Indexes from 1 are reported for
+  the split functions, which return at least one part for a non-empty separator and a non-zero
+  count, and from 0 for the fields functions, a constant empty separator and a constant zero count.
+  Slice expressions are not checked.
 - Any len or cap call on the variable, or passing it to another function, between the variable's
   last assignment and the index counts as a check, whether or not it guards the index; so does a
   strings or bytes Contains, Count, Index, or LastIndex call on the same input and separator

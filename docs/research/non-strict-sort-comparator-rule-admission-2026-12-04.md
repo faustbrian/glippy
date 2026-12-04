@@ -42,8 +42,12 @@ Comparisons against a threshold, as in the partition comparator
 not reported. A comparison whose `&&` chain also compares the same operands
 with `!=`, `<`, or `>` excludes equal elements and is not reported either,
 including a negated leaf such as `!(a > b) && a != b`. A comparison after an
-`if a == b` in the same block whose body ends in a return never sees equal
-operands and is not reported.
+`if a == b` in the same block or case whose body ends in a return of
+anything but `true` never sees equal operands and is not reported; a guard
+that returns `true` makes equal elements less, so the comparison after it is
+still reported. A three-way comparison is not matched against a `!=` of the
+elements it compares, so `strings.Compare(a, b) <= 0 && a != b` is still
+reported; that is a rare false positive.
 
 ## Near Misses
 
@@ -51,14 +55,14 @@ These do not report, and each has a fixture: strict comparisons; less
 functions passed as values or built from helper calls; `<=` in a nested
 function literal or a nested call; partition comparators against a
 threshold; `a <= b && a != b` and `!(a > b) && a != b`; a `<=` after an
-`if a == b` that returns; a `<=` on a local that is reassigned; comparisons of one element with itself;
+`if a == b` that returns, in a block or a switch case; a `<=` on a local that is reassigned; comparisons of one element with itself;
 three-way `slices.SortFunc` comparators; `sort.Search` predicates, which are
 not orderings; `Less` methods on types without `Len` and `Swap`, or with
 another signature; and a `<=` stored in a variable before the return.
 Positive fixtures also cover locals copied from elements, three-way
 results of `strings.Compare`, `cmp.Compare`, `bytes.Compare`, a `Compare`
 method, and a subtraction compared with 0, negated comparisons, `if` conditions returning
-true, multi-line comparisons, parenthesized literals, an aliased `sort`
+true, a `<=` after an `if a == b` guard that returns `true`, multi-line comparisons, parenthesized literals, an aliased `sort`
 import, generic and pointer-receiver types, and promoted `Len` and `Swap`.
 
 ## False-Positive Boundary

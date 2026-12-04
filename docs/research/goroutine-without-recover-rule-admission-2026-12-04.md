@@ -43,12 +43,13 @@ and none of the body's leading `defer` statements defers:
 Leading means before the first statement that could panic: declarations and
 assignments of constants, names, function literals, composite literals of
 those, their addresses, and fields read without a pointer indirection may
-come first. A map literal's keys must be such values too, and a key of an
-interface key type must be a constant or have a comparable non-interface
-type, because hashing an incomparable dynamic value panics. Defers before the
-recovering one count only when their function value, method receiver, and
-arguments are such values, with no pointer followed to reach the method,
-because Go evaluates them when the defer statement runs. A defer after any
+come first. A map literal's keys must be such values too, and a constant or
+of a comparable type that holds no interface, because hashing an
+incomparable dynamic value panics. Leading defers, including the recovering
+one, count only when their function value, method receiver, and arguments
+are such values, with no pointer followed and no interface method value
+taken to reach the method, because Go evaluates them when the defer
+statement runs and a nil pointer or interface panics there. A defer after any
 other statement does not count, because a panic before it is registered is
 not contained. Defers registered before the recovering one run after it, so a
 panic while they run is not contained; that is not checked. `defer recover()` does nothing,
@@ -73,9 +74,10 @@ function values, calls returning functions, and functions from other
 packages. Reported shapes include deferred calls that do not recover, a
 recover nested one function deeper or in a helper called from the deferred
 literal, `defer recover()`, a defer inside a branch or after the work or after
-setup that can panic, a map literal key that can panic or hashes an interface
-value, an earlier defer whose argument can panic or whose method value
-follows a pointer, named functions, methods, generic methods, and explicit
+setup that can panic, a map literal key that can panic or whose type holds an
+interface, an earlier defer whose argument can panic or whose method value
+follows a pointer or belongs to an interface, a recovering defer whose
+argument can panic, named functions, methods, generic methods, and explicit
 instantiations without a defer, and literals with arguments.
 
 ## False-Positive Boundary
@@ -119,6 +121,11 @@ stops the whole service. The other nine are servers, waiters, and process
 watchers, where a panic is a programming error and a crash is defensible.
 None is filed as a defect, because the choice between crashing and containing
 is the policy this rule lets a project make.
+
+A rerun after the stricter defer and map-key checks reports 167 production
+goroutines over the same modules. The rule before those checks also reports
+167 on today's code, so the checks add no report there; the difference from
+143 is code added since the first run.
 
 Each `go` statement costs one walk over the started function's top-level
 statements, plus one walk over a local helper's body; the package's function

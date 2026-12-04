@@ -17,7 +17,10 @@ func TestGoroutineWithoutRecoverReportsUnprotectedGoroutines(t *testing.T) {
 
 	input := `package sample
 
-import "sync"
+import (
+	"io"
+	"sync"
+)
 
 type worker struct{}
 
@@ -150,6 +153,29 @@ func riskyDefers(values []int, s *service) {
 		process(12)
 	}()
 }
+
+type keyed struct{ value any }
+
+type job struct{ id int }
+
+func recoverJob(int) { _ = recover() }
+
+func lateFailures(closer io.Closer, key keyed, current *job) {
+	go func() {
+		defer closer.Close()
+		defer func() { _ = recover() }()
+		process(13)
+	}()
+	go func() {
+		defer recoverJob(current.id)
+		process(14)
+	}()
+	go func() {
+		seen := map[keyed]bool{key: true}
+		defer func() { _ = recover() }()
+		process(len(seen))
+	}()
+}
 `
 	result := runOnePedanticRule(t, "goroutine-without-recover", input)
 	want := []string{
@@ -166,6 +192,9 @@ func riskyDefers(values []int, s *service) {
 		"go func()",
 		"go b.run",
 		"go work[int]",
+		"go func()",
+		"go func()",
+		"go func()",
 		"go func()",
 		"go func()",
 		"go func()",

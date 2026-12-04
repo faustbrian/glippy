@@ -110,6 +110,15 @@ func aliasesThreeWayAndParenthesized(items []item, names []named, values []int) 
 	sort.Slice(values, func(i, j int) bool { return values[i]-values[j] <= 0 })
 	sort.Slice(values, (func(i, j int) bool { return values[i] <= values[j] }))
 }
+
+func guardReturnsTrue(items []item) {
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].rank == items[j].rank {
+			return true
+		}
+		return items[i].rank <= items[j].rank
+	})
+}
 `
 	result := runOnePedanticRule(t, "non-strict-sort-comparator", input)
 	want := []string{
@@ -129,6 +138,7 @@ func aliasesThreeWayAndParenthesized(items []item, names []named, values []int) 
 		"names[i].Compare(names[j]) <= 0",
 		"values[i]-values[j] <= 0",
 		"values[i] <= values[j]",
+		"items[i].rank <= items[j].rank",
 	}
 	operators := []string{
 		"<=",
@@ -144,6 +154,7 @@ func aliasesThreeWayAndParenthesized(items []item, names []named, values []int) 
 		"<=",
 		"<=",
 		">=",
+		"<=",
 		"<=",
 		"<=",
 		"<=",
@@ -245,6 +256,16 @@ func negatedGuardedAndReassigned(items []item) {
 		a := items[i]
 		a = items[0]
 		return a.rank <= items[j].rank
+	})
+	sort.Slice(items, func(i, j int) bool {
+		switch {
+		case items[i].order != 0:
+			if items[i].rank == items[j].rank {
+				return items[i].order < items[j].order
+			}
+			return items[i].rank <= items[j].rank
+		}
+		return false
 	})
 }
 
