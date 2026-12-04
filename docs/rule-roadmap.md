@@ -531,6 +531,34 @@ DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
 measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
+## Staticcheck Catch-Up Queue
+
+DEVELOP-6521 compared `staticcheck -list-checks` against the Staticcheck
+IDs Glippy's rules cite. None is fully covered by an existing rule; for
+SA2002, `testing-goroutine-call` only reports goroutines started in
+functions with a `*testing.T` or `*testing.B` parameter. Each is ported in
+this order, with fixtures adapted from Staticcheck's own tests.
+
+| Check | Candidate | Group | Status |
+| --- | --- | --- | --- |
+| SA4000 | `identical-operands` | suspicious | admitted, see [record](research/identical-operands-rule-admission-2026-12-04.md) |
+| SA2002 | `goroutine-test-termination` | suspicious | admitted, see [record](research/goroutine-test-termination-rule-admission-2026-12-04.md) |
+| SA1001 | `invalid-template` | suspicious | admitted, see [record](research/invalid-template-rule-admission-2026-12-04.md) |
+| SA1002 | `invalid-time-parse-layout` | suspicious | admitted, see [record](research/invalid-time-parse-layout-rule-admission-2026-12-04.md) |
+| SA1005 | `exec-command-shell-string` | suspicious | admitted, see [record](research/exec-command-shell-string-rule-admission-2026-12-04.md) |
+| SA1007 | `invalid-url` | suspicious | admitted, see [record](research/invalid-url-rule-admission-2026-12-04.md) |
+| SA1013 | `swapped-seek-arguments` | suspicious | admitted, see [record](research/swapped-seek-arguments-rule-admission-2026-12-04.md) |
+| SA1020 | `invalid-listen-address` | suspicious | admitted, see [record](research/invalid-listen-address-rule-admission-2026-12-04.md) |
+| SA1011 | `invalid-utf8-cutset` | suspicious | admitted, see [record](research/invalid-utf8-cutset-rule-admission-2026-12-04.md) |
+| SA1023 | `writer-modifies-buffer` | suspicious | admitted, see [record](research/writer-modifies-buffer-rule-admission-2026-12-04.md) |
+| SA1025 | `timer-reset-result` | suspicious | admitted, see [record](research/timer-reset-result-rule-admission-2026-12-04.md) |
+| SA1026 | marshalling channels and functions | correctness | queued |
+| SA3001 | benchmark `b.N` assignment | correctness | queued |
+| SA4001, SA4008, SA4013, SA4015, SA4032, SA9004 | dead logic and typos | correctness or suspicious | queued |
+| SA4024, SA4028 | `tautological-comparison` | suspicious | covered, see [record](research/tautological-comparison-rule-admission-2026-12-04.md) |
+| SA4009, SA4017 | overwritten argument, discarded pure result | correctness | waits for purity facts |
+| ST1008, ST1011, ST1013, ST1018 | style checks | style | queued |
+
 ## Admission Evidence
 
 Before implementation, each candidate receives its own record under
