@@ -53,12 +53,15 @@ the documented compatibility policy.
 - [domain/typed-identifier](#domaintyped-identifier)
 - [duplicate-condition](#duplicate-condition)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
+- [elaborate-sleep](#elaborate-sleep)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-deprecation-notice](#empty-deprecation-notice)
 - [error-message-match](#error-message-match)
 - [errors-as-target](#errors-as-target)
 - [errors-is-arguments](#errors-is-arguments)
+- [errors-new-sprintf](#errors-new-sprintf)
+- [escaped-regexp-literal](#escaped-regexp-literal)
 - [exact-suffix-as-cutset](#exact-suffix-as-cutset)
 - [excessive-nesting](#excessive-nesting)
 - [exec-pipe-run](#exec-pipe-run)
@@ -149,12 +152,14 @@ the documented compatibility policy.
 - [overwritten-error](#overwritten-error)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pooled-value-escape](#pooled-value-escape)
+- [print-of-sprintf](#print-of-sprintf)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
 - [query-in-loop](#query-in-loop)
 - [read-before-finalize](#read-before-finalize)
 - [redundant-assertion-nil-check](#redundant-assertion-nil-check)
 - [redundant-bool-comparison](#redundant-bool-comparison)
+- [redundant-canonical-header-key](#redundant-canonical-header-key)
 - [redundant-closure](#redundant-closure)
 - [redundant-delete-guard](#redundant-delete-guard)
 - [redundant-else](#redundant-else)
@@ -177,7 +182,9 @@ the documented compatibility policy.
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
 - [shutdown-with-done-context](#shutdown-with-done-context)
+- [single-case-select](#single-case-select)
 - [sleep-in-test](#sleep-in-test)
+- [sort-wrapper-call](#sort-wrapper-call)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
@@ -2688,6 +2695,66 @@ var ErrNotFound = errors.New("not found")
 func find() error { return ErrNotFound }
 ```
 
+## elaborate-sleep
+
+detects a select whose only case waits for time.After
+
+A select statement whose only case receives from time.After(d) and that has no default does nothing
+but wait for d to pass. time.Sleep(d) says the same thing directly, without creating a timer and a
+channel. This is Staticcheck's S1037.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `use-time-sleep` (`safe`): replace the select with time.Sleep followed by the case body
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a receive whose value is discarded is reported; a case that assigns the received time is left
+  to single-case-select.
+- Staticcheck offers a fix only when the case body is empty; this rule also moves a non-empty body
+  after the time.Sleep call when that keeps behaviour.
+- No fix is offered for a labeled select, for a case body with an unlabeled break that leaves the
+  select, when the names the case body declares would clash with or shadow names in the enclosing
+  block or the function's named results, or when time is dot-imported and Sleep does not name
+  time.Sleep at the select.
+- A diagnostic has no automatic fix when replacing the select would discard a comment outside the
+  duration argument and the case body.
+- A select whose case contains another single-case select gets no fix, so fixes never overlap; once
+  the inner select is fixed, the next run fixes the outer one.
+- No fix is offered when code follows the select's closing brace on the same line.
+
+### Example: Sleep directly
+
+**Incorrect**
+
+```go
+select {
+case <-time.After(backoff):
+}
+```
+
+**Correct**
+
+```go
+time.Sleep(backoff)
+```
+
 ## embedded-mutex
 
 detects structs that embed a mutex or hold one by pointer
@@ -3021,6 +3088,110 @@ errors.Is(io.EOF, err)
 
 ```go
 errors.Is(err, io.EOF)
+```
+
+## errors-new-sprintf
+
+detects errors.New calls whose message is formatted with fmt.Sprintf
+
+fmt.Errorf formats its message and returns an error in one call. errors.New(fmt.Sprintf(...)) does
+the same in two calls and reads as if it were different. Without a %w verb, fmt.Errorf returns the
+same error, created by errors.New, with the same message. This is Staticcheck's S1028.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-fmt-errorf` (`safe`): replace errors.New(fmt.Sprintf(...)) with fmt.Errorf(...)
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The fix is offered only for a constant format without a %w verb or an explicit argument index.
+  fmt.Errorf wraps the operand of %w and prints its message, while fmt.Sprintf prints %!w(...), so a
+  format with %w, or one that is not constant, would change the error.
+- A diagnostic has no automatic fix when the fix would remove a comment, or when fmt.Sprintf is
+  reached through a dot import. When the fix leaves the errors import unused, the fix coordinator
+  removes it. When unnecessary-sprintf or unnecessary-format also reports the inner fmt.Sprintf
+  call, the two fixes overlap and the fix coordinator applies neither.
+
+### Example: Format the error with fmt.Errorf
+
+**Incorrect**
+
+```go
+return errors.New(fmt.Sprintf("user %d not found", id))
+```
+
+**Correct**
+
+```go
+return fmt.Errorf("user %d not found", id)
+```
+
+## escaped-regexp-literal
+
+detects regexp patterns that escape backslashes in an interpreted string literal
+
+A regular expression pattern written as an interpreted string literal has to escape each backslash
+twice, once for Go and once for the regexp syntax, so "\\." means a literal dot. A raw string
+literal such as `\.` holds the pattern exactly as the regexp package reads it. This is Staticcheck's
+S1007.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-raw-string` (`safe`): rewrite the pattern as a raw string literal with the same value
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a string literal passed directly as the pattern is reported; constants, variables, and
+  concatenations are not.
+- Literals that use any escape other than \\, contain a backquote, or contain a carriage return are
+  not reported, because a raw string literal cannot hold the same value.
+- Staticcheck checks regexp.Compile and regexp.MustCompile; this rule also checks the POSIX variants
+  and regexp.Match, regexp.MatchReader, and regexp.MatchString.
+
+### Example: Write the pattern as a raw string
+
+**Incorrect**
+
+```go
+regexp.MustCompile("\\d+\\.\\d+")
+```
+
+**Correct**
+
+```go
+regexp.MustCompile(`\d+\.\d+`)
 ```
 
 ## exact-suffix-as-cutset
@@ -8200,6 +8371,78 @@ buf.WriteString(value)
 return bytes.Clone(buf.Bytes())
 ```
 
+## print-of-sprintf
+
+detects print calls that only pass on the result of fmt.Sprintf
+
+fmt.Print, log.Println, t.Error, and similar functions have a variant such as fmt.Printf,
+log.Printf, or t.Errorf that takes a format and its arguments. Formatting the text with fmt.Sprintf
+first and passing the result to the plain function builds an extra string and hides the format from
+tools such as vet's printf check. This is Staticcheck's S1038.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `performance`
+
+### Fixes
+
+- `use-format-variant` (`safe`): call the formatting variant with the format and arguments of
+  fmt.Sprintf
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the functions and methods Staticcheck's S1038 covers are reported: fmt.Print, Sprint, Fprint
+  and their ln forms, the log package and *log.Logger Print, Fatal, Panic and their ln forms, and
+  the Error, Fatal, Log, and Skip methods of the testing types and testing.TB. A method is reported
+  only when its formatting variant comes from the same type, so a type that embeds *testing.T and
+  overrides one of the two is left alone.
+- fmt.Println, Sprintln, and Fprintln are reported only when the format is a string literal, as in
+  Staticcheck, because the caller of an outside format cannot know whether it already ends with a
+  newline.
+- The ln forms add a newline that the formatting variant does not, and log.Println, log.Fatalln, and
+  the testing methods add one only when the text lacks it. The fix keeps the output identical: where
+  the newline matters it appends \n to the format, which needs an interpreted string literal format
+  that uses every argument and has no explicit argument index. For log and testing, the format stays
+  unchanged when its text cannot end with a newline: it ends in literal text other than a newline,
+  or its last directive formats a number or boolean with a verb other than %c, or quotes or
+  hex-encodes a string. In any other case the diagnostic has no fix.
+- The fix replaces calls through testing.TB with the formatting method of the same interface; an
+  implementation that embeds testing.TB and overrides only one of the two methods would see a
+  different method called.
+- Two side effects outside the printed text can change. A logger whose output is io.Discard skips
+  formatting in the variant, so String, Error, or Format methods of the arguments no longer run. A
+  testing method called on *testing.F inside a fuzz target panics with a message that names the
+  method, which then names the formatting variant.
+- A diagnostic has no automatic fix when the fix would remove a comment, or when the function is
+  reached through a dot import. When unnecessary-sprintf or unnecessary-format also reports the
+  inner fmt.Sprintf call, the two fixes overlap and the fix coordinator applies neither.
+
+### Example: Call the formatting variant
+
+**Incorrect**
+
+```go
+t.Error(fmt.Sprintf("got %d, want %d", got, want))
+```
+
+**Correct**
+
+```go
+t.Errorf("got %d, want %d", got, want)
+```
+
 ## printf-arguments
 
 detects invalid Printf-style format strings and arguments
@@ -8546,6 +8789,60 @@ if ready == true {
 if ready {
 	run()
 }
+```
+
+## redundant-canonical-header-key
+
+detects http.CanonicalHeaderKey on the key passed to http.Header Add, Del, Get or Set
+
+The Add, Del, Get and Set methods of http.Header already canonicalize the header name, and
+canonicalizing a canonical name returns it unchanged, so wrapping the key in http.CanonicalHeaderKey
+changes nothing. This is Staticcheck's S1035. Direct map access does not canonicalize keys; the
+http-canonical-header-key rule covers that case.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-canonical-header-key` (`safe`): replace http.CanonicalHeaderKey(key) with key
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only method calls on a value of type http.Header, including through embedding, are reported;
+  method expressions such as http.Header.Get(h, key) and Header methods called through function
+  values are not.
+- No fix is offered when the key is not a constant and the receiver or a later argument contains a
+  call or a channel receive, because the key would then no longer be read before that call.
+- No fix is offered when http.CanonicalHeaderKey is called through a dot import, because removing
+  the call could leave that import unused.
+- A diagnostic has no automatic fix when removing the call would discard a comment.
+
+### Example: Pass the key directly
+
+**Incorrect**
+
+```go
+request.Header.Set(http.CanonicalHeaderKey("x-request-id"), id)
+```
+
+**Correct**
+
+```go
+request.Header.Set("x-request-id", id)
 ```
 
 ## redundant-closure
@@ -8942,24 +9239,6 @@ None.
   share.
 - A diagnostic has no automatic fix when removing the if statement would discard a comment, or when
   the if statement is the else branch of another if statement.
-
-### Example: Append to the entry directly
-
-**Incorrect**
-
-```go
-if _, ok := groups[key]; ok {
-	groups[key] = append(groups[key], item)
-} else {
-	groups[key] = []string{item}
-}
-```
-
-**Correct**
-
-```go
-groups[key] = append(groups[key], item)
-```
 
 ### Example: Count with the zero value
 
@@ -9905,6 +10184,96 @@ defer cancel()
 return server.Shutdown(shutdownCtx)
 ```
 
+## single-case-select
+
+detects select statements with a single communication case
+
+A select statement with one send or receive case and no default blocks until that operation can
+proceed, exactly like the plain send or receive. Writing the operation directly removes a level of
+nesting and does not suggest that other cases were meant to compete with it. A conditionless for
+loop whose only statement is such a select receiving one value is a for range loop over the channel,
+except that the range loop also stops when the channel is closed. This is Staticcheck's S1000.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `use-plain-channel-operation` (`safe`): replace the select with its send or receive followed by
+  the case body
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A select whose only case receives from time.After is left to elaborate-sleep, so the two rules
+  never report or fix the same statement.
+- A select with only a default clause is not reported, although Staticcheck reports it.
+- A conditionless for loop is reported as a for range candidate only when its receive assigns at
+  most one value and the channel expression contains no call or receive; Staticcheck also suggests
+  for range for two-value receives, which range cannot express, and for channel expressions that the
+  loop evaluates again on every iteration. Those loops have their select reported instead.
+- The for range form has no automatic fix, because the range loop stops when the channel is closed
+  and an unlabeled break in the case then leaves the loop instead of the select.
+- No fix is offered for a labeled select, for a case body with an unlabeled break that leaves the
+  select, for a receive assigned to anything other than identifiers, or when the names the case
+  declares would clash with or shadow names in the enclosing block or the function's named results.
+- No fix is offered when code follows the select's closing brace on the same line.
+- A diagnostic has no automatic fix when replacing the select would discard a comment outside the
+  communication and the case body.
+- A select whose case contains another single-case select gets no fix, so fixes never overlap; once
+  the inner select is fixed, the next run fixes the outer one.
+
+### Example: Receive directly
+
+**Incorrect**
+
+```go
+select {
+case value := <-results:
+	process(value)
+}
+```
+
+**Correct**
+
+```go
+value := <-results
+process(value)
+```
+
+### Example: Range over the channel
+
+**Incorrect**
+
+```go
+for {
+	select {
+	case job := <-jobs:
+		run(job)
+	}
+}
+```
+
+**Correct**
+
+```go
+for job := range jobs {
+	run(job)
+}
+```
+
 ## sleep-in-test
 
 detects tests that wait with time.Sleep
@@ -9978,6 +10347,61 @@ case <-worker.ReadyChan():
 case <-time.After(5 * time.Second):
 	t.Fatal("worker not ready")
 }
+```
+
+## sort-wrapper-call
+
+detects sort.Sort(sort.IntSlice(x)) and its float and string forms
+
+sort.Ints, sort.Float64s and sort.Strings sort a slice of ints, float64s or strings in increasing
+order. Converting the slice to sort.IntSlice, sort.Float64Slice or sort.StringSlice only to pass it
+to sort.Sort does the same with more ceremony, so the direct helper is easier to read. This is
+Staticcheck's S1032.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `use-sort-helper` (`safe`): replace sort.Sort(sort.IntSlice(x)) with sort.Ints(x), and likewise
+  for float64s and strings
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- As in Staticcheck, no call is reported in a function whose body, including nested function
+  literals, also calls sort.Sort with any other argument, so a function that sorts several kinds of
+  data keeps one consistent form.
+- Only a conversion written as a qualified sort.IntSlice, sort.Float64Slice or sort.StringSlice
+  directly as the argument is recognized; dot imports and parenthesized arguments are not reported.
+- No fix is offered when sort.Sort is called through a dot import, because there is no package
+  qualifier to call the helper through.
+- A diagnostic has no automatic fix when replacing the call would discard a comment.
+
+### Example: Call the sort helper directly
+
+**Incorrect**
+
+```go
+sort.Sort(sort.StringSlice(names))
+```
+
+**Correct**
+
+```go
+sort.Strings(names)
 ```
 
 ## sql-transaction-not-completed
