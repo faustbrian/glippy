@@ -23,6 +23,7 @@ the documented compatibility policy.
 - [architecture/package-layout](#architecturepackage-layout)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
+- [benchmark-n-assignment](#benchmark-n-assignment)
 - [blank-error-discard](#blank-error-discard)
 - [blank-import-in-library](#blank-import-in-library)
 - [buffer-string-conversion](#buffer-string-conversion)
@@ -53,6 +54,7 @@ the documented compatibility policy.
 - [direct-panic](#direct-panic)
 - [discarded-error](#discarded-error)
 - [domain/typed-identifier](#domaintyped-identifier)
+- [double-negation](#double-negation)
 - [duplicate-condition](#duplicate-condition)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [elaborate-sleep](#elaborate-sleep)
@@ -94,6 +96,7 @@ the documented compatibility policy.
 - [index-for-contains](#index-for-contains)
 - [ineffective-assignment](#ineffective-assignment)
 - [ineffective-break](#ineffective-break)
+- [ineffective-copy](#ineffective-copy)
 - [ineffective-recover](#ineffective-recover)
 - [ineffective-url-query-mutation](#ineffective-url-query-mutation)
 - [ineffective-value-receiver-assignment](#ineffective-value-receiver-assignment)
@@ -166,7 +169,9 @@ the documented compatibility policy.
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
+- [partially-typed-const-group](#partially-typed-const-group)
 - [pointer-to-reference-type](#pointer-to-reference-type)
+- [pointless-integer-rounding](#pointless-integer-rounding)
 - [pooled-value-escape](#pooled-value-escape)
 - [print-of-sprintf](#print-of-sprintf)
 - [printf-arguments](#printf-arguments)
@@ -1083,6 +1088,54 @@ value&0b0010 == 0b0001
 
 ```go
 value&0b0010 == 0b0010
+```
+
+## benchmark-n-assignment
+
+detects assignments to testing.B.N
+
+The testing package sets b.N to the number of iterations it wants and reads it back to compute the
+time per operation. Assigning to b.N changes the iteration count behind its back and makes the
+reported numbers wrong. Staticcheck reports the same mistake as SA3001.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a plain assignment b.N = value with one operand on each side is reported; b.N++ and b.N +=
+  value are not, as in Staticcheck.
+
+### Example: Loop over b.N without changing it
+
+**Incorrect**
+
+```go
+b.N = 1000
+for i := 0; i < b.N; i++ {
+```
+
+**Correct**
+
+```go
+for b.Loop() {
 ```
 
 ## blank-error-discard
@@ -2733,6 +2786,53 @@ func Cancel(ctx context.Context, shipmentID string) error
 
 ```go
 func Cancel(ctx context.Context, shipmentID ShipmentID) error
+```
+
+## double-negation
+
+detects a boolean negated twice
+
+!!b is b, so the second negation does nothing. It is usually a typo for a single negation or a
+leftover from editing a condition. Staticcheck reports the same mistake as SA4013.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `unary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+- `use-single-negation` (`suggestion`): keep one negation
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only two directly nested ! operators are reported, with or without parentheses between them.
+- The fix keeps one negation; removing both may be what was meant, so it is a suggestion. No fix is
+  offered when a comment sits between the two operators.
+
+### Example: Negate once
+
+**Incorrect**
+
+```go
+if !!ready {
+```
+
+**Correct**
+
+```go
+if !ready {
 ```
 
 ## duplicate-condition
@@ -5107,6 +5207,53 @@ for {
 		break loop
 	}
 }
+```
+
+## ineffective-copy
+
+detects &*x and *&x, which do not copy x
+
+Taking the address of a dereference, &*x, or dereferencing an address, *&x, gives back x itself.
+Code written this way usually meant to copy the pointed-to value, which needs an explicit copy such
+as v := *x; p := &v. Staticcheck reports the same mistake as SA4001.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `unary-expr`, `star-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- &*x on an identifier that cgo generates, starting with _Cvar_ or _Cfunc_, is not reported.
+
+### Example: Copy the value explicitly
+
+**Incorrect**
+
+```go
+copied := &*original
+```
+
+**Correct**
+
+```go
+value := *original
+copied := &value
 ```
 
 ## ineffective-recover
@@ -9269,6 +9416,65 @@ func scale(value int) int {
 }
 ```
 
+## partially-typed-const-group
+
+detects constant groups in which only the first constant has an explicit type
+
+In a constant group, a type written on the first constant does not carry over to later constants
+that have their own values; they stay untyped. A group such as const ( A Kind = 1; B = 2 ) usually
+means every constant to have type Kind, and B silently does not. Staticcheck reports the same
+mistake as SA9004.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `gen-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+- `type-every-constant` (`suggestion`): write the first constant's type on every constant in the
+  group
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Constants separated by a blank line or a comment line form separate groups, as in Staticcheck.
+- A group is reported only when every constant, the first included, is a single name with a literal
+  value, optionally behind a unary operator, that converts to the first constant's type; a computed
+  value such as 1000 * Nanosecond or iota may be typed already or deliberate.
+- The fix is offered only when every later value fits the first constant's type, using the 32-bit
+  range for int, uint, and uintptr.
+
+### Example: Type every constant
+
+**Incorrect**
+
+```go
+const (
+	Red Color = 1
+	Green = 2
+)
+```
+
+**Correct**
+
+```go
+const (
+	Red Color = 1
+	Green Color = 2
+)
+```
+
 ## pointer-to-reference-type
 
 detects parameters that point to an interface, map, channel, or function but only read through the pointer
@@ -9332,6 +9538,60 @@ func count(seen *map[string]int, key string) int { return (*seen)[key] }
 
 ```go
 func count(seen map[string]int, key string) int { return seen[key] }
+```
+
+## pointless-integer-rounding
+
+detects math rounding and NaN or infinity checks on a converted integer
+
+A float converted from an integer is already whole and finite, so math.Ceil, math.Floor, and
+math.Trunc return it unchanged and math.IsNaN and math.IsInf return false. The call is either dead
+code or a sign that the value was meant to be computed in floating point. Staticcheck reports the
+same mistake as SA4015.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a conversion written directly as the first argument is reported; a converted value stored in
+  a variable first is not, while Staticcheck follows it.
+- A constant conversion such as float64(3) is not reported.
+- A type parameter counts as an integer only when every term of its constraint, including terms of
+  embedded constraints, is an integer type.
+- A converted division of two basic integer types, as in math.Ceil(float64(a / b)), is left to
+  integer-division-before-conversion, which reports the division itself; a division of type
+  parameters or an exact constant quotient is still reported here.
+
+### Example: Drop the rounding of a whole number
+
+**Incorrect**
+
+```go
+seconds := math.Ceil(float64(count))
+```
+
+**Correct**
+
+```go
+seconds := float64(count)
 ```
 
 ## pooled-value-escape
