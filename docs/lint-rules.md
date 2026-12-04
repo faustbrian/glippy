@@ -6999,16 +6999,18 @@ None.
 ### Known limitations
 
 - Only direct calls of Query, QueryContext, QueryRow, QueryRowContext, Exec, and ExecContext on
-  database/sql DB, Tx, Conn, and Stmt, and of Query, QueryRow, and Exec on pgx v5 Conn and Tx and
-  pgxpool Pool, Conn, and Tx, are recognized; queries made through wrappers, interfaces declared
-  elsewhere, or other libraries are not.
+  database/sql DB, Tx, and Stmt, the Context variants on database/sql Conn, and Query, QueryRow, and
+  Exec on pgx v5 Conn and Tx and pgxpool Pool, Conn, and Tx are recognized; queries made through
+  wrappers, interfaces declared elsewhere, method expressions, or other libraries are not.
 - Loops with a statically small bound are not reported: ranges over composite literals, arrays,
-  integer constants, and package-level variables, and three-clause loops whose condition compares
-  with a constant. Loops without a condition are polling or worker loops and are not reported
-  either. Retry loops, migrations over a dynamic statement list, and other loops whose size is known
+  integer constants, and package-level variables, and counter loops that start at an integer
+  constant and compare the counter with another integer constant at most 100 away. Retry loops with
+  a run-time bound, migrations over a dynamic statement list, and other loops whose size is known
   only at run time are still reported.
-- A query inside a function literal in the loop is not reported, because the literal may run
-  elsewhere.
+- Worker loops are not reported when they range over a channel or have no condition; polling loops
+  with a condition, such as for ctx.Err() == nil, are still reported.
+- A query inside a function literal is reported only when the literal is called where it appears,
+  outside go and defer statements; other literals may run elsewhere.
 - No fix is offered because batching changes the query and its error handling.
 
 ### Example: Load the whole set in one query

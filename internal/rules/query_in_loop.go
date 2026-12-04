@@ -28,9 +28,10 @@ func (queryInLoopRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeForStmt, NodeRangeStmt},
 		Categories: []Category{CategoryPerformance},
 		KnownLimitations: []string{
-			"Only direct calls of Query, QueryContext, QueryRow, QueryRowContext, Exec, and ExecContext on database/sql DB, Tx, Conn, and Stmt, and of Query, QueryRow, and Exec on pgx v5 Conn and Tx and pgxpool Pool, Conn, and Tx, are recognized; queries made through wrappers, interfaces declared elsewhere, or other libraries are not.",
-			"Loops with a statically small bound are not reported: ranges over composite literals, arrays, integer constants, and package-level variables, and three-clause loops whose condition compares with a constant. Loops without a condition are polling or worker loops and are not reported either. Retry loops, migrations over a dynamic statement list, and other loops whose size is known only at run time are still reported.",
-			"A query inside a function literal in the loop is not reported, because the literal may run elsewhere.",
+			"Only direct calls of Query, QueryContext, QueryRow, QueryRowContext, Exec, and ExecContext on database/sql DB, Tx, and Stmt, the Context variants on database/sql Conn, and Query, QueryRow, and Exec on pgx v5 Conn and Tx and pgxpool Pool, Conn, and Tx are recognized; queries made through wrappers, interfaces declared elsewhere, method expressions, or other libraries are not.",
+			"Loops with a statically small bound are not reported: ranges over composite literals, arrays, integer constants, and package-level variables, and counter loops that start at an integer constant and compare the counter with another integer constant at most 100 away. Retry loops with a run-time bound, migrations over a dynamic statement list, and other loops whose size is known only at run time are still reported.",
+			"Worker loops are not reported when they range over a channel or have no condition; polling loops with a condition, such as for ctx.Err() == nil, are still reported.",
+			"A query inside a function literal is reported only when the literal is called where it appears, outside go and defer statements; other literals may run elsewhere.",
 			"No fix is offered because batching changes the query and its error handling.",
 		},
 		Examples: []Example{
@@ -61,6 +62,7 @@ func (queryInLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, er
 		return nil, nil
 	}
 	findings := make([]Finding, 0)
+	immediate := immediatelyCalledLiterals(body)
 	var walkErr error
 	ast.Inspect(
 		body,
@@ -70,7 +72,7 @@ func (queryInLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, er
 			}
 			switch value := child.(type) {
 			case *ast.FuncLit:
-				return false
+				return immediate[value]
 			case *ast.ForStmt, *ast.RangeStmt:
 				// A nested loop that is itself reported owns its queries.
 				return !checker.unbounded(value)
@@ -105,6 +107,32 @@ func (queryInLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, er
 		return nil, walkErr
 	}
 	return findings, nil
+}
+
+// immediatelyCalledLiterals returns the function literals under node that are
+// called where they appear, outside go and defer statements, so they run once
+// per loop iteration.
+func immediatelyCalledLiterals(node ast.Node) map[*ast.FuncLit]bool {
+	scheduled := make(map[*ast.CallExpr]bool)
+	immediate := make(map[*ast.FuncLit]bool)
+	ast.Inspect(
+		node,
+		func(child ast.Node) bool {
+			switch value := child.(type) {
+			case *ast.GoStmt:
+				scheduled[value.Call] = true
+			case *ast.DeferStmt:
+				scheduled[value.Call] = true
+			case *ast.CallExpr:
+				if literal, ok := ast.Unparen(value.Fun).(*ast.FuncLit);
+					ok && !scheduled[value] {
+					immediate[literal] = true
+				}
+			}
+			return true
+		},
+	)
+	return immediate
 }
 
 type queryLoopChecker struct {
@@ -173,8 +201,8 @@ func (c queryLoopChecker) queryMethod(call *ast.CallExpr) string {
 
 // unbounded reports whether the loop iterates over a set whose size is not
 // statically small: it does not range over a composite literal, array,
-// integer constant, or package-level variable, it has a condition, and the
-// condition does not compare with a constant.
+// channel, integer constant, or package-level variable, it has a condition,
+// and it is not a counter loop between two close integer constants.
 func (c queryLoopChecker) unbounded(node ast.Node) bool {
 	switch loop := node.(type) {
 	case *ast.RangeStmt:
@@ -188,7 +216,9 @@ func (c queryLoopChecker) unbounded(node ast.Node) bool {
 		}
 		if typeAndValue.Type != nil {
 			switch underlying := typeAndValue.Type.Underlying().(type) {
-			case *types.Array:
+			case *types.Array, *types.Chan:
+				// A channel delivers one message at a time to a worker
+				// loop, which cannot batch a set it does not have.
 				return false
 			case *types.Pointer:
 				if _, array := underlying.Elem().Underlying().(*types.Array);
@@ -207,24 +237,60 @@ func (c queryLoopChecker) unbounded(node ast.Node) bool {
 			// iterations are separated by waits, not one pass over a set.
 			return false
 		}
-		condition, _ := ast.Unparen(loop.Cond).(*ast.BinaryExpr)
-		if condition == nil {
-			return true
-		}
-		switch condition.Op {
-		case token.LSS, token.LEQ, token.GTR, token.GEQ, token.NEQ:
-		default:
-			return true
-		}
-		return !c.isIntegerConstant(condition.X) && !c.isIntegerConstant(condition.Y)
+		return !c.constantCounter(loop)
 	default:
 		return true
 	}
 }
 
-func (c queryLoopChecker) isIntegerConstant(expression ast.Expr) bool {
+// maximumConstantIterations is the largest constant-bounded counter loop the
+// rule treats as statically small.
+const maximumConstantIterations = 100
+
+// constantCounter reports whether the loop initializes a counter to an
+// integer constant and compares that counter with another integer constant
+// at most maximumConstantIterations apart, as in for i := 0; i < 3; i++.
+func (c queryLoopChecker) constantCounter(loop *ast.ForStmt) bool {
+	initialization, _ := loop.Init.(*ast.AssignStmt)
+	if initialization == nil || len(initialization.Lhs) != 1 || len(initialization.Rhs) != 1 {
+		return false
+	}
+	counter, _ := ast.Unparen(initialization.Lhs[0]).(*ast.Ident)
+	start := c.integerConstant(initialization.Rhs[0])
+	condition, _ := ast.Unparen(loop.Cond).(*ast.BinaryExpr)
+	if counter == nil || start == nil || condition == nil {
+		return false
+	}
+	switch condition.Op {
+	case token.LSS, token.LEQ, token.GTR, token.GEQ, token.NEQ:
+	default:
+		return false
+	}
+	object := c.info.ObjectOf(counter)
+	var limit constant.Value
+	if left, ok := ast.Unparen(condition.X).(*ast.Ident);
+		ok && c.info.ObjectOf(left) == object {
+		limit = c.integerConstant(condition.Y)
+	} else if right, ok := ast.Unparen(condition.Y).(*ast.Ident);
+		ok && c.info.ObjectOf(right) == object {
+		limit = c.integerConstant(condition.X)
+	}
+	if object == nil || limit == nil {
+		return false
+	}
+	distance := constant.BinaryOp(limit, token.SUB, start)
+	if constant.Sign(distance) < 0 {
+		distance = constant.UnaryOp(token.SUB, distance, 0)
+	}
+	return constant.Compare(distance, token.LEQ, constant.MakeInt64(maximumConstantIterations))
+}
+
+func (c queryLoopChecker) integerConstant(expression ast.Expr) constant.Value {
 	value := c.info.Types[ast.Unparen(expression)].Value
-	return value != nil && value.Kind() == constant.Int
+	if value == nil || value.Kind() != constant.Int {
+		return nil
+	}
+	return value
 }
 
 // packageVariable reports whether the expression names a package-level

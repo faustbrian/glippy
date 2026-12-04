@@ -30,17 +30,21 @@ The rule reports a direct method call, from the method name through the
 closing parenthesis, inside the body of a `for` or `range` loop when:
 
 - the method is `Query`, `QueryContext`, `QueryRow`, `QueryRowContext`,
-  `Exec`, or `ExecContext` on `database/sql` `DB`, `Tx`, `Conn`, or `Stmt`,
-  or `Query`, `QueryRow`, or `Exec` on pgx v5 `Conn` or `Tx` or pgxpool
-  `Pool`, `Conn`, or `Tx`; and
+  `Exec`, or `ExecContext` on `database/sql` `DB`, `Tx`, or `Stmt`, one of
+  the `Context` variants on `database/sql` `Conn`, or `Query`, `QueryRow`, or
+  `Exec` on pgx v5 `Conn` or `Tx` or pgxpool `Pool`, `Conn`, or `Tx`,
+  including methods promoted through embedding; and
 - the loop iterates over a set whose size is not statically small.
 
 A loop counts as statically small when it ranges over a composite literal,
 an array or pointer to an array, an integer constant, or a package-level
-variable, or when it is a three-clause loop whose condition compares with a
-constant. A loop without a condition is a polling or worker loop and is not
-reported. A query inside a function literal is not reported, because the
-literal may run elsewhere. A nested loop that is itself reported owns its
+variable, or when it initializes a counter to an integer constant and
+compares that counter with another integer constant at most 100 away. Worker
+loops that range over a channel or have no condition are not reported;
+polling loops with a condition, such as `for ctx.Err() == nil`, still are. A
+query inside a function literal is reported only when the literal is called
+where it appears, outside `go` and `defer` statements, because other literals
+may run elsewhere. A nested loop that is itself reported owns its
 queries, so each call is reported once; a query inside a statically small
 loop nested in a reported loop is reported for the outer loop.
 
@@ -48,10 +52,16 @@ loop nested in a reported loop is reported for the outer loop.
 
 These do not report, and each has a fixture: a single query over the set;
 ranges over a composite literal, a package-level migration list, an array, a
-pointer to an array, and an integer constant; three-clause loops bounded by a
-constant in either direction; a polling loop without a condition; queries in
-closures created in a loop; queuing into a `pgx.Batch`; `Tx.Commit`; and look-
-alike `Exec` methods on other types and `Rows.Scan`.
+pointer to an array, and an integer constant; constant counter loops in
+either direction; a polling loop without a condition; ranges over a channel
+and a ticker; queries in closures stored, started with `go`, or deferred in a
+loop; queuing into a `pgx.Batch`; `Tx.Commit`; and look-alike `Exec` methods
+on other types and `Rows.Scan`. Positive fixtures also cover queue drains
+with `for len(q) > 0`, reverse loops from `len(ids) - 1`, ranges over a
+run-time integer and a function iterator, immediately called literals, an
+unbounded loop inside a constant counter loop, a counter loop with a bound
+over 100, a condition-based polling loop, a loop inside a closure, embedded
+`*sql.DB` receivers, and pgxpool `Conn` and `Tx`.
 
 ## False-Positive Boundary
 
@@ -75,13 +85,14 @@ handling.
 ## Frequency, Cost, And Dogfood
 
 Over the private application monorepo's applications and the reusable `go-*`
-modules, the rule reports 19 production and 41 test sites. The survey's
+modules, the rule reports 20 production and 41 test sites. The survey's
 estimate of 100 matched any query call by name; most application queries go
 through wrappers the rule does not follow. Of the production sites, 15 are in
 legacy import and migration tools for forex, location, and postal, which run
 offline and loop over imported records or short lists of tables and
-statements. The other four write one row per dependency in `go-sequencer`'s
-store and one row per replayed record in `go-transactional-outbox`'s store.
+statements. Four write one row per dependency in `go-sequencer`'s store and
+one row per replayed record in `go-transactional-outbox`'s store, and one
+probes slug candidates one query at a time in location's source store.
 All are real instances of the pattern, and none is a correctness defect, so
 none is filed.
 

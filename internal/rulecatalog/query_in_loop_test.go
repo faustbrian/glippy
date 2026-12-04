@@ -78,6 +78,14 @@ func (*Pool) QueryRow(context.Context, string, ...any) pgx.Row { return nil }
 func (*Pool) Exec(context.Context, string, ...any) (int64, error) { return 0, nil }
 
 func (*Pool) SendBatch(context.Context, *pgx.Batch) error { return nil }
+
+type Conn struct{}
+
+func (*Conn) Exec(context.Context, string, ...any) (int64, error) { return 0, nil }
+
+type Tx struct{}
+
+func (*Tx) QueryRow(context.Context, string, ...any) pgx.Row { return nil }
 `,
 	)
 	for name, content := range files {
@@ -171,6 +179,45 @@ func boundedInsideUnbounded(ctx context.Context, db *sql.DB, ids []int) {
 		}
 	}
 }
+
+type repository struct{ *sql.DB }
+
+func shapes(ctx context.Context, repo repository, conn *pgxpool.Conn, tx *pgxpool.Tx, ids []int, queue []int, count int, each func(func(int) bool)) {
+	for len(queue) > 0 {
+		queue = queue[1:]
+		_, _ = repo.ExecContext(ctx, "DELETE FROM q")
+	}
+	for i := len(ids) - 1; i >= 0; i-- {
+		_, _ = conn.Exec(ctx, "DELETE FROM r WHERE id = $1", ids[i])
+	}
+	for i := range count {
+		_ = tx.QueryRow(ctx, "SELECT $1", i)
+	}
+	for id := range each {
+		func() {
+			_, _ = repo.ExecContext(ctx, "SELECT $1", id)
+		}()
+	}
+	for i := 0; i < 3; i++ {
+		for _, id := range ids {
+			_, _ = repo.ExecContext(ctx, "SELECT $2", i, id)
+		}
+	}
+	for i := 0; i < 1000; i++ {
+		_, _ = repo.ExecContext(ctx, "SELECT $3", i)
+	}
+	for ctx.Err() == nil {
+		_, _ = repo.ExecContext(ctx, "SELECT 4")
+	}
+}
+
+func inClosure(ctx context.Context, db *sql.DB, ids []int) func() {
+	return func() {
+		for _, id := range ids {
+			_, _ = db.ExecContext(ctx, "SELECT $5", id)
+		}
+	}
+}
 `
 	root := queryInLoopModule(t, map[string]string{"sample/sample.go": input})
 	result := runQueryInLoop(t, root, rules.SeverityWarn)
@@ -190,6 +237,14 @@ func boundedInsideUnbounded(ctx context.Context, db *sql.DB, ids []int) {
 		"Query(ctx, \"SELECT 2\")",
 		"ExecContext(ctx, \"DELETE FROM t WHERE id = $1\", id)",
 		"ExecContext(ctx, \"DELETE FROM \"+table+\" WHERE id = $1\", id)",
+		"ExecContext(ctx, \"DELETE FROM q\")",
+		"Exec(ctx, \"DELETE FROM r WHERE id = $1\", ids[i])",
+		"QueryRow(ctx, \"SELECT $1\", i)",
+		"ExecContext(ctx, \"SELECT $1\", id)",
+		"ExecContext(ctx, \"SELECT $2\", i, id)",
+		"ExecContext(ctx, \"SELECT $3\", i)",
+		"ExecContext(ctx, \"SELECT 4\")",
+		"ExecContext(ctx, \"SELECT $5\", id)",
 	}
 	wantMethods := []string{
 		"sql.DB.QueryRowContext",
@@ -202,6 +257,14 @@ func boundedInsideUnbounded(ctx context.Context, db *sql.DB, ids []int) {
 		"pgx.Conn.Exec",
 		"pgx.Tx.QueryRow",
 		"pgxpool.Pool.Query",
+		"sql.DB.ExecContext",
+		"sql.DB.ExecContext",
+		"sql.DB.ExecContext",
+		"pgxpool.Conn.Exec",
+		"pgxpool.Tx.QueryRow",
+		"sql.DB.ExecContext",
+		"sql.DB.ExecContext",
+		"sql.DB.ExecContext",
 		"sql.DB.ExecContext",
 		"sql.DB.ExecContext",
 	}
@@ -293,8 +356,21 @@ func closures(ctx context.Context, db *sql.DB, ids []int) []func() {
 	var later []func()
 	for _, id := range ids {
 		later = append(later, func() { _, _ = db.ExecContext(ctx, "SELECT $1", id) })
+		go func() { _, _ = db.ExecContext(ctx, "SELECT $1", id) }()
+		defer func() { _, _ = db.ExecContext(ctx, "SELECT $1", id) }()
 	}
 	return later
+}
+
+type job struct{ id int }
+
+func workers(ctx context.Context, db *sql.DB, jobs <-chan job, ticker *time.Ticker) {
+	for item := range jobs {
+		_, _ = db.ExecContext(ctx, "UPDATE jobs SET done = true WHERE id = $1", item.id)
+	}
+	for range ticker.C {
+		_, _ = db.ExecContext(ctx, "DELETE FROM sessions WHERE expires < now()")
+	}
 }
 
 func batched(ctx context.Context, pool *pgxpool.Pool, tx pgx.Tx, ids []int) {
