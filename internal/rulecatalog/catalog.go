@@ -59,6 +59,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewInconsistentReceiverNameRule(),
 		rules.NewImpossibleComparisonRule(),
 		rules.NewIneffectiveAssignmentRule(),
+		rules.NewIneffectiveRecoverRule(),
 		rules.NewInvalidBinaryWriteRule(),
 		rules.NewInvalidRandomBoundRule(),
 		rules.NewInvalidRegexpRule(),

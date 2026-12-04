@@ -70,6 +70,7 @@ the documented compatibility policy.
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
 - [ineffective-assignment](#ineffective-assignment)
 - [ineffective-break](#ineffective-break)
+- [ineffective-recover](#ineffective-recover)
 - [ineffective-url-query-mutation](#ineffective-url-query-mutation)
 - [ineffective-value-receiver-assignment](#ineffective-value-receiver-assignment)
 - [inefficient-io-string-write](#inefficient-io-string-write)
@@ -3448,6 +3449,59 @@ for {
 		break loop
 	}
 }
+```
+
+## ineffective-recover
+
+detects recover calls that are not made directly by a deferred function
+
+recover stops a panic only when a deferred function calls it directly. Called from a function
+literal that is invoked immediately or started with go, or deferred itself as defer recover(), it
+always returns nil, so the panic keeps unwinding and crashes the program even though the code looks
+like it handles it. Effective Go states that recover is only useful inside deferred functions, and
+the specification makes the return value nil whenever recover was not called directly by a deferred
+function.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A recover call in a named function or method is not reported, because the function may be deferred
+  by name elsewhere.
+- A recover call in a function literal that is stored, passed as an argument, or returned is not
+  reported, because the literal may be deferred later.
+- No fix is offered because moving the recover call into the deferred function can change which
+  panics are stopped.
+
+### Example: Call recover directly in the deferred function
+
+**Incorrect**
+
+```go
+defer func() { handle := func() { if r := recover(); r != nil { log.Print(r) } }; handle() }()
+```
+
+**Correct**
+
+```go
+defer func() { if r := recover(); r != nil { log.Print(r) } }()
 ```
 
 ## ineffective-url-query-mutation
