@@ -29,6 +29,7 @@ func (constantOrUnreadParameterRule) Metadata() Metadata {
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		Categories: []Category{CategoryMaintainability},
+		TargetMatrix: TargetMatrixMerge{Intersect: true},
 		KnownLimitations: []string{
 			"Only unexported package-level functions are checked; methods may need their signature to satisfy an interface.",
 			"A function used as a value, such as a callback or a variable's initializer, keeps its signature and is not checked.",
@@ -36,7 +37,7 @@ func (constantOrUnreadParameterRule) Metadata() Metadata {
 			"Functions in build-constrained files, which may have other implementations, functions named by go:linkname or exported to cgo, stub bodies that only panic, and zero-sized or underscore-named parameters are not checked.",
 			"Callers that Go cannot see, such as assembly or another package's go:linkname pull, are not counted.",
 			"A parameter passed only to the function's own recursive call counts as read.",
-			"Calls in files the current build tags exclude are not seen, so a parameter or result used only there is reported.",
+			"Calls in files the build selection excludes are not seen, so a parameter or result used only there is reported unless analysis.targets adds a target that compiles them; a target matrix reports only what every target compiling the file reports.",
 			"No fix is offered because changing a signature changes every call site and may be part of a larger design.",
 		},
 		Examples: []Example{
