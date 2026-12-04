@@ -25,24 +25,37 @@ function. No Glippy rule checks it.
 
 The rule checks function literals passed directly to `sort.Slice`,
 `sort.SliceStable`, and `sort.SliceIsSorted`, and `Less(int, int) bool`
-methods of types that also have `Len` and `Swap` methods. It reports a `<=` or
-`>=` comparison that is a returned expression, or an operand of an `&&` or
-`||` chain in one, outside nested calls and function literals. A non-strict
-tie-breaker, as in `a.x < b.x || (a.x == b.x && a.y <= b.y)`, is reported too,
-because equal elements still compare less.
+methods of types that also have `Len` and `Swap` methods, including generic
+types and promoted methods. It reports a `<=` or `>=` comparison, or a negated
+`<` or `>`, whose one operand refers to the first index parameter and the other
+to the second, when it is a returned expression, the condition of an `if`
+whose body is `return true`, or an operand of an `&&` or `||` chain in either,
+outside nested calls and function literals. A non-strict tie-breaker, as in
+`a.x < b.x || (a.x == b.x && a.y <= b.y)`, is reported too, because equal
+elements still compare less.
+
+Comparisons against a threshold, as in the partition comparator
+`p[i] >= urgent && p[j] < urgent`, are a valid strict weak ordering and are
+not reported. A comparison whose `&&` chain also compares the same operands
+with `!=`, `<`, or `>` excludes equal elements and is not reported either.
 
 ## Near Misses
 
 These do not report, and each has a fixture: strict comparisons; less
 functions passed as values or built from helper calls; `<=` in a nested
-function literal; three-way `slices.SortFunc` comparators; `sort.Search`
-predicates, which are not orderings; `Less` methods on types without `Len`
-and `Swap`, or with another signature; and a `<=` stored in a variable before
-the return.
+function literal or a nested call; partition comparators against a
+threshold; `a <= b && a != b`; comparisons of one element with itself;
+three-way `slices.SortFunc` comparators; `sort.Search` predicates, which are
+not orderings; `Less` methods on types without `Len` and `Swap`, or with
+another signature; and a `<=` stored in a variable before the return.
+Positive fixtures also cover negated comparisons, `if` conditions returning
+true, multi-line comparisons, parenthesized literals, an aliased `sort`
+import, generic and pointer-receiver types, and promoted `Len` and `Swap`.
 
 ## False-Positive Boundary
 
-A report is a less function that answers true for equal elements. It is
+A report is a less function that answers true when its two elements are
+equal in the compared key. It is
 harmless only when the sorted values are unique, which a reasoned suppression
 can state; `<` gives the same result for unique values.
 

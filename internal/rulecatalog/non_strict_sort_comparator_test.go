@@ -55,6 +55,38 @@ func (b *byName) Len() int { return len(b.items) }
 func (b *byName) Swap(i, j int) { b.items[i], b.items[j] = b.items[j], b.items[i] }
 
 func (b *byName) Less(i, j int) bool { return b.items[i].name >= b.items[j].name }
+
+func negatedAndIf(items []item) {
+	sort.Slice((items), func(i, j int) bool { return !(items[i].rank > items[j].rank) })
+	sort.Slice(items, func(a, b int) bool {
+		if items[a].name <=
+			items[b].name {
+			return true
+		}
+		return false
+	})
+}
+
+type ordered[T int | string] []T
+
+func (o ordered[T]) Len() int { return len(o) }
+
+func (o *ordered[T]) Swap(i, j int) {}
+
+func (o ordered[T]) Less(i, j int) bool { return o[j] >= o[i] }
+
+type base struct{}
+
+func (base) Len() int { return 0 }
+
+func (base) Swap(i, j int) {}
+
+type embedded struct {
+	base
+	values []int
+}
+
+func (e embedded) Less(i, j int) bool { return e.values[i] <= e.values[j] }
 `
 	result := runOnePedanticRule(t, "non-strict-sort-comparator", input)
 	want := []string{
@@ -63,8 +95,12 @@ func (b *byName) Less(i, j int) bool { return b.items[i].name >= b.items[j].name
 		"items[i].name <= items[j].name",
 		"b[i].rank <= b[j].rank",
 		"b.items[i].name >= b.items[j].name",
+		"!(items[i].rank > items[j].rank)",
+		"items[a].name <=\n\t\t\titems[b].name",
+		"o[j] >= o[i]",
+		"e.values[i] <= e.values[j]",
 	}
-	operators := []string{"<=", ">=", "<=", "<=", ">="}
+	operators := []string{"<=", ">=", "<=", "<=", ">=", "<=", "<=", ">=", "<="}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
 		t.Fatalf("non-strict-sort-comparator result = %#v", result)
@@ -132,6 +168,21 @@ func strict(items []item, other func(i, j int) bool) {
 	})
 	_ = sort.Search(len(items), func(i int) bool { return items[i].rank >= 3 })
 }
+
+type job struct{ priority int }
+
+func partitions(jobs []job, urgent int, items []item) {
+	sort.SliceStable(jobs, func(i, j int) bool {
+		return jobs[i].priority >= urgent && jobs[j].priority < urgent
+	})
+	sort.Slice(items, func(i, j int) bool {
+		return items[i].rank <= items[j].rank && items[i].rank != items[j].rank
+	})
+	sort.Slice(items, func(i, j int) bool { return check(items[i].rank <= items[j].rank) })
+	sort.Slice(items, func(i, j int) bool { return items[i].rank <= items[i].rank+1 })
+}
+
+func check(value bool) bool { return value }
 
 type notSortable []item
 

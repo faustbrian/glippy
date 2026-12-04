@@ -7062,9 +7062,12 @@ None.
 
 - Only function literals passed directly to sort.Slice, sort.SliceStable, or sort.SliceIsSorted, and
   Less methods with the sort.Interface signature on types that also have Len and Swap, are checked.
-- A <= or >= comparison is reported when it is a returned expression or an operand of && and || in
-  one, outside nested calls and function literals; less functions built from helpers or stored in
-  variables are not followed.
+- A <= or >= comparison, or a negated < or >, is reported when one operand refers to the first index
+  parameter and the other to the second, and it is a returned expression, the condition of an if
+  whose body is return true, or an operand of && and || in either, outside nested calls and function
+  literals. Comparisons against a threshold, as in partition comparators, and comparisons whose &&
+  chain also requires the operands to differ are not reported; less functions built from helpers or
+  stored in variables are not followed.
 - No fix is offered because the tie-breaking order is a program decision.
 
 ### Example: Use a strict comparison
