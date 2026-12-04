@@ -51,6 +51,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDeprecatedIOUtilRule(),
 		rules.NewDirectPanicRule(),
 		rules.NewDiscardedErrorRule(),
+		rules.NewDiscardedPureResultRule(),
 		rules.NewDuplicatedSentinelErrorRule(),
 		rules.NewEmptyBranchRule(),
 		rules.NewEmptyDeprecationNoticeRule(),
