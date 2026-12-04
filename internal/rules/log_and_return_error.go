@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 )
@@ -42,25 +43,35 @@ var logAndReturnLoggerMethods = []string{
 	"Debug",
 	"DebugContext",
 	"Debugf",
+	"Debugln",
 	"Debugw",
 	"Error",
 	"ErrorContext",
 	"Errorf",
+	"Errorln",
 	"Errorw",
 	"Info",
 	"InfoContext",
 	"Infof",
+	"Infoln",
 	"Infow",
 	"Log",
 	"Logf",
+	"Logln",
+	"Logw",
 	"Print",
 	"Printf",
 	"Println",
+	"Trace",
+	"Tracef",
+	"Traceln",
 	"Warn",
 	"WarnContext",
 	"Warnf",
 	"Warning",
 	"Warningf",
+	"Warningln",
+	"Warnln",
 	"Warnw",
 }
 
@@ -77,7 +88,9 @@ func (logAndReturnErrorRule) Metadata() Metadata {
 		Categories: []Category{CategorySuspicious, CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only a logging call statement followed by a return statement in the same block is reported; a return after the block, a bare return of named results, or a log call in a helper is not followed.",
-			"Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and leveled methods such as Error, Errorf, Errorw, Warn, Info, and Debug on types named Logger, SugaredLogger, or Entry; chained builders such as zerolog events are not recognized.",
+			"Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain as in logger.With(\"err\", err).Error(...); third-party package-level functions such as logrus.Errorf, interfaces that only embed another logger interface, and builders such as zerolog events are not recognized.",
+			"Any statement list is checked, not only an if err != nil body, so logging a possibly nil error and then returning it is reported too.",
+			"Error-typed struct fields are not followed, and an error variable that is reassigned or has its address taken between the logging call and the return is treated as a different error.",
 			"A returned result counts when it has an error type and mentions the logged error variable, so a return that converts the error into a different error built from it is reported.",
 			"No fix is offered because whether to keep the log or the return is a design decision.",
 		},
@@ -115,13 +128,24 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	var order []types.Object
 	findings := make([]Finding, 0)
 	for _, statement := range statements {
+		for _, object := range errorVariablesWritten(info, statement) {
+			if _, seen := loggedErrors[object]; seen {
+				delete(loggedErrors, object)
+				order = slices.DeleteFunc(
+					order,
+					func(candidate types.Object) bool {
+						return candidate == object
+					},
+				)
+			}
+		}
 		switch value := statement.(type) {
 		case *ast.ExprStmt:
 			call, _ := ast.Unparen(value.X).(*ast.CallExpr)
 			if call == nil || !logAndReturnLoggingCall(info, call) {
 				continue
 			}
-			for _, argument := range call.Args {
+			for _, argument := range append([]ast.Expr{call.Fun}, call.Args...) {
 				for _, identifier := range errorVariablesIn(info, argument) {
 					object := info.Uses[identifier]
 					if _, seen := loggedErrors[object]; !seen {
@@ -195,6 +219,48 @@ func errorVariablesIn(info *types.Info, expression ast.Expr) []*ast.Ident {
 		},
 	)
 	return identifiers
+}
+
+// errorVariablesWritten returns the error-typed variables that the statement
+// may replace: assignment and range targets and operands of &, without
+// entering function literals.
+func errorVariablesWritten(info *types.Info, statement ast.Stmt) []types.Object {
+	var written []types.Object
+	record := func(expression ast.Expr) {
+		identifier, _ := ast.Unparen(expression).(*ast.Ident)
+		if identifier == nil {
+			return
+		}
+		if variable, _ := info.ObjectOf(identifier).(*types.Var); variable != nil {
+			written = append(written, variable)
+		}
+	}
+	ast.Inspect(
+		statement,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.AssignStmt:
+				for _, target := range value.Lhs {
+					record(target)
+				}
+			case *ast.RangeStmt:
+				if value.Key != nil {
+					record(value.Key)
+				}
+				if value.Value != nil {
+					record(value.Value)
+				}
+			case *ast.UnaryExpr:
+				if value.Op == token.AND {
+					record(value.X)
+				}
+			}
+			return true
+		},
+	)
+	return written
 }
 
 func logAndReturnLoggingCall(info *types.Info, call *ast.CallExpr) bool {

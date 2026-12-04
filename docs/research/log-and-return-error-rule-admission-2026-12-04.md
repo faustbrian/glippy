@@ -31,11 +31,20 @@ covers it.
 ## Contract
 
 In a block, `case` clause, or `select` clause, the rule reports a logging
-call statement, at its source range, when one of its arguments mentions a
-variable of an error type and a later `return` statement in the same
-statement list has a result of an error type that mentions the same
+call statement, at its source range, when its arguments or the receiver
+chain before the method, as in `logger.With("err", err).Error(...)`,
+mention a variable of an error type and a later `return` statement in the
+same statement list has a result of an error type that mentions the same
 variable. Mentions include wrapping, such as `fmt.Errorf("...: %w", err)`,
-`slog.Any("error", err)`, and `err.Error()`.
+`slog.Any("error", err)`, and `err.Error()`. A variable that a statement in
+between assigns, uses as a range target, or takes the address of is treated
+as a different error and is not reported. Struct fields are not followed.
+
+The survey's prototype looked only inside `if err != nil` blocks. The rule
+checks any statement list, because logging an error and then returning it is
+double handling wherever it happens, including an unconditional
+`logger.Debug("done", "err", err); return err`. The dogfood run of this
+wider shape found no hits.
 
 Logging calls are:
 
@@ -43,16 +52,21 @@ Logging calls are:
   methods;
 - the `log/slog` level functions and `Log` and `LogAttrs`, as functions or
   `*slog.Logger` methods; and
-- methods named `Debug`, `Info`, `Warn`, `Warning`, `Error`, `Print`,
-  `Println`, `Log`, and their `f`, `w`, and `Context` forms, on a named type
-  or interface called `Logger`, `SugaredLogger`, or `Entry`, which covers zap,
-  logrus, and our own logger interfaces.
+- methods named `Trace`, `Debug`, `Info`, `Warn`, `Warning`, `Error`,
+  `Print`, `Log`, and their `f`, `ln`, `w`, and `Context` forms where they
+  exist, on a named type or interface called `Logger`, `SugaredLogger`, or
+  `Entry`, which covers the zap and logrus logger methods and our own logger
+  interfaces. Third-party package-level functions, such as `logrus.Errorf`,
+  and interfaces that only embed another logger interface are not
+  recognized.
 
 ## Near Misses
 
 These do not report, and each has a fixture: logging without returning,
 returning without logging, returning a different sentinel after logging,
-logging one error and returning another, `log.Fatal`, look-alike `Printf`
+logging one error and returning another, an error reassigned or passed by
+address between the log and the return, error-typed struct fields,
+`log.Fatal`, look-alike `Printf`
 methods on other types, other methods on a type named `Logger`,
 `fmt.Println`, a return before the log call, a return after the enclosing
 block, an error captured only by a returned function literal, and a returned
@@ -62,8 +76,9 @@ block, an error captured only by a returned function literal, and a returned
 
 A report is the shape every source forbids. A codebase that deliberately
 logs at the boundary where it also returns, for example for an audit trail,
-needs a reasoned suppression. A type named `Logger` whose `Error` method is
-not a logging call would be a false positive; none was seen.
+needs a reasoned suppression. A type named `Logger`, `SugaredLogger`, or `Entry` whose
+`Error` or `Info` method is not a logging call would be a false positive;
+none was seen.
 
 ## Preset
 

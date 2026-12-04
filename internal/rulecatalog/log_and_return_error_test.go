@@ -61,6 +61,14 @@ func structured(std *log.Logger) error {
 	}
 }
 
+func chained(logger *slog.Logger) error {
+	if err := load(); err != nil {
+		logger.With("error", err).Error("load failed")
+		return err
+	}
+	return nil
+}
+
 func custom(logger Logger) error {
 	if err := load(); err != nil {
 		logger.Errorf("load: %v", err)
@@ -81,6 +89,7 @@ func custom(logger Logger) error {
 			`logger.ErrorContext(ctx, "load failed", slog.Any("error", err))`,
 			`slog.Error("load failed", "error", err.Error())`,
 			`std.Println(err)`,
+			`logger.With("error", err).Error("load failed")`,
 			`logger.Errorf("load: %v", err)`,
 		},
 	)
@@ -192,6 +201,33 @@ func fatal() error {
 		return err
 	}
 	return nil
+}
+
+func reassigned() (int, error) {
+	value := 0
+	if err := load(); err != nil {
+		log.Printf("primary: %v", err)
+		value, err = 1, load()
+		return value, err
+	}
+	return value, nil
+}
+
+func addressed(fill func(*error)) error {
+	err := load()
+	if err != nil {
+		log.Print(err)
+		fill(&err)
+		return err
+	}
+	return nil
+}
+
+type pair struct{ err error }
+
+func fields(a, b pair) error {
+	log.Print(a.err)
+	return b.err
 }
 
 func message() (string, error) {
