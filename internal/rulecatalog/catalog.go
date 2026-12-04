@@ -123,6 +123,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewStaticWorkerPoolRule(),
 		rules.NewStringRuneTruncationRule(),
 		rules.NewSubsumedConditionRule(),
+		rules.NewTautologicalComparisonRule(),
 		rules.NewSuspiciousRangeRule(),
 		rules.NewTestContextNotTContextRule(),
 		rules.NewTimerChannelLenRule(),
