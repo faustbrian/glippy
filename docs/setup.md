@@ -1,0 +1,329 @@
+# Setting Up Glippy In A Repository
+
+This guide takes a Go repository from no Glippy configuration to a CI gate.
+Follow the steps in order. Each step names the file it changes and the command
+that confirms it worked. Run every command from the repository root, the
+directory that holds `go.mod` or `go.work`.
+
+## 1. Install A Pinned Version
+
+```sh
+go install github.com/faustbrian/glippy/cmd/glippy@v1.2.0
+glippy version
+```
+
+`go install` needs Go 1.27. Glippy checks source for Go 1.25 through 1.27 and
+runs on macOS and Linux. Every developer and CI job should use the same
+version; formatting and findings can change between releases.
+
+## 2. Create The Configuration
+
+```sh
+glippy init --profile=recommended
+glippy config check .
+```
+
+`glippy init` writes `.glippy.toml` and refuses to overwrite an existing file.
+It produces:
+
+```toml
+version = 1
+
+[format]
+line-width = 100
+tab-width = 8
+
+[lint]
+profile = "recommended"
+warnings-as-errors = false
+```
+
+`glippy config check .` prints `configuration valid: <path>` when the file
+loads. Unknown keys, unknown rule IDs and invalid values fail with the line and
+column of the problem.
+
+## 3. Choose A Profile
+
+A profile selects a curated set of rule groups. Set it with `profile` under
+`[lint]`:
+
+| Profile | Enables | Use it when |
+| --- | --- | --- |
+| `default` | `correctness` | You want only findings that are almost certainly bugs. |
+| `recommended` | `correctness` plus a reviewed low-noise `suspicious` set | Most repositories. This is the suggested starting point. |
+| `strict` | `correctness`, `suspicious`, `performance`, `complexity`, `style` | The codebase is already clean under `recommended`. |
+| `pedantic` | `strict` plus `pedantic` | You want every stylistic simplification. |
+
+The [rule index](rules.md) shows which profiles enable each rule. To compare
+profiles on your code before choosing, run `glippy lint` against a temporary
+configuration:
+
+```sh
+for profile in default recommended strict pedantic; do
+  printf 'version = 1\n\n[lint]\nprofile = "%s"\n' "$profile" > /tmp/glippy-$profile.toml
+  echo "$profile: $(glippy lint --config /tmp/glippy-$profile.toml --reporter=short ./... | wc -l) lines"
+done
+```
+
+`profile` cannot be combined with `preset` or `presets`. To pick groups by hand
+instead of using a profile, replace `profile` with a list:
+
+```toml
+[lint]
+presets = ["correctness", "suspicious", "performance"]
+```
+
+## 4. Adjust Individual Rules
+
+`[lint.rules]` sets one rule's severity to `off`, `warn` or `error`. It applies
+after the profile, so it can both add and remove rules:
+
+```toml
+[lint.rules]
+nilness = "off"              # turn off a rule the profile enables
+discarded-error = "warn"     # add a rule from a group the profile leaves out
+excessive-nesting = "error"  # add a rule and make it fail as an error
+```
+
+Rules with options take them from `[lint.rule-options."<rule>"]`. The rule's
+entry in the [catalog](lint-rules.md), or `glippy explain <rule>`, lists its
+options and defaults:
+
+```toml
+[lint.rule-options."excessive-nesting"]
+maximum = 4
+```
+
+To relax rules for part of the tree, such as tests or fixtures, add path
+overrides. Later entries win:
+
+```toml
+[[lint.overrides]]
+paths = ["**/*_test.go", "testdata/**"]
+
+[lint.overrides.rules]
+discarded-error = "off"
+```
+
+## 5. Enable Restriction Rules
+
+Restriction rules enforce choices that are right for some codebases and wrong
+for others, such as banning `panic` or requiring documentation on exported
+API. No profile enables them, and the group cannot be enabled as a whole.
+Enable each one by ID:
+
+```toml
+[lint.rules]
+direct-panic = "error"
+context-todo = "warn"
+exported-api-documentation = "warn"
+
+[lint.rule-options."exported-api-documentation"]
+include-main = true
+```
+
+Most restriction rules skip test files unless their `include-tests` option is
+`true`. The [restriction section of the rule index](rules.md#restriction)
+lists them all.
+
+## 6. Enable Policy Rules
+
+Policy rules check organization rules such as import boundaries, denied
+modules or package layouts. Each one is enabled by its quoted ID in
+`[lint.rules]` and reads its settings from `[lint.policy]`. Configuring a
+`[lint.policy]` key on its own enables nothing.
+
+```toml
+[lint.rules]
+"lifecycle/no-init" = "warn"
+"architecture/module-dependency-deny" = "error"
+
+[[lint.policy.denied-modules]]
+module = "github.com/pkg/errors"
+reason = "use the standard errors package"
+
+[lint.policy.promotions."architecture/module-dependency-deny"]
+version = "1.0.0"
+evidence = "no findings on main"
+```
+
+A policy rule set to `error` needs a promotion record under
+`[lint.policy.promotions."<rule>"]` with a semantic `version` and non-empty
+`evidence`. Rules left at `warn` need none. The
+[configuration reference](spec/configuration.md#organization-policy) lists
+every `[lint.policy]` key, and the [policy section of the rule
+index](rules.md#policy) lists the rules.
+
+## 7. Format The Repository
+
+```sh
+glippy fmt --diff .
+glippy fmt --write .
+glippy fmt --check .
+```
+
+`fmt` takes files and directories and recurses into directories. Glippy must be
+the only formatter for the files it owns: remove gofmt, gofumpt or golines
+from editor save hooks, Makefiles and CI in the same change. The
+[migration guide](migration-from-go-formatters.md) explains the differences.
+
+## 8. Fix What Can Be Fixed
+
+```sh
+glippy lint --fix ./...
+glippy lint --fix-suggestions --diff ./...
+```
+
+`--fix` applies safe fixes only. Suggestion and unsafe fixes need
+`--fix-suggestions` or `--fix-unsafe`; add `--diff` to preview them without
+writing. Every fix is validated before any file is replaced.
+
+## 9. Record Existing Findings In A Baseline
+
+If findings remain that you won't fix now, record them so CI fails only on new
+ones:
+
+```sh
+glippy lint --generate-baseline=.glippy-baseline.json ./...
+```
+
+Then point the configuration at it:
+
+```toml
+[lint.baseline]
+path = ".glippy-baseline.json"
+report-stale = true
+```
+
+Commit both files. A baselined finding stays hidden until its source changes.
+With `report-stale = true`, entries that no longer match anything are reported,
+so the baseline shrinks as code is fixed. Regenerate it with the same command
+after a deliberate cleanup. See [baselines](baselines.md) for expiry dates and
+the file format.
+
+An alternative for pull requests is to report only findings on changed lines,
+without a baseline: `glippy check --new-from=origin/main ./...`.
+
+## 10. Suppress Single Findings With A Reason
+
+For a finding that is intended, suppress that one rule at that one place and
+say why:
+
+```go
+//glippy:ignore direct-panic -- unreachable after the switch above validates kind
+panic("unknown kind")
+```
+
+| Directive | Scope |
+| --- | --- |
+| `//glippy:ignore <rule> -- <reason>` | The next line |
+| `//glippy:ignore-line <rule> -- <reason>` | The same line |
+| `//glippy:ignore-start <rule> -- <reason>` | Until `//glippy:ignore-end <rule>` |
+| `//glippy:ignore-file <rule> -- <reason>` | The whole file; place it before `package` |
+
+Each directive names exactly one rule; there is no way to suppress every rule.
+To make reasons mandatory:
+
+```toml
+[lint.suppressions]
+require-reason = true
+```
+
+Glippy reports suppressions that no longer match a finding. See
+[suppressions](suppressions.md) for ranges and expiry dates.
+
+## 11. Run It In CI
+
+`glippy check` reports formatting differences and lint findings together and
+never writes source. Exit code 0 means clean, 1 means findings, and any other
+nonzero code is a tool, source, configuration or filesystem failure that must
+also fail the job.
+
+GitHub Actions:
+
+```yaml
+name: Glippy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  glippy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - run: go install github.com/faustbrian/glippy/cmd/glippy@v1.2.0
+      - run: glippy check --reporter=github ./...
+```
+
+`--reporter=github` turns findings into pull request annotations. Other
+reporters are `text` (the default), `short`, `json` and `sarif`. A pre-commit
+hook can run the same command:
+
+```sh
+#!/bin/sh
+exec glippy check ./...
+```
+
+The [CI guide](ci-and-precommit.md) has a hardened GitHub Actions job with
+pinned action commits, a Woodpecker step and a versioned Git hook.
+
+## 12. Verify The Setup
+
+```sh
+glippy config check .
+glippy config show .
+glippy check ./...
+```
+
+`glippy config show .` prints the selected profile, every enabled rule with
+the reason it is enabled, rule options, the baseline and the suppression
+policy. Check that the rules you enabled appear there. `glippy check ./...`
+should exit 0 before you merge the configuration.
+
+## Complete Example
+
+A repository on the `recommended` profile, with two restriction rules, one
+policy rule, relaxed tests, mandatory suppression reasons and a baseline:
+
+```toml
+version = 1
+
+[format]
+line-width = 100
+tab-width = 8
+
+[lint]
+profile = "recommended"
+
+[lint.rules]
+discarded-error = "warn"
+direct-panic = "error"
+exported-api-documentation = "warn"
+"architecture/module-dependency-deny" = "warn"
+
+[[lint.policy.denied-modules]]
+module = "github.com/pkg/errors"
+reason = "use the standard errors package"
+
+[lint.suppressions]
+require-reason = true
+
+[lint.baseline]
+path = ".glippy-baseline.json"
+report-stale = true
+
+[[lint.overrides]]
+paths = ["**/*_test.go", "testdata/**"]
+
+[lint.overrides.rules]
+discarded-error = "off"
+```

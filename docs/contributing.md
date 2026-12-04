@@ -10,6 +10,35 @@ The Go toolchain frontend remains authoritative. Changes should extend
 `go/parser`, `go/ast`, `go/token`, `go/types`, `go/packages`, CFG, and SSA
 integration rather than introduce a parallel Go parser or type system.
 
+## Design Principles
+
+- **Go-native frontend.** Glippy builds on the standard parser, AST, token,
+  type checker, package loader, CFG, SSA and `go/analysis` packages.
+- **Deterministic layout.** A document IR selects one flat or canonical broken
+  form with bounded fit work. The formatter owns whitespace and layout; lint
+  rules own behavioral diagnostics and named source transformations. Semantic
+  refactors never hide inside formatting, and layout policy is not repeated as
+  lint findings.
+- **High-signal defaults.** `correctness` is the default group. Every other
+  group is an opt-in, nursery rules join no curated profile, and restriction
+  and policy rules are enabled only by exact ID.
+- **Demand-driven analysis.** Syntax-only work never builds types, CFG or SSA.
+  Deeper representations, no-return and nil/error summaries, and cross-package
+  effect facts are built once per package run and shared by every rule that
+  needs them.
+- **Safe source changes.** Fixes carry source identity and a safety class.
+  Conflicts, stale ranges and failed validation cannot write source. A fix may
+  declare the imports it needs, and the fix coordinator owns import collisions
+  and cleanup.
+- **One product, separate engines.** Formatting, diagnostics, fix
+  coordination, filesystem replacement and reporting each have one owner.
+
+Oxfmt and Oxlint are the product-experience references for a fast, focused,
+predictable formatter and linter, and Oxc for shared compiler-style
+infrastructure. The Go specification and the supported toolchains remain the
+syntax and semantic authority. Glippy does not copy ESLint's plugin
+architecture, configuration breadth or default product model.
+
 ## Package Ownership
 
 | Area | Owner |
@@ -136,14 +165,17 @@ Then:
    behavior meet the admission gate; and
 6. verify `glippy explain <rule-id>` renders the intended canonical documentation.
 
-Regenerate the published catalog after any built-in metadata change:
+Regenerate the published rule catalog and rule index after any built-in
+metadata or profile change:
 
 ```sh
 go generate ./internal/report
 ```
 
-The report package test compares `docs/lint-rules.md` byte-for-byte with a
-fresh render, so manually edited or stale rule documentation fails verification.
+The report package tests compare `docs/lint-rules.md` and `docs/rules.md`
+byte-for-byte with a fresh render, so manually edited or stale rule
+documentation fails verification. A new rule needs no README change: the rule
+index lists it automatically.
 
 Changes to suppression parsing, ownership, configuration, or reporting must
 update the public [suppression reference](suppressions.md) and the normative

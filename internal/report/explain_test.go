@@ -551,6 +551,26 @@ func TestPublishedRuleCatalogIsCurrent(t *testing.T) {
 	}
 }
 
+func TestPublishedRuleIndexIsCurrent(t *testing.T) {
+	t.Parallel()
+
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := report.RenderRuleIndexMarkdown(registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile("../../docs/rules.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatal("docs/rules.md is stale; run go generate ./internal/report")
+	}
+}
+
 func TestRenderRuleCatalogMarkdownLinksPolicyRulesToGitHubHeadingIDs(t *testing.T) {
 	t.Parallel()
 

@@ -101,6 +101,22 @@ func Profiles() []Profile {
 	return []Profile{ProfileDefault, ProfileRecommended, ProfileStrict, ProfilePedantic}
 }
 
+// ProfileSelection returns the complete groups and the additional exact rule
+// IDs that profile selects, as configuration resolution applies them.
+func ProfileSelection(profile Profile) ([]Preset, []string, error) {
+	if !ValidProfile(profile) {
+		return nil, nil, fmt.Errorf("unknown profile %q", profile)
+	}
+	var lint Lint
+	applyProfile(&lint, profile)
+	ids := make([]string, 0, len(lint.ProfileRules))
+	for id := range lint.ProfileRules {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return lint.Presets, ids, nil
+}
+
 // ValidProfile reports whether value names one built-in profile.
 func ValidProfile(value Profile) bool {
 	switch value {
