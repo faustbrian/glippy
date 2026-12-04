@@ -40,14 +40,23 @@ supports. The suite leaves out `bloop`, `fmtappendf`, `appendclipped`, and
 ## Fixes
 
 Every upstream suggested edit is offered as the suggestion fix
-`modernize-<analyzer>`. The one second fix in the suite, `omitzero`'s
-replacement of `omitempty` with `omitzero`, changes JSON encoding and is
-offered as the unsafe fix `modernize-omitzero-alternative`, so the two
-alternatives never share a safety class. Upstream fix messages embed
-identifiers, so the composite gives each fix a stable message the adapter
-maps. A fix whose edits reach another file, such as an `atomictypes` change
-whose uses sit in other files, is dropped and its diagnostic kept, because a
-native fix edits one file.
+`modernize-<analyzer>`, and only the first fix of a diagnostic is offered.
+`omitzero`'s second fix, replacing `omitempty` with `omitzero`, changes JSON
+encoding; offering it beside the first made `--fix-suggestions
+--fix-unsafe` see two authorized fixes for one diagnostic and abort the run,
+so it is not offered. Upstream fix messages embed identifiers, so the
+composite gives each fix a stable message the adapter maps. A fix whose
+edits reach another file, such as an `atomictypes` change whose uses sit in
+other files, is dropped and its diagnostic kept, because a native fix edits
+one file.
+
+An `atomictypes` fix for a package-level variable or a field is dropped too.
+Upstream skips those when the package has files excluded by build
+constraints, because a use there would stop compiling; Glippy's pass does not
+see excluded files or the package's tests, so it never offers that
+conversion. Upstream fixes add imports with their own text edits, so two
+fixes in one file that both add an import insert at the same offset, conflict,
+and neither applies in that run.
 
 ## Facts And Dependencies
 

@@ -1161,7 +1161,10 @@ None.
 ### Known limitations
 
 - Package main and files whose base name ends in _test.go are allowed, as the guidance permits.
-- The blank import of embed, which //go:embed directives require, is always allowed.
+- The blank imports of embed, which //go:embed directives require, and unsafe, which //go:linkname
+  directives require, are always allowed; neither package has side effects.
+- Build constraints are not evaluated, so a tool-pin file such as one guarded by //go:build tools is
+  reported; Go 1.24 and later record tool dependencies with the go.mod tool directive instead.
 - A library that deliberately owns a registration, such as a driver adapter package, needs a
   reasoned suppression.
 - No fix is offered because moving a registration to package main changes every program that relies
@@ -3523,7 +3526,8 @@ None.
   including through loop back edges; a deferred exit registered after another defer is reported too,
   because deferred calls run last in, first out.
 - Defers and exits inside nested function literals belong to that literal, which is checked as its
-  own function.
+  own function, so an exit inside a deferred function literal is not reported even when it is
+  registered after another defer.
 - No fix is offered because restructuring the exit path is a program decision.
 
 ### Example: Exit from a function without live defers
@@ -7252,8 +7256,6 @@ waitgroupgo.
 - `modernize-minmax` (`suggestion`): apply the upstream minmax modernization
 - `modernize-newexpr` (`suggestion`): apply the upstream newexpr modernization
 - `modernize-omitzero` (`suggestion`): apply the upstream omitzero modernization
-- `modernize-omitzero-alternative` (`unsafe`): replace omitempty with omitzero, which changes JSON
-  encoding of zero struct values
 - `modernize-plusbuild` (`suggestion`): apply the upstream plusbuild modernization
 - `modernize-rangeint` (`suggestion`): apply the upstream rangeint modernization
 - `modernize-reflecttypeassert` (`suggestion`): apply the upstream reflecttypeassert modernization
@@ -7280,11 +7282,16 @@ None.
 - The rule runs the upstream modernize suite pinned by Glippy's golang.org/x/tools version, which
   leaves out bloop, fmtappendf, appendclipped, and slicesdelete because they can change behavior or
   results.
-- Each fix is the upstream suggested edit, offered as a suggestion; the omitzero alternative that
-  replaces omitempty with omitzero changes JSON encoding and is offered as an unsafe fix.
+- Each fix is the upstream suggested edit, offered as a suggestion. Only the first upstream fix of a
+  diagnostic is offered, so omitzero offers removing omitempty and not its alternative of switching
+  to omitzero, which changes JSON encoding.
 - A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files,
-  is dropped and the diagnostic is kept; a diagnostic with more fixes than the adapter declares
-  keeps only the declared ones.
+  is dropped and the diagnostic is kept.
+- An atomictypes fix for a package-level variable is dropped, because files excluded by build
+  constraints or a test variant may use the variable in ways the conversion breaks; the diagnostic
+  is kept.
+- Upstream fixes add imports with their own text edits, so two fixes in one file that both add the
+  same import conflict and neither applies in that run.
 - Dependency packages run the suite only when their source may declare a new-like function, the one
   shape whose facts the newexpr analyzer exports.
 
@@ -8400,9 +8407,12 @@ None.
   default, is recognized.
 - The timer must be the same variable, or the same field chain over one, in the condition and the
   drain; a timer qualified by another package's name is not recognized.
-- The fix is a suggestion: a program built with GODEBUG asynctimerchan=1 restores the buffered
-  channel of Go 1.22 and earlier, where the drain still removes a stale value, and a blocking drain
-  removed by the fix could otherwise block forever.
+- A program built with asynctimerchan=1, set by GODEBUG, a godebug line or default=go1.22 or older,
+  or a //go:debug directive, restores the buffered channel of Go 1.22 and earlier on Go 1.25 and
+  1.26, where the drain still removes a stale value; the rule still reports there and needs a
+  reasoned suppression, and the setting has no effect from Go 1.27.
+- The fix is a suggestion because it removes a receive that, without asynctimerchan=1, blocks
+  forever.
 - A diagnostic has no automatic fix when removing the drain would discard a comment.
 
 ### Example: Stop the timer without draining
@@ -11905,8 +11915,14 @@ None.
 
 - Only direct len and cap calls on the C field of a time.Timer or time.Ticker are recognized; a
   channel copied into another variable first is not followed.
-- A program built with GODEBUG asynctimerchan=1 restores the buffered channel of Go 1.22 and
-  earlier; the rule still reports, because that setting is a temporary compatibility switch.
+- A program built with asynctimerchan=1, set by GODEBUG, a godebug line or default=go1.22 or older
+  in go.mod or go.work, or a //go:debug directive, restores the buffered channel of Go 1.22 and
+  earlier on Go 1.25 and 1.26; the rule still reports, and the setting has no effect from Go 1.27.
+- A module whose go.mod has no go directive is analyzed as the newest supported version, although
+  the go command treats it as go 1.16 with buffered timer channels, so such a module is still
+  reported.
+- A Timer or Ticker built by hand, with its C field set from a composite literal or assignment, is
+  still reported, although its channel may be buffered.
 - No fix is offered because the replacement receive changes the code's control flow.
 
 ### Example: Poll the timer with a non-blocking receive

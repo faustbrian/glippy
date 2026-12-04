@@ -30,13 +30,17 @@ Staticcheck ST1019 reports duplicate imports only. No Glippy rule covers it.
 
 The rule reports, at the import spec, every `import _ "path"` in a file whose
 package is not `main` and whose base name does not end in `_test.go`. The
-blank import of `embed`, which `//go:embed` directives require, is always
-allowed.
+blank imports of `embed`, which `//go:embed` directives require, and
+`unsafe`, which `//go:linkname` directives require, are always allowed;
+neither package has side effects. Build constraints are not evaluated, so a
+tool-pin file guarded by `//go:build tools` is reported, which points to the
+`tool` directive Go 1.24 added to `go.mod`.
 
 ## Near Misses
 
 These do not report, and each has a fixture: package `main`, in-package and
-external test files, `import _ "embed"`, named imports, and dot imports.
+external test files, `import _ "embed"`, `import _ "unsafe"` beside a
+`//go:linkname` directive, named imports, and dot imports.
 Files that only resemble tests, such as `testing.go` or `test_helpers.go`,
 do report.
 

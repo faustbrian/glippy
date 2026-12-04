@@ -73,6 +73,13 @@ func TestBlankImportInLibraryAllowsMainTestsAndEmbed(t *testing.T) {
 		{"main.go", "package main\n\nimport _ \"image/png\"\n\nfunc main() {}\n"},
 		{"named.go", "package library\n\nimport png \"image/png\"\n\nvar _ = png.Decode\n"},
 		{"dot.go", "package library\n\nimport . \"image/png\"\n\nvar _ = Decode\n"},
+		{"store_test.go", "package store\n\nimport _ \"image/png\"\n"},
+		{"store_external_test.go", "package store_test\n\nimport _ \"image/png\"\n"},
+		{"assets.go", "package library\n\nimport _ \"embed\"\n"},
+		{
+			"clock.go",
+			"package clock\n\nimport _ \"unsafe\"\n\n//go:linkname nanotime runtime.nanotime\nfunc nanotime() int64\n",
+		},
 	}
 	for _, test := range tests {
 		result := runBlankImportInLibrary(t, test.path, test.input)

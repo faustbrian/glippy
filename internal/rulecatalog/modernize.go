@@ -16,19 +16,13 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-// modernizeAlternativeFixes names the suite analyzers that offer a second
-// fix on one diagnostic, so the adapter can map it. The alternative is
-// unsafe because it changes behavior, which keeps it in a different safety
-// class from the first fix.
-var modernizeAlternativeFixes = map[string]bool{"omitzero": true}
-
 func modernizeRule() (rules.Rule, error) {
 	suite := modernize.Suite
 	composite, err := modernizeComposite(suite)
 	if err != nil {
 		return nil, err
 	}
-	fixes := make([]analysis.AnalyzerFixMapping, 0, len(suite) + len(modernizeAlternativeFixes))
+	fixes := make([]analysis.AnalyzerFixMapping, 0, len(suite))
 	names := make([]string, 0, len(suite))
 	for _, analyzer := range suite {
 		names = append(names, analyzer.Name)
@@ -43,17 +37,6 @@ func modernizeRule() (rules.Rule, error) {
 				Safety: rules.FixSuggestion,
 			},
 		)
-		if modernizeAlternativeFixes[analyzer.Name] {
-			fixes = append(
-				fixes,
-				analysis.AnalyzerFixMapping{
-					Message: modernizeFixMessage(analyzer.Name, 1),
-					Name: "modernize-" + analyzer.Name + "-alternative",
-					Description: "replace omitempty with omitzero, which changes JSON encoding of zero struct values",
-					Safety: rules.FixUnsafe,
-				},
-			)
-		}
 	}
 	return adaptStandardAnalyzerWithDependencyFactFilter(
 		composite,
@@ -71,8 +54,10 @@ func modernizeRule() (rules.Rule, error) {
 			Categories: []rules.Category{rules.CategoryMigration, rules.CategoryStyle},
 			KnownLimitations: []string{
 				"The rule runs the upstream modernize suite pinned by Glippy's golang.org/x/tools version, which leaves out bloop, fmtappendf, appendclipped, and slicesdelete because they can change behavior or results.",
-				"Each fix is the upstream suggested edit, offered as a suggestion; the omitzero alternative that replaces omitempty with omitzero changes JSON encoding and is offered as an unsafe fix.",
-				"A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files, is dropped and the diagnostic is kept; a diagnostic with more fixes than the adapter declares keeps only the declared ones.",
+				"Each fix is the upstream suggested edit, offered as a suggestion. Only the first upstream fix of a diagnostic is offered, so omitzero offers removing omitempty and not its alternative of switching to omitzero, which changes JSON encoding.",
+				"A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files, is dropped and the diagnostic is kept.",
+				"An atomictypes fix for a package-level variable is dropped, because files excluded by build constraints or a test variant may use the variable in ways the conversion breaks; the diagnostic is kept.",
+				"Upstream fixes add imports with their own text edits, so two fixes in one file that both add the same import conflict and neither applies in that run.",
 				"Dependency packages run the suite only when their source may declare a new-like function, the one shape whose facts the newexpr analyzer exports.",
 			},
 			Examples: []rules.Example{
@@ -99,6 +84,22 @@ func modernizeRule() (rules.Rule, error) {
 			Audited: true,
 		},
 	)
+}
+
+// modernizeLocalVariable reports whether the variable declared at the
+// position lives in a function scope, as upstream's isLocal decides it.
+func modernizeLocalVariable(pass *goanalysis.Pass, position token.Pos) bool {
+	for identifier, object := range pass.TypesInfo.Defs {
+		if identifier.Pos() != position || object == nil {
+			continue
+		}
+		depth := 0
+		for scope := object.Parent(); scope != nil; scope = scope.Parent() {
+			depth++
+		}
+		return depth >= 4
+	}
+	return false
 }
 
 // modernizeMayDeclareNewLike over-approximates the newexpr analyzer's fact
@@ -196,10 +197,6 @@ func modernizeComposite(suite []*goanalysis.Analyzer) (*goanalysis.Analyzer, err
 				subpass := *pass
 				subpass.Analyzer = analyzer
 				name := analyzer.Name
-				declared := 1
-				if modernizeAlternativeFixes[name] {
-					declared = 2
-				}
 				url := analyzer.URL
 				subpass.Report = func(diagnostic goanalysis.Diagnostic) {
 					diagnostic.Category = name
@@ -212,8 +209,15 @@ func modernizeComposite(suite []*goanalysis.Analyzer) (*goanalysis.Analyzer, err
 						0,
 						len(diagnostic.SuggestedFixes),
 					)
+					if name == "atomictypes" &&
+						!modernizeLocalVariable(pass, diagnostic.Pos) {
+						// Upstream skips non-local variables when the package
+						// has ignored files; the adapter cannot see those, so it
+						// never offers the conversion for package state.
+						diagnostic.SuggestedFixes = nil
+					}
 					for index, fix := range diagnostic.SuggestedFixes {
-						if index >= declared {
+						if index >= 1 {
 							break
 						}
 						if !modernizeEditsStayIn(pass, home, fix) {

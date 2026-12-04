@@ -43,8 +43,8 @@ These do not report, and each has a fixture: a drain of another timer or
 channel, extra statements in the body, an `else` branch, an initializer, a
 positive `t.Stop()` condition, a user type's `Stop`, a type embedding a timer
 that declares its own `Stop` or `C`, a select case with a body, a select
-without `default` or with another case, a timer returned by a call, and
-`Ticker.Stop`.
+without `default` or with another case, a timer returned by a call, such as
+`if !one().Stop() { <-one().C }`, and `Ticker.Stop`.
 
 ## False-Positive Boundary
 

@@ -188,7 +188,7 @@ func modernizeDiagnostics(result analysis.PackageResult, base string) []rules.Di
 	return nil
 }
 
-func TestModernizeOffersOmitzeroAlternativeInAnotherSafetyClass(t *testing.T) {
+func TestModernizeOffersOnlyTheFirstOmitzeroFix(t *testing.T) {
 	t.Parallel()
 
 	result := runModernizeFiles(
@@ -200,11 +200,9 @@ func TestModernizeOffersOmitzeroAlternativeInAnotherSafetyClass(t *testing.T) {
 	diagnostics := modernizeDiagnostics(result, "sample.go")
 	if len(diagnostics) != 1 ||
 		diagnostics[0].MessageKey != "omitzero" ||
-		len(diagnostics[0].Fixes) != 2 ||
+		len(diagnostics[0].Fixes) != 1 ||
 		diagnostics[0].Fixes[0].Name != "modernize-omitzero" ||
-		diagnostics[0].Fixes[0].Safety != rules.FixSuggestion ||
-		diagnostics[0].Fixes[1].Name != "modernize-omitzero-alternative" ||
-		diagnostics[0].Fixes[1].Safety != rules.FixUnsafe {
+		diagnostics[0].Fixes[0].Safety != rules.FixSuggestion {
 		t.Fatalf("modernize omitzero diagnostics = %#v", diagnostics)
 	}
 }
@@ -224,6 +222,81 @@ func TestModernizeDropsFixesThatEditAnotherFile(t *testing.T) {
 		diagnostics[0].MessageKey != "atomictypes" ||
 		len(diagnostics[0].Fixes) != 0 {
 		t.Fatalf("modernize cross-file diagnostics = %#v", diagnostics)
+	}
+}
+
+func TestModernizeOffersAtomictypesFixesOnlyForLocalVariables(t *testing.T) {
+	t.Parallel()
+
+	result := runModernizeFiles(
+		t,
+		map[string]string{
+			"stats.go": "package sample\n\nimport \"sync/atomic\"\n\nvar hits int64\n\nfunc record() { atomic.AddInt64(&hits, 1) }\n\nfunc count() int64 {\n\tvar local int64\n\tatomic.AddInt64(&local, 1)\n\treturn atomic.LoadInt64(&local)\n}\n",
+			"stats_tagged.go": "//go:build integration\n\npackage sample\n\nfunc read() int64 { return hits }\n",
+		},
+	)
+	diagnostics := modernizeDiagnostics(result, "stats.go")
+	if len(diagnostics) != 2 {
+		t.Fatalf("modernize atomictypes diagnostics = %#v", diagnostics)
+	}
+	for _, diagnostic := range diagnostics {
+		if diagnostic.MessageKey != "atomictypes" {
+			t.Fatalf("modernize atomictypes diagnostic = %#v", diagnostic)
+		}
+		local := strings.Contains(diagnostic.Message, "var local")
+		if (local && len(diagnostic.Fixes) != 1) || (!local && len(diagnostic.Fixes) != 0) {
+			t.Fatalf("modernize atomictypes fixes = %#v", diagnostic)
+		}
+	}
+}
+
+func TestModernizeReadsNewexprFactsFromNonRootDependencies(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/modernizefiles\n\ngo 1.26.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "pointer", "pointer.go"),
+		"package pointer\n\nfunc Ptr[T any](value T) *T { return &value }\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "app", "app.go"),
+		"package app\n\nimport \"example.com/modernizefiles/pointer\"\n\nvar answer = pointer.Ptr(42)\n",
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{"modernize": rules.SeverityWarn},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./app"},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagnostics := modernizeDiagnostics(result, "app.go")
+	if len(diagnostics) != 1 || diagnostics[0].MessageKey != "newexpr" {
+		t.Fatalf(
+			"modernize non-root newexpr diagnostics = %#v, load = %#v",
+			diagnostics,
+			result.LoadDiagnostics,
+		)
 	}
 }
 
@@ -395,7 +468,7 @@ func TestModernizeMetadata(t *testing.T) {
 		) ||
 		metadata.RunOnGenerated ||
 		metadata.RunDespiteTypeErrors ||
-		len(metadata.Fixes) != 27 ||
+		len(metadata.Fixes) != 26 ||
 		metadata.Fixes[0].Name != "modernize-any" ||
 		metadata.Fixes[0].Safety != rules.FixSuggestion {
 		t.Fatalf("modernize metadata = %#v, found = %v", metadata, found)
