@@ -1,8 +1,9 @@
-// Package policyrules registers the organization policy rules ported from
-// go-analysis v1.4.0 (ADR 0023). Each rule runs its upstream analyzer,
-// unchanged under internal/policy/upstream, through the typed go/analysis
-// adapter, and builds that analyzer from [lint.policy] exactly as the
-// go-analysis driver builds it from its YAML policy.
+// Package policyrules registers the organization policy rules (ADR 0023).
+// Each ported rule runs its go-analysis v1.4.0 analyzer, unchanged under
+// internal/policy/upstream, through the typed go/analysis adapter, and builds
+// that analyzer from [lint.policy] exactly as the go-analysis driver builds it
+// from its YAML policy. Native rules run their own analyzers under
+// internal/policy/analyzers through the same adapter.
 package policyrules
 
 import (
@@ -33,6 +34,9 @@ type definition struct {
 	documentation string
 	example rules.Example
 	limitations []string
+	// native marks a rule written for Glippy rather than ported from
+	// go-analysis.
+	native bool
 }
 
 // commonLimitations apply to every policy rule because they are properties of
@@ -40,6 +44,13 @@ type definition struct {
 var commonLimitations = []string{
 	"Test files and external test packages are never analyzed, because go-analysis loads packages without tests.",
 	"Diagnostics offer no fixes, as in go-analysis.",
+}
+
+// nativeLimitations apply to every native policy rule because they are
+// properties of the policy adapter.
+var nativeLimitations = []string{
+	"Test files and external test packages are never analyzed, like every policy rule.",
+	"Diagnostics offer no fixes.",
 }
 
 // Rules returns every ported policy rule adapted for the Glippy registry.
@@ -83,9 +94,16 @@ func (d definition) metadata() rules.Metadata {
 		NodeInterests: []rules.NodeKind{rules.NodeFile},
 		RunOnGenerated: true,
 		Categories: []rules.Category{category(d.rule.Category)},
-		KnownLimitations: append(slices.Clone(d.limitations), commonLimitations...),
+		KnownLimitations: append(slices.Clone(d.limitations), d.commonLimitations()...),
 		Examples: []rules.Example{d.example},
 	}
+}
+
+func (d definition) commonLimitations() []string {
+	if d.native {
+		return nativeLimitations
+	}
+	return commonLimitations
 }
 
 // category maps a go-analysis category onto the nearest Glippy category.

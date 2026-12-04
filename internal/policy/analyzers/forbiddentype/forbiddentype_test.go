@@ -175,6 +175,34 @@ func TestNewRejectsInvalidPolicy(t *testing.T) {
 				"must be written",
 			},
 			{
+				"unsafe pointer",
+				func(entry *policy.ForbiddenTypePolicy) {
+					entry.Types = []string{"unsafe.Pointer"}
+				},
+				`type "unsafe.Pointer" is not a named type; use security/no-unsafe`,
+			},
+			{
+				"spaced path",
+				func(entry *policy.ForbiddenTypePolicy) {
+					entry.Types = []string{" sync.Mutex"}
+				},
+				"must be written",
+			},
+			{
+				"backslash path",
+				func(entry *policy.ForbiddenTypePolicy) {
+					entry.Types = []string{`a\b.T`}
+				},
+				"must be written",
+			},
+			{
+				"spaced name",
+				func(entry *policy.ForbiddenTypePolicy) {
+					entry.Types = []string{"sync.Mutex "}
+				},
+				"must be written",
+			},
+			{
 				"duplicate",
 				func(entry *policy.ForbiddenTypePolicy) {
 					entry.Types = []string{"sync.Mutex", "sync.Mutex"}

@@ -181,9 +181,11 @@ var definitions = []definition{
 			"whose segments are literal, * (any one segment), or {package} (any one segment), " +
 			"optionally ending in /... for the package and every package below it. Types are " +
 			"written as import/path.Name. Every reference to a forbidden type is reported, " +
-			"directly or through an alias, as is a variable declared without a type whose " +
-			"inferred type uses one through pointers, slices, arrays, maps, channels, type " +
-			"arguments, or anonymous struct fields.",
+			"directly or through an alias, including an alias of a composite or instantiated " +
+			"type, as is a variable declared without a type whose inferred type uses one " +
+			"through pointers, slices, arrays, maps, channels, function signatures, type " +
+			"arguments, or anonymous struct fields. unsafe.Pointer is not a named type and " +
+			"cannot be listed; security/no-unsafe covers it.",
 		example: rules.Example{
 			Title: "Keep synchronization out of model packages",
 			Incorrect: "type User struct {\n\tmu sync.Mutex // in example.com/app/users/model\n}",
@@ -192,8 +194,12 @@ var definitions = []definition{
 		limitations: []string{
 			"Types reached only through the fields of another named type, such as a struct that " +
 				"embeds a forbidden type, are not reported.",
-			"Variables bound by a type switch guard are not checked for inferred types.",
+			"Variables bound by a type switch guard are not checked for inferred types, and " +
+				"inferred interface types are not searched.",
+			"A pattern names whole path segments, so * matches exactly one segment; " +
+				"example.com/*/model does not match example.com/app/users/model.",
 		},
+		native: true,
 	},
 	{
 		rule: importboundary.Rule,

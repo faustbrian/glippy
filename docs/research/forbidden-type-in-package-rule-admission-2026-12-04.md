@@ -50,18 +50,23 @@ Types are written as `import/path.Name`.
 In a matching package, the rule reports:
 
 - every identifier or selector that names a forbidden type, directly or
-  through an alias, at the reference; and
+  through an alias, including an alias of a composite or instantiated type
+  such as `type LockPtr = *sync.Mutex`, at the reference; and
 - every variable declared without a type expression (`:=`, `var x = ...`,
   and `range` with `:=`) whose inferred type uses a forbidden type through
-  pointers, slices, arrays, maps, channels, type arguments, or anonymous
-  struct fields, unless the initializer already names that type.
+  pointers, slices, arrays, maps, channels, function parameters and results,
+  type arguments, or anonymous struct fields, unless the initializer already
+  names that type.
 
 Entries may overlap; their types are unioned and the first matching entry's
 reason is quoted. The empty policy reports nothing.
 
 Validation rejects an entry without packages, types, or a reason, an invalid
-pattern, a type without an import path or with an invalid name, a duplicate
-type in one entry, and more than 1024 entries or list items.
+pattern, a type without an import path or with an invalid name, whitespace or
+backslashes in a pattern or type path, `unsafe.Pointer` (not a named type;
+`security/no-unsafe` covers it), a duplicate type in one entry, and more than
+1024 entries or list items. A pattern names whole segments, so
+`example.com/*/model` does not match `example.com/app/users/model`.
 
 ## Near Misses
 

@@ -1,7 +1,8 @@
 // Package policy holds the typed organization policy that configures the
-// policy rule group (ADR 0023). Its fields mirror the go-analysis v1 YAML
-// schema field for field, with snake_case keys spelled in kebab-case to match
-// the rest of .glippy.toml.
+// policy rule group (ADR 0023). The fields of the ported rules mirror the
+// go-analysis v1 YAML schema field for field, with snake_case keys spelled in
+// kebab-case to match the rest of .glippy.toml; native policy rules add fields
+// of their own.
 package policy
 
 import (
@@ -19,7 +20,8 @@ var semanticVersionPattern = regexp.MustCompile(
 )
 
 // Policy is the [lint.policy] table. Package values are exact import paths or
-// trailing "/..." package trees. Each rule reads only the fields it owns;
+// trailing "/..." package trees, except that the native structural fields take
+// PackagePattern values. Each rule reads only the fields it owns;
 // configuring a field does not enable a rule.
 type Policy struct {
 	Packages []PackagePolicy `toml:"packages" json:"packages,omitempty"`

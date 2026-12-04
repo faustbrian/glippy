@@ -575,9 +575,10 @@ Each forbidden-types entry lists package patterns, the types forbidden in matchi
 reason the report quotes. A pattern is an import path whose segments are literal, * (any one
 segment), or {package} (any one segment), optionally ending in /... for the package and every
 package below it. Types are written as import/path.Name. Every reference to a forbidden type is
-reported, directly or through an alias, as is a variable declared without a type whose inferred type
-uses one through pointers, slices, arrays, maps, channels, type arguments, or anonymous struct
-fields.
+reported, directly or through an alias, including an alias of a composite or instantiated type, as
+is a variable declared without a type whose inferred type uses one through pointers, slices, arrays,
+maps, channels, function signatures, type arguments, or anonymous struct fields. unsafe.Pointer is
+not a named type and cannot be listed; security/no-unsafe covers it.
 
 architecture/import-boundary owns which packages a package may import; this rule owns which types a
 package may use, including types from packages it is allowed to import.
@@ -607,10 +608,12 @@ None.
 
 - Types reached only through the fields of another named type, such as a struct that embeds a
   forbidden type, are not reported.
-- Variables bound by a type switch guard are not checked for inferred types.
-- Test files and external test packages are never analyzed, because go-analysis loads packages
-  without tests.
-- Diagnostics offer no fixes, as in go-analysis.
+- Variables bound by a type switch guard are not checked for inferred types, and inferred interface
+  types are not searched.
+- A pattern names whole path segments, so * matches exactly one segment; example.com/*/model does
+  not match example.com/app/users/model.
+- Test files and external test packages are never analyzed, like every policy rule.
+- Diagnostics offer no fixes.
 
 ### Example: Keep synchronization out of model packages
 

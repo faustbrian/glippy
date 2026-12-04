@@ -13,6 +13,8 @@ type User struct {
 	read []sync.RWMutex // want `sync.RWMutex is forbidden`
 	hits Int64 // want `sync/atomic.Int64 is forbidden in package example.com/app/users/model: counters belong to the service`
 	safe shared.Guarded
+	ptr  shared.LockPtr  // want `sync.Mutex is forbidden`
+	box  shared.MutexBox // want `sync.Mutex is forbidden`
 	once sync.Once
 }
 
@@ -50,6 +52,8 @@ func Generic[T any](value T) (T, error) {
 	}
 	keyed := shared.Keyed() // want `keyed has inferred type map\[sync.Mutex\]int`
 	_ = keyed
+	constructor := shared.NewMutex // want `constructor has inferred type func\(\) \*sync.Mutex, which uses sync.Mutex`
+	_ = constructor
 	boxed, err := shared.Boxed(), err // want `boxed has inferred type example.com/app/shared.Box\[\*sync.Mutex\]`
 	_ = boxed
 	other, _, _ := shared.Channels() // want `other has inferred type chan sync.Mutex`

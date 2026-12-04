@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path"
 	"strings"
+	"unicode"
 )
 
 // PackagePlaceholder is the one-segment wildcard that a structural policy
@@ -23,7 +24,15 @@ type PackagePattern struct {
 
 // ParsePackagePattern validates one structural policy package pattern.
 func ParsePackagePattern(pattern string) (PackagePattern, error) {
-	if pattern == "" || path.Clean(pattern) != pattern || strings.HasPrefix(pattern, "/") {
+	if pattern == "" ||
+		path.Clean(pattern) != pattern ||
+		strings.HasPrefix(pattern, "/") ||
+		strings.ContainsFunc(
+			pattern,
+			func(character rune) bool {
+				return unicode.IsSpace(character) || character == '\\'
+			},
+		) {
 		return PackagePattern{}, errors.New("package pattern must be a clean import path")
 	}
 	parsed := PackagePattern{raw: pattern, capture: -1}

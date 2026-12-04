@@ -11,6 +11,7 @@ import (
 	"go/types"
 	"path"
 	"strings"
+	"unicode"
 
 	"golang.org/x/tools/go/analysis"
 
@@ -120,7 +121,13 @@ func parseType(name string) (typeKey, error) {
 		return typeKey{}, fmt.Errorf("type %q must be written as import/path.Name", name)
 	}
 	key := typeKey{packagePath: name[:dot], name: name[dot + 1:]}
+	if key == (typeKey{packagePath: "unsafe", name: "Pointer"}) {
+		return typeKey{}, errors.New(
+			"type \"unsafe.Pointer\" is not a named type; use security/no-unsafe",
+		)
+	}
 	if !token.IsIdentifier(key.name) ||
+		strings.ContainsFunc(key.packagePath, invalidPathRune) ||
 		path.Clean(key.packagePath) != key.packagePath ||
 		strings.HasPrefix(key.packagePath, "/") ||
 		strings.ContainsAny(key.packagePath, "*{}") ||
@@ -203,7 +210,7 @@ func inspectFile(pass *analysis.Pass, file *ast.File, forbidden map[typeKey]stri
 }
 
 // referencedType reports the forbidden type an identifier names, directly or
-// through an alias.
+// through an alias, including an alias of a composite or instantiated type.
 func referencedType(
 	info *types.Info,
 	identifier *ast.Ident,
@@ -213,16 +220,13 @@ func referencedType(
 	if !ok {
 		return typeKey{}, false
 	}
-	named, ok := types.Unalias(name.Type()).(*types.Named)
-	if !ok {
-		return typeKey{}, false
-	}
-	key, ok := namedKey(named)
-	if !ok {
-		return typeKey{}, false
-	}
-	_, found := forbidden[key]
-	return key, found
+	return mentionedType(
+		name.Type(),
+		func(key typeKey) bool {
+			_, found := forbidden[key]
+			return found
+		},
+	)
 }
 
 func namedKey(named *types.Named) (typeKey, bool) {
@@ -300,8 +304,8 @@ func reportInferred(
 }
 
 // mentionedType finds the first named type in typ that accept accepts,
-// searching typ, its element and key types, its type arguments, and the fields
-// of an anonymous struct. The underlying types of other named types are not
+// searching typ, its element and key types, its type arguments, function
+// parameters and results, and the fields of an anonymous struct. The underlying types of other named types are not
 // searched.
 func mentionedType(typ types.Type, accept func(typeKey) bool) (typeKey, bool) {
 	switch typ := types.Unalias(typ).(type) {
@@ -327,6 +331,14 @@ func mentionedType(typ types.Type, accept func(typeKey) bool) (typeKey, bool) {
 			return key, true
 		}
 		return mentionedType(typ.Elem(), accept)
+	case *types.Signature:
+		for _, tuple := range []*types.Tuple{typ.Params(), typ.Results()} {
+			for variable := range tuple.Variables() {
+				if key, found := mentionedType(variable.Type(), accept); found {
+					return key, true
+				}
+			}
+		}
 	case *types.Struct:
 		for field := range typ.Fields() {
 			if key, found := mentionedType(field.Type(), accept); found {
@@ -363,6 +375,12 @@ func referencesType(
 		)
 	}
 	return found
+}
+
+// invalidPathRune rejects runes that no import path contains but a typo can,
+// so a configured value that could never match fails validation.
+func invalidPathRune(character rune) bool {
+	return unicode.IsSpace(character) || character == '\\'
 }
 
 func identifiers(names []*ast.Ident) []ast.Expr {
