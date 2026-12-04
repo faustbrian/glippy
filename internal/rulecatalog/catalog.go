@@ -56,6 +56,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewExportedAPIDocumentationRule(),
 		rules.NewFailedTypeAssertionValueRule(),
 		rules.NewFinalizerCapturesObjectRule(),
+		rules.NewGoroutineWithoutRecoverRule(),
 		rules.NewHTTPCanonicalHeaderKeyRule(),
 		rules.NewHTTPResponseBodyNotClosedRule(),
 		rules.NewHTTPResponseBodyUsedAfterCloseRule(),

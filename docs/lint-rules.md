@@ -62,6 +62,7 @@ the documented compatibility policy.
 - [exported-api-documentation](#exported-api-documentation)
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [finalizer-captures-object](#finalizer-captures-object)
+- [goroutine-without-recover](#goroutine-without-recover)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
@@ -3068,6 +3069,76 @@ runtime.SetFinalizer(value, func(*resource) { value.Close() })
 ```go
 value := &resource{}
 runtime.SetFinalizer(value, func(current *resource) { current.Close() })
+```
+
+## goroutine-without-recover
+
+detects goroutines started without a deferred recover
+
+A panic that escapes a goroutine terminates the whole process, including every request and job
+running beside it; unlike a Rust thread, whose panic stays inside its JoinHandle, nothing outside
+the goroutine can catch it. This restriction rule requires every function literal, or function or
+method declared in the same package, that a go statement starts to defer a recover before its work
+begins, directly or through a helper, so a project can contain panics at goroutine boundaries and
+report them instead of crashing. It is enabled only by exact rule ID because crashing on a
+programming error is often the intended behavior.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `go-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): report goroutines in files whose base name
+  ends in _test.go
+
+### Known limitations
+
+- Only go statements that start a function literal, or a function or method declared in the same
+  package, are checked; goroutines started through other packages, function values,
+  errgroup.Group.Go, or similar helpers are not.
+- Only the leading defer statements of the goroutine body count, because a panic before a defer is
+  registered is not contained; declarations and assignments of constants, names, function literals,
+  composite literals, and non-pointer fields may come before them. A leading defer is a panic
+  boundary when it defers a function literal that calls recover, calls a function whose name
+  contains recover in any letter case, or calls a function declared in the same package whose body
+  calls recover; defer recover() itself does nothing and does not count. Whether the recovering code
+  re-panics or a helper actually recovers is not checked further.
+- Test files are excluded by default; include-tests enables the same policy for tests.
+- No fix is offered because how to report a recovered panic is a program decision.
+
+### Example: Contain the panic at the goroutine boundary
+
+**Incorrect**
+
+```go
+go func() {
+	process(job)
+}()
+```
+
+**Correct**
+
+```go
+go func() {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			logger.Error("job panicked", "panic", recovered)
+		}
+	}()
+	process(job)
+}()
 ```
 
 ## http-canonical-header-key
