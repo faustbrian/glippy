@@ -118,6 +118,7 @@ the documented compatibility policy.
 - [invalid-time-parse-layout](#invalid-time-parse-layout)
 - [invalid-unmarshal-target](#invalid-unmarshal-target)
 - [invalid-url](#invalid-url)
+- [invalid-utf8-cutset](#invalid-utf8-cutset)
 - [legacy-octal-literal](#legacy-octal-literal)
 - [lifecycle/cleanup-ownership](#lifecyclecleanup-ownership)
 - [lifecycle/lock-across-call](#lifecyclelock-across-call)
@@ -231,6 +232,7 @@ the documented compatibility policy.
 - [time-since](#time-since)
 - [time-until](#time-until)
 - [timer-channel-len](#timer-channel-len)
+- [timer-reset-result](#timer-reset-result)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
 - [too-many-results](#too-many-results)
@@ -257,6 +259,7 @@ the documented compatibility policy.
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
 - [write-only-state](#write-only-state)
+- [writer-modifies-buffer](#writer-modifies-buffer)
 - [writer-not-finalized](#writer-not-finalized)
 - [zero-regexp-match-limit](#zero-regexp-match-limit)
 - [zero-replace-count](#zero-replace-count)
@@ -6289,6 +6292,59 @@ url.Parse("://example.com")
 
 ```go
 url.Parse("https://example.com")
+```
+
+## invalid-utf8-cutset
+
+detects constant character sets passed to strings functions that are not valid UTF-8
+
+strings.Trim, TrimLeft, TrimRight, IndexAny, LastIndexAny, and ContainsAny treat their second
+argument as a set of Unicode code points. An invalid UTF-8 byte such as \xff in the set decodes to
+utf8.RuneError, so the set matches every invalid byte in the string and the U+FFFD character, not
+just the byte written. The bytes package's equivalents decode the set the same way. Staticcheck
+reports the same mistake as SA1011.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a constant passed directly is checked; a set held in a local variable is not, while
+  Staticcheck follows local variables.
+- The bytes package's equivalents, which decode the set the same way, are not checked, as in
+  Staticcheck.
+
+### Example: Compare bytes directly
+
+**Incorrect**
+
+```go
+value = strings.TrimRight(value, "\xff")
+```
+
+**Correct**
+
+```go
+for len(value) > 0 && value[len(value)-1] == 0xff {
+	value = value[:len(value)-1]
+}
 ```
 
 ## legacy-octal-literal
@@ -13100,6 +13156,59 @@ default:
 }
 ```
 
+## timer-reset-result
+
+detects draining a timer channel depending on Reset's result
+
+time.Timer.Reset's result cannot be used to decide whether to drain the timer's channel: between
+Reset returning and the receive, the new timer can expire, so the receive either takes the new value
+or blocks. Staticcheck reports the same mistake as SA1025. Since Go 1.23 a timer channel never
+delivers a stale value after Reset, so call Reset and ignore its result.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a Reset result used directly as an if condition, negated, joined with &&, or stored in a
+  local variable first, is followed; a result joined with || or combined through another variable is
+  not, as in Staticcheck.
+- Any receive from a <-chan time.Time in a branch the condition dominates counts as the drain, not
+  only the same timer's channel.
+
+### Example: Reset without draining
+
+**Incorrect**
+
+```go
+if !timer.Reset(delay) {
+	<-timer.C
+}
+```
+
+**Correct**
+
+```go
+timer.Reset(delay)
+```
+
 ## too-many-lines
 
 detects functions with too many logical source lines
@@ -14689,6 +14798,61 @@ func (c *client) fail() { c.retries++ }
 ```go
 type client struct{}
 func (c *client) fail() {}
+```
+
+## writer-modifies-buffer
+
+detects io.Writer implementations that modify the buffer they are given
+
+io.Writer says Write must not modify the slice data, even temporarily, because the caller still owns
+it and may reuse or share it. Writing to an element of the buffer or appending to it, which can
+write into its spare capacity, breaks that contract. Staticcheck reports the same mistake as SA1023.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a method named Write whose signature is func([]byte) (int, error), with aliases allowed, is
+  checked.
+- Only a direct element store into the parameter and an append to the parameter are reported; copies
+  made through other slices, helpers, or a reassigned parameter are not followed.
+
+### Example: Copy before changing the data
+
+**Incorrect**
+
+```go
+func (w *lineWriter) Write(p []byte) (int, error) {
+	p = append(p, '\n')
+	return w.out.Write(p)
+}
+```
+
+**Correct**
+
+```go
+func (w *lineWriter) Write(p []byte) (int, error) {
+	line := append(slices.Clip(p), '\n')
+	return w.out.Write(line)
+}
 ```
 
 ## writer-not-finalized

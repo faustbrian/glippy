@@ -549,7 +549,10 @@ this order, with fixtures adapted from Staticcheck's own tests.
 | SA1007 | `invalid-url` | suspicious | admitted, see [record](research/invalid-url-rule-admission-2026-12-04.md) |
 | SA1013 | `swapped-seek-arguments` | suspicious | admitted, see [record](research/swapped-seek-arguments-rule-admission-2026-12-04.md) |
 | SA1020 | `invalid-listen-address` | suspicious | admitted, see [record](research/invalid-listen-address-rule-admission-2026-12-04.md) |
-| SA1011, SA1023, SA1025, SA1026 | misused standard APIs | correctness | queued |
+| SA1011 | `invalid-utf8-cutset` | suspicious | admitted, see [record](research/invalid-utf8-cutset-rule-admission-2026-12-04.md) |
+| SA1023 | `writer-modifies-buffer` | suspicious | admitted, see [record](research/writer-modifies-buffer-rule-admission-2026-12-04.md) |
+| SA1025 | `timer-reset-result` | suspicious | admitted, see [record](research/timer-reset-result-rule-admission-2026-12-04.md) |
+| SA1026 | marshalling channels and functions | correctness | queued |
 | SA3001 | `benchmark-n-assignment` | suspicious | admitted, see [record](research/benchmark-n-assignment-rule-admission-2026-12-04.md) |
 | SA4001 | `ineffective-copy` | suspicious | admitted, see [record](research/ineffective-copy-rule-admission-2026-12-04.md) |
 | SA4013 | `double-negation` | suspicious | admitted, see [record](research/double-negation-rule-admission-2026-12-04.md) |
