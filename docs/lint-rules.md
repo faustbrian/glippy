@@ -6130,17 +6130,15 @@ copy(dst, src)
 **Incorrect**
 
 ```go
-var a, b [4]int
 for i := range a {
-	b[i] = a[i]
+	box.array[i] = a[i]
 }
 ```
 
 **Correct**
 
 ```go
-var a, b [4]int
-b = a
+box.array = a
 ```
 
 ## manual-hypot

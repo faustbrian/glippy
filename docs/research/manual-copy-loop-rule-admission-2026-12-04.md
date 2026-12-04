@@ -36,8 +36,10 @@ The loop variables must be declared by the loop, the body must be that single
 assignment, `dst` and `src` must not call, receive, take an address or mention
 the loop variables, both must be slices, arrays or pointers to arrays, and
 their element types must be identical. When both are arrays, or pointers to
-arrays, of an identical array type, the rule suggests an assignment;
-otherwise it suggests `copy`, and then `copy` must resolve to the builtin.
+arrays, of an identical array type, the rule suggests an assignment, unless
+the destination is an array named by a plain identifier, where it suggests
+`copy(dst[:], src[:])` for the reason given under Fix. Otherwise it suggests
+`copy`, and then `copy` must resolve to the builtin.
 
 ## Near Misses
 
@@ -120,8 +122,9 @@ compares the output.
 On Staticcheck's own S1001 testdata for Go 1.0 and Go 1.18, run with
 Staticcheck v0.8.1 under Go 1.26, both tools report the same 36 loops on the
 same lines. The fixed copy of that testdata builds and vets. The deliberate
-differences are the fix classes above, and the structural comparison of source
-operands.
+differences are the fix classes above, the structural comparison of source
+operands, and the copy message and fix, in place of Staticcheck's assignment,
+for array destinations named by a plain identifier.
 
 ## Frequency, Cost, And Dogfood
 

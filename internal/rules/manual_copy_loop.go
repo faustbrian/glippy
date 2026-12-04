@@ -59,8 +59,8 @@ func (manualCopyLoopRule) Metadata() Metadata {
 			},
 			{
 				Title: "Assign arrays of the same type",
-				Incorrect: "var a, b [4]int\nfor i := range a {\n\tb[i] = a[i]\n}",
-				Correct: "var a, b [4]int\nb = a",
+				Incorrect: "for i := range a {\n\tbox.array[i] = a[i]\n}",
+				Correct: "box.array = a",
 			},
 		},
 	}
