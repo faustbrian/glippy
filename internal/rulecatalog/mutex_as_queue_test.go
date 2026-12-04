@@ -109,6 +109,34 @@ func (r *registry) start() {
 		}
 	}()
 }
+
+type counter struct {
+	mu sync.Mutex
+	stats sync.Mutex
+	items []item
+	drained int
+}
+
+func (c *counter) put(value item) {
+	c.mu.Lock()
+	c.items = append(c.items, value)
+	c.mu.Unlock()
+}
+
+func (c *counter) loop() {
+	for {
+		c.mu.Lock()
+		c.stats.Lock()
+		c.drained++
+		c.stats.Unlock()
+		batch := c.items
+		c.items = nil
+		c.mu.Unlock()
+		_ = batch
+	}
+}
+
+func (c *counter) begin() { go c.loop() }
 `
 	result := runOnePedanticRule(t, "mutex-as-queue", input)
 	assertRuleRanges(
@@ -122,6 +150,7 @@ func (r *registry) start() {
 			"f.queue = f.queue[1:]",
 			"clear(r.seen)",
 			"r.buffer = r.buffer[:0]",
+			"c.items = nil",
 		},
 	)
 	messages := []string{
@@ -129,12 +158,14 @@ func (r *registry) start() {
 		"queue is a queue built from a lock: push appends to it under Mutex and this drains it",
 		"seen is a queue built from a lock: record appends to it under lock and this drains it",
 		"buffer is a queue built from a lock: record appends to it under lock and this drains it",
+		"items is a queue built from a lock: put appends to it under mu and this drains it",
 	}
 	related := []string{
 		"b.pending = append(b.pending, value)",
 		"f.queue = append(f.queue, value)",
 		"r.seen[value.id] = value",
 		"r.buffer = append(r.buffer, value)",
+		"c.items = append(c.items, value)",
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		start := strings.Index(input, related[index])

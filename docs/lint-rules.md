@@ -6759,7 +6759,8 @@ None.
   an empty literal, make, or a slice of itself, or, for a map, by clear, in a function that also
   reads it, as in batch := field or field[0]. The lock is followed in source order within one
   function: Lock or RLock marks the mutex held and a call to Unlock or RUnlock that is not deferred
-  releases it, so branches and early unlocks are approximated.
+  releases it, so branches and early unlocks are approximated. When several mutexes of the same path
+  are held, the first one locked is the queue's mutex.
 - The filling and draining functions must differ, and at least one must be started by a go statement
   in the package, as a function literal or a function or method declared in the package, or be
   called directly from such a function. The drain must repeat: it sits inside a for or range loop,
@@ -6790,6 +6791,8 @@ func (b *batcher) run() {
 		b.send(batch)
 	}
 }
+
+func (b *batcher) Start() { go b.run() }
 ```
 
 **Correct**

@@ -22,6 +22,8 @@ func (b *batcher) run() {
 		b.send(batch)
 	}
 }
+
+func (b *batcher) Start() { go b.run() }
 ```
 
 The consumer has to poll, or pair the mutex with a condition variable, to
@@ -49,7 +51,9 @@ report it. No Glippy rule does.
 The rule is package-wide. Within each function and function literal it
 follows `Lock` and `RLock` calls on a `sync.Mutex` or `sync.RWMutex` field,
 named as in `s.mu.Lock()` or embedded as in `s.Lock()`, in source order: the
-mutex is held until a call to `Unlock` or `RUnlock` that is not deferred. A
+mutex is held until a call to `Unlock` or `RUnlock` that is not deferred.
+When several mutexes of the same path are held, the first one locked guards
+the queue, and releasing an inner one keeps it held. A
 mutex held as a `sync.Locker` is not tracked. Fields of a generic type are
 matched through their generic origin, so methods with different receiver
 instances agree.
@@ -88,7 +92,8 @@ directly called method, a FIFO popped with `q = q[1:]` in a goroutine loop
 under an embedded mutex with a deferred unlock, a map cleared with `clear`,
 a slice reset with `q[:0]` under an `RWMutex`, a generic queue whose fill
 and drain are in different files, reported without a related location, and
-a drain in a test file of a production queue, reported in the test file.
+a drain in a test file of a production queue, reported in the test file,
+and a drain that locks and releases a second mutex of the same struct first.
 
 ## False-Positive Boundary
 

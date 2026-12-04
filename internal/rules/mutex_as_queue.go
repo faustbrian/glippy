@@ -27,14 +27,14 @@ func (mutexAsQueueRule) Metadata() Metadata {
 		Requirement: RequireTypes,
 		Categories: []Category{CategoryMaintainability, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the same struct value path are tracked, not mutexes held as a sync.Locker. A field is filled by field = append(field, ...) on a slice or field[key] = value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or, for a map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock is followed in source order within one function: Lock or RLock marks the mutex held and a call to Unlock or RUnlock that is not deferred releases it, so branches and early unlocks are approximated.",
+			"Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the same struct value path are tracked, not mutexes held as a sync.Locker. A field is filled by field = append(field, ...) on a slice or field[key] = value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or, for a map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock is followed in source order within one function: Lock or RLock marks the mutex held and a call to Unlock or RUnlock that is not deferred releases it, so branches and early unlocks are approximated. When several mutexes of the same path are held, the first one locked is the queue's mutex.",
 			"The filling and draining functions must differ, and at least one must be started by a go statement in the package, as a function literal or a function or method declared in the package, or be called directly from such a function. The drain must repeat: it sits inside a for or range loop, or its function is called inside a loop of a started goroutine, so a list emptied once, as at shutdown, is not reported. Goroutines started in other packages, through function values, or more than one call deep are not followed, so queues drained by an exported method that callers run on their own goroutines are not reported.",
 			"No fix is offered because replacing the field with a channel changes the type's API and its blocking behavior.",
 		},
 		Examples: []Example{
 			{
 				Title: "Pass items over a channel instead of a locked slice",
-				Incorrect: "func (b *batcher) Add(item Item) {\n\tb.mu.Lock()\n\tb.pending = append(b.pending, item)\n\tb.mu.Unlock()\n}\n\nfunc (b *batcher) run() {\n\tfor range time.Tick(time.Second) {\n\t\tb.mu.Lock()\n\t\tbatch := b.pending\n\t\tb.pending = nil\n\t\tb.mu.Unlock()\n\t\tb.send(batch)\n\t}\n}",
+				Incorrect: "func (b *batcher) Add(item Item) {\n\tb.mu.Lock()\n\tb.pending = append(b.pending, item)\n\tb.mu.Unlock()\n}\n\nfunc (b *batcher) run() {\n\tfor range time.Tick(time.Second) {\n\t\tb.mu.Lock()\n\t\tbatch := b.pending\n\t\tb.pending = nil\n\t\tb.mu.Unlock()\n\t\tb.send(batch)\n\t}\n}\n\nfunc (b *batcher) Start() { go b.run() }",
 				Correct: "func (b *batcher) Add(item Item) {\n\tb.items <- item\n}\n\nfunc (b *batcher) run() {\n\tfor item := range b.items {\n\t\tb.send([]Item{item})\n\t}\n}",
 			},
 		},
@@ -284,7 +284,7 @@ type queueOperation struct {
 // body makes while it holds a mutex of the same struct value path, in
 // source order and outside nested function literals.
 func queueOperations(info *types.Info, body *ast.BlockStmt) ([]queueOperation, []queueOperation) {
-	held := make(map[string]types.Object)
+	held := make(map[string][]types.Object)
 	reads := make(map[types.Object]bool)
 	consumed := make(map[ast.Expr]bool)
 	var fills []queueOperation
@@ -300,9 +300,9 @@ func queueOperations(info *types.Info, body *ast.BlockStmt) ([]queueOperation, [
 			case *ast.CallExpr:
 				if path, mutex, op := mutexCall(info, value); mutex != nil {
 					if op == "Lock" || op == "RLock" {
-						held[path] = mutex
+						held[path] = append(held[path], mutex)
 					} else {
-						delete(held, path)
+						held[path] = releaseMutex(held[path], mutex)
 					}
 					return true
 				}
@@ -445,7 +445,7 @@ func resetsQueue(
 // whose struct value path also holds a mutex the body has locked.
 func heldQueueField(
 	info *types.Info,
-	held map[string]types.Object,
+	held map[string][]types.Object,
 	expression ast.Expr,
 ) (queueKey, bool) {
 	selector, ok := ast.Unparen(expression).(*ast.SelectorExpr)
@@ -461,11 +461,13 @@ func heldQueueField(
 	default:
 		return queueKey{}, false
 	}
-	mutex := held[types.ExprString(selector.X)]
-	if mutex == nil {
+	// The first mutex still held on the path guards the field; a second one
+	// locked inside it guards something narrower.
+	mutexes := held[types.ExprString(selector.X)]
+	if len(mutexes) == 0 {
 		return queueKey{}, false
 	}
-	return queueKey{mutex: mutex, field: fieldOrigin(selection.Obj())}, true
+	return queueKey{mutex: mutexes[0], field: fieldOrigin(selection.Obj())}, true
 }
 
 // mutexCall returns the struct value path, the mutex field, and the method
@@ -543,6 +545,17 @@ func sameField(info *types.Info, expression ast.Expr, field types.Object) bool {
 	return selection != nil &&
 		selection.Kind() == types.FieldVal &&
 		fieldOrigin(selection.Obj()) == field
+}
+
+// releaseMutex removes the first occurrence of the mutex from the held
+// list of a struct value path.
+func releaseMutex(held []types.Object, mutex types.Object) []types.Object {
+	for index, object := range held {
+		if object == mutex {
+			return append(held[:index:index], held[index + 1:]...)
+		}
+	}
+	return held
 }
 
 // fieldOrigin returns the generic field a field of an instantiated type
