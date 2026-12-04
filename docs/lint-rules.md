@@ -29,6 +29,7 @@ the documented compatibility policy.
 - [busy-select-loop](#busy-select-loop)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [channel-used-after-close](#channel-used-after-close)
+- [constant-or-unread-parameter](#constant-or-unread-parameter)
 - [context-background](#context-background)
 - [context-cancel-leak](#context-cancel-leak)
 - [context-key](#context-key)
@@ -1352,6 +1353,73 @@ updates <- 1
 updates := make(chan int)
 updates <- 1
 close(updates)
+```
+
+## constant-or-unread-parameter
+
+detects parameters of unexported functions that are never read or always receive one constant, and results no caller uses
+
+An unexported function is called only from its own package and its tests, so those call sites are
+all the callers it will ever have. A parameter the body never reads, a parameter every call passes
+the same constant to, or a result every caller ignores is dead weight in the signature: callers must
+still supply or receive it, and readers assume it matters. This is the Go form of the unparam
+linter, limited to package-level functions whose every reference is a direct call.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only unexported package-level functions are checked; methods may need their signature to satisfy
+  an interface.
+- A function used as a value, such as a callback or a variable's initializer, keeps its signature
+  and is not checked.
+- As in unparam, a constant parameter needs at least four call sites passing the same constant of
+  the same type, an ignored result needs at least two ignoring call sites, and ignored error results
+  are left to error-handling rules.
+- Functions in build-constrained files, which may have other implementations, functions named by
+  go:linkname or exported to cgo, stub bodies that only panic, and zero-sized or underscore-named
+  parameters are not checked.
+- Callers that Go cannot see, such as assembly or another package's go:linkname pull, are not
+  counted.
+- A parameter passed only to the function's own recursive call counts as read.
+- Calls in files the current build tags exclude are not seen, so a parameter or result used only
+  there is reported.
+- No fix is offered because changing a signature changes every call site and may be part of a larger
+  design.
+
+### Example: Drop a parameter every caller sets to the same value
+
+**Incorrect**
+
+```go
+func render(name string, pretty bool) string { ... }
+render("a", true)
+render("b", true)
+```
+
+**Correct**
+
+```go
+func render(name string) string { ... }
+render("a")
+render("b")
 ```
 
 ## context-background
