@@ -6,6 +6,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"path/filepath"
 	"strings"
 )
 
@@ -31,7 +32,9 @@ func (constantOrUnreadParameterRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only unexported package-level functions are checked; methods may need their signature to satisfy an interface.",
 			"A function used as a value, such as a callback or a variable's initializer, keeps its signature and is not checked.",
-			"A constant parameter needs at least two call sites that all pass the same constant value; a single caller is not evidence of a fixed value.",
+			"As in unparam, a constant parameter needs at least four call sites passing the same constant of the same type, an ignored result needs at least two ignoring call sites, and ignored error results are left to error-handling rules.",
+			"Functions in build-constrained files, which may have other implementations, functions named by go:linkname or exported to cgo, stub bodies that only panic, and zero-sized or underscore-named parameters are not checked.",
+			"Callers that Go cannot see, such as assembly or another package's go:linkname pull, are not counted.",
 			"A parameter passed only to the function's own recursive call counts as read.",
 			"Calls in files the current build tags exclude are not seen, so a parameter or result used only there is reported.",
 			"No fix is offered because changing a signature changes every call site and may be part of a larger design.",
@@ -68,7 +71,7 @@ func (constantOrUnreadParameterRule) RunPackage(ctx *PackageContext) ([]PackageF
 	findings := make([]PackageFinding, 0)
 	for _, candidate := range analysis.candidates {
 		usage := analysis.usage[candidate.object]
-		if usage == nil || usage.escapes || len(usage.calls) == 0 {
+		if usage == nil || usage.escapes || !usage.externalCaller {
 			continue
 		}
 		position := fileSet.PositionFor(candidate.declaration.Pos(), false)
@@ -129,6 +132,10 @@ type parameterCall struct {
 
 type parameterUsage struct {
 	escapes bool
+	// externalCaller is set when a call comes from outside the function's
+	// own body, so a function only its recursion calls is left to
+	// unused-identifier.
+	externalCaller bool
 	calls []parameterCall
 }
 
@@ -140,9 +147,15 @@ type parameterAnalysis struct {
 
 func newParameterAnalysis(info *types.Info, files []PackageFile) *parameterAnalysis {
 	analysis := &parameterAnalysis{info: info, usage: make(map[*types.Func]*parameterUsage)}
+	linked := linknamedNames(files)
 	for _, file := range files {
 		syntax := file.Syntax()
-		if syntax == nil {
+		// A function in a build-constrained file may have other
+		// implementations for other platforms that read what this one
+		// ignores, so its signature is not this file's to judge.
+		if syntax == nil ||
+			file.Source() == nil ||
+			buildConstrainedFile(file.Source().Path(), syntax) {
 			continue
 		}
 		for _, declaration := range syntax.Decls {
@@ -154,6 +167,7 @@ func newParameterAnalysis(info *types.Info, files []PackageFile) *parameterAnaly
 				function.Name.Name == "init" ||
 				function.Name.Name == "main" ||
 				function.Name.Name == "_" ||
+				linked[function.Name.Name] ||
 				exportedByDirective(function) {
 				continue
 			}
@@ -176,20 +190,140 @@ func newParameterAnalysis(info *types.Info, files []PackageFile) *parameterAnaly
 	return analysis
 }
 
-// exportedByDirective reports whether a doc comment exports or links the
-// function, which fixes its signature for code outside Go.
+// exportedByDirective reports whether a doc comment exports the function to
+// cgo, which fixes its signature for code outside Go.
 func exportedByDirective(function *ast.FuncDecl) bool {
 	if function.Doc == nil {
 		return false
 	}
 	for _, comment := range function.Doc.List {
 		if strings.HasPrefix(comment.Text, "//export ") ||
-			strings.HasPrefix(comment.Text, "//go:linkname ") ||
 			strings.HasPrefix(comment.Text, "//go:cgo_export_") {
 			return true
 		}
 	}
 	return false
+}
+
+// linknamedNames returns the local names any go:linkname directive in the
+// package names, wherever the comment sits.
+func linknamedNames(files []PackageFile) map[string]bool {
+	names := make(map[string]bool)
+	for _, file := range files {
+		if file.Syntax() == nil {
+			continue
+		}
+		for _, group := range file.Syntax().Comments {
+			for _, comment := range group.List {
+				fields := strings.Fields(comment.Text)
+				if len(fields) >= 2 && fields[0] == "//go:linkname" {
+					names[fields[1]] = true
+				}
+			}
+		}
+	}
+	return names
+}
+
+// buildConstrainedFile reports whether a file builds only under some
+// configurations: it has a //go:build or // +build line before its package
+// clause, or a GOOS or GOARCH file-name suffix.
+func buildConstrainedFile(path string, file *ast.File) bool {
+	for _, group := range file.Comments {
+		if group.Pos() >= file.Package {
+			break
+		}
+		for _, comment := range group.List {
+			if strings.HasPrefix(comment.Text, "//go:build ") ||
+				strings.HasPrefix(comment.Text, "// +build ") {
+				return true
+			}
+		}
+	}
+	name := strings.TrimSuffix(strings.TrimSuffix(filepath.Base(path), ".go"), "_test")
+	parts := strings.Split(name, "_")
+	for _, part := range parts[min(1, len(parts)):] {
+		if knownOperatingSystems[part] || knownArchitectures[part] {
+			return true
+		}
+	}
+	return false
+}
+
+var knownOperatingSystems = map[string]bool{
+	"aix": true,
+	"android": true,
+	"darwin": true,
+	"dragonfly": true,
+	"freebsd": true,
+	"hurd": true,
+	"illumos": true,
+	"ios": true,
+	"js": true,
+	"linux": true,
+	"nacl": true,
+	"netbsd": true,
+	"openbsd": true,
+	"plan9": true,
+	"solaris": true,
+	"wasip1": true,
+	"windows": true,
+	"zos": true,
+}
+
+var knownArchitectures = map[string]bool{
+	"386": true,
+	"amd64": true,
+	"arm": true,
+	"arm64": true,
+	"loong64": true,
+	"mips": true,
+	"mipsle": true,
+	"mips64": true,
+	"mips64le": true,
+	"ppc64": true,
+	"ppc64le": true,
+	"riscv64": true,
+	"s390x": true,
+	"wasm": true,
+	"sparc64": true,
+}
+
+var errorType = types.Universe.Lookup("error").Type()
+
+// zeroSized reports whether a type holds no data, such as struct{}, which
+// parameters often carry only to select an overload-like behavior.
+func zeroSized(type_ types.Type) bool {
+	switch value := type_.Underlying().(type) {
+	case *types.Struct:
+		for field := range value.Fields() {
+			if !zeroSized(field.Type()) {
+				return false
+			}
+		}
+		return true
+	case *types.Array:
+		return value.Len() == 0 || zeroSized(value.Elem())
+	}
+	return false
+}
+
+// dummyBody reports whether a function body only panics, which marks a stub
+// whose parameters say nothing about the real implementation.
+func dummyBody(body *ast.BlockStmt) bool {
+	if len(body.List) != 1 {
+		return false
+	}
+	statement, ok := body.List[0].(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	call, ok := statement.X.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	identifier, ok := call.Fun.(*ast.Ident)
+	return ok && identifier.Name == "panic"
 }
 
 // collectCalls records every reference to a candidate: a direct call with
@@ -222,6 +356,9 @@ func (a *parameterAnalysis) collectCalls(file *ast.File) {
 				usage.escapes = true
 				return true
 			}
+			if !selfCall(a.info, stack, object.Origin()) {
+				usage.externalCaller = true
+			}
 			results := object.Type().(*types.Signature).Results().Len()
 			usage.calls = append(
 				usage.calls,
@@ -230,6 +367,17 @@ func (a *parameterAnalysis) collectCalls(file *ast.File) {
 			return true
 		},
 	)
+}
+
+// selfCall reports whether the stack lies inside the declaration of the
+// function itself.
+func selfCall(info *types.Info, stack []ast.Node, function *types.Func) bool {
+	for _, node := range stack {
+		if declaration, ok := node.(*ast.FuncDecl); ok {
+			return info.Defs[declaration.Name] == function
+		}
+	}
+	return false
 }
 
 // directCall returns the call whose callee is the identifier on top of the
@@ -346,10 +494,15 @@ func (a *parameterAnalysis) reportParameters(
 			parameterIndex := index
 			index++
 			object := a.info.Defs[name]
-			if object == nil || name.Name == "_" {
+			if object == nil ||
+				strings.HasPrefix(name.Name, "_") ||
+				zeroSized(object.Type()) {
 				continue
 			}
 			if !read[object] {
+				if dummyBody(candidate.declaration.Body) {
+					continue
+				}
 				if err := report(
 					name,
 					fmt.Sprintf(
@@ -388,25 +541,33 @@ func (a *parameterAnalysis) reportParameters(
 	return nil
 }
 
+// minimumConstantCalls is the number of call sites that must pass one
+// constant before it counts as fixed, as in unparam: fewer calls agree by
+// coincidence too often.
+const minimumConstantCalls = 4
+
 // constantArgument returns the constant every call passes at the index, when
-// there are at least two calls and none spreads a multi-value call or slice.
+// there are enough calls, none spreads a slice, and every argument has the
+// same constant value and type.
 func (a *parameterAnalysis) constantArgument(usage *parameterUsage, index int) (string, bool) {
-	if len(usage.calls) < 2 {
+	if len(usage.calls) < minimumConstantCalls {
 		return "", false
 	}
 	var first constant.Value
+	var firstType types.Type
 	for _, call := range usage.calls {
 		if call.call.Ellipsis.IsValid() || index >= len(call.call.Args) {
 			return "", false
 		}
-		value := a.info.Types[call.call.Args[index]].Value
-		if value == nil {
+		argument := a.info.Types[call.call.Args[index]]
+		if argument.Value == nil || argument.Type == nil {
 			return "", false
 		}
 		if first == nil {
-			first = value
-		} else if first.Kind() != value.Kind() ||
-			!constant.Compare(first, token.EQL, value) {
+			first, firstType = argument.Value, argument.Type
+		} else if first.Kind() != argument.Value.Kind() ||
+			!constant.Compare(first, token.EQL, argument.Value) ||
+			!types.Identical(firstType, argument.Type) {
 			return "", false
 		}
 	}
@@ -427,15 +588,28 @@ func (a *parameterAnalysis) reportResults(
 		count := max(len(field.Names), 1)
 		for offset := range count {
 			resultIndex := index + offset
-			used := false
+			// An ignored error is the business of error-handling rules such as
+			// blank-error-discard, which ask callers to handle it instead.
+			if types.Identical(
+				candidate.object.Type().(*types.Signature).
+					Results().
+					At(resultIndex).
+					Type(),
+				errorType,
+			) {
+				continue
+			}
+			used, ignoring := false, 0
 			for _, call := range usage.calls {
 				if resultIndex < len(call.usedResults) &&
 					call.usedResults[resultIndex] {
 					used = true
 					break
 				}
+				ignoring++
 			}
-			if used {
+			// As in unparam, one ignoring caller is not enough evidence.
+			if used || ignoring < 2 {
 				continue
 			}
 			var node ast.Node = field.Type

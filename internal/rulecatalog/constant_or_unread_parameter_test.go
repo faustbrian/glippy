@@ -33,30 +33,42 @@ func load(key string) (string, error) {
 	return key, nil
 }
 
+func lookup(key string) (string, bool) { return key, key != "" }
+
 func pair() (first int, second int) { return 1, 2 }
 
 func notify(message string) bool { return message != "" }
 
+func generic[T any](value T, flag bool) T {
+	if flag {
+		return value
+	}
+	return value
+}
+
+var sink []any
+
 func Run() {
-	first := render("a", true, 1)
-	second := render("b", true, 2)
-	_, _ = first, second
+	sink = append(sink, render("a", true, 1), render("b", true, 2), render("c", true, 3), (render)("d", true, 4))
 	value, _ := load("x")
-	_ = value
 	other, _ := load("y")
-	_ = other
+	found, _ := lookup("x")
+	var missing, _ = lookup("y")
 	a, _ := pair()
-	_ = a
+	b, _ := pair()
 	notify("one")
-	go notify("two")
+	defer notify("two")
+	sink = append(sink, value, other, found, missing, a, b)
+	sink = append(sink, generic[int](1, false), generic(2, false), generic[string]("x", false), generic(3, false))
 }
 `
 	got := constantOrUnreadParameterMessages(t, map[string]string{"sample.go": input}, false)
 	want := []string{
+		"sample.go: parameter flag of generic always receives false",
 		"sample.go: parameter pretty of render always receives true",
 		"sample.go: parameter unused of render is never read",
 		"sample.go: result 0 of notify is never used by its callers",
-		"sample.go: result 1 of load is never used by its callers",
+		"sample.go: result 1 of lookup is never used by its callers",
 		"sample.go: result 1 of pair is never used by its callers",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -84,13 +96,19 @@ func callback(unused int) {}
 
 func register(handler func(int)) { handler(1) }
 
-func single(flag bool) bool { return flag }
+func few(flag bool) bool { return flag }
 
 func varied(flag bool) bool { return flag }
 
+func describe(value any) string { return fmt.Sprintf("%T", value) }
+
 func spread(values ...int) int { return len(values) }
 
-func blank(_ int, named int) int { return named }
+func blank(_ int, _skip int, named int) int { return named }
+
+func marker(token struct{}, value int) int { return value }
+
+func stub(value int) int { panic("not implemented") }
 
 func recurse(depth int) int {
 	if depth == 0 {
@@ -99,43 +117,62 @@ func recurse(depth int) int {
 	return recurse(depth - 1)
 }
 
+func onlyRecursive(flag bool) int { return onlyRecursive(flag) }
+
 func returned() error { return nil }
 
 func wrapped() error { return returned() }
 
-func variadicConstant(prefix string, values ...string) string { return fmt.Sprint(prefix, values) }
+func once() (int, bool) { return 1, true }
 
 //go:linkname linked runtime.nanotime
 func linked(unused int) int64 { return 0 }
 
-var sink any
+var sink []any
 
 func Run() {
 	register(callback)
 	worker{}.method(1)
-	sink = single(true)
-	sink = varied(true)
-	sink = varied(false)
-	sink = spread(1)
-	sink = spread(1)
-	sink = blank(1, 2)
-	sink = blank(3, 4)
-	sink = recurse(3)
-	sink = wrapped()
-	sink = variadicConstant("p", "a")
-	sink = variadicConstant("p", "b")
-	sink = linked(1)
-	sink = linked(2)
+	sink = append(sink, few(true), few(true), few(true))
+	sink = append(sink, varied(true), varied(true), varied(true), varied(false))
+	sink = append(sink, describe(1), describe(1), describe(1), describe(int8(1)))
+	sink = append(sink, spread(1), spread(1), spread(1), spread(1))
+	sink = append(sink, blank(1, 1, 2), blank(3, 3, 4))
+	sink = append(sink, marker(struct{}{}, 1), stub(1), stub(2), recurse(3))
+	_ = wrapped()
+	_ = wrapped()
+	value, _ := once()
+	sink = append(sink, value, linked(1), linked(2))
 }
 `
-	got := constantOrUnreadParameterMessages(t, map[string]string{"sample.go": input}, false)
-	want := []string{"sample.go: parameter prefix of variadicConstant always receives \"p\""}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf(
-			"constant-or-unread-parameter negative diagnostics = %q, want %q",
-			got,
-			want,
-		)
+	got := constantOrUnreadParameterMessages(
+		t,
+		map[string]string{
+			"sample.go": input,
+			"platform_linux.go": "package sample\n\nfunc setup(fd int, flag bool) int { return fd }\n\nfunc Setup() int { return setup(1, true) + setup(2, true) }\n",
+			"tagged.go": "//go:build !windows\n\npackage sample\n\nfunc tagged(unused int) {}\n\nfunc Tagged() { tagged(1); tagged(2) }\n",
+		},
+		false,
+	)
+	if len(got) != 0 {
+		t.Fatalf("constant-or-unread-parameter negative diagnostics = %q", got)
+	}
+}
+
+func TestConstantOrUnreadParameterReportsExactRanges(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\nfunc greet(name string, unused int) string { return name }\n\nfunc Run() string { return greet(\"a\", 1) }\n"
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/sample\n\ngo 1.25.0\n")
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	result := runConstantOrUnreadParameter(t, root, false)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 1 {
+		t.Fatalf("constant-or-unread-parameter range result = %#v", result)
+	}
+	diagnostic := result.Files[0].Diagnostics[0]
+	if input[diagnostic.Range.Start:diagnostic.Range.End] != "unused" {
+		t.Fatalf("constant-or-unread-parameter range = %#v", diagnostic.Range)
 	}
 }
 
@@ -145,8 +182,8 @@ func TestConstantOrUnreadParameterCountsTestCalls(t *testing.T) {
 	got := constantOrUnreadParameterMessages(
 		t,
 		map[string]string{
-			"sample.go": "package sample\n\nfunc scale(value int, factor int) int { return value * factor }\n\nfunc Run() int { return scale(1, 2) }\n",
-			"sample_test.go": "package sample\n\nimport \"testing\"\n\nfunc TestScale(t *testing.T) { _ = scale(3, 4) }\n\nfunc helper(unused string) {}\n\nfunc TestHelper(t *testing.T) { helper(\"x\") }\n",
+			"sample.go": "package sample\n\nfunc scale(value int, factor int) int { return value * factor }\n\nfunc parse(raw string) (int, bool) { return len(raw), raw != \"\" }\n\nfunc Run() int {\n\tparse(\"a\")\n\tparse(\"b\")\n\treturn scale(1, 2) + scale(2, 2) + scale(3, 2) + scale(4, 2)\n}\n",
+			"sample_test.go": "package sample\n\nimport \"testing\"\n\nfunc TestScale(t *testing.T) {\n\t_ = scale(3, 4)\n\tif n, ok := parse(\"x\"); !ok || n == 0 {\n\t\tt.Fatal(\"parse\")\n\t}\n}\n\nfunc helper(unused string) {}\n\nfunc TestHelper(t *testing.T) { helper(\"x\") }\n",
 		},
 		true,
 	)
@@ -210,6 +247,27 @@ func constantOrUnreadParameterMessages(t *testing.T, files map[string]string, te
 	for name, content := range files {
 		writeFixture(t, filepath.Join(root, name), content)
 	}
+	result := runConstantOrUnreadParameter(t, root, tests)
+	got := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			if diagnostic.RuleID != "constant-or-unread-parameter" ||
+				diagnostic.MessageKey != "constant-or-unread-parameter" ||
+				len(diagnostic.Fixes) != 0 {
+				t.Fatalf(
+					"constant-or-unread-parameter diagnostic = %#v",
+					diagnostic,
+				)
+			}
+			got = append(got, filepath.Base(file.Path) + ": " + diagnostic.Message)
+		}
+	}
+	slices.Sort(got)
+	return got
+}
+
+func runConstantOrUnreadParameter(t *testing.T, root string, tests bool) analysis.PackageResult {
+	t.Helper()
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
@@ -229,6 +287,7 @@ func constantOrUnreadParameterMessages(t *testing.T, files map[string]string, te
 			Patterns: []string{"."},
 			Tests: tests,
 			ModuleMode: analysis.ModuleReadonly,
+			GOOS: "linux",
 		},
 	)
 	if err != nil {
@@ -241,20 +300,5 @@ func constantOrUnreadParameterMessages(t *testing.T, files map[string]string, te
 			result.SourceProblems,
 		)
 	}
-	got := make([]string, 0)
-	for _, file := range result.Files {
-		for _, diagnostic := range file.Diagnostics {
-			if diagnostic.RuleID != "constant-or-unread-parameter" ||
-				diagnostic.MessageKey != "constant-or-unread-parameter" ||
-				len(diagnostic.Fixes) != 0 {
-				t.Fatalf(
-					"constant-or-unread-parameter diagnostic = %#v",
-					diagnostic,
-				)
-			}
-			got = append(got, filepath.Base(file.Path) + ": " + diagnostic.Message)
-		}
-	}
-	slices.Sort(got)
-	return got
+	return result
 }

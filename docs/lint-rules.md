@@ -1386,8 +1386,14 @@ None.
   an interface.
 - A function used as a value, such as a callback or a variable's initializer, keeps its signature
   and is not checked.
-- A constant parameter needs at least two call sites that all pass the same constant value; a single
-  caller is not evidence of a fixed value.
+- As in unparam, a constant parameter needs at least four call sites passing the same constant of
+  the same type, an ignored result needs at least two ignoring call sites, and ignored error results
+  are left to error-handling rules.
+- Functions in build-constrained files, which may have other implementations, functions named by
+  go:linkname or exported to cgo, stub bodies that only panic, and zero-sized or underscore-named
+  parameters are not checked.
+- Callers that Go cannot see, such as assembly or another package's go:linkname pull, are not
+  counted.
 - A parameter passed only to the function's own recursive call counts as read.
 - Calls in files the current build tags exclude are not seen, so a parameter or result used only
   there is reported.
