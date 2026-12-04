@@ -6225,8 +6225,9 @@ defer tx.Rollback()
 
 Loop-driven goroutine launches can make concurrency scale with untrusted or unbounded work.
 
-Loop-driven goroutine launches can make concurrency scale with untrusted or unbounded work. Use a
-fixed worker pool, a proven bounded semaphore, or synchronous per-iteration completion.
+Loop-driven goroutine launches can make concurrency scale with untrusted or unbounded work. Start
+one goroutine per item under a bound, with errgroup.Group and SetLimit or a buffered-channel
+semaphore, or complete each iteration synchronously.
 
 goroutine-fanout lists exact packages or /... trees with a max-static from 1 through 1024. Nested
 loop bounds are multiplied; constant integer ranges, arrays, literal slices and maps, constant
@@ -6240,7 +6241,11 @@ is accepted when its bound is within max-static.
 loop-capture remains authoritative for loop-variable capture and waitgroup-misuse for WaitGroup.Add
 inside launched goroutines (go-analysis defers to go vet loopclosure and Staticcheck SA2000);
 waitgroup-misuse does not report launches nested in loops. This rule owns configured fan-out bounds,
-so keep both enabled.
+so keep both enabled. A fixed worker pool started by a loop whose constant bound is within
+max-static is not reported by this rule; the policy prefers a bounded spawn per item, so enable
+static-worker-pool, which reports pools started by integer or counting loops, to keep them from
+counting as compliant. See its limitations for the pool shapes it misses. A pool sized at run time
+or above max-static is reported by both rules.
 
 Configured by [lint.policy] `goroutine-fanout`. Owner: platform-runtime.
 
@@ -6276,7 +6281,7 @@ None.
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
 
-### Example: Use a fixed worker count
+### Example: Bound a spawn per item with errgroup
 
 **Incorrect**
 
@@ -6289,9 +6294,12 @@ for _, item := range request.Items {
 **Correct**
 
 ```go
-for range 8 {
-	go worker(jobs)
+var group errgroup.Group
+group.SetLimit(8)
+for _, item := range request.Items {
+	group.Go(func() error { return process(item) })
 }
+err := group.Wait()
 ```
 
 ## lock-held-across-blocking-call
