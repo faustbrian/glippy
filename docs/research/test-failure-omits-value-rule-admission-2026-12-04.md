@@ -36,14 +36,16 @@ standard `testing` package (`*testing.T`, `*testing.B`, `*testing.F`, or
 - the condition is a direct built-in `len` comparison that is true exactly when
   the operand is non-empty: `len(x) != 0`, `len(x) > 0`, `len(x) >= 1`, or the
   mirrored `0 != len(x)`, `0 < len(x)`, and `1 <= len(x)`;
-- the operand is a slice, map, or string, because formatting a channel cannot
-  show its queued elements and an array's length is constant;
+- the operand is a slice, map, or string, or a type parameter whose
+  constraint contains only those, such as `S ~[]E`, because formatting a
+  channel cannot show its queued elements and an array's length is constant;
 - the operand is built from identifiers, field selections, dereferences, and
   index expressions without calls, so the value can be printed as written; and
 - the branch does not use the value, a value containing it, or a part of it.
   For `tc.got`, a use of `tc`, `tc.got`, or `tc.got[i]` shows the value, a
   sibling field such as `tc.name` does not, and any method call on `tc`
-  counts as showing it.
+  counts as showing it. Paths include embedded fields, so a field promoted
+  from an embedded struct and the embedded struct itself overlap.
 
 The diagnostic range is the failure call, because that is where the value
 belongs. One diagnostic is reported per branch.
@@ -55,7 +57,10 @@ These do not report, and each has a fixture:
 - the branch already uses the value, a containing value, or a part of it, for
   example `t.Fatalf("got %v", items)`, `t.Fatalf("%+v", got)` for `got.items`,
   `tc.got[0]` for `tc.got`, or an earlier `t.Log(items)`;
-- channel, array, and pointer-to-array operands;
+- channel, array, and pointer-to-array operands, and type parameters whose
+  constraint allows a channel or a non-collection type;
+- a promoted field shown through its embedded struct, or the reverse, through
+  value and pointer embedding;
 - empty and count checks such as `len(x) == 0`, `len(x) > 1`, `len(x) != n`,
   `cap(x) != 0`, and impossible bounds;
 - operands with calls, such as `len(load())`, `len(got.list())`, and

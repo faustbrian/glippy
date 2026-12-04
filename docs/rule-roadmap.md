@@ -421,12 +421,12 @@ reusable `go-*` modules.
 
 | Rank | Candidate | Clippy source | Group | Estimated hits |
 | ---: | --- | --- | --- | --- |
-| 1 | `regexp-compile-in-loop` exit-path precision | `regex_creation_in_loops` | performance | 0 |
+| 1 | `regexp-compile-in-loop` exit-path precision | `regex_creation_in_loops` | performance | 0; done, see [record](research/regexp-compile-in-loop-exit-paths-2026-12-04.md) |
 | 2 | `case-folded-literal-mismatch` | `match_str_case_mismatch` | correctness | 0 of 86 case-folded comparisons; admitted to suspicious, see [record](research/case-folded-literal-mismatch-rule-admission-2026-12-04.md) |
-| 3 | `mismatched-bit-width` | `mismatched_bit_width_type` | suspicious | 0 |
-| 4 | `manual-hypot` | `imprecise_flops` | suspicious | 0 |
+| 3 | `mismatched-bit-width` | `mismatched_bit_width_type` | suspicious | 0; admitted, see [record](research/mismatched-bit-width-rule-admission-2026-12-04.md) |
+| 4 | `manual-hypot` | `imprecise_flops` | suspicious | 0; admitted, see [record](research/manual-hypot-rule-admission-2026-12-04.md) |
 | 5 | `test-failure-omits-value` | `assert_is_empty` | pedantic | 68; admitted, see [record](research/test-failure-omits-value-rule-admission-2026-12-04.md) |
-| 6 | `if-as-logical-operator` | `ifs_as_logical_ops`, `needless_bool` | pedantic | 18 |
+| 6 | `if-as-logical-operator` | `ifs_as_logical_ops`, `needless_bool` | pedantic | 18; admitted, see [record](research/if-as-logical-operator-rule-admission-2026-12-04.md) |
 | 7 | `manual-bit-length` | `manual_bit_width` | style | 1 |
 | 8 | `approximate-math-constant` | `approx_constant` | style | 1 |
 | 9 | `undocumented-must-call` | `undocumented_may_panic_call` | restriction | 1 production site |

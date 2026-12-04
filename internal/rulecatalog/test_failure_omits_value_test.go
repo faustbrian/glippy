@@ -31,6 +31,18 @@ type testCase struct {
 
 type suite struct{ *testing.T }
 
+func genericSlice[S ~[]E, E any](t *testing.T, items S) {
+	if len(items) != 0 { t.Fatal("unexpected generic slice items") }
+}
+
+func genericUnion[C ~[]byte | ~string](t *testing.T, items C) {
+	if len(items) != 0 { t.Fatal("unexpected generic union items") }
+}
+
+func exact[S interface{ []string }](t *testing.T, items S) {
+	if len(items) != 0 { t.Fatal("unexpected exact items") }
+}
+
 func generic[T testing.TB](tb T, items []string) {
 	if len(items) != 0 { tb.Fatal("unexpected generic items") }
 }
@@ -67,6 +79,9 @@ func check(t *testing.T, tb testing.TB, b *testing.B, items []string, got result
 		"test-failure-omits-value",
 		"test-failure-omits-value",
 		[]string{
+			`t.Fatal("unexpected generic slice items")`,
+			`t.Fatal("unexpected generic union items")`,
+			`t.Fatal("unexpected exact items")`,
 			`tb.Fatal("unexpected generic items")`,
 			`f.Fatal("unexpected fuzz items")`,
 			`s.Fatal("unexpected suite items")`,
@@ -111,6 +126,23 @@ type testCase struct {
 }
 
 func (testCase) describe() string { return "" }
+
+type inner struct{ items []string }
+
+type outer struct{ inner }
+
+type pointerOuter struct{ *inner }
+
+func embedded(t *testing.T, got outer, other pointerOuter) {
+	if len(got.items) != 0 { t.Fatalf("%+v", got.inner) }
+	if len(got.inner.items) != 0 { t.Fatalf("%v", got.items) }
+	if len(other.items) != 0 { t.Fatalf("%+v", other.inner) }
+}
+
+func genericAny[C interface{ ~[]int | ~chan int }, K interface{ comparable; ~string }](t *testing.T, mixed C, key K) {
+	if len(mixed) != 0 { t.Fatal("unexpected mixed items") }
+	if len(key) != 0 { t.Fatal("unexpected comparable key") }
+}
 
 type holder struct{ fail func(...any) }
 

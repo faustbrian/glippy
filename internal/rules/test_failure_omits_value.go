@@ -29,7 +29,7 @@ func (testFailureOmitsValueRule) Metadata() Metadata {
 		Categories: []Category{CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only a direct len comparison that proves the value non-empty guards the failure: not equal to zero, greater than zero, or at least one, written either way round.",
-			"Channels and arrays are excluded because formatting them cannot show queued elements or adds nothing beyond a constant length.",
+			"Channels and arrays are excluded because formatting them cannot show queued elements or adds nothing beyond a constant length. A type parameter qualifies when every type in its constraint is a slice, map, or string.",
 			"The checked value must be built from identifiers, field selections, dereferences, and index expressions without calls. A branch shows the value when it uses that value, a value containing it, or a part of it, such as tc, tc.got, or tc.got[i] for tc.got; a sibling field such as tc.name does not count, while any method call on a containing value does.",
 			"Only direct Error, Errorf, Fatal, and Fatalf calls from the standard testing package are recognized; assertion libraries and custom helpers are not.",
 			"A value that must stay out of test output, such as a secret, is a deliberate exception and should carry a reasoned suppression.",
@@ -163,6 +163,9 @@ func mirroredComparison(operator token.Token) token.Token {
 // printableCollection reports whether formatting a value of this type shows
 // the elements that make it non-empty.
 func printableCollection(type_ types.Type) bool {
+	if parameter, ok := types.Unalias(type_).(*types.TypeParam); ok {
+		return printableTypeParameter(parameter)
+	}
 	switch type_.Underlying().(type) {
 	case *types.Slice, *types.Map:
 		return true
@@ -171,6 +174,31 @@ func printableCollection(type_ types.Type) bool {
 	default:
 		return false
 	}
+}
+
+// printableTypeParameter reports whether every type in a type parameter's
+// constraint is a slice, map, or string, as in S ~[]E.
+func printableTypeParameter(parameter *types.TypeParam) bool {
+	constraint, _ := parameter.Constraint().Underlying().(*types.Interface)
+	if constraint == nil || constraint.NumEmbeddeds() == 0 {
+		return false
+	}
+	for index := range constraint.NumEmbeddeds() {
+		embedded := constraint.EmbeddedType(index)
+		union, ok := embedded.(*types.Union)
+		if !ok {
+			if !printableCollection(embedded) {
+				return false
+			}
+			continue
+		}
+		for term := range union.Len() {
+			if !printableCollection(union.Term(term).Type()) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // valuePath returns the variable at the root of an expression built only from
@@ -193,7 +221,7 @@ func valuePath(info *types.Info, expression ast.Expr) (types.Object, []types.Obj
 		if !ok {
 			return nil, nil, false
 		}
-		return root, append(path, selection.Obj()), true
+		return root, append(path, selectedFields(selection)...), true
 	case *ast.StarExpr:
 		return valuePath(info, value.X)
 	case *ast.IndexExpr:
@@ -208,6 +236,23 @@ func valuePath(info *types.Info, expression ast.Expr) (types.Object, []types.Obj
 	default:
 		return nil, nil, false
 	}
+}
+
+// selectedFields returns every field a selection passes through, including
+// the embedded fields of a promoted field, so got.items through an embedded
+// inner struct and got.inner share their first step.
+func selectedFields(selection *types.Selection) []types.Object {
+	fields := make([]types.Object, 0, len(selection.Index()))
+	current := selection.Recv()
+	for _, index := range selection.Index() {
+		if pointer, ok := current.Underlying().(*types.Pointer); ok {
+			current = pointer.Elem()
+		}
+		field := current.Underlying().(*types.Struct).Field(index)
+		fields = append(fields, field)
+		current = field.Type()
+	}
+	return fields
 }
 
 // branchShowsValue reports whether the branch uses the checked value, a value
