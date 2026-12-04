@@ -111,6 +111,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewResourceUsedAfterCloseRule(),
 		rules.NewRedundantElseRule(),
 		rules.NewRedundantFullSliceRule(),
+		rules.NewRedundantLoopVariableCopyRule(),
 		rules.NewRedundantNilCheckRule(),
 		rules.NewRedundantTypeDeclarationRule(),
 		rules.NewStringRuneTruncationRule(),
