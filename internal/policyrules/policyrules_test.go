@@ -40,6 +40,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"architecture/forbidden-type-in-package",
 		"architecture/import-boundary",
 		"architecture/module-dependency-deny",
+		"architecture/package-layout",
 		"context/blocking-api-context",
 		"context/no-background",
 		"context/no-stored-context",
@@ -377,6 +378,12 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 					Reason: "use the monetary types",
 				},
 			},
+			PackageLayouts: []policy.PackageLayoutPolicy{
+				{
+					Pattern: "example.com/{package}",
+					RequiredFiles: []string{"{package}_layout.go"},
+				},
+			},
 			ForbiddenTypes: []policy.ForbiddenTypePolicy{
 				{
 					Packages: []string{"example.com/*"},
@@ -616,6 +623,13 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"architecture/module-dependency-deny"},
 			},
 			{
+				name: "package-layouts required-files",
+				exempt: func(p *policy.Policy) {
+					p.PackageLayouts[0].RequiredFiles = []string{"*.go"}
+				},
+				exempted: []string{"architecture/package-layout"},
+			},
+			{
 				name: "forbidden-types packages",
 				exempt: func(p *policy.Policy) {
 					p.ForbiddenTypes[0].Packages = []string{
@@ -700,6 +714,14 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 				"architecture/module-dependency-deny",
 				policy.Policy{
 					DeniedModules: []policy.DeniedModulePolicy{{Module: "a"}},
+				},
+			},
+			{
+				"architecture/package-layout",
+				policy.Policy{
+					PackageLayouts: []policy.PackageLayoutPolicy{
+						{Pattern: "a"},
+					},
 				},
 			},
 			{
