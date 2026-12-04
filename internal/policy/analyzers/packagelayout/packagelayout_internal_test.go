@@ -2,6 +2,9 @@ package packagelayout
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -160,5 +163,70 @@ func TestTestFileDoesNotSatisfyRequiredFiles(t *testing.T) {
 	want := "architecture/package-layout: package example.com/a has no file matching a*.go, as layout example.com/a requires"
 	if len(messages) != 1 || messages[0] != want {
 		t.Fatalf("messages = %q, want %q", messages, want)
+	}
+}
+
+// TestRequiredSubpackagesListTheDirectory covers the directory entries that
+// can and cannot hold a required subpackage: only directories the go command
+// would descend into count, whether or not they hold Go files.
+func TestRequiredSubpackagesListTheDirectory(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for _, directory := range []string{"model/sub", "_storage", ".storage", "testdata"} {
+		if err := os.MkdirAll(filepath.Join(root, directory), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "api"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	diagnostics, _, err := runOnSource(
+		t,
+		filepath.Join(root, "a.go"),
+		"package a\n",
+		[]policy.PackageLayoutPolicy{
+			{
+				Pattern: "example.com/a",
+				RequiredSubpackages: []string{"model", "*storage", "api"},
+			},
+		},
+		func(string) ([]byte, error) {
+			return nil, errors.New("unexpected read")
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var missing []string
+	for _, diagnostic := range diagnostics {
+		_, rest, _ := strings.Cut(diagnostic.Message, "directory matching ")
+		pattern, _, _ := strings.Cut(rest, ",")
+		missing = append(missing, pattern)
+	}
+	want := []string{"*storage", "api"}
+	if strings.Join(missing, " ") != strings.Join(want, " ") {
+		t.Fatalf("missing = %q, want %q", missing, want)
+	}
+}
+
+// TestRequiredSubpackagesReturnListingErrors covers a package directory that
+// cannot be listed, which fails the analysis instead of reporting every
+// required subpackage as missing.
+func TestRequiredSubpackagesReturnListingErrors(t *testing.T) {
+	t.Parallel()
+
+	_, _, err := runOnSource(
+		t,
+		filepath.Join(t.TempDir(), "missing", "a.go"),
+		"package a\n",
+		[]policy.PackageLayoutPolicy{
+			{Pattern: "example.com/a", RequiredSubpackages: []string{"model"}},
+		},
+		nil,
+	)
+	if !errors.Is(err, os.ErrNotExist) ||
+		!strings.Contains(err.Error(), "list package directory") {
+		t.Fatalf("Run() = %v", err)
 	}
 }
