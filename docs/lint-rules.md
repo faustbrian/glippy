@@ -212,6 +212,7 @@ the documented compatibility policy.
 - [unused-result](#unused-result)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
+- [write-only-state](#write-only-state)
 - [writer-not-finalized](#writer-not-finalized)
 - [zero-regexp-match-limit](#zero-regexp-match-limit)
 - [zero-replace-count](#zero-replace-count)
@@ -11625,6 +11626,69 @@ group.Done()
 var group sync.WaitGroup
 group.Add(1)
 group.Done()
+```
+
+## write-only-state
+
+detects unexported struct fields and package variables that are assigned but never read
+
+An unexported struct field or package variable can only be read by its own package and that
+package's tests. When those only ever assign it, the stored value has no effect: the writes are
+dead, and the field or variable often marks a feature that was never wired up or a read that was
+removed. unused-identifier and Staticcheck count a write as a use, so they do not report this.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only unexported package-level variables and unexported fields of package-level struct types are
+  checked; exported state may be read by other packages.
+- A write is an assignment, increment, compound assignment, or composite literal element whose
+  target is the field or variable itself, or an element of it reached through indexing; every other
+  reference, such as taking its address, calling a method on it, or passing it to a function, counts
+  as a read.
+- Comparing structs, switching on them, or using them as map keys counts as reading every field.
+- Package variables declared in test files are not checked, because they are usually benchmark
+  sinks.
+- A struct value converted to an interface in a call, assignment, return, send, or composite literal
+  counts as reading every field, because fmt, encoders, and other reflection may read them; fields
+  with struct tags and fields of structs converted to other struct types or through unsafe.Pointer
+  count as read too.
+- Reads in files the current build tags exclude, or through reflection this rule cannot see, are not
+  counted.
+- No fix is offered because removing the state may also remove the code that computes it.
+
+### Example: Remove a field nothing reads
+
+**Incorrect**
+
+```go
+type client struct{ retries int }
+func (c *client) fail() { c.retries++ }
+```
+
+**Correct**
+
+```go
+type client struct{}
+func (c *client) fail() {}
 ```
 
 ## writer-not-finalized
