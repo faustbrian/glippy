@@ -24,7 +24,7 @@ func (undocumentedMustCallRule) Metadata() Metadata {
 	return Metadata{
 		ID: "undocumented-must-call",
 		Summary: "detects runtime Must calls without a Panic: comment",
-		Documentation: "By Go convention a function or method named Must or MustX panics instead of returning an error. At package initialization that is the intended way to reject a broken constant, but inside a function body the input usually comes from configuration, requests, or other runtime state, and a panic there takes down the goroutine or the process. This restriction rule requires each such call to carry a // Panic: comment on the line above or at the end of its statement that says why the call cannot panic, so the reasoning is reviewed and kept next to the call.",
+		Documentation: "By Go convention a function or method named Must or MustX panics instead of returning an error. At package initialization that is the intended way to reject a broken constant, but inside a function body the input usually comes from configuration, requests, or other runtime state, and a panic there takes down the goroutine or the process. This restriction rule requires each such call to carry a // Panic: comment, on the line above the call or its statement or at the end of the line where either starts, that says why the call cannot panic, so the reasoning is reviewed and kept next to the call.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -41,11 +41,11 @@ func (undocumentedMustCallRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"A callee counts as a Must function only by its name: Must, or Must followed by an uppercase letter, digit, or underscore. Functions that panic under other names are not covered.",
-			"Package-level variable initializers, init functions, and function literals called immediately in a package-level initializer run once at startup and are not reported.",
-			"Calls inside a function or method whose own name is a Must name are not reported, because that function passes the panic on to its callers by contract.",
+			"Package-level variable initializers, init function bodies, and function literals they call immediately run once at startup and are not reported; function literals there that escape, such as registered handlers, and goroutines they start are reported.",
+			"Direct calls inside a function or method whose own name is a Must name are not reported, because that function passes the panic on to its callers by contract; escaping function literals and goroutines it starts are still reported.",
 			"Callees whose first parameter is a testing package type, such as *testing.T or testing.TB, are not reported, because they fail the test instead of panicking.",
 			"A function named for a must-use contract rather than a panic, such as MustUse, is still reported and needs a reasoned suppression.",
-			"Package-level function calls whose arguments are all constants are not reported, because the outcome is fixed at build time and the first run exposes it; method calls are always reported because the receiver is runtime state.",
+			"Package-level function calls whose arguments are all constants are not reported to avoid noise from fixed inputs such as literal patterns; such a callee that reads runtime state, such as an environment lookup by a constant key, is missed. Method calls are always reported because the receiver is runtime state.",
 			"Test files are excluded by default because tests commonly use Must helpers to fail fast; include-tests enables the same policy for tests.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -81,9 +81,12 @@ func (undocumentedMustCallRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	for _, declaration := range file.Decls {
 		switch declaration := declaration.(type) {
 		case *ast.FuncDecl:
-			if declaration.Body == nil ||
-				declaration.Recv == nil && declaration.Name.Name == "init" ||
+			if declaration.Body == nil {
+				continue
+			}
+			if declaration.Recv == nil && declaration.Name.Name == "init" ||
 				mustFunctionName(declaration.Name.Name) {
+				walker.walkInitializer(declaration.Body)
 				continue
 			}
 			walker.walkRuntime(declaration.Body)
@@ -106,9 +109,10 @@ type mustCallWalker struct {
 	err error
 }
 
-// walkInitializer visits package-level initializers, which run once at
-// startup, and reports only inside function literals that escape to run
-// later.
+// walkInitializer visits code whose direct Must calls are exempt: package
+// initializers and init bodies, which run once at startup, and Must function
+// bodies, which pass the panic on to their callers. It reports only inside
+// function literals that escape to run later and goroutines started there.
 func (w *mustCallWalker) walkInitializer(root ast.Node) {
 	ast.Inspect(
 		root,
@@ -117,9 +121,19 @@ func (w *mustCallWalker) walkInitializer(root ast.Node) {
 				return false
 			}
 			switch value := current.(type) {
-			case *ast.CallExpr:
-				if _, immediate := ast.Unparen(value.Fun).(*ast.FuncLit);
+			case *ast.GoStmt:
+				if literal, immediate := ast.Unparen(value.Call.Fun).(*ast.FuncLit);
 					immediate {
+					w.walkRuntime(literal.Body)
+					for _, argument := range value.Call.Args {
+						w.walkInitializer(argument)
+					}
+					return false
+				}
+			case *ast.CallExpr:
+				if literal, immediate := ast.Unparen(value.Fun).(*ast.FuncLit);
+					immediate {
+					w.walkInitializer(literal.Body)
 					for _, argument := range value.Args {
 						w.walkInitializer(argument)
 					}
@@ -205,7 +219,7 @@ func (w *mustCallWalker) checkCall(call *ast.CallExpr, enclosing ast.Stmt) {
 }
 
 func (w *mustCallWalker) documentedAt(position token.Pos) bool {
-	return w.documented[w.ctx.fileSet.Position(position).Line]
+	return w.documented[w.ctx.fileSet.PositionFor(position, false).Line]
 }
 
 // mustCallee returns the function or method a call invokes when its name is
@@ -299,20 +313,40 @@ func panicCommentLines(ctx *TypesContext, file *ast.File) map[int]bool {
 		if !panicJustification(group.Text()) {
 			continue
 		}
-		lines[ctx.fileSet.Position(group.Pos()).Line] = true
-		lines[ctx.fileSet.Position(group.End()).Line + 1] = true
+		lines[ctx.fileSet.PositionFor(group.Pos(), false).Line] = true
+		if startsOwnLine(ctx, group.Pos()) {
+			lines[ctx.fileSet.PositionFor(group.End(), false).Line + 1] = true
+		}
 	}
 	return lines
 }
 
+// startsOwnLine reports whether only spaces and tabs precede the position on
+// its physical line, so a comment there documents the following line rather
+// than trailing the code before it.
+func startsOwnLine(ctx *TypesContext, position token.Pos) bool {
+	offset := ctx.fileSet.PositionFor(position, false).Offset
+	content := ctx.File().Bytes()
+	if offset < 0 || offset > len(content) {
+		return false
+	}
+	for index := offset - 1; index >= 0 && content[index] != '\n'; index-- {
+		if content[index] != ' ' && content[index] != '\t' {
+			return false
+		}
+	}
+	return true
+}
+
 func panicJustification(text string) bool {
+	offset := 0
 	for line := range strings.Lines(text) {
+		offset += len(line)
 		rest, found := strings.CutPrefix(strings.TrimSpace(line), "Panic:")
 		if !found {
 			continue
 		}
-		_, after, _ := strings.Cut(text, line)
-		return strings.TrimSpace(rest) != "" || strings.TrimSpace(after) != ""
+		return strings.TrimSpace(rest) != "" || strings.TrimSpace(text[offset:]) != ""
 	}
 	return false
 }

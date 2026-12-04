@@ -54,6 +54,25 @@ func run(pattern string, config *Config, text string) {
 	}()
 	// An unrelated comment.
 	_ = netip.MustParseAddr(text)
+	_ = template.Must(nil, nil) // Panic: a nil error never panics.
+	_ = regexp.MustCompile(text)
+	// See Panic: below.
+	// Panic:
+	_ = netip.MustParsePrefix(text)
+}
+
+var registered = func() map[string]func(string) {
+	handlers := map[string]func(string){}
+	handlers["a"] = func(value string) { _ = regexp.MustCompile(value) }
+	return handlers
+}()
+
+func init() {
+	registered["b"] = func(value string) { _ = netip.MustParseAddr(value) }
+}
+
+func MustStart(pattern string) {
+	go func() { _ = regexp.MustCompile(pattern) }()
 }
 `
 	result := runOnePedanticRule(t, "undocumented-must-call", input)
@@ -69,6 +88,11 @@ func run(pattern string, config *Config, text string) {
 		"regexp.MustCompile",
 		"regexp.MustCompilePOSIX",
 		"netip.MustParseAddr",
+		"regexp.MustCompile",
+		"netip.MustParsePrefix",
+		"regexp.MustCompile",
+		"netip.MustParseAddr",
+		"regexp.MustCompile",
 	}
 	assertRuleRanges(t, input, result, "undocumented-must-call", "undocumented-must-call", want)
 	wantNames := []string{
@@ -83,6 +107,11 @@ func run(pattern string, config *Config, text string) {
 		"regexp.MustCompile",
 		"regexp.MustCompilePOSIX",
 		"netip.MustParseAddr",
+		"regexp.MustCompile",
+		"netip.MustParsePrefix",
+		"regexp.MustCompile",
+		"netip.MustParseAddr",
+		"regexp.MustCompile",
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message !=
@@ -130,7 +159,7 @@ type Config struct{}
 
 func (Config) Mustache() string { return "" }
 
-func (Config) MustNot() {}
+func (Config) Mustx() {}
 
 func Mustard(value string) string { return value }
 
@@ -166,6 +195,7 @@ func run(pattern string, config Config, h helper, text string) {
 		return
 	}
 	_ = config.Mustache()
+	_ = config.Mustx
 	_ = MustCompileFor(nil, pattern)
 	_ = MustCompileForT(nil, pattern)
 	_ = Mustard(text)

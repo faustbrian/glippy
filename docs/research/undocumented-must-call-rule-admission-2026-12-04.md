@@ -33,16 +33,20 @@ The rule reports the callee, at its source range, when a call:
 
 - invokes a function or method, generic or not, whose name is `Must` or
   `Must` followed by an uppercase letter, digit or underscore;
-- runs after initialization: it sits in a function or method body other than
-  `init` and other than a function whose own name is a `Must` name, or in a
-  package-level function literal that is not called immediately;
+- runs after initialization and does not pass its panic on by contract: it
+  sits directly in a function or method body other than `init` and other than
+  a function whose own name is a `Must` name, or anywhere in a function
+  literal that escapes from package initialization, `init` or a `Must`
+  function body, such as a registered handler, or in a goroutine started
+  there;
 - is a method call, or a function call with no arguments or at least one
   non-constant argument;
 - does not take a `testing` package type such as `*testing.T` as its first
   parameter; and
-- has no `// Panic:` comment group with an explanation that ends on the line
-  above the call or above its innermost enclosing statement, or that starts
-  on the line of the call or of that statement.
+- has no `// Panic:` comment group with an explanation that either starts on
+  its own line and ends on the line above the call or above its innermost
+  enclosing statement, or trails code on the line where the call or that
+  statement starts. A trailing comment documents only its own line.
 
 The explanation may follow `Panic:` on the same line or continue on the next
 lines of the same comment group. Test files are excluded unless the
@@ -52,19 +56,26 @@ lines of the same comment group. Test files are excluded unless the
 
 These do not report, and each has a fixture: package-level initializers,
 including immediately called function literals and composite literals, `init`
-functions, bodies of `Must` functions and methods, constant arguments,
-including named constants and constant expressions, look-alike names such as
-`Mustache`, `Mustard` and `MustNot` declarations, function-typed fields named
+functions, direct calls in bodies of `Must` functions and methods, constant
+arguments, including named constants and constant expressions, look-alike
+names such as `Mustache`, `Mustard` and `Mustx`, function-typed fields named
 `MustGet`, method values that are not called, testing helpers that take
 `testing.TB` or `*testing.T`, and calls documented by a `// Panic:` comment
 above, on the same line, across a multi-line statement, in a block comment, or
-above a composite literal field.
+above a composite literal field. Positive fixtures cover a call on the line
+after a trailing justification, an empty `Panic:` that follows another line
+mentioning `Panic:`, handlers registered from an immediately called
+initializer literal and from `init`, and a goroutine started by a `Must`
+function.
 
 ## False-Positive Boundary
 
 The rule decides by name, so a function named for something other than a
 panic, such as a `MustUse` predicate, is reported and needs a reasoned
-suppression. Calls that cannot panic by construction, such as a date built
+suppression. Package-level function calls whose arguments are all constants
+are skipped to avoid noise from literal patterns, so such a callee that reads
+runtime state, such as an environment lookup by a constant key, is missed.
+Calls that cannot panic by construction, such as a date built
 from fields of a valid date, are reported by design: the restriction asks the
 author to write that reasoning down once.
 
