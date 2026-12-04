@@ -2547,11 +2547,15 @@ None.
   touches no memory outside its own frame, and calls only other pure functions, so most functions
   taking slices, maps, or pointers are never reported.
 - Calls that unused-result reports, such as fmt.Sprintf, errors.New, and String or Error methods,
-  are left to that rule.
+  are left to that rule, which is in the default correctness preset; with unused-result disabled
+  they are not reported. A call that discarded-error or must-use-result reports at the same range is
+  reported only by that rule.
 - Functions in test files that take a *testing.B are skipped, because benchmarks call pure functions
   only to measure them.
 - A fmt.Sprint-family call is pure even when an argument's String method has side effects, as in
   Staticcheck.
+- A report means the callee has no side effects. The arguments are still evaluated and the callee
+  may still panic, so removing the call can drop an argument's side effects or a panic.
 - No fix is offered because the call may be meant to be assigned or removed.
 
 ### Example: Use the trimmed value

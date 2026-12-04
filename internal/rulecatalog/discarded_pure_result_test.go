@@ -2,6 +2,7 @@ package rulecatalog_test
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,7 +33,7 @@ func Printed(value int) int {
 
 // discardedPureSource adapts staticcheck's SA4017 fixture
 // CheckSideEffectFreeCalls and adds cross-package, closure, and near-miss
-// cases. Explicit blank assignments are near misses here, unlike in
+// cases. Explicit blank assignments are near misses here, as in
 // staticcheck.
 const discardedPureSource = `package sample
 
@@ -42,6 +43,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"testing"
 	"time"
 	"unicode"
 
@@ -121,6 +123,10 @@ func imported(value stringer, apply func(int) int, moment time.Time) {
 	_ = fmt.Sprintf("%d", 2)
 	_ = code(2).String()
 }
+
+func notBenchmark(b *testing.B) {
+	strings.ToTitle("outside tests")
+}
 `
 
 const discardedPureTestSource = `package sample
@@ -138,6 +144,12 @@ func TestFoo(t *testing.T) {
 func BenchmarkFoo(b *testing.B) {
 	strings.Replace("", "", "", 1)
 	b.Run("nested", func(b *testing.B) { strings.ToLower("NESTED") })
+}
+
+type bench = testing.B
+
+func aliasedBenchmark(s string, b *bench) {
+	strings.ToUpper(s)
 }
 
 func doBenchmark(s string, b *testing.B) {
@@ -225,6 +237,10 @@ func TestDiscardedPureResultReportsDiscardedPureCalls(t *testing.T) {
 				`strings.ToUpper("closure")`,
 				"ToUpper has no side effects and its result is discarded",
 			},
+			{
+				`strings.ToTitle("outside tests")`,
+				"ToTitle has no side effects and its result is discarded",
+			},
 		},
 		"sample_test.go": {
 			{
@@ -291,5 +307,79 @@ func TestDiscardedPureResultRequiresACompleteContext(t *testing.T) {
 	if _, err := rules.NewDiscardedPureResultRule().(rules.ControlFlowRule).RunControlFlow(nil);
 		err == nil {
 		t.Fatal("discarded-pure-result accepted a missing control-flow context")
+	}
+}
+
+func TestDiscardedPureResultYieldsToSpecificRules(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+func validate(n int) error {
+	if n < 0 {
+		return errors.New("negative")
+	}
+	return nil
+}
+
+func run(layout, value string) {
+	time.Parse(layout, value)
+	validate(1)
+	fmt.Sprintf("%s", value)
+	strings.TrimSpace(value)
+}
+`
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/discardedpurespecific\n\ngo 1.26.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"discarded-pure-result": rules.SeverityWarn,
+				"discarded-error": rules.SeverityWarn,
+				"unused-result": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.26",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0)
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		line := strings.Count(input[:diagnostic.Range.Start], "\n") + 1
+		got = append(got, fmt.Sprintf("%d:%s", line, diagnostic.RuleID))
+	}
+	want := []string{
+		"18:discarded-error",
+		"19:discarded-error",
+		"20:unused-result",
+		"21:discarded-pure-result",
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("diagnostics = %v, want %v", got, want)
 	}
 }

@@ -35,9 +35,10 @@ func (discardedPureResultRule) Metadata() Metadata {
 			"Only call statements are reported; an explicit blank assignment such as _ = f() states the discard on purpose and is not reported, as in Staticcheck.",
 			"Only statically resolved calls to functions proven pure are reported; interface calls, function values, closures, calls passing a function value, and functions in third-party modules are treated as having side effects.",
 			"A function is pure only when it has a result, takes basic or basic-field struct parameters, touches no memory outside its own frame, and calls only other pure functions, so most functions taking slices, maps, or pointers are never reported.",
-			"Calls that unused-result reports, such as fmt.Sprintf, errors.New, and String or Error methods, are left to that rule.",
+			"Calls that unused-result reports, such as fmt.Sprintf, errors.New, and String or Error methods, are left to that rule, which is in the default correctness preset; with unused-result disabled they are not reported. A call that discarded-error or must-use-result reports at the same range is reported only by that rule.",
 			"Functions in test files that take a *testing.B are skipped, because benchmarks call pure functions only to measure them.",
 			"A fmt.Sprint-family call is pure even when an argument's String method has side effects, as in Staticcheck.",
+			"A report means the callee has no side effects. The arguments are still evaluated and the callee may still panic, so removing the call can drop an argument's side effects or a panic.",
 			"No fix is offered because the call may be meant to be assigned or removed.",
 		},
 		Examples: []Example{
@@ -117,11 +118,11 @@ func discardedPureResultInBenchmark(ctx *ControlFlowContext) bool {
 		functionType = function.Type
 	}
 	for _, field := range functionType.Params.List {
-		pointer, ok := ctx.Info().TypeOf(field.Type).(*types.Pointer)
+		pointer, ok := types.Unalias(ctx.Info().TypeOf(field.Type)).(*types.Pointer)
 		if !ok {
 			continue
 		}
-		named, ok := pointer.Elem().(*types.Named)
+		named, ok := types.Unalias(pointer.Elem()).(*types.Named)
 		if ok &&
 			named.Obj().Pkg() != nil &&
 			named.Obj().Pkg().Path() == "testing" &&

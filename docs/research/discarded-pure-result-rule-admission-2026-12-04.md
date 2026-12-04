@@ -31,8 +31,11 @@ pure according to the purity facts described in
 modules' own functions and methods, including other packages of the same
 module, and use a standard-library table generated from Staticcheck.
 
-Calls that `unused-result` reports are left to it, so a call statement is
-reported once. Functions in `_test.go` files that take a `*testing.B` are
+Calls that `unused-result` reports are left to it; that rule is in the
+default `correctness` preset, so with it disabled those calls are not
+reported. A call statement that `discarded-error` or `must-use-result` also
+reports, such as a pure `time.Parse(layout, s)` whose error is dropped, is
+reported only by that more specific rule, so a statement is reported once. Functions in `_test.go` files that take a `*testing.B` are
 skipped, as Staticcheck skips them, because benchmarks call pure functions
 to measure them. Staticcheck's own fixture for SA4017 is adapted as the
 first positive and near-miss set and gives the same results.
@@ -55,8 +58,10 @@ benchmark functions and benchmark closures.
 
 ## False-Positive Boundary
 
-A report means the callee is proven pure, so removing the call or using its
-result does not change behavior. Purity follows Staticcheck: a `fmt.Sprint`
+A report means the callee is proven to have no side effects. Its arguments
+are still evaluated and it may still panic, as `strings.Repeat(s, -1)` does,
+so removing the call can drop an argument's side effects or a panic; using
+the result is always safe. Purity follows Staticcheck: a `fmt.Sprint`
 family call is pure even when an argument's `String` method has side effects.
 
 ## Preset
