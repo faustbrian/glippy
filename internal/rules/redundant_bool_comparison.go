@@ -19,7 +19,7 @@ func (redundantBoolComparisonRule) Metadata() Metadata {
 	return Metadata{
 		ID: "redundant-bool-comparison",
 		Summary: "detects comparisons with boolean constants",
-		Documentation: "Comparing a boolean expression with a compile-time true or false value adds no information. Use the boolean expression directly, negating it when the comparison reverses its truth value.",
+		Documentation: "Comparing a boolean expression with a compile-time true or false value adds no information. Use the boolean expression directly, negating it when the comparison reverses its truth value. This is Staticcheck's S1002.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetStyle},
 		MinimumGoVersion: "1.25",

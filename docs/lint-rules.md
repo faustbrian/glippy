@@ -1269,7 +1269,8 @@ import _ "github.com/lib/pq"
 detects conversions that duplicate bytes.Buffer accessors
 
 bytes.Buffer already exposes both String and Bytes. Converting the result of one accessor to the
-other representation adds an allocation or conversion that the matching accessor avoids.
+other representation adds an allocation or conversion that the matching accessor avoids. This is
+Staticcheck's S1030.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -8833,7 +8834,7 @@ detects blank identifiers that discard values implicitly discarded by Go
 
 Range clauses and channel receives can discard values without assigning them to the blank
 identifier. Removing the redundant assignment makes the operation's intent direct without changing
-which iteration or receive occurs.
+which iteration or receive occurs. This is Staticcheck's S1005.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -10479,7 +10480,8 @@ if _, ok := value.(fmt.Stringer); ok {}
 detects comparisons with boolean constants
 
 Comparing a boolean expression with a compile-time true or false value adds no information. Use the
-boolean expression directly, negating it when the comparison reverses its truth value.
+boolean expression directly, negating it when the comparison reverses its truth value. This is
+Staticcheck's S1002.
 
 - Default severity: `warn`
 - Presets: `style`
@@ -11070,6 +11072,7 @@ detects nil checks already implied by len comparisons
 
 The built-in len function returns zero for nil slices, maps, and channels. In supported comparisons,
 a preceding nil check therefore cannot change the condition and only duplicates the length test.
+This is Staticcheck's S1009.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -12574,7 +12577,7 @@ detects rune-slice conversions used only to range over a string
 
 Ranging directly over a string produces the same decoded rune values as ranging over []rune(string)
 without allocating a rune slice. The byte index differs from the rune-slice index, so the conversion
-is reported only when the index is absent or discarded.
+is reported only when the index is absent or discarded. This is Staticcheck's S1029.
 
 - Default severity: `warn`
 - Presets: `performance`
@@ -13396,7 +13399,7 @@ time.Parse("2006-01-02", value)
 detects time.Now().Sub calls that can use time.Since
 
 time.Since expresses elapsed time directly and has the same monotonic-clock behavior as
-time.Now().Sub for a time.Time argument.
+time.Now().Sub for a time.Time argument. This is Staticcheck's S1012.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -13442,7 +13445,7 @@ time.Since(start)
 detects Time.Sub(time.Now()) calls that can use time.Until
 
 time.Until expresses duration until a deadline directly and has the same monotonic-clock behavior as
-deadline.Sub(time.Now()).
+deadline.Sub(time.Now()). This is Staticcheck's S1024.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -14469,7 +14472,7 @@ detects formatting calls whose constant format contains no directives
 
 fmt.Sprintf adds parsing and formatting machinery only when its format contains directives. A
 compile-time constant format with no percent sign and no formatting arguments is already the
-complete result string.
+complete result string. This is Staticcheck's S1039.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -14520,7 +14523,7 @@ detects fmt.Sprintf calls that only reproduce a string value
 
 fmt.Sprintf with the exact format %s is unnecessary when its only argument is already a string, has
 a string underlying type, or is a byte slice. Direct use or conversion is clearer and avoids the
-formatting machinery.
+formatting machinery. This is Staticcheck's S1025.
 
 - Default severity: `warn`
 - Presets: `pedantic`
