@@ -880,6 +880,8 @@ func TestTransitiveDeniedModulesSeeBodyOnlyImports(t *testing.T) {
 				"//go:noinline\nfunc Call() { _ = errors.New(\"x\") }\n",
 			"service.go": "package service\n\nimport \"example.com/service/client\"\n\n" +
 				"func Run() { client.Call() }\n",
+			"service_internal_test.go": "package service\n\nimport \"testing\"\n\n" +
+				"func TestRun(*testing.T) { Run() }\n",
 		} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o700); err != nil {
 			t.Fatal(err)
@@ -889,7 +891,7 @@ func TestTransitiveDeniedModulesSeeBodyOnlyImports(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	run := func(transitive bool) []string {
+	run := func(transitive bool, patterns ...string) []string {
 		t.Helper()
 		result, err := analysis.RunPackages(
 			context.Background(),
@@ -911,7 +913,8 @@ func TestTransitiveDeniedModulesSeeBodyOnlyImports(t *testing.T) {
 			},
 			analysis.PackageLoadOptions{
 				Dir: root,
-				Patterns: []string{"."},
+				Patterns: patterns,
+				Tests: true,
 				ModuleMode: analysis.ModuleReadonly,
 			},
 		)
@@ -929,10 +932,16 @@ func TestTransitiveDeniedModulesSeeBodyOnlyImports(t *testing.T) {
 	want := "architecture/module-dependency-deny: example.com/service/client brings in " +
 		"denied module legacy.example/errors through example.com/service/client -> " +
 		"legacy.example/errors: use the standard errors package"
-	if got := run(true); !slices.Equal(got, []string{want}) {
+	if got := run(true, "."); !slices.Equal(got, []string{want}) {
 		t.Fatalf("transitive messages = %q, want %q", got, want)
 	}
-	if got := run(false); len(got) != 0 {
+	// A test-file input loads only the augmented test variant, which owns
+	// the production file; its transitive finding must not be lost.
+	testFile := "file=" + filepath.Join(root, "service_internal_test.go")
+	if got := run(true, testFile); !slices.Equal(got, []string{want}) {
+		t.Fatalf("test-file input messages = %q, want %q", got, want)
+	}
+	if got := run(false, "."); len(got) != 0 {
 		t.Fatalf("direct-only messages = %q, want none", got)
 	}
 }

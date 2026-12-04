@@ -22,6 +22,9 @@ func TestChainFindsTheShortestFirstChain(t *testing.T) {
 			"c": {"d", "denied/y"},
 			"d": {"denied/z"},
 			"cycle": {"cycle"},
+			"denied/x": nil,
+			"denied/y": nil,
+			"denied/z": nil,
 		},
 	)
 	denied := func(path string) bool {
@@ -36,12 +39,42 @@ func TestChainFindsTheShortestFirstChain(t *testing.T) {
 			{"c", []string{"c", "denied/y"}},
 			{"denied/x", []string{"denied/x"}},
 			{"cycle", nil},
-			{"unknown", nil},
 		} {
-		chain, err := graph.Chain(test.start, denied)
+		chain, err := graph.Chain(test.start, "denied", denied)
 		if err != nil || !slices.Equal(chain, test.want) {
 			t.Fatalf("Chain(%q) = %q, %v; want %q", test.start, chain, err, test.want)
 		}
+	}
+}
+
+func TestChainRejectsUnknownStartAndRemembersChains(t *testing.T) {
+	t.Parallel()
+
+	graph := importgraph.NewGraph(map[string][]string{"a": {"b"}, "b": nil})
+	if _, err := graph.Chain(
+		"unknown",
+		"b",
+		func(string) bool {
+			return true
+		},
+	);
+		err == nil || err.Error() != "package unknown is not in the import graph" {
+		t.Fatalf("Chain(unknown) error = %v", err)
+	}
+	calls := 0
+	isB := func(path string) bool {
+		calls++
+		return path == "b"
+	}
+	for range 2 {
+		chain, err := graph.Chain("a", "b", isB)
+		if err != nil || !slices.Equal(chain, []string{"a", "b"}) {
+			t.Fatalf("Chain(a) = %q, %v", chain, err)
+		}
+		chain[0] = "changed"
+	}
+	if calls != 2 {
+		t.Fatalf("match calls = %d, want one search", calls)
 	}
 }
 
@@ -58,6 +91,7 @@ func TestLoadRunsOnceAndReturnsItsError(t *testing.T) {
 	)
 	for range 2 {
 		if _, err := graph.Chain(
+			"a",
 			"a",
 			func(string) bool {
 				return true
@@ -90,6 +124,7 @@ func TestAnalyzerWalksSourceTypedImports(t *testing.T) {
 			var err error
 			chain, err = pass.ResultOf[graphAnalyzer].(*importgraph.Graph).Chain(
 				pass.Pkg.Path(),
+				"example.com/leaf",
 				func(path string) bool {
 					return path == "example.com/leaf"
 				},

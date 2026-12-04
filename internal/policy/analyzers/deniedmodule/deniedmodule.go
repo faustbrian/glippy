@@ -89,6 +89,16 @@ func New(entries []policy.DeniedModulePolicy) (*analysis.Analyzer, error) {
 		Run: func(pass *analysis.Pass) (any, error) {
 			imports := pass.ResultOf[graph].(*importgraph.Graph)
 			for _, file := range pass.Files {
+				// An augmented test variant stands in for a package whose
+				// ordinary variant was not loaded; policy rules never report
+				// in its test files, and the import graph leaves out
+				// test-only dependencies.
+				if strings.HasSuffix(
+					pass.Fset.File(file.Pos()).Name(),
+					"_test.go",
+				) {
+					continue
+				}
 				for _, spec := range file.Imports {
 					if err := reportImport(pass, denied, imports, spec);
 						err != nil {
@@ -127,8 +137,8 @@ func compileEntry(entry policy.DeniedModulePolicy, earlier []deniedModule) (deni
 }
 
 // reportImport reports an import of a package in a denied module, and, for
-// each transitive denied module the imported package does not belong to,
-// the shortest import chain from it into that module.
+// each other transitive denied module the imported package's dependencies
+// reach, the shortest import chain from it into that module.
 func reportImport(
 	pass *analysis.Pass,
 	denied []deniedModule,
@@ -150,6 +160,7 @@ func reportImport(
 			},
 		)
 	}
+	// Denied modules never overlap, so the import belongs to at most one.
 	for _, module := range denied {
 		if module.contains(importPath) {
 			report(
@@ -158,14 +169,12 @@ func reportImport(
 				module.path,
 				module.reason,
 			)
-			return nil
+			continue
 		}
-	}
-	for _, module := range denied {
 		if !module.transitive {
 			continue
 		}
-		chain, err := graph.Chain(importPath, module.contains)
+		chain, err := graph.Chain(importPath, module.path, module.contains)
 		if err != nil {
 			return fmt.Errorf("trace imports of %s: %w", importPath, err)
 		}

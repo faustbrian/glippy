@@ -1,5 +1,11 @@
 package deep
 
-import "vendor.example/client"
+import (
+	"vendor.example/client"
+	"vendor.example/logging"
+)
 
-func Call() error { return client.Call() }
+func Call() error {
+	logging.Print()
+	return client.Call()
+}

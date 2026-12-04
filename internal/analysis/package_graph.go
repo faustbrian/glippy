@@ -3,6 +3,8 @@ package analysis
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"slices"
 
 	"golang.org/x/tools/go/packages"
 )
@@ -74,6 +76,19 @@ func DiscoverPackageGraph(
 		DependencyPackagePaths: dependencyPaths,
 		Diagnostics: packageDiagnostics(ordered),
 	}, nil
+}
+
+// packageDirectories returns the sorted directories of the packages' Go
+// files, as absolute load patterns.
+func packageDirectories(packages_ []*packages.Package) []string {
+	directories := make([]string, 0, len(packages_))
+	for _, pkg := range packages_ {
+		for _, path := range pkg.GoFiles {
+			directories = append(directories, filepath.Dir(path))
+		}
+	}
+	slices.Sort(directories)
+	return slices.Compact(directories)
 }
 
 // packageImportGraphLoadMode asks go list for names, imports, and the file

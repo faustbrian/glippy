@@ -35,11 +35,12 @@ func TestAnalyzerReportsImportsThatBringInDeniedModules(t *testing.T) {
 	)
 }
 
-// TestAnalyzerReportsTransitiveDeniedModules covers a transitive entry: an
-// import whose dependencies reach the denied module is reported with the
-// shortest chain, a direct import is reported once as before, and neither a
-// prefix-sharing module, the next major version, nor a module whose entry is
-// not transitive is reported.
+// TestAnalyzerReportsTransitiveDeniedModules covers transitive entries: an
+// import whose dependencies reach a denied module is reported with the
+// shortest chain, once per module it reaches, including from a package of
+// another denied module; a direct import is reported once as before; and
+// neither a prefix-sharing module, the next major version, nor a module
+// whose entry is not transitive is reported.
 func TestAnalyzerReportsTransitiveDeniedModules(t *testing.T) {
 	t.Parallel()
 
@@ -51,6 +52,7 @@ func TestAnalyzerReportsTransitiveDeniedModules(t *testing.T) {
 				Transitive: true,
 			},
 			{Module: "other.example/m/v2", Reason: "retired"},
+			{Module: "retired.example/log", Reason: "use log/slog", Transitive: true},
 		},
 	)
 	if err != nil {

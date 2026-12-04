@@ -4,6 +4,7 @@
 package importgraph
 
 import (
+	"fmt"
 	"go/types"
 	"reflect"
 	"slices"
@@ -20,6 +21,13 @@ type Graph struct {
 	load func() (map[string][]string, error)
 	imports map[string][]string
 	err error
+	mu sync.Mutex
+	chains map[chainKey][]string
+}
+
+type chainKey struct {
+	start string
+	target string
 }
 
 // NewGraph returns a graph of imports.
@@ -58,12 +66,34 @@ func (g *Graph) loaded() (map[string][]string, error) {
 
 // Chain returns the shortest import chain from start to a package for which
 // match reports true, starting with start itself, or nil when none is
-// reachable. Ties go to the chain that is first in import-path order.
-func (g *Graph) Chain(start string, match func(string) bool) ([]string, error) {
+// reachable. Ties go to the chain that is first in import-path order. target
+// names what match selects; chains are remembered per start and target, so
+// match must give the same answers for the same target. A start that the
+// graph does not hold is an error, because its chains would silently be
+// missing.
+func (g *Graph) Chain(start, target string, match func(string) bool) ([]string, error) {
 	imports, err := g.loaded()
 	if err != nil {
 		return nil, err
 	}
+	if _, found := imports[start]; !found {
+		return nil, fmt.Errorf("package %s is not in the import graph", start)
+	}
+	key := chainKey{start: start, target: target}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if chain, found := g.chains[key]; found {
+		return slices.Clone(chain), nil
+	}
+	if g.chains == nil {
+		g.chains = make(map[chainKey][]string)
+	}
+	chain := shortestChain(imports, start, match)
+	g.chains[key] = chain
+	return slices.Clone(chain), nil
+}
+
+func shortestChain(imports map[string][]string, start string, match func(string) bool) []string {
 	previous := map[string]string{start: ""}
 	queue := []string{start}
 	for len(queue) != 0 {
@@ -76,7 +106,7 @@ func (g *Graph) Chain(start string, match func(string) bool) ([]string, error) {
 				chain = append(chain, current)
 			}
 			slices.Reverse(chain)
-			return chain, nil
+			return chain
 		}
 		for _, imported := range imports[current] {
 			if _, seen := previous[imported]; !seen {
@@ -85,7 +115,7 @@ func (g *Graph) Chain(start string, match func(string) bool) ([]string, error) {
 			}
 		}
 	}
-	return nil, nil
+	return nil
 }
 
 // ResultType is the result type of every analyzer New returns. Glippy's

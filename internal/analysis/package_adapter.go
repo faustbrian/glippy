@@ -145,10 +145,14 @@ func runPackageAnalyzers(
 		}
 	}
 
-	// Loaded at most once, and only when an analyzer asks for it.
+	// Loaded at most once, and only when an analyzer asks for it, rooted at
+	// the directories of the analyzed packages: a file= pattern for a test
+	// file matches no package in a load without tests.
 	graph := importgraph.Load(
 		func() (map[string][]string, error) {
-			return loadPackageImportGraph(ctx, loadOptions)
+			graphOptions := loadOptions
+			graphOptions.Patterns = packageDirectories(packages_)
+			return loadPackageImportGraph(ctx, graphOptions)
 		},
 	)
 	diagnostics := make([]rules.Diagnostic, 0)

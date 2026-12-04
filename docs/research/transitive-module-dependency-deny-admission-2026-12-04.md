@@ -30,7 +30,12 @@ pulls the module in.
 The graph comes from a metadata load: `go list -deps` through go/packages
 with names, file lists and imports only, no compiled file lists, syntax or
 types. go list reads every import declaration, so body-only imports are
-complete. A new prerequisite analyzer, `importgraph`, carries the graph.
+complete. The load is rooted at the directories of the analyzed packages
+rather than the original patterns, because a `file=` pattern naming a test
+file matches no package in a load without tests, and the analyzer skips the
+test files of an augmented test variant, whose test-only imports the graph
+leaves out. A start package missing from the graph is an error, never an
+empty chain. A new prerequisite analyzer, `importgraph`, carries the graph.
 Glippy's package adapter recognizes it by its result type and supplies one
 graph per run, loaded on first use, so a run whose entries are all direct
 pays nothing. Under analysistest the analyzer walks type-checked imports,
@@ -38,10 +43,14 @@ which is complete there because analysistest type-checks dependencies from
 source. The adapter rejects the graph for analyzers with facts, whose cached
 results are keyed by imported fact identity, which does not cover it.
 
-Editor results stay current: the editor's workspace cache already reruns a
-package when a source it loaded changes, and a closed workspace dependency
-that gains an import of a denied module reruns the importing package. A
-test covers that path.
+Editor results stay current: the editor's workspace cache reruns a package
+when a source it loaded changes. The editor always loads with an overlay,
+which makes go/packages type-check every dependency from source, so the
+cached entry lists dependency files too, and a closed workspace dependency
+that gains an import of a denied module reruns the importing package. A test
+covers that path. The persistent analysis caches never hold ordinary policy
+analyzer results; the fact-bearing analyzers they do hold cannot ask for the
+graph.
 
 ## Contract
 
@@ -59,7 +68,8 @@ github.com/faustbrian/go-telemetry/v4 -> go.opentelemetry.io/otel/sdk/resource
 
 The chain is the shortest one, ties broken by import-path order. A direct
 import of the module is reported once, as before, and an import reaching
-several transitive denied modules is reported once for each. Module
+several transitive denied modules is reported once for each, including an
+import of a package in another denied module. Module
 membership, major-version separation, and overlap validation are unchanged.
 
 ## Deliberate Boundaries
@@ -81,9 +91,11 @@ membership, major-version separation, and overlap validation are unchanged.
 Each has a fixture or test: a dependency whose imports reach only a module
 sharing a prefix, a dependency reaching the next major version of a denied
 module, a dependency reaching a denied module whose entry is not transitive,
-a direct import of the denied module, which is not reported twice, a test-only
-import left out of the graph, and the same configuration with
-`transitive = false` on a body-only import.
+a direct import of the denied module, which is not reported twice, an import
+reaching two transitive denied modules, a package of one denied module
+importing another, a test-only import left out of the graph, a single
+test-file input, and the same configuration with `transitive = false` on a
+body-only import.
 
 ## False-Positive Boundary
 
@@ -119,8 +131,9 @@ workspace (DEVELOP-6505), and go-scim did not load offline in the local
 checkout.
 
 The graph load added about half a second to a warm `glippy lint ./...` on
-the rate application, from about 1.3 to about 2 seconds. Each import costs one breadth-first
-search per transitive entry over the graph.
+the rate application, from about 1.3 to about 2 seconds. Each imported
+package costs one breadth-first search per transitive entry, remembered for
+the rest of the run.
 
 ## Compatibility
 

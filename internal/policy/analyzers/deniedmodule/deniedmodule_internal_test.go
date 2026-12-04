@@ -3,6 +3,7 @@ package deniedmodule
 import (
 	"errors"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"testing"
@@ -94,7 +95,8 @@ func TestReportImportReturnsGraphErrors(t *testing.T) {
 }
 
 // TestRunReturnsGraphErrors covers the analyzer returning a graph failure
-// rather than reporting a partial result.
+// rather than reporting a partial result, and skipping the test files of an
+// augmented test variant, whose test-only imports the graph leaves out.
 func TestRunReturnsGraphErrors(t *testing.T) {
 	t.Parallel()
 
@@ -106,27 +108,46 @@ func TestRunReturnsGraphErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	imported := types.NewPackage("example.com/client", "client")
-	spec := &ast.ImportSpec{
-		Path: &ast.BasicLit{Kind: token.STRING, Value: `"example.com/client"`},
-	}
 	unavailable := errors.New("graph unavailable")
-	pass := &analysis.Pass{
-		Files: []*ast.File{{Imports: []*ast.ImportSpec{spec}}},
-		TypesInfo: &types.Info{
-			Implicits: map[ast.Node]types.Object{
-				spec: types.NewPkgName(token.NoPos, nil, "client", imported),
-			},
-		},
-		ResultOf: map[*analysis.Analyzer]any{
-			analyzer.Requires[0]: importgraph.Load(
-				func() (map[string][]string, error) {
-					return nil, unavailable
+	for _, test := range
+		[]struct {
+			filename string
+			want error
+		}{{"/module/p/p.go", unavailable}, {"/module/p/p_test.go", nil}} {
+		fileSet := token.NewFileSet()
+		file, err := parser.ParseFile(
+			fileSet,
+			test.filename,
+			"package p\n\nimport \"example.com/client\"\n",
+			0,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		imported := types.NewPackage("example.com/client", "client")
+		pass := &analysis.Pass{
+			Fset: fileSet,
+			Files: []*ast.File{file},
+			TypesInfo: &types.Info{
+				Implicits: map[ast.Node]types.Object{
+					file.Imports[0]: types.NewPkgName(
+						token.NoPos,
+						nil,
+						"client",
+						imported,
+					),
 				},
-			),
-		},
-	}
-	if _, err := analyzer.Run(pass); !errors.Is(err, unavailable) {
-		t.Fatalf("Run() = %v", err)
+			},
+			ResultOf: map[*analysis.Analyzer]any{
+				analyzer.Requires[0]: importgraph.Load(
+					func() (map[string][]string, error) {
+						return nil, unavailable
+					},
+				),
+			},
+		}
+		if _, err := analyzer.Run(pass); !errors.Is(err, test.want) {
+			t.Fatalf("Run(%s) = %v, want %v", test.filename, err, test.want)
+		}
 	}
 }
