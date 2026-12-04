@@ -24,7 +24,7 @@ func (defaultCasePositionRule) Metadata() Metadata {
 		[]string{
 			"Only expression switches are checked; type switches are not, as in Staticcheck.",
 			"A default case that falls through to the next case, or that the previous case falls through to, is not reported, because moving it would change control flow.",
-			"No fix is offered because moving the case also moves its comments and may change fallthrough behavior.",
+			"No fix is offered because moving the case also moves the comments around it.",
 			"Generated files are excluded.",
 		},
 		Example{
