@@ -135,6 +135,7 @@ the documented compatibility policy.
 - [modernize](#modernize)
 - [money/no-float-amount](#moneyno-float-amount)
 - [must-use-result](#must-use-result)
+- [mutex-as-queue](#mutex-as-queue)
 - [naked-return-in-long-function](#naked-return-in-long-function)
 - [nan-comparison](#nan-comparison)
 - [needless-blank-identifier](#needless-blank-identifier)
@@ -7424,6 +7425,96 @@ value, _ := openResource()
 ```go
 value, err := openResource()
 if err != nil { return err }
+```
+
+## mutex-as-queue
+
+detects slices and maps used as queues between goroutines under a mutex
+
+A struct field that one function appends to and another, running on a different goroutine, takes
+items out of, both while holding the same mutex, is a queue built from a lock. The consumer has to
+poll or pair the mutex with a condition variable to learn that items arrived, the producer cannot be
+slowed down when the consumer falls behind, and every access must remember to lock. A channel is
+that queue: a send hands an item to the consumer, a receive blocks until one arrives, a buffer
+bounds the backlog, and close tells the consumer the producer is done. Keep the mutex for guarding
+state that goroutines share, and pass data between them over a channel.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the
+  same struct value path are tracked, not mutexes held as a sync.Locker. A field is filled by field
+  = append(field, ...) on a slice or field[key] = value on a map, and drained by assigning it nil,
+  an empty literal, make, or a slice of itself, or, for a map, by clear, in a function that also
+  reads it, as in batch := field or field[0]. The lock is followed in source order within one
+  function: Lock or RLock marks the mutex held and a call to Unlock or RUnlock that is not deferred
+  releases it, so branches and early unlocks are approximated. When several mutexes of the same path
+  are held, the first one locked is the queue's mutex.
+- The filling and draining functions must differ, and at least one must be started by a go statement
+  in the package, as a function literal or a function or method declared in the package, or be
+  called directly from such a function. The drain must repeat: it sits inside a for or range loop,
+  or its function is called inside a loop of a started goroutine, so a list emptied once, as at
+  shutdown, is not reported. Goroutines started in other packages, through function values, or more
+  than one call deep are not followed, so queues drained by an exported method that callers run on
+  their own goroutines are not reported.
+- No fix is offered because replacing the field with a channel changes the type's API and its
+  blocking behavior.
+
+### Example: Pass items over a channel instead of a locked slice
+
+**Incorrect**
+
+```go
+func (b *batcher) Add(item Item) {
+	b.mu.Lock()
+	b.pending = append(b.pending, item)
+	b.mu.Unlock()
+}
+
+func (b *batcher) run() {
+	for range time.Tick(time.Second) {
+		b.mu.Lock()
+		batch := b.pending
+		b.pending = nil
+		b.mu.Unlock()
+		b.send(batch)
+	}
+}
+
+func (b *batcher) Start() { go b.run() }
+```
+
+**Correct**
+
+```go
+func (b *batcher) Add(item Item) {
+	b.items <- item
+}
+
+func (b *batcher) run() {
+	for item := range b.items {
+		b.send([]Item{item})
+	}
+}
 ```
 
 ## naked-return-in-long-function

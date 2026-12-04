@@ -526,7 +526,9 @@ pipelines and Effective Go examples use fixed worker pools, and that its
 message suggest `errgroup` with `SetLimit` as go-skills does. It is admitted to the restriction preset with 17 production pools
 measured, see [record](research/static-worker-pool-rule-admission-2026-12-04.md). The
 `lifecycle/unbounded-goroutine-fanout` policy now recommends that bounded
-spawn too, see [record](research/goroutine-fanout-guidance-2026-12-04.md). Each candidate
+spawn too, see [record](research/goroutine-fanout-guidance-2026-12-04.md).
+DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
+measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
 ## Admission Evidence

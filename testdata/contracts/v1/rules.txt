@@ -124,6 +124,7 @@ mixed-receiver-type	default=warn	presets=pedantic	tier=types	fixes=none
 modernize	default=warn	presets=migration	tier=types	fixes=suggestion,unsafe
 money/no-float-amount	default=warn	presets=policy	tier=types	fixes=none
 must-use-result	default=warn	presets=correctness	tier=control-flow	fixes=none
+mutex-as-queue	default=warn	presets=nursery	tier=types	fixes=none
 naked-return-in-long-function	default=warn	presets=style	tier=syntax	fixes=none
 nan-comparison	default=warn	presets=correctness	tier=types	fixes=none
 needless-blank-identifier	default=warn	presets=pedantic	tier=types	fixes=suggestion
