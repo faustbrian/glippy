@@ -101,6 +101,7 @@ the documented compatibility policy.
 - [lifecycle/unbounded-goroutine-fanout](#lifecycleunbounded-goroutine-fanout)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
+- [log-and-return-error](#log-and-return-error)
 - [loop-capture](#loop-capture)
 - [manual-bit-length](#manual-bit-length)
 - [manual-hypot](#manual-hypot)
@@ -5141,6 +5142,67 @@ mu.Unlock()
 mu.Lock()
 defer mu.Unlock()
 if failed { return }
+```
+
+## log-and-return-error
+
+detects errors that are logged and then returned from the same block
+
+An error should be handled once. Logging an error and then returning it, wrapped or not, hands the
+same failure to a caller that will usually log it again, so one fault produces several log entries
+at different layers and the logs no longer say where it was handled. Either handle the error where
+it is logged, or return it with context and let the caller decide. The Uber and Google style guides,
+Dave Cheney, Ardan Labs, and 100 Go Mistakes #52 all give this guidance.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a logging call statement followed by a return statement in the same block is reported; a
+  return after the block, a bare return of named results, or a log call in a helper is not followed.
+- Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and
+  leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or
+  interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain
+  as in logger.With("err", err).Error(...); third-party package-level functions such as
+  logrus.Errorf, interfaces that only embed another logger interface, and builders such as zerolog
+  events are not recognized.
+- Any statement list is checked, not only an if err != nil body, so logging a possibly nil error and
+  then returning it is reported too.
+- Error-typed struct fields are not followed, and an error variable that is reassigned or has its
+  address taken between the logging call and the return is treated as a different error.
+- A returned result counts when it has an error type and mentions the logged error variable, so a
+  return that converts the error into a different error built from it is reported.
+- No fix is offered because whether to keep the log or the return is a design decision.
+
+### Example: Return the error with context instead of logging it
+
+**Incorrect**
+
+```go
+if err != nil { log.Printf("load config: %v", err); return fmt.Errorf("load config: %w", err) }
+```
+
+**Correct**
+
+```go
+if err != nil { return fmt.Errorf("load config: %w", err) }
 ```
 
 ## loop-capture
