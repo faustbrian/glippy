@@ -6,8 +6,10 @@ import (
 	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/blockingcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/constructorgoroutine"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/forbiddenapi"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/globalgoroutine"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/httpclienttimeout"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/interfacenaming"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/interfaceplacement"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/mutableglobal"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nobackground"
@@ -22,6 +24,62 @@ import (
 
 // definitions lists the ported rules in rule ID order.
 var definitions = []definition{
+	{
+		rule: forbiddenapi.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			var policies []forbiddenapi.Policy
+			for _, forbidden := range configured.ForbiddenAPIs {
+				policies = append(policies, forbiddenapi.Policy(forbidden))
+			}
+			return forbiddenapi.New(forbiddenapi.Options{Policies: policies})
+		},
+		policyKeys: []string{"forbidden-apis"},
+		owner: "platform-architecture",
+		overlaps: "Staticcheck SA1019 remains authoritative for documented Go deprecations; this " +
+			"rule owns organization-specific migrations.",
+		documentation: "Calls to the exact package functions or Type.Method symbols listed in " +
+			"forbidden-apis are reported with their replacement, outside the reviewed caller " +
+			"packages. Aliases, dot imports, methods, and generic calls are resolved through type " +
+			"information.",
+		example: rules.Example{
+			Title: "Call the configured replacement",
+			Incorrect: "legacy.NewClient()",
+			Correct: "adapter.NewClient()",
+		},
+		limitations: []string{
+			"Only direct calls are reported; references through function values are not.",
+			"package and allowed-packages are exact import paths; a trailing /... is accepted but " +
+				"matches nothing, and unknown symbols are ignored.",
+		},
+	},
+	{
+		rule: interfacenaming.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			var policies []interfacenaming.Policy
+			for _, naming := range configured.InterfaceNames {
+				policies = append(policies, interfacenaming.Policy(naming))
+			}
+			return interfacenaming.New(interfacenaming.Options{Policies: policies})
+		},
+		policyKeys: []string{"interface-names"},
+		owner: "platform-architecture",
+		overlaps: "Staticcheck ST1003 remains authoritative for Go initialism spelling; this rule " +
+			"owns configured architectural-role prefixes and suffixes.",
+		documentation: "Exported package-scope interfaces usable as runtime values in the exact " +
+			"packages or trailing /... trees of interface-names must carry the configured exported " +
+			"required-prefix, required-suffix, or both; allowed-names lists exact compatibility names. " +
+			"Overlapping entries are rejected.",
+		example: rules.Example{
+			Title: "Name the interface for its role",
+			Incorrect: "type Client interface { Call() } // when suffix Port is required",
+			Correct: "type ClientPort interface { Call() }",
+		},
+		limitations: []string{
+			"Unexported interfaces, concrete types, and constraint-only interfaces are accepted.",
+			"Exported aliases of interfaces declared elsewhere are reported, and more than 1024 " +
+				"entries or allowed names per entry are rejected.",
+		},
+	},
 	{
 		rule: interfaceplacement.Rule,
 		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
