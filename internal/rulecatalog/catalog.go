@@ -47,6 +47,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDiscardedErrorRule(),
 		rules.NewEmptyBranchRule(),
 		rules.NewEmptyDeprecationNoticeRule(),
+		rules.NewErrorMessageMatchRule(),
 		rules.NewExecPipeRunRule(),
 		rules.NewExactSuffixAsCutsetRule(),
 		rules.NewExportedAPIDocumentationRule(),
