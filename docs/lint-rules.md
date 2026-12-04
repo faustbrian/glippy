@@ -53,6 +53,7 @@ the documented compatibility policy.
 - [domain/typed-identifier](#domaintyped-identifier)
 - [duplicate-condition](#duplicate-condition)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
+- [elaborate-sleep](#elaborate-sleep)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-deprecation-notice](#empty-deprecation-notice)
@@ -155,6 +156,7 @@ the documented compatibility policy.
 - [read-before-finalize](#read-before-finalize)
 - [redundant-assertion-nil-check](#redundant-assertion-nil-check)
 - [redundant-bool-comparison](#redundant-bool-comparison)
+- [redundant-canonical-header-key](#redundant-canonical-header-key)
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
 - [redundant-full-slice](#redundant-full-slice)
@@ -175,7 +177,9 @@ the documented compatibility policy.
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
 - [shutdown-with-done-context](#shutdown-with-done-context)
+- [single-case-select](#single-case-select)
 - [sleep-in-test](#sleep-in-test)
+- [sort-wrapper-call](#sort-wrapper-call)
 - [split-declaration-assignment](#split-declaration-assignment)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
@@ -2686,6 +2690,66 @@ func find() error { return errors.New("not found") }
 var ErrNotFound = errors.New("not found")
 
 func find() error { return ErrNotFound }
+```
+
+## elaborate-sleep
+
+detects a select whose only case waits for time.After
+
+A select statement whose only case receives from time.After(d) and that has no default does nothing
+but wait for d to pass. time.Sleep(d) says the same thing directly, without creating a timer and a
+channel. This is Staticcheck's S1037.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `use-time-sleep` (`safe`): replace the select with time.Sleep followed by the case body
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a receive whose value is discarded is reported; a case that assigns the received time is left
+  to single-case-select.
+- Staticcheck offers a fix only when the case body is empty; this rule also moves a non-empty body
+  after the time.Sleep call when that keeps behaviour.
+- No fix is offered for a labeled select, for a case body with an unlabeled break that leaves the
+  select, when the names the case body declares would clash with or shadow names in the enclosing
+  block or the function's named results, or when time is dot-imported and Sleep does not name
+  time.Sleep at the select.
+- A diagnostic has no automatic fix when replacing the select would discard a comment outside the
+  duration argument and the case body.
+- A select whose case contains another single-case select gets no fix, so fixes never overlap; once
+  the inner select is fixed, the next run fixes the outer one.
+- No fix is offered when code follows the select's closing brace on the same line.
+
+### Example: Sleep directly
+
+**Incorrect**
+
+```go
+select {
+case <-time.After(backoff):
+}
+```
+
+**Correct**
+
+```go
+time.Sleep(backoff)
 ```
 
 ## embedded-mutex
@@ -8548,6 +8612,60 @@ if ready {
 }
 ```
 
+## redundant-canonical-header-key
+
+detects http.CanonicalHeaderKey on the key passed to http.Header Add, Del, Get or Set
+
+The Add, Del, Get and Set methods of http.Header already canonicalize the header name, and
+canonicalizing a canonical name returns it unchanged, so wrapping the key in http.CanonicalHeaderKey
+changes nothing. This is Staticcheck's S1035. Direct map access does not canonicalize keys; the
+http-canonical-header-key rule covers that case.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-canonical-header-key` (`safe`): replace http.CanonicalHeaderKey(key) with key
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only method calls on a value of type http.Header, including through embedding, are reported;
+  method expressions such as http.Header.Get(h, key) and Header methods called through function
+  values are not.
+- No fix is offered when the key is not a constant and the receiver or a later argument contains a
+  call or a channel receive, because the key would then no longer be read before that call.
+- No fix is offered when http.CanonicalHeaderKey is called through a dot import, because removing
+  the call could leave that import unused.
+- A diagnostic has no automatic fix when removing the call would discard a comment.
+
+### Example: Pass the key directly
+
+**Incorrect**
+
+```go
+request.Header.Set(http.CanonicalHeaderKey("x-request-id"), id)
+```
+
+**Correct**
+
+```go
+request.Header.Set("x-request-id", id)
+```
+
 ## redundant-closure
 
 detects function literals that only delegate their parameters
@@ -9770,6 +9888,96 @@ defer cancel()
 return server.Shutdown(shutdownCtx)
 ```
 
+## single-case-select
+
+detects select statements with a single communication case
+
+A select statement with one send or receive case and no default blocks until that operation can
+proceed, exactly like the plain send or receive. Writing the operation directly removes a level of
+nesting and does not suggest that other cases were meant to compete with it. A conditionless for
+loop whose only statement is such a select receiving one value is a for range loop over the channel,
+except that the range loop also stops when the channel is closed. This is Staticcheck's S1000.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `use-plain-channel-operation` (`safe`): replace the select with its send or receive followed by
+  the case body
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A select whose only case receives from time.After is left to elaborate-sleep, so the two rules
+  never report or fix the same statement.
+- A select with only a default clause is not reported, although Staticcheck reports it.
+- A conditionless for loop is reported as a for range candidate only when its receive assigns at
+  most one value and the channel expression contains no call or receive; Staticcheck also suggests
+  for range for two-value receives, which range cannot express, and for channel expressions that the
+  loop evaluates again on every iteration. Those loops have their select reported instead.
+- The for range form has no automatic fix, because the range loop stops when the channel is closed
+  and an unlabeled break in the case then leaves the loop instead of the select.
+- No fix is offered for a labeled select, for a case body with an unlabeled break that leaves the
+  select, for a receive assigned to anything other than identifiers, or when the names the case
+  declares would clash with or shadow names in the enclosing block or the function's named results.
+- No fix is offered when code follows the select's closing brace on the same line.
+- A diagnostic has no automatic fix when replacing the select would discard a comment outside the
+  communication and the case body.
+- A select whose case contains another single-case select gets no fix, so fixes never overlap; once
+  the inner select is fixed, the next run fixes the outer one.
+
+### Example: Receive directly
+
+**Incorrect**
+
+```go
+select {
+case value := <-results:
+	process(value)
+}
+```
+
+**Correct**
+
+```go
+value := <-results
+process(value)
+```
+
+### Example: Range over the channel
+
+**Incorrect**
+
+```go
+for {
+	select {
+	case job := <-jobs:
+		run(job)
+	}
+}
+```
+
+**Correct**
+
+```go
+for job := range jobs {
+	run(job)
+}
+```
+
 ## sleep-in-test
 
 detects tests that wait with time.Sleep
@@ -9843,6 +10051,61 @@ case <-worker.ReadyChan():
 case <-time.After(5 * time.Second):
 	t.Fatal("worker not ready")
 }
+```
+
+## sort-wrapper-call
+
+detects sort.Sort(sort.IntSlice(x)) and its float and string forms
+
+sort.Ints, sort.Float64s and sort.Strings sort a slice of ints, float64s or strings in increasing
+order. Converting the slice to sort.IntSlice, sort.Float64Slice or sort.StringSlice only to pass it
+to sort.Sort does the same with more ceremony, so the direct helper is easier to read. This is
+Staticcheck's S1032.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `use-sort-helper` (`safe`): replace sort.Sort(sort.IntSlice(x)) with sort.Ints(x), and likewise
+  for float64s and strings
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- As in Staticcheck, no call is reported in a function whose body, including nested function
+  literals, also calls sort.Sort with any other argument, so a function that sorts several kinds of
+  data keeps one consistent form.
+- Only a conversion written as a qualified sort.IntSlice, sort.Float64Slice or sort.StringSlice
+  directly as the argument is recognized; dot imports and parenthesized arguments are not reported.
+- No fix is offered when sort.Sort is called through a dot import, because there is no package
+  qualifier to call the helper through.
+- A diagnostic has no automatic fix when replacing the call would discard a comment.
+
+### Example: Call the sort helper directly
+
+**Incorrect**
+
+```go
+sort.Sort(sort.StringSlice(names))
+```
+
+**Correct**
+
+```go
+sort.Strings(names)
 ```
 
 ## split-declaration-assignment

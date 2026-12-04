@@ -222,6 +222,7 @@ rule deferred-time-since: warn (profile strict)
 rule discarded-error: warn (profile strict)
   option include-tests=false
 rule duplicate-condition: warn (profile strict)
+rule elaborate-sleep: warn (profile strict)
 rule errors-as-target: warn (profile strict)
 rule errors-is-arguments: warn (profile strict)
 rule excessive-nesting: warn (profile strict)
@@ -293,6 +294,7 @@ rule printf-arguments: warn (profile strict)
 rule read-before-finalize: warn (profile strict)
 rule redundant-assertion-nil-check: warn (profile strict)
 rule redundant-bool-comparison: warn (profile strict)
+rule redundant-canonical-header-key: warn (profile strict)
 rule redundant-full-slice: warn (profile strict)
 rule redundant-jump: warn (profile strict)
 rule redundant-loop-variable-copy: warn (profile strict)
@@ -303,6 +305,8 @@ rule resource-not-closed: warn (profile strict)
 rule self-assignment: warn (profile strict)
 rule shadowed-error: warn (profile strict)
 rule shutdown-with-done-context: warn (profile strict)
+rule single-case-select: warn (profile strict)
+rule sort-wrapper-call: warn (profile strict)
 rule split-declaration-assignment: warn (profile strict)
 rule sql-transaction-not-completed: warn (profile strict)
 rule sql-transaction-used-after-completion: warn (profile strict)
@@ -345,8 +349,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/135
-type errors: enabled rules eligible=5/135
+generated files: readable; writes refused; enabled rules eligible=0/139
+type errors: enabled rules eligible=5/139
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -393,6 +397,7 @@ rule discarded-error: warn (profile pedantic)
   option include-tests=false
 rule duplicate-condition: warn (profile pedantic)
 rule duplicated-sentinel-error: warn (profile pedantic)
+rule elaborate-sleep: warn (profile pedantic)
 rule embedded-mutex: warn (profile pedantic)
 rule empty-branch: warn (profile pedantic)
 rule empty-deprecation-notice: warn (profile pedantic)
@@ -475,6 +480,7 @@ rule printf-arguments: warn (profile pedantic)
 rule read-before-finalize: warn (profile pedantic)
 rule redundant-assertion-nil-check: warn (profile pedantic)
 rule redundant-bool-comparison: warn (profile pedantic)
+rule redundant-canonical-header-key: warn (profile pedantic)
 rule redundant-closure: warn (profile pedantic)
 rule redundant-else: warn (profile pedantic)
 rule redundant-full-slice: warn (profile pedantic)
@@ -490,7 +496,9 @@ rule self-assignment: warn (profile pedantic)
 rule shadowed-error: warn (profile pedantic)
 rule shadowed-predeclared: warn (profile pedantic)
 rule shutdown-with-done-context: warn (profile pedantic)
+rule single-case-select: warn (profile pedantic)
 rule sleep-in-test: warn (profile pedantic)
+rule sort-wrapper-call: warn (profile pedantic)
 rule split-declaration-assignment: warn (profile pedantic)
 rule sql-transaction-not-completed: warn (profile pedantic)
 rule sql-transaction-used-after-completion: warn (profile pedantic)
@@ -541,8 +549,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/162
-type errors: enabled rules eligible=5/162
+generated files: readable; writes refused; enabled rules eligible=0/166
+type errors: enabled rules eligible=5/166
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
