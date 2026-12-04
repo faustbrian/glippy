@@ -153,6 +153,7 @@ the documented compatibility policy.
 - [process-exit](#process-exit)
 - [query-in-loop](#query-in-loop)
 - [read-before-finalize](#read-before-finalize)
+- [redundant-assertion-nil-check](#redundant-assertion-nil-check)
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
@@ -160,6 +161,7 @@ the documented compatibility policy.
 - [redundant-jump](#redundant-jump)
 - [redundant-loop-variable-copy](#redundant-loop-variable-copy)
 - [redundant-nil-check](#redundant-nil-check)
+- [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
@@ -197,6 +199,7 @@ the documented compatibility policy.
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
 - [too-many-results](#too-many-results)
+- [type-switch-reassertion](#type-switch-reassertion)
 - [typed-nil-error-return](#typed-nil-error-return)
 - [unbuffered-signal-channel](#unbuffered-signal-channel)
 - [uncatchable-signal](#uncatchable-signal)
@@ -8429,6 +8432,64 @@ if err := zw.Close(); err != nil {
 return buf.Bytes(), nil
 ```
 
+## redundant-assertion-nil-check
+
+detects nil checks implied by a successful comma-ok type assertion
+
+A comma-ok type assertion on a nil interface value always fails, so when its ok result is true the
+asserted value cannot be nil. Checking the value against nil next to ok, or around the assertion,
+repeats what ok already says. This is Staticcheck's S1020.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-assertion-nil-check` (`safe`): drop the nil check and keep the comma-ok test
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the shapes Staticcheck matches are reported: an if statement whose initializer is _, ok :=
+  x.(T) or _, ok = x.(T) and whose condition is ok && x != nil or x != nil && ok, and an if x != nil
+  statement without an else branch, or with an empty one, whose only statement is an if with that
+  initializer, the condition ok, and no else branch or an empty one. Parentheses around any part are
+  ignored.
+- The asserted value must be an identifier, and nil checks written as nil != x are not matched, as
+  in Staticcheck. Unlike Staticcheck, a labeled inner if statement is not matched.
+- The fix for the nested form is withheld when the inner initializer assigns to an existing ok with
+  =, because removing the outer check would then assign ok when the value is nil.
+- The fix for the nested form is withheld when the inner statement contains a multi-line raw string
+  literal or a line that does not carry the inner indentation, because its lines are moved one level
+  out.
+- A diagnostic has no automatic fix when removing the nil check would discard a comment.
+
+### Example: Rely on ok
+
+**Incorrect**
+
+```go
+if _, ok := value.(fmt.Stringer); ok && value != nil {}
+```
+
+**Correct**
+
+```go
+if _, ok := value.(fmt.Stringer); ok {}
+```
+
 ## redundant-bool-comparison
 
 detects comparisons with boolean constants
@@ -8816,6 +8877,58 @@ if values != nil && len(values) > 0 {}
 
 ```go
 if len(values) > 0 {}
+```
+
+## redundant-type-assertion
+
+detects type assertions to the interface type the value already has
+
+Asserting a value to the interface type it already has can only fail when the value is nil. Such an
+assertion is usually left over from a time when the value had another type. When the intent is a nil
+check, comparing with nil states it directly instead of relying on the assertion to panic or report
+false. This is Staticcheck's S1040.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `type-assert-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- No fix is offered: a single-value assertion of a nil interface value panics and a comma-ok
+  assertion reports false, so removing the assertion changes behaviour whenever the value can be
+  nil. Staticcheck offers no fix either.
+- Type switch guards are not reported, as in Staticcheck.
+
+### Example: Use the value or compare it with nil
+
+**Incorrect**
+
+```go
+var reader io.Reader = source
+use(reader.(io.Reader))
+```
+
+**Correct**
+
+```go
+var reader io.Reader = source
+use(reader)
 ```
 
 ## redundant-type-declaration
@@ -10976,6 +11089,72 @@ func inspect() (string, int, bool, error)
 
 ```go
 func inspect() (Inspection, error)
+```
+
+## type-switch-reassertion
+
+detects type switch cases that assert the switched value to the case type again
+
+A type switch can bind its value with switch x := x.(type), and inside a case that lists exactly one
+type the bound variable already has that type. Without the binding, cases repeat the assertion as
+x.(T), which restates the case and would panic if the case and the assertion drifted apart. This is
+Staticcheck's S1034.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `type-switch-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `bind-type-switch-value` (`safe`): bind the switched value and use it instead of the repeated
+  assertions
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only switches without an initializer or binding whose value is an identifier, possibly
+  parenthesized, are reported, as in Staticcheck; the repeated assertions must name the identifier
+  without parentheses.
+- A case that lists exactly one type is reported only when every type assertion in it asserts the
+  switched identifier to that type; a case that also asserts another value or another type is left
+  alone, as in Staticcheck.
+- No fix is offered when any case has such an unrelated assertion, when a case that lists one type
+  uses the value other than as the operand of a reported assertion, when a reported assertion is in
+  comma-ok form, when a case body declares the switched name at its top level, which the binding
+  would then redeclare, or when an assertion would lose a comment.
+- No fix is offered when the switched value is a package-level variable, a named result, or a
+  variable that is assigned or has its address taken anywhere in the file, because the bound copy
+  could then differ from the variable.
+
+### Example: Bind the switched value
+
+**Incorrect**
+
+```go
+switch value.(type) {
+case int:
+	use(value.(int))
+}
+```
+
+**Correct**
+
+```go
+switch value := value.(type) {
+case int:
+	use(value)
+}
 ```
 
 ## typed-nil-error-return
