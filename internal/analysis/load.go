@@ -52,6 +52,9 @@ type PackageLoadOptions struct {
 	Tests bool
 	LoadDependencySyntax bool
 	LoadEffectFacts bool
+	// LoadPurityFacts also derives purity facts for the selected-module
+	// dependencies. It requires LoadEffectFacts.
+	LoadPurityFacts bool
 	BuildTags []string
 	ModuleMode ModuleMode
 	Env []string
@@ -299,6 +302,9 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 			"package loading requires types, control flow, or SSA; got %s",
 			options.Requirement,
 		)
+	}
+	if options.LoadPurityFacts && !options.LoadEffectFacts {
+		return PackageLoadResult{}, fmt.Errorf("purity facts require effect facts")
 	}
 	patterns, limits, buildFlags, err := preparePackageLoadRequest(options)
 	if err != nil {

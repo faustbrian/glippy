@@ -571,6 +571,9 @@ func validateMetadata(metadata Metadata, packageWide bool) error {
 			metadata.ID,
 		)
 	}
+	if metadata.RequiresPurityFacts && !metadata.RequiresEffectFacts {
+		return fmt.Errorf("%s: purity facts require effect facts", metadata.ID)
+	}
 	if metadata.Requirement == RequireSyntax && len(metadata.NodeInterests) == 0 {
 		return fmt.Errorf(
 			"%s: %s rule must declare node interests",
