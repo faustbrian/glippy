@@ -151,6 +151,7 @@ unchecked-csv-writer-error	default=warn	presets=correctness	tier=control-flow	fi
 unchecked-rows-error	default=warn	presets=suspicious	tier=control-flow	fixes=none
 unchecked-scanner-error	default=warn	presets=suspicious	tier=control-flow	fixes=none
 unchecked-writer-error	default=warn	presets=correctness	tier=control-flow	fixes=none
+undocumented-must-call	default=warn	presets=restriction	tier=types	fixes=none
 unlock-without-lock	default=warn	presets=correctness	tier=control-flow	fixes=none
 unnecessary-conversion	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unnecessary-format	default=warn	presets=pedantic	tier=types	fixes=suggestion
