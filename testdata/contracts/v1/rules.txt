@@ -19,6 +19,7 @@ channel-used-after-close	default=warn	presets=correctness	tier=control-flow	fixe
 context-background	default=warn	presets=restriction	tier=types	fixes=none
 context-cancel-leak	default=warn	presets=correctness	tier=control-flow	fixes=none
 context-key	default=warn	presets=suspicious	tier=types	fixes=none
+context-not-first-parameter	default=warn	presets=style	tier=types	fixes=none
 context-todo	default=warn	presets=restriction	tier=types	fixes=none
 context/blocking-api-context	default=warn	presets=policy	tier=types	fixes=none
 context/no-background	default=warn	presets=policy	tier=types	fixes=none
