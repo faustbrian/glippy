@@ -1,0 +1,109 @@
+# Empty Deprecation Notice Rule Admission, 2026-12-04
+
+## Defect
+
+A doc comment can mark an identifier deprecated without saying anything
+else:
+
+```go
+// Open opens path.
+//
+// Deprecated:
+func Open(path string) (*File, error)
+```
+
+A paragraph that begins with `Deprecated:` is Go's deprecation notice.
+pkgsite shows its text, and Staticcheck SA1019 and gopls report uses of the
+identifier with it. Both of those look for `Deprecated: ` followed by text,
+so a bare notice is not recognized at all: callers are never warned, and
+pkgsite marks the identifier deprecated with no explanation. `go doc` shows
+the paragraph as plain text. This is
+the Go form of clippy's `deprecated_attributes_without_note`, recorded as
+planned in the [clippy catch-up review](clippy-catch-up-2026-12-03.md).
+
+## Existing Coverage
+
+The compiler and `go vet` ignore comment content. Staticcheck SA1019 reports
+uses of deprecated identifiers but silently ignores a notice without text. The `exported-api-documentation` restriction rule
+checks that doc comments exist and begin with the name, not their deprecation
+paragraphs. No Glippy rule covers it.
+
+## Contract
+
+The rule reports the `Deprecated:` text, at its physical source range, when a
+doc comment holds a paragraph that is exactly `Deprecated:`:
+
+- the doc comment belongs to the package clause, a package-level
+  declaration, a type or value specification, or a struct field or interface
+  method; local declarations in function bodies are not inspected;
+- the `Deprecated:` line starts a paragraph, so it is the first line or
+  follows a blank line; and
+- nothing but spaces follows the colon, and the paragraph ends there, at a
+  blank line or the end of the comment.
+
+Line comments and block comments are both read, following the
+go/doc/comment rules. Directive lines, by the go/ast rule such as
+`//go:generate` or `//export cb`, are removed first, so they neither break
+nor extend a paragraph. The indentation shared by every non-blank line is
+then stripped, and a line that is still indented belongs to a code block, so
+an indented `Deprecated:` is not a paragraph. The range is located in the
+physical source, because the parser drops carriage returns from block
+comment text.
+
+## Near Misses
+
+These do not report, and each has a fixture: a notice with text on the same
+line, a notice whose text starts on the next line, `Deprecated:` in the
+middle of a sentence or a paragraph, `Deprecated` without a colon, lowercase
+`deprecated:`, a non-doc comment inside a function body, trailing line
+comments on values and fields, a block comment with notice text, indented
+code block lines in line and block comments, a line such as
+`//https://example.com/v2` that looks like a directive but is not one, a
+directive followed by notice text, and local declarations in function bodies
+and function literals. Positive fixtures cover the package clause, functions,
+types, struct fields, interface methods, grouped constants, block comments,
+a notice before `//go:generate` or `//export`, `//Deprecated:` without a
+space, and a block comment in a file with CRLF line endings.
+
+## False-Positive Boundary
+
+A report is a deprecation paragraph with no text, which pkgsite displays as
+an empty notice and Staticcheck and gopls ignore. A deliberate empty notice, for example while the
+replacement is not yet public, needs a reasoned suppression. A notice whose
+text starts on the following line is not reported. Staticcheck looks for
+`Deprecated: ` with a space and text after it, so it may not recognize that
+form at all; that is a separate defect left for a later contract.
+
+## Preset
+
+The defect is missing documentation rather than wrong behavior, so the rule
+joins the opt-in `pedantic` preset with the style and maintainability
+categories, as the catch-up queue planned. Clippy places the source lint in
+restriction, but this check has no false-positive cost that would justify
+enabling it only by exact rule ID.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+The rule needs only syntax. It visits each file once, skips generated files,
+supports Go 1.25 and later, and honors ordinary suppressions.
+
+## Fix
+
+No fix is offered. The replacement or the reason is a maintainer decision.
+
+## Frequency, Cost, And Dogfood
+
+The catch-up prototype found 0 empty notices among 300 `Deprecated:` lines
+over the private application monorepo and the reusable `go-*` modules. A
+read-only run of the implemented rule over all 149 modules under the
+monorepo's applications and the reusable modules reported nothing. The rule
+is preventive.
+
+Each file costs one walk over its declarations plus one pass over each doc
+comment's lines. The focused benchmark is
+`BenchmarkEmptyDeprecationNoticeSyntax`.
+
+## Compatibility
+
+This is a new opt-in rule in the pedantic preset and does not change the
+default preset or any existing rule, so it is a minor change.

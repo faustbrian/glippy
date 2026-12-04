@@ -431,7 +431,7 @@ reusable `go-*` modules.
 | 8 | `approximate-math-constant` | `approx_constant` | style | 1, a true positive in a test; admitted to style, see [record](research/approximate-math-constant-rule-admission-2026-12-04.md) |
 | 9 | `undocumented-must-call` | `undocumented_may_panic_call` | restriction | 48 runtime calls, 1 naming false positive; admitted to restriction, see [record](research/undocumented-must-call-rule-admission-2026-12-04.md) |
 | 10 | `redundant-full-slice` | `unnecessary_as_slice` | style | 0 with types; admitted to style, see [record](research/redundant-full-slice-rule-admission-2026-12-04.md) |
-| 11 | `empty-deprecation-notice` | `deprecated_attributes_without_note` | pedantic | 0 |
+| 11 | `empty-deprecation-notice` | `deprecated_attributes_without_note` | pedantic | 0 of 300 `Deprecated:` lines; admitted to pedantic, see [record](research/empty-deprecation-notice-rule-admission-2026-12-04.md) |
 
 The top-ranked ports are implemented one rule per pull request after the
 policy group consolidation. Each still needs its own admission record.
