@@ -66,6 +66,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewLockNotReleasedRule(),
 		rules.NewUnlockWithoutLockRule(),
 		rules.NewLoopCaptureRule(),
+		rules.NewManualHypotRule(),
 		rules.NewManualMinMaxRule(),
 		rules.NewMissingEnumMapKeyRule(),
 		rules.NewMissingEnumSwitchCaseRule(),
