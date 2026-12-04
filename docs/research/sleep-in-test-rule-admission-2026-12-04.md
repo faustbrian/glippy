@@ -41,8 +41,8 @@ It does not report:
   condition, or any `for` or `range` loop whose body can leave it early with
   a `return`, an unlabelled `break` outside nested loops, switches, and
   selects, or a labelled `break`, `continue`, or `goto` to a label outside
-  the body. A `continue` or `goto` to the loop's own label only starts the
-  next pass and does not count. Whether the loop has a deadline is not
+  the body. A `continue` or `goto` to the loop's own label continues or
+  restarts the loop and does not count. Whether the loop has a deadline is not
   checked, and a table loop that exits early hides its sleeps too;
 - sleeps inside a function literal passed directly to `synctest.Test`, at
   any depth, because they advance the bubble's fake clock; and

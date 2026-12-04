@@ -143,7 +143,7 @@ func sleepWaitsInTest(info *types.Info, stack []ast.Node) bool {
 // of a loop that polls until a condition holds: a return, an unlabelled
 // break outside nested loops, switches, and selects, a break to a label
 // outside the body, or a continue or goto to a label outside the body other
-// than the loop's own label, where they only start the next pass. Nested
+// than the loop's own label, which only continue or restart the loop. Nested
 // function literals are skipped.
 func loopExits(body *ast.BlockStmt, own string) bool {
 	inside := make(map[string]bool)

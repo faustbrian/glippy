@@ -197,6 +197,16 @@ func TestPolls(t *testing.T) {
 	}
 }
 
+func TestLabelledPoll(t *testing.T) {
+poll:
+	for {
+		if ready() {
+			break poll
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func ready() bool { return true }
 
 func TestTable(t *testing.T) {
