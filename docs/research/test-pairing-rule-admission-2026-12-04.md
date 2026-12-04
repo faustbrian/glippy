@@ -42,9 +42,13 @@ and a load that could not see them otherwise look the same. A `file=` query,
 which editor sessions and runs on explicit files use, loads only the
 variants that compile the queried file and never the external test package,
 so it does not count; the rule then reports nothing rather than reporting a
-file whose test lives in the external test package. Test file lists and the
-test flag were already part of the package cache identity, so adding or
-removing a test file invalidates cached results.
+file whose test lives in the external test package. The decision is per
+load, so a run that mixes package patterns with an explicit file, such as
+`./... cmd/main.go`, reports nothing for any package. Deciding per package
+would need to know which pattern matched each package, which go/packages
+does not report. Test file lists and the test flag were already part of the
+package cache identity, so adding or removing a test file invalidates cached
+results.
 
 ## Near Misses
 

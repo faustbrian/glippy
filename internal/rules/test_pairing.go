@@ -36,7 +36,7 @@ func (testPairingRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"The rule reports nothing when the analysis did not load every test variant, which includes editor sessions and runs on explicit files, because a file query never loads the external test package.",
+			"The rule reports nothing when the analysis did not load every test variant, which includes editor sessions and any run with an explicit file input, because a file query never loads the external test package. A run that mixes package patterns with a file, such as ./... cmd/main.go, therefore reports nothing for every package; run the package patterns alone to check pairing.",
 			"The report sits on the first function with a body, so a changed-code run does not report an unchanged file whose test file was deleted.",
 			"Pairing is by file name only; a test file that exists but does not exercise its pair is accepted.",
 			"Directories are excluded with a [[lint.overrides]] entry that turns the rule off, not with exclude-files.",
