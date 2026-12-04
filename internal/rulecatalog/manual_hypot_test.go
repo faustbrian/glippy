@@ -24,13 +24,21 @@ import (
 
 type point struct{ x, y float64 }
 
-func distances(dx, dy float64, p point, q *point) []float64 {
+type shape struct{ origin point }
+
+const two float64 = 2
+
+var scale float64
+
+func distances(dx, dy float64, p point, q *point, s shape) []float64 {
 	return []float64{
 		math.Sqrt(dx*dx + dy*dy),
 		math.Sqrt((p.x * p.x) + (p.y * p.y)),
 		math.Sqrt(math.Pow(dx, 2) + dy*dy),
 		m.Sqrt(q.x*q.x + math.Pow(q.y, 2.0)),
 		Sqrt(dx*dx + 3*3),
+		(math.Sqrt)(scale*scale + math.Pow(dy, two)),
+		math.Sqrt(s.origin.x*s.origin.x + dy*dy),
 	}
 }
 `
@@ -47,6 +55,8 @@ func distances(dx, dy float64, p point, q *point) []float64 {
 			"math.Sqrt(math.Pow(dx, 2) + dy*dy)",
 			"m.Sqrt(q.x*q.x + math.Pow(q.y, 2.0))",
 			"Sqrt(dx*dx + 3*3)",
+			"(math.Sqrt)(scale*scale + math.Pow(dy, two))",
+			"math.Sqrt(s.origin.x*s.origin.x + dy*dy)",
 		},
 	)
 	for index, diagnostic := range result.Files[0].Diagnostics {
@@ -95,6 +105,10 @@ func distances(dx, dy, dz float64, p, q point, values []float64, r root, fns []f
 		sqrt(dx*dx + dy*dy),
 		math.Hypot(dx, dy),
 		math.Sqrt(dx),
+		math.Sqrt(p.x*p.y + dy*dy),
+		math.Sqrt(3*3 + 4*4),
+		math.Sqrt(math.Pi*math.Pi + math.E*math.E),
+		math.Sqrt(math.FMA(dx, dx, dy*dy)),
 		fns[0](dx*dx + dy*dy),
 	}
 }

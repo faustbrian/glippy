@@ -4694,9 +4694,9 @@ for _, value := range values { go func() { use(value) }() }
 detects square roots of two squares that math.Hypot computes without overflow
 
 math.Sqrt(x*x + y*y) squares its operands first, so the sum overflows to +Inf once either operand
-exceeds about 1.3e154 and underflows to zero below about 1.5e-154, even when the true distance is
-representable. math.Hypot(x, y) scales its operands and returns the correct result across the whole
-float64 range.
+exceeds about 1.3e154, and the squares lose precision below about 1.5e-154 and reach zero below
+about 1.6e-162, even when the true distance is an ordinary float64. math.Hypot(x, y) scales its
+operands to avoid that intermediate overflow and underflow.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -4720,11 +4720,15 @@ None.
 ### Known limitations
 
 - Only a direct math.Sqrt call whose argument is the sum of exactly two squares is checked; a square
-  is x*x with the same side-effect-free operand on both sides or math.Pow(x, 2).
-- Operands with calls are skipped, because writing them twice in a product evaluates them twice and
-  math.Hypot would evaluate them once.
-- No fix is offered because the rewrite changes results for operands near the overflow and underflow
-  limits, which is its purpose but still a numeric behavior change.
+  is x*x with the same identifier, field selection, or literal on both sides, or math.Pow(x, 2). The
+  math.FMA form math.Sqrt(math.FMA(x, x, y*y)) is not recognized.
+- Operands other than identifiers, field selections, and literals, such as calls, index expressions,
+  dereferences, and conversions, are skipped conservatively; writing a call twice in a product also
+  evaluates it twice.
+- An argument that is entirely constant is skipped, because the compiler evaluates it exactly.
+- No fix is offered because math.Hypot changes results near the overflow and underflow limits, which
+  is its purpose, and can also differ in low-order bits and for infinite and NaN operands; for
+  example math.Hypot(+Inf, NaN) is +Inf where the formula gives NaN.
 
 ### Example: Use math.Hypot
 
