@@ -66,6 +66,7 @@ the documented compatibility policy.
 - [exported-api-documentation](#exported-api-documentation)
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [finalizer-captures-object](#finalizer-captures-object)
+- [for-true-loop](#for-true-loop)
 - [goroutine-without-recover](#goroutine-without-recover)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-error-without-return](#http-error-without-return)
@@ -76,6 +77,7 @@ the documented compatibility policy.
 - [http/no-default-client](#httpno-default-client)
 - [identical-branches](#identical-branches)
 - [if-as-logical-operator](#if-as-logical-operator)
+- [if-return-condition](#if-return-condition)
 - [ignored-append-result](#ignored-append-result)
 - [impossible-comparison](#impossible-comparison)
 - [impossible-interface-nil-comparison](#impossible-interface-nil-comparison)
@@ -156,6 +158,7 @@ the documented compatibility policy.
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
 - [redundant-full-slice](#redundant-full-slice)
+- [redundant-jump](#redundant-jump)
 - [redundant-loop-variable-copy](#redundant-loop-variable-copy)
 - [redundant-nil-check](#redundant-nil-check)
 - [redundant-type-assertion](#redundant-type-assertion)
@@ -3425,6 +3428,61 @@ value := &resource{}
 runtime.SetFinalizer(value, func(current *resource) { current.Close() })
 ```
 
+## for-true-loop
+
+detects for loops whose only clause is the constant true
+
+A for statement without a condition already loops forever, so for true { ... } spells the same loop
+with a condition that never changes. Writing for { ... } is the idiomatic form and tells the reader
+at once that only a break, return, or panic ends the loop. This is Staticcheck's S1006.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `remove-true-condition` (`safe`): remove the true condition
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The condition must be an identifier that names a true boolean constant of type bool or untyped
+  bool, as in Staticcheck; a parenthesized condition, a constant of a named or alias boolean type,
+  and a loop with an init or post statement are not reported.
+- The fix is offered only for the predeclared true; a package constant may be false under other
+  build tags, so removing it is left to the author.
+- A diagnostic has no automatic fix when removing the condition would remove a comment.
+
+### Example: Loop without a condition
+
+**Incorrect**
+
+```go
+for true {
+	serve()
+}
+```
+
+**Correct**
+
+```go
+for {
+	serve()
+}
+```
+
 ## goroutine-without-recover
 
 detects goroutines started without a deferred recover
@@ -3998,7 +4056,8 @@ None.
 - The if statement must have no initializer, a body that is a single return, and either an else
   block that is a single return or a return immediately after it.
 - A single-result form reports only when the branch returns a non-literal boolean and the other path
-  returns false; returning true and false alone is left to Staticcheck S1008.
+  returns false; returning true and false alone is left to if-return-condition, which ports
+  Staticcheck S1008.
 - A multi-result form reports only when the first results are the literals true and false and every
   other result is the same identifier, package-qualified identifier, or basic literal on both paths;
   when the condition calls a function or receives from a channel, only constants, nil, and basic
@@ -4037,6 +4096,91 @@ return false, nil
 
 ```go
 return found, nil
+```
+
+## if-return-condition
+
+detects if c { return true }; return false at the end of a block
+
+An if statement that returns true when its condition holds, followed by a return of false, returns
+the condition itself, and the reverse returns its negation. Returning the condition directly states
+the result once and removes a branch. This is Staticcheck's S1008.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `return-condition` (`safe`): replace the if statement and the return after it with a return of the
+  condition
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- As in Staticcheck, only the last two statements of a block are checked, either of which may be
+  labeled, the if statement has no initializer and no else, both returns have one result that is the
+  predeclared true or false, possibly parenthesized, and the results differ.
+- As in Staticcheck, a condition that is an && or || expression, possibly parenthesized, is not
+  reported, and an if statement that directly follows another if statement is not reported.
+- A comment inside the two statements, on the lines between the statement before them and the if
+  statement, or between the final return and the closing brace suppresses the report. This
+  approximates Staticcheck's comment map by position, so it can differ from Staticcheck for unusual
+  comment placements.
+- Results that are not literals and multiple results are covered by if-as-logical-operator in the
+  pedantic preset; the literal form with an else branch is reported by neither rule, as in
+  Staticcheck.
+- No fix is offered when either statement is labeled, because removing the label could break a goto
+  or labeled statement that refers to it.
+- The fix is offered only when the condition is an untyped boolean or has exactly the type of the
+  result, so the return compiles and keeps its dynamic type.
+- A negated comparison flips its operator, and len, cap, or copy compared with > 0 becomes == 0;
+  ordered comparisons flip only for integer and string operands, so a comparison that may involve
+  NaN is negated with ! instead.
+
+### Example: Return the condition
+
+**Incorrect**
+
+```go
+if len(name) > 0 {
+	return true
+}
+return false
+```
+
+**Correct**
+
+```go
+return len(name) > 0
+```
+
+### Example: Return the negated condition
+
+**Incorrect**
+
+```go
+if a != b {
+	return false
+}
+return true
+```
+
+**Correct**
+
+```go
+return a == b
 ```
 
 ## ignored-append-result
@@ -8549,6 +8693,85 @@ process(values[:])
 
 ```go
 process(values)
+```
+
+## redundant-jump
+
+detects a break at the end of a switch case or a return at the end of a function without results
+
+A Go switch case never falls through into the next case, so an unlabeled break as its last statement
+does nothing. A function without results returns when its body ends, so a bare return as its last
+statement does nothing. Both suggest to readers that control flow would otherwise continue. This is
+Staticcheck's S1023.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `remove-break` (`safe`): remove the break statement
+- `remove-return` (`safe`): remove the return statement
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- As in Staticcheck, a break is reported only as the last statement of an expression or type switch
+  case with at least one other statement; a case that holds only a break, a labeled break, a break
+  nested in another statement, and a select case are not reported.
+- Unlike Staticcheck, a break that ends a case of an expression switch written directly in a loop
+  body is left to ineffective-break, because it more likely means to leave the loop and removing it
+  would hide that.
+- As in Staticcheck, a return is reported only as the last statement of the body of a function
+  declaration or literal whose signature has no result list; a labeled return is not reported.
+- A diagnostic has no automatic fix when a comment sits on its own line before the statement or on
+  the same line after it, because removing the statement would remove or move that comment.
+
+### Example: End a switch case without break
+
+**Incorrect**
+
+```go
+case 1:
+	println()
+	break
+```
+
+**Correct**
+
+```go
+case 1:
+	println()
+```
+
+### Example: End a function without return
+
+**Incorrect**
+
+```go
+func run() {
+	println()
+	return
+}
+```
+
+**Correct**
+
+```go
+func run() {
+	println()
+}
 ```
 
 ## redundant-loop-variable-copy
