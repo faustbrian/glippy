@@ -78,6 +78,37 @@ func TestAnalyzerReportsLayoutViolations(t *testing.T) {
 	)
 }
 
+// TestAnalyzerReportsForDirectoriesWithoutGoFiles covers a matching
+// directory that holds no Go file: the package reached through its first
+// subdirectories reports for it once, a later subdirectory does not, a
+// matching package with Go files still reports itself alone, and a first
+// subdirectory that holds no package anchors nothing.
+func TestAnalyzerReportsForDirectoriesWithoutGoFiles(t *testing.T) {
+	t.Parallel()
+
+	analyzer, err := packagelayout.New(
+		[]policy.PackageLayoutPolicy{
+			{
+				Pattern: "example.com/ctx/{package}",
+				RequiredSubpackages: []string{"domain", "application"},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysistest.Run(
+		t,
+		analysistest.TestData(),
+		analyzer,
+		"example.com/ctx/orders/adapter/http",
+		"example.com/ctx/orders/application",
+		"example.com/ctx/billing",
+		"example.com/ctx/billing/domain",
+		"example.com/ctx/empty/zzz",
+	)
+}
+
 func TestAnalyzerWithoutPolicyReportsNothing(t *testing.T) {
 	t.Parallel()
 

@@ -77,6 +77,7 @@ type lspWorkspacePackageEntry struct {
 	dependencyPackagePaths []string
 	filesystemFiles map[string]lspWorkspaceFileSnapshot
 	sourceDirectories map[string]cache.Digest
+	ancestorDirectories map[string]cache.Digest
 	accountedBytes int64
 	used uint64
 }
@@ -309,6 +310,7 @@ func (b *lspBackend) AnalyzeWorkspace(
 		result analysis.PackageResult
 		err error
 		directory cache.Digest
+		ancestors map[string]cache.Digest
 	}
 	attempts := make(map[lspPackageGroupKey]packageAttempt)
 	// Analyze cache misses before making reuse decisions. Their authoritative
@@ -325,6 +327,7 @@ func (b *lspBackend) AnalyzeWorkspace(
 		exactOverlay := packageErr == nil
 		var packageResult analysis.PackageResult
 		directory := lspPackageDirectoryBeforeAnalysis(group.key.packageDirectory)
+		ancestors := lspAncestorDirectories(group.key.packageDirectory)
 		if packageErr == nil {
 			packageResult, packageErr = b.analyzePackageSnapshot(
 				ctx,
@@ -336,6 +339,7 @@ func (b *lspBackend) AnalyzeWorkspace(
 			result: packageResult,
 			err: packageErr,
 			directory: directory,
+			ancestors: ancestors,
 		}
 		rootPackagePaths := packageResult.RootPackagePaths
 		if len(rootPackagePaths) == 0 && packageErr == nil {
@@ -346,6 +350,7 @@ func (b *lspBackend) AnalyzeWorkspace(
 				result: packageResult,
 				err: packageErr,
 				directory: directory,
+				ancestors: ancestors,
 			}
 		}
 		if len(rootPackagePaths) == 0 && exactOverlay {
@@ -390,15 +395,18 @@ func (b *lspBackend) AnalyzeWorkspace(
 				)
 			packageResult := entry.result
 			directory := entry.sourceDirectories[group.key.packageDirectory]
+			ancestors := entry.ancestorDirectories
 			var packageErr error
 			if attempt, found := attempts[group.key]; found {
 				packageResult = attempt.result
 				packageErr = attempt.err
 				directory = attempt.directory
+				ancestors = attempt.ancestors
 			} else if !reused {
 				directory = lspPackageDirectoryBeforeAnalysis(
 					group.key.packageDirectory,
 				)
+				ancestors = lspAncestorDirectories(group.key.packageDirectory)
 				packageResult, packageErr = b.analyzePackageSnapshot(
 					ctx,
 					packageTask,
@@ -467,6 +475,7 @@ func (b *lspBackend) AnalyzeWorkspace(
 						),
 						filesystemFiles: filesystemFiles,
 						sourceDirectories: sourceDirectories,
+						ancestorDirectories: ancestors,
 						accountedBytes: lspWorkspacePackageAccountedBytes(
 							packageResult,
 						),
@@ -634,6 +643,26 @@ func captureLSPWorkspaceFilesystem(
 	return files, directories, nil
 }
 
+// lspAncestorDirectories lists, before analysis, the directories above a
+// package directory up to its module root. architecture/package-layout
+// reads them to check the required subpackages of a matching directory
+// without Go files, so a change to one must rerun the cached package. A
+// directory that cannot be listed gets the zero digest, which never matches
+// a later listing. Without a module root, nothing is listed.
+func lspAncestorDirectories(packageDirectory string) map[string]cache.Digest {
+	moduleRoot := nearestLSPModuleRoot(packageDirectory)
+	ancestors := make(map[string]cache.Digest)
+	if moduleRoot == "" || moduleRoot == packageDirectory {
+		return ancestors
+	}
+	for directory := filepath.Dir(packageDirectory); ; directory = filepath.Dir(directory) {
+		ancestors[directory] = lspPackageDirectoryBeforeAnalysis(directory)
+		if directory == moduleRoot {
+			return ancestors
+		}
+	}
+}
+
 // lspPackageDirectoryBeforeAnalysis lists a package directory before its
 // analysis runs. A directory that cannot be listed yields the zero digest,
 // which never matches a captured listing.
@@ -705,10 +734,13 @@ func lspWorkspaceFilesystemCurrent(entry lspWorkspacePackageEntry) bool {
 			return false
 		}
 	}
-	for directory, expected := range entry.sourceDirectories {
-		current, err := lspGoDirectoryDigest(directory)
-		if err != nil || current != expected {
-			return false
+	for _, directories := range
+		[]map[string]cache.Digest{entry.sourceDirectories, entry.ancestorDirectories} {
+		for directory, expected := range directories {
+			current, err := lspGoDirectoryDigest(directory)
+			if err != nil || current != expected {
+				return false
+			}
 		}
 	}
 	return true

@@ -940,13 +940,15 @@ places. Move or rename the code to fit the configured layout, or change the layo
 Each package-layouts entry names a package pattern, as in forbidden-types, and the layout of
 matching packages. required-files lists Go file-name patterns, in path.Match syntax, that must each
 match a Go file of the package. required-subpackages lists directory-name patterns that must each
-match a subdirectory of the package, with or without Go files of its own. A closed layout also
-reports every Go file that matches neither required-files nor optional-files, and every package
-below a matching package whose next path segment matches no required-subpackages or subpackages
-pattern, even through directories without Go files; that package reports itself. Each contents entry
-selects Go files by pattern and lists text each must contain (require) or must not contain (deny).
-In every file, subpackage, and text value, {package} stands for the segment the pattern captured. A
-/... pattern takes only contents entries.
+match a subdirectory of the package, with or without Go files of its own. For a matching directory
+that holds no Go file, one package reports instead: the one reached by descending into the first
+subdirectory, in name order, until a directory holds a Go file. A closed layout also reports every
+Go file that matches neither required-files nor optional-files, and every package below a matching
+package whose next path segment matches no required-subpackages or subpackages pattern, even through
+directories without Go files; that package reports itself. Each contents entry selects Go files by
+pattern and lists text each must contain (require) or must not contain (deny). In every file,
+subpackage, and text value, {package} stands for the segment the pattern captured. A /... pattern
+takes only contents entries.
 
 architecture/import-boundary owns what a package may import; this rule owns which files and
 subpackages a package has and what its files contain.
@@ -975,8 +977,11 @@ None.
 
 ### Known limitations
 
-- A missing required subpackage is reported only when the matching package has a Go file of its own,
-  because the report anchors there.
+- A matching directory without Go files is checked only when descending into its first subdirectory
+  reaches a package; a first subdirectory with neither Go files nor subdirectories of its own
+  reaches none.
+- For a matching directory without Go files, only ancestors inside the analyzed package's module are
+  checked.
 - Directories whose names begin with a dot or an underscore, and testdata directories, never satisfy
   required-subpackages, because the go command ignores them; an empty directory does.
 - In an editor, creating or removing a directory that holds no Go file is noticed at the next
