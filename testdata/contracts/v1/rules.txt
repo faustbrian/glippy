@@ -142,10 +142,13 @@ query-in-loop	default=warn	presets=nursery	tier=types	fixes=none
 read-before-finalize	default=warn	presets=suspicious	tier=types	fixes=none
 redundant-bool-comparison	default=warn	presets=style	tier=types	fixes=safe
 redundant-closure	default=warn	presets=pedantic	tier=types	fixes=none
+redundant-delete-guard	default=warn	presets=style	tier=types	fixes=safe
 redundant-else	default=warn	presets=pedantic	tier=syntax	fixes=none
 redundant-full-slice	default=warn	presets=style	tier=types	fixes=safe
 redundant-loop-variable-copy	default=warn	presets=style	tier=types	fixes=safe
+redundant-map-access-guard	default=warn	presets=style	tier=types	fixes=safe
 redundant-nil-check	default=warn	presets=pedantic	tier=types	fixes=safe
+redundant-range-guard	default=warn	presets=style	tier=types	fixes=safe
 redundant-type-declaration	default=warn	presets=pedantic	tier=types	fixes=safe
 regexp-compile-in-loop	default=warn	presets=performance	tier=types	fixes=none
 resilience/idempotent-mutation	default=warn	presets=policy	tier=types	fixes=none
