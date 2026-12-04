@@ -266,6 +266,7 @@ func RunPackages(
 				KnownRules: registry.IDs(),
 				RequireReason: options.RequireSuppressionReason,
 				ExpiryCutoff: options.SuppressionExpiryCutoff,
+				SelectedRules: selectedRuleIDs(fileSelection),
 			},
 		)
 		diagnostics = preferSpecificDiagnostics(diagnostics)

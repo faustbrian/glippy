@@ -122,6 +122,7 @@ func Run(
 			KnownRules: registry.IDs(),
 			RequireReason: options.RequireSuppressionReason,
 			ExpiryCutoff: options.SuppressionExpiryCutoff,
+			SelectedRules: selectedRuleIDs(selection),
 		},
 	)
 	diagnostics, err := RunSyntax(ctx, file, registry, selection)
@@ -283,4 +284,13 @@ func cloneLintLevelDirectives(directives []rules.LintLevelDirective) []rules.Lin
 		}
 	}
 	return result
+}
+
+// selectedRuleIDs returns the IDs of the selected rules, never nil.
+func selectedRuleIDs(selection []rules.Selection) []string {
+	ruleIDs := make([]string, 0, len(selection))
+	for _, selected := range selection {
+		ruleIDs = append(ruleIDs, selected.ID)
+	}
+	return ruleIDs
 }

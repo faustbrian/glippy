@@ -507,6 +507,18 @@ ranges. When multiple same-rule directives match one diagnostic, the first
 source-ordered directive MUST own it. Application MUST preserve diagnostic
 order and MUST report every valid directive that owns no diagnostic as unused.
 
+Staticcheck's `//lint:ignore CHECKS reason` and
+`//lint:file-ignore CHECKS reason` MUST also be honoured for compatibility.
+Each check in the comma-separated, case-insensitive, glob-capable list MUST
+map to the Glippy rules that port it and that the run selects; checks without
+a selected rule MUST be ignored. A reason MUST be present, or the directive is
+malformed. A trailing `lint:ignore` MUST target its own physical line, and one
+on its own line MUST target the next line that is neither blank nor only a
+comment; `lint:file-ignore` MUST target the complete file wherever it appears.
+The directives made from one comment MUST be reported as unused at most once,
+only when none of them owns a diagnostic, and never when the list names U1000.
+They are not part of the formatter ownership check.
+
 `--` introduces a reason. When `lint.suppressions.require-reason` is `true`,
 starts and direct scopes MUST carry a non-empty reason. A missing or empty
 reason MUST invalidate that directive so it cannot suppress a diagnostic.
