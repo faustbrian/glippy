@@ -108,6 +108,7 @@ the documented compatibility policy.
 - [mixed-receiver-type](#mixed-receiver-type)
 - [money/no-float-amount](#moneyno-float-amount)
 - [must-use-result](#must-use-result)
+- [naked-return-in-long-function](#naked-return-in-long-function)
 - [nan-comparison](#nan-comparison)
 - [needless-blank-identifier](#needless-blank-identifier)
 - [net-ip-bytes-equal](#net-ip-bytes-equal)
@@ -5525,6 +5526,58 @@ value, _ := openResource()
 ```go
 value, err := openResource()
 if err != nil { return err }
+```
+
+## naked-return-in-long-function
+
+detects bare return statements in functions longer than a configured number of logical lines
+
+A bare return hands back whatever the named results hold at that point. In a short function the
+reader can see every assignment; in a long one they must scan back through the body to learn what is
+returned, and a later edit that assigns a result in between silently changes the return value. Code
+Review Comments and the Google style guide allow bare returns only in small functions. Glippy counts
+logical lines the same way as too-many-lines: physical lines with Go tokens inside the body,
+excluding comments, blank lines, and nested function literals.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `maximum` (`integer`; optional, default `30`, range `1..10000`): maximum logical lines of a
+  function whose bare returns are allowed
+
+### Known limitations
+
+- Each function literal is measured on its own, so a bare return in a short closure inside a long
+  function is not reported.
+- No fix is offered; listing the named results explicitly is mechanical, but the rule leaves that
+  rewrite to review.
+
+### Example: Return the results explicitly
+
+**Incorrect**
+
+```go
+func parse(input string) (value int, err error) { /* 40 lines */ return }
+```
+
+**Correct**
+
+```go
+func parse(input string) (value int, err error) { /* 40 lines */ return value, err }
 ```
 
 ## nan-comparison
