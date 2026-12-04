@@ -1,4 +1,5 @@
 almost-swapped	default=warn	presets=suspicious	tier=types	fixes=none
+api/backend-error-boundary	default=warn	presets=policy	tier=types	fixes=none
 api/forbidden-call	default=warn	presets=policy	tier=types	fixes=none
 api/interface-naming	default=warn	presets=policy	tier=types	fixes=none
 api/interface-placement	default=warn	presets=policy	tier=types	fixes=none
