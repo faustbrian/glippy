@@ -436,6 +436,7 @@ rule subsumed-condition: warn (profile pedantic)
 rule suspicious-range: warn (profile pedantic)
 rule suspicious-string-conversion: warn (profile pedantic)
 rule sync-pool-non-pointer: warn (profile pedantic)
+rule test-failure-omits-value: warn (profile pedantic)
 rule testing-goroutine-call: warn (profile pedantic)
 rule time-duration-unit: warn (profile pedantic)
 rule time-layout: warn (profile pedantic)
@@ -470,8 +471,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/123
-type errors: enabled rules eligible=5/123
+generated files: readable; writes refused; enabled rules eligible=0/124
+type errors: enabled rules eligible=5/124
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
