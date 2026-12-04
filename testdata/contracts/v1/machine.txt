@@ -216,6 +216,10 @@ stdout:
     "categories": [
       "correctness"
     ],
+    "target_matrix": {
+      "merge": "union",
+      "package_message_keys": []
+    },
     "fixes": [
       {
         "name": "remove-self-assignment",

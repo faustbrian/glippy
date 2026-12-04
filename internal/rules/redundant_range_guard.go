@@ -83,7 +83,6 @@ func (redundantRangeGuardRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 		retained,
 		&finding,
 		redundantRangeGuardFix,
-		FixSafe,
 		"removing the nil check would remove comments",
 	)
 	return []Finding{finding}, nil
@@ -110,7 +109,7 @@ func redundantRangeGuardStatement(info *types.Info, statement *ast.IfStmt) (ast.
 	if object == nil || retained == nil {
 		return nil, false
 	}
-	loop, ok := unlabeledStatement(retained).(*ast.RangeStmt)
+	loop, ok := guardUnlabeledStatement(retained).(*ast.RangeStmt)
 	if !ok || !rangesOverObject(info, loop.X, object) || !nilRangeIsEmpty(object.Type()) {
 		return nil, false
 	}

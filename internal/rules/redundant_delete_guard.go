@@ -81,7 +81,6 @@ func (redundantDeleteGuardRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 		retained,
 		&finding,
 		redundantDeleteGuardFix,
-		FixSafe,
 		"removing the guard would remove comments",
 	)
 	return []Finding{finding}, nil
@@ -98,7 +97,7 @@ func redundantDeleteGuardStatement(
 	if index == nil || retained == nil || !elseIsEmpty(statement) {
 		return nil, nil
 	}
-	expression, ok := unlabeledStatement(retained).(*ast.ExprStmt)
+	expression, ok := guardUnlabeledStatement(retained).(*ast.ExprStmt)
 	if !ok {
 		return nil, nil
 	}

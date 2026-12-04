@@ -128,16 +128,8 @@ func generic[V int | float64](values map[string]V, key string, value V) {
 		input,
 		result,
 		[]redundantGuardWant{
-			{
-				line: 13,
-				fix: "groups[key] = append(groups[key], item, \"b\")",
-				suggestion: true,
-			},
-			{
-				line: 18,
-				fix: "(groups[key]) = (append((groups[key]), (item)))",
-				suggestion: true,
-			},
+			{line: 13},
+			{line: 18},
 			{line: 23, fix: "counts[key] += 4"},
 			{line: 28, fix: "counts[key]++"},
 			{line: 33, fix: "counts[key+\"x\"]++"},
@@ -151,17 +143,13 @@ func generic[V int | float64](values map[string]V, key string, value V) {
 			{line: 73},
 			{line: 79},
 			{line: 84, withheld: true},
-			{
-				line: 90,
-				fix: "groups[key] = append(groups[key],\n\t\titem)",
-				suggestion: true,
-			},
+			{line: 90},
 			{line: 96},
 			{line: 104},
 		},
 	)
 	fixed, after := applyRedundantGuardFixes(t, "redundant-map-access-guard", input, result)
-	if len(after.Files[0].Diagnostics) != 9 {
+	if len(after.Files[0].Diagnostics) != 12 {
 		t.Fatalf("redundant-map-access-guard after fixes = %#v\n%s", after, fixed)
 	}
 }

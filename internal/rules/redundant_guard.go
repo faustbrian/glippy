@@ -22,7 +22,6 @@ func redundantGuardFix(
 	retained ast.Stmt,
 	finding *Finding,
 	name string,
-	safety FixSafety,
 	message string,
 ) {
 	file := ctx.File()
@@ -43,13 +42,13 @@ func redundantGuardFix(
 	replacement := dedentRetainedStatement(
 		file,
 		finding.Range.Start,
-		physical(unlabeledStatement(retained).Pos()),
+		physical(guardUnlabeledStatement(retained).Pos()),
 		retainedRange,
 	)
 	finding.Fixes = []Fix{
 		{
 			Name: name,
-			Safety: safety,
+			Safety: FixSafe,
 			Edits: []Edit{{Range: finding.Range, NewText: replacement}},
 		},
 	}
@@ -68,8 +67,8 @@ func dedentRetainedStatement(
 ) string {
 	content := file.Bytes()
 	text := string(content[retainedRange.Start:retainedRange.End])
-	outer, outerOK := lineIndentation(content, statementStart)
-	inner, innerOK := lineIndentation(content, anchor)
+	outer, outerOK := guardLineIndentation(content, statementStart)
+	inner, innerOK := guardLineIndentation(content, anchor)
 	if !outerOK || !innerOK || !strings.HasPrefix(inner, outer) || len(inner) == len(outer) {
 		return text
 	}
@@ -102,9 +101,9 @@ func followsElse(file *source.File, offset int) bool {
 	return index >= 0 && tokens[index].Kind == token.ELSE
 }
 
-// lineIndentation returns the whitespace that precedes offset on its line,
+// guardLineIndentation returns the whitespace that precedes offset on its line,
 // and false when anything other than spaces and tabs precedes it.
-func lineIndentation(content []byte, offset int) (string, bool) {
+func guardLineIndentation(content []byte, offset int) (string, bool) {
 	start := offset
 	for start > 0 && content[start - 1] != '\n' {
 		start--
@@ -122,9 +121,9 @@ func insideMultilineToken(tokens []source.Token, offset int) bool {
 	return false
 }
 
-// unlabeledStatement removes any labels from a statement, as Staticcheck's
+// guardUnlabeledStatement removes any labels from a statement, as Staticcheck's
 // pattern matcher does.
-func unlabeledStatement(statement ast.Stmt) ast.Stmt {
+func guardUnlabeledStatement(statement ast.Stmt) ast.Stmt {
 	for {
 		labeled, ok := statement.(*ast.LabeledStmt)
 		if !ok {

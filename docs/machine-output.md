@@ -109,6 +109,7 @@ project or configuration discovery:
     "run_on_generated": false,
     "run_despite_type_errors": false,
     "categories": ["correctness"],
+    "target_matrix": {"merge": "union", "package_message_keys": []},
     "fixes": [],
     "options": [],
     "known_limitations": ["..."],
@@ -121,7 +122,11 @@ Machine tier names are `lexical`, `syntax`, `types`, `control-flow`, and
 `ssa`. Option defaults are deterministic textual values using the same typed
 metadata as configuration validation. Integer options include numeric
 `minimum` and `maximum` fields when the corresponding inclusive bound is
-declared. Deprecation appears only when present;
+declared. `target_matrix.merge` is `union` or `intersection`; an intersecting rule keeps
+a finding of an analysis target matrix only when every target that compiled
+its file reported it, and a finding under one of its `package_message_keys`
+only when every target that compiled its package reported it. Deprecation
+appears only when present;
 all collection fields are arrays rather than `null`.
 
 ## Common Envelope

@@ -55,6 +55,7 @@ exit-after-defer	default=warn	presets=suspicious	tier=control-flow	fixes=none
 exported-api-documentation	default=warn	presets=restriction	tier=syntax	fixes=none
 failed-type-assertion-value	default=warn	presets=correctness	tier=ssa	fixes=none
 finalizer-captures-object	default=warn	presets=correctness	tier=ssa	fixes=none
+for-true-loop	default=warn	presets=style	tier=types	fixes=safe
 goroutine-without-recover	default=warn	presets=restriction	tier=types	fixes=none
 http-canonical-header-key	default=warn	presets=suspicious	tier=types	fixes=none
 http-error-without-return	default=warn	presets=suspicious	tier=types	fixes=none
@@ -65,6 +66,7 @@ http/client-timeout	default=warn	presets=policy	tier=types	fixes=none
 http/no-default-client	default=warn	presets=policy	tier=types	fixes=none
 identical-branches	default=warn	presets=suspicious,pedantic	tier=syntax	fixes=none
 if-as-logical-operator	default=warn	presets=pedantic	tier=types	fixes=none
+if-return-condition	default=warn	presets=style	tier=types	fixes=safe
 ignored-append-result	default=warn	presets=suspicious	tier=types	fixes=none
 impossible-comparison	default=warn	presets=correctness	tier=types	fixes=none
 impossible-interface-nil-comparison	default=warn	presets=correctness	tier=types	fixes=none
@@ -140,15 +142,18 @@ printf-arguments	default=warn	presets=correctness	tier=types	fixes=suggestion
 process-exit	default=warn	presets=restriction	tier=types	fixes=none
 query-in-loop	default=warn	presets=nursery	tier=types	fixes=none
 read-before-finalize	default=warn	presets=suspicious	tier=types	fixes=none
+redundant-assertion-nil-check	default=warn	presets=style	tier=types	fixes=safe
 redundant-bool-comparison	default=warn	presets=style	tier=types	fixes=safe
 redundant-closure	default=warn	presets=pedantic	tier=types	fixes=none
 redundant-delete-guard	default=warn	presets=style	tier=types	fixes=safe
 redundant-else	default=warn	presets=pedantic	tier=syntax	fixes=none
 redundant-full-slice	default=warn	presets=style	tier=types	fixes=safe
+redundant-jump	default=warn	presets=style	tier=syntax	fixes=safe
 redundant-loop-variable-copy	default=warn	presets=style	tier=types	fixes=safe
-redundant-map-access-guard	default=warn	presets=style	tier=types	fixes=safe,suggestion
+redundant-map-access-guard	default=warn	presets=style	tier=types	fixes=safe
 redundant-nil-check	default=warn	presets=pedantic	tier=types	fixes=safe
 redundant-range-guard	default=warn	presets=style	tier=types	fixes=safe
+redundant-type-assertion	default=warn	presets=style	tier=types	fixes=none
 redundant-type-declaration	default=warn	presets=pedantic	tier=types	fixes=safe
 regexp-compile-in-loop	default=warn	presets=performance	tier=types	fixes=none
 resilience/idempotent-mutation	default=warn	presets=policy	tier=types	fixes=none
@@ -161,6 +166,7 @@ self-assignment	default=warn	presets=correctness	tier=types	fixes=suggestion
 shadowed-error	default=warn	presets=suspicious	tier=types	fixes=none
 shadowed-predeclared	default=warn	presets=pedantic	tier=types	fixes=none
 shutdown-with-done-context	default=warn	presets=suspicious	tier=types	fixes=none
+sleep-in-test	default=warn	presets=pedantic	tier=types	fixes=none
 sql-transaction-not-completed	default=warn	presets=correctness	tier=control-flow	fixes=none
 sql-transaction-used-after-completion	default=warn	presets=correctness	tier=control-flow	fixes=none
 standard-library-version	default=warn	presets=correctness,migration	tier=types	fixes=none
@@ -172,6 +178,7 @@ subsumed-condition	default=warn	presets=suspicious	tier=types	fixes=none
 suspicious-range	default=warn	presets=suspicious	tier=types	fixes=none
 suspicious-string-conversion	default=warn	presets=suspicious	tier=types	fixes=suggestion
 sync-pool-non-pointer	default=warn	presets=performance	tier=types	fixes=none
+tautological-comparison	default=warn	presets=suspicious	tier=types	fixes=none
 test-context-not-t-context	default=warn	presets=pedantic	tier=types	fixes=none
 test-failure-omits-value	default=warn	presets=pedantic	tier=types	fixes=none
 test-pairing	default=warn	presets=restriction	tier=types	fixes=none
@@ -184,6 +191,7 @@ timer-channel-len	default=warn	presets=suspicious	tier=types	fixes=none
 too-many-lines	default=warn	presets=complexity	tier=syntax	fixes=none
 too-many-parameters	default=warn	presets=complexity	tier=syntax	fixes=none
 too-many-results	default=warn	presets=complexity	tier=syntax	fixes=none
+type-switch-reassertion	default=warn	presets=style	tier=types	fixes=safe
 typed-nil-error-return	default=warn	presets=suspicious	tier=ssa	fixes=none
 unbuffered-signal-channel	default=warn	presets=correctness	tier=types	fixes=suggestion
 uncatchable-signal	default=warn	presets=correctness	tier=types	fixes=none
@@ -205,6 +213,7 @@ unused-interface-or-generic	default=warn	presets=restriction	tier=types	fixes=no
 unused-result	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-misuse	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-negative-counter	default=warn	presets=correctness	tier=control-flow	fixes=none
+write-only-state	default=warn	presets=restriction	tier=types	fixes=none
 writer-not-finalized	default=warn	presets=correctness	tier=control-flow	fixes=none
 zero-regexp-match-limit	default=warn	presets=correctness	tier=types	fixes=none
 zero-replace-count	default=warn	presets=correctness	tier=types	fixes=none

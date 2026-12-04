@@ -86,30 +86,29 @@ statements, skips generated files and packages with type errors, supports Go
 
 ## Fix
 
-The fix replaces the if statement with the update from the present branch,
-removing the indentation it gained inside the block. For the `+=` and `++`
-shapes it is the safe fix `remove-map-access-guard`. For the append shape it
-is the suggestion `append-without-guard`: on a missing key, appending to the
-nil entry can allocate more capacity than the slice literal had, so a later
-append to one copy of the entry can overwrite an element another copy sees.
-Staticcheck offers the same rewrite as its fix. The rule offers no fix when:
+For the `+=` and `++` shapes, the safe fix `remove-map-access-guard` replaces
+the if statement with the update from the present branch, removing the
+indentation it gained inside the block. It matches Staticcheck's own fix,
+with these exceptions where the rule offers no fix:
 
-- the appended or added values may have side effects, because a call could
-  change the entry and Go does not fix whether `m[key]` is read before or
-  after the call;
+- the added value may have side effects, because a call could change the
+  entry and Go does not fix whether `m[key]` is read before or after the call;
+  the value follows the same side-effect test as the key, so `len` and `cap`
+  calls also count;
 - `+=` adds a non-constant floating-point or complex value, or a value of type
   parameter type, because adding a negative zero to zero gives a positive
   zero;
-- the else statement names an imported package, or a declaration of another
-  package, that the update does not, such as the composite literal's type
-  through a qualified or dot import, because the import could become unused;
 - a comment outside the update would be lost, in which case the fix is
   withheld; or
 - the if statement is the else branch of another if statement, where
   Staticcheck's fix produces invalid source.
 
-The appended or added values follow the same side-effect test as the key, so
-`len` and `cap` calls there also withhold the fix.
+The append shape is reported without a fix. On a missing key, appending to
+the nil entry can allocate more capacity than the slice literal had, so a
+later append to one copy of the entry can overwrite an element another copy
+sees. Staticcheck offers that rewrite as its fix. In the other shapes the else
+statement repeats the update's value or is the literal `1`, so removing it
+cannot leave an import unused.
 
 ## Staticcheck Parity
 
