@@ -9,6 +9,7 @@ the documented compatibility policy.
 
 ## Rules
 
+- [abandoned-unbuffered-send](#abandoned-unbuffered-send)
 - [almost-swapped](#almost-swapped)
 - [api/backend-error-boundary](#apibackend-error-boundary)
 - [api/forbidden-call](#apiforbidden-call)
@@ -146,6 +147,7 @@ the documented compatibility policy.
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
 - [query-in-loop](#query-in-loop)
+- [read-before-finalize](#read-before-finalize)
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
@@ -199,14 +201,86 @@ the documented compatibility policy.
 - [unnecessary-format](#unnecessary-format)
 - [unnecessary-sprintf](#unnecessary-sprintf)
 - [unreachable-code](#unreachable-code)
+- [unreachable-from-main](#unreachable-from-main)
 - [unsafe-host-port](#unsafe-host-port)
 - [unused-identifier](#unused-identifier)
+- [unused-interface-or-generic](#unused-interface-or-generic)
 - [unused-result](#unused-result)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
 - [writer-not-finalized](#writer-not-finalized)
 - [zero-regexp-match-limit](#zero-regexp-match-limit)
 - [zero-replace-count](#zero-replace-count)
+
+## abandoned-unbuffered-send
+
+detects goroutines that send on an unbuffered channel the parent may abandon
+
+A goroutine that delivers its result on an unbuffered channel blocks until someone receives. When
+the parent receives only inside a select that can take another case, such as ctx.Done() or a
+timeout, and then returns, nobody ever receives: the goroutine blocks forever and leaks, together
+with everything it references. Give the channel a buffer of one, so the send always completes, or
+make the goroutine's send select on the same cancellation.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a local channel made with make(chan T) or a constant zero size, sent on with a plain send
+  statement directly inside a function literal started by a go statement of the same function, is
+  checked; sends in selects or in closures nested in the goroutine are not.
+- The parent must use the channel only for receives in select cases, and every such select must have
+  a default or another communication case through which the parent leaves without receiving: a case
+  that returns or panics, or, when the select is not inside a loop of the function, any case without
+  goto. Any other use, such as a plain receive, a range, a close, passing the channel on, storing
+  it, or capturing it in another closure, means the receive may be guaranteed and suppresses the
+  report.
+- No fix is offered because a buffer size or a cancellable send is a program decision.
+
+### Example: Buffer the result channel
+
+**Incorrect**
+
+```go
+result := make(chan int)
+go func() { result <- compute() }()
+select {
+case value := <-result:
+	return value, nil
+case <-ctx.Done():
+	return 0, ctx.Err()
+}
+```
+
+**Correct**
+
+```go
+result := make(chan int, 1)
+go func() { result <- compute() }()
+select {
+case value := <-result:
+	return value, nil
+case <-ctx.Done():
+	return 0, ctx.Err()
+}
+```
 
 ## almost-swapped
 
@@ -7799,6 +7873,71 @@ for _, id := range ids {
 rows, err := db.QueryContext(ctx, "SELECT id, name FROM users WHERE id = ANY($1)", ids)
 ```
 
+## read-before-finalize
+
+detects buffer reads evaluated before the writer filling the buffer is closed or flushed
+
+Go evaluates the function and method calls in a return statement, an assignment, a declaration, a
+call's arguments, or a composite literal in source order. In return buf.Bytes(), w.Close(), where w
+was created over buf, buf.Bytes() runs before Close writes its trailer or flushes its pending output
+into buf, so the caller gets truncated data: a gzip stream without its footer, a bufio writer
+without its last buffered bytes, or a zip archive without its central directory. Close or flush the
+writer first and read the buffer afterwards.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A writer counts as filling a buffer when it is assigned, earlier in the same function, the result
+  of a call that takes the buffer variable or its address as an argument for a parameter with a
+  Write method; readers built over a buffer do not count, and writers built in other functions,
+  stored in fields, or wrapped more than once are not followed.
+- The buffer must be a local bytes.Buffer or strings.Builder variable, or a pointer to one, and the
+  read a direct Bytes, String, or Len call on it.
+- Only operands of one return statement, assignment, var declaration, call argument list, or
+  composite literal are compared; a read in an earlier statement is not reported.
+- No fix is offered because reordering may change how the finalize error is handled.
+
+### Example: Close the writer before reading the buffer
+
+**Incorrect**
+
+```go
+var buf bytes.Buffer
+zw := gzip.NewWriter(&buf)
+zw.Write(data)
+return buf.Bytes(), zw.Close()
+```
+
+**Correct**
+
+```go
+var buf bytes.Buffer
+zw := gzip.NewWriter(&buf)
+zw.Write(data)
+if err := zw.Close(); err != nil {
+	return nil, err
+}
+return buf.Bytes(), nil
+```
+
 ## redundant-bool-comparison
 
 detects comparisons with boolean constants
@@ -10771,6 +10910,82 @@ work()
 return
 ```
 
+## unreachable-from-main
+
+detects exported functions and methods in internal packages that no main package reaches
+
+Code under an internal directory can only be imported from below its parent directory, so in an
+application module an exported function or method there that no main package can reach is dead, even
+though unused-identifier and Staticcheck treat every exported identifier as used. The rule builds
+the whole program and runs rapid type analysis (RTA) from the init and main functions of every main
+package in the load, the analysis golang.org/x/tools/cmd/deadcode uses, and reports exported
+functions and methods in internal packages that it never reaches.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): also start the analysis from the tests,
+  benchmarks, fuzz targets, and examples of every package in the load
+- `roots` (`strings`; optional, default `[]`): extra entry points reached by reflection, plugins, or
+  generated registries, written as import/path.Function or import/path.Type.Method
+
+### Known limitations
+
+- Reachability is judged from the main packages in the load, so lint the whole module; a load
+  without a main package reports nothing, and a load that omits some main packages reports what only
+  those reach. A configured root in a loaded package that matches no function is reported on that
+  package.
+- Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are
+  not seen; list such entry points in roots.
+- The result holds for one GOOS, GOARCH, and build-tag configuration; code used only under other
+  tags is reported.
+- Methods promoted into a generic exported type from an embedded internal type are not entry points,
+  so they are reported when only that type's users could call them.
+- Configured roots declared only in test files are reported as unmatched while include-tests is off,
+  because test files are then not loaded into the analysis.
+- A module nested below the application's path can import its internal packages; its public API
+  counts as an entry point only when the load includes it, for example through a go.work workspace.
+- Only modules that contain a main package are judged, and the exported functions and methods of
+  their public, non-main packages count as entry points, so internal code used only by that API is
+  not reported.
+- Packages with type errors anywhere in the program disable the rule for the load rather than risk
+  reporting live code.
+- The whole program, including the standard library, is loaded from source and converted to SSA,
+  which costs seconds on a large application.
+- No fix is offered because removing an unreachable function may leave other code unused and is a
+  program decision.
+
+### Example: Remove an unreachable internal function
+
+**Incorrect**
+
+```go
+// internal/store/store.go
+func Load() {}
+func LegacyLoad() {} // no main package calls it
+```
+
+**Correct**
+
+```go
+// internal/store/store.go
+func Load() {}
+```
+
 ## unsafe-host-port
 
 detects host and port formatting that breaks IPv6 addresses
@@ -10863,8 +11078,9 @@ None.
 - A method whose signature, or the interface method's, mentions a type parameter counts as
   implementing that interface method by name, so some unused methods of generic types or behind
   generic interfaces are not reported.
-- Functions whose doc comment has a cgo //export directive count as used even outside cgo files, and
-  any function or method named init, or named main in a main package, counts as used, as in
+- Functions whose doc comment has a cgo //export directive count as used even outside cgo files,
+  which Staticcheck does not do; this only removes reports.
+- Any function or method named init, or named main in a main package, counts as used, as in
   Staticcheck.
 - No fix is offered because removing a declaration can change behavior through initializers and may
   be only part of the intended cleanup.
@@ -10886,6 +11102,74 @@ func Run(raw string) int { return parse(raw) }
 func parse(raw string) int { return len(raw) }
 
 func Run(raw string) int { return parse(raw) }
+```
+
+## unused-interface-or-generic
+
+detects internal interfaces nothing implements or uses and generic declarations never instantiated in the module
+
+Code under an internal directory can only be imported from below its parent directory, so linting
+that tree finds every use of it. An exported interface there that no type in the module implements
+and no code refers to, or an exported generic function or type that the module never instantiates,
+is dead abstraction: it still shapes how readers understand the package. unused-identifier and
+Staticcheck treat every exported identifier as used, so they cannot report these.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only exported declarations in internal packages are reported; unexported ones with no use are
+  unused-identifier's, and exported API outside internal packages may have users in other modules.
+- Uses are counted across every module package and test in the load, so lint the whole tree; a
+  partial load, or a nested module under the internal directory's parent that the load leaves out,
+  can hide the only use. Modules whose own path has an internal element are skipped.
+- Loads that do not include every test variant, such as file= queries from editors, report nothing,
+  because they cannot see the package's importers.
+- A type error in any loaded module package disables the rule for the load, because its syntax may
+  have lost the only use.
+- A reference from another dead declaration still counts as a use, so only the outermost of two dead
+  abstractions that mention each other is reported.
+- In a module with a main package, an exported generic function nothing calls is also reported by
+  unreachable-from-main when both rules are enabled.
+- A reference inside the declaration itself, or inside the methods of a generic type, is not a use,
+  because it cannot instantiate the declaration with a concrete type.
+- An interface counts as implemented when a package-level named type of its module or a module
+  nested below it, or a pointer to one, implements it, even if no value of that type ever reaches
+  the interface; types declared inside functions and instantiations of generic types are not
+  considered.
+- Uses in files the current build tags exclude are not seen.
+- No fix is offered because removing an abstraction is a design decision.
+
+### Example: Remove a generic helper nothing instantiates
+
+**Incorrect**
+
+```go
+// internal/collections/collections.go
+func Map[T, U any](values []T, convert func(T) U) []U { ... } // never called
+```
+
+**Correct**
+
+```go
+// internal/collections/collections.go: delete Map
 ```
 
 ## unused-result
