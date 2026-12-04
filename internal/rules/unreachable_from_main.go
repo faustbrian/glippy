@@ -28,7 +28,7 @@ func (unreachableFromMainRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unreachable-from-main",
 		Summary: "detects exported functions and methods in internal packages that no main package reaches",
-		Documentation: "Code under an internal directory can only be imported by its own module, so in an application module an exported function or method there that no main package can reach is dead, even though unused-identifier and Staticcheck treat every exported identifier as used. The rule builds the whole program and runs rapid type analysis (RTA) from the init and main functions of every main package in the load, the analysis golang.org/x/tools/cmd/deadcode uses, and reports exported functions and methods in internal packages that it never reaches.",
+		Documentation: "Code under an internal directory can only be imported from below its parent directory, so in an application module an exported function or method there that no main package can reach is dead, even though unused-identifier and Staticcheck treat every exported identifier as used. The rule builds the whole program and runs rapid type analysis (RTA) from the init and main functions of every main package in the load, the analysis golang.org/x/tools/cmd/deadcode uses, and reports exported functions and methods in internal packages that it never reaches.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -55,6 +55,7 @@ func (unreachableFromMainRule) Metadata() Metadata {
 			"The result holds for one GOOS, GOARCH, and build-tag configuration; code used only under other tags is reported.",
 			"Methods promoted into a generic exported type from an embedded internal type are not entry points, so they are reported when only that type's users could call them.",
 			"Configured roots declared only in test files are reported as unmatched while include-tests is off, because test files are then not loaded into the analysis.",
+			"A module nested below the application's path can import its internal packages; its public API counts as an entry point only when the load includes it, for example through a go.work workspace.",
 			"Only modules that contain a main package are judged, and the exported functions and methods of their public, non-main packages count as entry points, so internal code used only by that API is not reported.",
 			"Packages with type errors anywhere in the program disable the rule for the load rather than risk reporting live code.",
 			"The whole program, including the standard library, is loaded from source and converted to SSA, which costs seconds on a large application.",
@@ -200,6 +201,20 @@ func internalPackagePath(path string) bool {
 	return slices.Contains(strings.Split(path, "/"), "internal")
 }
 
+// nestedInMainModule reports whether a module is a main module or is nested
+// below one by path.
+func nestedInMainModule(module string, mainModules map[string]bool) bool {
+	if module == "" {
+		return false
+	}
+	for main := range mainModules {
+		if module == main || strings.HasPrefix(module, main + "/") {
+			return true
+		}
+	}
+	return false
+}
+
 // packageModulePath returns the module path recorded for the callback's own
 // package among the program views, or an empty path.
 func packageModulePath(ctx *PackageContext) string {
@@ -321,10 +336,11 @@ func analyzeMainReachability(
 		if !testVariant {
 			loadedPaths[view.Package().Path()] = true
 		}
-		inMainModule := view.ModulePath() != "" && mainModules[view.ModulePath()]
-		// A public, non-main package of a module with a main package is API
-		// that other modules may call, so its exported functions are roots.
-		library := inMainModule &&
+		// A public, non-main package of a module with a main package, or of a
+		// module nested below one, is API that other modules may call, and a
+		// nested module may import the parent's internal packages, so its
+		// exported functions are roots.
+		library := nestedInMainModule(view.ModulePath(), mainModules) &&
 			!testVariant &&
 			view.Package().Name() != "main" &&
 			!internalPackagePath(view.Package().Path())
