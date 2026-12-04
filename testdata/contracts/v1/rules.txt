@@ -142,7 +142,7 @@ missing-enum-switch-case	default=warn	presets=restriction	tier=types	fixes=none
 missing-sum-type-case	default=warn	presets=restriction	tier=types	fixes=none
 mixed-atomic-access	default=warn	presets=suspicious	tier=types	fixes=none
 mixed-receiver-type	default=warn	presets=pedantic	tier=types	fixes=none
-modernize	default=warn	presets=migration	tier=types	fixes=suggestion,unsafe
+modernize	default=warn	presets=migration	tier=types	fixes=suggestion
 money/no-float-amount	default=warn	presets=policy	tier=types	fixes=none
 must-use-result	default=warn	presets=correctness	tier=control-flow	fixes=none
 mutex-as-queue	default=warn	presets=nursery	tier=types	fixes=none

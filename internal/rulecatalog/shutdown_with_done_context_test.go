@@ -85,6 +85,54 @@ func received(ctx context.Context, server *http.Server) {
 		_ = server.Shutdown(ctx)
 	}
 }
+
+var stopLater = func(ctx context.Context, server *http.Server) {
+	<-ctx.Done()
+	_ = server.Shutdown(ctx)
+}
+
+func switched(ctx context.Context, server *http.Server) {
+	switch <-ctx.Done(); {
+	default:
+		_ = server.Shutdown(ctx)
+	}
+}
+
+func typeSwitched(ctx context.Context, server *http.Server) {
+	switch <-ctx.Done(); any(nil).(type) {
+	default:
+		_ = server.Shutdown(ctx)
+	}
+}
+
+func checked(ctx context.Context, server *http.Server) {
+	if _, ok := <-ctx.Done(); !ok {
+		_ = server.Shutdown(ctx)
+	}
+}
+
+func initialized(ctx context.Context, server *http.Server) {
+	for <-ctx.Done(); ; {
+		_ = server.Shutdown(ctx)
+		return
+	}
+}
+
+func moreCauses(ctx context.Context, server *http.Server, deadline time.Time) {
+	<-ctx.Done()
+	withCause, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	_ = server.Shutdown(withCause)
+	byDeadlineCause, stop := context.WithDeadlineCause(ctx, deadline, nil)
+	defer stop()
+	_ = server.Shutdown(byDeadlineCause)
+}
+
+func postCall(ctx context.Context, server *http.Server) {
+	<-ctx.Done()
+	for i := 0; i < 1; i, _ = i+1, server.Shutdown(ctx) {
+	}
+}
 `
 	result := runOnePedanticRule(t, "shutdown-with-done-context", input)
 	if len(result.Files) != 1 {
@@ -118,6 +166,14 @@ func received(ctx context.Context, server *http.Server) {
 		"byCause",
 		"child",
 		"ctx",
+		"ctx",
+		"ctx",
+		"ctx",
+		"ctx",
+		"ctx",
+		"withCause",
+		"byDeadlineCause",
+		"ctx",
 	}
 	if !reflect.DeepEqual(got, wantText) {
 		t.Fatalf(
@@ -139,6 +195,13 @@ import (
 	"net/http"
 	"time"
 )
+
+func postAssign(ctx context.Context, server *http.Server, next func() context.Context) {
+	<-ctx.Done()
+	for i := 0; i < 3; i, ctx = i+1, next() {
+		_ = server.Shutdown(ctx)
+	}
+}
 
 type pool struct{ ctx context.Context }
 

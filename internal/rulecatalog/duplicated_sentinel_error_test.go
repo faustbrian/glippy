@@ -2,6 +2,9 @@ package rulecatalog_test
 
 import (
 	"context"
+	"go/ast"
+	"go/token"
+	"go/types"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -216,7 +219,7 @@ func TestDuplicatedSentinelErrorKeepsTestSentinelsInTests(t *testing.T) {
 	writeFixture(
 		t,
 		filepath.Join(root, "sample_test.go"),
-		"package sample\n\nimport \"errors\"\n\nvar errFixture = errors.New(\"fixture\")\n\nfunc check() error { return errors.New(\"fixture\") }\n",
+		"//line sample.go:1\npackage sample\n\nimport \"errors\"\n\nvar errFixture = errors.New(\"fixture\")\n\nfunc check() error { return errors.New(\"fixture\") }\n",
 	)
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
@@ -391,6 +394,21 @@ func TestDuplicatedSentinelErrorRejectsMissingTypeInformation(t *testing.T) {
 	rule := rules.NewDuplicatedSentinelErrorRule().(rules.TypesRule)
 	if findings, err := rule.RunTypes(nil, nil); err == nil || findings != nil {
 		t.Fatalf("RunTypes(nil, nil) = %#v, %v", findings, err)
+	}
+	withoutFile := rules.NewTypesContext(
+		nil,
+		nil,
+		token.NewFileSet(),
+		"",
+		nil,
+		&types.Info{},
+		false,
+		rules.OptionSet{},
+		nil,
+	)
+	if findings, err := rule.RunTypes(withoutFile, &ast.CallExpr{});
+		err == nil || findings != nil {
+		t.Fatalf("RunTypes(no file) = %#v, %v", findings, err)
 	}
 }
 

@@ -29,7 +29,8 @@ func (blankImportInLibraryRule) Metadata() Metadata {
 		Categories: []Category{CategoryMaintainability},
 		KnownLimitations: []string{
 			"Package main and files whose base name ends in _test.go are allowed, as the guidance permits.",
-			"The blank import of embed, which //go:embed directives require, is always allowed.",
+			"The blank imports of embed, which //go:embed directives require, and unsafe, which //go:linkname directives require, are always allowed; neither package has side effects.",
+			"Build constraints are not evaluated, so a tool-pin file such as one guarded by //go:build tools is reported; Go 1.24 and later record tool dependencies with the go.mod tool directive instead.",
 			"A library that deliberately owns a registration, such as a driver adapter package, needs a reasoned suppression.",
 			"No fix is offered because moving a registration to package main changes every program that relies on it.",
 		},
@@ -68,7 +69,9 @@ func (blankImportInLibraryRule) RunSyntax(ctx *Context, node ast.Node) ([]Findin
 				err,
 			)
 		}
-		if path == "embed" {
+		// embed and unsafe have no side effects; //go:embed and
+		// //go:linkname need their blank imports in the file that uses them.
+		if path == "embed" || path == "unsafe" {
 			continue
 		}
 		range_, err := ctx.Range(spec)
