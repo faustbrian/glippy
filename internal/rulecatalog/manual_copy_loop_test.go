@@ -46,7 +46,7 @@ func slices(b1, b2 []byte, h holder, p *holder, grid [][]byte, values [][4]byte,
 	}
 }
 
-func arrays(b []byte, a4, b4 [4]byte, a8 [8]byte, d digest, h holder, p *holder, ap *[4]byte, bp *[8]byte, m map[int][4]byte) {
+func arrays(b []byte, a4, b4 [4]byte, a8 [8]byte, d digest, h holder, p *holder, ap *[4]byte, cp *[4]byte, bp *[8]byte, m map[int][4]byte) {
 	for i := range a4 {
 		b4[i] = a4[i]
 	}
@@ -74,6 +74,9 @@ func arrays(b []byte, a4, b4 [4]byte, a8 [8]byte, d digest, h holder, p *holder,
 	for i := range ap {
 		bp[i] = ap[i]
 	}
+	for i := range ap {
+		cp[i] = ap[i]
+	}
 	for i := range a8 {
 		a4[i] = a8[i]
 	}
@@ -92,6 +95,16 @@ func arrays(b []byte, a4, b4 [4]byte, a8 [8]byte, d digest, h holder, p *holder,
 	for i := range (*ap) {
 		b4[i] = (*ap)[i]
 	}
+	for i, v := range *ap {
+		b[i] = v
+	}
+	for i := 0; i < len(*ap); i++ {
+		a8[i] = (*ap)[i]
+	}
+	var tmp [4]byte
+	for i := range a4 {
+		tmp[i] = a4[i]
+	}
 labeled:
 	for i := range a4 {
 		b4[i] = a4[i]
@@ -107,6 +120,18 @@ again:
 		goto again
 	}
 	_ = d
+}
+
+func generic[T any](s, d []T, a, b [5]T, p *[5]T) {
+	for i, v := range s {
+		d[i] = v
+	}
+	for i := range a {
+		b[i] = a[i]
+	}
+	for i := range p {
+		b[i] = p[i]
+	}
 }
 `
 
@@ -139,36 +164,79 @@ func TestManualCopyLoopReportsStaticcheckShapesWithFixes(t *testing.T) {
 		reviewed("for i, v := range b1 {", "copy(p.items, b1)"),
 		reviewed("for i := range pointers {", "copy(other, pointers)"),
 		reviewed("for i, v := range values[0] {", "copy(b2, values[0][:])"),
-		safe("for i := range a4 {", "b4 = a4"),
+		safe("for i := range a4 {", "copy(b4[:], a4[:])"),
 		safe("for i, v := range a4 {", "h.array = a4"),
 		safe("for i := range a4 {", "copy(a8[:], a4[:])"),
 		safe("for i := range a4 {", "copy(d[:], a4[:])"),
 		reviewed("for i := range b {", "copy(a4[:], b)"),
 		reviewed("for i := range a4 {", "copy(b, a4[:])"),
 		reviewed("for i := range a4 {", "p.array = a4"),
-		reviewed("for i := range ap {", "b4 = *ap"),
+		reviewed("for i := range ap {", "copy(b4[:], ap[:])"),
 		reviewed("for i := range ap {", "copy(bp[:], ap[:])"),
+		reviewed("for i := range ap {", "*cp = *ap"),
 		{header: "for i := range a8 {"},
 		{header: "for i, v := range m[0] {"},
-		reviewed("for i, v := range m[0] {", "a4 = m[0]"),
+		{header: "for i, v := range m[0] {"},
 		{header: "for i := range a4 {", fix: "replace-copy-loop", withheld: true},
 		{header: "for i := range b {", fix: "replace-copy-loop-reviewed", withheld: true},
-		reviewed("for i := range (*ap) {", "b4 = (*ap)"),
+		reviewed("for i := range (*ap) {", "copy(b4[:], (*ap)[:])"),
+		reviewed("for i, v := range *ap {", "copy(b, (*ap)[:])"),
+		reviewed("for i := 0; i < len(*ap); i++ {", "copy(a8[:], (*ap)[:])"),
+		safe("for i := range a4 {", "copy(tmp[:], a4[:])"),
 		{header: "for i := range a4 {"},
 		{header: "for i := range b {"},
+		reviewed("for i, v := range s {", "copy(d, s)"),
+		safe("for i := range a {", "copy(b[:], a[:])"),
+		reviewed("for i := range p {", "copy(b[:], p[:])"),
 	}
 	result := checkManualLoopDiagnostics(t, "manual-copy-loop", manualCopyLoopInput, want)
 
 	safeOnly, applied := applyManualLoopFixes(t, result, false)
-	if applied != 4 {
+	if applied != 6 {
 		t.Fatalf("manual-copy-loop applied %d safe fixes\n%s", applied, safeOnly)
 	}
-	requireManualLoopCompiles(t, "manual-copy-loop", safeOnly, len(want) - 4)
+	requireManualLoopCompiles(t, "manual-copy-loop", safeOnly, len(want) - 6)
 	all, applied := applyManualLoopFixes(t, result, true)
-	if applied != 20 {
+	if applied != 26 {
 		t.Fatalf("manual-copy-loop applied %d fixes\n%s", applied, all)
 	}
-	requireManualLoopCompiles(t, "manual-copy-loop", all, len(want) - 20)
+	requireManualLoopCompiles(t, "manual-copy-loop", all, len(want) - 26)
+}
+
+func TestManualCopyLoopReportsArrayAssignmentWithoutFixWhenCopyIsShadowed(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+type pair struct {
+	array [2]int
+}
+
+func run(a, b [2]int, p pair) {
+	copy := 0
+	_ = copy
+	for i := range a {
+		b[i] = a[i]
+	}
+	for i := range a {
+		p.array[i] = a[i]
+	}
+}
+`
+	checkManualLoopDiagnostics(
+		t,
+		"manual-copy-loop",
+		input,
+		[]manualLoopCase{
+			{header: "for i := range a {"},
+			{
+				header: "for i := range a {",
+				fix: "replace-copy-loop",
+				safety: rules.FixSafe,
+				text: "p.array = a",
+			},
+		},
+	)
 }
 
 func TestManualCopyLoopIgnoresNearMisses(t *testing.T) {

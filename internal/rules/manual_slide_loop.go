@@ -22,7 +22,7 @@ func (manualSlideLoopRule) Metadata() Metadata {
 	return Metadata{
 		ID: "manual-slide-loop",
 		Summary: "detects loops that slide slice elements toward the start",
-		Documentation: "A loop such as for i := 0; i < n; i++ { bs[i] = bs[offset+i] } moves n elements of a slice from offset to its start. copy(bs[:n], bs[offset:]) does the same in one call, and copy is defined for overlapping source and destination ranges, so it suits sliding. The two differ when the bounds are wrong: the loop panics once offset+i reaches len(bs), and does nothing for a negative n, while copy stops at the end of the shorter operand, writes past len(bs) up to cap(bs) when n allows it, and panics on a negative n. This is Staticcheck's S1018.",
+		Documentation: "A loop such as for i := 0; i < n; i++ { bs[i] = bs[offset+i] } moves n elements of a slice from offset to its start. copy(bs[:n], bs[offset:]) does the same in one call, and copy is defined for overlapping source and destination ranges, so it suits sliding. The two differ when the bounds are wrong: the loop panics once offset+i reaches len(bs), and does nothing for a negative n, while copy stops at the end of the shorter operand, panics on a negative n, and panics when offset is negative or greater than len(bs) even if n is 0. This is Staticcheck's S1018.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetStyle},
 		MinimumGoVersion: "1.25",

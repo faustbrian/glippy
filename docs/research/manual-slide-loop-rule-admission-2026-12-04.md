@@ -71,9 +71,9 @@ suppressions.
 The loop and `copy` agree only when the bounds are valid. With bounds out of
 range they fail differently: the loop panics once `offset+i` reaches
 `len(bs)` and does nothing for a negative `n`, while `copy` stops at the end
-of the shorter operand, writes past `len(bs)` up to `cap(bs)` when `n` allows
-it, and panics on a negative `n`. The rule cannot prove the bounds, so it
-offers no safe fix.
+of the shorter operand, panics on a negative `n`, and panics when `offset`
+is negative or greater than `len(bs)` even if `n` is 0. The rule cannot
+prove the bounds, so it offers no safe fix.
 
 The suggestion `replace-slide-loop` writes `copy(bs[:n], bs[offset:])`. It
 needs `--fix-suggestions`, and its help states the bounds to check. No fix is

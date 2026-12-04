@@ -53,10 +53,11 @@ destinations, string sources, and a shadowed `copy`.
 
 ## False-Positive Boundary
 
-Every report is a loop that the builtin or an assignment can replace when the
-destination is at least as long as the source and does not start inside it.
-The rule does not prove those runtime facts for slices, so it decides how much
-to promise through the fix class instead of through the report.
+Every report is a loop that the builtin or an assignment can replace when
+the destination is at least as long as the source, does not start inside it,
+and can be evaluated without panicking. The rule does not prove those
+runtime facts for slices, so it decides how much to promise through the fix
+class instead of through the report.
 
 Source operands are compared structurally for identifiers, literals, field
 selections, index expressions and dereferences. Other forms, such as a sliced
@@ -77,12 +78,15 @@ suppressions.
 
 ## Fix
 
-`copy` and the loop agree only under conditions the loop does not state. `copy`
-copies `min(len(dst), len(src))` elements where the loop panics once `i`
-reaches `len(dst)`, and `copy` behaves as if the source were first copied to a
-temporary buffer, where the loop reads elements it has already overwritten
-when the destination starts inside the source. Staticcheck offers its rewrite
-unconditionally; Glippy splits it by what it can prove:
+`copy` and the loop agree only under conditions the loop does not state.
+`copy` copies `min(len(dst), len(src))` elements where the loop panics once
+`i` reaches `len(dst)`, and `copy` behaves as if the source were first
+copied to a temporary buffer, where the loop reads elements it has already
+overwritten when the destination starts inside the source. `copy` also
+always evaluates the destination, where a loop over an empty source never
+does, so a nil pointer or out-of-range index in the destination panics only
+after the rewrite. Staticcheck offers its rewrite unconditionally; Glippy
+splits it by what it can prove:
 
 - The safe fix `replace-copy-loop` is offered only when both operands are
   arrays held in variables, or in fields reached from a variable without a
@@ -90,14 +94,19 @@ unconditionally; Glippy splits it by what it can prove:
   such arrays are either the same storage or disjoint, the loop never runs
   past the destination, and evaluating either operand cannot fail. The fix
   writes `dst = src` for identical array types and `copy(dst[:], src[:])`
-  otherwise.
+  otherwise. When the destination of an assignment is an array named by a
+  plain identifier, it writes `copy(dst[:], src[:])` instead, because `dst =
+  src` does not count as a use of a local variable, and a local array written
+  only by the loop would no longer compile.
 - The suggestion `replace-copy-loop-reviewed` is offered for slices, pointers
   to arrays and other array operands. It needs `--fix-suggestions`, and its
-  help states the two conditions to check.
+  help states the three conditions to check. A dereferenced source such as
+  `*ap` is parenthesized before `[:]` is added.
 - No fix is offered when the destination array is shorter than the source
   array, since that loop always panics and `copy` would hide it; when a source
   array is not addressable, such as an array read from a map, since `m[k][:]`
-  does not compile; when the loop has a label, since the label would be left
+  does not compile; when an identifier destination needs `copy` and `copy` is
+  shadowed; when the loop has a label, since the label would be left
   on the new statement; or, through a `comments` withheld-fix record, when
   replacing the loop would discard a comment.
 

@@ -6054,10 +6054,12 @@ detects loops that copy elements one at a time
 A loop that assigns every element of one slice or array to the same index of another, such as for i,
 v := range src { dst[i] = v }, does what the copy builtin does, and for two arrays of the same type,
 what a plain assignment does. The builtin states the intent in one call. copy differs from the loop
-in two ways: it copies only as many elements as the shorter operand holds, where the loop panics on
-a destination shorter than the source, and it copies overlapping slices as if through a temporary
+in three ways: it copies only as many elements as the shorter operand holds, where the loop panics
+on a destination shorter than the source; it copies overlapping slices as if through a temporary
 buffer, where the loop reads elements it has already overwritten when the destination starts inside
-the source. This is Staticcheck's S1001.
+the source; and it always evaluates the destination, where the loop over an empty source never does,
+so a nil pointer or out-of-range index in the destination panics only after the rewrite. This is
+Staticcheck's S1001.
 
 - Default severity: `warn`
 - Presets: `style`
@@ -6096,8 +6098,12 @@ None.
   without a pointer, and the destination is at least as long as the source. Such arrays never partly
   overlap, and the loop never runs past the destination.
 - For slices and pointers to arrays, the fix is a suggestion: it keeps behavior only when the
-  destination is at least as long as the source and does not start inside it, which the rule cannot
-  prove.
+  destination is at least as long as the source, does not start inside it, and can be evaluated
+  without panicking even when the source is empty, which the rule cannot prove.
+- When the destination of an array assignment is an array variable named by a plain identifier, the
+  fix uses copy(dst[:], src[:]) instead of dst = src, because an assignment does not count as a use
+  of a local variable and a local written only by the loop would no longer compile. Without a
+  visible copy builtin, or with a source that cannot be sliced, no fix is offered.
 - No fix is offered when the destination array is shorter than the source array, because the loop
   always panics there and copy would not; when a source array cannot be sliced because it is not
   addressable, such as an array read from a map; when the loop has a label; or when replacing the
@@ -6250,8 +6256,8 @@ A loop such as for i := 0; i < n; i++ { bs[i] = bs[offset+i] } moves n elements 
 offset to its start. copy(bs[:n], bs[offset:]) does the same in one call, and copy is defined for
 overlapping source and destination ranges, so it suits sliding. The two differ when the bounds are
 wrong: the loop panics once offset+i reaches len(bs), and does nothing for a negative n, while copy
-stops at the end of the shorter operand, writes past len(bs) up to cap(bs) when n allows it, and
-panics on a negative n. This is Staticcheck's S1018.
+stops at the end of the shorter operand, panics on a negative n, and panics when offset is negative
+or greater than len(bs) even if n is 0. This is Staticcheck's S1018.
 
 - Default severity: `warn`
 - Presets: `style`

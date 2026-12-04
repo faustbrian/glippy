@@ -24,7 +24,7 @@ func (manualCopyLoopRule) Metadata() Metadata {
 	return Metadata{
 		ID: "manual-copy-loop",
 		Summary: "detects loops that copy elements one at a time",
-		Documentation: "A loop that assigns every element of one slice or array to the same index of another, such as for i, v := range src { dst[i] = v }, does what the copy builtin does, and for two arrays of the same type, what a plain assignment does. The builtin states the intent in one call. copy differs from the loop in two ways: it copies only as many elements as the shorter operand holds, where the loop panics on a destination shorter than the source, and it copies overlapping slices as if through a temporary buffer, where the loop reads elements it has already overwritten when the destination starts inside the source. This is Staticcheck's S1001.",
+		Documentation: "A loop that assigns every element of one slice or array to the same index of another, such as for i, v := range src { dst[i] = v }, does what the copy builtin does, and for two arrays of the same type, what a plain assignment does. The builtin states the intent in one call. copy differs from the loop in three ways: it copies only as many elements as the shorter operand holds, where the loop panics on a destination shorter than the source; it copies overlapping slices as if through a temporary buffer, where the loop reads elements it has already overwritten when the destination starts inside the source; and it always evaluates the destination, where the loop over an empty source never does, so a nil pointer or out-of-range index in the destination panics only after the rewrite. This is Staticcheck's S1001.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetStyle},
 		MinimumGoVersion: "1.25",
@@ -47,7 +47,8 @@ func (manualCopyLoopRule) Metadata() Metadata {
 			"The rule reports the loop shapes Staticcheck S1001 reports: a range loop over the source with a key and value or a key only, and a counting loop from 0 while the index is below len of the source, whose only statement assigns the source element to the destination at the same index. Loops whose source or destination calls a function, receives, takes an address, or mentions the loop variables are not reported, nor are loops whose element types differ, or loops that need copy where copy is shadowed.",
 			"The source is recognized as the same operand in the loop header and body when it is written as an identifier, literal, field selection, index expression or dereference; other forms, such as a sliced source, are not reported, where Staticcheck compares any syntax.",
 			"The safe fix is offered only when both operands are arrays held in variables or in fields reached without a pointer, and the destination is at least as long as the source. Such arrays never partly overlap, and the loop never runs past the destination.",
-			"For slices and pointers to arrays, the fix is a suggestion: it keeps behavior only when the destination is at least as long as the source and does not start inside it, which the rule cannot prove.",
+			"For slices and pointers to arrays, the fix is a suggestion: it keeps behavior only when the destination is at least as long as the source, does not start inside it, and can be evaluated without panicking even when the source is empty, which the rule cannot prove.",
+			"When the destination of an array assignment is an array variable named by a plain identifier, the fix uses copy(dst[:], src[:]) instead of dst = src, because an assignment does not count as a use of a local variable and a local written only by the loop would no longer compile. Without a visible copy builtin, or with a source that cannot be sliced, no fix is offered.",
 			"No fix is offered when the destination array is shorter than the source array, because the loop always panics there and copy would not; when a source array cannot be sliced because it is not addressable, such as an array read from a map; when the loop has a label; or when replacing the loop would discard a comment.",
 		},
 		Examples: []Example{
@@ -118,7 +119,8 @@ func (manualCopyLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding,
 	assignment := to.array != nil &&
 		from.array != nil &&
 		types.Identical(to.storage, from.storage)
-	if !assignment && !manualLoopBuiltinVisible(ctx, loop.Pos(), "copy") {
+	copyVisible := manualLoopBuiltinVisible(ctx, loop.Pos(), "copy")
+	if !assignment && !copyVisible {
 		return nil, nil
 	}
 	site, err := newManualLoopSite(ctx, loop)
@@ -126,7 +128,7 @@ func (manualCopyLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding,
 		return nil, err
 	}
 	if assignment {
-		return manualCopyAssignment(ctx, site, to, from), nil
+		return manualCopyAssignment(ctx, site, to, from, copyVisible), nil
 	}
 	return manualCopyCall(ctx, site, to, from), nil
 }
@@ -258,9 +260,18 @@ func manualCopyAssignment(
 	site manualLoopSite,
 	to manualCopyOperand,
 	from manualCopyOperand,
+	copyVisible bool,
 ) []Finding {
 	message := "this loop copies an array into an array of the same type; assign the array instead"
-	if manualLoopLabeled(ctx, site.loop) {
+	_, identifier := ast.Unparen(to.expression).(*ast.Ident)
+	bare := identifier && !to.pointer
+	if bare && copyVisible {
+		// dst = src does not count as a use of a local dst, so a local
+		// array written only by the loop would no longer compile; copy
+		// keeps the use and has the same effect for identical arrays.
+		return manualCopyCall(ctx, site, to, from)
+	}
+	if bare || manualLoopLabeled(ctx, site.loop) {
 		return manualLoopFinding(
 			ctx,
 			site,
@@ -302,7 +313,7 @@ func manualCopyCall(
 		", " +
 		fromName +
 		") instead"
-	help := "replace the loop with copy; check that the destination is at least as long as the source, where the loop would panic and copy truncates, and that the destination does not start inside the source"
+	help := "replace the loop with copy; check that the destination is at least as long as the source, where the loop would panic and copy truncates, that the destination does not start inside the source, and that evaluating the destination cannot panic when the source is empty"
 	switch {
 	case manualLoopLabeled(ctx, site.loop):
 		return manualLoopFinding(ctx, site, "manual-copy-loop", message, help, nil)
@@ -337,7 +348,7 @@ func manualCopyCall(
 
 // manualCopyArray renders an array operand as an array value.
 func manualCopyArray(site manualLoopSite, operand manualCopyOperand) string {
-	text := site.source(operand.expression)
+	text := manualCopyOperandText(site, operand)
 	if operand.pointer {
 		return "*" + text
 	}
@@ -346,9 +357,20 @@ func manualCopyArray(site manualLoopSite, operand manualCopyOperand) string {
 
 // manualCopySlice renders an operand as a slice value.
 func manualCopySlice(site manualLoopSite, operand manualCopyOperand) string {
-	text := site.source(operand.expression)
+	text := manualCopyOperandText(site, operand)
 	if operand.array != nil {
 		return text + "[:]"
+	}
+	return text
+}
+
+// manualCopyOperandText returns an operand's source as a primary
+// expression, so a dereference such as *ap becomes (*ap) before [:] or
+// another * is attached to it.
+func manualCopyOperandText(site manualLoopSite, operand manualCopyOperand) string {
+	text := site.source(operand.expression)
+	if _, dereference := operand.expression.(*ast.StarExpr); dereference {
+		return "(" + text + ")"
 	}
 	return text
 }
