@@ -100,6 +100,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewRedundantFullSliceRule(),
 		rules.NewRedundantNilCheckRule(),
 		rules.NewRedundantTypeDeclarationRule(),
+		rules.NewStringRuneTruncationRule(),
 		rules.NewSubsumedConditionRule(),
 		rules.NewSuspiciousRangeRule(),
 		rules.NewTimerChannelLenRule(),
