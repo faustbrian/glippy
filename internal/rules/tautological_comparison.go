@@ -29,7 +29,7 @@ func (tautologicalComparisonRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only comparisons between a constant and an expression built from len, cap, copy, integer conversions, bitwise AND with a constant mask, or remainder by a constant are evaluated; ranges are not tracked through variables or control flow.",
-			"Comparisons decided by the operand's own integer type, such as an unsigned value below zero, are left to impossible-comparison.",
+			"Comparisons decided by the operand's own integer type, such as an unsigned value below zero, are left to impossible-comparison, and comparisons with a constant whose value depends on the target architecture, such as math.MaxInt, are not reported.",
 			"No fix is offered because the intended bound is a program decision.",
 		},
 		Examples: []Example{
@@ -55,9 +55,20 @@ func (tautologicalComparisonRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 	default:
 		return nil, nil
 	}
+	// A constant whose value depends on the target architecture, such as
+	// math.MaxInt, may not decide the comparison on other targets.
+	if constantMayBeArchitectureSized(ctx, comparison) {
+		return nil, nil
+	}
 	info := ctx.Info()
 	operand, value, operator, found := normalizedIntegerConstantComparison(info, comparison)
 	if !found {
+		return nil, nil
+	}
+	// impossible-comparison owns comparisons the operand's own type decides.
+	minimum, maximum, typed := integerTypeExtremes(info.TypeOf(operand))
+	if _, decided := extremeComparisonResult(operator, value, minimum, maximum);
+		typed && decided {
 		return nil, nil
 	}
 	bounds, derived := derivedRange(info, operand, 0)

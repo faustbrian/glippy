@@ -9855,7 +9855,8 @@ None.
   conversions, bitwise AND with a constant mask, or remainder by a constant are evaluated; ranges
   are not tracked through variables or control flow.
 - Comparisons decided by the operand's own integer type, such as an unsigned value below zero, are
-  left to impossible-comparison.
+  left to impossible-comparison, and comparisons with a constant whose value depends on the target
+  architecture, such as math.MaxInt, are not reported.
 - No fix is offered because the intended bound is a program decision.
 
 ### Example: Compare a length with a reachable bound

@@ -41,8 +41,11 @@ value in that bound gives the same result. The bounded expressions are:
 - a remainder by a positive constant `n`, between `-(n-1)` and `n-1`, or
   between zero and `n-1` for an unsigned operand.
 
-Comparisons decided by the operand's own type are left to
-`impossible-comparison`, so the two rules never report the same comparison.
+Comparisons the operand's own type decides are left to
+`impossible-comparison`, so the two rules never report the same comparison,
+and comparisons with a constant whose value depends on the target
+architecture, such as `math.MaxInt` or `bits.UintSize`, are not reported,
+because they can go either way on another target.
 
 ## Near Misses
 
@@ -51,8 +54,11 @@ These do not report, and each has a fixture: reachable bounds such as
 builtin, unsigned and `uint8` extremes, a mask or remainder that can reach the
 constant, a negative mask, a remainder by a named constant that can reach it,
 a conversion that may truncate, such as `int32(len(items))` or `int8(wide)`,
-`strings.Index`, comparisons between two non-constant operands, and
-constant-only comparisons.
+`strings.Index`, comparisons between two non-constant operands,
+constant-only comparisons, overflow guards against `math.MaxInt` and
+`bits.UintSize`, a conversion from a type parameter, and comparisons such as
+`uint32(s) < 0` that `impossible-comparison` reports instead; a fixture runs
+both rules together and checks that each comparison is reported once.
 
 ## False-Positive Boundary
 

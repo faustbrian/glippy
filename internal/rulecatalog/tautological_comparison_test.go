@@ -16,6 +16,8 @@ func TestTautologicalComparisonReportsDecidedComparisons(t *testing.T) {
 
 	input := `package sample
 
+type level int8
+
 func check(items []int, text string, table map[string]int, value int, small uint32, tiny int8, raw byte) []bool {
 	return []bool{
 		len(items) < 0,
@@ -30,6 +32,7 @@ func check(items []int, text string, table map[string]int, value int, small uint
 		int(tiny) == 200,
 		int(raw) <= 255,
 		(len(items)) != -3,
+		level(raw&0x7) > 7,
 	}
 }
 `
@@ -53,6 +56,7 @@ func check(items []int, text string, table map[string]int, value int, small uint
 			"int(tiny) == 200",
 			"int(raw) <= 255",
 			"(len(items)) != -3",
+			"level(raw&0x7) > 7",
 		},
 	)
 	want := []string{
@@ -68,6 +72,7 @@ func check(items []int, text string, table map[string]int, value int, small uint
 		"comparison is always false because converting int8 to int keeps it between -128 and 127",
 		"comparison is always true because converting byte to int keeps it between 0 and 255",
 		"comparison is always true because len never returns a negative number",
+		"comparison is always false because a value masked with 7 stays between 0 and 7",
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message != want[index] || len(diagnostic.Fixes) != 0 {
@@ -81,9 +86,21 @@ func TestTautologicalComparisonIgnoresReachableAndOtherShapes(t *testing.T) {
 
 	input := `package sample
 
-import "strings"
+import (
+	"math"
+	"math/bits"
+	"strings"
+)
 
 const limit = 4
+
+type level int8
+
+func widen[T ~int8 | ~uint8](value T) bool { return int64(value) > 200 }
+
+func overflow(value uint32, shift uint) []bool {
+	return []bool{uint64(value) > math.MaxInt, int64(value) <= math.MaxInt, shift&63 < bits.UintSize}
+}
 
 func len2(values []int) int { return len(values) - 1 }
 
@@ -105,12 +122,69 @@ func check(items []int, value int, unsigned uint, small uint8, wide int64, text 
 		strings.Index(text, "x") < -1,
 		len(items) < value,
 		1 < 2,
+		uint32(small) < 0,
+		uint(value)&0xF >= 0,
+		small&0xFF > 255,
 	}
 }
 `
 	result := runOnePedanticRule(t, "tautological-comparison", input)
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
 		t.Fatalf("tautological-comparison negative result = %#v", result.Files)
+	}
+}
+
+func TestTautologicalComparisonLeavesTypeRangeCasesToImpossibleComparison(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/tautological\n\ngo 1.25.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "sample.go"),
+		"package sample\n\nfunc check(s uint16, b byte, items []int) []bool {\n\treturn []bool{uint32(s) < 0, b&0xFF > 255, len(items) < 0}\n}\n",
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"tautological-comparison": rules.SeverityWarn,
+				"impossible-comparison": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			got = append(got, diagnostic.RuleID)
+		}
+	}
+	want := []string{
+		"impossible-comparison",
+		"impossible-comparison",
+		"tautological-comparison",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("combined comparison rules = %q, want %q", got, want)
 	}
 }
 
