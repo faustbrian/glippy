@@ -155,6 +155,20 @@ type Example struct {
 	Correct string
 }
 
+// TargetMatrixMerge says how an analysis target matrix combines one rule's
+// findings from its targets. The zero value reports the union.
+type TargetMatrixMerge struct {
+	// Intersect keeps a finding only when every target that compiled its file
+	// reported it. Dead-code and reachability rules need this, because code
+	// that one target does not use may be used under another.
+	Intersect bool
+	// PackageMessageKeys name findings about a configured entry, such as a
+	// reachability root, that is valid when any target resolves it. Such a
+	// finding is kept only when every target that compiled its package
+	// reported it. It requires Intersect.
+	PackageMessageKeys []string
+}
+
 // Metadata is the canonical rule documentation and scheduling contract.
 type Metadata struct {
 	ID string
@@ -170,6 +184,7 @@ type Metadata struct {
 	RunOnGenerated bool
 	RunDespiteTypeErrors bool
 	Categories []Category
+	TargetMatrix TargetMatrixMerge
 	Fixes []FixMetadata
 	Options []OptionMetadata
 	Deprecation *Deprecation
