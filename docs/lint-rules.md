@@ -132,6 +132,7 @@ the documented compatibility policy.
 - [lock-not-released](#lock-not-released)
 - [log-and-return-error](#log-and-return-error)
 - [loop-capture](#loop-capture)
+- [loop-condition-unchanged](#loop-condition-unchanged)
 - [manual-append-loop](#manual-append-loop)
 - [manual-bit-length](#manual-bit-length)
 - [manual-copy-loop](#manual-copy-loop)
@@ -7137,6 +7138,56 @@ for _, value = range values { go func() { use(value) }() }
 
 ```go
 for _, value := range values { go func() { use(value) }() }
+```
+
+## loop-condition-unchanged
+
+detects for loops whose condition variable never changes
+
+In for j := 0; j < 10; i++, the post statement changes i while the condition tests j, so the
+condition has the same value on every iteration and the loop either never runs or never stops. This
+is usually a copied loop header that was not updated. Staticcheck reports the same mistake as
+SA4008.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a for loop with an init assigning one variable, a binary condition whose left operand is that
+  variable, and an increment or decrement as its post statement is checked, as in Staticcheck.
+- The variable must keep its initial value everywhere the condition reads it, which SSA proves; a
+  variable whose address is taken or that a closure captures is not reported.
+
+### Example: Advance the variable the condition tests
+
+**Incorrect**
+
+```go
+for j := 0; j < len(row); i++ {
+```
+
+**Correct**
+
+```go
+for j := 0; j < len(row); j++ {
 ```
 
 ## manual-append-loop

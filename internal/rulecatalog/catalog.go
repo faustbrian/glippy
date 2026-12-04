@@ -101,6 +101,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewZeroRegexpMatchLimitRule(),
 		rules.NewLegacyOctalLiteralRule(),
 		rules.NewLockHeldAcrossBlockingCallRule(),
+		rules.NewLoopConditionUnchangedRule(),
 		rules.NewLockNotReleasedRule(),
 		rules.NewUnlockWithoutLockRule(),
 		rules.NewLogAndReturnErrorRule(),

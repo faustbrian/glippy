@@ -121,6 +121,7 @@ lock-held-across-blocking-call	default=warn	presets=suspicious	tier=control-flow
 lock-not-released	default=warn	presets=suspicious	tier=control-flow	fixes=none
 log-and-return-error	default=warn	presets=suspicious	tier=types	fixes=none
 loop-capture	default=warn	presets=correctness	tier=types	fixes=none
+loop-condition-unchanged	default=warn	presets=suspicious	tier=ssa	fixes=none
 manual-append-loop	default=warn	presets=style	tier=types	fixes=suggestion
 manual-bit-length	default=warn	presets=style	tier=types	fixes=safe
 manual-copy-loop	default=warn	presets=style	tier=types	fixes=safe,suggestion

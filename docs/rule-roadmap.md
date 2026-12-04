@@ -558,7 +558,8 @@ this order, with fixtures adapted from Staticcheck's own tests.
 | SA4013 | `double-negation` | suspicious | admitted, see [record](research/double-negation-rule-admission-2026-12-04.md) |
 | SA4015 | `pointless-integer-rounding` | suspicious | admitted, see [record](research/pointless-integer-rounding-rule-admission-2026-12-04.md) |
 | SA9004 | `partially-typed-const-group` | suspicious | admitted, see [record](research/partially-typed-const-group-rule-admission-2026-12-04.md) |
-| SA4008, SA4032 | dead logic | correctness or suspicious | queued |
+| SA4008 | `loop-condition-unchanged` | suspicious | admitted, see [record](research/loop-condition-unchanged-rule-admission-2026-12-04.md) |
+| SA4032 | impossible platform comparison | correctness or suspicious | queued |
 | SA4024, SA4028 | `tautological-comparison` | suspicious | covered, see [record](research/tautological-comparison-rule-admission-2026-12-04.md) |
 | SA4009, SA4017 | overwritten argument, discarded pure result | correctness | waits for purity facts |
 | ST1008, ST1011, ST1013, ST1018 | style checks | style | queued |
