@@ -264,11 +264,13 @@ var definitions = []definition{
 			"which files and subpackages a package has and what its files contain.",
 		documentation: "Each package-layouts entry names a package pattern, as in forbidden-types, " +
 			"and the layout of matching packages. required-files lists Go file-name patterns, in " +
-			"path.Match syntax, that must each match a Go file of the package. A closed layout " +
+			"path.Match syntax, that must each match a Go file of the package. " +
+			"required-subpackages lists directory-name patterns that must each match a " +
+			"subdirectory of the package, with or without Go files of its own. A closed layout " +
 			"also reports every Go file that matches neither required-files nor optional-files, " +
 			"and every package below a matching package whose next path segment matches no " +
-			"subpackages pattern, even through directories without Go files; that package " +
-			"reports itself. Each contents entry selects Go files by pattern and lists text each " +
+			"required-subpackages or subpackages pattern, even through directories without Go " +
+			"files; that package reports itself. Each contents entry selects Go files by pattern and lists text each " +
 			"must contain (require) or must not contain (deny). In every file, subpackage, and " +
 			"text value, {package} stands for the segment the pattern captured. A /... pattern " +
 			"takes only contents entries.",
@@ -280,8 +282,13 @@ var definitions = []definition{
 			Correct: "// example.com/app/users holds users.go only",
 		},
 		limitations: []string{
-			"Missing required subpackages are not reported, because a package's analysis does not " +
-				"list its directory; only unexpected subpackages of a closed layout are.",
+			"A missing required subpackage is reported only when the matching package has a Go " +
+				"file of its own, because the report anchors there.",
+			"Directories whose names begin with a dot or an underscore, and testdata directories, " +
+				"never satisfy required-subpackages, because the go command ignores them; an empty " +
+				"directory does.",
+			"In an editor, creating or removing a directory that holds no Go file is noticed at " +
+				"the next analysis, such as the next edit.",
 			"Only Go files the analysis compiles are checked: test files, files excluded by build " +
 				"constraints, non-Go files, and, with cgo enabled, files that import C are neither " +
 				"required nor reported.",
@@ -675,10 +682,17 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"goroutine-fanout"},
 		owner: "platform-runtime",
+		remediation: "Start one goroutine per item under a bound, with errgroup.Group and SetLimit or " +
+			"a buffered-channel semaphore, or complete each iteration synchronously.",
 		overlaps: "loop-capture remains authoritative for loop-variable capture and waitgroup-misuse " +
 			"for WaitGroup.Add inside launched goroutines (go-analysis defers to go vet loopclosure " +
 			"and Staticcheck SA2000); waitgroup-misuse does not report launches nested in loops. This " +
-			"rule owns configured fan-out bounds, so keep both enabled.",
+			"rule owns configured fan-out bounds, so keep both enabled. A fixed worker pool started by " +
+			"a loop whose constant bound is within max-static is not reported by this rule; the " +
+			"policy prefers a bounded spawn per item, so enable static-worker-pool, which reports " +
+			"pools started by integer or counting loops, to keep them from counting as compliant. " +
+			"See its limitations for the pool shapes it misses. A pool sized at run time or above " +
+			"max-static is reported by both rules.",
 		documentation: "goroutine-fanout lists exact packages or /... trees with a max-static from 1 " +
 			"through 1024. Nested loop bounds are multiplied; constant integer ranges, arrays, " +
 			"literal slices and maps, constant strings, and canonical counter loops are static. " +
@@ -689,9 +703,9 @@ var definitions = []definition{
 			"the launch and received by a deferred closure, is accepted when its bound is within " +
 			"max-static.",
 		example: rules.Example{
-			Title: "Use a fixed worker count",
+			Title: "Bound a spawn per item with errgroup",
 			Incorrect: "for _, item := range request.Items {\n\tgo process(item)\n}",
-			Correct: "for range 8 {\n\tgo worker(jobs)\n}",
+			Correct: "var group errgroup.Group\ngroup.SetLimit(8)\nfor _, item := range request.Items {\n\tgroup.Go(func() error { return process(item) })\n}\nerr := group.Wait()",
 		},
 		limitations: []string{
 			"Launches through named helpers or spawner APIs such as errgroup.Group.Go are not " +
