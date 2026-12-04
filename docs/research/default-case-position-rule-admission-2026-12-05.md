@@ -59,8 +59,8 @@ files, supports Go 1.25 and later, and honors ordinary suppressions.
 
 ## Fix
 
-No fix is offered: moving a clause also moves its comments, and the order of
-clauses with side-effecting case expressions is part of the program.
+No fix is offered: moving a clause also moves the comments around it, and
+where they belong is a judgment call.
 
 ## Frequency, Cost, And Dogfood
 
