@@ -181,6 +181,7 @@ the documented compatibility policy.
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
+- [tautological-comparison](#tautological-comparison)
 - [test-context-not-t-context](#test-context-not-t-context)
 - [test-failure-omits-value](#test-failure-omits-value)
 - [test-pairing](#test-pairing)
@@ -9378,6 +9379,7 @@ is blocked.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`, `suspicious`
 
 ### Fixes
@@ -10063,6 +10065,64 @@ pool.Put(bytes.Buffer{})
 
 ```go
 pool.Put(&bytes.Buffer{})
+```
+
+## tautological-comparison
+
+detects comparisons that are always true or false because of the operand's derived value range
+
+Some expressions can only produce a narrower range than their type allows: len, cap, and copy never
+return a negative number, a conversion from a smaller integer type keeps the source type's range, a
+bitwise AND with a non-negative constant mask stays between zero and the mask, and a remainder by a
+positive constant stays below the divisor. Comparing such an expression with a constant outside that
+range is always true or always false, which usually hides a dead branch or a wrong bound. A
+remainder by one is always zero. This covers Staticcheck's SA4024 (comparing a builtin's result with
+an impossible value) and SA4028 (x % 1 is always zero); impossible-comparison already reports
+comparisons decided by the operand's own type.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only comparisons between a constant and an expression built from len, cap, copy, integer
+  conversions, bitwise AND with a constant mask, or remainder by a constant are evaluated; ranges
+  are not tracked through variables or control flow.
+- Comparisons decided by the operand's own integer type, such as an unsigned value below zero, are
+  left to impossible-comparison; constants whose defining syntax depends on the target architecture,
+  such as math.MaxInt, are not reported, and constants without available defining syntax, such as
+  imported constants, are treated conservatively.
+- No fix is offered because the intended bound is a program decision.
+
+### Example: Compare a length with a reachable bound
+
+**Incorrect**
+
+```go
+if len(items) < 0 { return errEmpty }
+```
+
+**Correct**
+
+```go
+if len(items) == 0 { return errEmpty }
 ```
 
 ## test-context-not-t-context
