@@ -169,10 +169,12 @@ the documented compatibility policy.
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
 - [shutdown-with-done-context](#shutdown-with-done-context)
+- [sleep-in-test](#sleep-in-test)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
 - [standard-method-signature](#standard-method-signature)
+- [static-worker-pool](#static-worker-pool)
 - [string-range-rune-conversion](#string-range-rune-conversion)
 - [string-rune-truncation](#string-rune-truncation)
 - [subsumed-condition](#subsumed-condition)
@@ -236,6 +238,7 @@ make the goroutine's send select on the same cancellation.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -304,6 +307,7 @@ explicit simultaneous assignment for swaps.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -363,6 +367,7 @@ Configured by [lint.policy] `backend-error-boundaries`, `backend-error-sources` 
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -427,6 +432,7 @@ Configured by [lint.policy] `forbidden-apis`. Owner: platform-architecture.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -485,6 +491,7 @@ Configured by [lint.policy] `interface-names`. Owner: platform-architecture.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -543,6 +550,7 @@ Configured by [lint.policy] `interface-provider-packages`. Owner: platform-archi
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -591,6 +599,7 @@ editing. Glippy adapts the standard Go appends analyzer.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -636,6 +645,7 @@ The math constants are untyped and exact, so they can replace the literal in any
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -701,6 +711,7 @@ Configured by [lint.policy] `forbidden-types`. Owner: platform-architecture.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -765,6 +776,7 @@ platform-architecture.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -822,6 +834,7 @@ Configured by [lint.policy] `denied-modules`. Owner: platform-architecture.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -890,6 +903,7 @@ Configured by [lint.policy] `package-layouts`. Owner: platform-architecture.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -943,6 +957,7 @@ defeating the synchronization contract and introducing a race.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: included
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -991,6 +1006,7 @@ or false and usually indicates a mistaken mask or comparison value.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -1040,6 +1056,7 @@ ID and complements the suspicious discarded-error rule for bare call statements.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -1098,6 +1115,7 @@ reports the remaining blank imports.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -1151,6 +1169,7 @@ other representation adds an allocation or conversion that the matching accessor
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `performance`, `style`
 
 ### Fixes
@@ -1200,6 +1219,7 @@ while doing no work.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -1263,6 +1283,7 @@ match, so the branch is dead and the intended input is silently unhandled.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -1314,6 +1335,7 @@ reaching state proves the channel closed.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -1375,6 +1397,7 @@ linter, limited to package-level functions whose every reference is a direct cal
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: intersection
 - Categories: `maintainability`
 
 ### Fixes
@@ -1400,8 +1423,9 @@ None.
 - Callers that Go cannot see, such as assembly or another package's go:linkname pull, are not
   counted.
 - A parameter passed only to the function's own recursive call counts as read.
-- Calls in files the current build tags exclude are not seen, so a parameter or result used only
-  there is reported.
+- Calls in files the build selection excludes are not seen, so a parameter or result used only there
+  is reported unless analysis.targets adds a target that compiles them; a target matrix reports only
+  what every target compiling the file reports.
 - No fix is offered because changing a signature changes every call site and may be part of a larger
   design.
 
@@ -1441,6 +1465,7 @@ the lifetime boundary.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `safety`, `maintainability`
 
 ### Fixes
@@ -1496,6 +1521,7 @@ modules.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -1551,6 +1577,7 @@ keys cause context.WithValue to panic.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -1601,6 +1628,7 @@ package.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`
 
 ### Fixes
@@ -1657,6 +1685,7 @@ placeholder explicit and suppress only deliberate compatibility boundaries.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `safety`, `maintainability`
 
 ### Fixes
@@ -1713,6 +1742,7 @@ Configured by [lint.policy] `packages`. Owner: platform-runtime.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -1774,6 +1804,7 @@ Configured by [lint.policy] `entrypoints`. Owner: platform-runtime.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -1826,6 +1857,7 @@ Configured by [lint.policy] `context-owners`. Owner: platform-runtime.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -1876,6 +1908,7 @@ of the standard Go bools analyzer through its deterministic rule contract.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -1924,6 +1957,7 @@ value receivers.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: included
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -1971,6 +2005,7 @@ caused by confusing os.TempDir with os.MkdirTemp or by forgetting to append a pr
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `safety`, `suspicious`
 
 ### Fixes
@@ -2024,6 +2059,7 @@ before checking the paired error can dereference an invalid resource and hide th
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -2075,6 +2111,7 @@ graph cannot reach a return, built-in panic, or runtime.Goexit after that defer.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -2130,6 +2167,7 @@ control-flow rule.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `safety`, `suspicious`, `performance`
 
 ### Fixes
@@ -2178,6 +2216,7 @@ surrounding function exits. The intended form is usually defer setup()().
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -2226,6 +2265,7 @@ receiver is highly likely to be a transposition of the corresponding deferred un
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -2275,6 +2315,7 @@ the surrounding function returns. Glippy adapts the standard Go defers analyzer.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -2323,6 +2364,7 @@ migration rule reports exact typed io/ioutil references without guessing import 
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `migration`, `maintainability`
 
 ### Fixes
@@ -2372,6 +2414,7 @@ exact predeclared panic function while leaving project-defined lookalikes alone.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `safety`, `maintainability`
 
 ### Fixes
@@ -2424,6 +2467,7 @@ best-effort operations may need a narrow suppression.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -2493,6 +2537,7 @@ Owner: platform-architecture.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -2544,6 +2589,7 @@ effects are ignored because changing those branches requires more context.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -2592,6 +2638,7 @@ sentinel itself, or wrap it with fmt.Errorf and %w to add context.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `suspicious`, `maintainability`
 
 ### Fixes
@@ -2649,6 +2696,7 @@ use. Keep the mutex in a named, non-pointer field and use the struct by pointer.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -2704,6 +2752,7 @@ can remain documented without noise.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `style`, `maintainability`, `suspicious`
 
 ### Fixes
@@ -2755,6 +2804,7 @@ identifier deprecated with no explanation.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -2818,6 +2868,7 @@ the same and needs a reasoned suppression.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -2880,6 +2931,7 @@ scheduler.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -2927,6 +2979,7 @@ wrapped errors will not match as intended.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -2977,6 +3030,7 @@ exactly.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -3032,6 +3086,7 @@ indentation, and excludes nested function literals from their enclosing function
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `complexity`, `maintainability`
 
 ### Fixes
@@ -3082,6 +3137,7 @@ output-pipe methods.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -3136,6 +3192,7 @@ defer.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `suspicious`, `correctness`
 
 ### Fixes
@@ -3203,6 +3260,7 @@ comments to begin with the documented name, following established Go documentati
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -3268,6 +3326,7 @@ an empty value in error handling and fallback paths.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -3326,6 +3385,7 @@ its finalizer parameter instead of capturing the outer variable.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -3383,6 +3443,7 @@ programming error is often the intended behavior.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `safety`, `suspicious`
 
 ### Fixes
@@ -3453,6 +3514,7 @@ whose spelling disagrees with values managed through Header.Get, Set, Add, or De
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -3505,6 +3567,7 @@ http.Error.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -3566,6 +3629,7 @@ failure.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -3620,6 +3684,7 @@ consumes versioned selected local-source module effects.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`, `suspicious`
 
 ### Fixes
@@ -3684,6 +3749,7 @@ when every reaching state is closed.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`, `suspicious`
 
 ### Fixes
@@ -3757,6 +3823,7 @@ Configured by [lint.policy] `http-timeout-exceptions`. Owner: platform-runtime.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -3814,6 +3881,7 @@ The rule has no [lint.policy] configuration. Owner: platform-runtime.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -3862,6 +3930,7 @@ effects, so the rule diagnoses the duplication without offering an automatic rew
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `suspicious`, `maintainability`
 
 ### Fixes
@@ -3910,6 +3979,7 @@ its condition. Returning the expression directly states the logic once and remov
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `complexity`
 
 ### Fixes
@@ -3983,6 +4053,7 @@ values entirely.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -4030,6 +4101,7 @@ check.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -4081,6 +4153,7 @@ Comparing that conversion to nil therefore has a constant result.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -4128,6 +4201,7 @@ always panics in its single-result form and always fails in its comma-ok form.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -4175,6 +4249,7 @@ documentation inconsistent.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -4226,6 +4301,7 @@ use.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -4283,6 +4359,7 @@ means the author intended to leave the outer loop.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -4347,6 +4424,7 @@ called directly by a deferred function.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -4396,6 +4474,7 @@ URL.RawQuery, so the request URL remains unchanged unless the encoded values are
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -4445,6 +4524,7 @@ update the caller's value and is commonly an unintended pointer-receiver omissio
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -4493,6 +4573,7 @@ Writers already accept byte slices through Write, avoiding that conversion.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `performance`
 
 ### Fixes
@@ -4540,6 +4621,7 @@ strings.EqualFold performs a Unicode-aware case-insensitive comparison directly.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `performance`, `style`
 
 ### Fixes
@@ -4589,6 +4671,7 @@ path. Every invocation recurses until stack exhaustion without producing a resul
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -4634,6 +4717,7 @@ fractional result is intended, at least one operand must be converted before the
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -4682,6 +4766,7 @@ interfaces, or pointers have no supported fixed-size binary representation.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -4731,6 +4816,7 @@ standard buildtag analyzer for each discovered Go source file.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -4782,6 +4868,7 @@ directives are reported through the shared syntax pipeline.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -4832,6 +4919,7 @@ off-by-one error or an ineffective attempt to choose between alternatives.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -4880,6 +4968,7 @@ and makes Compile or the Match helpers return an error instead of performing the
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -4928,6 +5017,7 @@ runtime diagnostics. Glippy adapts the standard Go slog analyzer.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -4975,6 +5065,7 @@ instead of the intended number.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -5024,6 +5115,7 @@ field selection ambiguous. Glippy adapts the standard Go structtag analyzer.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: included
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -5071,6 +5163,7 @@ standard tests analyzer through its typed package scheduler.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -5117,6 +5210,7 @@ leaves the intended result unchanged. Glippy adapts the standard Go unmarshal an
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -5165,6 +5259,7 @@ rewrote these literals until Glippy's formatter replaced it.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `style`
 
 ### Fixes
@@ -5219,6 +5314,7 @@ Configured by [lint.policy] `resource-constructors`. Owner: platform-runtime.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -5283,6 +5379,7 @@ Configured by [lint.policy] `lock-sensitive-calls`. Owner: platform-runtime.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -5348,6 +5445,7 @@ Configured by [lint.policy] `constructors`. Owner: platform-runtime.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -5404,6 +5502,7 @@ The rule has no [lint.policy] configuration. Owner: platform-runtime.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -5456,6 +5555,7 @@ Configured by [lint.policy] `init-packages`. Owner: platform-runtime.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -5513,6 +5613,7 @@ Configured by [lint.policy] `entrypoints`. Owner: platform-runtime.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -5575,6 +5676,7 @@ Configured by [lint.policy] `transactions`. Owner: platform-runtime.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -5647,6 +5749,7 @@ Configured by [lint.policy] `goroutine-fanout`. Owner: platform-runtime.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -5705,6 +5808,7 @@ standard-library set and configured blocking-function contracts.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `safety`, `suspicious`, `performance`
 
 ### Fixes
@@ -5764,6 +5868,7 @@ locally held without an observed escape.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`, `suspicious`
 
 ### Fixes
@@ -5822,6 +5927,7 @@ Dave Cheney, Ardan Labs, and 100 Go Mistakes #52 all give this guidance.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `suspicious`, `maintainability`
 
 ### Fixes
@@ -5883,6 +5989,7 @@ retaining the modern-Go cases that the standard analyzer no longer reports.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -5938,6 +6045,7 @@ strconv.IntSize can hold a different value on another platform.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -5994,6 +6102,7 @@ operands to avoid that intermediate overflow and underflow.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -6048,6 +6157,7 @@ comparison and assignment structure.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `complexity`, `maintainability`
 
 ### Fixes
@@ -6113,6 +6223,7 @@ Configured by [lint.policy] `outbox-relay-packages`. Owner: platform-runtime.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -6165,6 +6276,7 @@ after the operand type changed. bits.LenN computes the bit length directly.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -6223,6 +6335,7 @@ expression statements and struct field keys, are not read.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `maintainability`
 
 ### Fixes
@@ -6280,6 +6393,7 @@ default-signifies-exhaustive is enabled. It follows nishanths/exhaustive v0.13.0
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `maintainability`
 
 ### Fixes
@@ -6348,6 +6462,7 @@ comments on declarations that cannot be sum types.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `maintainability`
 
 ### Fixes
@@ -6413,6 +6528,7 @@ atomic.Int64, whose methods make a plain access impossible.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -6474,6 +6590,7 @@ ownership model.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -6532,6 +6649,7 @@ waitgroupgo.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `migration`, `style`
 
 ### Fixes
@@ -6629,6 +6747,7 @@ The rule has no [lint.policy] configuration. Owner: platform-architecture.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -6684,6 +6803,7 @@ result is discarded by a call statement, go or defer statement, or blank assignm
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -6739,6 +6859,7 @@ and blank lines and the bodies of nested function literals.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -6790,6 +6911,7 @@ with == or != therefore produces a constant result instead of testing whether a 
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -6836,6 +6958,7 @@ which iteration or receive occurs.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -6883,6 +7006,7 @@ only the underlying bytes, while net.IP.Equal accounts for both valid representa
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -6933,6 +7057,7 @@ propagation contract expected by Go code.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -6986,6 +7111,7 @@ control flow, an exact helper result state, or an exact selected-helper sibling 
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -7046,6 +7172,7 @@ optional callback. Glippy adapts the standard Go nilfunc analyzer.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -7092,6 +7219,7 @@ only writes whose map is still proven nil.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -7141,6 +7269,7 @@ conservative nil/error return relationships from selected local-source modules.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -7223,6 +7352,7 @@ rather than 0o644.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `safety`, `suspicious`
 
 ### Fixes
@@ -7273,6 +7403,7 @@ execution.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -7324,6 +7455,7 @@ or >, and break ties with a further key if needed.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -7384,6 +7516,7 @@ parallelism from runtime.GOMAXPROCS(0) to honor the user's resource request.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `performance`, `suspicious`
 
 ### Fixes
@@ -7450,6 +7583,7 @@ platform-observability.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -7513,6 +7647,7 @@ platform-observability.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -7569,6 +7704,7 @@ drain does nothing, and a blocking drain hangs forever when the value was alread
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `complexity`
 
 ### Fixes
@@ -7626,6 +7762,7 @@ before the encoder reads them and silently corrupt the result.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -7681,6 +7818,7 @@ analyzer and excludes constant bit-width idioms handled by its upstream contract
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -7731,6 +7869,7 @@ extraction, then reports only result components assignable to Go's built-in erro
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -7792,6 +7931,7 @@ only when every use in the body reads through the pointer and the function is no
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`
 
 ### Fixes
@@ -7856,6 +7996,7 @@ its last use.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -7925,6 +8066,7 @@ diagnostic contract.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -7978,6 +8120,7 @@ cleanup in the terminating goroutine.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `safety`, `maintainability`
 
 ### Fixes
@@ -8031,6 +8174,7 @@ multi-row INSERT, COPY, or a pgx.Batch, does the same work in one round trip.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `performance`
 
 ### Fixes
@@ -8095,6 +8239,7 @@ writer first and read the buffer afterwards.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -8156,6 +8301,7 @@ boolean expression directly, negating it when the comparison reverses its truth 
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -8209,6 +8355,7 @@ with captures, method values, conversions, or additional statements remain expli
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -8257,6 +8404,7 @@ control. Moving the alternative after the if reduces nesting while preserving wh
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `complexity`, `style`
 
 ### Fixes
@@ -8308,6 +8456,7 @@ string. The expression changes nothing and suggests to readers that a copy or a 
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `complexity`
 
 ### Fixes
@@ -8360,6 +8509,7 @@ loop body in a file whose language version is Go 1.22 or later.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `complexity`
 
 ### Fixes
@@ -8414,6 +8564,7 @@ a preceding nil check therefore cannot change the condition and only duplicates 
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -8461,6 +8612,7 @@ information without changing the variable's type.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -8509,6 +8661,7 @@ outside the loop with regexp.Compile or regexp.MustCompile.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `performance`
 
 ### Fixes
@@ -8581,6 +8734,7 @@ Configured by [lint.policy] `idempotent-mutation-packages`. Owner: platform-runt
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -8642,6 +8796,7 @@ cleanup.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`, `suspicious`
 
 ### Fixes
@@ -8748,6 +8903,7 @@ reports only when every reaching state is closed.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`, `suspicious`
 
 ### Fixes
@@ -8828,6 +8984,7 @@ Configured by [lint.policy] `mutable-globals`. Owner: platform-architecture.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `safety`
 
 ### Fixes
@@ -8884,6 +9041,7 @@ The rule has no [lint.policy] configuration. Owner: platform-security.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `safety`
 
 ### Fixes
@@ -8940,6 +9098,7 @@ Configured by [lint.policy] `sensitive-types` and `sensitive-sinks`. Owner: plat
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `safety`
 
 ### Fixes
@@ -8992,6 +9151,7 @@ fix-safety model.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -9044,6 +9204,7 @@ declarations are excluded.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -9101,6 +9262,7 @@ predeclared meaning available to every reader.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -9155,6 +9317,7 @@ shutdown context from context.Background or context.WithoutCancel with its own t
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -9196,6 +9359,81 @@ defer cancel()
 return server.Shutdown(shutdownCtx)
 ```
 
+## sleep-in-test
+
+detects tests that wait with time.Sleep
+
+A test that sleeps to wait for something guesses how long it takes. Too short a sleep fails when the
+machine is loaded, as in CI under the race detector, and too long a sleep slows every run, so
+sleep-based tests are both flaky and slow. Wait for the event itself: receive from a channel the
+code signals, wait on a sync.WaitGroup, poll a condition with a deadline, or run the test inside
+testing/synctest, whose fake clock makes time.Sleep return as soon as every goroutine in the bubble
+is blocked.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked, and only direct calls to time.Sleep, not calls through a function
+  value such as sleep := time.Sleep, made directly by a function or function literal with a
+  *testing.T, *testing.F, or testing.TB parameter, such as a test, a subtest, a fuzz target, or a
+  test helper. Sleeps started by a go statement or made in goroutines, handlers, fakes, and other
+  function literals without a testing parameter simulate work rather than wait for it and are not
+  reported, nor are sleeps in benchmarks, which usually model the measured work.
+- Sleeps inside a function literal passed directly to synctest.Test, at any depth, are not reported,
+  because they advance the bubble's fake clock. A sleep in a helper that only a synctest bubble
+  calls, or in a literal bound to a variable before it is passed to synctest.Test, is still
+  reported.
+- A sleep inside a polling loop of the test function, a for loop with a condition or any for or
+  range loop whose body can leave it early with a return, an unlabelled break outside nested loops,
+  switches, and selects, or a labelled break, continue, or goto to a label outside the body other
+  than a continue or goto to the loop's own label, is not reported, because it paces a loop that
+  waits for a condition; whether that loop has a deadline is not checked, and a table loop that
+  exits early hides its sleeps too. Other waits on wall-clock time, such as receiving from
+  time.After or a time.Ticker, are not reported either.
+- No fix is offered because what the test should wait for is a test decision.
+
+### Example: Wait for the event instead of sleeping
+
+**Incorrect**
+
+```go
+go worker.Start()
+time.Sleep(100 * time.Millisecond)
+if !worker.Ready() {
+	t.Fatal("worker not ready")
+}
+```
+
+**Correct**
+
+```go
+go worker.Start()
+select {
+case <-worker.ReadyChan():
+case <-time.After(5 * time.Second):
+	t.Fatal("worker not ready")
+}
+```
+
 ## sql-transaction-not-completed
 
 detects database transactions left without commit or rollback
@@ -9215,6 +9453,7 @@ versioned helper effects and returned-alias contracts.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -9278,6 +9517,7 @@ transaction-completion effects, and reports only when every reaching state is co
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -9337,6 +9577,7 @@ the standard stdversion analyzer using package and per-file Go versions.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: included
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -9388,6 +9629,7 @@ does not prove that intent.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -9419,6 +9661,81 @@ func (value) WriteTo(io.Writer) error
 func (value) WriteTo(io.Writer) (int64, error)
 ```
 
+## static-worker-pool
+
+detects fixed pools of worker goroutines that pull from a shared channel
+
+A static worker pool starts a fixed number of goroutines up front, each looping over a shared jobs
+channel, then feeds the channel and closes it. The pool size, the jobs channel, the close, and the
+wait for the workers all have to be kept consistent by hand, and an early return that skips the
+close or the drain leaks every worker. Starting one goroutine per item under a bound expresses the
+same limit with less code: errgroup.Group with SetLimit, or a semaphore such as
+golang.org/x/sync/semaphore, blocks the spawn when the limit is reached and returns the first error.
+This restriction rule is enabled only by exact rule ID because fixed pools are a valid design that
+the Go team's own pipeline examples use; it enforces a project policy that prefers bounded
+spawn-per-item.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`, `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only counting loops are checked: a range over an integer, or a for loop whose condition compares
+  an integer variable that its post statement increments or decrements. Go statements directly in
+  the loop body count, not those in nested loops or function literals; pools started through
+  sync.WaitGroup.Go or errgroup.Group.Go are not reported.
+- A started goroutine is a worker when it is a function literal that reads a channel declared
+  outside the loop, or a function literal or function declared in the same package that reads such a
+  channel passed to it as an argument. Reading means ranging over the channel, or receiving from it
+  inside a loop and using the value. Workers started as methods, through function values, or through
+  helpers of other packages are not followed. A goroutine that receives once, such as from a start
+  barrier, or that only waits on a channel, as in case <-stop:, is not a pool worker.
+- No fix is offered because replacing a pool with errgroup.Group changes how errors, cancellation,
+  and results flow.
+
+### Example: Bound a spawn per item instead of a fixed pool
+
+**Incorrect**
+
+```go
+jobs := make(chan job)
+for range workers {
+	go func() {
+		for j := range jobs {
+			process(j)
+		}
+	}()
+}
+```
+
+**Correct**
+
+```go
+var group errgroup.Group
+group.SetLimit(workers)
+for _, j := range items {
+	group.Go(func() error { return process(j) })
+}
+err := group.Wait()
+```
+
 ## string-range-rune-conversion
 
 detects rune-slice conversions used only to range over a string
@@ -9436,6 +9753,7 @@ is reported only when the index is absent or discarded.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `performance`
 
 ### Fixes
@@ -9488,6 +9806,7 @@ while !utf8.RuneStart(s[n]), or count runes when the limit is in characters.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -9558,6 +9877,7 @@ ordered from broadest to narrowest.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `suspicious`, `correctness`
 
 ### Fixes
@@ -9606,6 +9926,7 @@ usually an ineffective update.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -9660,6 +9981,7 @@ in the suspicious preset.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -9711,6 +10033,7 @@ placing their multiword headers in an interface also requires allocation.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `performance`
 
 ### Fixes
@@ -9763,6 +10086,7 @@ guide asks tests to use the test's context.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -9822,6 +10146,7 @@ over.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -9883,6 +10208,7 @@ patterns, in path.Match syntax, of files that need no pair, such as doc.go or *_
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`
 
 ### Fixes
@@ -9945,6 +10271,7 @@ with invalid state. Glippy adapts the standard Go testinggoroutine analyzer.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -9992,6 +10319,7 @@ another explicit unit.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -10039,6 +10367,7 @@ timeformat analyzer through its deterministic typed scheduler.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -10084,6 +10413,7 @@ time.Now().Sub for a time.Time argument.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -10129,6 +10459,7 @@ deadline.Sub(time.Now()).
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -10176,6 +10507,7 @@ channel in a select with a default case instead.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -10231,6 +10563,7 @@ inserted semicolons, and the enclosing braces.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `complexity`, `maintainability`
 
 ### Fixes
@@ -10282,6 +10615,7 @@ unnamed parameter field counts once.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `complexity`, `maintainability`
 
 ### Fixes
@@ -10331,6 +10665,7 @@ part of the call contract.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `complexity`, `maintainability`
 
 ### Fixes
@@ -10379,6 +10714,7 @@ definitely nil and whose concrete type is converted to an error interface result
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -10430,6 +10766,7 @@ Glippy adapts the standard sigchanyzer analyzer.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -10478,6 +10815,7 @@ notification or disposition functions cannot make the requested handling take ef
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -10529,6 +10867,7 @@ normally returning path can leave the Flush error unobserved.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -10587,6 +10926,7 @@ matching Rows.Err result.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -10645,6 +10985,7 @@ result.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -10703,6 +11044,7 @@ separator was found.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `suspicious`
 
 ### Fixes
@@ -10770,6 +11112,7 @@ expected-panic assertions rather than successful error discards.
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -10844,6 +11187,7 @@ starts, that says why the call cannot panic, so the reasoning is reviewed and ke
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `safety`, `maintainability`
 
 ### Fixes
@@ -10910,6 +11254,7 @@ return state.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -10967,6 +11312,7 @@ type boundary redundant.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -11021,6 +11367,7 @@ complete result string.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `performance`, `style`
 
 ### Fixes
@@ -11071,6 +11418,7 @@ formatting machinery.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `style`, `performance`
 
 ### Fixes
@@ -11123,6 +11471,7 @@ selected local-source module facts participate without retaining dependency sour
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: included
+- Target matrix: intersection
 - Categories: `correctness`
 
 ### Fixes
@@ -11174,14 +11523,16 @@ return
 
 ## unreachable-from-main
 
-detects exported functions and methods in internal packages that no main package reaches
+detects exported functions, methods, types, fields, constants, and variables in internal packages that no main package reaches or uses
 
 Code under an internal directory can only be imported from below its parent directory, so in an
 application module an exported function or method there that no main package can reach is dead, even
 though unused-identifier and Staticcheck treat every exported identifier as used. The rule builds
 the whole program and runs rapid type analysis (RTA) from the init and main functions of every main
 package in the load, the analysis golang.org/x/tools/cmd/deadcode uses, and reports exported
-functions and methods in internal packages that it never reaches.
+functions and methods in internal packages that it never reaches. It also reports exported types,
+constants, package variables, and fields of used struct types there that no reachable code refers
+to, directly or through another used declaration.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -11192,6 +11543,7 @@ functions and methods in internal packages that it never reaches.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: intersection (per package: unmatched-root)
 - Categories: `maintainability`
 
 ### Fixes
@@ -11213,8 +11565,13 @@ None.
   package.
 - Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are
   not seen; list such entry points in roots.
-- The result holds for one GOOS, GOARCH, and build-tag configuration; code used only under other
-  tags is reported.
+- The result holds for one GOOS, GOARCH, cgo, and build-tag selection, so code used only under
+  another is reported unless analysis.targets lists it; a target matrix reports only what every
+  target compiling the file reports, and a root is unmatched only when no target compiling its
+  package resolves it.
+- A target matrix entry that loads no main package judges nothing, yet still counts as compiling its
+  files, so the matrix drops the other targets' findings in those files; list only targets that
+  build a main package.
 - Methods promoted into a generic exported type from an embedded internal type are not entry points,
   so they are reported when only that type's users could call them.
 - Configured roots declared only in test files are reported as unmatched while include-tests is off,
@@ -11222,12 +11579,20 @@ None.
 - A module nested below the application's path can import its internal packages; its public API
   counts as an entry point only when the load includes it, for example through a go.work workspace.
 - Only modules that contain a main package are judged, and the exported functions and methods of
-  their public, non-main packages count as entry points, so internal code used only by that API is
-  not reported.
+  their public, non-main packages, and the exported methods of every named type that API accepts or
+  returns or that implements an interface it exposes, count as entry points, so internal code used
+  only by that API is not reported.
 - Packages with type errors anywhere in the program disable the rule for the load rather than risk
   reporting live code.
 - The whole program, including the standard library, is loaded from source and converted to SSA,
   which costs seconds on a large application.
+- A value converted to an interface counts as using every exported field of its struct type, because
+  encoders and other reflection may read them; a compile-time assertion such as var _ I = (*T)(nil)
+  counts as a use of I and T.
+- Constants count as used together with the rest of their const block.
+- An exported package variable whose initializer calls anything other than a conversion, a builtin,
+  errors.New, or fmt.Errorf is never reported, because it may be kept for a side effect such as a
+  registration.
 - No fix is offered because removing an unreachable function may leave other code unused and is a
   program decision.
 
@@ -11266,6 +11631,7 @@ analyzer.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -11317,6 +11683,7 @@ keeps its whole constant group, and code in generated files counts as used.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: intersection
 - Categories: `maintainability`, `suspicious`
 
 ### Fixes
@@ -11331,8 +11698,9 @@ None.
 
 - Only uses inside the package and its in-package and external tests count; code reached only
   through reflection, assembly, or a go:linkname directive in another package is reported.
-- Uses in files the current build tags exclude, such as integration tests behind a tag, are not
-  seen, so code used only there is reported.
+- Uses in files the build selection excludes, such as integration tests behind a tag, are not seen,
+  so code used only there is reported unless analysis.targets adds a target that compiles them; a
+  target matrix reports only what every target compiling the file reports.
 - Package variables are used only when read, or when written while declared in a test file; a
   variable that is only ever assigned, such as a non-test benchmark sink, is reported.
 - Type parameters are treated as used, as Staticcheck does, because a generic declaration may need a
@@ -11385,6 +11753,7 @@ Staticcheck treat every exported identifier as used, so they cannot report these
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: intersection
 - Categories: `maintainability`
 
 ### Fixes
@@ -11408,15 +11777,17 @@ None.
   have lost the only use.
 - A reference from another dead declaration still counts as a use, so only the outermost of two dead
   abstractions that mention each other is reported.
-- In a module with a main package, an exported generic function nothing calls is also reported by
-  unreachable-from-main when both rules are enabled.
+- In a module with a main package, an exported generic function nothing calls, an unused interface,
+  or a generic type never instantiated is also reported by unreachable-from-main when both rules are
+  enabled.
 - A reference inside the declaration itself, or inside the methods of a generic type, is not a use,
   because it cannot instantiate the declaration with a concrete type.
 - An interface counts as implemented when a package-level named type of its module or a module
   nested below it, or a pointer to one, implements it, even if no value of that type ever reaches
   the interface; types declared inside functions and instantiations of generic types are not
   considered.
-- Uses in files the current build tags exclude are not seen.
+- Uses in files the build selection excludes are not seen unless analysis.targets adds a target that
+  compiles them; a target matrix reports only what every target compiling the file reports.
 - No fix is offered because removing an abstraction is a design decision.
 
 ### Example: Remove a generic helper nothing instantiates
@@ -11452,6 +11823,7 @@ function catalog.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -11503,6 +11875,7 @@ straight-line statements.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -11586,6 +11959,7 @@ counter state underflows.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -11646,6 +12020,7 @@ removed. unused-identifier and Staticcheck count a write as a use, so they do no
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `maintainability`, `suspicious`
 
 ### Fixes
@@ -11712,6 +12087,7 @@ reports a used writer when a successfully returning path neither finalizes nor t
 - Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`, `safety`
 
 ### Fixes
@@ -11781,6 +12157,7 @@ therefore always returns an empty result, while a negative limit requests every 
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes
@@ -11829,6 +12206,7 @@ substitution.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
+- Target matrix: union
 - Categories: `correctness`
 
 ### Fixes

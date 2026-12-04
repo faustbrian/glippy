@@ -144,8 +144,8 @@ func TestUnreachableFromMainTreatsPublicPackagesAsRoots(t *testing.T) {
 
 	module := map[string]string{
 		"cmd/tool/main.go": "package main\n\nfunc main() {}\n",
-		"api/api.go": "package api\n\nimport \"example.com/app/internal/store\"\n\nfunc Run() { store.Helper() }\n\ntype client struct{}\n\nfunc (client) Hidden() { store.Hidden() }\n",
-		"internal/store/store.go": "package store\n\nfunc Helper() {}\n\nfunc Hidden() {}\n\nfunc Dead() {}\n",
+		"api/api.go": "package api\n\nimport \"example.com/app/internal/store\"\n\nfunc Run() { store.Helper() }\n\ntype client struct{}\n\nfunc (client) Hidden() { store.Hidden() }\n\ntype Config struct{ Options store.Options }\n\nvar Default = store.Limit\n",
+		"internal/store/store.go": "package store\n\nfunc Helper() {}\n\nfunc Hidden() {}\n\nfunc Dead() {}\n\ntype Options struct{ Size int }\n\nconst Limit = 3\n",
 	}
 	got := unreachableFromMainMessages(t, module, false, nil)
 	want := []string{
@@ -326,6 +326,136 @@ func TestUnreachableFromMainIgnoresTestTypeErrorsWithoutTests(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf(
 			"unreachable-from-main test type-error diagnostics = %q, want %q",
+			got,
+			want,
+		)
+	}
+}
+
+func TestUnreachableFromMainReportsUnusedDeclarations(t *testing.T) {
+	t.Parallel()
+
+	store := `package store
+
+import (
+	"encoding/json"
+	"errors"
+)
+
+var ErrUsed = errors.New("used")
+
+var ErrUnused = errors.New("unused")
+
+const (
+	ModeA = iota
+	ModeB
+)
+
+const Lonely = 1
+
+type Inner struct{ Value int }
+
+type Record struct {
+	Name   string
+	Inner  Inner
+	Unread int
+	hidden int
+}
+
+type Encoded struct{ Visible string }
+
+type Converted struct{ Copied string }
+
+type wire struct{ Copied string }
+
+func Convert() Converted { return Converted(wire{}) }
+
+type Orphan struct{ Field int }
+
+type Runner interface{ Run() }
+
+type job struct{}
+
+func (job) Run() {}
+
+var _ Runner = job{}
+
+type Service struct{}
+
+func (Service) Handle() error { return ErrUsed }
+
+func Load() (Record, int) { return Record{Name: "x", Inner: Inner{Value: 1}}, ModeA }
+
+func Encode() ([]byte, error) { return json.Marshal(Encoded{}) }
+`
+	module := map[string]string{
+		"cmd/app/main.go": "package main\n\nimport \"example.com/app/internal/store\"\n\nfunc main() { record, _ := store.Load(); _ = record.Name; _, _ = store.Encode(); var service store.Service; _ = service.Handle(); _ = store.Convert() }\n",
+		"internal/store/store.go": store,
+	}
+	got := unreachableFromMainMessages(t, module, false, nil)
+	want := []string{
+		"store.go: constant Lonely is not used by code reachable from any main package",
+		"store.go: field Unread is not used by code reachable from any main package",
+		"store.go: method job.Run is not reachable from any main package",
+		"store.go: type Orphan is not used by code reachable from any main package",
+		"store.go: variable ErrUnused is not used by code reachable from any main package",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unreachable-from-main declaration diagnostics = %q, want %q", got, want)
+	}
+}
+
+func TestUnreachableFromMainKeepsIndirectlyUsedDeclarations(t *testing.T) {
+	t.Parallel()
+
+	store := "package store\n\nimport \"encoding/json\"\n\n" +
+		"type Part struct{ Size int }\n\ntype Wrapper struct{ Part Part }\n\nfunc Wrap() Wrapper { return Wrapper{} }\n\n" +
+		"type Point struct{ X, Y int }\n\nfunc Points() []*Point { return []*Point{{1, 2}} }\n\n" +
+		"const Name = \"gzip\"\n\nvar Registered = register(Name)\n\nfunc register(name string) bool { return name != \"\" }\n\n" +
+		"type Item struct{ ID int }\n\ntype Box[T any] struct{ Value T }\n\nfunc Boxed() any { return Box[Item]{} }\n\n" +
+		"type Level0 struct{ Next Level1 }\n\ntype Level1 struct{ Next Level2 }\n\ntype Level2 struct{ Next Level3 }\n\ntype Level3 struct{ Next Level4 }\n\ntype Level4 struct{ Next Level5 }\n\ntype Level5 struct{ Next Level6 }\n\ntype Level6 struct{ Next Level7 }\n\ntype Level7 struct{ Next Level8 }\n\ntype Level8 struct{ Next Level9 }\n\ntype Level9 struct{ Next Level10 }\n\ntype Level10 struct{ Next Level11 }\n\ntype Level11 struct{ Next Level12 }\n\ntype Level12 struct{ Next Level13 }\n\ntype Level13 struct{ Next Level14 }\n\ntype Level14 struct{ Next Level15 }\n\ntype Level15 struct{ Next Level16 }\n\ntype Level16 struct{ Next Level17 }\n\ntype Level17 struct{ Next Level18 }\n\ntype Level18 struct{ Next Level19 }\n\ntype Level19 struct{ Next Level20 }\n\ntype Level20 struct{ Leaf string }\n\nfunc Deep() ([]byte, error) { return json.Marshal(Level0{}) }\n"
+	module := map[string]string{
+		"cmd/app/main.go": "package main\n\nimport \"example.com/app/internal/store\"\n\nfunc main() { _ = store.Wrap(); _ = store.Points(); _ = store.Boxed(); _, _ = store.Deep() }\n",
+		"internal/store/store.go": store,
+	}
+	got := unreachableFromMainMessages(t, module, false, nil)
+	want := []string{
+		"store.go: field Part is not used by code reachable from any main package",
+		"store.go: field Size is not used by code reachable from any main package",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unreachable-from-main indirect diagnostics = %q, want %q", got, want)
+	}
+}
+
+func TestUnreachableFromMainRootsMethodsOfTypesThePublicAPIReturns(t *testing.T) {
+	t.Parallel()
+
+	module := map[string]string{
+		"cmd/tool/main.go": "package main\n\nfunc main() {}\n",
+		"api/api.go": "package api\n\nimport \"example.com/app/internal/store\"\n\nfunc Open() *store.DB { return &store.DB{} }\n",
+		"internal/store/store.go": "package store\n\ntype DB struct{}\n\nfunc (*DB) Query() Rows { return Rows{} }\n\ntype Rows struct{}\n\nfunc (Rows) Next() bool { return helper() }\n\nfunc helper() bool { return false }\n\nfunc Dead() {}\n",
+	}
+	got := unreachableFromMainMessages(t, module, false, nil)
+	want := []string{"store.go: function Dead is not reachable from any main package"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unreachable-from-main returned-type diagnostics = %q, want %q", got, want)
+	}
+}
+
+func TestUnreachableFromMainRootsGenericInstancesAndInterfaceImplementations(t *testing.T) {
+	t.Parallel()
+
+	module := map[string]string{
+		"cmd/tool/main.go": "package main\n\nfunc main() {}\n",
+		"api/api.go": "package api\n\nimport \"example.com/app/internal/store\"\n\nfunc Open() *store.Cache[string] { return &store.Cache[string]{} }\n\nfunc New() store.Repo { return store.NewRepo() }\n",
+		"internal/store/store.go": "package store\n\ntype Cache[T any] struct{ value T }\n\nfunc (c *Cache[T]) Get() T { touch(); return c.value }\n\nfunc touch() {}\n\ntype Repo interface{ Find() Item }\n\ntype Item struct{}\n\ntype repo struct{}\n\nfunc NewRepo() Repo { return repo{} }\n\nfunc (repo) Find() Item { return lookup() }\n\nfunc lookup() Item { return Item{} }\n\nfunc Dead() {}\n",
+	}
+	got := unreachableFromMainMessages(t, module, false, nil)
+	want := []string{"store.go: function Dead is not reachable from any main package"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf(
+			"unreachable-from-main generic and interface diagnostics = %q, want %q",
 			got,
 			want,
 		)
