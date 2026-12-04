@@ -67,6 +67,36 @@ func negativeUnary(value int) (bool, error) {
 	return true, nil
 }
 
+type key struct{ a, b int }
+
+func has(key) bool { return true }
+
+func composite(ok bool, a, b int) bool {
+	if ok { return has(key{a, b}) }
+	return false
+}
+
+func parenthesized(ready, other bool) bool {
+	if (ready || other) { return valid("p") }
+	return false
+}
+
+func multiline(first, second bool) (bool, error) {
+	if first &&
+		second { return true, nil }
+	return false, nil
+}
+
+func calledCondition(input string) (bool, int) {
+	if valid(input) { return true, limit }
+	return false, limit
+}
+
+func received(signal chan int) (bool, string) {
+	if <-signal > 0 { return true, "got" }
+	return false, "got"
+}
+
 func inSwitch(kind int, ok bool) (bool, string) {
 	switch kind {
 	case 1:
@@ -109,6 +139,15 @@ func inSelect(signal chan int, ok bool) bool {
 		{"done", "boolean-result", "return !done, io.EOF directly"},
 		{"!found", "boolean-result", "return found, nil directly"},
 		{"-value > 0", "boolean-result", "return !(-value > 0), nil directly"},
+		{"ok", "logical-and", "return ok && has(key{a, b}) directly"},
+		{
+			"(ready || other)",
+			"logical-and",
+			"return (ready || other) && valid(\"p\") directly",
+		},
+		{"first &&\n\t\tsecond", "boolean-result", "return first && second, nil directly"},
+		{"valid(input)", "boolean-result", "return valid(input), limit directly"},
+		{"<-signal > 0", "boolean-result", "return <-signal > 0, \"got\" directly"},
 		{"ok", "boolean-result", "return ok, \"one\" directly"},
 		{"ok", "logical-and", "return ok && valid(\"signal\") directly"},
 	}
@@ -239,6 +278,35 @@ func shadowedPackageName(ok bool, errors struct{ New error }) (bool, error) {
 func nestedRest(ok bool, value struct{ inner struct{ err error } }) (bool, error) {
 	if ok { return true, value.inner.err }
 	return false, value.inner.err
+}
+
+type flag bool
+
+func mixedNamed(ready bool, other flag) flag {
+	if ready { return other }
+	return false
+}
+
+func namedSlot(ok bool) (flag, error) {
+	if ok { return true, nil }
+	return false, nil
+}
+
+func typeParameter[T ~bool](ok bool) (T, error) {
+	if ok { return true, nil }
+	return false, nil
+}
+
+func interfaceSlot(ready, other flag) any {
+	if ready { return other }
+	return false
+}
+
+func decode(target *int) bool { *target = 1; return true }
+
+func orderDependent(value int) (bool, int) {
+	if decode(&value) { return true, value }
+	return false, value
 }
 
 func fieldRest(ok bool, value struct{ err error }) (bool, error) {

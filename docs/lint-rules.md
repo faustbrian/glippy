@@ -2881,7 +2881,13 @@ None.
 - A single-result form reports only when the branch returns a non-literal boolean and the other path
   returns false; returning true and false alone is left to Staticcheck S1008.
 - A multi-result form reports only when the first results are the literals true and false and every
-  other result is the same identifier, constant, or literal on both paths.
+  other result is the same identifier, package-qualified identifier, or basic literal on both paths;
+  when the condition calls a function or receives from a channel, only constants, nil, and basic
+  literals qualify, because Go leaves their order against the call unspecified.
+- The condition and a single result must be untyped booleans or have exactly the type of the result
+  slot, so the suggested expression compiles and keeps its dynamic type.
+- The help text joins a condition that spans lines into one line; a multi-line raw string literal
+  inside the condition is joined the same way.
 - No fix is offered because rewriting long conditions into one expression is a readability decision.
 
 ### Example: Return the logical and

@@ -30,7 +30,9 @@ func (ifAsLogicalOperatorRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"The if statement must have no initializer, a body that is a single return, and either an else block that is a single return or a return immediately after it.",
 			"A single-result form reports only when the branch returns a non-literal boolean and the other path returns false; returning true and false alone is left to Staticcheck S1008.",
-			"A multi-result form reports only when the first results are the literals true and false and every other result is the same identifier, constant, or literal on both paths.",
+			"A multi-result form reports only when the first results are the literals true and false and every other result is the same identifier, package-qualified identifier, or basic literal on both paths; when the condition calls a function or receives from a channel, only constants, nil, and basic literals qualify, because Go leaves their order against the call unspecified.",
+			"The condition and a single result must be untyped booleans or have exactly the type of the result slot, so the suggested expression compiles and keeps its dynamic type.",
+			"The help text joins a condition that spans lines into one line; a multi-line raw string literal inside the condition is joined the same way.",
 			"No fix is offered because rewriting long conditions into one expression is a readability decision.",
 		},
 		Examples: []Example{
@@ -76,13 +78,13 @@ func (ifAsLogicalOperatorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 		if index + 1 < len(statements) {
 			following = statements[index + 1]
 		}
-		messageKey, replacement, found := logicalReturnReplacement(
-			info,
-			ifStatement,
-			following,
-		)
+		shape, found := logicalReturnShape(info, ifStatement, following)
 		if !found {
 			continue
+		}
+		replacement, err := renderLogicalReturn(ctx, shape)
+		if err != nil {
+			return nil, err
 		}
 		range_, err := ctx.Range(ifStatement.Cond)
 		if err != nil {
@@ -91,7 +93,7 @@ func (ifAsLogicalOperatorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 		findings = append(
 			findings,
 			Finding{
-				MessageKey: messageKey,
+				MessageKey: shape.messageKey,
 				Message: "if statement restates a boolean expression",
 				Range: range_,
 				Help: "return " + replacement + " directly",
@@ -101,17 +103,26 @@ func (ifAsLogicalOperatorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 	return findings, nil
 }
 
-// logicalReturnReplacement reports the return expression that replaces an if
-// statement and its alternative return.
-func logicalReturnReplacement(
+// logicalReturn is the single return that replaces an if statement and its
+// alternative return. A logical-and shape uses result; a boolean-result shape
+// uses negate and rest.
+type logicalReturn struct {
+	messageKey string
+	condition ast.Expr
+	result ast.Expr
+	negate bool
+	rest []ast.Expr
+}
+
+func logicalReturnShape(
 	info *types.Info,
 	statement *ast.IfStmt,
 	following ast.Stmt,
-) (string, string, bool) {
+) (logicalReturn, bool) {
 	if statement.Init != nil ||
 		len(statement.Body.List) != 1 ||
 		!isBooleanExpression(info, statement.Cond) {
-		return "", "", false
+		return logicalReturn{}, false
 	}
 	taken, _ := statement.Body.List[0].(*ast.ReturnStmt)
 	alternative := alternativeReturn(statement, following)
@@ -119,38 +130,170 @@ func logicalReturnReplacement(
 		alternative == nil ||
 		len(taken.Results) == 0 ||
 		len(taken.Results) != len(alternative.Results) {
-		return "", "", false
+		return logicalReturn{}, false
 	}
-	condition := types.ExprString(statement.Cond)
 	if len(taken.Results) == 1 {
 		result := taken.Results[0]
+		slot := info.TypeOf(alternative.Results[0])
 		if universeBoolean(info, result) != "" ||
 			universeBoolean(info, alternative.Results[0]) != "false" ||
-			!isBooleanExpression(info, result) {
-			return "", "", false
+			!isBooleanExpression(info, result) ||
+			!fitsBooleanSlot(info, statement.Cond, slot) ||
+			!fitsBooleanSlot(info, result, slot) {
+			return logicalReturn{}, false
 		}
-		return "logical-and", operand(statement.Cond) + " && " + operand(result), true
+		return logicalReturn{
+			messageKey: "logical-and",
+			condition: statement.Cond,
+			result: result,
+		}, true
 	}
 	first := universeBoolean(info, taken.Results[0])
 	second := universeBoolean(info, alternative.Results[0])
-	if first == "" || second == "" || first == second {
-		return "", "", false
+	if first == "" ||
+		second == "" ||
+		first == second ||
+		!fitsBooleanSlot(info, statement.Cond, info.TypeOf(taken.Results[0])) {
+		return logicalReturn{}, false
 	}
-	rest := make([]string, 0, len(taken.Results) - 1)
+	ordered := containsCallOrReceive(statement.Cond)
+	rest := make([]ast.Expr, 0, len(taken.Results) - 1)
 	for position := 1; position < len(taken.Results); position++ {
 		left := taken.Results[position]
 		right := alternative.Results[position]
 		if !isPlainOperand(info, left) ||
 			types.ExprString(left) != types.ExprString(right) ||
-			info.Uses[rootIdentifier(left)] != info.Uses[rootIdentifier(right)] {
-			return "", "", false
+			info.Uses[rootIdentifier(left)] != info.Uses[rootIdentifier(right)] ||
+			ordered && !isOrderIndependentOperand(info, left) {
+			return logicalReturn{}, false
 		}
-		rest = append(rest, types.ExprString(left))
+		rest = append(rest, left)
 	}
-	if first == "false" {
-		condition = negated(statement.Cond)
+	return logicalReturn{
+		messageKey: "boolean-result",
+		condition: statement.Cond,
+		negate: first == "false",
+		rest: rest,
+	}, true
+}
+
+func renderLogicalReturn(ctx *TypesContext, shape logicalReturn) (string, error) {
+	condition, err := expressionSource(ctx, shape.condition)
+	if err != nil {
+		return "", err
 	}
-	return "boolean-result", condition + ", " + strings.Join(rest, ", "), true
+	if shape.messageKey == "logical-and" {
+		result, err := expressionSource(ctx, shape.result)
+		if err != nil {
+			return "", err
+		}
+		return andOperand(shape.condition, condition) +
+			" && " +
+			andOperand(shape.result, result), nil
+	}
+	if shape.negate {
+		negation, err := negatedSource(ctx, shape.condition)
+		if err != nil {
+			return "", err
+		}
+		condition = negation
+	}
+	parts := []string{condition}
+	for _, value := range shape.rest {
+		text, err := expressionSource(ctx, value)
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, text)
+	}
+	return strings.Join(parts, ", "), nil
+}
+
+// expressionSource returns an expression's source text with line breaks and
+// their indentation joined into single spaces.
+func expressionSource(ctx *TypesContext, expression ast.Expr) (string, error) {
+	range_, err := ctx.Range(expression)
+	if err != nil {
+		return "", err
+	}
+	text, ok := ctx.File().Slice(range_)
+	if !ok {
+		return "", fmt.Errorf("if-as-logical-operator could not read expression source")
+	}
+	lines := strings.Split(text, "\n")
+	for index := 1; index < len(lines); index++ {
+		lines[index] = strings.TrimLeft(lines[index], " \t")
+	}
+	return strings.Join(lines, " "), nil
+}
+
+// andOperand parenthesizes an unparenthesized or, which binds looser than the
+// surrounding and.
+func andOperand(expression ast.Expr, text string) string {
+	if binary, ok := expression.(*ast.BinaryExpr); ok && binary.Op == token.LOR {
+		return "(" + text + ")"
+	}
+	return text
+}
+
+// negatedSource renders the logical negation of an expression. A negation is
+// removed instead of doubled, and an unparenthesized binary expression is
+// parenthesized.
+func negatedSource(ctx *TypesContext, expression ast.Expr) (string, error) {
+	if unary, ok := expression.(*ast.UnaryExpr); ok && unary.Op == token.NOT {
+		return expressionSource(ctx, unary.X)
+	}
+	text, err := expressionSource(ctx, expression)
+	if err != nil {
+		return "", err
+	}
+	if _, ok := expression.(*ast.BinaryExpr); ok {
+		return "!(" + text + ")", nil
+	}
+	return "!" + text, nil
+}
+
+// fitsBooleanSlot reports whether a boolean expression can stand in a result
+// slot of the given type without a conversion that changes its type.
+func fitsBooleanSlot(info *types.Info, expression ast.Expr, slot types.Type) bool {
+	type_ := info.TypeOf(expression)
+	if basic, ok := type_.(*types.Basic); ok && basic.Kind() == types.UntypedBool {
+		return true
+	}
+	return types.Identical(type_, slot)
+}
+
+func containsCallOrReceive(expression ast.Expr) bool {
+	found := false
+	ast.Inspect(
+		expression,
+		func(current ast.Node) bool {
+			switch value := current.(type) {
+			case *ast.CallExpr:
+				found = true
+			case *ast.UnaryExpr:
+				if value.Op == token.ARROW {
+					found = true
+				}
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// isOrderIndependentOperand reports whether reading the expression gives the
+// same value before or after any call: a constant, nil, or a basic literal.
+func isOrderIndependentOperand(info *types.Info, expression ast.Expr) bool {
+	if _, ok := ast.Unparen(expression).(*ast.BasicLit); ok {
+		return true
+	}
+	switch info.Uses[rootIdentifier(expression)].(type) {
+	case *types.Const, *types.Nil:
+		return true
+	default:
+		return false
+	}
 }
 
 // alternativeReturn returns the return statement that runs when the condition
@@ -221,29 +364,4 @@ func rootIdentifier(expression ast.Expr) *ast.Ident {
 	default:
 		return nil
 	}
-}
-
-// operand renders an expression for a logical operator, adding parentheses
-// when an or would otherwise bind looser than the surrounding and.
-func operand(expression ast.Expr) string {
-	text := types.ExprString(expression)
-	if binary, ok := ast.Unparen(expression).(*ast.BinaryExpr);
-		ok && binary.Op.String() == "||" {
-		return "(" + text + ")"
-	}
-	return text
-}
-
-// negated renders the logical negation of an expression. A negation is
-// removed instead of doubled, and a binary expression is parenthesized.
-func negated(expression ast.Expr) string {
-	switch value := ast.Unparen(expression).(type) {
-	case *ast.UnaryExpr:
-		if value.Op == token.NOT {
-			return types.ExprString(value.X)
-		}
-	case *ast.BinaryExpr:
-		return "!(" + types.ExprString(value) + ")"
-	}
-	return "!" + types.ExprString(expression)
 }

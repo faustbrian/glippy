@@ -53,9 +53,22 @@ immediately after it. Then:
   results, at least two, the first results are the literals `true` and `false`
   in either order, and every other result is the same identifier,
   package-qualified identifier, or basic literal on both paths, so evaluating
-  it once is the same as before. The help suggests `return condition, rest`,
-  negating the condition when the branch returns `false`. A leading `!` is
-  removed rather than doubled, and a binary condition is parenthesized.
+  it once is the same as before. When the condition calls a function or
+  receives from a channel, only constants, `nil`, and basic literals qualify:
+  Go orders calls and receives but not variable reads against them, so a
+  variable the call might change could be read at a different time. The help
+  suggests `return condition, rest`, negating the condition when the branch
+  returns `false`. A leading `!` is removed rather than doubled, and an
+  unparenthesized binary condition is parenthesized.
+
+In both shapes the condition and a single result must be untyped booleans or
+have exactly the type of the result slot, which go/types records on the
+literal. A `bool` condition therefore never replaces a named boolean result, a
+type parameter, or an interface result, where the rewrite would not compile or
+would change the dynamic type of the returned value.
+
+The help text is the replacement built from the source of the condition and
+results, with any line breaks inside them joined into single spaces.
 
 `true` and `false` must be the predeclared constants, so shadowed names never
 match. The diagnostic range is the condition.
@@ -68,12 +81,14 @@ non-literal alternative; initializers, longer bodies, statements between the
 if and the return, `else if`, and longer else blocks; equal first literals;
 different, called, field-selected, or nested-field other results; a
 non-literal first result; shadowed `true` or `false`; a shadowed package
-name; non-boolean results; and bare returns.
+name; non-boolean results; bare returns; a `bool` condition beside a named
+boolean, a named boolean result slot, a type-parameter slot, or an `any`
+result; and a variable result next to a condition that calls a function.
 
 ## False-Positive Boundary
 
-The rewrite is always equivalent, so every report is a true instance of the
-pattern. Whether one expression reads better than a branch is a readability
+Every report's replacement compiles and returns the same values with the same
+types, so every report is a true instance of the pattern. Whether one expression reads better than a branch is a readability
 judgment: long `||` chains guarded by an early return, such as checks over a
 list of `reflect.Kind` values, can read better as a branch. Such sites need a
 reasoned suppression, which is why the rule stays in the pedantic preset.
@@ -87,8 +102,8 @@ with type errors, supports Go 1.25 and later, and honors ordinary suppressions.
 ## Fix
 
 No fix is offered. Rewriting a long condition into one expression and
-preserving comments inside the branch are readability decisions, and the help
-text already gives the exact replacement.
+preserving comments inside the branch are readability decisions. The help text
+gives the replacement built from the source, joined onto one line.
 
 ## Frequency, Cost, And Dogfood
 
