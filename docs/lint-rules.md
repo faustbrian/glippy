@@ -1387,8 +1387,11 @@ None.
 
 ### Known limitations
 
-- Doc comments are not inspected, because their indented blocks are deliberate examples; nor are
-  comments that share a line with code, directive comments, the cgo preamble, or example output.
+- Doc comments of package-level declarations are not inspected, because their indented blocks are
+  deliberate examples; nor are comments preceded by code on their line, directive comments, the cgo
+  preamble, or example output, matched case-insensitively as go/doc does.
+- A statement on a comment line of only words and keywords, such as return early or var x int, is
+  treated as prose and not reported.
 - A block counts as code only when all of it parses as Go and it contains a call, assignment,
   increment, send, declaration, or control-flow statement; bare identifiers and labeled prose such
   as TODO: notes do not count.

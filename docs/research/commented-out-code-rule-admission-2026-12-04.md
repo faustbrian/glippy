@@ -30,29 +30,43 @@ lines, and build constraints, and inspects each run that starts its line. It
 reports a run when its text, without comment markers and one leading space,
 parses as a Go statement list or as Go declarations, and the statements do
 something: an assignment or increment whose target has the shape of a
-variable, field, element, or pointer, a call, a receive, a send, a
-declaration, a `go` or `defer` statement, a `return` with values, or an `if`,
-`for`, `range`, `switch`, or `select` statement, including a labeled loop.
+variable, field, element, or pointer, a call written without a space before
+its parenthesis, a receive, a send, a declaration, a `go` or `defer`
+statement, a `return` with values, or an `if`, `for`, `range`, `switch`, or
+`select` statement, including a labeled loop. A statement whose comment line
+holds only words and keywords, such as `return early` or `var x int`, is
+treated as prose.
 
-Doc comments, the package comment, the cgo preamble before `import "C"`,
-comments that share a line with code, and example `Output:` blocks are never
-inspected, because their indented blocks and contents are deliberate.
+Doc comments of package-level declarations, the package comment, the cgo
+preamble before `import "C"`, comments preceded by code on their line, and
+example output blocks, matched case-insensitively as go/doc does, are never
+inspected, because their contents are deliberate. Comments above local
+declarations inside functions are inspected like any other comment.
+Diagnostic ranges come from the physical source, so a CRLF block comment's
+range ends at its `*/`.
 
 ## Near Misses
 
-These do not report, and each has a fixture: doc comments with indented code
-examples, the package comment, a cgo preamble, `//go:generate`, `//nolint`,
-and `//glippy:` directives, prose, a bare identifier such as `NOTE`, a bare
+These do not report, and each has a fixture: a doc comment whose indented
+example is real code, a cgo preamble holding Go-shaped lines, an example's
+lowercase `// output:` block followed by code-shaped lines, `//line` and
+`//export` directives, prose, a bare identifier such as `NOTE`, a bare
 `return`, `TODO: retry(3)`, which parses as a labeled statement, `-1 means
 unlimited`, an arithmetic note such as `37 * (10^256 - 1) = 37 * 10^256 -
-37.`, which parses as an assignment to an expression, a comment trailing
-code, and example `// Output:` lines.
+37.`, which parses as an assignment to an expression, `return early`, `type
+conversion needed`, `timeout (seconds)`, and `var shadowing intended`, and a
+comment trailing code. The doc, cgo, and output fixtures each fail when their
+exclusion is removed. A CRLF fixture checks that a directive splits a block
+and that a block comment's range ends at its physical `*/`.
 
 ## False-Positive Boundary
 
 A report means the comment parses as Go that does something. Prose that
-happens to have that shape, such as a call written as a sentence fragment,
-is still reported and needs rewording or a suppression. Because the rule is
+happens to have that shape, such as `f(x) releases` split across lines in a
+way that parses, is still reported and needs rewording or a suppression.
+Words-only lines, spaced parentheticals, and assignments to expressions are
+treated as prose, which also hides short commented-out code such as
+`// return err`. Because the rule is
 pedantic and opt-in, that cost falls only on teams that select it.
 
 ## Preset
@@ -83,8 +97,9 @@ an arithmetic note in checkout's money tests, `37 * (10^256 - 1) = 37 *
 10^256 - 37.`, which parses as an assignment to an expression; assignments
 now need a variable-shaped target, and that note has a fixture.
 
-Each comment run is parsed at most twice with `go/parser`, without object
-resolution. The focused benchmark is `BenchmarkCommentedOutCodeFileAnalysis`.
+Each comment run is parsed once as a statement list with `go/parser`,
+without object resolution, and a second time as a file only when it starts
+with `func` or `import`. The focused benchmark is `BenchmarkCommentedOutCodeFileAnalysis`.
 
 ## Compatibility
 

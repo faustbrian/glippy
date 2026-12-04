@@ -109,6 +109,72 @@ var limit = 3
 	}
 }
 
+func TestCommentedOutCodeExclusionsHideRealCode(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"fmt"
+
+	// x = 1
+	// release()
+	"C"
+)
+
+// Usage:
+//
+//	Run()
+//	Stop()
+func Run() {}
+
+func Stop() {}
+
+func ExampleRun() {
+	fmt.Println("x")
+	// output:
+	// f(1)
+	// x = 2
+}
+
+func run() {
+	Run()
+	//line other.go:1
+	Stop()
+	//export Hidden
+	Stop()
+	// return early
+	// type conversion needed
+	// timeout (seconds)
+	// var shadowing intended
+}
+`
+	result := runCommentedOutCode(t, "sample.go", input)
+	if len(result.Diagnostics) != 0 {
+		t.Fatalf("commented-out-code exclusion diagnostics = %#v", result.Diagnostics)
+	}
+}
+
+func TestCommentedOutCodeSplitsAtDirectivesAndKeepsPhysicalRanges(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\r\n\r\nfunc run() {\r\n\t// first()\r\n\t//go:noinline\r\n\t/* second()\r\n\tthird(\"é\") */\r\n}\r\n"
+	result := runCommentedOutCode(t, "sample.go", input)
+	want := []string{"// first()", "/* second()\r\n\tthird(\"é\") */"}
+	if len(result.Diagnostics) != len(want) {
+		t.Fatalf("commented-out-code CRLF diagnostics = %#v", result.Diagnostics)
+	}
+	for index, diagnostic := range result.Diagnostics {
+		if input[diagnostic.Range.Start:diagnostic.Range.End] != want[index] {
+			t.Fatalf(
+				"commented-out-code CRLF range[%d] = %q",
+				index,
+				input[diagnostic.Range.Start:diagnostic.Range.End],
+			)
+		}
+	}
+}
+
 func TestCommentedOutCodeHonorsSuppressionsAndGeneratedFiles(t *testing.T) {
 	t.Parallel()
 
@@ -166,9 +232,34 @@ func TestCommentedOutCodeRejectsMissingContext(t *testing.T) {
 }
 
 func BenchmarkCommentedOutCodeFileAnalysis(b *testing.B) {
-	input := "package sample\nfunc run() {\n\t// run()\n\t// The loop below runs once.\n}\n"
+	var input strings.Builder
+	input.WriteString("package sample\n\nfunc run() {\n")
+	for index := range 200 {
+		if index % 2 == 0 {
+			input.WriteString("\t// cleanup(ctx)\n\tdone()\n")
+		} else {
+			input.WriteString("\t// The loop below runs once per item.\n\tdone()\n")
+		}
+	}
+	input.WriteString("}\n\nfunc done() {}\n")
+	file, err := source.Load("sample.go", []byte(input.String()))
+	if err != nil {
+		b.Fatal(err)
+	}
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		b.Fatal(err)
+	}
+	options := analysis.RunOptions{
+		Presets: []rules.Preset{},
+		Overrides: map[string]rules.Severity{"commented-out-code": rules.SeverityWarn},
+		SourceGoVersion: "go1.25",
+	}
 	for b.Loop() {
-		runCommentedOutCode(b, "sample.go", input)
+		if _, err := analysis.Run(context.Background(), file, registry, options);
+			err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

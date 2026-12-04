@@ -4,9 +4,14 @@ import (
 	"fmt"
 	"go/ast"
 	"go/parser"
+	"go/scanner"
 	"go/token"
+	"regexp"
 	"strings"
 )
+
+// exampleOutput matches the output marker go/doc recognizes in examples.
+var exampleOutput = regexp.MustCompile(`(?i)^\s*(unordered )?output:`)
 
 type commentedOutCodeRule struct{}
 
@@ -28,7 +33,8 @@ func (commentedOutCodeRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryStyle, CategoryMaintainability},
 		KnownLimitations: []string{
-			"Doc comments are not inspected, because their indented blocks are deliberate examples; nor are comments that share a line with code, directive comments, the cgo preamble, or example output.",
+			"Doc comments of package-level declarations are not inspected, because their indented blocks are deliberate examples; nor are comments preceded by code on their line, directive comments, the cgo preamble, or example output, matched case-insensitively as go/doc does.",
+			"A statement on a comment line of only words and keywords, such as return early or var x int, is treated as prose and not reported.",
 			"A block counts as code only when all of it parses as Go and it contains a call, assignment, increment, send, declaration, or control-flow statement; bare identifiers and labeled prose such as TODO: notes do not count.",
 			"No fix is offered because the block may be a deliberate note that only needs rewording.",
 		},
@@ -51,6 +57,11 @@ func (commentedOutCodeRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, e
 	ast.Inspect(
 		file,
 		func(current ast.Node) bool {
+			switch current.(type) {
+			case *ast.BlockStmt, *ast.FuncLit:
+				// Comments above local declarations are ordinary comments.
+				return false
+			}
 			if group := documentationGroup(current); group != nil {
 				excluded[group] = true
 			}
@@ -70,6 +81,12 @@ func (commentedOutCodeRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, e
 	)
 	excluded[file.Doc] = true
 	source := ctx.File().Bytes()
+	// Physical comment ends, because the parser drops carriage returns from
+	// block comment text and so ends CRLF block comments early.
+	physicalEnds := make(map[int]int)
+	for _, comment := range ctx.File().Comments() {
+		physicalEnds[comment.Range.Start] = comment.Range.End
+	}
 	findings := make([]Finding, 0)
 	for _, group := range file.Comments {
 		if excluded[group] {
@@ -79,6 +96,16 @@ func (commentedOutCodeRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, e
 			range_, err := ctx.PositionRange(run[0].Pos(), run[len(run) - 1].End())
 			if err != nil {
 				return nil, err
+			}
+			last, err := ctx.PositionRange(
+				run[len(run) - 1].Pos(),
+				run[len(run) - 1].Pos() + 1,
+			)
+			if err != nil {
+				return nil, err
+			}
+			if end, found := physicalEnds[last.Start]; found {
+				range_.End = end
 			}
 			if !startsLine(source, range_.Start) {
 				continue
@@ -155,8 +182,7 @@ func commentText(run []*ast.Comment) (string, bool) {
 		lines = append(lines, strings.TrimPrefix(strings.TrimPrefix(text, "//"), " "))
 	}
 	joined := strings.Join(lines, "\n")
-	first := strings.TrimSpace(joined)
-	if strings.HasPrefix(first, "Output:") || strings.HasPrefix(first, "Unordered output:") {
+	if exampleOutput.MatchString(joined) {
 		return "", false
 	}
 	return joined, strings.TrimSpace(joined) != ""
@@ -196,13 +222,25 @@ func parsesAsCode(text string) bool {
 		parser.SkipObjectResolution,
 	);
 		err == nil && len(file.Decls) == 1 {
+		lines := strings.Split(text, "\n")
 		if function, ok := file.Decls[0].(*ast.FuncDecl); ok && function.Body != nil {
 			for _, statement := range function.Body.List {
-				if codeStatement(statement) {
+				// The wrapper adds two lines before the comment text.
+				line := fileSet.Position(statement.Pos()).Line - 3
+				if codeStatement(statement) &&
+					line >= 0 &&
+					line < len(lines) &&
+					!wordsOnly(lines[line]) {
 					return true
 				}
 			}
 		}
+		return false
+	}
+	// Statement parsing already covers const, var, and type declarations;
+	// only function and import declarations need a file-level parse.
+	trimmed := strings.TrimSpace(text)
+	if !strings.HasPrefix(trimmed, "func ") && !strings.HasPrefix(trimmed, "import ") {
 		return false
 	}
 	file, err := parser.ParseFile(
@@ -212,6 +250,27 @@ func parsesAsCode(text string) bool {
 		parser.SkipObjectResolution,
 	)
 	return err == nil && len(file.Decls) != 0
+}
+
+// wordsOnly reports whether a comment line holds only identifiers and
+// keywords, such as "return early" or "type conversion needed", which parse
+// as Go but read as prose.
+func wordsOnly(text string) bool {
+	var tokens scanner.Scanner
+	fileSet := token.NewFileSet()
+	source := []byte(text)
+	tokens.Init(fileSet.AddFile("", fileSet.Base(), len(source)), source, nil, 0)
+	for {
+		_, kind, _ := tokens.Scan()
+		switch {
+		case kind == token.EOF:
+			return true
+		case kind == token.SEMICOLON || kind == token.IDENT || kind.IsKeyword():
+			continue
+		default:
+			return false
+		}
+	}
 }
 
 func codeStatement(statement ast.Stmt) bool {
@@ -242,7 +301,9 @@ func codeStatement(statement ast.Stmt) bool {
 	case *ast.ExprStmt:
 		switch expression := ast.Unparen(value.X).(type) {
 		case *ast.CallExpr:
-			return true
+			// gofmt never separates a call's function from its parenthesis,
+			// so "timeout (seconds)" is prose.
+			return expression.Lparen == expression.Fun.End()
 		case *ast.UnaryExpr:
 			return expression.Op == token.ARROW
 		}
