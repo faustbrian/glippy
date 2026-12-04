@@ -297,6 +297,33 @@ configuration above. Normalize both to application, relative path, line,
 check, and the sorted set of missing names, and require equal sets. Record
 the result and every justified difference in this note.
 
+## Parity Result, 2026-12-04
+
+The run used monorepo `origin/main` at `69c60b8` for all ten applications
+(checkout, document, forex, identity, location, mcp, postal, rate, ship,
+track). golangci-lint v2.14.0 ran with `uniq-by-line = false` and no issue
+caps, so it reported every raw finding. Glippy ran the three rules from
+pull requests #20, #21, and the map-key slice, built together.
+
+| Application | Both | golangci-lint only | Glippy only |
+| --- | --- | --- | --- |
+| forex | 0 | 0 | 1 |
+| location | 0 | 0 | 5 |
+| postal | 0 | 0 | 34 |
+| rate | 76 | 0 | 1 |
+| ship | 56 | 0 | 0 |
+| track | 0 | 0 | 24 |
+| checkout, document, identity, mcp | 0 | 0 | 0 |
+
+Every one of the 132 golangci-lint findings matched a Glippy finding by
+path, line, check, and missing-name set. All 65 Glippy-only findings are
+the 65 sites that golangci-lint hides with `//nolint:exhaustive`, which
+Glippy does not read; the monorepo switch converts them as the Directives
+section describes. Neither tool reported a sum-type finding, because both
+`//sumtype:decl` interfaces are switched exhaustively. The rate and ship
+findings are real under the floor settings: those applications do not run
+the shared floor today, so the monorepo switch must fix or suppress them.
+
 ## Slice Plan
 
 Each slice is one pull request under 800 counted lines including tests.
