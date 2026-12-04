@@ -30,6 +30,7 @@ the documented compatibility policy.
 - [context-background](#context-background)
 - [context-cancel-leak](#context-cancel-leak)
 - [context-key](#context-key)
+- [context-not-first-parameter](#context-not-first-parameter)
 - [context-todo](#context-todo)
 - [context/blocking-api-context](#contextblocking-api-context)
 - [context/no-background](#contextno-background)
@@ -1354,6 +1355,64 @@ context.WithValue(ctx, "request-id", requestID)
 ```go
 type requestIDKey struct{}
 context.WithValue(ctx, requestIDKey{}, requestID)
+```
+
+## context-not-first-parameter
+
+detects context.Context parameters that are not the first parameter
+
+Go code passes a context.Context as the first parameter, conventionally named ctx, so readers and
+tools find the cancellation and deadline scope of a call in one place. Code Review Comments, the Go
+blog's context post, the Google style guide, and Peter Bourgon all state the convention. A context
+later in the list hides that the call is cancellable and makes signatures inconsistent across a
+package.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A context after a first parameter from the testing package, such as *testing.T or testing.TB, is
+  not reported, because test helpers put the testing value first.
+- A function whose first parameter is already a context.Context is not reported for a second context
+  parameter.
+- A variadic ...context.Context parameter is not reported, and a first parameter whose type is a
+  type parameter constrained to a testing type does not count as a testing value.
+- Every function type is checked on its own, so a function type nested in a parameter, result, or
+  field, such as a callback parameter func(string, context.Context), is reported separately from the
+  function that declares it.
+- Signatures fixed by another package, such as a method that must satisfy a third-party interface,
+  are reported like any other and need a reasoned suppression.
+- No fix is offered because reordering parameters changes every caller.
+
+### Example: Take the context first
+
+**Incorrect**
+
+```go
+func Fetch(id string, ctx context.Context) (Item, error)
+```
+
+**Correct**
+
+```go
+func Fetch(ctx context.Context, id string) (Item, error)
 ```
 
 ## context-todo

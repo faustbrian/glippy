@@ -486,7 +486,7 @@ production code unless noted.
 | 2 | `log-and-return-error` | Uber, Google, Cheney | suspicious | 0; admitted to suspicious, see [record](research/log-and-return-error-rule-admission-2026-12-04.md) |
 | 3 | `ineffective-recover` | Effective Go | correctness | 0 |
 | 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21 |
-| 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77 |
+| 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77; admitted to style, see [record](research/context-not-first-parameter-rule-admission-2026-12-04.md) |
 | 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound |
 | 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49 |
 | 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests |
