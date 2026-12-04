@@ -92,6 +92,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewNumCPUParallelismRule(),
 		rules.NewOverwrittenErrorRule(),
 		rules.NewOverlappingEncoderSlicesRule(),
+		rules.NewPointerToReferenceTypeRule(),
 		rules.NewPooledValueEscapeRule(),
 		rules.NewProcessExitRule(),
 		rules.NewShadowedErrorRule(),

@@ -438,6 +438,7 @@ rule obsolete-timer-drain: warn (profile pedantic)
 rule overlapping-encoder-slices: warn (profile pedantic)
 rule oversized-shift: warn (profile pedantic)
 rule overwritten-error: warn (profile pedantic)
+rule pointer-to-reference-type: warn (profile pedantic)
 rule pooled-value-escape: warn (profile pedantic)
 rule printf-arguments: warn (profile pedantic)
 rule redundant-bool-comparison: warn (profile pedantic)
@@ -497,8 +498,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/139
-type errors: enabled rules eligible=5/139
+generated files: readable; writes refused; enabled rules eligible=0/140
+type errors: enabled rules eligible=5/140
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
