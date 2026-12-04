@@ -15,6 +15,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/policy"
+	"github.com/faustbrian/glippy/internal/policy/importgraph"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -144,6 +145,16 @@ func runPackageAnalyzers(
 		}
 	}
 
+	// Loaded at most once, and only when an analyzer asks for it, rooted at
+	// the analyzed packages: a file= pattern for a test file matches no
+	// package in a load without tests.
+	graph := importgraph.Load(
+		func() (map[string][]string, error) {
+			graphOptions := loadOptions
+			graphOptions.Patterns = packageGraphRoots(packages_)
+			return loadPackageImportGraph(ctx, graphOptions)
+		},
+	)
 	diagnostics := make([]rules.Diagnostic, 0)
 	for _, analyzer := range active {
 		if analyzer.rule.usesFacts() {
@@ -183,6 +194,7 @@ func runPackageAnalyzers(
 				owners,
 				analyzer.severity,
 				nil,
+				graph,
 			)
 			statistics.recordRule(
 				analyzer.metadata.ID,
@@ -435,6 +447,7 @@ func (r *packageAnalyzerRule) runPackage(
 	owners map[string]string,
 	severity rules.Severity,
 	facts *analyzerFactSet,
+	graph *importgraph.Graph,
 ) ([]rules.Diagnostic, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -466,6 +479,12 @@ func (r *packageAnalyzerRule) runPackage(
 			return nil, err
 		}
 		analyzer := planned.analyzer
+		// Admission keeps the graph from fact-bearing analyzers, the only
+		// callers that pass none.
+		if analyzer.ResultType == importgraph.ResultType {
+			results[planned.original] = graph
+			continue
+		}
 		resultOf := make(map[*goanalysis.Analyzer]any, len(planned.original.Requires))
 		for _, required := range planned.original.Requires {
 			result, found := results[required]

@@ -62,13 +62,12 @@ text, and more than 1024 entries in any list.
 
 ## Deliberate Boundaries
 
-- **Missing required subpackages are not reported.** ruleslint's required
-  directories need a directory listing, and a package's analysis sees only
-  its own sources. Reading the directory from the analyzer would leave cached
-  results stale when a directory appears, because directory listings are not
-  part of the cache identity. Unexpected subpackages of a closed layout are
-  reported from the subpackage itself. Required subpackages are tracked in
-  DEVELOP-6520.
+- **Missing required subpackages were not reported at first.** ruleslint's
+  required directories need a directory listing, and a package's analysis
+  sees only its own sources. Unexpected subpackages of a closed layout are
+  reported from the subpackage itself. `required-subpackages` was admitted
+  later in
+  [its own record](package-layout-required-subpackages-admission-2026-12-04.md).
 - **Only compiled Go files count.** Test files, files excluded by build
   constraints, non-Go files, and, with cgo enabled, files that import `C` are
   neither required nor reported, matching what policy rules analyze.
