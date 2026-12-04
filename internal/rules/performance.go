@@ -49,6 +49,7 @@ func (regexpCompileInLoopRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only direct calls to the standard regexp.Match, regexp.MatchReader, and regexp.MatchString functions with compile-time constant patterns are reported.",
 			"Immediately invoked function literals are included; function literals stored or passed for later execution are not attributed to the surrounding loop.",
+			"A call in the body of a loop that is not nested in another loop, including through function literals, is skipped when every path after it leaves the loop through a return, a built-in panic, or an unlabeled break before any continue, goto, fallthrough, or labeled branch; calls in the loop condition and post statement always repeat. Calls in nested loops, labeled breaks, and other functions that never return are not followed, so those calls still report.",
 			"The rule offers no automatic fix because choosing declaration scope, error handling, and Compile versus MustCompile requires program intent.",
 		},
 		Examples: []Example{
@@ -66,6 +67,7 @@ func (regexpCompileInLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 		return nil, fmt.Errorf("regexp-compile-in-loop requires complete type information")
 	}
 	var roots []ast.Node
+	var body *ast.BlockStmt
 	switch loop := node.(type) {
 	case *ast.ForStmt:
 		if loop.Cond != nil {
@@ -74,24 +76,51 @@ func (regexpCompileInLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 		if loop.Post != nil {
 			roots = append(roots, loop.Post)
 		}
-		roots = append(roots, loop.Body)
+		body = loop.Body
 	case *ast.RangeStmt:
-		roots = append(roots, loop.Body)
+		body = loop.Body
 	default:
 		return nil, fmt.Errorf("regexp-compile-in-loop requires a for or range statement")
 	}
+	var exits map[ast.Stmt]bool
+	once := func(call *ast.CallExpr) bool {
+		syntax := ctx.Syntax()
+		nested, _ := ctx.memoized(
+			fmt.Sprintf("regexp-compile-in-loop-nested-loops:%p", syntax),
+			func() any {
+				return nestedLoops(syntax)
+			},
+		).(map[ast.Node]bool)
+		if nested[node] {
+			return false
+		}
+		if exits == nil {
+			exits = loopExitStatements(ctx.Info(), body)
+		}
+		return runsAtMostOncePerLoop(ctx.Info(), exits, call)
+	}
 	findings := make([]Finding, 0)
 	for _, root := range roots {
-		rootFindings, err := repeatedRegexpFindings(ctx, root)
+		rootFindings, err := repeatedRegexpFindings(ctx, root, nil)
 		if err != nil {
 			return nil, err
 		}
 		findings = append(findings, rootFindings...)
 	}
-	return findings, nil
+	bodyFindings, err := repeatedRegexpFindings(ctx, body, once)
+	if err != nil {
+		return nil, err
+	}
+	return append(findings, bodyFindings...), nil
 }
 
-func repeatedRegexpFindings(ctx *TypesContext, root ast.Node) ([]Finding, error) {
+// repeatedRegexpFindings reports constant regexp helper calls under root. A
+// non-nil once filter skips calls that run at most once per loop.
+func repeatedRegexpFindings(
+	ctx *TypesContext,
+	root ast.Node,
+	once func(*ast.CallExpr) bool,
+) ([]Finding, error) {
 	findings := make([]Finding, 0)
 	var inspectError error
 	ast.Inspect(
@@ -109,14 +138,19 @@ func repeatedRegexpFindings(ctx *TypesContext, root ast.Node) ([]Finding, error)
 				return true
 			}
 			if literal, immediate := ast.Unparen(call.Fun).(*ast.FuncLit); immediate {
-				literalFindings, err := repeatedRegexpFindings(ctx, literal.Body)
+				literalFindings, err := repeatedRegexpFindings(
+					ctx,
+					literal.Body,
+					once,
+				)
 				if err != nil {
 					inspectError = err
 					return false
 				}
 				findings = append(findings, literalFindings...)
 			}
-			if !constantRegexpHelperCall(ctx.Info(), call) {
+			if !constantRegexpHelperCall(ctx.Info(), call) ||
+				once != nil && once(call) {
 				return true
 			}
 			range_, err := ctx.Range(call)

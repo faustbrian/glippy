@@ -60,6 +60,7 @@ the documented compatibility policy.
 - [http/client-timeout](#httpclient-timeout)
 - [http/no-default-client](#httpno-default-client)
 - [identical-branches](#identical-branches)
+- [if-as-logical-operator](#if-as-logical-operator)
 - [ignored-append-result](#ignored-append-result)
 - [impossible-comparison](#impossible-comparison)
 - [impossible-interface-nil-comparison](#impossible-interface-nil-comparison)
@@ -94,8 +95,10 @@ the documented compatibility policy.
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
+- [manual-hypot](#manual-hypot)
 - [manual-min-max](#manual-min-max)
 - [messaging/outbox-only](#messagingoutbox-only)
+- [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-sum-type-case](#missing-sum-type-case)
@@ -142,6 +145,7 @@ the documented compatibility policy.
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
+- [test-failure-omits-value](#test-failure-omits-value)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [time-duration-unit](#time-duration-unit)
 - [time-layout](#time-layout)
@@ -2900,6 +2904,79 @@ if ready { run() } else { run() }
 if ready { run() } else { wait() }
 ```
 
+## if-as-logical-operator
+
+detects if statements that return a boolean the condition already expresses
+
+An if statement that returns another boolean when its condition holds and false otherwise is a
+logical and, and one that returns true or false next to otherwise identical results only restates
+its condition. Returning the expression directly states the logic once and removes a branch.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The if statement must have no initializer, a body that is a single return, and either an else
+  block that is a single return or a return immediately after it.
+- A single-result form reports only when the branch returns a non-literal boolean and the other path
+  returns false; returning true and false alone is left to Staticcheck S1008.
+- A multi-result form reports only when the first results are the literals true and false and every
+  other result is the same identifier, package-qualified identifier, or basic literal on both paths;
+  when the condition calls a function or receives from a channel, only constants, nil, and basic
+  literals qualify, because Go leaves their order against the call unspecified.
+- The condition and a single result must be untyped booleans or have exactly the type of the result
+  slot, so the suggested expression compiles and keeps its dynamic type.
+- The help text joins a condition that spans lines into one line and leaves out comments inside it;
+  a multi-line raw string literal inside the condition is joined the same way.
+- No fix is offered because rewriting long conditions into one expression is a readability decision.
+
+### Example: Return the logical and
+
+**Incorrect**
+
+```go
+if ready { return valid(input) }
+return false
+```
+
+**Correct**
+
+```go
+return ready && valid(input)
+```
+
+### Example: Return the condition with the other results
+
+**Incorrect**
+
+```go
+if found { return true, nil }
+return false, nil
+```
+
+**Correct**
+
+```go
+return found, nil
+```
+
 ## ignored-append-result
 
 detects append results that are discarded
@@ -4689,6 +4766,61 @@ for _, value = range values { go func() { use(value) }() }
 for _, value := range values { go func() { use(value) }() }
 ```
 
+## manual-hypot
+
+detects square roots of two squares that math.Hypot computes without overflow
+
+math.Sqrt(x*x + y*y) squares its operands first, so the sum overflows to +Inf once either operand
+exceeds about 1.3e154, and the squares lose precision below about 1.5e-154 and reach zero below
+about 1.6e-162, even when the true distance is an ordinary float64. math.Hypot(x, y) scales its
+operands to avoid that intermediate overflow and underflow.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a direct math.Sqrt call whose argument is the sum of exactly two squares is checked; a square
+  is x*x with the same identifier, field selection, or literal on both sides, or math.Pow(x, 2). The
+  math.FMA form math.Sqrt(math.FMA(x, x, y*y)) is not recognized.
+- Operands other than identifiers, field selections, and literals, such as calls, index expressions,
+  dereferences, and conversions, are skipped conservatively; writing a call twice in a product also
+  evaluates it twice.
+- An argument that is entirely constant is skipped, because the compiler evaluates it exactly.
+- No fix is offered because math.Hypot changes results near the overflow and underflow limits, which
+  is its purpose, and can also differ in low-order bits and for infinite and NaN operands; for
+  example math.Hypot(+Inf, NaN) is +Inf where the formula gives NaN.
+
+### Example: Use math.Hypot
+
+**Incorrect**
+
+```go
+distance := math.Sqrt(dx*dx + dy*dy)
+```
+
+**Correct**
+
+```go
+distance := math.Hypot(dx, dy)
+```
+
 ## manual-min-max
 
 detects integer assignments that manually implement min or max
@@ -4804,6 +4936,60 @@ producer.Publish(ctx, message)
 ```go
 err = writer.Insert(ctx, tx, envelope)
 return tx.Commit(ctx)
+```
+
+## mismatched-bit-width
+
+detects bit-length arithmetic that subtracts leading zeros of a different width
+
+Subtracting bits.LeadingZerosN(x) from a width computes the bit length of x only when the width is
+N. Subtracting it from another standard width gives a result that is off by the difference, usually
+after the operand type changed. bits.LenN computes the bit length directly.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a width of 8, 16, 32, or 64 built from integer literals, arithmetic, and same-package
+  constants with such initializers, minus a direct math/bits LeadingZeros, LeadingZeros8,
+  LeadingZeros16, LeadingZeros32, or LeadingZeros64 call is checked; constants from other packages,
+  iota sequences, and values computed elsewhere are not followed, so no result depends on the target
+  platform's word size.
+- bits.LeadingZeros on uint is reported only for widths 8 and 16, because the uint width is 32 or 64
+  depending on the target platform.
+- A deliberate multi-word bit length, such as 64 - bits.LeadingZeros32(high) for the high word of a
+  64-bit value, is reported and needs a reasoned suppression.
+- No fix is offered because whether the width or the operand type is wrong is a program decision.
+
+### Example: Match the width to the operand
+
+**Incorrect**
+
+```go
+length := 64 - bits.LeadingZeros32(value)
+```
+
+**Correct**
+
+```go
+length := bits.Len32(value)
 ```
 
 ## missing-enum-map-key
@@ -6371,6 +6557,11 @@ None.
   functions with compile-time constant patterns are reported.
 - Immediately invoked function literals are included; function literals stored or passed for later
   execution are not attributed to the surrounding loop.
+- A call in the body of a loop that is not nested in another loop, including through function
+  literals, is skipped when every path after it leaves the loop through a return, a built-in panic,
+  or an unlabeled break before any continue, goto, fallthrough, or labeled branch; calls in the loop
+  condition and post statement always repeat. Calls in nested loops, labeled breaks, and other
+  functions that never return are not followed, so those calls still report.
 - The rule offers no automatic fix because choosing declaration scope, error handling, and Compile
   versus MustCompile requires program intent.
 
@@ -7396,6 +7587,65 @@ pool.Put(bytes.Buffer{})
 
 ```go
 pool.Put(&bytes.Buffer{})
+```
+
+## test-failure-omits-value
+
+detects test failures for unexpected non-empty values that do not show the value
+
+A test that fails because a slice, map, or string is unexpectedly non-empty usually needs the
+unexpected contents to diagnose the failure. Reporting only a fixed message forces a rerun with
+extra logging. Including the value in the failure message, for example with %v, shows what was left
+over.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a direct len comparison that proves the value non-empty guards the failure: not equal to
+  zero, greater than zero, or at least one, written either way round.
+- Channels and arrays are excluded because formatting them cannot show queued elements or adds
+  nothing beyond a constant length. A type parameter qualifies when every type in its constraint is
+  a slice, map, or string.
+- The checked value must be built from identifiers, field selections, dereferences, and index
+  expressions without calls. A branch shows the value when it uses that value, a value containing
+  it, or a part of it, such as tc, tc.got, or tc.got[i] for tc.got; a sibling field such as tc.name
+  does not count, while any method call on a containing value does.
+- Only direct Error, Errorf, Fatal, and Fatalf calls from the standard testing package are
+  recognized; assertion libraries and custom helpers are not.
+- A value that must stay out of test output, such as a secret, is a deliberate exception and should
+  carry a reasoned suppression.
+- No fix is offered because choosing the message and the formatting verb is a readability decision.
+
+### Example: Show the leftover items
+
+**Incorrect**
+
+```go
+if len(items) != 0 { t.Fatal("unexpected items") }
+```
+
+**Correct**
+
+```go
+if len(items) != 0 { t.Fatalf("unexpected items: %v", items) }
 ```
 
 ## testing-goroutine-call
