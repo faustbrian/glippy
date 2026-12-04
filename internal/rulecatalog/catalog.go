@@ -97,6 +97,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewOverlappingEncoderSlicesRule(),
 		rules.NewPointerToReferenceTypeRule(),
 		rules.NewPooledValueEscapeRule(),
+		rules.NewQueryInLoopRule(),
 		rules.NewProcessExitRule(),
 		rules.NewShadowedErrorRule(),
 		rules.NewShadowedPredeclaredRule(),
@@ -216,14 +217,14 @@ func errorsAsTargetRule() (rules.Rule, error) {
 	return adaptStandardAnalyzer(
 		errorsas.Analyzer,
 		rules.Metadata{
-			ID: "errors-as-target",
-			Summary: "detects invalid targets passed to errors.As",
-			Documentation: "The second argument to errors.As must be a non-nil pointer to a type implementing error or to an interface. Invalid target shapes panic at runtime, while *error is ineffective because it matches any non-nil error. Glippy exposes the standard Go errorsas analyzer through its deterministic typed scheduler.",
-			DefaultSeverity: rules.SeverityWarn,
-			Presets: []rules.Preset{rules.PresetCorrectness},
+			ID:               "errors-as-target",
+			Summary:          "detects invalid targets passed to errors.As",
+			Documentation:    "The second argument to errors.As must be a non-nil pointer to a type implementing error or to an interface. Invalid target shapes panic at runtime, while *error is ineffective because it matches any non-nil error. Glippy exposes the standard Go errorsas analyzer through its deterministic typed scheduler.",
+			DefaultSeverity:  rules.SeverityWarn,
+			Presets:          []rules.Preset{rules.PresetCorrectness},
 			MinimumGoVersion: "1.25",
-			Requirement: rules.RequireTypes,
-			NodeInterests: []rules.NodeKind{rules.NodeFile},
+			Requirement:      rules.RequireTypes,
+			NodeInterests:    []rules.NodeKind{rules.NodeFile},
 			Categories: []rules.Category{
 				rules.CategoryCorrectness,
 				rules.CategorySafety,
@@ -233,9 +234,9 @@ func errorsAsTargetRule() (rules.Rule, error) {
 			},
 			Examples: []rules.Example{
 				{
-					Title: "Pass a pointer target",
+					Title:     "Pass a pointer target",
 					Incorrect: "var target *os.PathError\nerrors.As(err, target)",
-					Correct: "var target *os.PathError\nerrors.As(err, &target)",
+					Correct:   "var target *os.PathError\nerrors.As(err, &target)",
 				},
 			},
 		},
@@ -247,32 +248,32 @@ func timeLayoutRule() (rules.Rule, error) {
 	return adaptStandardAnalyzer(
 		timeformat.Analyzer,
 		rules.Metadata{
-			ID: "time-layout",
-			Summary: "detects time layouts that use 2006-02-01 instead of 2006-01-02",
-			Documentation: "Go time layouts use the reference date January 2, 2006. Writing 2006-02-01 swaps the month and day tokens and parses or formats a different layout than intended. Glippy exposes the standard Go timeformat analyzer through its deterministic typed scheduler.",
-			DefaultSeverity: rules.SeverityWarn,
-			Presets: []rules.Preset{rules.PresetCorrectness},
+			ID:               "time-layout",
+			Summary:          "detects time layouts that use 2006-02-01 instead of 2006-01-02",
+			Documentation:    "Go time layouts use the reference date January 2, 2006. Writing 2006-02-01 swaps the month and day tokens and parses or formats a different layout than intended. Glippy exposes the standard Go timeformat analyzer through its deterministic typed scheduler.",
+			DefaultSeverity:  rules.SeverityWarn,
+			Presets:          []rules.Preset{rules.PresetCorrectness},
 			MinimumGoVersion: "1.25",
-			Requirement: rules.RequireTypes,
-			NodeInterests: []rules.NodeKind{rules.NodeFile},
-			Categories: []rules.Category{rules.CategoryCorrectness},
+			Requirement:      rules.RequireTypes,
+			NodeInterests:    []rules.NodeKind{rules.NodeFile},
+			Categories:       []rules.Category{rules.CategoryCorrectness},
 			KnownLimitations: []string{
 				"The standard analyzer targets the common 2006-02-01 reference-date transposition in time.Parse and Time.Format calls.",
 			},
 			Examples: []rules.Example{
 				{
-					Title: "Use Go's January 2 reference date",
+					Title:     "Use Go's January 2 reference date",
 					Incorrect: "time.Parse(\"2006-02-01\", value)",
-					Correct: "time.Parse(\"2006-01-02\", value)",
+					Correct:   "time.Parse(\"2006-01-02\", value)",
 				},
 			},
 		},
 		[]analysis.AnalyzerFixMapping{
 			{
-				Message: "Replace 2006-02-01 with 2006-01-02",
-				Name: "correct-reference-layout",
+				Message:     "Replace 2006-02-01 with 2006-01-02",
+				Name:        "correct-reference-layout",
 				Description: "replace the transposed reference date with 2006-01-02",
-				Safety: rules.FixSuggestion,
+				Safety:      rules.FixSuggestion,
 			},
 		},
 	)
@@ -289,24 +290,24 @@ func contradictoryConditionRule() (rules.Rule, error) {
 	return adaptStandardAnalyzer(
 		analyzer,
 		rules.Metadata{
-			ID: "contradictory-condition",
-			Summary: "detects boolean chains that are always true or false",
-			Documentation: "Comparing the same side-effect-free value to different constants with equality joined by && can never succeed; using inequality joined by || can never fail. Glippy exposes the contradictory subset of the standard Go bools analyzer through its deterministic rule contract.",
-			DefaultSeverity: rules.SeverityWarn,
-			Presets: []rules.Preset{rules.PresetCorrectness},
+			ID:               "contradictory-condition",
+			Summary:          "detects boolean chains that are always true or false",
+			Documentation:    "Comparing the same side-effect-free value to different constants with equality joined by && can never succeed; using inequality joined by || can never fail. Glippy exposes the contradictory subset of the standard Go bools analyzer through its deterministic rule contract.",
+			DefaultSeverity:  rules.SeverityWarn,
+			Presets:          []rules.Preset{rules.PresetCorrectness},
 			MinimumGoVersion: "1.25",
-			Requirement: rules.RequireTypes,
-			NodeInterests: []rules.NodeKind{rules.NodeFile},
-			Categories: []rules.Category{rules.CategoryCorrectness},
+			Requirement:      rules.RequireTypes,
+			NodeInterests:    []rules.NodeKind{rules.NodeFile},
+			Categories:       []rules.Category{rules.CategoryCorrectness},
 			KnownLimitations: []string{
 				"The standard bools analyzer restricts reports to side-effect-free expression groups with a compile-time constant on one side of each comparison.",
 				"Equivalent expressions written in syntactically different forms are not matched.",
 			},
 			Examples: []rules.Example{
 				{
-					Title: "Use a satisfiable comparison chain",
+					Title:     "Use a satisfiable comparison chain",
 					Incorrect: "value == 1 && value == 2",
-					Correct: "value == 1 || value == 2",
+					Correct:   "value == 1 || value == 2",
 				},
 			},
 		},
@@ -320,9 +321,9 @@ func filterAnalyzerDiagnostics(
 	keep func(goanalysis.Diagnostic) bool,
 ) *goanalysis.Analyzer {
 	return &goanalysis.Analyzer{
-		Name: name,
-		Doc: upstream.Doc,
-		URL: upstream.URL,
+		Name:     name,
+		Doc:      upstream.Doc,
+		URL:      upstream.URL,
 		Requires: upstream.Requires,
 		Run: func(pass *goanalysis.Pass) (any, error) {
 			filtered := *pass
@@ -341,15 +342,15 @@ func selfAssignmentRule() (rules.Rule, error) {
 	return adaptStandardAnalyzer(
 		assign.Analyzer,
 		rules.Metadata{
-			ID: "self-assignment",
-			Summary: "detects assignments that leave a value unchanged",
-			Documentation: "A value assigned directly to itself has no effect and usually indicates a copied expression, a mistaken assignment target, or code left behind after a refactor. Glippy exposes the standard Go assign analyzer through its typed scheduler, deterministic diagnostics, suppressions, baselines, and fix-safety model.",
-			DefaultSeverity: rules.SeverityWarn,
-			Presets: []rules.Preset{rules.PresetCorrectness},
+			ID:               "self-assignment",
+			Summary:          "detects assignments that leave a value unchanged",
+			Documentation:    "A value assigned directly to itself has no effect and usually indicates a copied expression, a mistaken assignment target, or code left behind after a refactor. Glippy exposes the standard Go assign analyzer through its typed scheduler, deterministic diagnostics, suppressions, baselines, and fix-safety model.",
+			DefaultSeverity:  rules.SeverityWarn,
+			Presets:          []rules.Preset{rules.PresetCorrectness},
 			MinimumGoVersion: "1.25",
-			Requirement: rules.RequireTypes,
-			NodeInterests: []rules.NodeKind{rules.NodeFile},
-			Categories: []rules.Category{rules.CategoryCorrectness},
+			Requirement:      rules.RequireTypes,
+			NodeInterests:    []rules.NodeKind{rules.NodeFile},
+			Categories:       []rules.Category{rules.CategoryCorrectness},
 			KnownLimitations: []string{
 				"The rule follows the standard Go assign analyzer and intentionally excludes assignments whose evaluation can have observable effects, including map index expressions.",
 				"The removal fix is suggestion-only because deleting an assignment requires confirmation that the statement was not an intentional marker.",
@@ -357,18 +358,18 @@ func selfAssignmentRule() (rules.Rule, error) {
 			},
 			Examples: []rules.Example{
 				{
-					Title: "Assign the intended value",
+					Title:     "Assign the intended value",
 					Incorrect: "value = value",
-					Correct: "value = replacement",
+					Correct:   "value = replacement",
 				},
 			},
 		},
 		[]analysis.AnalyzerFixMapping{
 			{
-				Message: "Remove self-assignment",
-				Name: "remove-self-assignment",
+				Message:     "Remove self-assignment",
+				Name:        "remove-self-assignment",
 				Description: "remove the ineffective self-assignment",
-				Safety: rules.FixSuggestion,
+				Safety:      rules.FixSuggestion,
 			},
 		},
 	)
@@ -378,14 +379,14 @@ func copiedLockRule() (rules.Rule, error) {
 	return adaptStandardAnalyzer(
 		copylock.Analyzer,
 		rules.Metadata{
-			ID: "copied-lock",
-			Summary: "detects locks copied after first use",
-			Documentation: "Copying a value that contains sync.Mutex, sync.RWMutex, or another lock-like noCopy value can split synchronization state and make callers believe they coordinate through the same lock. Glippy adapts the standard Go copylocks analyzer across assignments, declarations, returns, calls, ranges, and value receivers.",
-			DefaultSeverity: rules.SeverityWarn,
-			Presets: []rules.Preset{rules.PresetCorrectness},
-			MinimumGoVersion: "1.25",
-			Requirement: rules.RequireTypes,
-			NodeInterests: []rules.NodeKind{rules.NodeFile},
+			ID:                   "copied-lock",
+			Summary:              "detects locks copied after first use",
+			Documentation:        "Copying a value that contains sync.Mutex, sync.RWMutex, or another lock-like noCopy value can split synchronization state and make callers believe they coordinate through the same lock. Glippy adapts the standard Go copylocks analyzer across assignments, declarations, returns, calls, ranges, and value receivers.",
+			DefaultSeverity:      rules.SeverityWarn,
+			Presets:              []rules.Preset{rules.PresetCorrectness},
+			MinimumGoVersion:     "1.25",
+			Requirement:          rules.RequireTypes,
+			NodeInterests:        []rules.NodeKind{rules.NodeFile},
 			RunDespiteTypeErrors: true,
 			Categories: []rules.Category{
 				rules.CategoryCorrectness,
@@ -397,9 +398,9 @@ func copiedLockRule() (rules.Rule, error) {
 			},
 			Examples: []rules.Example{
 				{
-					Title: "Keep lock-bearing values behind pointers",
+					Title:     "Keep lock-bearing values behind pointers",
 					Incorrect: "func clone(value *state) state { return *value }",
-					Correct: "func share(value *state) *state { return value }",
+					Correct:   "func share(value *state) *state { return value }",
 				},
 			},
 		},
@@ -411,24 +412,24 @@ func impossibleTypeAssertionRule() (rules.Rule, error) {
 	return adaptStandardAnalyzer(
 		ifaceassert.Analyzer,
 		rules.Metadata{
-			ID: "impossible-type-assertion",
-			Summary: "detects interface assertions that can never succeed",
-			Documentation: "An interface-to-interface assertion is impossible when no concrete type can implement both interfaces because they declare the same method with conflicting signatures. Such an assertion always panics in its single-result form and always fails in its comma-ok form.",
-			DefaultSeverity: rules.SeverityWarn,
-			Presets: []rules.Preset{rules.PresetCorrectness},
+			ID:               "impossible-type-assertion",
+			Summary:          "detects interface assertions that can never succeed",
+			Documentation:    "An interface-to-interface assertion is impossible when no concrete type can implement both interfaces because they declare the same method with conflicting signatures. Such an assertion always panics in its single-result form and always fails in its comma-ok form.",
+			DefaultSeverity:  rules.SeverityWarn,
+			Presets:          []rules.Preset{rules.PresetCorrectness},
 			MinimumGoVersion: "1.25",
-			Requirement: rules.RequireTypes,
-			NodeInterests: []rules.NodeKind{rules.NodeFile},
-			Categories: []rules.Category{rules.CategoryCorrectness},
+			Requirement:      rules.RequireTypes,
+			NodeInterests:    []rules.NodeKind{rules.NodeFile},
+			Categories:       []rules.Category{rules.CategoryCorrectness},
 			KnownLimitations: []string{
 				"The standard ifaceassert analyzer reports only conflicts it can prove from interface method sets.",
 				"Assertions to concrete types are already checked by the Go type checker and are not duplicated here.",
 			},
 			Examples: []rules.Example{
 				{
-					Title: "Assert compatible interfaces",
+					Title:     "Assert compatible interfaces",
 					Incorrect: "value.(interface{ Read(int) })",
-					Correct: "value.(interface{ Read() })",
+					Correct:   "value.(interface{ Read() })",
 				},
 			},
 		},
@@ -440,14 +441,14 @@ func httpResponseBeforeErrorRule() (rules.Rule, error) {
 	return adaptStandardAnalyzer(
 		httpresponse.Analyzer,
 		rules.Metadata{
-			ID: "http-response-before-error",
-			Summary: "detects HTTP responses used before their errors are checked",
-			Documentation: "An HTTP request may return a nil response with a non-nil error. Deferring response.Body.Close before checking that error can therefore dereference nil on the failure path and hide the original request failure.",
-			DefaultSeverity: rules.SeverityWarn,
-			Presets: []rules.Preset{rules.PresetCorrectness},
+			ID:               "http-response-before-error",
+			Summary:          "detects HTTP responses used before their errors are checked",
+			Documentation:    "An HTTP request may return a nil response with a non-nil error. Deferring response.Body.Close before checking that error can therefore dereference nil on the failure path and hide the original request failure.",
+			DefaultSeverity:  rules.SeverityWarn,
+			Presets:          []rules.Preset{rules.PresetCorrectness},
 			MinimumGoVersion: "1.25",
-			Requirement: rules.RequireTypes,
-			NodeInterests: []rules.NodeKind{rules.NodeFile},
+			Requirement:      rules.RequireTypes,
+			NodeInterests:    []rules.NodeKind{rules.NodeFile},
 			Categories: []rules.Category{
 				rules.CategoryCorrectness,
 				rules.CategorySafety,
@@ -458,9 +459,9 @@ func httpResponseBeforeErrorRule() (rules.Rule, error) {
 			},
 			Examples: []rules.Example{
 				{
-					Title: "Check the request error before using the response",
+					Title:     "Check the request error before using the response",
 					Incorrect: "response, err := http.Get(url)\ndefer response.Body.Close()\nif err != nil { return err }",
-					Correct: "response, err := http.Get(url)\nif err != nil { return err }\ndefer response.Body.Close()",
+					Correct:   "response, err := http.Get(url)\nif err != nil { return err }\ndefer response.Body.Close()",
 				},
 			},
 		},
@@ -472,14 +473,14 @@ func atomicUpdateAssignmentRule() (rules.Rule, error) {
 	return adaptStandardAnalyzer(
 		atomicanalyzer.Analyzer,
 		rules.Metadata{
-			ID: "atomic-update-assignment",
-			Summary: "detects atomic updates assigned back non-atomically",
-			Documentation: "Functions such as atomic.AddUint64 already update the pointed-to value atomically and return the new value. Assigning that return value back through the same pointer performs a second non-atomic write, defeating the synchronization contract and introducing a race.",
-			DefaultSeverity: rules.SeverityWarn,
-			Presets: []rules.Preset{rules.PresetCorrectness},
-			MinimumGoVersion: "1.25",
-			Requirement: rules.RequireTypes,
-			NodeInterests: []rules.NodeKind{rules.NodeFile},
+			ID:                   "atomic-update-assignment",
+			Summary:              "detects atomic updates assigned back non-atomically",
+			Documentation:        "Functions such as atomic.AddUint64 already update the pointed-to value atomically and return the new value. Assigning that return value back through the same pointer performs a second non-atomic write, defeating the synchronization contract and introducing a race.",
+			DefaultSeverity:      rules.SeverityWarn,
+			Presets:              []rules.Preset{rules.PresetCorrectness},
+			MinimumGoVersion:     "1.25",
+			Requirement:          rules.RequireTypes,
+			NodeInterests:        []rules.NodeKind{rules.NodeFile},
 			RunDespiteTypeErrors: true,
 			Categories: []rules.Category{
 				rules.CategoryCorrectness,
@@ -491,9 +492,9 @@ func atomicUpdateAssignmentRule() (rules.Rule, error) {
 			},
 			Examples: []rules.Example{
 				{
-					Title: "Use the atomic update without a second write",
+					Title:     "Use the atomic update without a second write",
 					Incorrect: "*value = atomic.AddUint64(value, 1)",
-					Correct: "atomic.AddUint64(value, 1)",
+					Correct:   "atomic.AddUint64(value, 1)",
 				},
 			},
 		},
@@ -528,10 +529,10 @@ func adaptStandardAnalyzerWithFactExecution(
 	adapted, err := analysis.AdaptAnalyzer(
 		analyzer,
 		analysis.AnalyzerAdapterOptions{
-			Metadata: metadata,
-			SuggestedFixes: fixes,
-			ReadOnlyAudited: true,
-			DependencyFactFilter: filter,
+			Metadata:              metadata,
+			SuggestedFixes:        fixes,
+			ReadOnlyAudited:       true,
+			DependencyFactFilter:  filter,
 			ExternalFactExecution: external,
 		},
 	)
