@@ -45,6 +45,7 @@ the documented compatibility policy.
 - [domain/typed-identifier](#domaintyped-identifier)
 - [duplicate-condition](#duplicate-condition)
 - [empty-branch](#empty-branch)
+- [empty-deprecation-notice](#empty-deprecation-notice)
 - [errors-as-target](#errors-as-target)
 - [errors-is-arguments](#errors-is-arguments)
 - [exact-suffix-as-cutset](#exact-suffix-as-cutset)
@@ -2071,6 +2072,62 @@ if ready {}
 
 ```go
 if ready { run() }
+```
+
+## empty-deprecation-notice
+
+detects deprecation paragraphs with no explanation
+
+A doc comment paragraph that begins with Deprecated: marks the identifier as deprecated for go doc,
+gopls, and staticcheck, which show the rest of the paragraph to every caller. A paragraph that holds
+only Deprecated: tells callers to move away without saying what to use instead or why, so each
+caller has to rediscover the replacement.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only doc comments of the package clause, declarations, type and value specifications, and struct
+  fields and interface methods are inspected.
+- A notice whose text starts on the line after Deprecated: is not reported, although deprecation
+  tooling expects the text on the same line.
+- No fix is offered because the replacement or reason is a maintainer decision.
+
+### Example: Name the replacement
+
+**Incorrect**
+
+```go
+// Open opens path.
+//
+// Deprecated:
+func Open(path string) (*File, error)
+```
+
+**Correct**
+
+```go
+// Open opens path.
+//
+// Deprecated: Use OpenFile, which reports permission errors.
+func Open(path string) (*File, error)
 ```
 
 ## errors-as-target

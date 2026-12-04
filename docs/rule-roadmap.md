@@ -431,7 +431,7 @@ reusable `go-*` modules.
 | 8 | `approximate-math-constant` | `approx_constant` | style | 1 |
 | 9 | `undocumented-must-call` | `undocumented_may_panic_call` | restriction | 1 production site |
 | 10 | `redundant-full-slice` | `unnecessary_as_slice` | style | near 0 once typed |
-| 11 | `empty-deprecation-notice` | `deprecated_attributes_without_note` | pedantic | 0 |
+| 11 | `empty-deprecation-notice` | `deprecated_attributes_without_note` | pedantic | 0 of 300 `Deprecated:` lines; admitted to pedantic, see [record](research/empty-deprecation-notice-rule-admission-2026-12-04.md) |
 
 The top-ranked ports are implemented one rule per pull request after the
 policy group consolidation. Each still needs its own admission record.
