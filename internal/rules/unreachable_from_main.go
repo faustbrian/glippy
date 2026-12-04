@@ -50,7 +50,7 @@ func (unreachableFromMainRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"Reachability is judged from the main packages in the load, so lint the whole module; a load without a main package reports nothing, and a load that omits some main packages reports what only those reach. A configured root in a loaded package that matches no function is an error.",
+			"Reachability is judged from the main packages in the load, so lint the whole module; a load without a main package reports nothing, and a load that omits some main packages reports what only those reach. A configured root in a loaded package that matches no function is reported on that package.",
 			"Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are not seen; list such entry points in roots.",
 			"The result holds for one GOOS, GOARCH, and build-tag configuration; code used only under other tags is reported.",
 			"Only modules that contain a main package are judged, and the exported functions and methods of their public, non-main packages count as entry points, so internal code used only by that API is not reported.",
@@ -71,9 +71,6 @@ func (unreachableFromMainRule) Metadata() Metadata {
 func (unreachableFromMainRule) RunPackage(ctx *PackageContext) ([]PackageFinding, error) {
 	if ctx == nil || ctx.Info() == nil || ctx.Package() == nil || ctx.FileSet() == nil {
 		return nil, fmt.Errorf("unreachable-from-main requires type information")
-	}
-	if !internalPackagePath(ctx.Package().Path()) {
-		return []PackageFinding{}, nil
 	}
 	includeTests, _ := ctx.BooleanOption("include-tests")
 	roots, _ := ctx.StringsOption("roots")
@@ -97,7 +94,13 @@ func (unreachableFromMainRule) RunPackage(ctx *PackageContext) ([]PackageFinding
 	if !reachability.analyzed || !reachability.mainModules[packageModulePath(ctx)] {
 		return []PackageFinding{}, nil
 	}
-	findings := make([]PackageFinding, 0)
+	findings, err := unmatchedRootFindings(
+		ctx,
+		reachability.unmatchedRoots[ctx.Package().Path()],
+	)
+	if err != nil || !internalPackagePath(ctx.Package().Path()) {
+		return findings, err
+	}
 	for _, file := range ctx.Files() {
 		if !file.Target() ||
 			file.Syntax() == nil ||
@@ -148,6 +151,47 @@ func (unreachableFromMainRule) RunPackage(ctx *PackageContext) ([]PackageFinding
 	return findings, nil
 }
 
+// unmatchedRootFindings reports configured roots that name this package but
+// match none of its functions, at the package clause of its first non-test
+// target file, so a stale root does not silently keep reporting.
+func unmatchedRootFindings(ctx *PackageContext, roots []string) ([]PackageFinding, error) {
+	findings := make([]PackageFinding, 0, len(roots))
+	if len(roots) == 0 {
+		return findings, nil
+	}
+	for _, file := range ctx.Files() {
+		if !file.Target() ||
+			file.Syntax() == nil ||
+			file.Source() == nil ||
+			strings.HasSuffix(file.Source().Path(), "_test.go") {
+			continue
+		}
+		range_, err := file.Range(file.Syntax().Name)
+		if err != nil {
+			return nil, err
+		}
+		for _, root := range roots {
+			findings = append(
+				findings,
+				PackageFinding{
+					File: file,
+					Finding: Finding{
+						MessageKey: "unmatched-root",
+						Message: fmt.Sprintf(
+							"configured root %q matches no function in this package",
+							root,
+						),
+						Range: range_,
+						Help: "correct or remove the entry in the rule's roots option",
+					},
+				},
+			)
+		}
+		return findings, nil
+	}
+	return findings, nil
+}
+
 func unreachableFunctionDescription(function *types.Func) (string, string) {
 	signature, _ := function.Type().(*types.Signature)
 	if signature == nil || signature.Recv() == nil {
@@ -192,6 +236,9 @@ type mainReachability struct {
 	analyzed bool
 	mainModules map[string]bool
 	reachable map[mainReachabilityKey]bool
+	// unmatchedRoots maps a loaded package path to the configured roots that
+	// name it but match no function in it.
+	unmatchedRoots map[string][]string
 }
 
 // analyzeMainReachability builds SSA for the whole program and returns the
@@ -305,6 +352,9 @@ func analyzeMainReachability(
 			ssaPackage.Func("init") != nil {
 			roots = append(roots, ssaPackage.Func("init"))
 		}
+		if library {
+			roots = append(roots, exportedMethodRoots(program, view.Package())...)
+		}
 		for _, syntax := range viewSyntax(view) {
 			testFile := strings.HasSuffix(
 				fileSet.PositionFor(syntax.Pos(), false).Filename,
@@ -334,20 +384,18 @@ func analyzeMainReachability(
 					continue
 				}
 				rootPositions = append(rootPositions, function.Name.Pos())
-				if value := program.FuncValue(object);
-					value != nil && value.TypeParams().Len() == 0 {
-					roots = append(roots, value)
-				}
+				roots = append(roots, concreteRoots(program.FuncValue(object))...)
 			}
 		}
 	}
+	unmatchedRoots := make(map[string][]string)
 	for root := range rootSet {
-		if !matchedRoots[root] && loadedPaths[rootPackagePath(root)] {
-			return nil, fmt.Errorf(
-				"unreachable-from-main root %q matches no function in its loaded package",
-				root,
-			)
+		if path := rootPackagePath(root); !matchedRoots[root] && loadedPaths[path] {
+			unmatchedRoots[path] = append(unmatchedRoots[path], root)
 		}
+	}
+	for path := range unmatchedRoots {
+		slices.Sort(unmatchedRoots[path])
 	}
 	result := rta.Analyze(roots, false)
 	reachable := make(map[mainReachabilityKey]bool, len(result.Reachable) + len(rootPositions))
@@ -365,7 +413,101 @@ func analyzeMainReachability(
 		analyzed: true,
 		mainModules: mainModules,
 		reachable: reachable,
+		unmatchedRoots: unmatchedRoots,
 	}, nil
+}
+
+// concreteRoots returns the function itself when it has no type parameters.
+// A generic function has no callable instance of its own, so it returns the
+// non-generic functions its body, and the bodies of its generic callees and
+// closures, call or reference, which callers would reach through any
+// instantiation.
+func concreteRoots(function *ssa.Function) []*ssa.Function {
+	if function == nil {
+		return nil
+	}
+	if function.TypeParams().Len() == 0 {
+		return []*ssa.Function{function}
+	}
+	roots := make([]*ssa.Function, 0)
+	seen := map[*ssa.Function]bool{function: true}
+	pending := []*ssa.Function{function}
+	for len(pending) != 0 {
+		current := pending[len(pending) - 1]
+		pending = pending[:len(pending) - 1]
+		visit := func(candidate *ssa.Function) {
+			if candidate == nil || seen[candidate] {
+				return
+			}
+			seen[candidate] = true
+			// An instantiation over the caller's type parameters has no body of
+			// its own; its generic origin holds the callees.
+			if origin := candidate.Origin();
+				origin != nil && len(candidate.Blocks) == 0 {
+				pending = append(pending, origin)
+				return
+			}
+			if candidate.TypeParams().Len() == 0 && candidate.Parent() == nil {
+				roots = append(roots, candidate)
+				return
+			}
+			pending = append(pending, candidate)
+		}
+		for _, anonymous := range current.AnonFuncs {
+			visit(anonymous)
+		}
+		for _, block := range current.Blocks {
+			for _, instruction := range block.Instrs {
+				if call, ok := instruction.(ssa.CallInstruction); ok {
+					visit(call.Common().StaticCallee())
+				}
+				for _, operand := range instruction.Operands(nil) {
+					if operand == nil {
+						continue
+					}
+					if referenced, ok := (*operand).(*ssa.Function); ok {
+						visit(referenced)
+					}
+				}
+			}
+		}
+	}
+	return roots
+}
+
+// exportedMethodRoots returns the concrete exported methods, including
+// promoted ones, of the exported types and type aliases a public package
+// declares.
+func exportedMethodRoots(program *ssa.Program, package_ *types.Package) []*ssa.Function {
+	roots := make([]*ssa.Function, 0)
+	scope := package_.Scope()
+	for _, name := range scope.Names() {
+		typeName, ok := scope.Lookup(name).(*types.TypeName)
+		if !ok || !typeName.Exported() {
+			continue
+		}
+		type_ := types.Unalias(typeName.Type())
+		if named, isNamed := type_.(*types.Named);
+			isNamed && named.TypeParams().Len() != 0 {
+			continue
+		}
+		if types.IsInterface(type_) {
+			continue
+		}
+		for _, receiver := range []types.Type{type_, types.NewPointer(type_)} {
+			methods := program.MethodSets.MethodSet(receiver)
+			for selection := range methods.Methods() {
+				if !selection.Obj().Exported() {
+					continue
+				}
+				roots = append(
+					roots,
+					concreteRoots(program.MethodValue(selection))...,
+				)
+			}
+		}
+	}
+	return roots
 }
 
 func viewSyntax(view PackageDependency) []*ast.File {

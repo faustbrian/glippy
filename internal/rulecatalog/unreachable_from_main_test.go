@@ -222,31 +222,43 @@ func TestUnreachableFromMainAcceptsPrintedRootsAndRejectsUnknownRoots(t *testing
 	if !reflect.DeepEqual(got, []string{}) {
 		t.Fatalf("unreachable-from-main printed-root diagnostics = %q", got)
 	}
-	registry, err := rulecatalog.NewRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := t.TempDir()
-	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/app\n\ngo 1.25.0\n")
-	for name, content := range unreachableFromMainModule {
-		writeFixture(t, filepath.Join(root, filepath.FromSlash(name)), content)
-	}
-	_, err = analysis.RunPackages(
-		context.Background(),
-		registry,
-		unreachableFromMainOptions(
-			false,
-			[]string{"example.com/app/internal/service.Missing"},
-		),
-		analysis.PackageLoadOptions{
-			Dir: root,
-			Patterns: []string{"./..."},
-			Tests: true,
-			ModuleMode: analysis.ModuleReadonly,
-		},
+	result := runUnreachableFromMain(
+		t,
+		unreachableFromMainModule,
+		false,
+		[]string{"example.com/app/internal/service.Missing"},
 	)
-	if err == nil {
-		t.Fatal("unreachable-from-main accepted a root that matches no function")
+	var unmatched []string
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			if diagnostic.MessageKey == "unmatched-root" {
+				unmatched = append(
+					unmatched,
+					filepath.Base(file.Path) + ": " + diagnostic.Message,
+				)
+			}
+		}
+	}
+	want := []string{
+		"service.go: configured root \"example.com/app/internal/service.Missing\" matches no function in this package",
+	}
+	if !reflect.DeepEqual(unmatched, want) {
+		t.Fatalf("unreachable-from-main unmatched roots = %q, want %q", unmatched, want)
+	}
+}
+
+func TestUnreachableFromMainRootsGenericAndPromotedPublicAPI(t *testing.T) {
+	t.Parallel()
+
+	module := map[string]string{
+		"cmd/tool/main.go": "package main\n\nfunc main() {}\n",
+		"api/api.go": "package api\n\nimport \"example.com/app/internal/store\"\n\nfunc Map[T any](value T) T { store.Convert(); return value }\n\ntype Client struct{ store.Engine }\n\ntype Pool = store.Pool\n\ntype Box[T any] struct{ value T }\n\nfunc (b Box[T]) Get() T { store.Boxed(); return b.value }\n",
+		"internal/store/store.go": "package store\n\nfunc Convert() {}\n\nfunc Boxed() {}\n\ntype Engine struct{}\n\nfunc (Engine) Start() {}\n\ntype Pool struct{}\n\nfunc (*Pool) Drain() {}\n\nfunc Dead() {}\n",
+	}
+	got := unreachableFromMainMessages(t, module, false, nil)
+	want := []string{"store.go: function Dead is not reachable from any main package"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unreachable-from-main public API diagnostics = %q, want %q", got, want)
 	}
 }
 

@@ -46,9 +46,13 @@ Only modules that contain a main package are judged, so a library module in
 the same workspace load is never reported. Within such a module, the exported
 functions and methods of exported types in public, non-main packages are also
 roots, because other modules may call them; `deadcode` does not root them and
-reports internal code that only that API uses. A configured root in a loaded
-package that matches no function is an error rather than a silent no-op, and
-the `(*Type).Method` spelling the rule prints is accepted. As in `deadcode`,
+reports internal code that only that API uses. The roots include methods
+promoted into exported types and type aliases from embedded internal types,
+and, because a generic function has no callable instance of its own, the
+concrete functions a generic API function or method calls or references. A
+configured root in a loaded package that matches no function is reported on
+that package instead of being ignored, without aborting the run, and the
+`(*Type).Method` spelling the rule prints is accepted. As in `deadcode`,
 RTA treats the methods of types converted to interfaces as reachable when a
 matching dynamic call or reflection could reach them.
 
@@ -67,6 +71,8 @@ These do not report, and each has a fixture: functions reached from `main`,
 methods called through an interface value, methods of types converted to an
 interface, called generic functions, unexported functions, generated files,
 packages outside `internal`, internal code used by the module's public API,
+including generic API functions and methods promoted through embedding and
+aliases,
 configured roots in both spellings, functions reached from tests with
 `include-tests`, a module with no main package, a library module beside an
 application in one workspace, and a program with type errors. A type error

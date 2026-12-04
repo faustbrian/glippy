@@ -9207,7 +9207,8 @@ None.
 
 - Reachability is judged from the main packages in the load, so lint the whole module; a load
   without a main package reports nothing, and a load that omits some main packages reports what only
-  those reach. A configured root in a loaded package that matches no function is an error.
+  those reach. A configured root in a loaded package that matches no function is reported on that
+  package.
 - Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are
   not seen; list such entry points in roots.
 - The result holds for one GOOS, GOARCH, and build-tag configuration; code used only under other
