@@ -248,6 +248,7 @@ unnecessary-sprintf	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unreachable-code	default=warn	presets=correctness	tier=control-flow	fixes=suggestion
 unreachable-from-main	default=warn	presets=restriction	tier=types	fixes=none
 unsafe-host-port	default=warn	presets=correctness	tier=types	fixes=suggestion
+unsupported-marshal	default=warn	presets=suspicious	tier=types	fixes=none
 unused-identifier	default=warn	presets=restriction	tier=types	fixes=none
 unused-interface-or-generic	default=warn	presets=restriction	tier=types	fixes=none
 unused-result	default=warn	presets=correctness	tier=types	fixes=none

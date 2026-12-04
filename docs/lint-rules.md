@@ -259,6 +259,7 @@ the documented compatibility policy.
 - [unreachable-code](#unreachable-code)
 - [unreachable-from-main](#unreachable-from-main)
 - [unsafe-host-port](#unsafe-host-port)
+- [unsupported-marshal](#unsupported-marshal)
 - [unused-identifier](#unused-identifier)
 - [unused-interface-or-generic](#unused-interface-or-generic)
 - [unused-result](#unused-result)
@@ -14705,6 +14706,71 @@ net.Dial("tcp", fmt.Sprintf("%s:%d", host, port))
 
 ```go
 net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+```
+
+## unsupported-marshal
+
+detects json and xml encoding of channels, functions, and other unsupported types
+
+encoding/json and encoding/xml cannot encode channels and functions, and encoding/json cannot encode
+maps whose keys are neither basic types nor text marshalers. Passing a value that is or reaches such
+a type through exported fields returns an error at run time every time. Staticcheck reports the same
+mistake as SA1026, and this rule follows its static model of both encoders: field visibility, tags,
+embedding, Marshaler and TextMarshaler implementations, and pointer receivers that only apply to
+addressable values.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct calls to json.Marshal, json.MarshalIndent, xml.Marshal, xml.MarshalIndent, and the
+  Encode methods of json.Encoder and xml.Encoder are checked, on the static type of the argument.
+- An argument of interface type is not checked, because its dynamic type is unknown; Staticcheck
+  also follows an explicit conversion to an interface, such as json.Marshal(any(ch)), and a local
+  variable back to its concrete value.
+- Complex numbers are not reported, as in Staticcheck, although encoding/json rejects them.
+- Where Staticcheck does not terminate, an xml inner-XML field of a self-referential pointer type is
+  reported as a cyclic type, and a comment field of such a type or a struct that embeds itself
+  through a pointer stops the check without a report.
+- For xml, a struct tag error, or a comment field that is not a byte slice or array, stops the check
+  without a report, as in Staticcheck; go vet's structtag check covers the tags.
+
+### Example: Exclude fields that cannot be encoded
+
+**Incorrect**
+
+```go
+type Job struct {
+	Done chan struct{}
+}
+json.Marshal(job)
+```
+
+**Correct**
+
+```go
+type Job struct {
+	Done chan struct{} `json:"-"`
+}
+json.Marshal(job)
 ```
 
 ## unused-identifier
