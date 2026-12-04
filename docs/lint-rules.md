@@ -6248,9 +6248,9 @@ use(value)
 
 detects s[:] on a value that is already a slice or string
 
-Slicing an array with a[:] produces a slice, but slicing a slice or string with s[:] returns a value
-of the same type with the same pointer, length, and capacity. The expression changes nothing and
-suggests to readers that a copy or a conversion happens.
+Slicing an array with a[:] produces a slice, but slicing a slice with s[:] returns the same slice,
+with the same type, pointer, length, and capacity, and slicing a string with s[:] returns the same
+string. The expression changes nothing and suggests to readers that a copy or a conversion happens.
 
 - Default severity: `warn`
 - Presets: `style`
@@ -6277,6 +6277,8 @@ None.
   a slice.
 - Constant strings are not reported because slicing makes the expression non-constant.
 - A diagnostic has no automatic fix when removing the slice brackets would discard a comment.
+- In a chain such as s[:][:], only the innermost redundant slice is reported, so each fix applies
+  without overlapping another; the next run reports the rest.
 
 ### Example: Use the slice directly
 

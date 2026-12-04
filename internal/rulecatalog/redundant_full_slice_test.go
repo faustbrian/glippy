@@ -35,9 +35,16 @@ func run(data []byte, aliased bytesAlias, list names, text string, tag label, ne
 	_ = (*pointer)[:]
 	_ = values()[:]
 	_ = data[:][:]
+	_ = (data /* keep */)[:]
 }
 
 func use(value []byte) {}
+
+func generic[E any](s []E) []E { return s[:] }
+
+type List[E any] []E
+
+func instantiated(list List[int]) List[int] { return list[:] }
 `
 	result := runOnePedanticRule(t, "redundant-full-slice", input)
 	want := []struct {
@@ -54,7 +61,9 @@ func use(value []byte) {}
 		{expression: "(*pointer)[:]", replacement: "(*pointer)", kind: "slice"},
 		{expression: "values()[:]", replacement: "values()", kind: "slice"},
 		{expression: "data[:]", replacement: "data", kind: "slice"},
-		{expression: "data[:][:]", replacement: "data[:]", kind: "slice"},
+		{expression: "(data /* keep */)[:]", replacement: "(data /* keep */)", kind: "slice"},
+		{expression: "s[:]", replacement: "s", kind: "slice"},
+		{expression: "list[:]", replacement: "list", kind: "slice"},
 	}
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
 		t.Fatalf("redundant-full-slice result = %#v", result)
@@ -67,14 +76,7 @@ func use(value []byte) {}
 			t.Fatalf("missing expression %q", expected.expression)
 		}
 		start += searchFrom
-		if index == len(want) - 2 {
-			// The inner data[:] of data[:][:] is reported first, and the
-			// outer expression starts at the same offset.
-			start = strings.Index(input, "data[:][:]")
-			searchFrom = start
-		} else {
-			searchFrom = start + len(expected.expression)
-		}
+		searchFrom = start + len(expected.expression)
 		end := start + len(expected.expression)
 		if diagnostic.RuleID != "redundant-full-slice" ||
 			diagnostic.MessageKey != "redundant-full-slice" ||
@@ -123,7 +125,6 @@ func run(data []byte, array [4]int, pointer *[4]int, named digest, text string) 
 	_ = text[1:]
 	_ = constant[:]
 	_ = "literal"[:]
-	_ = [3]int{1, 2, 3}
 }
 `
 	result := runOnePedanticRule(t, "redundant-full-slice", input)
@@ -140,17 +141,26 @@ func TestRedundantFullSliceWithholdsFixThatWouldDropComments(t *testing.T) {
 func run(data []byte) []byte {
 	return data[ /* everything */ :]
 }
+
+func between(data []byte) []byte {
+	return data /* c */ [:]
+}
 `
 	result := runOnePedanticRule(t, "redundant-full-slice", input)
-	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 1 {
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 2 {
 		t.Fatalf("redundant-full-slice comment result = %#v", result)
 	}
-	diagnostic := result.Files[0].Diagnostics[0]
-	if len(diagnostic.Fixes) != 0 ||
-		len(diagnostic.WithheldFixes) != 1 ||
-		diagnostic.WithheldFixes[0].Name != "remove-full-slice" ||
-		diagnostic.WithheldFixes[0].Reason != rules.FixWithheldComments {
-		t.Fatalf("redundant-full-slice comment diagnostic = %#v", diagnostic)
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		if len(diagnostic.Fixes) != 0 ||
+			len(diagnostic.WithheldFixes) != 1 ||
+			diagnostic.WithheldFixes[0].Name != "remove-full-slice" ||
+			diagnostic.WithheldFixes[0].Reason != rules.FixWithheldComments {
+			t.Fatalf(
+				"redundant-full-slice comment diagnostic[%d] = %#v",
+				index,
+				diagnostic,
+			)
+		}
 	}
 }
 

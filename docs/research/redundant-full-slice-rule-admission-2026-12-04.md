@@ -9,9 +9,9 @@ process(values[:])
 ```
 
 Slicing an array with `a[:]` produces a slice, which is why the form is
-common. On a slice or a string, `s[:]` returns a value of the same type with
-the same pointer, length and capacity, so the brackets only suggest a copy or
-conversion that does not happen. This is the Go form of clippy's
+common. On a slice, `s[:]` returns the same slice, with the same type,
+pointer, length and capacity, and on a string it returns the same string, so
+the brackets only suggest a copy or conversion that does not happen. This is the Go form of clippy's
 `unnecessary_as_slice`, recorded as planned in the
 [clippy catch-up review](clippy-catch-up-2026-12-03.md).
 
@@ -19,8 +19,11 @@ conversion that does not happen. This is the Go form of clippy's
 
 The compiler accepts the expression. `go vet` does not report it, and
 gofmt's `-s` simplification only shortens `s[a:len(s)]` to `s[a:]`.
-Staticcheck has no check for a full slice of a slice. No Glippy rule covers
-it.
+Staticcheck has no check for a full slice of a slice. gocritic's `unslice`
+check, which is enabled by default, reports the same shape, and gocritic runs
+in the checkout, document, forex and rate applications. The other
+applications, the reusable modules and Glippy users have no such check, and
+no Glippy rule covers it.
 
 ## Contract
 
@@ -41,7 +44,9 @@ These do not report, and each has a fixture: arrays, including digest arrays
 returned by `sha256.Sum256`, defined array types, pointers to arrays, partial
 slices such as `s[1:]`, `s[:2]` and `s[0:]`, `s[:len(s)]`, three-index
 slices, constant strings and string literals, and type parameters constrained
-to slices or to strings and byte slices.
+to slices or to strings and byte slices. Positive fixtures also cover a concrete
+slice inside a generic function, an instantiated generic slice type, and a
+comment inside a parenthesized operand, where the fix is kept.
 
 ## False-Positive Boundary
 
@@ -68,7 +73,9 @@ later, and honors ordinary suppressions.
 The safe fix `remove-full-slice` replaces `x[:]` with the operand's source
 text. The operand of a slice expression is already a primary expression, so
 it needs no parentheses. The fix is withheld when a comment inside the
-brackets would be lost.
+brackets, or between the operand and the brackets, would be lost. In a chain
+such as `s[:][:]` only the innermost redundant slice is reported, so no two
+fixes overlap; the next run reports what remains.
 
 ## Frequency, Cost, And Dogfood
 
@@ -77,6 +84,8 @@ The catch-up prototype counted 5,808 syntactic `x[:]` expressions, and 24 of
 modules under the private application monorepo's applications and the
 reusable `go-*` modules reported nothing; 146 modules loaded with full type
 information, and 3 were skipped because their packages did not type-check.
+Part of that zero is existing enforcement: gocritic `unslice` already runs in
+four of the applications.
 The rule is preventive: it keeps the form from appearing when a value changes
 from an array to a slice.
 
