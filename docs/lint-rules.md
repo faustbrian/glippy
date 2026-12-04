@@ -67,6 +67,7 @@ the documented compatibility policy.
 - [finalizer-captures-object](#finalizer-captures-object)
 - [goroutine-without-recover](#goroutine-without-recover)
 - [http-canonical-header-key](#http-canonical-header-key)
+- [http-error-without-return](#http-error-without-return)
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
 - [http-response-body-used-after-close](#http-response-body-used-after-close)
@@ -3408,6 +3409,69 @@ value := header["content-type"]
 
 ```go
 value := header["Content-Type"]
+```
+
+## http-error-without-return
+
+detects handlers that keep using the response writer after http.Error
+
+http.Error writes the status line and an error body, but it does not stop the handler. Code after it
+that writes to the same ResponseWriter appends a second body to the error response, and a later
+WriteHeader call only logs "superfluous response.WriteHeader". The client receives a 500 with the
+success payload glued on, or a success body it should never have seen. Return right after
+http.Error.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only http.Error statements whose writer argument is a plain variable are checked, and a later use
+  means any mention of that variable, including in a function literal, except reads of its struct
+  fields.
+- The statements that run next are followed through the rest of the block, into the next case on
+  fallthrough, out of the enclosing or labeled statement on break, and out of enclosing if, switch,
+  select, and plain blocks; a loop body that ends lets the loop continue, so the rule stops there,
+  and it stops at return, continue, goto, panic, os.Exit, and log.Fatal calls.
+- A compound statement that mentions the writer in any branch counts as a use, even when that branch
+  cannot run after the error.
+- No fix is offered because whether to return or restructure the handler is a program decision.
+
+### Example: Return after writing the error
+
+**Incorrect**
+
+```go
+if err != nil {
+	http.Error(w, err.Error(), http.StatusBadRequest)
+}
+json.NewEncoder(w).Encode(result)
+```
+
+**Correct**
+
+```go
+if err != nil {
+	http.Error(w, err.Error(), http.StatusBadRequest)
+	return
+}
+json.NewEncoder(w).Encode(result)
 ```
 
 ## http-response-before-error
