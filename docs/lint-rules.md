@@ -89,6 +89,7 @@ the documented compatibility policy.
 - [lifecycle/no-init](#lifecycleno-init)
 - [lifecycle/no-process-control](#lifecycleno-process-control)
 - [lifecycle/transaction-rollback](#lifecycletransaction-rollback)
+- [lifecycle/unbounded-goroutine-fanout](#lifecycleunbounded-goroutine-fanout)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
@@ -4389,6 +4390,78 @@ return tx.Commit()
 tx, err := db.BeginTx(ctx, nil)
 if err != nil { return err }
 defer tx.Rollback()
+```
+
+## lifecycle/unbounded-goroutine-fanout
+
+Loop-driven goroutine launches can make concurrency scale with untrusted or unbounded work.
+
+Loop-driven goroutine launches can make concurrency scale with untrusted or unbounded work. Use a
+fixed worker pool, a proven bounded semaphore, or synchronous per-iteration completion.
+
+goroutine-fanout lists exact packages or /... trees with a max-static from 1 through 1024. Nested
+loop bounds are multiplied; constant integer ranges, arrays, literal slices and maps, constant
+strings, and canonical counter loops are static. Runtime-sized slices, maps, channels, and counters,
+infinite loops, and static products above max-static are reported. Immediately invoked
+function-literal statements and deferred function literals are followed. A positive
+sync.WaitGroup.Add before the launch with Done in the closure and Wait before the next iteration, or
+a statically sized buffered-channel token sent before the launch and received by a deferred closure,
+is accepted when its bound is within max-static.
+
+loop-capture remains authoritative for loop-variable capture and waitgroup-misuse for WaitGroup.Add
+inside launched goroutines (go-analysis defers to go vet loopclosure and Staticcheck SA2000);
+waitgroup-misuse does not report launches nested in loops. This rule owns configured fan-out bounds,
+so keep both enabled.
+
+Configured by [lint.policy] `goroutine-fanout`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Launches through named helpers or spawner APIs such as errgroup.Group.Go are not recognized, and
+  loops inside function literals that are passed to calls, returned, assigned, launched with go,
+  stored, or used in package-level initializers are not analyzed.
+- The accepted WaitGroup and buffered-channel forms are matched syntactically and do not prove
+  release on every path.
+- Limiters other than the WaitGroup and buffered-channel forms need a reviewed suppression.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Use a fixed worker count
+
+**Incorrect**
+
+```go
+for _, item := range request.Items {
+	go process(item)
+}
+```
+
+**Correct**
+
+```go
+for range 8 {
+	go worker(jobs)
+}
 ```
 
 ## lock-held-across-blocking-call
