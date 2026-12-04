@@ -49,6 +49,7 @@ http-response-body-used-after-close	default=warn	presets=suspicious	tier=control
 http/client-timeout	default=warn	presets=policy	tier=types	fixes=none
 http/no-default-client	default=warn	presets=policy	tier=types	fixes=none
 identical-branches	default=warn	presets=suspicious,pedantic	tier=syntax	fixes=none
+if-as-logical-operator	default=warn	presets=pedantic	tier=types	fixes=none
 ignored-append-result	default=warn	presets=suspicious	tier=types	fixes=none
 impossible-comparison	default=warn	presets=correctness	tier=types	fixes=none
 impossible-interface-nil-comparison	default=warn	presets=correctness	tier=types	fixes=none
@@ -83,6 +84,7 @@ lifecycle/unbounded-goroutine-fanout	default=warn	presets=policy	tier=types	fixe
 lock-held-across-blocking-call	default=warn	presets=suspicious	tier=control-flow	fixes=none
 lock-not-released	default=warn	presets=suspicious	tier=control-flow	fixes=none
 loop-capture	default=warn	presets=correctness	tier=types	fixes=none
+manual-hypot	default=warn	presets=suspicious	tier=types	fixes=none
 manual-min-max	default=warn	presets=pedantic	tier=types	fixes=none
 messaging/outbox-only	default=warn	presets=policy	tier=types	fixes=none
 mismatched-bit-width	default=warn	presets=suspicious	tier=types	fixes=none

@@ -22,8 +22,9 @@ compares the constant with the function's width. No Glippy rule covers it.
 ## Contract
 
 The rule reports a subtraction whose left operand is a standard width, 8,
-16, 32, or 64, written as an integer literal expression such as `64` or
-`2*32`, and whose right operand is a direct `math/bits` call of
+16, 32, or 64, built from integer literals, arithmetic, and constants of the
+analyzed package whose own explicit initializers are built the same way, such
+as `64`, `2*32`, or `wide` after `const wide = 64`, and whose right operand is a direct `math/bits` call of
 `LeadingZeros`, `LeadingZeros8`, `LeadingZeros16`, `LeadingZeros32`, or
 `LeadingZeros64`, when the width differs from the function's width. The range
 is the whole subtraction, and the help names the matching `bits.LenN`
@@ -32,8 +33,11 @@ function.
 A report must not depend on where Glippy runs. go/types evaluates constants
 for the analysis target, so `bits.UintSize`, `strconv.IntSize`, a local
 constant derived from them, `32 << (^uint(0) >> 63)`, and `unsafe.Sizeof`
-all change with the word size. The rule therefore accepts only integer
-literal expressions as widths and does not follow named constants.
+all change with the word size. The rule therefore follows only constants
+declared in the analyzed package with an explicit literal initializer, never
+constants from other packages, `iota` sequences, or constants that repeat an
+earlier specification implicitly; a cycle guard stops at malformed constant
+cycles.
 `bits.LeadingZeros` takes a `uint`, whose width is 32 or 64 depending on the
 target, so it is reported only for widths 8 and 16. Aliased and dot imports
 and parenthesized calls count.
@@ -41,8 +45,8 @@ and parenthesized calls count.
 ## Near Misses
 
 These do not report, and each has a fixture: matching widths; `uint` forms
-with 32 or 64; named constants, including ones built from `bits.UintSize`,
-`strconv.IntSize`, a word-size shift idiom, and `unsafe.Sizeof`; non-standard
+with 32 or 64; widths built from `bits.UintSize`, `strconv.IntSize`, a
+word-size shift idiom, `unsafe.Sizeof`, or an `iota` sequence; non-standard
 widths such as 48 and 128; non-constant widths and operands; addition and
 reversed operands; zero and negative constants; `TrailingZeros`; look-alike
 methods, local functions, and function values.

@@ -22,8 +22,14 @@ import (
 	mb "math/bits"
 )
 
+const wide = 64
+
+const half = wide / 2
+
 func lengths(a uint8, b uint16, c uint32, d uint64, e uint) []int {
 	return []int{
+		wide - bits.LeadingZeros32(c),
+		half - bits.LeadingZeros64(d),
 		64 - bits.LeadingZeros32(c),
 		32 - bits.LeadingZeros64(d),
 		16 - bits.LeadingZeros8(a),
@@ -42,6 +48,8 @@ func lengths(a uint8, b uint16, c uint32, d uint64, e uint) []int {
 		"mismatched-bit-width",
 		"mismatched-bit-width",
 		[]string{
+			"wide - bits.LeadingZeros32(c)",
+			"half - bits.LeadingZeros64(d)",
 			"64 - bits.LeadingZeros32(c)",
 			"32 - bits.LeadingZeros64(d)",
 			"16 - bits.LeadingZeros8(a)",
@@ -55,6 +63,8 @@ func lengths(a uint8, b uint16, c uint32, d uint64, e uint) []int {
 		message string
 		length string
 	}{
+		{"bits.LeadingZeros32 is subtracted from width 64", "Len32"},
+		{"bits.LeadingZeros64 is subtracted from width 32", "Len64"},
 		{"bits.LeadingZeros32 is subtracted from width 64", "Len32"},
 		{"bits.LeadingZeros64 is subtracted from width 32", "Len64"},
 		{"bits.LeadingZeros8 is subtracted from width 16", "Len8"},
@@ -90,6 +100,11 @@ const wide = 64
 
 const wordBits = bits.UintSize
 
+const (
+	sequenceWidth = 8 * (iota + 1)
+	repeatedWidth
+)
+
 type counter struct{}
 
 func (counter) LeadingZeros32(uint32) int { return 0 }
@@ -114,7 +129,9 @@ func lengths(c uint32, d uint64, e uint, width int, local counter, lookups []fun
 		-1 - bits.LeadingZeros32(c),
 		64 - width,
 		64 - lookups[0](c),
-		wide - bits.LeadingZeros32(c),
+		wide - bits.LeadingZeros64(d),
+		sequenceWidth - bits.LeadingZeros16(uint16(c)),
+		repeatedWidth - bits.LeadingZeros32(c),
 		wordBits - bits.LeadingZeros32(c),
 		strconv.IntSize - bits.LeadingZeros32(c),
 		(32 << (^uint(0) >> 63)) - bits.LeadingZeros32(c),
