@@ -255,10 +255,7 @@ func goosTag(tag string, goos string) (bool, bool) {
 	case "solaris":
 		return goos == "solaris" || goos == "illumos", true
 	case "unix":
-		return goos != "js" &&
-			goos != "plan9" &&
-			goos != "wasip1" &&
-			goos != "windows", true
+		return unixGOOS[goos], true
 	}
 	return goos == tag, staticcheckGOOS[tag]
 }
