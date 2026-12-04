@@ -49,19 +49,22 @@ report it. No Glippy rule does.
 The rule is package-wide. Within each function and function literal it
 follows `Lock` and `RLock` calls on a `sync.Mutex` or `sync.RWMutex` field,
 named as in `s.mu.Lock()` or embedded as in `s.Lock()`, in source order: the
-mutex is held until a call to `Unlock` or `RUnlock` that is not deferred.
+mutex is held until a call to `Unlock` or `RUnlock` that is not deferred. A
+mutex held as a `sync.Locker` is not tracked. Fields of a generic type are
+matched through their generic origin, so methods with different receiver
+instances agree.
 While the mutex is held, it records operations on slice and map fields of
 the same struct value path:
 
 - a fill: `s.q = append(s.q, ...)` on a slice, or `s.q[key] = value` on a
   map; and
 - a drain: `s.q` assigned `nil`, an empty composite literal, `make`, or a
-  slice of itself, or passed to `clear`, in a function that also reads
+  slice of itself, or, for a map, passed to `clear`, in a function that also reads
   `s.q` other than through `len` or `cap`, as in `batch := s.q`, `s.q[0]`,
   or `range s.q`.
 
-It reports a drain, with the fill as a related location when they share a
-file, when:
+It reports a drain, with a fill in the same file as a related location when
+there is one, when:
 
 - a fill of the same field under the same mutex is in another function;
 - the filling or the draining function is started by a `go` statement in
@@ -72,15 +75,20 @@ file, when:
 
 ## Near Misses
 
-These do not report, and each has a fixture: a fill and a drain with no
-goroutine in the package; a fill and a drain in the same function; a drain
-under a different mutex than the fill; a reset that does not read the field,
-which discards rather than consumes; a reset outside the lock; a reset that
-only reads the length; and a list emptied once at shutdown by a goroutine.
+These do not report, and each has a fixture that passes every other
+condition: a fill and a repeated drain with no goroutine in the package; a
+fill and a drain only in the same function; a drain under a different mutex
+than the fill; a reset that does not read the field, which discards rather
+than consumes; a reset that only reads the length; a drain after an
+explicit unlock; a mutex held as a `sync.Locker`; `clear` on a slice, which
+keeps its length; and a list emptied once at shutdown by a goroutine.
+Removing any one of those conditions makes its fixture report.
 Positive fixtures cover a batcher drained by a ticker loop through a
 directly called method, a FIFO popped with `q = q[1:]` in a goroutine loop
 under an embedded mutex with a deferred unlock, a map cleared with `clear`,
-and a slice reset with `q[:0]` under an `RWMutex`.
+a slice reset with `q[:0]` under an `RWMutex`, a generic queue whose fill
+and drain are in different files, reported without a related location, and
+a drain in a test file of a production queue, reported in the test file.
 
 ## False-Positive Boundary
 
@@ -93,8 +101,15 @@ and early unlocks.
 ## Preset
 
 The rule joins the `nursery` preset with the maintainability and suspicious
-categories, as DEVELOP-6422 asks, because the lock and goroutine tracking
-are approximations that real code has not yet exercised.
+categories, as DEVELOP-6422 asks. DEVELOP-6422 expected SSA and goroutine
+analysis; this rule uses types with source-order lock tracking and go
+statements followed one call deep instead. Its approximations mostly miss
+reports: an unlock inside an early-exit branch releases the lock for the
+rest of the function, and goroutines started elsewhere are not seen. It can
+over-report a single goroutine that fills and drains through two helpers it
+starts separately, a free list popped with `q[:n-1]`, or a retention window
+trimmed by a ticker. Promotion out of the nursery needs reviewed real hits
+and branch-aware lock state.
 
 ## Tier, Generated Files, Versions, And Suppressions
 

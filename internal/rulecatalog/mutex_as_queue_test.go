@@ -1,6 +1,7 @@
 package rulecatalog_test
 
 import (
+	"context"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -153,6 +154,7 @@ func (r *registry) start() {
 func TestMutexAsQueueIgnoresStateAndOtherShapes(t *testing.T) {
 	t.Parallel()
 
+	// Each near miss passes every condition but the one it names.
 	input := `package sample
 
 import "sync"
@@ -162,74 +164,100 @@ type item struct{ id int }
 type cache struct {
 	mu sync.Mutex
 	entries []item
-	other sync.Mutex
-	log []item
 }
 
-// Appends and resets with no goroutine in the package.
+// No goroutine starts add or resetLoop.
 func (c *cache) add(value item) {
 	c.mu.Lock()
 	c.entries = append(c.entries, value)
 	c.mu.Unlock()
 }
 
-func (c *cache) reset() {
-	c.mu.Lock()
-	snapshot := c.entries
-	c.entries = nil
-	c.mu.Unlock()
-	_ = snapshot
+func (c *cache) resetLoop() {
+	for {
+		c.mu.Lock()
+		snapshot := c.entries
+		c.entries = nil
+		c.mu.Unlock()
+		_ = snapshot
+	}
 }
 
 type worker struct {
 	mu sync.Mutex
-	pending []item
 	other sync.Mutex
+	locker sync.Locker
+	own []item
 	done []item
 	free []item
-	scratch []item
-	own []item
+	sized []item
+	released []item
+	guarded []item
+	slots []item
 }
 
 func (w *worker) Add(value item) {
 	w.mu.Lock()
-	w.pending = append(w.pending, value)
 	w.free = append(w.free, value)
+	w.sized = append(w.sized, value)
+	w.released = append(w.released, value)
+	w.slots = append(w.slots, value)
 	w.mu.Unlock()
-	w.scratch = append(w.scratch, value)
 	w.other.Lock()
 	w.done = append(w.done, value)
 	w.other.Unlock()
+	w.locker.Lock()
+	w.guarded = append(w.guarded, value)
+	w.locker.Unlock()
 }
 
 func (w *worker) loop() {
-	// Same goroutine fills and drains its own queue.
-	w.mu.Lock()
-	w.own = append(w.own, item{})
-	first := w.own[0]
-	w.own = nil
-	w.mu.Unlock()
-	_ = first
-	// Drained under a different mutex than the fill.
-	w.mu.Lock()
-	finished := w.done
-	w.done = nil
-	w.mu.Unlock()
-	_ = finished
-	// Reset without reading: a discard, not a consumer.
-	w.mu.Lock()
-	w.free = w.free[:0]
-	w.mu.Unlock()
-	// Not held at the drain.
-	taken := w.scratch
-	w.scratch = nil
-	_ = taken
-	// Only the length is read.
-	w.mu.Lock()
-	if len(w.free) > 10 {
-		w.free = nil
+	for {
+		// Filled and drained only here.
+		w.mu.Lock()
+		w.own = append(w.own, item{})
+		first := w.own[0]
+		w.own = nil
+		w.mu.Unlock()
+		_ = first
+		// Filled under other, drained under mu.
+		w.mu.Lock()
+		finished := w.done
+		w.done = nil
+		w.mu.Unlock()
+		_ = finished
+		// Reset without reading the field.
+		w.mu.Lock()
+		w.free = w.free[:0]
+		w.mu.Unlock()
+		// Only the length is read.
+		w.mu.Lock()
+		if len(w.sized) > 10 {
+			w.sized = nil
+		}
+		w.mu.Unlock()
+		// Drained after the unlock.
+		w.mu.Lock()
+		w.mu.Unlock()
+		taken := w.released
+		w.released = nil
+		_ = taken
+		// A sync.Locker is not tracked.
+		w.locker.Lock()
+		pending := w.guarded
+		w.guarded = nil
+		w.locker.Unlock()
+		_ = pending
+		// clear on a slice zeroes it but keeps its length.
+		w.mu.Lock()
+		_ = w.slots[0]
+		clear(w.slots)
+		w.mu.Unlock()
 	}
-	w.mu.Unlock()
+}
+
+func (w *worker) start() {
+	go w.loop()
 }
 
 type owner struct {
@@ -253,20 +281,82 @@ func (o *owner) shutdown() {
 }
 
 func (o *owner) close() { go o.shutdown() }
-
-func (w *worker) start() {
-	go w.loop()
-	go func() {
-		w.mu.Lock()
-		w.pending = append(w.pending, item{})
-		w.mu.Unlock()
-	}()
-}
 `
 	result := runOnePedanticRule(t, "mutex-as-queue", input)
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
 		t.Fatalf("mutex-as-queue negative result = %#v", result)
 	}
+}
+
+func TestMutexAsQueueAcrossFilesAndTests(t *testing.T) {
+	t.Parallel()
+
+	result := runMutexAsQueue(
+		t,
+		map[string]string{
+			"queue.go": "package sample\n\nimport \"sync\"\n\ntype queue[T any] struct {\n\tmu sync.Mutex\n\titems []T\n\tseen []T\n}\n\nfunc (q *queue[T]) Add(value T) {\n\tq.mu.Lock()\n\tq.items = append(q.items, value)\n\tq.seen = append(q.seen, value)\n\tq.mu.Unlock()\n}\n",
+			"drain.go": "package sample\n\nfunc (q *queue[T]) run() {\n\tfor {\n\t\tq.mu.Lock()\n\t\tbatch := q.items\n\t\tq.items = nil\n\t\tq.mu.Unlock()\n\t\t_ = batch\n\t}\n}\n\nfunc (q *queue[T]) Start() { go q.run() }\n",
+			"queue_test.go": "package sample\n\nimport \"testing\"\n\nfunc TestQueue(t *testing.T) {\n\tq := &queue[int]{}\n\tgo func() {\n\t\tfor {\n\t\t\tq.mu.Lock()\n\t\t\t_ = q.seen\n\t\t\tq.seen = q.seen[:0]\n\t\t\tq.mu.Unlock()\n\t\t}\n\t}()\n}\n",
+		},
+	)
+	reported := make(map[string]int)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			reported[filepath.Base(file.Path)]++
+			if len(diagnostic.Related) != 0 ||
+				diagnostic.Message !=
+					strings.Split(diagnostic.Message, " ")[0] +
+						" is a queue built from a lock: Add appends to it under mu and this drains it" {
+				t.Fatalf("mutex-as-queue diagnostic = %#v", diagnostic)
+			}
+		}
+	}
+	if !reflect.DeepEqual(reported, map[string]int{"drain.go": 1, "queue_test.go": 1}) {
+		t.Fatalf("mutex-as-queue reports by file = %#v, result = %#v", reported, result)
+	}
+}
+
+func runMutexAsQueue(t *testing.T, files map[string]string) analysis.PackageResult {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/mutexasqueue\n\ngo 1.25.0\n",
+	)
+	for name, content := range files {
+		writeFixture(t, filepath.Join(root, name), content)
+	}
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{"mutex-as-queue": rules.SeverityWarn},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.LoadDiagnostics) != 0 || len(result.SourceProblems) != 0 {
+		t.Fatalf(
+			"mutex-as-queue package load = diagnostics %#v, source problems %#v",
+			result.LoadDiagnostics,
+			result.SourceProblems,
+		)
+	}
+	return result
 }
 
 func TestMutexAsQueueMetadata(t *testing.T) {

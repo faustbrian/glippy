@@ -6754,12 +6754,12 @@ None.
 ### Known limitations
 
 - Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the
-  same struct value path are tracked. A field is filled by field = append(field, ...) on a slice or
-  field[key] = value on a map, and drained by assigning it nil, an empty literal, make, or a slice
-  of itself, or by clear, in a function that also reads it, as in batch := field or field[0]. The
-  lock is followed in source order within one function: Lock or RLock marks the mutex held and a
-  call to Unlock or RUnlock that is not deferred releases it, so branches and early unlocks are
-  approximated.
+  same struct value path are tracked, not mutexes held as a sync.Locker. A field is filled by field
+  = append(field, ...) on a slice or field[key] = value on a map, and drained by assigning it nil,
+  an empty literal, make, or a slice of itself, or, for a map, by clear, in a function that also
+  reads it, as in batch := field or field[0]. The lock is followed in source order within one
+  function: Lock or RLock marks the mutex held and a call to Unlock or RUnlock that is not deferred
+  releases it, so branches and early unlocks are approximated.
 - The filling and draining functions must differ, and at least one must be started by a go statement
   in the package, as a function literal or a function or method declared in the package, or be
   called directly from such a function. The drain must repeat: it sits inside a for or range loop,
@@ -6781,12 +6781,14 @@ func (b *batcher) Add(item Item) {
 	b.mu.Unlock()
 }
 
-func (b *batcher) flush() {
-	b.mu.Lock()
-	batch := b.pending
-	b.pending = nil
-	b.mu.Unlock()
-	b.send(batch)
+func (b *batcher) run() {
+	for range time.Tick(time.Second) {
+		b.mu.Lock()
+		batch := b.pending
+		b.pending = nil
+		b.mu.Unlock()
+		b.send(batch)
+	}
 }
 ```
 

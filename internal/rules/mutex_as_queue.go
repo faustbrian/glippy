@@ -27,14 +27,14 @@ func (mutexAsQueueRule) Metadata() Metadata {
 		Requirement: RequireTypes,
 		Categories: []Category{CategoryMaintainability, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the same struct value path are tracked. A field is filled by field = append(field, ...) on a slice or field[key] = value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or by clear, in a function that also reads it, as in batch := field or field[0]. The lock is followed in source order within one function: Lock or RLock marks the mutex held and a call to Unlock or RUnlock that is not deferred releases it, so branches and early unlocks are approximated.",
+			"Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the same struct value path are tracked, not mutexes held as a sync.Locker. A field is filled by field = append(field, ...) on a slice or field[key] = value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or, for a map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock is followed in source order within one function: Lock or RLock marks the mutex held and a call to Unlock or RUnlock that is not deferred releases it, so branches and early unlocks are approximated.",
 			"The filling and draining functions must differ, and at least one must be started by a go statement in the package, as a function literal or a function or method declared in the package, or be called directly from such a function. The drain must repeat: it sits inside a for or range loop, or its function is called inside a loop of a started goroutine, so a list emptied once, as at shutdown, is not reported. Goroutines started in other packages, through function values, or more than one call deep are not followed, so queues drained by an exported method that callers run on their own goroutines are not reported.",
 			"No fix is offered because replacing the field with a channel changes the type's API and its blocking behavior.",
 		},
 		Examples: []Example{
 			{
 				Title: "Pass items over a channel instead of a locked slice",
-				Incorrect: "func (b *batcher) Add(item Item) {\n\tb.mu.Lock()\n\tb.pending = append(b.pending, item)\n\tb.mu.Unlock()\n}\n\nfunc (b *batcher) flush() {\n\tb.mu.Lock()\n\tbatch := b.pending\n\tb.pending = nil\n\tb.mu.Unlock()\n\tb.send(batch)\n}",
+				Incorrect: "func (b *batcher) Add(item Item) {\n\tb.mu.Lock()\n\tb.pending = append(b.pending, item)\n\tb.mu.Unlock()\n}\n\nfunc (b *batcher) run() {\n\tfor range time.Tick(time.Second) {\n\t\tb.mu.Lock()\n\t\tbatch := b.pending\n\t\tb.pending = nil\n\t\tb.mu.Unlock()\n\t\tb.send(batch)\n\t}\n}",
 				Correct: "func (b *batcher) Add(item Item) {\n\tb.items <- item\n}\n\nfunc (b *batcher) run() {\n\tfor item := range b.items {\n\t\tb.send([]Item{item})\n\t}\n}",
 			},
 		},
@@ -183,13 +183,20 @@ func pairedFill(
 	if !drain.inLoop && !repeated[drain.function] {
 		return queueSite{}, false
 	}
+	var match queueSite
+	found := false
 	for _, fill := range fills {
 		if fill.function != drain.function &&
 			(started[fill.function] || started[drain.function]) {
-			return fill, true
+			if fill.file.Syntax() == drain.file.Syntax() {
+				return fill, true
+			}
+			if !found {
+				match, found = fill, true
+			}
 		}
 	}
-	return queueSite{}, false
+	return match, found
 }
 
 func queueFunctionName(function ast.Node) string {
@@ -299,7 +306,9 @@ func queueOperations(info *types.Info, body *ast.BlockStmt) ([]queueOperation, [
 					}
 					return true
 				}
-				if builtinNamed(info, value.Fun, "clear") && len(value.Args) == 1 {
+				if builtinNamed(info, value.Fun, "clear") &&
+					len(value.Args) == 1 &&
+					isMap(info.TypeOf(value.Args[0])) {
 					consumed[ast.Unparen(value.Args[0])] = true
 					if key, ok := heldQueueField(info, held, value.Args[0]);
 						ok {
@@ -360,7 +369,7 @@ func queueOperations(info *types.Info, body *ast.BlockStmt) ([]queueOperation, [
 				}
 				if selection := info.Selections[value];
 					selection != nil && selection.Kind() == types.FieldVal {
-					reads[selection.Obj()] = true
+					reads[fieldOrigin(selection.Obj())] = true
 				}
 			}
 			return true
@@ -456,7 +465,7 @@ func heldQueueField(
 	if mutex == nil {
 		return queueKey{}, false
 	}
-	return queueKey{mutex: mutex, field: selection.Obj()}, true
+	return queueKey{mutex: mutex, field: fieldOrigin(selection.Obj())}, true
 }
 
 // mutexCall returns the struct value path, the mutex field, and the method
@@ -473,7 +482,7 @@ func mutexCall(info *types.Info, call *ast.CallExpr) (string, types.Object, stri
 		return "", nil, ""
 	}
 	method, _ := info.Uses[selector.Sel].(*types.Func)
-	if method == nil || method.Pkg() == nil || method.Pkg().Path() != "sync" {
+	if method == nil || !syncMutexMethod(method) {
 		return "", nil, ""
 	}
 	selection := info.Selections[selector]
@@ -498,7 +507,7 @@ func mutexCall(info *types.Info, call *ast.CallExpr) (string, types.Object, stri
 	if fieldSelection == nil || fieldSelection.Kind() != types.FieldVal {
 		return "", nil, ""
 	}
-	return types.ExprString(inner.X), fieldSelection.Obj(), selector.Sel.Name
+	return types.ExprString(inner.X), fieldOrigin(fieldSelection.Obj()), selector.Sel.Name
 }
 
 // embeddedField follows a promoted method's field path from the receiver
@@ -522,7 +531,7 @@ func embeddedField(receiver types.Type, path []int) types.Object {
 		// struct value path that the queue field is read through.
 		return nil
 	}
-	return field
+	return fieldOrigin(field)
 }
 
 func sameField(info *types.Info, expression ast.Expr, field types.Object) bool {
@@ -531,7 +540,37 @@ func sameField(info *types.Info, expression ast.Expr, field types.Object) bool {
 		return false
 	}
 	selection := info.Selections[selector]
-	return selection != nil && selection.Kind() == types.FieldVal && selection.Obj() == field
+	return selection != nil &&
+		selection.Kind() == types.FieldVal &&
+		fieldOrigin(selection.Obj()) == field
+}
+
+// fieldOrigin returns the generic field a field of an instantiated type
+// comes from, so methods of a generic type, each with its own receiver
+// instance, agree on the field.
+func fieldOrigin(object types.Object) types.Object {
+	if variable, ok := object.(*types.Var); ok {
+		return variable.Origin()
+	}
+	return object
+}
+
+// syncMutexMethod reports whether the method belongs to sync.Mutex or
+// sync.RWMutex, not to an interface such as sync.Locker.
+func syncMutexMethod(method *types.Func) bool {
+	if method.Pkg() == nil || method.Pkg().Path() != "sync" {
+		return false
+	}
+	signature, _ := method.Type().(*types.Signature)
+	if signature == nil || signature.Recv() == nil {
+		return false
+	}
+	receiver := signature.Recv().Type()
+	if pointer, ok := receiver.(*types.Pointer); ok {
+		receiver = pointer.Elem()
+	}
+	named, _ := receiver.(*types.Named)
+	return named != nil && (named.Obj().Name() == "Mutex" || named.Obj().Name() == "RWMutex")
 }
 
 func builtinNamed(info *types.Info, expression ast.Expr, name string) bool {
