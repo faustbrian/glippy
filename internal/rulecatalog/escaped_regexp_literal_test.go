@@ -110,6 +110,7 @@ func TestEscapedRegexpLiteralIgnoresLiteralsARawStringCannotHold(t *testing.T) {
 		"\t_ = regexp.MustCompile(\"\\\\.\" + \"x\")\n" +
 		"\t_ = regexp.QuoteMeta(\"\\\\.\")\n" +
 		"\t_, _ = regexp.MatchString(\"x\", \"\\\\.\")\n" +
+		"\t_ = regexp.MustCompile(\"x\").MatchString(\"a\\\\.b\")\n" +
 		"\t_ = dynamic()\n" +
 		"}\n"
 	result := runOnePedanticRule(t, "escaped-regexp-literal", input)

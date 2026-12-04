@@ -43,7 +43,7 @@ These do not report, and each has a fixture: raw string literals, literals
 that also use `\n`, `\t`, `\r`, `\"`, `\x41` or `é`, a value with a
 backquote, literals without any backslash, constants, variables, function
 results, concatenations, `regexp.QuoteMeta`, the subject argument of
-`regexp.MatchString`, and a local type or function named `MustCompile`.
+`regexp.MatchString` and of the `(*regexp.Regexp).MatchString` method, and a local type or function named `MustCompile`.
 
 ## False-Positive Boundary
 

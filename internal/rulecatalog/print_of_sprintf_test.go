@@ -458,6 +458,9 @@ func TestPrintOfSprintfFixKeepsFormattedText(t *testing.T) {
 		"%w",
 		"%!",
 		"é %d",
+		"%99999999d",
+		"%.99999999d",
+		"%1000000d",
 	}
 	type call struct {
 		format string

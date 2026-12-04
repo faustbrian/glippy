@@ -110,6 +110,12 @@ func (escapedRegexpLiteralRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 }
 
 func regexpPatternFunction(ctx *TypesContext, expression ast.Expr) (string, bool) {
+	// Methods such as (*regexp.Regexp).MatchString take the subject text,
+	// not a pattern.
+	if selector, isSelector := ast.Unparen(expression).(*ast.SelectorExpr);
+		isSelector && ctx.Info().Selections[selector] != nil {
+		return "", false
+	}
 	for _, name := range escapedRegexpPatternFunctions {
 		if isStandardFunction(ctx.Info(), expression, "regexp", name) {
 			return name, true

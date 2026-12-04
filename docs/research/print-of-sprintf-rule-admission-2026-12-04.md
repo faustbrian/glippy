@@ -64,8 +64,16 @@ Appending `\n` keeps the output only when the format parses the same way
 with it and uses every argument, because fmt reports unused arguments after
 the formatted text. The rule's format scanner mirrors fmt's parser for
 formats without explicit argument indexes, and the append needs an
-interpreted string literal. In every other case the rule reports without a
-fix.
+interpreted string literal. Like fmt, the scanner gives up on a width or
+precision above one million, after which fmt ignores the rest of the format.
+In every other case the rule reports without a fix.
+
+Two side effects outside the printed text can still change. A logger whose
+output is `io.Discard` skips formatting in the variant, so `String`, `Error`
+or `Format` methods of the arguments no longer run. A testing method called
+on `*testing.F` inside a fuzz target panics with a message that names the
+method, which then names the variant. Both are recorded as known
+limitations.
 
 ## Near Misses
 
@@ -111,7 +119,7 @@ format where the output needs it. Arguments, comments inside them and their
 layout are kept. The fix is withheld when a comment in the deleted text would
 be lost, and a dot-imported function gets no fix.
 
-A property fixture formats 32 awkward formats, each with an integer 10 and
+A property fixture formats 35 awkward formats, each with an integer 10 and
 the string "line\n", through `fmt.Println` and `t.Log`, and checks that every
 offered fix produces the same text as the original call according to the
 fmt package. A program and a test run over the original and fixed forms of a

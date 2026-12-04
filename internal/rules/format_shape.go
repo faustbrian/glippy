@@ -39,11 +39,12 @@ func scanFormat(format string) formatShape {
 		for index < len(format) && strings.IndexByte("#0+- ", format[index]) >= 0 {
 			index++
 		}
-		index = scanFormatNumber(format, index, &shape)
-		if index + 1 < len(format) && format[index] == '.' {
-			index = scanFormatNumber(format, index + 1, &shape)
+		var parsed bool
+		index, parsed = scanFormatNumber(format, index, &shape)
+		if parsed && index + 1 < len(format) && format[index] == '.' {
+			index, parsed = scanFormatNumber(format, index + 1, &shape)
 		}
-		if index >= len(format) || format[index] == '[' {
+		if !parsed || index >= len(format) || format[index] == '[' {
 			return formatShape{}
 		}
 		verb, size := utf8.DecodeRuneInString(format[index:])
@@ -63,16 +64,22 @@ func scanFormat(format string) formatShape {
 }
 
 // scanFormatNumber skips a width or precision, which is either a star that
-// takes one argument or a run of digits.
-func scanFormatNumber(format string, index int, shape *formatShape) int {
+// takes one argument or a run of digits. It reports false for a number above
+// one million, where fmt stops parsing the rest of the format.
+func scanFormatNumber(format string, index int, shape *formatShape) (int, bool) {
 	if index < len(format) && format[index] == '*' {
 		shape.operands++
-		return index + 1
+		return index + 1, true
 	}
+	number := 0
 	for index < len(format) && '0' <= format[index] && format[index] <= '9' {
+		if number > 1e6 {
+			return index, false
+		}
+		number = number * 10 + int(format[index] - '0')
 		index++
 	}
-	return index
+	return index, true
 }
 
 // newlineAppendable reports whether formatting format+"\n" with arguments

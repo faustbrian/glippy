@@ -8061,6 +8061,10 @@ None.
 - The fix replaces calls through testing.TB with the formatting method of the same interface; an
   implementation that embeds testing.TB and overrides only one of the two methods would see a
   different method called.
+- Two side effects outside the printed text can change. A logger whose output is io.Discard skips
+  formatting in the variant, so String, Error, or Format methods of the arguments no longer run. A
+  testing method called on *testing.F inside a fuzz target panics with a message that names the
+  method, which then names the formatting variant.
 - A diagnostic has no automatic fix when the fix would remove a comment, or when the function is
   reached through a dot import. When unnecessary-sprintf or unnecessary-format also reports the
   inner fmt.Sprintf call, the two fixes overlap and the fix coordinator applies neither.
