@@ -51,6 +51,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDuplicatedSentinelErrorRule(),
 		rules.NewEmptyBranchRule(),
 		rules.NewEmptyDeprecationNoticeRule(),
+		rules.NewErrorMessageMatchRule(),
 		rules.NewExecPipeRunRule(),
 		rules.NewExitAfterDeferRule(),
 		rules.NewExactSuffixAsCutsetRule(),
@@ -72,6 +73,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewInvalidStrconvArgumentRule(),
 		rules.NewZeroReplaceCountRule(),
 		rules.NewZeroRegexpMatchLimitRule(),
+		rules.NewLegacyOctalLiteralRule(),
 		rules.NewLockHeldAcrossBlockingCallRule(),
 		rules.NewLockNotReleasedRule(),
 		rules.NewUnlockWithoutLockRule(),
@@ -202,6 +204,7 @@ func standardAnalyzerRules() ([]rules.Rule, error) {
 		invalidTestSignatureRule,
 		unbufferedSignalChannelRule,
 		standardLibraryVersionRule,
+		modernizeRule,
 		missingSumTypeCaseRule,
 	}
 	result := make([]rules.Rule, 0, len(constructors))

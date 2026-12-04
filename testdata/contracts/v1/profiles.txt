@@ -257,6 +257,7 @@ rule invalid-strconv-argument: warn (profile strict)
 rule invalid-struct-tag: warn (profile strict)
 rule invalid-test-signature: warn (profile strict)
 rule invalid-unmarshal-target: warn (profile strict)
+rule legacy-octal-literal: warn (profile strict)
 rule lock-held-across-blocking-call: warn (profile strict)
 rule lock-not-released: warn (profile strict)
 rule log-and-return-error: warn (profile strict)
@@ -329,8 +330,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/119
-type errors: enabled rules eligible=5/119
+generated files: readable; writes refused; enabled rules eligible=0/120
+type errors: enabled rules eligible=5/120
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -380,6 +381,7 @@ rule duplicated-sentinel-error: warn (profile pedantic)
 rule embedded-mutex: warn (profile pedantic)
 rule empty-branch: warn (profile pedantic)
 rule empty-deprecation-notice: warn (profile pedantic)
+rule error-message-match: warn (profile pedantic)
 rule errors-as-target: warn (profile pedantic)
 rule errors-is-arguments: warn (profile pedantic)
 rule excessive-nesting: warn (profile pedantic)
@@ -418,6 +420,7 @@ rule invalid-strconv-argument: warn (profile pedantic)
 rule invalid-struct-tag: warn (profile pedantic)
 rule invalid-test-signature: warn (profile pedantic)
 rule invalid-unmarshal-target: warn (profile pedantic)
+rule legacy-octal-literal: warn (profile pedantic)
 rule lock-held-across-blocking-call: warn (profile pedantic)
 rule lock-not-released: warn (profile pedantic)
 rule log-and-return-error: warn (profile pedantic)
@@ -507,8 +510,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/144
-type errors: enabled rules eligible=5/144
+generated files: readable; writes refused; enabled rules eligible=0/146
+type errors: enabled rules eligible=5/146
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
