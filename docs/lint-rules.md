@@ -2078,10 +2078,11 @@ if ready { run() }
 
 detects deprecation paragraphs with no explanation
 
-A doc comment paragraph that begins with Deprecated: marks the identifier as deprecated for go doc,
-gopls, and staticcheck, which show the rest of the paragraph to every caller. A paragraph that holds
-only Deprecated: tells callers to move away without saying what to use instead or why, so each
-caller has to rediscover the replacement.
+A doc comment paragraph that begins with Deprecated: is Go's deprecation notice. pkgsite shows its
+text to readers, and Staticcheck SA1019 and gopls report uses of the identifier with that text. A
+paragraph that holds only Deprecated: says nothing about what to use instead or why; Staticcheck and
+gopls do not recognize it as a notice at all, so callers are never warned, and pkgsite marks the
+identifier deprecated with no explanation.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -2104,8 +2105,9 @@ None.
 
 ### Known limitations
 
-- Only doc comments of the package clause, declarations, type and value specifications, and struct
-  fields and interface methods are inspected.
+- Only doc comments of the package clause, package-level declarations, type and value
+  specifications, and struct fields and interface methods are inspected; local declarations inside
+  function bodies are not.
 - A notice whose text starts on the line after Deprecated: is not reported, although deprecation
   tooling expects the text on the same line.
 - No fix is offered because the replacement or reason is a maintainer decision.

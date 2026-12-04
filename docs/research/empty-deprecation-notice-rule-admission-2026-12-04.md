@@ -12,36 +12,43 @@ else:
 func Open(path string) (*File, error)
 ```
 
-go doc, gopls and Staticcheck read the paragraph that begins with
-`Deprecated:` and show its text to every caller. Here the text is empty, so
-each caller learns that it should move away but not where to or why. This is
+A paragraph that begins with `Deprecated:` is Go's deprecation notice.
+pkgsite shows its text, and Staticcheck SA1019 and gopls report uses of the
+identifier with it. Both of those look for `Deprecated: ` followed by text,
+so a bare notice is not recognized at all: callers are never warned, and
+pkgsite marks the identifier deprecated with no explanation. `go doc` shows
+the paragraph as plain text. This is
 the Go form of clippy's `deprecated_attributes_without_note`, recorded as
 planned in the [clippy catch-up review](clippy-catch-up-2026-12-03.md).
 
 ## Existing Coverage
 
 The compiler and `go vet` ignore comment content. Staticcheck SA1019 reports
-uses of deprecated identifiers and shows the notice text, but never checks
-that the text exists. The `exported-api-documentation` restriction rule
+uses of deprecated identifiers but silently ignores a notice without text. The `exported-api-documentation` restriction rule
 checks that doc comments exist and begin with the name, not their deprecation
 paragraphs. No Glippy rule covers it.
 
 ## Contract
 
-The rule reports a comment, at its source range, when a doc comment holds a
-paragraph that is exactly `Deprecated:`:
+The rule reports the `Deprecated:` text, at its physical source range, when a
+doc comment holds a paragraph that is exactly `Deprecated:`:
 
-- the doc comment belongs to the package clause, a declaration, a type or
-  value specification, or a struct field or interface method;
+- the doc comment belongs to the package clause, a package-level
+  declaration, a type or value specification, or a struct field or interface
+  method; local declarations in function bodies are not inspected;
 - the `Deprecated:` line starts a paragraph, so it is the first line or
   follows a blank line; and
 - nothing but spaces follows the colon, and the paragraph ends there, at a
-  blank line, a directive line such as `//go:generate`, or the end of the
-  comment.
+  blank line or the end of the comment.
 
-Line comments and block comments are both read. A line comment keeps its
-indentation after the first space, so a tab-indented `Deprecated:` inside a
-code block is not a paragraph and is not reported.
+Line comments and block comments are both read, following the
+go/doc/comment rules. Directive lines, by the go/ast rule such as
+`//go:generate` or `//export cb`, are removed first, so they neither break
+nor extend a paragraph. The indentation shared by every non-blank line is
+then stripped, and a line that is still indented belongs to a code block, so
+an indented `Deprecated:` is not a paragraph. The range is located in the
+physical source, because the parser drops carriage returns from block
+comment text.
 
 ## Near Misses
 
@@ -49,13 +56,19 @@ These do not report, and each has a fixture: a notice with text on the same
 line, a notice whose text starts on the next line, `Deprecated:` in the
 middle of a sentence or a paragraph, `Deprecated` without a colon, lowercase
 `deprecated:`, a non-doc comment inside a function body, trailing line
-comments on values and fields, a block comment with notice text, and an
-indented code block line.
+comments on values and fields, a block comment with notice text, indented
+code block lines in line and block comments, a line such as
+`//https://example.com/v2` that looks like a directive but is not one, a
+directive followed by notice text, and local declarations in function bodies
+and function literals. Positive fixtures cover the package clause, functions,
+types, struct fields, interface methods, grouped constants, block comments,
+a notice before `//go:generate` or `//export`, `//Deprecated:` without a
+space, and a block comment in a file with CRLF line endings.
 
 ## False-Positive Boundary
 
-A report is a deprecation paragraph with no text, which tooling displays as
-an empty notice. A deliberate empty notice, for example while the
+A report is a deprecation paragraph with no text, which pkgsite displays as
+an empty notice and Staticcheck and gopls ignore. A deliberate empty notice, for example while the
 replacement is not yet public, needs a reasoned suppression. A notice whose
 text starts on the following line is not reported. Staticcheck looks for
 `Deprecated: ` with a space and text after it, so it may not recognize that

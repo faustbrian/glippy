@@ -61,17 +61,30 @@ var Block = 2
 // Deprecated:
 //go:generate echo
 var Generated = 3
+
+// Exported is exported to C.
+//
+// Deprecated:
+//export cb
+func Exported() {}
+
+// Stuck has no space after the slashes.
+//
+//Deprecated:
+var Stuck = 4
 `
 	result := runEmptyDeprecationNotice(t, "sample.go", input)
 	want := []string{
-		"// Deprecated:",
-		"// Deprecated:",
-		"// Deprecated:",
-		"// Deprecated:",
-		"// Deprecated:",
-		"// Deprecated:",
-		"/*\nBlock is documented with a block comment.\n\nDeprecated:\n*/",
-		"// Deprecated:",
+		"Deprecated:",
+		"Deprecated:",
+		"Deprecated:",
+		"Deprecated:",
+		"Deprecated:",
+		"Deprecated:",
+		"Deprecated:",
+		"Deprecated:",
+		"Deprecated:",
+		"Deprecated:",
 	}
 	if got := diagnosticNames(input, result); !reflect.DeepEqual(got, want) {
 		t.Fatalf("empty-deprecation-notice ranges = %#v, want %#v", got, want)
@@ -143,10 +156,51 @@ var Block = 3
 //
 //	Deprecated:
 var Indented = 4
+
+/*
+Package legacy shows the notice format:
+
+	Deprecated:
+*/
+var BlockCode = 5
+
+// Link has a URL after the marker.
+//
+// Deprecated:
+//https://example.com/v2
+func Link() {}
+
+// Noinline keeps a directive inside the paragraph.
+//
+// Deprecated:
+//go:noinline
+// Use New.
+func Noinline() {}
+
+func localDeclarations() {
+	// Deprecated:
+	const limit = 3
+	_ = limit
+	_ = func() {
+		// Deprecated:
+		var inner = 1
+		_ = inner
+	}
+}
 `
 	result := runEmptyDeprecationNotice(t, "sample.go", input)
 	if len(result.Diagnostics) != 0 {
 		t.Fatalf("empty-deprecation-notice negative result = %#v", result.Diagnostics)
+	}
+}
+
+func TestEmptyDeprecationNoticeReportsMarkerInCRLFBlockComment(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\r\n\r\n/*\r\nBlock is documented.\r\n\r\nDeprecated:\r\n*/\r\nvar Block = 2\r\n"
+	result := runEmptyDeprecationNotice(t, "sample.go", input)
+	if got := diagnosticNames(input, result); !reflect.DeepEqual(got, []string{"Deprecated:"}) {
+		t.Fatalf("CRLF empty-deprecation-notice ranges = %#v", got)
 	}
 }
 
