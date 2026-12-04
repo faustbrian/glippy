@@ -11096,14 +11096,16 @@ return
 
 ## unreachable-from-main
 
-detects exported functions and methods in internal packages that no main package reaches
+detects exported functions, methods, types, fields, constants, and variables in internal packages that no main package reaches or uses
 
 Code under an internal directory can only be imported from below its parent directory, so in an
 application module an exported function or method there that no main package can reach is dead, even
 though unused-identifier and Staticcheck treat every exported identifier as used. The rule builds
 the whole program and runs rapid type analysis (RTA) from the init and main functions of every main
 package in the load, the analysis golang.org/x/tools/cmd/deadcode uses, and reports exported
-functions and methods in internal packages that it never reaches.
+functions and methods in internal packages that it never reaches. It also reports exported types,
+constants, package variables, and fields of used struct types there that no reachable code refers
+to, directly or through another used declaration.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -11150,6 +11152,10 @@ None.
   reporting live code.
 - The whole program, including the standard library, is loaded from source and converted to SSA,
   which costs seconds on a large application.
+- A value converted to an interface counts as using every exported field of its struct type, because
+  encoders and other reflection may read them; a compile-time assertion such as var _ I = (*T)(nil)
+  counts as a use of I and T.
+- Constants count as used together with the rest of their const block.
 - No fix is offered because removing an unreachable function may leave other code unused and is a
   program decision.
 

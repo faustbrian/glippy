@@ -27,8 +27,8 @@ func (unreachableFromMainRule) Metadata() Metadata {
 	rootsDefault := StringsOption([]string{})
 	return Metadata{
 		ID: "unreachable-from-main",
-		Summary: "detects exported functions and methods in internal packages that no main package reaches",
-		Documentation: "Code under an internal directory can only be imported from below its parent directory, so in an application module an exported function or method there that no main package can reach is dead, even though unused-identifier and Staticcheck treat every exported identifier as used. The rule builds the whole program and runs rapid type analysis (RTA) from the init and main functions of every main package in the load, the analysis golang.org/x/tools/cmd/deadcode uses, and reports exported functions and methods in internal packages that it never reaches.",
+		Summary: "detects exported functions, methods, types, fields, constants, and variables in internal packages that no main package reaches or uses",
+		Documentation: "Code under an internal directory can only be imported from below its parent directory, so in an application module an exported function or method there that no main package can reach is dead, even though unused-identifier and Staticcheck treat every exported identifier as used. The rule builds the whole program and runs rapid type analysis (RTA) from the init and main functions of every main package in the load, the analysis golang.org/x/tools/cmd/deadcode uses, and reports exported functions and methods in internal packages that it never reaches. It also reports exported types, constants, package variables, and fields of used struct types there that no reachable code refers to, directly or through another used declaration.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -59,6 +59,8 @@ func (unreachableFromMainRule) Metadata() Metadata {
 			"Only modules that contain a main package are judged, and the exported functions and methods of their public, non-main packages count as entry points, so internal code used only by that API is not reported.",
 			"Packages with type errors anywhere in the program disable the rule for the load rather than risk reporting live code.",
 			"The whole program, including the standard library, is loaded from source and converted to SSA, which costs seconds on a large application.",
+			"A value converted to an interface counts as using every exported field of its struct type, because encoders and other reflection may read them; a compile-time assertion such as var _ I = (*T)(nil) counts as a use of I and T.",
+			"Constants count as used together with the rest of their const block.",
 			"No fix is offered because removing an unreachable function may leave other code unused and is a program decision.",
 		},
 		Examples: []Example{
@@ -151,7 +153,11 @@ func (unreachableFromMainRule) RunPackage(ctx *PackageContext) ([]PackageFinding
 			)
 		}
 	}
-	return findings, nil
+	declarations, err := unreachableDeclarationFindings(ctx, reachability.used)
+	if err != nil {
+		return nil, err
+	}
+	return append(findings, declarations...), nil
 }
 
 // unmatchedRootFindings reports configured roots that name this package but
@@ -232,6 +238,9 @@ type mainReachability struct {
 	analyzed bool
 	mainModules map[string]bool
 	reachable map[mainReachabilityKey]bool
+	// used holds the declaration positions of package-level types,
+	// constants, variables, and fields that reachable code uses.
+	used map[mainReachabilityKey]bool
 	// unmatchedRoots maps a loaded package path to the configured roots that
 	// name it but match no function in it.
 	unmatchedRoots map[string][]string
@@ -412,6 +421,7 @@ func analyzeMainReachability(
 		analyzed: true,
 		mainModules: mainModules,
 		reachable: reachable,
+		used: usedDeclarations(selected, fileSet, reachable, result.Reachable, mainModules),
 		unmatchedRoots: unmatchedRoots,
 	}, nil
 }

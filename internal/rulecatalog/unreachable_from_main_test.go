@@ -144,8 +144,8 @@ func TestUnreachableFromMainTreatsPublicPackagesAsRoots(t *testing.T) {
 
 	module := map[string]string{
 		"cmd/tool/main.go": "package main\n\nfunc main() {}\n",
-		"api/api.go": "package api\n\nimport \"example.com/app/internal/store\"\n\nfunc Run() { store.Helper() }\n\ntype client struct{}\n\nfunc (client) Hidden() { store.Hidden() }\n",
-		"internal/store/store.go": "package store\n\nfunc Helper() {}\n\nfunc Hidden() {}\n\nfunc Dead() {}\n",
+		"api/api.go": "package api\n\nimport \"example.com/app/internal/store\"\n\nfunc Run() { store.Helper() }\n\ntype client struct{}\n\nfunc (client) Hidden() { store.Hidden() }\n\ntype Config struct{ Options store.Options }\n\nvar Default = store.Limit\n",
+		"internal/store/store.go": "package store\n\nfunc Helper() {}\n\nfunc Hidden() {}\n\nfunc Dead() {}\n\ntype Options struct{ Size int }\n\nconst Limit = 3\n",
 	}
 	got := unreachableFromMainMessages(t, module, false, nil)
 	want := []string{
@@ -329,6 +329,79 @@ func TestUnreachableFromMainIgnoresTestTypeErrorsWithoutTests(t *testing.T) {
 			got,
 			want,
 		)
+	}
+}
+
+func TestUnreachableFromMainReportsUnusedDeclarations(t *testing.T) {
+	t.Parallel()
+
+	store := `package store
+
+import (
+	"encoding/json"
+	"errors"
+)
+
+var ErrUsed = errors.New("used")
+
+var ErrUnused = errors.New("unused")
+
+const (
+	ModeA = iota
+	ModeB
+)
+
+const Lonely = 1
+
+type Inner struct{ Value int }
+
+type Record struct {
+	Name   string
+	Inner  Inner
+	Unread int
+	hidden int
+}
+
+type Encoded struct{ Visible string }
+
+type Converted struct{ Copied string }
+
+type wire struct{ Copied string }
+
+func Convert() Converted { return Converted(wire{}) }
+
+type Orphan struct{ Field int }
+
+type Runner interface{ Run() }
+
+type job struct{}
+
+func (job) Run() {}
+
+var _ Runner = job{}
+
+type Service struct{}
+
+func (Service) Handle() error { return ErrUsed }
+
+func Load() (Record, int) { return Record{Name: "x", Inner: Inner{Value: 1}}, ModeA }
+
+func Encode() ([]byte, error) { return json.Marshal(Encoded{}) }
+`
+	module := map[string]string{
+		"cmd/app/main.go": "package main\n\nimport \"example.com/app/internal/store\"\n\nfunc main() { record, _ := store.Load(); _ = record.Name; _, _ = store.Encode(); var service store.Service; _ = service.Handle(); _ = store.Convert() }\n",
+		"internal/store/store.go": store,
+	}
+	got := unreachableFromMainMessages(t, module, false, nil)
+	want := []string{
+		"store.go: constant Lonely is not used by code reachable from any main package",
+		"store.go: field Unread is not used by code reachable from any main package",
+		"store.go: method job.Run is not reachable from any main package",
+		"store.go: type Orphan is not used by code reachable from any main package",
+		"store.go: variable ErrUnused is not used by code reachable from any main package",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unreachable-from-main declaration diagnostics = %q, want %q", got, want)
 	}
 }
 

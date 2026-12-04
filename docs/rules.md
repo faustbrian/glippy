@@ -245,7 +245,7 @@ rule by its ID in `[lint.rules]`.
 | [`process-exit`](lint-rules.md#process-exit) | none | none | forbids direct process termination through os and log APIs |
 | [`test-pairing`](lint-rules.md#test-pairing) | none | none | requires each source file with functions to have a test file of the same name |
 | [`undocumented-must-call`](lint-rules.md#undocumented-must-call) | none | none | detects runtime Must calls without a Panic: comment |
-| [`unreachable-from-main`](lint-rules.md#unreachable-from-main) | none | none | detects exported functions and methods in internal packages that no main package reaches |
+| [`unreachable-from-main`](lint-rules.md#unreachable-from-main) | none | none | detects exported functions, methods, types, fields, constants, and variables in internal packages that no main package reaches or uses |
 | [`unused-identifier`](lint-rules.md#unused-identifier) | none | none | detects unexported functions, methods, types, fields, constants, and variables that nothing uses |
 | [`unused-interface-or-generic`](lint-rules.md#unused-interface-or-generic) | none | none | detects internal interfaces nothing implements or uses and generic declarations never instantiated in the module |
 
