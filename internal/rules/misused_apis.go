@@ -38,7 +38,7 @@ func (invalidUTF8CutsetRule) Metadata() Metadata {
 	return Metadata{
 		ID: "invalid-utf8-cutset",
 		Summary: "detects constant character sets passed to strings functions that are not valid UTF-8",
-		Documentation: "strings.Trim, TrimLeft, TrimRight, IndexAny, LastIndexAny, and ContainsAny treat their second argument as a set of Unicode code points. An invalid UTF-8 byte such as \\xff decodes to utf8.RuneError, so it matches U+FFFD rather than the byte, and the call does not do what it says. Staticcheck reports the same mistake as SA1011.",
+		Documentation: "strings.Trim, TrimLeft, TrimRight, IndexAny, LastIndexAny, and ContainsAny treat their second argument as a set of Unicode code points. An invalid UTF-8 byte such as \\xff in the set decodes to utf8.RuneError, so the set matches every invalid byte in the string and the U+FFFD character, not just the byte written. The bytes package's equivalents decode the set the same way. Staticcheck reports the same mistake as SA1011.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -47,13 +47,13 @@ func (invalidUTF8CutsetRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only a constant passed directly is checked; a set held in a local variable is not, while Staticcheck follows local variables.",
-			"The bytes package's equivalents are not checked, as in Staticcheck.",
+			"The bytes package's equivalents, which decode the set the same way, are not checked, as in Staticcheck.",
 		},
 		Examples: []Example{
 			{
 				Title: "Trim bytes with bytes functions",
-				Incorrect: "strings.Trim(value, \"\\xff\")",
-				Correct: "string(bytes.Trim([]byte(value), \"\\xff\"))",
+				Incorrect: "value = strings.TrimRight(value, \"\\xff\")",
+				Correct: "for len(value) > 0 && value[len(value)-1] == 0xff {\n\tvalue = value[:len(value)-1]\n}",
 			},
 		},
 	}
@@ -90,7 +90,7 @@ func (invalidUTF8CutsetRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 				function.Name() +
 				" is not a valid UTF-8 encoded string",
 			Range: range_,
-			Help: "write the characters as valid UTF-8, or use the bytes package to work on raw bytes",
+			Help: "write the characters as valid UTF-8, or compare bytes directly, for example with strings.IndexByte or a byte loop",
 		},
 	}, nil
 }
@@ -218,14 +218,14 @@ func (timerResetResultRule) Metadata() Metadata {
 	return Metadata{
 		ID: "timer-reset-result",
 		Summary: "detects draining a timer channel depending on Reset's result",
-		Documentation: "time.Timer.Reset's result cannot be used to decide whether to drain the timer's channel: between Reset returning and the receive, the new timer can expire, so the receive either takes the new value or blocks. Staticcheck reports the same mistake as SA1025. Stop the timer and drain it before Reset instead, or rely on Go 1.23's unbuffered timer channels.",
+		Documentation: "time.Timer.Reset's result cannot be used to decide whether to drain the timer's channel: between Reset returning and the receive, the new timer can expire, so the receive either takes the new value or blocks. Staticcheck reports the same mistake as SA1025. Since Go 1.23 a timer channel never delivers a stale value after Reset, so call Reset and ignore its result.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireSSA,
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only a Reset result used directly as an if condition, negated or stored in a local variable first, is followed; a result combined with && or || is not, as in Staticcheck.",
+			"Only a Reset result used directly as an if condition, negated, joined with &&, or stored in a local variable first, is followed; a result joined with || or combined through another variable is not, as in Staticcheck.",
 			"Any receive from a <-chan time.Time in a branch the condition dominates counts as the drain, not only the same timer's channel.",
 		},
 		Examples: []Example{
@@ -263,7 +263,7 @@ func (timerResetResultRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 					MessageKey: "timer-reset-result",
 					Message: "it is not possible to use Reset's return value correctly, as there is a race condition between draining the channel and the new timer expiring",
 					Range: range_,
-					Help: "stop and drain the timer before calling Reset, and ignore Reset's result",
+					Help: "call Reset and ignore its result; since Go 1.23 the channel never delivers a stale value after Reset",
 				},
 			)
 		}

@@ -3,12 +3,16 @@
 ## Defect
 
 `strings.Trim` and its relatives read their second argument as a set of
-Unicode code points. An invalid UTF-8 byte decodes to `utf8.RuneError`, so
-the set matches U+FFFD instead of the byte:
+Unicode code points. An invalid UTF-8 byte in the set decodes to
+`utf8.RuneError`, so the set matches every invalid byte in the string and the
+U+FFFD character, not just the byte written:
 
 ```go
-strings.Trim(value, "\xff") // trims U+FFFD, not the 0xFF byte
+strings.TrimRight(value, "\xff") // also trims 0xFE, 0x80, and U+FFFD
 ```
+
+The `bytes` package's equivalents decode the set the same way, so moving the
+call there does not help; comparing bytes directly does.
 
 Staticcheck reports this as SA1011. This is part of the
 [Staticcheck catch-up queue](../rule-roadmap.md#staticcheck-catch-up-queue)

@@ -5759,9 +5759,10 @@ json.Unmarshal(data, &value)
 detects constant character sets passed to strings functions that are not valid UTF-8
 
 strings.Trim, TrimLeft, TrimRight, IndexAny, LastIndexAny, and ContainsAny treat their second
-argument as a set of Unicode code points. An invalid UTF-8 byte such as \xff decodes to
-utf8.RuneError, so it matches U+FFFD rather than the byte, and the call does not do what it says.
-Staticcheck reports the same mistake as SA1011.
+argument as a set of Unicode code points. An invalid UTF-8 byte such as \xff in the set decodes to
+utf8.RuneError, so the set matches every invalid byte in the string and the U+FFFD character, not
+just the byte written. The bytes package's equivalents decode the set the same way. Staticcheck
+reports the same mistake as SA1011.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -5787,20 +5788,23 @@ None.
 
 - Only a constant passed directly is checked; a set held in a local variable is not, while
   Staticcheck follows local variables.
-- The bytes package's equivalents are not checked, as in Staticcheck.
+- The bytes package's equivalents, which decode the set the same way, are not checked, as in
+  Staticcheck.
 
 ### Example: Trim bytes with bytes functions
 
 **Incorrect**
 
 ```go
-strings.Trim(value, "\xff")
+value = strings.TrimRight(value, "\xff")
 ```
 
 **Correct**
 
 ```go
-string(bytes.Trim([]byte(value), "\xff"))
+for len(value) > 0 && value[len(value)-1] == 0xff {
+	value = value[:len(value)-1]
+}
 ```
 
 ## legacy-octal-literal
@@ -12048,8 +12052,8 @@ detects draining a timer channel depending on Reset's result
 
 time.Timer.Reset's result cannot be used to decide whether to drain the timer's channel: between
 Reset returning and the receive, the new timer can expire, so the receive either takes the new value
-or blocks. Staticcheck reports the same mistake as SA1025. Stop the timer and drain it before Reset
-instead, or rely on Go 1.23's unbuffered timer channels.
+or blocks. Staticcheck reports the same mistake as SA1025. Since Go 1.23 a timer channel never
+delivers a stale value after Reset, so call Reset and ignore its result.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -12073,8 +12077,9 @@ None.
 
 ### Known limitations
 
-- Only a Reset result used directly as an if condition, negated or stored in a local variable first,
-  is followed; a result combined with && or || is not, as in Staticcheck.
+- Only a Reset result used directly as an if condition, negated, joined with &&, or stored in a
+  local variable first, is followed; a result joined with || or combined through another variable is
+  not, as in Staticcheck.
 - Any receive from a <-chan time.Time in a branch the condition dominates counts as the drain, not
   only the same timer's channel.
 

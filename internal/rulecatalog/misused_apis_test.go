@@ -68,7 +68,7 @@ func fn(dynamic string) {
 					names[index] +
 					" is not a valid UTF-8 encoded string" ||
 			diagnostic.Help !=
-				"write the characters as valid UTF-8, or use the bytes package to work on raw bytes" ||
+				"write the characters as valid UTF-8, or compare bytes directly, for example with strings.IndexByte or a byte loop" ||
 			diagnostic.Range.Start != start ||
 			diagnostic.Range.End != start + len(text) {
 			t.Fatalf("invalid-utf8-cutset diagnostic[%d] = %#v", index, diagnostic)
@@ -287,6 +287,13 @@ func fn12(ticker *time.Ticker) {
 	ticker.Reset(time.Second)
 }
 
+func fn14(x bool) {
+	t := time.NewTimer(time.Second)
+	if t.Reset(time.Second) && x {
+		<-t.C
+	}
+}
+
 type fake struct{}
 
 func (fake) Reset(time.Duration) bool { return true }
@@ -298,7 +305,7 @@ func fn13(f fake, t *time.Timer) {
 }
 `
 	result := runOnePedanticRule(t, "timer-reset-result", input)
-	functions := []string{"func fn5", "func fn8", "func fn10", "func fn12"}
+	functions := []string{"func fn5", "func fn8", "func fn10", "func fn12", "func fn14"}
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(functions) {
 		t.Fatalf("timer-reset-result result = %#v", result)
 	}
@@ -309,7 +316,7 @@ func fn13(f fake, t *time.Timer) {
 			diagnostic.Message !=
 				"it is not possible to use Reset's return value correctly, as there is a race condition between draining the channel and the new timer expiring" ||
 			diagnostic.Help !=
-				"stop and drain the timer before calling Reset, and ignore Reset's result" ||
+				"call Reset and ignore its result; since Go 1.23 the channel never delivers a stale value after Reset" ||
 			diagnostic.Range.Start != start ||
 			diagnostic.Range.End != start + len("t.Reset(time.Second)") {
 			t.Fatalf("timer-reset-result diagnostic[%d] = %#v", index, diagnostic)
@@ -529,5 +536,48 @@ func BenchmarkMisusedAPIRulesPackageAnalysis(b *testing.B) {
 			len(result.Files[0].Diagnostics) != 1 {
 			b.Fatalf("benchmark result = %#v, error = %v", result, runErr)
 		}
+	}
+}
+
+func TestInvalidUTF8CutsetAndExactSuffixCutsetEachReportTheirMistake(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/overlap\n\ngo 1.25.0\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "sample.go"),
+		"package sample\n\nimport \"strings\"\n\nfunc trim(v string) string {\n\tif strings.HasSuffix(v, \"\\xff\") {\n\t\tv = strings.TrimRight(v, \"\\xff\")\n\t}\n\treturn v\n}\n",
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"invalid-utf8-cutset": rules.SeverityWarn,
+				"exact-suffix-as-cutset": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil || len(result.Files) != 1 {
+		t.Fatalf("overlap result = %#v, %v", result, err)
+	}
+	got := make([]string, 0)
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		got = append(got, diagnostic.RuleID)
+	}
+	if !reflect.DeepEqual(got, []string{"exact-suffix-as-cutset", "invalid-utf8-cutset"}) {
+		t.Fatalf("overlap diagnostics = %#v", result.Files[0].Diagnostics)
 	}
 }

@@ -24,7 +24,8 @@ for DEVELOP-6521.
 ## Contract
 
 The rule reports a call to `(*time.Timer).Reset` whose result is the
-condition of an if, directly, negated, or through a local variable, when a
+condition of an if, directly, negated, joined with `&&`, or through a local
+variable, when a
 branch of that if that has a single predecessor receives from a
 `<-chan time.Time` in a block it dominates, as Staticcheck does on its IR.
 
@@ -56,7 +57,11 @@ The rule runs on SSA, which resolves the result to the if that uses it and the d
 
 ## Fix
 
-No fix is offered. The timer code needs restructuring: stop and drain before `Reset`.
+No fix is offered. Since Go 1.23 a timer channel never delivers a stale
+value after `Reset`, so the fix is to call `Reset` and drop the drain, but
+removing a receive changes the program's blocking behaviour and needs review.
+Draining after `Stop` instead would trade this report for one from
+`obsolete-timer-drain`.
 
 ## Frequency, Cost, And Dogfood
 
