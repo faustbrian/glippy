@@ -103,6 +103,8 @@ the documented compatibility policy.
 - [nilness](#nilness)
 - [non-octal-file-mode](#non-octal-file-mode)
 - [non-slice-sort](#non-slice-sort)
+- [observability/dynamic-label-name](#observabilitydynamic-label-name)
+- [observability/high-cardinality-label](#observabilityhigh-cardinality-label)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
@@ -5099,6 +5101,131 @@ sort.Slice(&values, less)
 
 ```go
 sort.Slice(values, less)
+```
+
+## observability/dynamic-label-name
+
+Attacker-controlled metric label names create unbounded metric schemas and time series.
+
+Attacker-controlled metric label names create unbounded metric schemas and time series. Map the
+input to a fixed allowlist of label names or use it only as a bounded label value.
+
+Values of the exact types in metric-label-name-types must not reach the zero-based argument or
+variadic-from positions of the callables in metric-label-name-sinks. Direct conversions are followed
+to their source; map the input through a fixed allowlist instead.
+
+golangci-lint promlinter remains authoritative for static Prometheus naming and help conventions;
+this rule owns typed attacker-controlled label names.
+
+Configured by [lint.policy] `metric-label-name-types` and `metric-label-name-sinks`. Owner:
+platform-observability.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Calls through stored function values and arbitrary helpers are not followed; a helper is the
+  review boundary.
+- The rule is inactive until both its types and sinks keys are set.
+- Only direct conversions keep the evidence; concatenation, formatting, and other expressions drop
+  it.
+- Values held in interfaces, struct fields, and channels are not tracked.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Map request input to a fixed label name
+
+**Incorrect**
+
+```go
+counter.LabelName(string(requestName), "value")
+```
+
+**Correct**
+
+```go
+counter.LabelName(allowedName(requestName), "value")
+```
+
+## observability/high-cardinality-label
+
+High-cardinality metric labels create unbounded time series and observability cost.
+
+High-cardinality metric labels create unbounded time series and observability cost. Replace the
+value with a bounded category or remove it from metric labels.
+
+Values of the exact types in metric-label-types must not reach the zero-based argument or
+variadic-from positions of the callables in metric-label-sinks. Pointer, slice, array, and map
+containers keep the evidence, and direct conversions such as string(id) are followed to their
+source.
+
+golangci-lint promlinter remains authoritative for Prometheus naming and help conventions; this rule
+owns configured typed cardinality flows.
+
+Configured by [lint.policy] `metric-label-types` and `metric-label-sinks`. Owner:
+platform-observability.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Calls through stored function values and arbitrary helpers are not followed; a helper is the
+  normalization boundary.
+- The rule is inactive until both its types and sinks keys are set.
+- Only direct conversions keep the evidence; concatenation, formatting, and other expressions drop
+  it.
+- Values held in interfaces, struct fields, and channels are not tracked.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Label with a bounded category
+
+**Incorrect**
+
+```go
+counter.Label(string(userID))
+```
+
+**Correct**
+
+```go
+counter.Label(Bucket(userID))
 ```
 
 ## overlapping-encoder-slices
