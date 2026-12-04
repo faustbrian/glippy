@@ -387,6 +387,7 @@ rule buffer-string-conversion: warn (profile pedantic)
 rule busy-select-loop: warn (profile pedantic)
 rule case-folded-literal-mismatch: warn (profile pedantic)
 rule channel-used-after-close: warn (profile pedantic)
+rule commented-out-code: warn (profile pedantic)
 rule compare-for-equal: warn (profile pedantic)
 rule context-cancel-leak: warn (profile pedantic)
 rule context-key: warn (profile pedantic)
@@ -561,8 +562,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/172
-type errors: enabled rules eligible=5/172
+generated files: readable; writes refused; enabled rules eligible=0/173
+type errors: enabled rules eligible=5/173
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
