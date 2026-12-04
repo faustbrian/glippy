@@ -23,6 +23,7 @@ import (
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/noprocesscontrol"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nostoredcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nounsafe"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/outboxonly"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/sensitivesink"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/transactionrollback"
 	"github.com/faustbrian/glippy/internal/rules"
@@ -507,6 +508,39 @@ var definitions = []definition{
 			"Only assignment statements directly inside a {} block are checked; calls in case bodies, " +
 				"init statements, var declarations, bare calls, field or index targets, function " +
 				"values, and an out-of-range result are not reported.",
+		},
+	},
+	{
+		rule: outboxonly.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return outboxonly.New(
+				outboxonly.Options{RelayPackages: configured.OutboxRelayPackages},
+			)
+		},
+		policyKeys: []string{"outbox-relay-packages"},
+		owner: "platform-runtime",
+		overlaps: "api/forbidden-call could forbid individual publish symbols, but this rule owns the " +
+			"broker inventory and relay ownership; do not list the same methods in forbidden-apis.",
+		documentation: "Every resolved reference (calls, method values, method expressions, and promoted " +
+			"methods) to a broker publish method is reported outside the relay packages or /... trees " +
+			"in outbox-relay-packages; with none listed, every direct publish outside the broker " +
+			"modules and go-transactional-outbox is reported. Covered, at any module major version: " +
+			"go-kafka Producer.Publish, PublishAsync, PublishBatch, PublishRecord and " +
+			"Transaction.Publish; go-kafka/kafkaservice and go-kafka/adapters/service " +
+			"Producer.Publish; go-rabbitmq-queues and go-rabbitmq-streams Producer.Publish, " +
+			"PublishAsync and PublishBatch; amqp091-go Channel.Publish, PublishWithContext, " +
+			"PublishWithDeferredConfirm and PublishWithDeferredConfirmWithContext; streadway/amqp " +
+			"Channel.Publish; and franz-go kgo Client.Produce, ProduceSync and TryProduce.",
+		example: rules.Example{
+			Title: "Publish through the outbox",
+			Incorrect: "producer.Publish(ctx, message)",
+			Correct: "err = writer.Insert(ctx, tx, envelope)\nreturn tx.Commit(ctx)",
+		},
+		limitations: []string{
+			"Publication through an application-declared interface or type-parameter constraint is " +
+				"not resolved to the client and is not reported; only an analyzed adapter that calls a " +
+				"listed publish method directly is reported, unless it is in a relay package.",
+			"The rule does not prove that the outbox write shares the state change's transaction.",
 		},
 	},
 	{
