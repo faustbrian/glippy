@@ -77,7 +77,7 @@ func (redundantMakeArgumentRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 	}
 	switch {
 	case len(call.Args) == 2 &&
-		zeroIntegerLiteral(info, call.Args[1]) &&
+		zeroSizeLiteral(info, call.Args[1]) &&
 		channelCoreType(info.TypeOf(call.Args[0])):
 		return redundantMakeArgumentFinding(
 			ctx,
@@ -136,9 +136,9 @@ func redundantMakeArgumentFinding(
 	return []Finding{finding}, nil
 }
 
-// zeroIntegerLiteral reports whether an expression is an integer literal,
+// zeroSizeLiteral reports whether an expression is an integer literal,
 // optionally signed or parenthesized, whose value is zero.
-func zeroIntegerLiteral(info *types.Info, expression ast.Expr) bool {
+func zeroSizeLiteral(info *types.Info, expression ast.Expr) bool {
 	value := info.Types[expression].Value
 	if value == nil || value.Kind() != constant.Int || constant.Sign(value) != 0 {
 		return false

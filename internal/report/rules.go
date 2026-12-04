@@ -36,11 +36,19 @@ type RuleMetadata struct {
 	RunOnGenerated bool `json:"run_on_generated"`
 	RunDespiteTypeErrors bool `json:"run_despite_type_errors"`
 	Categories []string `json:"categories"`
+	TargetMatrix RuleTargetMatrix `json:"target_matrix"`
 	Fixes []RuleFix `json:"fixes"`
 	Options []RuleOption `json:"options"`
 	Deprecation *RuleDeprecation `json:"deprecation,omitempty"`
 	KnownLimitations []string `json:"known_limitations"`
 	Examples []RuleExample `json:"examples"`
+}
+
+// RuleTargetMatrix says how an analysis target matrix merges the rule's
+// findings: union, or intersection across the targets that compiled them.
+type RuleTargetMatrix struct {
+	Merge string `json:"merge"`
+	PackageMessageKeys []string `json:"package_message_keys"`
 }
 
 type RuleFix struct {
@@ -141,6 +149,15 @@ func RequirementName(requirement rules.Requirement) string {
 	}
 }
 
+// TargetMatrixMergeName returns the stable name of a rule's target matrix
+// merge.
+func TargetMatrixMergeName(merge rules.TargetMatrixMerge) string {
+	if merge.Intersect {
+		return "intersection"
+	}
+	return "union"
+}
+
 func mapRuleMetadata(metadata rules.Metadata) RuleMetadata {
 	result := RuleMetadata{
 		ID: metadata.ID,
@@ -156,6 +173,13 @@ func mapRuleMetadata(metadata rules.Metadata) RuleMetadata {
 		RunOnGenerated: metadata.RunOnGenerated,
 		RunDespiteTypeErrors: metadata.RunDespiteTypeErrors,
 		Categories: make([]string, len(metadata.Categories)),
+		TargetMatrix: RuleTargetMatrix{
+			Merge: TargetMatrixMergeName(metadata.TargetMatrix),
+			PackageMessageKeys: append(
+				[]string{},
+				metadata.TargetMatrix.PackageMessageKeys...,
+			),
+		},
 		Fixes: make([]RuleFix, len(metadata.Fixes)),
 		Options: make([]RuleOption, len(metadata.Options)),
 		KnownLimitations: append([]string{}, metadata.KnownLimitations...),
