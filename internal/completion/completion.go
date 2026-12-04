@@ -125,11 +125,11 @@ _glippy_completion() {
 			COMPREPLY+=( $(compgen -f -- "$current") )
 			;;
 		lint)
-			COMPREPLY=( $(compgen -W "-A -W -D -F --allow --warn --deny --forbid --fix --fix-suggestions --fix-unsafe --diff --only --except --new-from= --generate-baseline= --reporter --reporter=text --reporter=short --reporter=json --reporter=github --reporter=sarif --stats --stats=text --stats=json --config" -- "$current") )
+			COMPREPLY=( $(compgen -W "-A -W -D -F --allow --warn --deny --forbid --fix --fix-suggestions --fix-unsafe --diff --only --except --new-from= --generate-baseline= --target= --reporter --reporter=text --reporter=short --reporter=json --reporter=github --reporter=sarif --stats --stats=text --stats=json --config" -- "$current") )
 			COMPREPLY+=( $(compgen -f -- "$current") )
 			;;
 		check)
-			COMPREPLY=( $(compgen -W "-A -W -D -F --allow --warn --deny --forbid --new-from= --reporter --reporter=text --reporter=short --reporter=json --reporter=github --reporter=sarif --stats --stats=text --stats=json --config" -- "$current") )
+			COMPREPLY=( $(compgen -W "-A -W -D -F --allow --warn --deny --forbid --new-from= --target= --reporter --reporter=text --reporter=short --reporter=json --reporter=github --reporter=sarif --stats --stats=text --stats=json --config" -- "$current") )
 			COMPREPLY+=( $(compgen -f -- "$current") )
 			;;
 		lsp)
@@ -226,6 +226,7 @@ _glippy() {
 		strings.Join(ruleIDs, " ") +
 		`')' \
 				'--new-from=[report findings introduced since a Git ref]:git ref' \
+				'*--target=[analyze one build target]:GOOS/GOARCH target' \
 				'--generate-baseline=[write lint baseline]:baseline path:_files' \
 				'--reporter=[select reporter]:reporter:(text short json github sarif)' \
 				'--stats=-[report execution statistics]:format:(text json)' \
@@ -259,6 +260,7 @@ _glippy() {
 		lintTargets +
 		`')' \
 				'--new-from=[report findings introduced since a Git ref]:git ref' \
+				'*--target=[analyze one build target]:GOOS/GOARCH target' \
 				'--reporter=[select reporter]:reporter:(text short json github sarif)' \
 				'--stats=-[report execution statistics]:format:(text json)' \
 				'--config=[use an explicit configuration]:configuration file:_files' \
@@ -367,6 +369,7 @@ complete -c glippy -n '__fish_seen_subcommand_from lint' -l except -r -a '` +
 			`' -d 'Exclude exact rule IDs'
 complete -c glippy -n '__fish_seen_subcommand_from lint' -l generate-baseline -r -F -d 'Write lint baseline'
 complete -c glippy -n '__fish_seen_subcommand_from lint check' -l new-from -r -d 'Report findings introduced since a Git ref'
+complete -c glippy -n '__fish_seen_subcommand_from lint check' -l target -r -d 'Analyze one build target'
 
 complete -c glippy -n '__fish_seen_subcommand_from lsp' -l fix-suggestions -d 'Offer suggestion code actions'
 complete -c glippy -n '__fish_seen_subcommand_from lsp' -l fix-unsafe -d 'Offer unsafe code actions'

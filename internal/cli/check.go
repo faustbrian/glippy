@@ -10,18 +10,20 @@ import (
 
 	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/changed"
+	"github.com/faustbrian/glippy/internal/config"
 	glippyformat "github.com/faustbrian/glippy/internal/format"
 	glippyreport "github.com/faustbrian/glippy/internal/report"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-const checkUsage = "glippy: expected 'check [-A|--allow <rules-or-groups>] [-W|--warn <rules-or-groups>] [-D|--deny <rules-or-groups>] [-F|--forbid <rules-or-groups>] [--new-from=<git-ref>] [--reporter=text|short|json|github|sarif] [--stats[=text|json]] [--config=<path>] [path...]'\n"
+const checkUsage = "glippy: expected 'check [-A|--allow <rules-or-groups>] [-W|--warn <rules-or-groups>] [-D|--deny <rules-or-groups>] [-F|--forbid <rules-or-groups>] [--new-from=<git-ref>] [--target=<goos>/<goarch>[+cgo][+tags=<tags>]...] [--reporter=text|short|json|github|sarif] [--stats[=text|json]] [--config=<path>] [path...]'\n"
 
 type checkInvocation struct {
 	configPath string
 	newFrom string
 	lintLevels []rules.LintLevelDirective
+	targets []config.AnalysisTarget
 	paths []string
 	reporter glippyreport.Format
 	statistics lintStatisticsFormat
@@ -74,6 +76,24 @@ func parseCheckInvocation(arguments []string) (checkInvocation, bool) {
 			!strings.HasPrefix(arguments[index + 1], "--"):
 			index++
 			result.newFrom = arguments[index]
+		case strings.HasPrefix(argument, "--target="):
+			var valid bool
+			result.targets, valid = appendTargetFlag(
+				result.targets,
+				strings.TrimPrefix(argument, "--target="),
+			)
+			if !valid {
+				return checkInvocation{}, false
+			}
+		case argument == "--target" &&
+			index + 1 < len(arguments) &&
+			!strings.HasPrefix(arguments[index + 1], "--"):
+			index++
+			var valid bool
+			result.targets, valid = appendTargetFlag(result.targets, arguments[index])
+			if !valid {
+				return checkInvocation{}, false
+			}
 		case strings.HasPrefix(argument, "--reporter=") && !reporterSet:
 			reporter, valid := parseDiagnosticReporter(
 				strings.TrimPrefix(argument, "--reporter="),
@@ -189,6 +209,7 @@ func runCombinedCheck(
 			configPath: invocation.configPath,
 			newFrom: invocation.newFrom,
 			lintLevels: invocation.lintLevels,
+			targets: invocation.targets,
 			paths: invocation.paths,
 			reporter: invocation.reporter,
 		},
@@ -229,6 +250,7 @@ func runCombinedCheck(
 		nil,
 		nil,
 		invocation.lintLevels,
+		invocation.targets,
 	)
 	if err != nil {
 		return reportCombinedCheck(invocation, stdout, stderr, exitCode, false, nil, err)

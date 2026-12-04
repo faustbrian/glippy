@@ -309,7 +309,13 @@ func preferSpecificDiagnostics(diagnostics []rules.Diagnostic) []rules.Diagnosti
 		genericRules := []string(nil)
 		switch diagnostic.RuleID {
 		case "must-use-result":
-			genericRules = []string{"deferred-function-not-called", "discarded-error"}
+			genericRules = []string{
+				"deferred-function-not-called",
+				"discarded-error",
+				"discarded-pure-result",
+			}
+		case "discarded-error":
+			genericRules = []string{"discarded-pure-result"}
 		case "overwritten-error":
 			genericRules = []string{"ineffective-assignment"}
 		case "writer-not-finalized":
