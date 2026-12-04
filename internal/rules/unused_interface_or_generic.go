@@ -34,7 +34,7 @@ func (unusedInterfaceOrGenericRule) Metadata() Metadata {
 			"Loads that do not include every test variant, such as file= queries from editors, report nothing, because they cannot see the package's importers.",
 			"A type error in any loaded module package disables the rule for the load, because its syntax may have lost the only use.",
 			"A reference from another dead declaration still counts as a use, so only the outermost of two dead abstractions that mention each other is reported.",
-			"In a module with a main package, an exported generic function nothing calls is also reported by unreachable-from-main when both rules are enabled.",
+			"In a module with a main package, an exported generic function nothing calls, an unused interface, or a generic type never instantiated is also reported by unreachable-from-main when both rules are enabled.",
 			"A reference inside the declaration itself, or inside the methods of a generic type, is not a use, because it cannot instantiate the declaration with a concrete type.",
 			"An interface counts as implemented when a package-level named type of its module or a module nested below it, or a pointer to one, implements it, even if no value of that type ever reaches the interface; types declared inside functions and instantiations of generic types are not considered.",
 			"Uses in files the current build tags exclude are not seen.",

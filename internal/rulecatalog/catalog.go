@@ -120,6 +120,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewRedundantLoopVariableCopyRule(),
 		rules.NewRedundantNilCheckRule(),
 		rules.NewRedundantTypeDeclarationRule(),
+		rules.NewStaticWorkerPoolRule(),
 		rules.NewStringRuneTruncationRule(),
 		rules.NewSleepInTestRule(),
 		rules.NewSubsumedConditionRule(),

@@ -174,6 +174,7 @@ the documented compatibility policy.
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
 - [standard-method-signature](#standard-method-signature)
+- [static-worker-pool](#static-worker-pool)
 - [string-range-rune-conversion](#string-range-rune-conversion)
 - [string-rune-truncation](#string-rune-truncation)
 - [subsumed-condition](#subsumed-condition)
@@ -9491,6 +9492,80 @@ func (value) WriteTo(io.Writer) error
 func (value) WriteTo(io.Writer) (int64, error)
 ```
 
+## static-worker-pool
+
+detects fixed pools of worker goroutines that pull from a shared channel
+
+A static worker pool starts a fixed number of goroutines up front, each looping over a shared jobs
+channel, then feeds the channel and closes it. The pool size, the jobs channel, the close, and the
+wait for the workers all have to be kept consistent by hand, and an early return that skips the
+close or the drain leaks every worker. Starting one goroutine per item under a bound expresses the
+same limit with less code: errgroup.Group with SetLimit, or a semaphore such as
+golang.org/x/sync/semaphore, blocks the spawn when the limit is reached and returns the first error.
+This restriction rule is enabled only by exact rule ID because fixed pools are a valid design that
+the Go team's own pipeline examples use; it enforces a project policy that prefers bounded
+spawn-per-item.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`, `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only counting loops are checked: a range over an integer, or a for loop whose condition compares
+  an integer variable that its post statement increments or decrements. Go statements directly in
+  the loop body count, not those in nested loops or function literals; pools started through
+  sync.WaitGroup.Go or errgroup.Group.Go are not reported.
+- A started goroutine is a worker when it is a function literal that reads a channel declared
+  outside the loop, or a function literal or function declared in the same package that reads such a
+  channel passed to it as an argument. Reading means ranging over the channel, or receiving from it
+  inside a loop and using the value. Workers started as methods, through function values, or through
+  helpers of other packages are not followed. A goroutine that receives once, such as from a start
+  barrier, or that only waits on a channel, as in case <-stop:, is not a pool worker.
+- No fix is offered because replacing a pool with errgroup.Group changes how errors, cancellation,
+  and results flow.
+
+### Example: Bound a spawn per item instead of a fixed pool
+
+**Incorrect**
+
+```go
+jobs := make(chan job)
+for range workers {
+	go func() {
+		for j := range jobs {
+			process(j)
+		}
+	}()
+}
+```
+
+**Correct**
+
+```go
+var group errgroup.Group
+group.SetLimit(workers)
+for _, j := range items {
+	group.Go(func() error { return process(j) })
+}
+err := group.Wait()
+```
+
 ## string-range-rune-conversion
 
 detects rune-slice conversions used only to range over a string
@@ -11246,14 +11321,16 @@ return
 
 ## unreachable-from-main
 
-detects exported functions and methods in internal packages that no main package reaches
+detects exported functions, methods, types, fields, constants, and variables in internal packages that no main package reaches or uses
 
 Code under an internal directory can only be imported from below its parent directory, so in an
 application module an exported function or method there that no main package can reach is dead, even
 though unused-identifier and Staticcheck treat every exported identifier as used. The rule builds
 the whole program and runs rapid type analysis (RTA) from the init and main functions of every main
 package in the load, the analysis golang.org/x/tools/cmd/deadcode uses, and reports exported
-functions and methods in internal packages that it never reaches.
+functions and methods in internal packages that it never reaches. It also reports exported types,
+constants, package variables, and fields of used struct types there that no reachable code refers
+to, directly or through another used declaration.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -11294,12 +11371,20 @@ None.
 - A module nested below the application's path can import its internal packages; its public API
   counts as an entry point only when the load includes it, for example through a go.work workspace.
 - Only modules that contain a main package are judged, and the exported functions and methods of
-  their public, non-main packages count as entry points, so internal code used only by that API is
-  not reported.
+  their public, non-main packages, and the exported methods of every named type that API accepts or
+  returns or that implements an interface it exposes, count as entry points, so internal code used
+  only by that API is not reported.
 - Packages with type errors anywhere in the program disable the rule for the load rather than risk
   reporting live code.
 - The whole program, including the standard library, is loaded from source and converted to SSA,
   which costs seconds on a large application.
+- A value converted to an interface counts as using every exported field of its struct type, because
+  encoders and other reflection may read them; a compile-time assertion such as var _ I = (*T)(nil)
+  counts as a use of I and T.
+- Constants count as used together with the rest of their const block.
+- An exported package variable whose initializer calls anything other than a conversion, a builtin,
+  errors.New, or fmt.Errorf is never reported, because it may be kept for a side effect such as a
+  registration.
 - No fix is offered because removing an unreachable function may leave other code unused and is a
   program decision.
 
@@ -11480,8 +11565,9 @@ None.
   have lost the only use.
 - A reference from another dead declaration still counts as a use, so only the outermost of two dead
   abstractions that mention each other is reported.
-- In a module with a main package, an exported generic function nothing calls is also reported by
-  unreachable-from-main when both rules are enabled.
+- In a module with a main package, an exported generic function nothing calls, an unused interface,
+  or a generic type never instantiated is also reported by unreachable-from-main when both rules are
+  enabled.
 - A reference inside the declaration itself, or inside the methods of a generic type, is not a use,
   because it cannot instantiate the declaration with a concrete type.
 - An interface counts as implemented when a package-level named type of its module or a module
