@@ -227,3 +227,46 @@ func TestLintProfileContributesToCanonicalIdentityAndPathPolicy(t *testing.T) {
 		t.Fatal("resolved profile policy was omitted from canonical identity")
 	}
 }
+
+func TestProfileSelectionMatchesParsedProfiles(t *testing.T) {
+	t.Parallel()
+
+	for _, profile := range config.Profiles() {
+		presets, ruleIDs, err := config.ProfileSelection(profile)
+		if err != nil {
+			t.Fatalf("ProfileSelection(%q) error = %v", profile, err)
+		}
+		parsed, err := config.Parse(
+			"profile.toml",
+			[]byte("version = 1\n\n[lint]\nprofile = \"" + string(profile) + "\"\n"),
+			config.ParseOptions{},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(presets, parsed.Lint.Presets) {
+			t.Fatalf(
+				"ProfileSelection(%q) presets = %v, want %v",
+				profile,
+				presets,
+				parsed.Lint.Presets,
+			)
+		}
+		wantRuleIDs := make([]string, 0, len(parsed.Lint.ProfileRules))
+		for id := range parsed.Lint.ProfileRules {
+			wantRuleIDs = append(wantRuleIDs, id)
+		}
+		slices.Sort(wantRuleIDs)
+		if !slices.Equal(ruleIDs, wantRuleIDs) {
+			t.Fatalf(
+				"ProfileSelection(%q) rules = %v, want %v",
+				profile,
+				ruleIDs,
+				wantRuleIDs,
+			)
+		}
+	}
+	if _, _, err := config.ProfileSelection("relaxed"); err == nil {
+		t.Fatal("ProfileSelection(relaxed) error = nil")
+	}
+}
