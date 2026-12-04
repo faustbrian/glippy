@@ -20,6 +20,7 @@ the documented compatibility policy.
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
 - [blank-error-discard](#blank-error-discard)
+- [blank-import-in-library](#blank-import-in-library)
 - [buffer-string-conversion](#buffer-string-conversion)
 - [busy-select-loop](#busy-select-loop)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
@@ -770,6 +771,63 @@ _ = file.Close()
 
 ```go
 if err := file.Close(); err != nil { return err }
+```
+
+## blank-import-in-library
+
+forbids blank imports outside package main and tests
+
+A blank import exists only for the imported package's side effects, such as registering a database
+driver, image decoder, or codec. When a library package does it, every program that imports the
+library inherits that registration whether it wants it or not, and the dependency is invisible at
+the call site. Go Code Review Comments and the Google Go Style Guide keep blank imports in package
+main and in tests, so the program decides which side effects it links in. This restriction rule
+reports the remaining blank imports.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Package main and files whose base name ends in _test.go are allowed, as the guidance permits.
+- The blank import of embed, which //go:embed directives require, is always allowed.
+- A library that deliberately owns a registration, such as a driver adapter package, needs a
+  reasoned suppression.
+- No fix is offered because moving a registration to package main changes every program that relies
+  on it.
+
+### Example: Register the driver in package main
+
+**Incorrect**
+
+```go
+package store
+
+import _ "github.com/lib/pq"
+```
+
+**Correct**
+
+```go
+package main
+
+import _ "github.com/lib/pq"
 ```
 
 ## buffer-string-conversion
