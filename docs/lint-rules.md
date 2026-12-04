@@ -20,6 +20,7 @@ the documented compatibility policy.
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
 - [blank-error-discard](#blank-error-discard)
+- [blank-import-in-library](#blank-import-in-library)
 - [buffer-string-conversion](#buffer-string-conversion)
 - [busy-select-loop](#busy-select-loop)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
@@ -45,6 +46,7 @@ the documented compatibility policy.
 - [discarded-error](#discarded-error)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [duplicate-condition](#duplicate-condition)
+- [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-deprecation-notice](#empty-deprecation-notice)
 - [errors-as-target](#errors-as-target)
@@ -124,6 +126,7 @@ the documented compatibility policy.
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
+- [pooled-value-escape](#pooled-value-escape)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
 - [redundant-bool-comparison](#redundant-bool-comparison)
@@ -141,6 +144,7 @@ the documented compatibility policy.
 - [security/sensitive-sink](#securitysensitive-sink)
 - [self-assignment](#self-assignment)
 - [shadowed-error](#shadowed-error)
+- [shadowed-predeclared](#shadowed-predeclared)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
@@ -770,6 +774,63 @@ _ = file.Close()
 
 ```go
 if err := file.Close(); err != nil { return err }
+```
+
+## blank-import-in-library
+
+forbids blank imports outside package main and tests
+
+A blank import exists only for the imported package's side effects, such as registering a database
+driver, image decoder, or codec. When a library package does it, every program that imports the
+library inherits that registration whether it wants it or not, and the dependency is invisible at
+the call site. Go Code Review Comments and the Google Go Style Guide keep blank imports in package
+main and in tests, so the program decides which side effects it links in. This restriction rule
+reports the remaining blank imports.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Package main and files whose base name ends in _test.go are allowed, as the guidance permits.
+- The blank import of embed, which //go:embed directives require, is always allowed.
+- A library that deliberately owns a registration, such as a driver adapter package, needs a
+  reasoned suppression.
+- No fix is offered because moving a registration to package main changes every program that relies
+  on it.
+
+### Example: Register the driver in package main
+
+**Incorrect**
+
+```go
+package store
+
+import _ "github.com/lib/pq"
+```
+
+**Correct**
+
+```go
+package main
+
+import _ "github.com/lib/pq"
 ```
 
 ## buffer-string-conversion
@@ -2084,6 +2145,63 @@ if ready { use() } else if ready { retry() }
 
 ```go
 if ready { use() } else if retryable { retry() }
+```
+
+## embedded-mutex
+
+detects structs that embed a mutex or hold one by pointer
+
+Embedding sync.Mutex or sync.RWMutex promotes Lock, Unlock, and their relatives into the struct's
+method set, so every caller can take or release the lock and the locking protocol becomes part of
+the type's API. A pointer field to a mutex is rarely needed, because the zero-value mutex is ready
+to use, and it lets copies of the struct share one lock or leaves a nil mutex that panics on first
+use. Keep the mutex in a named, non-pointer field and use the struct by pointer.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `struct-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only sync.Mutex and sync.RWMutex fields, directly or through an alias, are recognized; a struct
+  that embeds another type containing a mutex is not reported.
+- A pointer field that deliberately shares one lock between several values is reported and needs a
+  reasoned suppression.
+- No fix is offered because renaming an embedded field changes every promoted Lock and Unlock call.
+
+### Example: Keep the mutex in a named field
+
+**Incorrect**
+
+```go
+type Cache struct {
+	sync.Mutex
+	entries map[string]string
+}
+```
+
+**Correct**
+
+```go
+type Cache struct {
+	mu sync.Mutex
+	entries map[string]string
+}
 ```
 
 ## empty-branch
@@ -6406,6 +6524,78 @@ if err != nil { return err }
 value, err = second()
 ```
 
+## pooled-value-escape
+
+detects values used or returned after they are put back into a sync.Pool
+
+A value passed to (*sync.Pool).Put belongs to the pool: any goroutine may take it with Get, reset
+it, and overwrite it. Returning the pooled value, a slice of it, or the bytes of a pooled
+bytes.Buffer from a function that defers the Put hands the caller memory the pool already owns, and
+so does using the value after an immediate Put. The caller then reads data that a concurrent user of
+the pool can change at any moment, which is a use-after-free in all but name. Copy the data before
+the Put, for example with bytes.Clone or buf.String(), or return the value to the pool only after
+its last use.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a local variable passed directly to (*sync.Pool).Put is tracked, either in a defer statement,
+  in a top-level statement of a deferred function literal that no earlier statement can skip, or in
+  a statement of its own; parameters, named results, and variables a nested function literal assigns
+  or takes the address of are not tracked.
+- An alias is the pooled variable itself when it has a pointer, slice, or map type, a slice
+  expression or dereference of an alias, the result of Bytes or AvailableBuffer on a pooled
+  *bytes.Buffer, or a local variable that is only ever assigned aliases of the same pooled variable
+  after that variable's own assignments; other derived values, such as fields or method results of
+  other types, are not followed.
+- After a deferred Put, only return statements in the same block as the defer, or nested inside it,
+  are checked, and bare returns of named results are not; values stored elsewhere before the
+  function returns are not reported.
+- After an immediate Put, only the following statements of the same block are checked, up to the
+  first assignment of the pooled variable, a return, or a labeled statement; len and cap calls are
+  not uses.
+- No fix is offered because whether to copy the data or move the Put is a program decision.
+
+### Example: Copy the bytes before the deferred Put runs
+
+**Incorrect**
+
+```go
+buf := pool.Get().(*bytes.Buffer)
+defer pool.Put(buf)
+buf.Reset()
+buf.WriteString(value)
+return buf.Bytes()
+```
+
+**Correct**
+
+```go
+buf := pool.Get().(*bytes.Buffer)
+defer pool.Put(buf)
+buf.Reset()
+buf.WriteString(value)
+return bytes.Clone(buf.Bytes())
+```
+
 ## printf-arguments
 
 detects invalid Printf-style format strings and arguments
@@ -7395,6 +7585,60 @@ return err
 var err error
 for { _, err = reader.Read(buf); if err != nil { break } }
 return err
+```
+
+## shadowed-predeclared
+
+detects declarations that shadow a predeclared identifier
+
+A variable, constant, type, function, parameter, result, or import named after a predeclared
+identifier such as len, copy, max, error, or string hides that identifier for the rest of its scope.
+Later code that needs the builtin either fails to compile far from the declaration or, when the
+shadowing value happens to fit, silently uses the local instead. Renaming the declaration keeps the
+predeclared meaning available to every reader.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Every shadowing declaration is reported, whether or not the predeclared identifier is needed later
+  in its scope.
+- Struct fields, methods, interface methods, labels, and the receivers, type parameters, and
+  parameters of signatures without a body, such as function types and assembly-backed declarations,
+  are not reported, because they do not hide the predeclared identifier from any code.
+- No fix is offered because choosing a replacement name is a program decision.
+
+### Example: Rename a local that hides a builtin
+
+**Incorrect**
+
+```go
+max := limits.Max
+return min(value, max)
+```
+
+**Correct**
+
+```go
+limit := limits.Max
+return min(value, limit)
 ```
 
 ## sql-transaction-not-completed

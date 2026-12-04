@@ -274,6 +274,7 @@ rule numcpu-parallelism: warn (profile strict)
 rule overlapping-encoder-slices: warn (profile strict)
 rule oversized-shift: warn (profile strict)
 rule overwritten-error: warn (profile strict)
+rule pooled-value-escape: warn (profile strict)
 rule printf-arguments: warn (profile strict)
 rule redundant-bool-comparison: warn (profile strict)
 rule redundant-full-slice: warn (profile strict)
@@ -318,8 +319,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/109
-type errors: enabled rules eligible=5/109
+generated files: readable; writes refused; enabled rules eligible=0/110
+type errors: enabled rules eligible=5/110
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -363,6 +364,7 @@ rule deferred-time-since: warn (profile pedantic)
 rule discarded-error: warn (profile pedantic)
   option include-tests=false
 rule duplicate-condition: warn (profile pedantic)
+rule embedded-mutex: warn (profile pedantic)
 rule empty-branch: warn (profile pedantic)
 rule empty-deprecation-notice: warn (profile pedantic)
 rule errors-as-target: warn (profile pedantic)
@@ -425,6 +427,7 @@ rule numcpu-parallelism: warn (profile pedantic)
 rule overlapping-encoder-slices: warn (profile pedantic)
 rule oversized-shift: warn (profile pedantic)
 rule overwritten-error: warn (profile pedantic)
+rule pooled-value-escape: warn (profile pedantic)
 rule printf-arguments: warn (profile pedantic)
 rule redundant-bool-comparison: warn (profile pedantic)
 rule redundant-closure: warn (profile pedantic)
@@ -436,6 +439,7 @@ rule regexp-compile-in-loop: warn (profile pedantic)
 rule resource-not-closed: warn (profile pedantic)
 rule self-assignment: warn (profile pedantic)
 rule shadowed-error: warn (profile pedantic)
+rule shadowed-predeclared: warn (profile pedantic)
 rule sql-transaction-not-completed: warn (profile pedantic)
 rule sql-transaction-used-after-completion: warn (profile pedantic)
 rule standard-library-version: warn (profile pedantic)
@@ -480,8 +484,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/129
-type errors: enabled rules eligible=5/129
+generated files: readable; writes refused; enabled rules eligible=0/132
+type errors: enabled rules eligible=5/132
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

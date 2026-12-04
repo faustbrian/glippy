@@ -448,7 +448,7 @@ application monorepo and the reusable `go-*` modules.
 
 | Rank | Candidate | Defect class | Estimated hits |
 | ---: | --- | --- | --- |
-| 1 | `pooled-value-escape` | Memory and aliasing | 1, confirmed |
+| 1 | `pooled-value-escape` | Memory and aliasing | 1, confirmed; admitted to suspicious, see [record](research/pooled-value-escape-rule-admission-2026-12-04.md) |
 | 2 | `ineffective-omitempty` | API misuse | 10, lower bound |
 | 3 | `swallowed-error` | Error handling | 7, 1 to 2 likely real |
 | 4 | `read-before-finalize` | Resource lifetimes | 0 |
@@ -491,9 +491,9 @@ production code unless noted.
 | 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests |
 | 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only |
 | 10 | `error-message-match` in tests | Google, Cheney | pedantic | 2,277, tests only |
-| 11 | `shadowed-predeclared` | Uber | pedantic | 221 |
-| 12 | `embedded-mutex` | Uber, 100 Go Mistakes | pedantic | 8 |
-| 13 | `blank-import-in-library` | Code Review Comments, Google | restriction | 16 |
+| 11 | `shadowed-predeclared` | Uber | pedantic | 221; admitted, see [record](research/shadowed-predeclared-rule-admission-2026-12-04.md) |
+| 12 | `embedded-mutex` | Uber, 100 Go Mistakes | pedantic | 8; admitted, see [record](research/embedded-mutex-rule-admission-2026-12-04.md) |
+| 13 | `blank-import-in-library` | Code Review Comments, Google | restriction | 16; admitted, see [record](research/blank-import-in-library-rule-admission-2026-12-04.md) |
 
 The survey also mines spf13's
 [go-skills](https://github.com/spf13/go-skills) playbook, the source of the
