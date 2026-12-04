@@ -2,8 +2,8 @@
 
 ## Defect
 
-Code under an `internal` directory can only be used by its own module, so
-the module holds every use of it. An exported interface there that no type
+Code under an `internal` directory can only be imported from below its
+parent directory, so linting that tree finds every use of it. An exported interface there that no type
 in the module implements and no code refers to, or an exported generic
 function or type that the module never instantiates, is dead abstraction:
 
@@ -22,8 +22,10 @@ This is item 3 of DEVELOP-6496.
 interfaces and generics with no use, and treat every exported identifier as
 used. `unreachable-from-main` reports functions and methods that no main
 package reaches, but it ignores types and only judges modules with a main
-package. No Glippy rule asks whether an exported internal interface or
-generic has any use in its module.
+package. When both rules are enabled in a module with a main package, an
+exported generic function nothing calls is reported by each of them; the
+overlap is limited to that case and is documented. No other Glippy rule asks
+whether an exported internal interface or generic has any use.
 
 ## Contract
 
@@ -38,9 +40,15 @@ The rule reports, in non-test files of packages whose import path has an
   that no named type declared in the module, or a pointer to one,
   implements.
 
-Uses are collected from every package of the module in the load, including
-in-package and external tests, by declaration position, so a test variant's
-copy of a declaration shares its uses. Constraint interfaces, empty
+Uses are collected from every module package in the load, including
+in-package and external tests and other modules such as nested adapter
+modules in a workspace, by declaration position, so a test variant's copy of
+a declaration shares its uses. Go lets any package under an `internal`
+directory's parent import it, which can include nested modules, so uses are
+not limited to the declaring module. A module whose own path has an
+`internal` element is skipped, and a type error in any loaded module package
+disables the rule for the load, because its syntax may have lost the only
+use. Constraint interfaces, empty
 interfaces, aliases, and unexported declarations are out of scope.
 
 ## Engine
@@ -52,7 +60,10 @@ module path, and a memo that builds the module's use index once per run.
 ## Near Misses
 
 These do not report, and each has a fixture: an interface that a module type
-implements, an interface that is only referenced, a generic function used in
+implements, including through a pointer receiver in another package, an
+interface that is only referenced, generics used only from an external test,
+from a generated file, or through an alias, a generic used from a nested
+module in a workspace, a load with a type error, a generic function used in
 `main`, a generic used only from a test, a generic type instantiated with
 concrete type arguments, constraint and empty interfaces, unexported
 generics, uses from another internal package, and exported declarations
@@ -61,9 +72,12 @@ type referenced only inside its own methods, still report.
 
 ## False-Positive Boundary
 
-A report means no reference exists in the loaded module. It can be wrong
-when the load leaves out part of the module or when the only use sits in a
-file the current build tags exclude. An interface implemented only by a type
+A report means no reference exists in the load. It can be wrong when the
+load leaves out part of the tree, such as a nested module under the
+`internal` directory's parent that a workspace does not list, or when the
+only use sits in a file the current build tags exclude. A reference from
+another dead declaration counts as a use, so only the outermost of two dead
+abstractions that mention each other is reported. An interface implemented only by a type
 from another module but never mentioned is still reported, because no code
 in the module refers to it.
 
@@ -94,7 +108,10 @@ errors, and the fixtures confirm each reporting path, so the low count
 reflects code that already removes unused abstractions.
 
 The cost is the whole-program load the dependency-syntax tier needs plus one
-pass over each module package's uses, shared across the run.
+pass over each module package's uses, shared across the run. On the postal
+application the rule alone takes 4.0 seconds against 1.1 seconds for
+`unused-identifier`, almost all of it loading dependency syntax the rule does
+not need; a program view without dependency syntax would remove that.
 
 ## Compatibility
 

@@ -21,7 +21,7 @@ func (unusedInterfaceOrGenericRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unused-interface-or-generic",
 		Summary: "detects internal interfaces nothing implements or uses and generic declarations never instantiated in the module",
-		Documentation: "Code under an internal directory can only be used by its own module, so the module holds every use of it. An exported interface there that no type in the module implements and no code refers to, or an exported generic function or type that the module never instantiates, is dead abstraction: it still shapes how readers understand the package. unused-identifier and Staticcheck treat every exported identifier as used, so they cannot report these.",
+		Documentation: "Code under an internal directory can only be imported from below its parent directory, so linting that tree finds every use of it. An exported interface there that no type in the module implements and no code refers to, or an exported generic function or type that the module never instantiates, is dead abstraction: it still shapes how readers understand the package. unused-identifier and Staticcheck treat every exported identifier as used, so they cannot report these.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -30,9 +30,12 @@ func (unusedInterfaceOrGenericRule) Metadata() Metadata {
 		Categories: []Category{CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only exported declarations in internal packages are reported; unexported ones with no use are unused-identifier's, and exported API outside internal packages may have users in other modules.",
-			"Uses are counted across the module's packages and tests in the load, so lint the whole module; a partial load can miss the only use.",
+			"Uses are counted across every module package and test in the load, so lint the whole tree; a partial load, or a nested module under the internal directory's parent that the load leaves out, can hide the only use. Modules whose own path has an internal element are skipped.",
+			"A type error in any loaded module package disables the rule for the load, because its syntax may have lost the only use.",
+			"A reference from another dead declaration still counts as a use, so only the outermost of two dead abstractions that mention each other is reported.",
+			"In a module with a main package, an exported generic function nothing calls is also reported by unreachable-from-main when both rules are enabled.",
 			"A reference inside the declaration itself, or inside the methods of a generic type, is not a use, because it cannot instantiate the declaration with a concrete type.",
-			"An interface counts as implemented when any named type declared in the module implements it, even if no value of that type ever reaches the interface.",
+			"An interface counts as implemented when a package-level named type in a loaded module, or a pointer to one, implements it, even if no value of that type ever reaches the interface; types declared inside functions and instantiations of generic types are not considered.",
 			"Uses in files the current build tags exclude are not seen.",
 			"No fix is offered because removing an abstraction is a design decision.",
 		},
@@ -53,12 +56,14 @@ func (unusedInterfaceOrGenericRule) RunPackage(ctx *PackageContext) ([]PackageFi
 	if !internalPackagePath(ctx.Package().Path()) {
 		return []PackageFinding{}, nil
 	}
+	// A module whose own path has an internal element is importable by its
+	// sibling modules, which the load may not include.
 	module := packageModulePath(ctx)
-	if module == "" {
+	if module == "" || internalPackagePath(module) {
 		return []PackageFinding{}, nil
 	}
 	value, err := ctx.ProgramValue(
-		"module uses " + module,
+		"loaded uses",
 		func() (any, error) {
 			views, found := ctx.ProgramPackages()
 			if !found {
@@ -66,13 +71,16 @@ func (unusedInterfaceOrGenericRule) RunPackage(ctx *PackageContext) ([]PackageFi
 					"unused-interface-or-generic requires program packages",
 				)
 			}
-			return collectModuleUses(views, module), nil
+			return collectModuleUses(views), nil
 		},
 	)
 	if err != nil {
 		return nil, err
 	}
 	uses := value.(*moduleUses)
+	if uses.incomplete {
+		return []PackageFinding{}, nil
+	}
 	ownMethods := genericMethodRanges(ctx)
 	findings := make([]PackageFinding, 0)
 	for _, file := range ctx.Files() {
@@ -99,7 +107,7 @@ func (unusedInterfaceOrGenericRule) RunPackage(ctx *PackageContext) ([]PackageFi
 				return nil, err
 			}
 			message := fmt.Sprintf(
-				"generic %s %s is never instantiated in its module",
+				"generic %s %s is never instantiated in the load",
 				candidate.kind,
 				candidate.name.Name,
 			)
@@ -108,7 +116,7 @@ func (unusedInterfaceOrGenericRule) RunPackage(ctx *PackageContext) ([]PackageFi
 				" or instantiate it where it is needed"
 			if candidate.kind == "interface" {
 				message = fmt.Sprintf(
-					"interface %s has no implementation and no use in its module",
+					"interface %s has no use and no package-level implementation in the load",
 					candidate.name.Name,
 				)
 				help = "remove the interface or implement and use it"
@@ -248,6 +256,9 @@ type sourceKey struct {
 
 type moduleUses struct {
 	fileSet *token.FileSet
+	// incomplete is set when a module package in the load has type errors,
+	// because its syntax may have lost the only use.
+	incomplete bool
 	// references maps a declared object's position to the positions of the
 	// identifiers that refer to it anywhere in the module.
 	references map[sourceKey][]sourceKey
@@ -255,12 +266,17 @@ type moduleUses struct {
 }
 
 // collectModuleUses indexes every reference to an exported internal
-// declaration made by the module's packages and test variants.
-func collectModuleUses(views []PackageDependency, module string) *moduleUses {
+// declaration made by any module package or test variant in the load. Go
+// lets every package under an internal directory's parent import it, which
+// includes nested modules, so uses are not limited to one module.
+func collectModuleUses(views []PackageDependency) *moduleUses {
 	uses := &moduleUses{references: make(map[sourceKey][]sourceKey)}
 	for _, view := range views {
-		if view.ModulePath() != module || view.Info() == nil || view.FileSet() == nil {
+		if view.ModulePath() == "" || view.Info() == nil || view.FileSet() == nil {
 			continue
+		}
+		if view.IllTyped() {
+			uses.incomplete = true
 		}
 		uses.fileSet = view.FileSet()
 		for identifier, object := range view.Info().Uses {
