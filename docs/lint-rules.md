@@ -94,6 +94,7 @@ the documented compatibility policy.
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
+- [manual-hypot](#manual-hypot)
 - [manual-min-max](#manual-min-max)
 - [messaging/outbox-only](#messagingoutbox-only)
 - [missing-enum-map-key](#missing-enum-map-key)
@@ -4686,6 +4687,57 @@ for _, value = range values { go func() { use(value) }() }
 
 ```go
 for _, value := range values { go func() { use(value) }() }
+```
+
+## manual-hypot
+
+detects square roots of two squares that math.Hypot computes without overflow
+
+math.Sqrt(x*x + y*y) squares its operands first, so the sum overflows to +Inf once either operand
+exceeds about 1.3e154 and underflows to zero below about 1.5e-154, even when the true distance is
+representable. math.Hypot(x, y) scales its operands and returns the correct result across the whole
+float64 range.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a direct math.Sqrt call whose argument is the sum of exactly two squares is checked; a square
+  is x*x with the same side-effect-free operand on both sides or math.Pow(x, 2).
+- Operands with calls are skipped, because writing them twice in a product evaluates them twice and
+  math.Hypot would evaluate them once.
+- No fix is offered because the rewrite changes results for operands near the overflow and underflow
+  limits, which is its purpose but still a numeric behavior change.
+
+### Example: Use math.Hypot
+
+**Incorrect**
+
+```go
+distance := math.Sqrt(dx*dx + dy*dy)
+```
+
+**Correct**
+
+```go
+distance := math.Hypot(dx, dy)
 ```
 
 ## manual-min-max
