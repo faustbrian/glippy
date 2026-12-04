@@ -201,14 +201,10 @@ func internalPackagePath(path string) bool {
 	return slices.Contains(strings.Split(path, "/"), "internal")
 }
 
-// nestedInMainModule reports whether a module is a main module or is nested
-// below one by path.
+// nestedInMainModule reports whether a module is, or nests below, a main one.
 func nestedInMainModule(module string, mainModules map[string]bool) bool {
-	if module == "" {
-		return false
-	}
 	for main := range mainModules {
-		if module == main || strings.HasPrefix(module, main + "/") {
+		if module != "" && (module == main || strings.HasPrefix(module, main + "/")) {
 			return true
 		}
 	}
@@ -541,19 +537,24 @@ func testPackageID(id string) bool {
 // exportedAPIFunction reports whether another module can call the function:
 // an exported function, or an exported method of an exported type.
 func exportedAPIFunction(function *types.Func) bool {
-	if !function.Exported() {
-		return false
-	}
+	receiver := receiverTypeName(function)
+	return function.Exported() && (receiver == nil || receiver.Exported())
+}
+
+// receiverTypeName returns the named receiver type of a method, or nil.
+func receiverTypeName(function *types.Func) *types.TypeName {
 	signature, _ := function.Type().(*types.Signature)
 	if signature == nil || signature.Recv() == nil {
-		return true
+		return nil
 	}
 	receiver := signature.Recv().Type()
 	if pointer, ok := receiver.(*types.Pointer); ok {
 		receiver = pointer.Elem()
 	}
-	named, ok := types.Unalias(receiver).(*types.Named)
-	return ok && named.Obj().Exported()
+	if named, ok := types.Unalias(receiver).(*types.Named); ok {
+		return named.Obj()
+	}
+	return nil
 }
 
 // normalizeRootName accepts the import/path.(*Type).Method and
@@ -598,19 +599,8 @@ func qualifiedFunctionName(function *types.Func) string {
 	if function.Pkg() == nil {
 		return function.Name()
 	}
-	signature, _ := function.Type().(*types.Signature)
-	if signature != nil && signature.Recv() != nil {
-		receiver := signature.Recv().Type()
-		if pointer, ok := receiver.(*types.Pointer); ok {
-			receiver = pointer.Elem()
-		}
-		if named, ok := types.Unalias(receiver).(*types.Named); ok {
-			return function.Pkg().Path() +
-				"." +
-				named.Obj().Name() +
-				"." +
-				function.Name()
-		}
+	if receiver := receiverTypeName(function); receiver != nil {
+		return function.Pkg().Path() + "." + receiver.Name() + "." + function.Name()
 	}
 	return function.Pkg().Path() + "." + function.Name()
 }
