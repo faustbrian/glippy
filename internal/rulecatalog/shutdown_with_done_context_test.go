@@ -98,6 +98,13 @@ func switched(ctx context.Context, server *http.Server) {
 	}
 }
 
+func typeSwitched(ctx context.Context, server *http.Server) {
+	switch <-ctx.Done(); any(nil).(type) {
+	default:
+		_ = server.Shutdown(ctx)
+	}
+}
+
 func checked(ctx context.Context, server *http.Server) {
 	if _, ok := <-ctx.Done(); !ok {
 		_ = server.Shutdown(ctx)
@@ -158,6 +165,7 @@ func postCall(ctx context.Context, server *http.Server) {
 		"byDeadline",
 		"byCause",
 		"child",
+		"ctx",
 		"ctx",
 		"ctx",
 		"ctx",
