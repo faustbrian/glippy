@@ -49,7 +49,7 @@ func (regexpCompileInLoopRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only direct calls to the standard regexp.Match, regexp.MatchReader, and regexp.MatchString functions with compile-time constant patterns are reported.",
 			"Immediately invoked function literals are included; function literals stored or passed for later execution are not attributed to the surrounding loop.",
-			"A call in the loop body is skipped when every path after it leaves the loop through a return, a built-in panic, or an unlabeled break before any continue, goto, or labeled branch; calls in the loop condition and post statement always repeat. Labeled breaks and other functions that never return are not followed, so those calls still report.",
+			"A call in the body of a loop that is not nested in another loop, including through function literals, is skipped when every path after it leaves the loop through a return, a built-in panic, or an unlabeled break before any continue, goto, fallthrough, or labeled branch; calls in the loop condition and post statement always repeat. Calls in nested loops, labeled breaks, and other functions that never return are not followed, so those calls still report.",
 			"The rule offers no automatic fix because choosing declaration scope, error handling, and Compile versus MustCompile requires program intent.",
 		},
 		Examples: []Example{
@@ -82,8 +82,21 @@ func (regexpCompileInLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 	default:
 		return nil, fmt.Errorf("regexp-compile-in-loop requires a for or range statement")
 	}
-	exits := loopExitStatements(ctx.Info(), body)
+	var exits map[ast.Stmt]bool
 	once := func(call *ast.CallExpr) bool {
+		syntax := ctx.Syntax()
+		nested, _ := ctx.memoized(
+			fmt.Sprintf("regexp-compile-in-loop-nested-loops:%p", syntax),
+			func() any {
+				return nestedLoops(syntax)
+			},
+		).(map[ast.Node]bool)
+		if nested[node] {
+			return false
+		}
+		if exits == nil {
+			exits = loopExitStatements(ctx.Info(), body)
+		}
 		return runsAtMostOncePerLoop(ctx.Info(), exits, call)
 	}
 	findings := make([]Finding, 0)

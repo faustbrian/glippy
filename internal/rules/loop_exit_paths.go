@@ -10,14 +10,17 @@ import (
 // loops and function literals, to whether control certainly leaves the loop
 // after that statement completes, before the next iteration starts. A return,
 // a built-in panic, or an unlabeled break that targets the loop leaves it.
-// Any continue, goto, or labeled branch in between keeps the answer false,
-// because it can start the next iteration or jump elsewhere.
+// Any continue, goto, fallthrough, or labeled branch in between keeps the
+// answer false, because it can start the next iteration or jump elsewhere.
 func loopExitStatements(info *types.Info, body *ast.BlockStmt) map[ast.Stmt]bool {
 	exits := make(map[ast.Stmt]bool)
 	recordLoopExits(info, exits, body.List, false, true)
 	return exits
 }
 
+// recordLoopExits records one statement list in a single reverse pass. The
+// suffix flags say whether the statements after the current one leave the
+// loop before any transfer, and whether they contain a transfer at all.
 func recordLoopExits(
 	info *types.Info,
 	exits map[ast.Stmt]bool,
@@ -25,12 +28,17 @@ func recordLoopExits(
 	parentExits bool,
 	breakLeavesLoop bool,
 ) {
-	for index, statement := range statements {
-		tail := statements[index + 1:]
-		after := statementsLeaveLoop(info, tail, breakLeavesLoop) ||
-			parentExits && !statementsTransferControl(tail)
+	tailLeaves := false
+	tailTransfers := false
+	for index := len(statements) - 1; index >= 0; index-- {
+		statement := statements[index]
+		after := tailLeaves || parentExits && !tailTransfers
 		exits[statement] = after
 		recordNestedLoopExits(info, exits, statement, after, breakLeavesLoop)
+		transfers := statementTransfersControl(statement)
+		tailLeaves = !transfers &&
+			(leavesLoop(info, statement, breakLeavesLoop) || tailLeaves)
+		tailTransfers = transfers || tailTransfers
 	}
 }
 
@@ -73,21 +81,6 @@ func recordClauseExits(info *types.Info, exits map[ast.Stmt]bool, body *ast.Bloc
 	}
 }
 
-// statementsLeaveLoop reports whether running the statements in order
-// certainly leaves the loop: a top-level terminator is reached before any
-// statement that can transfer control elsewhere.
-func statementsLeaveLoop(info *types.Info, statements []ast.Stmt, breakLeavesLoop bool) bool {
-	for _, statement := range statements {
-		if statementTransfersControl(statement) {
-			return false
-		}
-		if leavesLoop(info, statement, breakLeavesLoop) {
-			return true
-		}
-	}
-	return false
-}
-
 func leavesLoop(info *types.Info, statement ast.Stmt, breakLeavesLoop bool) bool {
 	switch value := statement.(type) {
 	case *ast.ReturnStmt:
@@ -102,33 +95,9 @@ func leavesLoop(info *types.Info, statement ast.Stmt, breakLeavesLoop bool) bool
 	}
 }
 
-func statementsTransferControl(statements []ast.Stmt) bool {
-	for _, statement := range statements {
-		if statementTransfersControl(statement) {
-			return true
-		}
-	}
-	return false
-}
-
-// runsAtMostOncePerLoop reports whether a node inside a loop body is followed,
-// on every path, by leaving the loop: its innermost statement is a return or
-// panic, or the loop certainly ends after that statement and the statement
-// itself cannot transfer control to the next iteration.
-func runsAtMostOncePerLoop(info *types.Info, exits map[ast.Stmt]bool, node ast.Node) bool {
-	statement := innermostStatement(exits, node)
-	if statement == nil {
-		return false
-	}
-	if leavesLoop(info, statement, false) {
-		return true
-	}
-	return exits[statement] && !statementTransfersControl(statement)
-}
-
 // statementTransfersControl reports whether a statement contains a continue
-// that targets the enclosing loop, a goto, or a labeled branch, any of which
-// can skip the statements after it.
+// that targets the enclosing loop, a goto, a fallthrough, or a labeled
+// branch, any of which can skip the statements after it.
 func statementTransfersControl(statement ast.Stmt) bool {
 	transfers := false
 	var visit func(node ast.Node, inNestedLoop bool)
@@ -150,7 +119,9 @@ func statementTransfersControl(statement ast.Stmt) bool {
 					return false
 				case *ast.BranchStmt:
 					switch {
-					case value.Label != nil, value.Tok == token.GOTO:
+					case value.Label != nil,
+						value.Tok == token.GOTO,
+						value.Tok == token.FALLTHROUGH:
 						transfers = true
 					case value.Tok == token.CONTINUE && !inNestedLoop:
 						transfers = true
@@ -162,6 +133,21 @@ func statementTransfersControl(statement ast.Stmt) bool {
 	}
 	visit(statement, false)
 	return transfers
+}
+
+// runsAtMostOncePerLoop reports whether a node inside a loop body is followed,
+// on every path, by leaving the loop: its innermost statement is a return or
+// panic, or the loop certainly ends after that statement and the statement
+// itself cannot transfer control to the next iteration.
+func runsAtMostOncePerLoop(info *types.Info, exits map[ast.Stmt]bool, node ast.Node) bool {
+	statement := innermostStatement(exits, node)
+	if statement == nil {
+		return false
+	}
+	if leavesLoop(info, statement, false) {
+		return true
+	}
+	return exits[statement] && !statementTransfersControl(statement)
 }
 
 // innermostStatement returns the innermost recorded statement that contains
@@ -178,4 +164,36 @@ func innermostStatement(exits map[ast.Stmt]bool, node ast.Node) ast.Stmt {
 		}
 	}
 	return innermost
+}
+
+// nestedLoops returns the loops in a file that have an enclosing for or range
+// statement, including through function literals. Leaving such a loop does
+// not stop the enclosing loop from running it again.
+func nestedLoops(file *ast.File) map[ast.Node]bool {
+	nested := make(map[ast.Node]bool)
+	depth := 0
+	var stack []ast.Node
+	ast.Inspect(
+		file,
+		func(current ast.Node) bool {
+			if current == nil {
+				switch stack[len(stack) - 1].(type) {
+				case *ast.ForStmt, *ast.RangeStmt:
+					depth--
+				}
+				stack = stack[:len(stack) - 1]
+				return true
+			}
+			stack = append(stack, current)
+			switch current.(type) {
+			case *ast.ForStmt, *ast.RangeStmt:
+				if depth > 0 {
+					nested[current] = true
+				}
+				depth++
+			}
+			return true
+		},
+	)
+	return nested
 }

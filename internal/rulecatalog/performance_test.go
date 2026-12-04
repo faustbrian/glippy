@@ -182,6 +182,25 @@ func once(values []string) (bool, error) {
 		}
 		break
 	}
+	for _, value := range values {
+		go regexp.MatchString("go", value)
+		break
+	}
+	for _, value := range values {
+		if value == "a" {
+			value += "!"
+		} else if value == "b" {
+			regexp.MatchString("else if", value)
+		}
+		break
+	}
+	for _, value := range values {
+		select {
+		default:
+			regexp.MatchString("select return", value)
+			return false, nil
+		}
+	}
 	return false, nil
 }
 
@@ -265,6 +284,30 @@ done:
 		}
 		return
 	}
+	for _, value := range values {
+		switch value {
+		case "a":
+			regexp.MatchString("fallthrough", value)
+			fallthrough
+		case "b":
+			continue
+		}
+		return
+	}
+	for range values {
+		for _, value := range values {
+			regexp.MatchString("double nest break", value)
+			break
+		}
+	}
+	for range values {
+		func() {
+			for _, value := range values {
+				regexp.MatchString("closure return", value)
+				return
+			}
+		}()
+	}
 	for index := 0; index < len(values); regexp.MatchString("post", values[index]) {
 		break
 	}
@@ -284,6 +327,9 @@ done:
 		`regexp.MatchString("inner continue", value)`,
 		`regexp.MatchString("nested continue", value)`,
 		`regexp.MatchString("labeled switch", value)`,
+		`regexp.MatchString("fallthrough", value)`,
+		`regexp.MatchString("double nest break", value)`,
+		`regexp.MatchString("closure return", value)`,
 		`regexp.MatchString("post", values[index])`,
 	}
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
