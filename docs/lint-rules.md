@@ -54,6 +54,7 @@ the documented compatibility policy.
 - [domain/typed-identifier](#domaintyped-identifier)
 - [duplicate-condition](#duplicate-condition)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
+- [elaborate-sleep](#elaborate-sleep)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-deprecation-notice](#empty-deprecation-notice)
@@ -67,6 +68,7 @@ the documented compatibility policy.
 - [exported-api-documentation](#exported-api-documentation)
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [finalizer-captures-object](#finalizer-captures-object)
+- [for-true-loop](#for-true-loop)
 - [goroutine-without-recover](#goroutine-without-recover)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-error-without-return](#http-error-without-return)
@@ -77,6 +79,7 @@ the documented compatibility policy.
 - [http/no-default-client](#httpno-default-client)
 - [identical-branches](#identical-branches)
 - [if-as-logical-operator](#if-as-logical-operator)
+- [if-return-condition](#if-return-condition)
 - [ignored-append-result](#ignored-append-result)
 - [impossible-comparison](#impossible-comparison)
 - [impossible-interface-nil-comparison](#impossible-interface-nil-comparison)
@@ -159,6 +162,7 @@ the documented compatibility policy.
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
 - [redundant-full-slice](#redundant-full-slice)
+- [redundant-jump](#redundant-jump)
 - [redundant-loop-variable-copy](#redundant-loop-variable-copy)
 - [redundant-nil-check](#redundant-nil-check)
 - [redundant-type-assertion](#redundant-type-assertion)
@@ -174,6 +178,7 @@ the documented compatibility policy.
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
 - [shutdown-with-done-context](#shutdown-with-done-context)
+- [single-case-select](#single-case-select)
 - [sleep-in-test](#sleep-in-test)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
@@ -221,6 +226,7 @@ the documented compatibility policy.
 - [unused-result](#unused-result)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
+- [write-only-state](#write-only-state)
 - [writer-not-finalized](#writer-not-finalized)
 - [zero-regexp-match-limit](#zero-regexp-match-limit)
 - [zero-replace-count](#zero-replace-count)
@@ -1480,7 +1486,8 @@ None.
   are left to error-handling rules.
 - Functions in build-constrained files, which may have other implementations, functions named by
   go:linkname or exported to cgo, stub bodies that only panic, and zero-sized or underscore-named
-  parameters are not checked.
+  parameters are not checked, and packages that use cgo are skipped because calls in cgo files are
+  invisible.
 - Callers that Go cannot see, such as assembly or another package's go:linkname pull, are not
   counted.
 - A parameter passed only to the function's own recursive call counts as read.
@@ -2738,6 +2745,66 @@ var ErrNotFound = errors.New("not found")
 func find() error { return ErrNotFound }
 ```
 
+## elaborate-sleep
+
+detects a select whose only case waits for time.After
+
+A select statement whose only case receives from time.After(d) and that has no default does nothing
+but wait for d to pass. time.Sleep(d) says the same thing directly, without creating a timer and a
+channel. This is Staticcheck's S1037.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `use-time-sleep` (`safe`): replace the select with time.Sleep followed by the case body
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a receive whose value is discarded is reported; a case that assigns the received time is left
+  to single-case-select.
+- Staticcheck offers a fix only when the case body is empty; this rule also moves a non-empty body
+  after the time.Sleep call when that keeps behaviour.
+- No fix is offered for a labeled select, for a case body with an unlabeled break that leaves the
+  select, when the names the case body declares would clash with or shadow names in the enclosing
+  block or the function's named results, or when time is dot-imported and Sleep does not name
+  time.Sleep at the select.
+- A diagnostic has no automatic fix when replacing the select would discard a comment outside the
+  duration argument and the case body.
+- A select whose case contains another single-case select gets no fix, so fixes never overlap; once
+  the inner select is fixed, the next run fixes the outer one.
+- No fix is offered when code follows the select's closing brace on the same line.
+
+### Example: Sleep directly
+
+**Incorrect**
+
+```go
+select {
+case <-time.After(backoff):
+}
+```
+
+**Correct**
+
+```go
+time.Sleep(backoff)
+```
+
 ## embedded-mutex
 
 detects structs that embed a mutex or hold one by pointer
@@ -3483,6 +3550,61 @@ value := &resource{}
 runtime.SetFinalizer(value, func(current *resource) { current.Close() })
 ```
 
+## for-true-loop
+
+detects for loops whose only clause is the constant true
+
+A for statement without a condition already loops forever, so for true { ... } spells the same loop
+with a condition that never changes. Writing for { ... } is the idiomatic form and tells the reader
+at once that only a break, return, or panic ends the loop. This is Staticcheck's S1006.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `remove-true-condition` (`safe`): remove the true condition
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The condition must be an identifier that names a true boolean constant of type bool or untyped
+  bool, as in Staticcheck; a parenthesized condition, a constant of a named or alias boolean type,
+  and a loop with an init or post statement are not reported.
+- The fix is offered only for the predeclared true; a package constant may be false under other
+  build tags, so removing it is left to the author.
+- A diagnostic has no automatic fix when removing the condition would remove a comment.
+
+### Example: Loop without a condition
+
+**Incorrect**
+
+```go
+for true {
+	serve()
+}
+```
+
+**Correct**
+
+```go
+for {
+	serve()
+}
+```
+
 ## goroutine-without-recover
 
 detects goroutines started without a deferred recover
@@ -4056,7 +4178,8 @@ None.
 - The if statement must have no initializer, a body that is a single return, and either an else
   block that is a single return or a return immediately after it.
 - A single-result form reports only when the branch returns a non-literal boolean and the other path
-  returns false; returning true and false alone is left to Staticcheck S1008.
+  returns false; returning true and false alone is left to if-return-condition, which ports
+  Staticcheck S1008.
 - A multi-result form reports only when the first results are the literals true and false and every
   other result is the same identifier, package-qualified identifier, or basic literal on both paths;
   when the condition calls a function or receives from a channel, only constants, nil, and basic
@@ -4095,6 +4218,91 @@ return false, nil
 
 ```go
 return found, nil
+```
+
+## if-return-condition
+
+detects if c { return true }; return false at the end of a block
+
+An if statement that returns true when its condition holds, followed by a return of false, returns
+the condition itself, and the reverse returns its negation. Returning the condition directly states
+the result once and removes a branch. This is Staticcheck's S1008.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `return-condition` (`safe`): replace the if statement and the return after it with a return of the
+  condition
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- As in Staticcheck, only the last two statements of a block are checked, either of which may be
+  labeled, the if statement has no initializer and no else, both returns have one result that is the
+  predeclared true or false, possibly parenthesized, and the results differ.
+- As in Staticcheck, a condition that is an && or || expression, possibly parenthesized, is not
+  reported, and an if statement that directly follows another if statement is not reported.
+- A comment inside the two statements, on the lines between the statement before them and the if
+  statement, or between the final return and the closing brace suppresses the report. This
+  approximates Staticcheck's comment map by position, so it can differ from Staticcheck for unusual
+  comment placements.
+- Results that are not literals and multiple results are covered by if-as-logical-operator in the
+  pedantic preset; the literal form with an else branch is reported by neither rule, as in
+  Staticcheck.
+- No fix is offered when either statement is labeled, because removing the label could break a goto
+  or labeled statement that refers to it.
+- The fix is offered only when the condition is an untyped boolean or has exactly the type of the
+  result, so the return compiles and keeps its dynamic type.
+- A negated comparison flips its operator, and len, cap, or copy compared with > 0 becomes == 0;
+  ordered comparisons flip only for integer and string operands, so a comparison that may involve
+  NaN is negated with ! instead.
+
+### Example: Return the condition
+
+**Incorrect**
+
+```go
+if len(name) > 0 {
+	return true
+}
+return false
+```
+
+**Correct**
+
+```go
+return len(name) > 0
+```
+
+### Example: Return the negated condition
+
+**Incorrect**
+
+```go
+if a != b {
+	return false
+}
+return true
+```
+
+**Correct**
+
+```go
+return a == b
 ```
 
 ## ignored-append-result
@@ -8736,6 +8944,85 @@ process(values[:])
 process(values)
 ```
 
+## redundant-jump
+
+detects a break at the end of a switch case or a return at the end of a function without results
+
+A Go switch case never falls through into the next case, so an unlabeled break as its last statement
+does nothing. A function without results returns when its body ends, so a bare return as its last
+statement does nothing. Both suggest to readers that control flow would otherwise continue. This is
+Staticcheck's S1023.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `remove-break` (`safe`): remove the break statement
+- `remove-return` (`safe`): remove the return statement
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- As in Staticcheck, a break is reported only as the last statement of an expression or type switch
+  case with at least one other statement; a case that holds only a break, a labeled break, a break
+  nested in another statement, and a select case are not reported.
+- Unlike Staticcheck, a break that ends a case of an expression switch written directly in a loop
+  body is left to ineffective-break, because it more likely means to leave the loop and removing it
+  would hide that.
+- As in Staticcheck, a return is reported only as the last statement of the body of a function
+  declaration or literal whose signature has no result list; a labeled return is not reported.
+- A diagnostic has no automatic fix when a comment sits on its own line before the statement or on
+  the same line after it, because removing the statement would remove or move that comment.
+
+### Example: End a switch case without break
+
+**Incorrect**
+
+```go
+case 1:
+	println()
+	break
+```
+
+**Correct**
+
+```go
+case 1:
+	println()
+```
+
+### Example: End a function without return
+
+**Incorrect**
+
+```go
+func run() {
+	println()
+	return
+}
+```
+
+**Correct**
+
+```go
+func run() {
+	println()
+}
+```
+
 ## redundant-loop-variable-copy
 
 detects x := x copies of loop variables that are already per-iteration since Go 1.22
@@ -9655,6 +9942,96 @@ return server.Shutdown(ctx)
 shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 defer cancel()
 return server.Shutdown(shutdownCtx)
+```
+
+## single-case-select
+
+detects select statements with a single communication case
+
+A select statement with one send or receive case and no default blocks until that operation can
+proceed, exactly like the plain send or receive. Writing the operation directly removes a level of
+nesting and does not suggest that other cases were meant to compete with it. A conditionless for
+loop whose only statement is such a select receiving one value is a for range loop over the channel,
+except that the range loop also stops when the channel is closed. This is Staticcheck's S1000.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `use-plain-channel-operation` (`safe`): replace the select with its send or receive followed by
+  the case body
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A select whose only case receives from time.After is left to elaborate-sleep, so the two rules
+  never report or fix the same statement.
+- A select with only a default clause is not reported, although Staticcheck reports it.
+- A conditionless for loop is reported as a for range candidate only when its receive assigns at
+  most one value and the channel expression contains no call or receive; Staticcheck also suggests
+  for range for two-value receives, which range cannot express, and for channel expressions that the
+  loop evaluates again on every iteration. Those loops have their select reported instead.
+- The for range form has no automatic fix, because the range loop stops when the channel is closed
+  and an unlabeled break in the case then leaves the loop instead of the select.
+- No fix is offered for a labeled select, for a case body with an unlabeled break that leaves the
+  select, for a receive assigned to anything other than identifiers, or when the names the case
+  declares would clash with or shadow names in the enclosing block or the function's named results.
+- No fix is offered when code follows the select's closing brace on the same line.
+- A diagnostic has no automatic fix when replacing the select would discard a comment outside the
+  communication and the case body.
+- A select whose case contains another single-case select gets no fix, so fixes never overlap; once
+  the inner select is fixed, the next run fixes the outer one.
+
+### Example: Receive directly
+
+**Incorrect**
+
+```go
+select {
+case value := <-results:
+	process(value)
+}
+```
+
+**Correct**
+
+```go
+value := <-results
+process(value)
+```
+
+### Example: Range over the channel
+
+**Incorrect**
+
+```go
+for {
+	select {
+	case job := <-jobs:
+		run(job)
+	}
+}
+```
+
+**Correct**
+
+```go
+for job := range jobs {
+	run(job)
+}
 ```
 
 ## sleep-in-test
@@ -12422,6 +12799,75 @@ group.Done()
 var group sync.WaitGroup
 group.Add(1)
 group.Done()
+```
+
+## write-only-state
+
+detects unexported struct fields and package variables that are assigned but never read
+
+An unexported struct field or package variable can only be read by its own package and that
+package's tests. When those only ever assign it, the stored value has no effect: the writes are
+dead, and the field or variable often marks a feature that was never wired up or a read that was
+removed. unused-identifier and Staticcheck count a write as a use, so they do not report this.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: intersection
+- Categories: `maintainability`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only unexported package-level variables and unexported fields of package-level struct types that
+  no exported declaration exposes are checked; other packages can compare, hash, or reflect on
+  values of an exposed type, and exported state may be read by other packages and modules.
+- Packages that use cgo and variables named by go:linkname are skipped, because their reads can be
+  invisible to Go; with cgo disabled, files that import C are excluded from the build and their
+  reads are not seen.
+- A write is an assignment, increment, compound assignment, or composite literal element whose
+  target is the field or variable itself, or an element of an array value it holds; writing through
+  a slice, map, or pointer reads the reference, and every other reference, such as taking its
+  address, calling a method on it, or passing it to a function, counts as a read.
+- Comparing structs, switching on them, using them as map keys, or passing them as type arguments to
+  generic code counts as reading every field.
+- Package variables declared in test files are not checked, because they are usually benchmark
+  sinks.
+- A struct value converted to an interface in a call, assignment, return, send, or composite literal
+  counts as reading every field, because fmt, encoders, and other reflection may read them; fields
+  with struct tags and fields of structs converted to other struct types or through unsafe.Pointer
+  count as read too.
+- Reads in files the current build tags exclude, or through reflection this rule cannot see, are not
+  counted.
+- No fix is offered because removing the state may also remove the code that computes it.
+
+### Example: Remove a field nothing reads
+
+**Incorrect**
+
+```go
+type client struct{ retries int }
+func (c *client) fail() { c.retries++ }
+```
+
+**Correct**
+
+```go
+type client struct{}
+func (c *client) fail() {}
 ```
 
 ## writer-not-finalized
