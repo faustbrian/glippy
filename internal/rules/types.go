@@ -167,6 +167,9 @@ type Metadata struct {
 	NodeInterests []NodeKind
 	RequiresDependencySyntax bool
 	RequiresEffectFacts bool
+	// RequiresPurityFacts derives purity for the linted packages as well as
+	// their selected-module dependencies. It requires RequiresEffectFacts.
+	RequiresPurityFacts bool
 	RunOnGenerated bool
 	RunDespiteTypeErrors bool
 	Categories []Category
@@ -885,6 +888,7 @@ type EffectFacts interface {
 	Blocking(*types.Func) bool
 	ReturnAliasesArgument(*types.Func, int, int) bool
 	CleanupManagedResult(*types.Func, int) bool
+	Pure(*types.Func) bool
 }
 
 // SSAContext binds one source function or package initializer to its shared SSA
@@ -936,6 +940,16 @@ func (c *SSAContext) ResultState(function *types.Func, result int) NilState {
 		return NilStateUnknown
 	}
 	return c.effects.ResultState(function, result)
+}
+
+// Pure reports whether a statically known function has no side effects, so
+// that discarding its results or calling it again changes nothing. Unknown,
+// dynamic, and out-of-module functions are impure.
+func (c *SSAContext) Pure(function *types.Func) bool {
+	if c == nil || c.effects == nil || function == nil {
+		return false
+	}
+	return c.effects.Pure(function)
 }
 
 // Program returns the shared read-only SSA program for the current package.
@@ -1268,6 +1282,14 @@ func (c *ControlFlowContext) CleanupManagedResult(call *ast.CallExpr, result int
 	}
 	callee := c.staticCallee(call)
 	return callee != nil && result >= 0 && c.effects.CleanupManagedResult(callee, result)
+}
+
+// Pure reports whether a statically resolved call targets a function with no
+// side effects. Interface dispatch, function values, and unknown functions are
+// impure.
+func (c *ControlFlowContext) Pure(call *ast.CallExpr) bool {
+	callee := c.staticCallee(call)
+	return callee != nil && c.effects.Pure(callee)
 }
 
 // ReturnState returns a configured nil/error relationship for one statically

@@ -101,6 +101,19 @@ func TestRegistryValidatesPackageWideRuleMetadata(t *testing.T) {
 			) {
 		t.Fatalf("NewRegistry() cheap effect-fact error = %v", err)
 	}
+
+	purity := validMetadata("purity-facts")
+	purity.Requirement = rules.RequireControlFlow
+	purity.NodeInterests = nil
+	purity.RequiresPurityFacts = true
+	if _, err := rules.NewRegistry(metadataRule{metadata: purity});
+		err == nil || !strings.Contains(err.Error(), "purity facts require effect facts") {
+		t.Fatalf("NewRegistry() purity without effect facts error = %v", err)
+	}
+	purity.RequiresEffectFacts = true
+	if _, err := rules.NewRegistry(metadataRule{metadata: purity}); err != nil {
+		t.Fatalf("NewRegistry() purity metadata error = %v", err)
+	}
 }
 
 func TestRegistryValidatesAndOrdersNativeRuleMetadata(t *testing.T) {

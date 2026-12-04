@@ -87,6 +87,14 @@ func RunControlFlow(
 			return nil, err
 		}
 		effects.addResultStates(returnStates)
+		if controlFlowRulesNeedPurity(activeRules) {
+			purity := newPurityAnalysis(ctx, packages_, effects)
+			purity.buildAll()
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			effects.addPurity(purity)
+		}
 	}
 
 	diagnostics := make([]rules.Diagnostic, 0)
@@ -180,6 +188,15 @@ func RunControlFlow(
 		}
 	}
 	return OrderDiagnostics(diagnostics), nil
+}
+
+func controlFlowRulesNeedPurity(activeRules []activeControlFlowRule) bool {
+	return slices.ContainsFunc(
+		activeRules,
+		func(active activeControlFlowRule) bool {
+			return active.metadata.RequiresPurityFacts
+		},
+	)
 }
 
 func prepareControlFlowRules(

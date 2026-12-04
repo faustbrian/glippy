@@ -2063,6 +2063,12 @@ func rebuildPackageSessionEffectFacts(
 	}
 	facts.addReturnStates(returnStates)
 	facts.addResultStates(returnStates)
+	purity := newPurityAnalysis(ctx, selected, facts)
+	purity.buildAll()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	facts.addPurity(purity)
 	return facts, nil
 }
 

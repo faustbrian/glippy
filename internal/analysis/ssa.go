@@ -78,6 +78,16 @@ func RunSSA(
 		returnStates.buildAll()
 		effects.addReturnStates(returnStates)
 		effects.addResultStates(returnStates)
+		if slices.ContainsFunc(
+			activeRules,
+			func(active activeSSARule) bool {
+				return active.metadata.RequiresPurityFacts
+			},
+		) {
+			purity := newPurityAnalysis(ctx, ssaInputs, effects)
+			purity.buildAll()
+			effects.addPurity(purity)
+		}
 	}
 	noReturns.buildAll()
 	if err := ctx.Err(); err != nil {
