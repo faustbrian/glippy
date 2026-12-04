@@ -4,6 +4,7 @@ import (
 	goanalysis "golang.org/x/tools/go/analysis"
 
 	"github.com/faustbrian/glippy/internal/policy"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/deniedmodule"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/forbiddentype"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/backenderror"
@@ -35,7 +36,7 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-// definitions lists the ported rules in rule ID order.
+// definitions lists the ported and native policy rules in rule ID order.
 var definitions = []definition{
 	{
 		rule: backenderror.Rule,
@@ -219,6 +220,38 @@ var definitions = []definition{
 		limitations: []string{
 			"A direction is enforced only when both packages are classified for that dimension.",
 		},
+	},
+	{
+		rule: deniedmodule.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return deniedmodule.New(configured.DeniedModules)
+		},
+		policyKeys: []string{"denied-modules"},
+		owner: "platform-architecture",
+		overlaps: "architecture/import-boundary denies imports per package tree; this rule denies " +
+			"whole modules for every package, with one entry per module.",
+		documentation: "Each denied-modules entry names a module path and the reason the report " +
+			"quotes. Every import of a package that belongs to a denied module is reported: a " +
+			"package belongs to a module when its import path equals the module path or " +
+			"continues it after a slash with an element other than a major-version suffix, so " +
+			"example.com/m/v2 is a module of its own. Overlapping module paths are rejected.",
+		example: rules.Example{
+			Title: "Use the standard errors package",
+			Incorrect: "import \"github.com/pkg/errors\" // denied: use the standard errors package",
+			Correct: "import \"errors\"",
+		},
+		limitations: []string{
+			"Only direct imports are reported. A denied module that arrives through another " +
+				"dependency is not, because policy rules see dependencies through export data, " +
+				"which omits imports used only in function bodies.",
+			"Modules required in go.mod, and required-module checks, are not covered, because " +
+				"diagnostics anchor in Go source.",
+			"A nested module under a denied module path, other than a major version, counts as " +
+				"part of the denied module.",
+			"Imports keep their original path under a go.mod replace directive, so denying the " +
+				"replacement module matches nothing.",
+		},
+		native: true,
 	},
 	{
 		rule: packagelayout.Rule,

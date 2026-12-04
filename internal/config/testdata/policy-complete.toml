@@ -82,6 +82,10 @@ packages = ["example.com/service/{package}/model"]
 types = ["sync.Mutex", "sync.RWMutex"]
 reason = "models are plain values"
 
+[[lint.policy.denied-modules]]
+module = "github.com/pkg/errors"
+reason = "use the standard errors package"
+
 [[lint.policy.package-layouts]]
 pattern = "example.com/service/{package}"
 required-files = ["{package}.go"]

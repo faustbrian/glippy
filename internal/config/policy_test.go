@@ -106,6 +106,12 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 				Reason: "models are plain values",
 			},
 		},
+		DeniedModules: []policy.DeniedModulePolicy{
+			{
+				Module: "github.com/pkg/errors",
+				Reason: "use the standard errors package",
+			},
+		},
 		PackageLayouts: []policy.PackageLayoutPolicy{
 			{
 				Pattern: "example.com/service/{package}",
