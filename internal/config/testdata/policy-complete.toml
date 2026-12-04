@@ -1,5 +1,5 @@
-# Every [lint.policy] key, converted from the go-analysis v1.4.0
-# configuration reference example.
+# Every [lint.policy] key: the go-analysis v1.4.0 configuration reference
+# example, converted, followed by the native structural policy keys.
 version = 1
 
 [lint.rules]
@@ -76,6 +76,15 @@ package = "example.com/legacy/backend"
 symbol = "NewClient"
 replacement = "example.com/service/internal/adapter.NewClient"
 allowed-packages = ["example.com/service/internal/adapter"]
+
+[[lint.policy.forbidden-types]]
+packages = ["example.com/service/{package}/model"]
+types = ["sync.Mutex", "sync.RWMutex"]
+reason = "models are plain values"
+
+[[lint.policy.denied-modules]]
+module = "github.com/pkg/errors"
+reason = "use the standard errors package"
 
 [[lint.policy.backend-clients]]
 package = "database/sql"

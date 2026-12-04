@@ -97,6 +97,12 @@ func (d PackageDiagnostic) IsCgoBoundary() bool {
 // PackageLoadResult owns one compatible typed package graph for a run.
 type PackageLoadResult struct {
 	Requirement rules.Requirement
+	// Tests reports whether the load included every test variant of its
+	// packages, so package rules can tell a package without test files from a
+	// load that could not see them. A file= query loads only the variants that
+	// compile the queried file, never the external test package, so it does
+	// not count.
+	Tests bool
 	Packages []*packages.Package
 	Diagnostics []PackageDiagnostic
 	Sources PackageSourceSet
@@ -364,11 +370,26 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 	}
 	return PackageLoadResult{
 		Requirement: options.Requirement,
+		Tests: loadsEveryTestVariant(options),
 		Packages: ordered,
 		Diagnostics: diagnostics,
 		Sources: sources,
 		effectFacts: effects,
 	}, nil
+}
+
+// loadsEveryTestVariant reports whether a load includes the in-package and
+// external test packages of every loaded package.
+func loadsEveryTestVariant(options PackageLoadOptions) bool {
+	if !options.Tests {
+		return false
+	}
+	for _, pattern := range options.Patterns {
+		if strings.HasPrefix(pattern, "file=") {
+			return false
+		}
+	}
+	return true
 }
 
 func preparePackageLoadRequest(
