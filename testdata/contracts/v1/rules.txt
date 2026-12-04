@@ -140,6 +140,7 @@ sql-transaction-used-after-completion	default=warn	presets=correctness	tier=cont
 standard-library-version	default=warn	presets=correctness,migration	tier=types	fixes=none
 standard-method-signature	default=warn	presets=pedantic	tier=types	fixes=none
 string-range-rune-conversion	default=warn	presets=performance	tier=types	fixes=none
+string-rune-truncation	default=warn	presets=nursery	tier=types	fixes=none
 subsumed-condition	default=warn	presets=suspicious	tier=types	fixes=none
 suspicious-range	default=warn	presets=suspicious	tier=types	fixes=none
 suspicious-string-conversion	default=warn	presets=suspicious	tier=types	fixes=suggestion
