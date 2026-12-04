@@ -179,6 +179,7 @@ type PackageLayoutPolicy struct {
 	Pattern string `toml:"pattern" json:"pattern"`
 	RequiredFiles []string `toml:"required-files" json:"required_files,omitempty"`
 	OptionalFiles []string `toml:"optional-files" json:"optional_files,omitempty"`
+	RequiredSubpackages []string `toml:"required-subpackages" json:"required_subpackages,omitempty"`
 	Subpackages []string `toml:"subpackages" json:"subpackages,omitempty"`
 	Closed bool `toml:"closed" json:"closed,omitempty"`
 	Contents []PackageLayoutContentPolicy `toml:"contents" json:"contents,omitempty"`

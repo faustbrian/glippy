@@ -91,7 +91,8 @@ transitive = true
 pattern = "example.com/service/{package}"
 required-files = ["{package}.go"]
 optional-files = ["doc.go"]
-subpackages = ["model", "storage"]
+required-subpackages = ["model"]
+subpackages = ["storage"]
 closed = true
 
 [[lint.policy.package-layouts.contents]]
