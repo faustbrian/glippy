@@ -462,7 +462,7 @@ application monorepo and the reusable `go-*` modules.
 | 11 | `string-rune-truncation` | Numeric safety | 11 prod measured; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
 | 12 | `query-in-loop` | Resource lifetimes | 20 prod measured; admitted to nursery, see [record](research/query-in-loop-rule-admission-2026-12-04.md) |
 | 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 121, lower bound |
-| 14 | `sleep-in-test` | Code smell | 258, tests only |
+| 14 | `sleep-in-test` | Code smell | 30 tests measured; admitted to pedantic, see [record](research/sleep-in-test-rule-admission-2026-12-04.md) |
 | 15 | `goroutine-without-recover` | Concurrency | 143 prod measured; admitted to restriction, see [record](research/goroutine-without-recover-rule-admission-2026-12-04.md) |
 
 Each candidate needs its own admission record before implementation.
@@ -524,8 +524,32 @@ The survey recommends that DEVELOP-6422's `static-worker-pool` stay a
 restriction rather than join a curated preset, because the Go team's own
 pipelines and Effective Go examples use fixed worker pools, and that its
 message suggest `errgroup` with `SetLimit` as go-skills does. It is admitted to the restriction preset with 17 production pools
-measured, see [record](research/static-worker-pool-rule-admission-2026-12-04.md). Each candidate
+measured, see [record](research/static-worker-pool-rule-admission-2026-12-04.md). The
+`lifecycle/unbounded-goroutine-fanout` policy now recommends that bounded
+spawn too, see [record](research/goroutine-fanout-guidance-2026-12-04.md).
+DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
+measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
+
+## Staticcheck Catch-Up Queue
+
+DEVELOP-6521 compared `staticcheck -list-checks` against the Staticcheck
+IDs Glippy's rules cite. None is fully covered by an existing rule; for
+SA2002, `testing-goroutine-call` only reports goroutines started in
+functions with a `*testing.T` or `*testing.B` parameter. Each is ported in
+this order, with fixtures adapted from Staticcheck's own tests.
+
+| Check | Candidate | Group | Status |
+| --- | --- | --- | --- |
+| SA4000 | `identical-operands` | suspicious | admitted, see [record](research/identical-operands-rule-admission-2026-12-04.md) |
+| SA2002 | `goroutine-test-termination` | suspicious | admitted, see [record](research/goroutine-test-termination-rule-admission-2026-12-04.md) |
+| SA1001, SA1002, SA1005, SA1007, SA1013, SA1020 | invalid constant arguments | correctness | queued |
+| SA1011, SA1023, SA1025, SA1026 | misused standard APIs | correctness | queued |
+| SA3001 | benchmark `b.N` assignment | correctness | queued |
+| SA4001, SA4008, SA4013, SA4015, SA4032, SA9004 | dead logic and typos | correctness or suspicious | queued |
+| SA4024, SA4028 | `tautological-comparison` | suspicious | covered, see [record](research/tautological-comparison-rule-admission-2026-12-04.md) |
+| SA4009, SA4017 | overwritten argument, discarded pure result | correctness | waits for purity facts |
+| ST1008, ST1011, ST1013, ST1018 | style checks | style | queued |
 
 ## Admission Evidence
 

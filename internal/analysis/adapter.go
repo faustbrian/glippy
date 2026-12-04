@@ -15,6 +15,7 @@ import (
 
 	goanalysis "golang.org/x/tools/go/analysis"
 
+	"github.com/faustbrian/glippy/internal/policy/importgraph"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -378,7 +379,10 @@ func adaptAnalyzer(
 		)
 	}
 	plan := analyzerExecutionPlan(analyzer)
+	usesFacts, usesImportGraph := false, false
 	for _, step := range plan {
+		usesFacts = usesFacts || len(step.FactTypes) != 0
+		usesImportGraph = usesImportGraph || step.ResultType == importgraph.ResultType
 		if len(step.FactTypes) != 0 && !typed {
 			return nil, fmt.Errorf(
 				"adapt go/analysis %q: analyzer %q facts require typed package execution",
@@ -394,6 +398,14 @@ func adaptAnalyzer(
 				step.Name,
 			)
 		}
+	}
+	// Fact-bearing results are cached by imported fact identity, which does
+	// not cover the import graph.
+	if usesFacts && usesImportGraph {
+		return nil, fmt.Errorf(
+			"adapt go/analysis %q: the package import graph is not available to analyzers with facts",
+			analyzer.Name,
+		)
 	}
 	dependencyFactFilter, err := validateAnalyzerDependencyFactFilter(
 		analyzer,
