@@ -462,7 +462,7 @@ application monorepo and the reusable `go-*` modules.
 | 11 | `string-rune-truncation` | Numeric safety | 11 prod measured; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
 | 12 | `query-in-loop` | Resource lifetimes | 20 prod measured; admitted to nursery, see [record](research/query-in-loop-rule-admission-2026-12-04.md) |
 | 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 121, lower bound |
-| 14 | `sleep-in-test` | Code smell | 258, tests only |
+| 14 | `sleep-in-test` | Code smell | 30 tests measured; admitted to pedantic, see [record](research/sleep-in-test-rule-admission-2026-12-04.md) |
 | 15 | `goroutine-without-recover` | Concurrency | 143 prod measured; admitted to restriction, see [record](research/goroutine-without-recover-rule-admission-2026-12-04.md) |
 
 Each candidate needs its own admission record before implementation.
@@ -524,8 +524,48 @@ The survey recommends that DEVELOP-6422's `static-worker-pool` stay a
 restriction rather than join a curated preset, because the Go team's own
 pipelines and Effective Go examples use fixed worker pools, and that its
 message suggest `errgroup` with `SetLimit` as go-skills does. It is admitted to the restriction preset with 17 production pools
-measured, see [record](research/static-worker-pool-rule-admission-2026-12-04.md). Each candidate
+measured, see [record](research/static-worker-pool-rule-admission-2026-12-04.md). The
+`lifecycle/unbounded-goroutine-fanout` policy now recommends that bounded
+spawn too, see [record](research/goroutine-fanout-guidance-2026-12-04.md).
+DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
+measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
+
+## Staticcheck Catch-Up Queue
+
+DEVELOP-6521 compared `staticcheck -list-checks` against the Staticcheck
+IDs Glippy's rules cite. None is fully covered by an existing rule; for
+SA2002, `testing-goroutine-call` only reports goroutines started in
+functions with a `*testing.T` or `*testing.B` parameter. Each is ported in
+this order, with fixtures adapted from Staticcheck's own tests.
+
+| Check | Candidate | Group | Status |
+| --- | --- | --- | --- |
+| SA4000 | `identical-operands` | suspicious | admitted, see [record](research/identical-operands-rule-admission-2026-12-04.md) |
+| SA2002 | `goroutine-test-termination` | suspicious | admitted, see [record](research/goroutine-test-termination-rule-admission-2026-12-04.md) |
+| SA1001 | `invalid-template` | suspicious | admitted, see [record](research/invalid-template-rule-admission-2026-12-04.md) |
+| SA1002 | `invalid-time-parse-layout` | suspicious | admitted, see [record](research/invalid-time-parse-layout-rule-admission-2026-12-04.md) |
+| SA1005 | `exec-command-shell-string` | suspicious | admitted, see [record](research/exec-command-shell-string-rule-admission-2026-12-04.md) |
+| SA1007 | `invalid-url` | suspicious | admitted, see [record](research/invalid-url-rule-admission-2026-12-04.md) |
+| SA1013 | `swapped-seek-arguments` | suspicious | admitted, see [record](research/swapped-seek-arguments-rule-admission-2026-12-04.md) |
+| SA1020 | `invalid-listen-address` | suspicious | admitted, see [record](research/invalid-listen-address-rule-admission-2026-12-04.md) |
+| SA1011 | `invalid-utf8-cutset` | suspicious | admitted, see [record](research/invalid-utf8-cutset-rule-admission-2026-12-04.md) |
+| SA1023 | `writer-modifies-buffer` | suspicious | admitted, see [record](research/writer-modifies-buffer-rule-admission-2026-12-04.md) |
+| SA1025 | `timer-reset-result` | suspicious | admitted, see [record](research/timer-reset-result-rule-admission-2026-12-04.md) |
+| SA1026 | `unsupported-marshal` | suspicious | admitted, see [record](research/unsupported-marshal-rule-admission-2026-12-04.md) |
+| SA3001 | `benchmark-n-assignment` | suspicious | admitted, see [record](research/benchmark-n-assignment-rule-admission-2026-12-04.md) |
+| SA4001 | `ineffective-copy` | suspicious | admitted, see [record](research/ineffective-copy-rule-admission-2026-12-04.md) |
+| SA4013 | `double-negation` | suspicious | admitted, see [record](research/double-negation-rule-admission-2026-12-04.md) |
+| SA4015 | `pointless-integer-rounding` | suspicious | admitted, see [record](research/pointless-integer-rounding-rule-admission-2026-12-04.md) |
+| SA9004 | `partially-typed-const-group` | suspicious | admitted, see [record](research/partially-typed-const-group-rule-admission-2026-12-04.md) |
+| SA4008 | `loop-condition-unchanged` | suspicious | admitted, see [record](research/loop-condition-unchanged-rule-admission-2026-12-04.md) |
+| SA4032 | `impossible-platform-comparison` | suspicious | admitted, see [record](research/impossible-platform-comparison-rule-admission-2026-12-04.md) |
+| SA4024, SA4028 | `tautological-comparison` | suspicious | covered, see [record](research/tautological-comparison-rule-admission-2026-12-04.md) |
+| SA4009, SA4017 | overwritten argument, discarded pure result | correctness | waits for purity facts |
+| ST1008 | `error-not-last-result` | style | admitted, see [record](research/error-not-last-result-rule-admission-2026-12-04.md) |
+| ST1011 | `duration-unit-suffix` | style | admitted, see [record](research/duration-unit-suffix-rule-admission-2026-12-04.md) |
+| ST1013 | `http-status-literal` | style | admitted, see [record](research/http-status-literal-rule-admission-2026-12-04.md) |
+| ST1018 | `invisible-character-literal` | style | admitted, see [record](research/invisible-character-literal-rule-admission-2026-12-04.md) |
 
 ## Admission Evidence
 

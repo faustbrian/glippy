@@ -308,6 +308,7 @@ func (b *lspBackend) AnalyzeWorkspace(
 	type packageAttempt struct {
 		result analysis.PackageResult
 		err error
+		directory cache.Digest
 	}
 	attempts := make(map[lspPackageGroupKey]packageAttempt)
 	// Analyze cache misses before making reuse decisions. Their authoritative
@@ -323,6 +324,7 @@ func (b *lspBackend) AnalyzeWorkspace(
 		packageTask, overlay, packageErr := prepareGroup(group)
 		exactOverlay := packageErr == nil
 		var packageResult analysis.PackageResult
+		directory := lspPackageDirectoryBeforeAnalysis(group.key.packageDirectory)
 		if packageErr == nil {
 			packageResult, packageErr = b.analyzePackageSnapshot(
 				ctx,
@@ -330,13 +332,21 @@ func (b *lspBackend) AnalyzeWorkspace(
 				overlay,
 			)
 		}
-		attempts[group.key] = packageAttempt{result: packageResult, err: packageErr}
+		attempts[group.key] = packageAttempt{
+			result: packageResult,
+			err: packageErr,
+			directory: directory,
+		}
 		rootPackagePaths := packageResult.RootPackagePaths
 		if len(rootPackagePaths) == 0 && packageErr == nil {
 			packageErr = errors.New(
 				"typed package analysis returned no root package identity",
 			)
-			attempts[group.key] = packageAttempt{result: packageResult, err: packageErr}
+			attempts[group.key] = packageAttempt{
+				result: packageResult,
+				err: packageErr,
+				directory: directory,
+			}
 		}
 		if len(rootPackagePaths) == 0 && exactOverlay {
 			graph, graphErr := b.discoverPackageGraph(
@@ -379,11 +389,16 @@ func (b *lspBackend) AnalyzeWorkspace(
 					invalidatedPackages[group.key.root],
 				)
 			packageResult := entry.result
+			directory := entry.sourceDirectories[group.key.packageDirectory]
 			var packageErr error
 			if attempt, found := attempts[group.key]; found {
 				packageResult = attempt.result
 				packageErr = attempt.err
+				directory = attempt.directory
 			} else if !reused {
+				directory = lspPackageDirectoryBeforeAnalysis(
+					group.key.packageDirectory,
+				)
 				packageResult, packageErr = b.analyzePackageSnapshot(
 					ctx,
 					packageTask,
@@ -434,7 +449,12 @@ func (b *lspBackend) AnalyzeWorkspace(
 					packageResult,
 					overlay,
 				)
-				if complete && snapshotErr == nil {
+				// A package directory listing that changed while the package
+				// was analyzed may not match the result, so it is not cached.
+				captured, listed := sourceDirectories[group.key.packageDirectory]
+				if complete &&
+					snapshotErr == nil &&
+					(!listed || captured == directory) {
 					b.workspace.clock++
 					nextEntries[group.key] = lspWorkspacePackageEntry{
 						result: packageResult,
@@ -614,6 +634,14 @@ func captureLSPWorkspaceFilesystem(
 	return files, directories, nil
 }
 
+// lspPackageDirectoryBeforeAnalysis lists a package directory before its
+// analysis runs. A directory that cannot be listed yields the zero digest,
+// which never matches a captured listing.
+func lspPackageDirectoryBeforeAnalysis(directory string) cache.Digest {
+	digest, _ := lspGoDirectoryDigest(directory)
+	return digest
+}
+
 func lspWorkspaceControlFiles(task lintPackageTask) []string {
 	goWork := ""
 	for _, entry := range packageLoadOptions(task, nil).Env {
@@ -686,6 +714,11 @@ func lspWorkspaceFilesystemCurrent(entry lspWorkspacePackageEntry) bool {
 	return true
 }
 
+// lspGoDirectoryDigest identifies the Go file names and the subdirectory
+// names of a source directory. Subdirectories are part of the identity
+// because architecture/package-layout reports required subpackages from the
+// package directory's listing, so a new or removed subdirectory must rerun a
+// cached package.
 func lspGoDirectoryDigest(directory string) (cache.Digest, error) {
 	entries, err := os.ReadDir(directory)
 	if err != nil {
@@ -693,7 +726,10 @@ func lspGoDirectoryDigest(directory string) (cache.Digest, error) {
 	}
 	names := make([]string, 0)
 	for _, entry := range entries {
-		if filepath.Ext(entry.Name()) == ".go" {
+		switch {
+		case entry.IsDir():
+			names = append(names, entry.Name() + "/")
+		case filepath.Ext(entry.Name()) == ".go":
 			names = append(names, entry.Name())
 		}
 	}

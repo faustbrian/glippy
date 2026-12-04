@@ -1,7 +1,9 @@
 package analysis
 
 import (
+	"context"
 	"errors"
+	"os"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -207,5 +209,112 @@ func TestPackageBuildFlagsAreReadOnlyAndCanonical(t *testing.T) {
 		if _, err := packageBuildFlags(options); err == nil {
 			t.Fatalf("packageBuildFlags() accepted %#v", options)
 		}
+	}
+}
+
+func TestLoadPackageImportGraphIncludesEveryImport(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for name, contents := range
+		map[string]string{
+			"go.mod": "module example.com/project\n\ngo 1.26.0\n",
+			"dep/dep.go": "package dep\n\nimport \"strings\"\n\n" +
+				"//go:noinline\nfunc Value() string { return strings.ToUpper(\"x\") }\n",
+			"root/root.go": "package root\n\nimport \"example.com/project/dep\"\n\n" +
+				"func Value() string { return dep.Value() }\n",
+			"root/root_test.go": "package root\n\nimport \"testing\"\n\n" +
+				"func TestValue(*testing.T) {}\n",
+		} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	imports, err := loadPackageImportGraph(
+		context.Background(),
+		PackageLoadOptions{Dir: root, Patterns: []string{"./root"}, Tests: true},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(
+		imports["example.com/project/root"],
+		[]string{"example.com/project/dep"},
+	) ||
+		!slices.Equal(imports["example.com/project/dep"], []string{"strings"}) {
+		t.Fatalf("imports = %v", imports)
+	}
+	if _, found := imports["testing"]; found {
+		t.Fatalf("imports include test-only dependency testing: %v", imports)
+	}
+}
+
+func TestLoadPackageImportGraphReturnsLoadErrors(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := loadPackageImportGraph(
+		ctx,
+		PackageLoadOptions{Dir: t.TempDir(), Patterns: []string{"./..."}},
+	);
+		!errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled load error = %v", err)
+	}
+	if _, err := loadPackageImportGraph(
+		context.Background(),
+		PackageLoadOptions{
+			Dir: t.TempDir(),
+			Patterns: []string{"./..."},
+			ModuleMode: "bogus",
+		},
+	);
+		err == nil || !strings.Contains(err.Error(), "unsupported package module mode") {
+		t.Fatalf("invalid request error = %v", err)
+	}
+	if _, err := loadPackageImportGraph(
+		context.Background(),
+		PackageLoadOptions{
+			Dir: filepath.Join(t.TempDir(), "missing"),
+			Patterns: []string{"./..."},
+		},
+	);
+		err == nil || !strings.Contains(err.Error(), "load Go package import graph") {
+		t.Fatalf("missing directory error = %v", err)
+	}
+	if _, err := loadPackageImportGraph(
+		context.Background(),
+		PackageLoadOptions{Dir: t.TempDir(), Patterns: []string{"strings"}, MaxPackages: 1},
+	);
+		err == nil ||
+			!strings.Contains(err.Error(), "package graph exceeds 1-package limit") {
+		t.Fatalf("limit error = %v", err)
+	}
+}
+
+func TestPackageGraphRootsSelectPackagesWithoutTests(t *testing.T) {
+	t.Parallel()
+
+	roots := packageGraphRoots(
+		[]*packages.Package{
+			{PkgPath: "example.com/p", GoFiles: []string{"/m/p/b.go", "/m/p/a.go"}},
+			{
+				PkgPath: "example.com/p",
+				GoFiles: []string{"/m/p/a.go", "/m/p/a_test.go"},
+			},
+			{
+				PkgPath: "command-line-arguments",
+				GoFiles: []string{"/m/scripts/release.go"},
+			},
+			{PkgPath: "example.com/broken"},
+		},
+	)
+	want := []string{"/m/p", "file=/m/scripts/release.go"}
+	if !slices.Equal(roots, want) {
+		t.Fatalf("packageGraphRoots() = %q, want %q", roots, want)
 	}
 }

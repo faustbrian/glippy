@@ -101,6 +101,19 @@ func TestRegistryValidatesPackageWideRuleMetadata(t *testing.T) {
 			) {
 		t.Fatalf("NewRegistry() cheap effect-fact error = %v", err)
 	}
+
+	purity := validMetadata("purity-facts")
+	purity.Requirement = rules.RequireControlFlow
+	purity.NodeInterests = nil
+	purity.RequiresPurityFacts = true
+	if _, err := rules.NewRegistry(metadataRule{metadata: purity});
+		err == nil || !strings.Contains(err.Error(), "purity facts require effect facts") {
+		t.Fatalf("NewRegistry() purity without effect facts error = %v", err)
+	}
+	purity.RequiresEffectFacts = true
+	if _, err := rules.NewRegistry(metadataRule{metadata: purity}); err != nil {
+		t.Fatalf("NewRegistry() purity metadata error = %v", err)
+	}
 }
 
 func TestRegistryValidatesAndOrdersNativeRuleMetadata(t *testing.T) {
@@ -865,4 +878,50 @@ func optionValue(value rules.OptionValue) *rules.OptionValue {
 
 func int64Pointer(value int64) *int64 {
 	return &value
+}
+
+func TestRegistryValidatesTargetMatrixMerge(t *testing.T) {
+	t.Parallel()
+
+	valid := validMetadata("matrix-rule")
+	valid.TargetMatrix = rules.TargetMatrixMerge{
+		Intersect: true,
+		PackageMessageKeys: []string{"unmatched-root"},
+	}
+	if _, err := rules.NewRegistry(metadataRule{metadata: valid}); err != nil {
+		t.Fatalf("NewRegistry() target matrix error = %v", err)
+	}
+	cases := []struct {
+		merge rules.TargetMatrixMerge
+		want string
+	}{
+		{
+			merge: rules.TargetMatrixMerge{
+				PackageMessageKeys: []string{"unmatched-root"},
+			},
+			want: "matrix-rule: target matrix package message keys require intersection",
+		},
+		{
+			merge: rules.TargetMatrixMerge{
+				Intersect: true,
+				PackageMessageKeys: []string{" "},
+			},
+			want: "matrix-rule: target matrix package message key is empty",
+		},
+		{
+			merge: rules.TargetMatrixMerge{
+				Intersect: true,
+				PackageMessageKeys: []string{"unmatched-root", "unmatched-root"},
+			},
+			want: `matrix-rule: duplicate target matrix package message key "unmatched-root"`,
+		},
+	}
+	for _, test := range cases {
+		metadata := validMetadata("matrix-rule")
+		metadata.TargetMatrix = test.merge
+		_, err := rules.NewRegistry(metadataRule{metadata: metadata})
+		if err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("NewRegistry(%+v) error = %v, want %q", test.merge, err, test.want)
+		}
+	}
 }
