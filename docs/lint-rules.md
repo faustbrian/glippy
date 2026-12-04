@@ -96,6 +96,7 @@ the documented compatibility policy.
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
+- [manual-bit-length](#manual-bit-length)
 - [manual-hypot](#manual-hypot)
 - [manual-min-max](#manual-min-max)
 - [messaging/outbox-only](#messagingoutbox-only)
@@ -4818,6 +4819,64 @@ for _, value = range values { go func() { use(value) }() }
 
 ```go
 for _, value := range values { go func() { use(value) }() }
+```
+
+## manual-bit-length
+
+detects bit lengths computed from a leading-zero count
+
+Subtracting bits.LeadingZeros8, LeadingZeros16, LeadingZeros32, or LeadingZeros64 from its operand
+width computes the minimum number of bits needed to represent the value, which bits.Len8, Len16,
+Len32, or Len64 returns directly. The math/bits package defines each leading-zero count as the width
+minus the bit length, so the replacement is exact for every input and names the intent. A fixed
+width must be written with literals, because a named constant such as bits.UintSize or
+strconv.IntSize can hold a different value on another platform.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+- `use-bits-len` (`safe`): replace the subtraction with the matching bits.Len function
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a constant minus a direct math/bits LeadingZeros call written through a package qualifier is
+  recognized; dot imports and counts stored in variables first are not followed.
+- bits.LeadingZeros on uint is reported only when the width is written as bits.UintSize, because a
+  literal 32 or 64 matches uint only on some platforms.
+- For the fixed-width functions, a width written with a named constant, such as a local byteWidth
+  constant, is not reported, because named constants can be platform-dependent or declared
+  differently under build tags.
+- A width that differs from the operand width is a different computation and is left to
+  mismatched-width checks.
+- A diagnostic has no automatic fix when the replacement would discard a comment outside the counted
+  operand.
+
+### Example: Use the bit length function
+
+**Incorrect**
+
+```go
+width := 8 - bits.LeadingZeros8(value)
+```
+
+**Correct**
+
+```go
+width := bits.Len8(value)
 ```
 
 ## manual-hypot

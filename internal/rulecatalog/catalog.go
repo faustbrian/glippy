@@ -68,6 +68,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewLockNotReleasedRule(),
 		rules.NewUnlockWithoutLockRule(),
 		rules.NewLoopCaptureRule(),
+		rules.NewManualBitLengthRule(),
 		rules.NewManualHypotRule(),
 		rules.NewManualMinMaxRule(),
 		rules.NewMismatchedBitWidthRule(),
