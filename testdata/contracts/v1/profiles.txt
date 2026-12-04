@@ -263,6 +263,8 @@ rule manual-bit-length: warn (profile strict)
 rule manual-hypot: warn (profile strict)
 rule mismatched-bit-width: warn (profile strict)
 rule must-use-result: warn (profile strict)
+rule naked-return-in-long-function: warn (profile strict)
+  option maximum=30
 rule nan-comparison: warn (profile strict)
 rule net-ip-bytes-equal: warn (profile strict)
 rule nil-context: warn (profile strict)
@@ -325,8 +327,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/116
-type errors: enabled rules eligible=5/116
+generated files: readable; writes refused; enabled rules eligible=0/117
+type errors: enabled rules eligible=5/117
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -422,6 +424,8 @@ rule manual-min-max: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
 rule mixed-receiver-type: warn (profile pedantic)
 rule must-use-result: warn (profile pedantic)
+rule naked-return-in-long-function: warn (profile pedantic)
+  option maximum=30
 rule nan-comparison: warn (profile pedantic)
 rule needless-blank-identifier: warn (profile pedantic)
 rule net-ip-bytes-equal: warn (profile pedantic)
@@ -498,8 +502,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/140
-type errors: enabled rules eligible=5/140
+generated files: readable; writes refused; enabled rules eligible=0/141
+type errors: enabled rules eligible=5/141
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
