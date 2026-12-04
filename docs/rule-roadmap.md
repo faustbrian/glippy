@@ -559,7 +559,7 @@ this order, with fixtures adapted from Staticcheck's own tests.
 | SA4015 | `pointless-integer-rounding` | suspicious | admitted, see [record](research/pointless-integer-rounding-rule-admission-2026-12-04.md) |
 | SA9004 | `partially-typed-const-group` | suspicious | admitted, see [record](research/partially-typed-const-group-rule-admission-2026-12-04.md) |
 | SA4008 | `loop-condition-unchanged` | suspicious | admitted, see [record](research/loop-condition-unchanged-rule-admission-2026-12-04.md) |
-| SA4032 | impossible platform comparison | correctness or suspicious | queued |
+| SA4032 | `impossible-platform-comparison` | suspicious | admitted, see [record](research/impossible-platform-comparison-rule-admission-2026-12-04.md) |
 | SA4024, SA4028 | `tautological-comparison` | suspicious | covered, see [record](research/tautological-comparison-rule-admission-2026-12-04.md) |
 | SA4009, SA4017 | overwritten argument, discarded pure result | correctness | waits for purity facts |
 | ST1008 | `error-not-last-result` | style | admitted, see [record](research/error-not-last-result-rule-admission-2026-12-04.md) |

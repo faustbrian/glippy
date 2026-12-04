@@ -94,6 +94,7 @@ the documented compatibility policy.
 - [ignored-append-result](#ignored-append-result)
 - [impossible-comparison](#impossible-comparison)
 - [impossible-interface-nil-comparison](#impossible-interface-nil-comparison)
+- [impossible-platform-comparison](#impossible-platform-comparison)
 - [impossible-type-assertion](#impossible-type-assertion)
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
 - [index-for-contains](#index-for-contains)
@@ -5087,6 +5088,65 @@ any(42) == nil
 
 ```go
 value == nil
+```
+
+## impossible-platform-comparison
+
+detects runtime.GOOS or runtime.GOARCH comparisons that the file's build constraints rule out
+
+A file built only for some platforms, through a //go:build line or a GOOS or GOARCH file-name
+suffix, can never see runtime.GOOS or runtime.GOARCH equal to a platform outside that set. A
+comparison with such a value is constant and its branch is dead, which usually means the constraint
+or the comparison is wrong. Staticcheck reports the same mistake as SA4032.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only runtime.GOOS or runtime.GOARCH on the left of == or != with a string literal on the right,
+  parentheses allowed, is checked, as in Staticcheck.
+- Values outside Staticcheck's GOOS and GOARCH lists are not reported, and GOOS and GOARCH are not
+  checked together.
+- File names are read as go/build reads them, which differs from Staticcheck for names with a dot or
+  with four or more underscore-separated parts.
+- Constraints with more than ten tags that are neither operating systems nor architectures are not
+  evaluated.
+- A file is analyzed only for the build configurations Glippy loads it in.
+
+### Example: Compare only with platforms the file builds for
+
+**Incorrect**
+
+```go
+//go:build linux
+
+if runtime.GOOS == "windows" {
+```
+
+**Correct**
+
+```go
+//go:build linux || windows
+
+if runtime.GOOS == "windows" {
 ```
 
 ## impossible-type-assertion
