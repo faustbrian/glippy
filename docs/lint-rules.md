@@ -7888,18 +7888,20 @@ None.
 - Only truncations guarded by a direct len(s) comparison with the same bound are recognized: s[:n]
   or s[len(s)-n:] inside if len(s) > n, or after an if len(s) <= n that returns or branches, and
   s[:min(n, len(s))].
-- The bound must be the same constant, identifier, selector, or side-effect-free expression in the
-  guard and the slice; values that only hold ASCII, such as dates or hexadecimal digests, are still
+- The bound must be the same constant, variable, field path, or arithmetic over those in the guard
+  and the slice; values that only hold ASCII, such as dates or hexadecimal digests, are still
   reported and need a reasoned suppression.
 - A truncation whose if body or following statements use the unicode/utf8 package or
   strings.ToValidUTF8 is not reported, because it may repair the cut, and neither is one guarded by
   an if whose initializer assigns a strings or bytes index result or whose condition checks that
   s[n] is an ASCII byte.
-- A truncation that is only compared, as an operand of == or != or an argument of strings.EqualFold,
-  HasPrefix, or HasSuffix, is not reported, because a split character only makes the comparison
-  false; other uses that validate the cut afterwards are still reported.
+- A truncation that is only compared, as an operand of == or !=, a switch tag with constant cases,
+  or an argument of strings.EqualFold, HasPrefix, or HasSuffix, is not reported, because a split
+  character only makes the comparison false; other uses that validate the cut afterwards are still
+  reported.
 - Package-level initializers are not checked.
-- Scanning stops at the first assignment to the string or the bound after the guard.
+- Scanning stops at the first assignment to the string, the bound, or a variable either is built
+  from; a repair in an enclosing statement list after a nested block is not seen.
 - No fix is offered because whether the limit counts bytes or characters is a program decision.
 
 ### Example: Cut at a rune boundary

@@ -72,6 +72,53 @@ func inLoop(names []string) {
 	}
 }
 
+func duplicateGuards(name string, limit int) string {
+	if len(name) <= limit {
+		return name
+	}
+	if len(name) > limit {
+		return name[:limit] + "1"
+	}
+	return name
+}
+
+func nestedLoop(name string, items []int, limit int) {
+	if len(name) <= limit {
+		return
+	}
+	for range items {
+		if len(name) > limit {
+			use(name[:limit] + "2")
+		}
+	}
+}
+
+func use(string) {}
+
+func reversedEarly(name string, limit int) string {
+	if limit >= len(name) {
+		panic("short")
+	}
+	return name[:limit] + "3"
+}
+
+func asciiTail(value string) string {
+	if len(value) > 4 && value[4] == ':' {
+		return value[len(value)-4:]
+	}
+	return value
+}
+
+func selectSend(out chan string, message string, done chan struct{}) {
+	select {
+	case out <- message[:min(len(message), 64)]:
+	case <-done:
+		if len(message) > 5 {
+			use(message[:5])
+		}
+	}
+}
+
 func inSwitch(name string, kind int) string {
 	switch kind {
 	case 1:
@@ -93,6 +140,12 @@ func inSwitch(name string, kind int) string {
 		{"+ name[:min(len(name), 10)]", "name[:min(len(name), 10)]"},
 		{"return name[:limit]\n}\n\nfunc inLoop", "name[:limit]"},
 		{"names[index] = name[:16]", "name[:16]"},
+		{"return name[:limit] + \"1\"", "name[:limit]"},
+		{"use(name[:limit] + \"2\")", "name[:limit]"},
+		{"return name[:limit] + \"3\"", "name[:limit]"},
+		{"return value[len(value)-4:]", "value[len(value)-4:]"},
+		{"case out <- message[:min(len(message), 64)]", "message[:min(len(message), 64)]"},
+		{"use(message[:5])", "message[:5]"},
 		{"return name[:4]", "name[:4]"},
 	}
 	diagnostics := result.Files[0].Diagnostics
@@ -276,6 +329,74 @@ func comparedOnly(name string) bool {
 	}
 	return strings.EqualFold(name[:min(len(name), 2)], "x-") ||
 		name[:min(2, len(name))] != "y-"
+}
+
+func repairedAfterIf(name string, limit int) string {
+	if len(name) > limit {
+		name = name[:limit]
+	}
+	return strings.ToValidUTF8(name, "")
+}
+
+func dispatch(line string) bool {
+	if len(line) > 4 {
+		switch line[:4] {
+		case "GET ", "PUT ":
+			return true
+		}
+	}
+	return false
+}
+
+func comparedInBody(name string) bool {
+	if len(name) > 7 {
+		return name[:7] == "sha256:"
+	}
+	return false
+}
+
+func partialRebound(name string, limit int) string {
+	if len(name) > limit-3 {
+		limit = 10
+		return name[:limit-3]
+	}
+	return name
+}
+
+type holder struct{ text string }
+
+func load() holder { return holder{} }
+
+func parentReassigned(value holder, limit int) string {
+	if len(value.text) > limit {
+		value = load()
+		return value.text[:limit]
+	}
+	return ""
+}
+
+func stringReassigned(name string, limit int) string {
+	if len(name) <= limit {
+		return name
+	}
+	name = strings.Repeat("x", limit+1)
+	return name[:limit]
+}
+
+func asciiEarly(value string) string {
+	if len(value) <= 10 || value[10] != 'T' {
+		return value
+	}
+	return value[:10]
+}
+
+func breakGuard(names []string, limit int) {
+	for _, name := range names {
+		if len(name) <= limit {
+			break
+		}
+		_ = strings.ToValidUTF8(name[:limit], "")
+	}
 }
 
 func asciiBoundary(value string) string {

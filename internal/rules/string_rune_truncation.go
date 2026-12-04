@@ -30,11 +30,11 @@ func (stringRuneTruncationRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only truncations guarded by a direct len(s) comparison with the same bound are recognized: s[:n] or s[len(s)-n:] inside if len(s) > n, or after an if len(s) <= n that returns or branches, and s[:min(n, len(s))].",
-			"The bound must be the same constant, identifier, selector, or side-effect-free expression in the guard and the slice; values that only hold ASCII, such as dates or hexadecimal digests, are still reported and need a reasoned suppression.",
+			"The bound must be the same constant, variable, field path, or arithmetic over those in the guard and the slice; values that only hold ASCII, such as dates or hexadecimal digests, are still reported and need a reasoned suppression.",
 			"A truncation whose if body or following statements use the unicode/utf8 package or strings.ToValidUTF8 is not reported, because it may repair the cut, and neither is one guarded by an if whose initializer assigns a strings or bytes index result or whose condition checks that s[n] is an ASCII byte.",
-			"A truncation that is only compared, as an operand of == or != or an argument of strings.EqualFold, HasPrefix, or HasSuffix, is not reported, because a split character only makes the comparison false; other uses that validate the cut afterwards are still reported.",
+			"A truncation that is only compared, as an operand of == or !=, a switch tag with constant cases, or an argument of strings.EqualFold, HasPrefix, or HasSuffix, is not reported, because a split character only makes the comparison false; other uses that validate the cut afterwards are still reported.",
 			"Package-level initializers are not checked.",
-			"Scanning stops at the first assignment to the string or the bound after the guard.",
+			"Scanning stops at the first assignment to the string, the bound, or a variable either is built from; a repair in an enclosing statement list after a nested block is not seen.",
 			"No fix is offered because whether the limit counts bytes or characters is a program decision.",
 		},
 		Examples: []Example{
@@ -57,9 +57,15 @@ func (stringRuneTruncationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	case *ast.BlockStmt:
 		slices = checker.guardedSlices(value.List)
 	case *ast.CaseClause:
-		slices = checker.guardedSlices(value.Body)
+		for _, expression := range value.List {
+			slices = append(slices, checker.minTruncations(expression)...)
+		}
+		slices = append(slices, checker.guardedSlices(value.Body)...)
 	case *ast.CommClause:
-		slices = checker.guardedSlices(value.Body)
+		if value.Comm != nil {
+			slices = append(slices, checker.minTruncations(value.Comm)...)
+		}
+		slices = append(slices, checker.guardedSlices(value.Body)...)
 	default:
 		return nil, fmt.Errorf("string-rune-truncation requires a statement list")
 	}
@@ -93,6 +99,9 @@ type runeTruncationChecker struct {
 type lengthGuard struct {
 	value ast.Expr
 	bound ast.Expr
+	// frontSafe records that the condition also proves value[bound] is an
+	// ASCII byte, so a front cut at bound is at a character boundary.
+	frontSafe bool
 }
 
 // guardedSlices returns truncating slices that a length guard in the
@@ -100,31 +109,27 @@ type lengthGuard struct {
 func (c runeTruncationChecker) guardedSlices(statements []ast.Stmt) []*ast.SliceExpr {
 	var slices []*ast.SliceExpr
 	for index, statement := range statements {
-		if !callsUTF8InList(c.info, statements[index:]) {
-			slices = append(slices, c.minTruncations(statement)...)
+		if found := c.minTruncations(statement);
+			len(found) != 0 && !callsUTF8InList(c.info, statements[index:]) {
+			slices = append(slices, found...)
 		}
 		conditional, _ := statement.(*ast.IfStmt)
-		if conditional == nil {
-			continue
-		}
-		if c.initDefinesIndex(conditional.Init) {
-			continue
-		}
-		for _, guard := range c.longerGuards(conditional.Cond, true) {
-			if callsUTF8(c.info, conditional.Body) ||
-				c.checksASCIIAtBound(conditional.Cond, guard) {
-				continue
-			}
-			slices = append(slices, c.truncations(conditional.Body.List, guard)...)
-		}
-		if !terminates(conditional.Body) {
+		if conditional == nil || c.initDefinesIndex(conditional.Init) {
 			continue
 		}
 		rest := statements[index + 1:]
-		if callsUTF8InList(c.info, rest) {
+		for _, guard := range c.longerGuards(conditional.Cond, true) {
+			if callsUTF8(c.info, conditional.Body) || callsUTF8InList(c.info, rest) {
+				continue
+			}
+			guard.frontSafe = c.checksASCIIAtBound(conditional.Cond, guard, true)
+			slices = append(slices, c.truncations(conditional.Body.List, guard)...)
+		}
+		if !terminates(conditional.Body) || callsUTF8InList(c.info, rest) {
 			continue
 		}
 		for _, guard := range c.longerGuards(conditional.Cond, false) {
+			guard.frontSafe = c.checksASCIIAtBound(conditional.Cond, guard, false)
 			slices = append(slices, c.truncations(rest, guard)...)
 		}
 	}
@@ -209,8 +214,10 @@ func isBuiltinCall(info *types.Info, call *ast.CallExpr, name string) bool {
 
 // truncations returns the slices in the statements that cut guard.value to
 // guard.bound bytes from the front or the back, outside nested function
-// literals. Scanning stops after the first statement that assigns the string
-// or the bound, because the guard no longer describes them.
+// literals. Scanning stops after the first statement that assigns the string,
+// the bound, or a variable either is built from, because the guard no longer
+// describes them. Nested if statements that establish the same guard are
+// skipped, because their own statement list reports those slices.
 func (c runeTruncationChecker) truncations(
 	statements []ast.Stmt,
 	guard lengthGuard,
@@ -218,14 +225,24 @@ func (c runeTruncationChecker) truncations(
 	if c.nonPositiveConstant(guard.bound) {
 		return nil
 	}
+	roots := c.operandRoots(guard)
+	skips := c.reestablished(statements, guard)
+	skipped := func(node ast.Node) bool {
+		for _, skip := range skips {
+			if skip[0] <= node.Pos() && node.End() <= skip[1] {
+				return true
+			}
+		}
+		return false
+	}
 	var slices []*ast.SliceExpr
 	for _, statement := range statements {
-		limit := c.firstReassignmentEnd(statement, guard)
+		limit := c.firstReassignmentEnd(statement, roots)
 		compared := c.comparedOperands(statement)
 		ast.Inspect(
 			statement,
 			func(child ast.Node) bool {
-				if child == nil || child.Pos() >= limit {
+				if child == nil || child.Pos() >= limit || skipped(child) {
 					return false
 				}
 				switch value := child.(type) {
@@ -239,25 +256,127 @@ func (c runeTruncationChecker) truncations(
 				return true
 			},
 		)
-		if limit != token.Pos(1 << 62) {
+		if limit != noReassignment {
 			break
 		}
 	}
 	return slices
 }
 
-// firstReassignmentEnd returns the end of the first assignment in the
-// statement to the guarded string or bound, or a position past every
-// statement when there is none.
+const noReassignment = token.Pos(1 << 62)
+
+// reestablished returns source ranges, inside the statements, that a nested
+// if statement guards with the same value and bound: the whole nested if for
+// a longer guard, and the statements after a nested early-return guard.
+func (c runeTruncationChecker) reestablished(
+	statements []ast.Stmt,
+	guard lengthGuard,
+) [][2]token.Pos {
+	var skips [][2]token.Pos
+	matches := func(nested lengthGuard) bool {
+		return c.sameOperand(nested.value, guard.value) &&
+			c.sameOperand(nested.bound, guard.bound)
+	}
+	scan := func(list []ast.Stmt) {
+		for index, statement := range list {
+			conditional, _ := statement.(*ast.IfStmt)
+			if conditional == nil {
+				continue
+			}
+			for _, nested := range c.longerGuards(conditional.Cond, true) {
+				if matches(nested) {
+					skips = append(
+						skips,
+						[2]token.Pos{conditional.Pos(), conditional.End()},
+					)
+				}
+			}
+			if !terminates(conditional.Body) || index + 1 == len(list) {
+				continue
+			}
+			for _, nested := range c.longerGuards(conditional.Cond, false) {
+				if matches(nested) {
+					skips = append(
+						skips,
+						[2]token.Pos{
+							list[index + 1].Pos(),
+							list[len(list) - 1].End(),
+						},
+					)
+				}
+			}
+		}
+	}
+	scan(statements)
+	for _, statement := range statements {
+		ast.Inspect(
+			statement,
+			func(node ast.Node) bool {
+				switch value := node.(type) {
+				case *ast.FuncLit:
+					return false
+				case *ast.BlockStmt:
+					scan(value.List)
+				case *ast.CaseClause:
+					scan(value.Body)
+				case *ast.CommClause:
+					scan(value.Body)
+				}
+				return true
+			},
+		)
+	}
+	return skips
+}
+
+// operandRoots returns the variables the guarded string and bound are built
+// from.
+func (c runeTruncationChecker) operandRoots(guard lengthGuard) map[types.Object]bool {
+	roots := make(map[types.Object]bool)
+	for _, expression := range []ast.Expr{guard.value, guard.bound} {
+		ast.Inspect(
+			expression,
+			func(node ast.Node) bool {
+				identifier, ok := node.(*ast.Ident)
+				if !ok {
+					return true
+				}
+				if variable, ok := c.info.ObjectOf(identifier).(*types.Var); ok {
+					roots[variable] = true
+				}
+				return true
+			},
+		)
+	}
+	return roots
+}
+
+// firstReassignmentEnd returns the end of the first assignment or increment
+// in the statement whose target uses one of the roots, or noReassignment
+// when there is none.
 func (c runeTruncationChecker) firstReassignmentEnd(
 	statement ast.Stmt,
-	guard lengthGuard,
+	roots map[types.Object]bool,
 ) token.Pos {
-	limit := token.Pos(1 << 62)
+	touches := func(target ast.Expr) bool {
+		found := false
+		ast.Inspect(
+			target,
+			func(node ast.Node) bool {
+				if identifier, ok := node.(*ast.Ident);
+					ok && roots[c.info.ObjectOf(identifier)] {
+					found = true
+				}
+				return !found
+			},
+		)
+		return found
+	}
+	limit := noReassignment
 	ast.Inspect(
 		statement,
 		func(child ast.Node) bool {
-			if limit != token.Pos(1 << 62) {
+			if limit != noReassignment {
 				return false
 			}
 			switch value := child.(type) {
@@ -265,14 +384,13 @@ func (c runeTruncationChecker) firstReassignmentEnd(
 				return false
 			case *ast.AssignStmt:
 				for _, left := range value.Lhs {
-					if c.sameOperand(left, guard.bound) ||
-						c.sameOperand(left, guard.value) {
+					if touches(left) {
 						limit = value.End()
 						return false
 					}
 				}
 			case *ast.IncDecStmt:
-				if c.sameOperand(value.X, guard.bound) {
+				if touches(value.X) {
 					limit = value.End()
 					return false
 				}
@@ -318,7 +436,8 @@ func (c runeTruncationChecker) isTruncation(slice *ast.SliceExpr, guard lengthGu
 		return false
 	}
 	if slice.High != nil {
-		return (slice.Low == nil || c.isZero(slice.Low)) &&
+		return !guard.frontSafe &&
+			(slice.Low == nil || c.isZero(slice.Low)) &&
 			c.sameOperand(slice.High, guard.bound)
 	}
 	difference, _ := ast.Unparen(slice.Low).(*ast.BinaryExpr)
@@ -331,7 +450,7 @@ func (c runeTruncationChecker) isTruncation(slice *ast.SliceExpr, guard lengthGu
 // minTruncations returns the min-bounded truncations in the statement,
 // without entering nested blocks, which are checked as their own statement
 // lists, or function literals.
-func (c runeTruncationChecker) minTruncations(statement ast.Stmt) []*ast.SliceExpr {
+func (c runeTruncationChecker) minTruncations(statement ast.Node) []*ast.SliceExpr {
 	compared := c.comparedOperands(statement)
 	var slices []*ast.SliceExpr
 	ast.Inspect(
@@ -355,7 +474,7 @@ func (c runeTruncationChecker) minTruncations(statement ast.Stmt) []*ast.SliceEx
 // compared: operands of == or !=, or arguments of strings.EqualFold,
 // HasPrefix, or HasSuffix. A cut inside a character makes such a comparison
 // false, which is the right answer, so it is not a defect.
-func (c runeTruncationChecker) comparedOperands(statement ast.Stmt) map[*ast.SliceExpr]bool {
+func (c runeTruncationChecker) comparedOperands(statement ast.Node) map[*ast.SliceExpr]bool {
 	compared := make(map[*ast.SliceExpr]bool)
 	mark := func(expression ast.Expr) {
 		if slice, ok := ast.Unparen(expression).(*ast.SliceExpr); ok {
@@ -370,6 +489,10 @@ func (c runeTruncationChecker) comparedOperands(statement ast.Stmt) map[*ast.Sli
 				if value.Op == token.EQL || value.Op == token.NEQ {
 					mark(value.X)
 					mark(value.Y)
+				}
+			case *ast.SwitchStmt:
+				if value.Tag != nil && c.constantCases(value) {
+					mark(value.Tag)
 				}
 			case *ast.CallExpr:
 				selector, _ := ast.Unparen(value.Fun).(*ast.SelectorExpr)
@@ -392,19 +515,24 @@ func (c runeTruncationChecker) comparedOperands(statement ast.Stmt) map[*ast.Sli
 	return compared
 }
 
-// checksASCIIAtBound reports whether a conjunct of the condition compares
-// value[bound] with an ASCII byte, which proves the cut is at a character
-// boundary.
-func (c runeTruncationChecker) checksASCIIAtBound(condition ast.Expr, guard lengthGuard) bool {
+// checksASCIIAtBound reports whether the condition, when it has the given
+// truth value, proves value[bound] is an ASCII byte: a conjunct
+// value[bound] == 'c' of a true condition, or a disjunct value[bound] != 'c'
+// of a false one.
+func (c runeTruncationChecker) checksASCIIAtBound(
+	condition ast.Expr,
+	guard lengthGuard,
+	truth bool,
+) bool {
 	binary, _ := ast.Unparen(condition).(*ast.BinaryExpr)
 	if binary == nil {
 		return false
 	}
-	if binary.Op == token.LAND {
-		return c.checksASCIIAtBound(binary.X, guard) ||
-			c.checksASCIIAtBound(binary.Y, guard)
+	if (truth && binary.Op == token.LAND) || (!truth && binary.Op == token.LOR) {
+		return c.checksASCIIAtBound(binary.X, guard, truth) ||
+			c.checksASCIIAtBound(binary.Y, guard, truth)
 	}
-	if binary.Op != token.EQL {
+	if (truth && binary.Op != token.EQL) || (!truth && binary.Op != token.NEQ) {
 		return false
 	}
 	for _, pair := range [][2]ast.Expr{{binary.X, binary.Y}, {binary.Y, binary.X}} {
@@ -423,6 +551,23 @@ func (c runeTruncationChecker) checksASCIIAtBound(condition ast.Expr, guard leng
 		}
 	}
 	return false
+}
+
+// constantCases reports whether every case of the switch lists only
+// constants.
+func (c runeTruncationChecker) constantCases(statement *ast.SwitchStmt) bool {
+	for _, clause := range statement.Body.List {
+		caseClause, _ := clause.(*ast.CaseClause)
+		if caseClause == nil {
+			return false
+		}
+		for _, expression := range caseClause.List {
+			if c.info.Types[ast.Unparen(expression)].Value == nil {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // minTruncation reports whether the slice is s[:min(n, len(s))] or
