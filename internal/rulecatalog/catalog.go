@@ -135,6 +135,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewUncheckedCSVWriterErrorRule(),
 		rules.NewUncheckedWriterErrorRule(),
 		rules.NewUnreachableCodeRule(),
+		rules.NewUnreachableFromMainRule(),
 		rules.NewWaitGroupNegativeCounterRule(),
 		rules.NewWriterNotFinalizedRule(),
 	)

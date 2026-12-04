@@ -174,6 +174,7 @@ the documented compatibility policy.
 - [unnecessary-format](#unnecessary-format)
 - [unnecessary-sprintf](#unnecessary-sprintf)
 - [unreachable-code](#unreachable-code)
+- [unreachable-from-main](#unreachable-from-main)
 - [unsafe-host-port](#unsafe-host-port)
 - [unused-result](#unused-result)
 - [waitgroup-misuse](#waitgroup-misuse)
@@ -9167,6 +9168,74 @@ work()
 ```go
 work()
 return
+```
+
+## unreachable-from-main
+
+detects exported functions and methods in internal packages that no main package reaches
+
+Code under an internal directory can only be imported by its own module, so in an application module
+an exported function or method there that no main package can reach is dead, even though
+unused-identifier and Staticcheck treat every exported identifier as used. The rule builds the whole
+program and runs rapid type analysis (RTA) from the init and main functions of every main package in
+the load, the analysis golang.org/x/tools/cmd/deadcode uses, and reports exported functions and
+methods in internal packages that it never reaches.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): also start the analysis from the tests,
+  benchmarks, fuzz targets, and examples of every package in the load
+- `roots` (`strings`; optional, default `[]`): extra entry points reached by reflection, plugins, or
+  generated registries, written as import/path.Function or import/path.Type.Method
+
+### Known limitations
+
+- Reachability is judged from the main packages in the load, so lint the whole module; a load
+  without a main package reports nothing, and a load that omits some main packages reports what only
+  those reach.
+- Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are
+  not seen; list such entry points in roots.
+- The result holds for one GOOS, GOARCH, and build-tag configuration; code used only under other
+  tags is reported.
+- Empty methods whose names match a method of an interface in the same package are treated as marker
+  methods and not reported.
+- Packages with type errors anywhere in the program disable the rule for the load rather than risk
+  reporting live code.
+- The whole program, including the standard library, is loaded from source and converted to SSA,
+  which costs seconds on a large application.
+- No fix is offered because removing an unreachable function may leave other code unused and is a
+  program decision.
+
+### Example: Remove an unreachable internal function
+
+**Incorrect**
+
+```go
+// internal/store/store.go
+func Load() {}
+func LegacyLoad() {} // no main package calls it
+```
+
+**Correct**
+
+```go
+// internal/store/store.go
+func Load() {}
 ```
 
 ## unsafe-host-port

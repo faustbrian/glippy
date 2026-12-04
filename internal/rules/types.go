@@ -337,8 +337,50 @@ type PackageContext struct {
 	illTyped bool
 	files []PackageFile
 	dependencies []PackageDependency
+	program *packageProgram
 	options OptionSet
 	contextID *packageContextID
+}
+
+// packageProgram is the whole-load view shared by every package callback of
+// one rule in one run.
+type packageProgram struct {
+	packages []PackageDependency
+	values *ProgramValues
+}
+
+// ProgramValues memoizes values computed over a whole load so a rule can
+// build one program-wide result and reuse it in every package callback.
+type ProgramValues struct {
+	lock sync.Mutex
+	values map[string]programValue
+}
+
+type programValue struct {
+	value any
+	err error
+}
+
+// NewProgramValues returns an empty program-wide memo.
+func NewProgramValues() *ProgramValues {
+	return &ProgramValues{values: make(map[string]programValue)}
+}
+
+// Value returns the memoized value for key, building it on first use. A
+// build error is memoized with it, so every callback observes the same
+// outcome.
+func (v *ProgramValues) Value(key string, build func() (any, error)) (any, error) {
+	if v == nil {
+		return nil, fmt.Errorf("program values are unavailable")
+	}
+	v.lock.Lock()
+	defer v.lock.Unlock()
+	if cached, found := v.values[key]; found {
+		return cached.value, cached.err
+	}
+	value, err := build()
+	v.values[key] = programValue{value: value, err: err}
+	return value, err
 }
 
 // PackageDependency is one immutable dependency package view exposed only to
@@ -599,6 +641,40 @@ func (c *PackageContext) Sizes() types.Sizes {
 		return nil
 	}
 	return c.sizes
+}
+
+// WithProgram returns a copy of the context that also exposes every package
+// of the load, with dependency syntax, and a memo shared by the rule's
+// callbacks in this run. The copy keeps this context's target files.
+func (c *PackageContext) WithProgram(
+	packages []PackageDependency,
+	values *ProgramValues,
+) *PackageContext {
+	if c == nil {
+		return nil
+	}
+	copied := *c
+	copied.program = &packageProgram{packages: slices.Clone(packages), values: values}
+	return &copied
+}
+
+// ProgramPackages returns read-only, non-target views of every package in the
+// load and its dependencies in deterministic package ID order. Only rules that
+// declare dependency syntax receive them.
+func (c *PackageContext) ProgramPackages() ([]PackageDependency, bool) {
+	if c == nil || c.program == nil {
+		return nil, false
+	}
+	return slices.Clone(c.program.packages), true
+}
+
+// ProgramValue memoizes a value computed over the whole load for this rule's
+// callbacks in the current run.
+func (c *PackageContext) ProgramValue(key string, build func() (any, error)) (any, error) {
+	if c == nil || c.program == nil {
+		return nil, fmt.Errorf("program values require dependency syntax")
+	}
+	return c.program.values.Value(key, build)
 }
 
 // FileSet returns the shared read-only package position mapping.

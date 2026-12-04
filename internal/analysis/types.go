@@ -324,7 +324,23 @@ func runNativePackageRules(
 	}
 	diagnostics := make([]rules.Diagnostic, 0)
 	dependencyViews := make(map[*packages.Package][]rules.PackageDependency)
+	var programViews []rules.PackageDependency
 	for _, active := range activeRules {
+		var programValues *rules.ProgramValues
+		if active.metadata.RequiresDependencySyntax {
+			programValues = rules.NewProgramValues()
+			if programViews == nil {
+				views, err := packageProgramViews(
+					packages_,
+					sources,
+					dependencyViews,
+				)
+				if err != nil {
+					return nil, err
+				}
+				programViews = views
+			}
+		}
 		for _, pkg := range packages_ {
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -385,6 +401,9 @@ func runNativePackageRules(
 				dependencies,
 				active.options,
 			)
+			if programValues != nil {
+				ruleContext = ruleContext.WithProgram(programViews, programValues)
+			}
 			ruleStarted := beginStatisticsMeasurement(statisticsFromContext(ctx))
 			findings, err := active.rule.RunPackage(ruleContext)
 			statisticsFromContext(
@@ -424,6 +443,72 @@ func runNativePackageRules(
 		}
 	}
 	return diagnostics, nil
+}
+
+// packageProgramViews returns one view of every loaded package and every
+// dependency, deduplicated by package ID and sorted by it.
+func packageProgramViews(
+	packages_ []*packages.Package,
+	sources PackageSourceSet,
+	dependencyViews map[*packages.Package][]rules.PackageDependency,
+) ([]rules.PackageDependency, error) {
+	byID := make(map[string]rules.PackageDependency)
+	for _, pkg := range packages_ {
+		if pkg.Fset == nil ||
+			pkg.Types == nil ||
+			pkg.TypesInfo == nil ||
+			pkg.TypesSizes == nil {
+			return nil, fmt.Errorf(
+				"typed package %q is missing required type information",
+				pkg.ID,
+			)
+		}
+		files, err := packageSyntaxFiles(pkg, sources)
+		if err != nil {
+			return nil, err
+		}
+		packageFiles := make([]rules.PackageFile, len(files))
+		for index, file := range files {
+			packageFiles[index] = rules.NewPackageFile(
+				file.source,
+				file.syntax,
+				pkg.Fset,
+				false,
+			)
+		}
+		byID[pkg.ID] = rules.NewPackageDependency(
+			pkg.Fset,
+			pkg.ID,
+			pkg.Types,
+			pkg.TypesInfo,
+			pkg.TypesSizes,
+			pkg.IllTyped,
+			packageFiles,
+		)
+		dependencies, found := dependencyViews[pkg]
+		if !found {
+			dependencies, err = packageDependencies(pkg, sources)
+			if err != nil {
+				return nil, err
+			}
+			dependencyViews[pkg] = dependencies
+		}
+		for _, dependency := range dependencies {
+			if _, seen := byID[dependency.PackageID()]; !seen {
+				byID[dependency.PackageID()] = dependency
+			}
+		}
+	}
+	ids := make([]string, 0, len(byID))
+	for id := range byID {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	result := make([]rules.PackageDependency, len(ids))
+	for index, id := range ids {
+		result[index] = byID[id]
+	}
+	return result, nil
 }
 
 func packageDependencies(
