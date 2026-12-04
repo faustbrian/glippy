@@ -379,6 +379,7 @@ rule duplicated-sentinel-error: warn (profile pedantic)
 rule embedded-mutex: warn (profile pedantic)
 rule empty-branch: warn (profile pedantic)
 rule empty-deprecation-notice: warn (profile pedantic)
+rule error-message-match: warn (profile pedantic)
 rule errors-as-target: warn (profile pedantic)
 rule errors-is-arguments: warn (profile pedantic)
 rule excessive-nesting: warn (profile pedantic)
@@ -507,8 +508,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/144
-type errors: enabled rules eligible=5/144
+generated files: readable; writes refused; enabled rules eligible=0/145
+type errors: enabled rules eligible=5/145
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
