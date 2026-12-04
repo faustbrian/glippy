@@ -47,11 +47,6 @@ func (redundantMapAccessGuardRule) Metadata() Metadata {
 		},
 		Examples: []Example{
 			{
-				Title: "Append to the entry directly",
-				Incorrect: "if _, ok := groups[key]; ok {\n\tgroups[key] = append(groups[key], item)\n} else {\n\tgroups[key] = []string{item}\n}",
-				Correct: "groups[key] = append(groups[key], item)",
-			},
-			{
 				Title: "Count with the zero value",
 				Incorrect: "if _, ok := counts[key]; ok {\n\tcounts[key]++\n} else {\n\tcounts[key] = 1\n}",
 				Correct: "counts[key]++",
@@ -62,38 +57,28 @@ func (redundantMapAccessGuardRule) Metadata() Metadata {
 
 func (redundantMapAccessGuardRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	statement, ok := node.(*ast.IfStmt)
-	if !ok {
-		return nil, fmt.Errorf("redundant-map-access-guard requires an if statement")
-	}
-	if ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("redundant-map-access-guard requires type information")
+	if !ok || ctx == nil || ctx.Info() == nil {
+		return nil, fmt.Errorf(
+			"redundant-map-access-guard requires an if statement and type information",
+		)
 	}
 	match, found := matchRedundantMapAccessGuard(ctx.Info(), statement)
 	if !found {
 		return nil, nil
 	}
-	statementRange, err := ctx.Range(statement)
-	if err != nil {
-		return nil, err
-	}
-	finding := Finding{
-		MessageKey: "redundant-map-access-guard",
-		Message: "unnecessary guard around map access",
-		Range: statementRange,
-		Help: "a missing key reads as the zero value; keep only the update",
-	}
-	if !match.fixable(ctx.Info()) {
-		return []Finding{finding}, nil
-	}
-	redundantGuardFix(
+	return redundantGuardFinding(
 		ctx,
 		statement,
 		match.retained,
-		&finding,
-		redundantMapAccessGuardFix,
-		"removing the guard would remove comments",
+		match.fixable(ctx.Info()),
+		guardText{
+			id: "redundant-map-access-guard",
+			message: "unnecessary guard around map access",
+			help: "a missing key reads as the zero value; keep only the update",
+			fix: redundantMapAccessGuardFix,
+			withheld: "removing the guard would remove comments",
+		},
 	)
-	return []Finding{finding}, nil
 }
 
 type redundantMapAccessGuardMatch struct {
@@ -104,19 +89,13 @@ type redundantMapAccessGuardMatch struct {
 }
 
 // fixable reports whether replacing the guard with the update keeps behavior.
-// The append shape never qualifies, so the else statement, the only removed
-// syntax that is not repeated in the update, is never a composite literal
-// whose type could be the last use of an import.
+// The append shape never qualifies, because appending to a nil entry can
+// allocate more capacity than the slice literal.
 func (match redundantMapAccessGuardMatch) fixable(info *types.Info) bool {
-	if match.appended {
-		return false
-	}
-	for _, value := range match.values {
-		if guardMayHaveSideEffects(value) {
-			return false
-		}
-	}
-	return match.addition == nil || additionFromZeroIsExact(info, match.addition)
+	return !match.appended &&
+		(match.addition == nil ||
+			!guardMayHaveSideEffects(match.addition) &&
+				additionFromZeroIsExact(info, match.addition))
 }
 
 // additionFromZeroIsExact reports whether 0 + value equals value for every
@@ -144,12 +123,12 @@ func matchRedundantMapAccessGuard(
 	if index == nil || retained == nil || otherwise == nil || guardMayHaveSideEffects(index) {
 		return redundantMapAccessGuardMatch{}, false
 	}
-	store, ok := guardUnlabeledStatement(otherwise).(*ast.AssignStmt)
+	store, ok := withoutLabels(otherwise).(*ast.AssignStmt)
 	if !ok || !singleAssignment(info, store, token.ASSIGN, index) {
 		return redundantMapAccessGuardMatch{}, false
 	}
 	match := redundantMapAccessGuardMatch{retained: retained}
-	switch update := guardUnlabeledStatement(retained).(type) {
+	switch update := withoutLabels(retained).(type) {
 	case *ast.AssignStmt:
 		if singleAssignment(info, update, token.ASSIGN, index) {
 			match.values, ok = appendedValues(info, update.Rhs[0], store.Rhs[0], index)

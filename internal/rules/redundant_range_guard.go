@@ -54,38 +54,28 @@ func (redundantRangeGuardRule) Metadata() Metadata {
 
 func (redundantRangeGuardRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	statement, ok := node.(*ast.IfStmt)
-	if !ok {
-		return nil, fmt.Errorf("redundant-range-guard requires an if statement")
-	}
-	if ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("redundant-range-guard requires type information")
+	if !ok || ctx == nil || ctx.Info() == nil {
+		return nil, fmt.Errorf(
+			"redundant-range-guard requires an if statement and type information",
+		)
 	}
 	retained, qualified := redundantRangeGuardStatement(ctx.Info(), statement)
 	if retained == nil {
 		return nil, nil
 	}
-	statementRange, err := ctx.Range(statement)
-	if err != nil {
-		return nil, err
-	}
-	finding := Finding{
-		MessageKey: "redundant-range-guard",
-		Message: "unnecessary nil check around range",
-		Range: statementRange,
-		Help: "range over a nil slice or map runs zero iterations; remove the nil check",
-	}
-	if qualified {
-		return []Finding{finding}, nil
-	}
-	redundantGuardFix(
+	return redundantGuardFinding(
 		ctx,
 		statement,
 		retained,
-		&finding,
-		redundantRangeGuardFix,
-		"removing the nil check would remove comments",
+		!qualified,
+		guardText{
+			id: "redundant-range-guard",
+			message: "unnecessary nil check around range",
+			help: "range over a nil slice or map runs zero iterations; remove the nil check",
+			fix: redundantRangeGuardFix,
+			withheld: "removing the nil check would remove comments",
+		},
 	)
-	return []Finding{finding}, nil
 }
 
 // redundantRangeGuardStatement returns the guarded statement when the if
@@ -93,7 +83,7 @@ func (redundantRangeGuardRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 // checked variable through a package qualifier while the condition uses a
 // dot import, where removing the condition can leave that import unused.
 func redundantRangeGuardStatement(info *types.Info, statement *ast.IfStmt) (ast.Stmt, bool) {
-	if statement.Init != nil || !elseIsEmpty(statement) {
+	if statement.Init != nil || !emptyElse(statement.Else) {
 		return nil, false
 	}
 	condition, ok := ast.Unparen(statement.Cond).(*ast.BinaryExpr)
@@ -109,7 +99,7 @@ func redundantRangeGuardStatement(info *types.Info, statement *ast.IfStmt) (ast.
 	if object == nil || retained == nil {
 		return nil, false
 	}
-	loop, ok := guardUnlabeledStatement(retained).(*ast.RangeStmt)
+	loop, ok := withoutLabels(retained).(*ast.RangeStmt)
 	if !ok || !rangesOverObject(info, loop.X, object) || !nilRangeIsEmpty(object.Type()) {
 		return nil, false
 	}
@@ -156,17 +146,18 @@ func interfaceTypeTerms(constraint *types.Interface) []types.Type {
 	var terms []types.Type
 	for index := range constraint.NumEmbeddeds() {
 		embedded := constraint.EmbeddedType(index)
-		if union, ok := embedded.(*types.Union); ok {
+		union, isUnion := embedded.(*types.Union)
+		inner, isInterface := embedded.Underlying().(*types.Interface)
+		switch {
+		case isUnion:
 			for term := range union.Len() {
 				terms = append(terms, union.Term(term).Type())
 			}
-			continue
-		}
-		if inner, ok := embedded.Underlying().(*types.Interface); ok {
+		case isInterface:
 			terms = append(terms, interfaceTypeTerms(inner)...)
-			continue
+		default:
+			terms = append(terms, embedded)
 		}
-		terms = append(terms, embedded)
 	}
 	return terms
 }

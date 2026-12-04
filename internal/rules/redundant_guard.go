@@ -5,53 +5,69 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-// redundantGuardFix builds the fix that replaces a whole if statement with the
-// one statement it guards. The fix is withheld when a comment outside the
-// retained statement would be lost, and it is not offered when the if
-// statement is the else branch of another if statement, where a plain
-// statement cannot stand. Retained offsets are measured from the if
+// guardText holds the diagnostic text of one redundant guard rule.
+type guardText struct {
+	id, message, help, fix, withheld string
+}
+
+// redundantGuardFinding reports the whole if statement. When fixable, it adds
+// the fix that replaces the statement with the one statement it guards. The
+// fix is withheld when a comment outside the retained statement would be
+// lost, and not offered for the else branch of another if statement, where a
+// plain statement cannot stand. Retained offsets are measured from the if
 // statement's physical start, because both come from the same parsed file.
-func redundantGuardFix(
+func redundantGuardFinding(
 	ctx *TypesContext,
 	statement *ast.IfStmt,
 	retained ast.Stmt,
-	finding *Finding,
-	name string,
-	message string,
-) {
+	fixable bool,
+	text guardText,
+) ([]Finding, error) {
+	statementRange, err := ctx.Range(statement)
+	if err != nil {
+		return nil, err
+	}
+	finding := Finding{
+		MessageKey: text.id,
+		Message: text.message,
+		Range: statementRange,
+		Help: text.help,
+	}
 	file := ctx.File()
-	if followsElse(file, finding.Range.Start) {
-		return
+	if !fixable || followsElse(file, statementRange.Start) {
+		return []Finding{finding}, nil
 	}
 	physical := func(position token.Pos) int {
-		return finding.Range.Start + int(position - statement.Pos())
+		return statementRange.Start + int(position - statement.Pos())
 	}
 	retainedRange := source.Range{
 		Start: physical(retained.Pos()),
 		End: physical(retained.End()),
 	}
-	if commentsOutsideRetainedRange(file.Comments(), finding.Range, retainedRange) {
-		finding.WithheldFixes = commentWithheldFix(name, message)
-		return
+	if commentsOutsideRetainedRange(file.Comments(), statementRange, retainedRange) {
+		finding.WithheldFixes = commentWithheldFix(text.fix, text.withheld)
+		return []Finding{finding}, nil
 	}
 	replacement := dedentRetainedStatement(
-		file,
-		finding.Range.Start,
-		physical(guardUnlabeledStatement(retained).Pos()),
+		ctx,
+		statementRange.Start,
+		physical(withoutLabels(retained).Pos()),
 		retainedRange,
 	)
 	finding.Fixes = []Fix{
 		{
-			Name: name,
+			Name: text.fix,
 			Safety: FixSafe,
-			Edits: []Edit{{Range: finding.Range, NewText: replacement}},
+			Edits: []Edit{{Range: statementRange, NewText: replacement}},
 		},
 	}
+	return []Finding{finding}, nil
 }
 
 // dedentRetainedStatement returns the retained statement's source with the
@@ -60,25 +76,27 @@ func redundantGuardFix(
 // below any labels, because gofmt outdents labels. Lines that start inside a
 // raw string literal or a comment keep their bytes.
 func dedentRetainedStatement(
-	file *source.File,
+	ctx *TypesContext,
 	statementStart int,
 	anchor int,
 	retainedRange source.Range,
 ) string {
-	content := file.Bytes()
-	text := string(content[retainedRange.Start:retainedRange.End])
-	outer, outerOK := guardLineIndentation(content, statementStart)
-	inner, innerOK := guardLineIndentation(content, anchor)
+	text, _ := ctx.File().Slice(retainedRange)
+	outer, outerOK := lineIndentation(ctx, statementStart)
+	inner, innerOK := lineIndentation(ctx, anchor)
 	if !outerOK || !innerOK || !strings.HasPrefix(inner, outer) || len(inner) == len(outer) {
 		return text
 	}
 	extra := inner[len(outer):]
-	tokens, _ := file.TokensInRange(retainedRange)
+	tokens, _ := ctx.File().TokensInRange(retainedRange)
 	var output strings.Builder
 	offset := retainedRange.Start
 	for index, line := range strings.SplitAfter(text, "\n") {
 		next := offset + len(line)
-		if index > 0 && !insideMultilineToken(tokens, offset) {
+		inside := func(item source.Token) bool {
+			return item.Range.Start < offset && offset < item.Range.End
+		}
+		if index > 0 && !slices.ContainsFunc(tokens, inside) {
 			line = strings.TrimPrefix(line, extra)
 		}
 		output.WriteString(line)
@@ -101,36 +119,11 @@ func followsElse(file *source.File, offset int) bool {
 	return index >= 0 && tokens[index].Kind == token.ELSE
 }
 
-// guardLineIndentation returns the whitespace that precedes offset on its line,
-// and false when anything other than spaces and tabs precedes it.
-func guardLineIndentation(content []byte, offset int) (string, bool) {
-	start := offset
-	for start > 0 && content[start - 1] != '\n' {
-		start--
-	}
-	prefix := string(content[start:offset])
-	return prefix, strings.Trim(prefix, " \t") == ""
-}
-
-func insideMultilineToken(tokens []source.Token, offset int) bool {
-	for _, item := range tokens {
-		if item.Range.Start < offset && offset < item.Range.End {
-			return true
-		}
-	}
-	return false
-}
-
-// guardUnlabeledStatement removes any labels from a statement, as Staticcheck's
-// pattern matcher does.
-func guardUnlabeledStatement(statement ast.Stmt) ast.Stmt {
-	for {
-		labeled, ok := statement.(*ast.LabeledStmt)
-		if !ok {
-			return statement
-		}
-		statement = labeled.Stmt
-	}
+// withoutLabels returns the statement inside any labels, as Staticcheck's pattern
+// matcher sees it.
+func withoutLabels(statement ast.Stmt) ast.Stmt {
+	inner, _ := unlabeledStatement(statement)
+	return inner
 }
 
 // commaOkMapGuard matches the `_, ok := m[key]; ok` header shared by the
@@ -156,13 +149,6 @@ func commaOkMapGuard(info *types.Info, statement *ast.IfStmt) (*ast.IndexExpr, t
 		return nil, nil
 	}
 	return index, object
-}
-
-// elseIsEmpty reports whether the if statement has no else branch or an empty
-// else block, which Staticcheck's patterns treat alike.
-func elseIsEmpty(statement *ast.IfStmt) bool {
-	block, ok := statement.Else.(*ast.BlockStmt)
-	return statement.Else == nil || ok && len(block.List) == 0
 }
 
 // singleStatement returns the only statement of a block.
@@ -197,9 +183,7 @@ func guardMayHaveSideEffects(expression ast.Expr) bool {
 			case *ast.CallExpr:
 				effect = true
 			case *ast.UnaryExpr:
-				if current.Op == token.ARROW || current.Op == token.AND {
-					effect = true
-				}
+				effect = current.Op == token.ARROW || current.Op == token.AND
 			}
 			return !effect
 		},

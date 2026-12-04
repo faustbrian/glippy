@@ -52,38 +52,28 @@ func (redundantDeleteGuardRule) Metadata() Metadata {
 
 func (redundantDeleteGuardRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	statement, ok := node.(*ast.IfStmt)
-	if !ok {
-		return nil, fmt.Errorf("redundant-delete-guard requires an if statement")
-	}
-	if ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("redundant-delete-guard requires type information")
+	if !ok || ctx == nil || ctx.Info() == nil {
+		return nil, fmt.Errorf(
+			"redundant-delete-guard requires an if statement and type information",
+		)
 	}
 	index, retained := redundantDeleteGuardStatement(ctx.Info(), statement)
 	if retained == nil {
 		return nil, nil
 	}
-	statementRange, err := ctx.Range(statement)
-	if err != nil {
-		return nil, err
-	}
-	finding := Finding{
-		MessageKey: "redundant-delete-guard",
-		Message: "unnecessary guard around call to delete",
-		Range: statementRange,
-		Help: "delete does nothing when the key is absent; call it directly",
-	}
-	if guardMayHaveSideEffects(index) {
-		return []Finding{finding}, nil
-	}
-	redundantGuardFix(
+	return redundantGuardFinding(
 		ctx,
 		statement,
 		retained,
-		&finding,
-		redundantDeleteGuardFix,
-		"removing the guard would remove comments",
+		!guardMayHaveSideEffects(index),
+		guardText{
+			id: "redundant-delete-guard",
+			message: "unnecessary guard around call to delete",
+			help: "delete does nothing when the key is absent; call it directly",
+			fix: redundantDeleteGuardFix,
+			withheld: "removing the guard would remove comments",
+		},
 	)
-	return []Finding{finding}, nil
 }
 
 // redundantDeleteGuardStatement returns the map index expression and the
@@ -94,10 +84,10 @@ func redundantDeleteGuardStatement(
 ) (*ast.IndexExpr, ast.Stmt) {
 	index, _ := commaOkMapGuard(info, statement)
 	retained := singleStatement(statement.Body)
-	if index == nil || retained == nil || !elseIsEmpty(statement) {
+	if index == nil || retained == nil || !emptyElse(statement.Else) {
 		return nil, nil
 	}
-	expression, ok := guardUnlabeledStatement(retained).(*ast.ExprStmt)
+	expression, ok := withoutLabels(retained).(*ast.ExprStmt)
 	if !ok {
 		return nil, nil
 	}
