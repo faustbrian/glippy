@@ -38,9 +38,12 @@ It does not report:
   simulate work rather than wait for it;
 - sleeps in benchmarks, which usually model the measured work;
 - sleeps inside a polling loop of the test function: a `for` loop with a
-  condition, or any `for` or `range` loop whose body can `break`, `return`,
-  or `goto` out of it. Whether the loop has a deadline is not checked, and a
-  table loop that exits early hides its sleeps too;
+  condition, or any `for` or `range` loop whose body can leave it early with
+  a `return`, an unlabelled `break` outside nested loops, switches, and
+  selects, or a labelled `break`, `continue`, or `goto` to a label outside
+  the body. A `continue` or `goto` to the loop's own label only starts the
+  next pass and does not count. Whether the loop has a deadline is not
+  checked, and a table loop that exits early hides its sleeps too;
 - sleeps inside a function literal passed directly to `synctest.Test`, at
   any depth, because they advance the bubble's fake clock; and
 - other waits, such as receiving from `time.After` or a ticker, calls
@@ -54,10 +57,13 @@ and a local closure that sleep; a fake clock's `Sleep` method; a `select`
 on `time.After`; a `synctest.Test` bubble, including a subtest inside it; a
 benchmark's setup and loop; a `go time.Sleep` statement; a function without
 a testing parameter; a polling loop with a condition, an endless loop that
-breaks, and a counted loop that returns; a sleep in a non-test file, even in a
+breaks, a counted loop that returns, and an inner polling loop that leaves
+with `continue outer`; a sleep in a non-test file, even in a
 function with a `*testing.T` parameter; a suppressed sleep; and a generated
 file. Positive fixtures cover a test, a subtest, subtests and sleeps inside a
-table loop and a counted loop without an exit, a fuzz test and its target,
+table loop and a counted loop without an exit, a table loop whose only
+breaks leave a nested loop, a switch, or an inner labelled loop, a table
+loop whose inner loop continues the outer loop's own label, a fuzz test and its target,
 a `testing.TB` helper, a blank testing parameter, an aliased testing type, a
 renamed `time` import, and a parenthesized `time.Sleep`.
 

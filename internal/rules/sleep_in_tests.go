@@ -30,7 +30,7 @@ func (sleepInTestRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only _test.go files are checked, and only direct calls to time.Sleep, not calls through a function value such as sleep := time.Sleep, made directly by a function or function literal with a *testing.T, *testing.F, or testing.TB parameter, such as a test, a subtest, a fuzz target, or a test helper. Sleeps started by a go statement or made in goroutines, handlers, fakes, and other function literals without a testing parameter simulate work rather than wait for it and are not reported, nor are sleeps in benchmarks, which usually model the measured work.",
 			"Sleeps inside a function literal passed directly to synctest.Test, at any depth, are not reported, because they advance the bubble's fake clock. A sleep in a helper that only a synctest bubble calls, or in a literal bound to a variable before it is passed to synctest.Test, is still reported.",
-			"A sleep inside a polling loop of the test function, a for loop with a condition or any for or range loop whose body can leave it early with a return, a break, or a labelled continue or goto, is not reported, because it paces a loop that waits for a condition; whether that loop has a deadline is not checked, and a table loop that exits early hides its sleeps too. Other waits on wall-clock time, such as receiving from time.After or a time.Ticker, are not reported either.",
+			"A sleep inside a polling loop of the test function, a for loop with a condition or any for or range loop whose body can leave it early with a return, an unlabelled break outside nested loops, switches, and selects, or a labelled break, continue, or goto to a label outside the body other than a continue or goto to the loop's own label, is not reported, because it paces a loop that waits for a condition; whether that loop has a deadline is not checked, and a table loop that exits early hides its sleeps too. Other waits on wall-clock time, such as receiving from time.After or a time.Ticker, are not reported either.",
 			"No fix is offered because what the test should wait for is a test decision.",
 		},
 		Examples: []Example{
@@ -117,12 +117,12 @@ func sleepWaitsInTest(info *types.Info, stack []ast.Node) bool {
 		case *ast.GoStmt:
 			return false
 		case *ast.ForStmt:
-			if value.Cond != nil || loopExits(value.Body) {
+			if value.Cond != nil || loopExits(value.Body, ownLabel(stack, index)) {
 				return false
 			}
 			continue
 		case *ast.RangeStmt:
-			if loopExits(value.Body) {
+			if loopExits(value.Body, ownLabel(stack, index)) {
 				return false
 			}
 			continue
@@ -141,10 +141,11 @@ func sleepWaitsInTest(info *types.Info, stack []ast.Node) bool {
 
 // loopExits reports whether a loop body can leave the loop early, the shape
 // of a loop that polls until a condition holds: a return, an unlabelled
-// break outside nested loops, switches, and selects, or a break, continue,
-// or goto to a label outside the body. Nested function literals are
-// skipped.
-func loopExits(body *ast.BlockStmt) bool {
+// break outside nested loops, switches, and selects, a break to a label
+// outside the body, or a continue or goto to a label outside the body other
+// than the loop's own label, where they only start the next pass. Nested
+// function literals are skipped.
+func loopExits(body *ast.BlockStmt, own string) bool {
 	inside := make(map[string]bool)
 	ast.Inspect(
 		body,
@@ -172,8 +173,9 @@ func loopExits(body *ast.BlockStmt) bool {
 					found = true
 				case *ast.BranchStmt:
 					if value.Label != nil {
-						found = value.Tok != token.FALLTHROUGH &&
-							!inside[value.Label.Name]
+						name := value.Label.Name
+						found = !inside[name] &&
+							(value.Tok == token.BREAK || name != own)
 					} else {
 						found = value.Tok == token.BREAK && !nested
 					}
@@ -193,6 +195,19 @@ func loopExits(body *ast.BlockStmt) bool {
 	}
 	walk(body, false)
 	return found
+}
+
+// ownLabel returns the label of the loop at stack[index], or an empty
+// string.
+func ownLabel(stack []ast.Node, index int) string {
+	if index == 0 {
+		return ""
+	}
+	labeled, _ := stack[index - 1].(*ast.LabeledStmt)
+	if labeled == nil || labeled.Stmt != stack[index] {
+		return ""
+	}
+	return labeled.Label.Name
 }
 
 // synctestBubbles returns the function literals passed to synctest.Test,

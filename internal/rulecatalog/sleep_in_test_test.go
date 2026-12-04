@@ -50,6 +50,15 @@ func TestWorker(t *testing.T) {
 			break inner
 		}
 	}
+cases:
+	for _, name := range []string{"b"} {
+		clock.Sleep(3 * clock.Hour)
+		for _, part := range name {
+			if part == 'x' {
+				continue cases
+			}
+		}
+	}
 }
 
 func FuzzWorker(f *testing.F) {
@@ -84,6 +93,7 @@ func aliased(t T) { clock.Sleep(clock.Millisecond) }
 			"clock.Sleep(clock.Nanosecond)",
 			"clock.Sleep(clock.Hour)",
 			"clock.Sleep(2 * clock.Hour)",
+			"clock.Sleep(3 * clock.Hour)",
 			"clock.Sleep(clock.Minute)",
 			"clock.Sleep(clock.Millisecond)",
 			"clock.Sleep(clock.Millisecond)",
