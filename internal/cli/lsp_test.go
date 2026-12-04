@@ -4652,3 +4652,105 @@ func runCLILSPPhasesWithArguments(
 	exitCode := <-done
 	return output.String(), stderr.String(), exitCode
 }
+
+// TestLSPWorkspaceRerunsTransitiveDenyAfterClosedDependencyChange covers a
+// closed workspace dependency that starts importing a denied module: the
+// cached result of the open consumer must not hide the transitive finding.
+func TestLSPWorkspaceRerunsTransitiveDenyAfterClosedDependencyChange(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/editor\n\ngo 1.26.0\n",
+	)
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, ".glippy.toml"),
+		"version = 1\n[lint]\npresets = []\n\n[lint.rules]\n" +
+			"\"architecture/module-dependency-deny\" = \"warn\"\n\n" +
+			"[[lint.policy.denied-modules]]\nmodule = \"example.com/editor/legacy\"\n" +
+			"reason = \"retired\"\ntransitive = true\n",
+	)
+	legacyPath := filepath.Join(root, "legacy", "legacy.go")
+	dependencyPath := filepath.Join(root, "dependency", "dependency.go")
+	consumerPath := filepath.Join(root, "consumer", "consumer.go")
+	consumer := "package consumer\n\nimport \"example.com/editor/dependency\"\n\nfunc Value() int { return dependency.Value() }\n"
+	for _, path := range []string{legacyPath, dependencyPath, consumerPath} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeChangedCLIFile(t, legacyPath, "package legacy\n\nfunc Value() int { return 1 }\n")
+	writeChangedCLIFile(
+		t,
+		dependencyPath,
+		"package dependency\n\nfunc Value() int { return 1 }\n",
+	)
+	writeChangedCLIFile(t, consumerPath, consumer)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := 0
+	backend := &lspBackend{
+		registry: registry,
+		runPackageAnalysis: func(
+			ctx context.Context,
+			registry *rules.Registry,
+			task lintPackageTask,
+			overlay map[string][]byte,
+		) (analysis.PackageResult, error) {
+			runs++
+			return runPackageAnalysisWithOverlay(ctx, registry, task, overlay)
+		},
+	}
+	documents := []lsp.Document{
+		{
+			URI: "file://" + filepath.ToSlash(consumerPath),
+			Path: consumerPath,
+			Version: 1,
+			Text: []byte(consumer),
+		},
+	}
+	messages := func() []string {
+		t.Helper()
+		results, err := backend.AnalyzeWorkspace(context.Background(), documents)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if results[0].Err != nil {
+			t.Fatal(results[0].Err)
+		}
+		var found []string
+		for _, diagnostic := range results[0].Analysis.Diagnostics {
+			found = append(found, diagnostic.Message)
+		}
+		return found
+	}
+	if got := messages(); len(got) != 0 {
+		t.Fatalf("initial diagnostics = %q", got)
+	}
+	writeChangedCLIFile(
+		t,
+		dependencyPath,
+		"package dependency\n\nimport \"example.com/editor/legacy\"\n\n" +
+			"//go:noinline\nfunc Value() int { return legacy.Value() }\n",
+	)
+	if err := backend.WorkspaceFilesChanged(
+		context.Background(),
+		lsp.WorkspaceFileChanges{Paths: []string{dependencyPath}},
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	got := messages()
+	if len(got) != 1 ||
+		!strings.Contains(got[0], "brings in denied module example.com/editor/legacy") {
+		t.Fatalf("diagnostics after the dependency change = %q", got)
+	}
+	if runs != 2 {
+		t.Fatalf("package runs = %d, want a rerun after the dependency change", runs)
+	}
+}

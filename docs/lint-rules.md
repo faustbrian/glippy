@@ -839,7 +839,10 @@ Replace the import with the alternative the reason names.
 Each denied-modules entry names a module path and the reason the report quotes. Every import of a
 package that belongs to a denied module is reported: a package belongs to a module when its import
 path equals the module path or continues it after a slash with an element other than a major-version
-suffix, so example.com/m/v2 is a module of its own. Overlapping module paths are rejected.
+suffix, so example.com/m/v2 is a module of its own. With transitive = true, an import whose
+dependencies reach a package of the module is also reported, with the shortest import chain. The
+chain comes from a metadata load of the complete import graph, so imports that only function bodies
+use count. Overlapping module paths are rejected.
 
 architecture/import-boundary denies imports per package tree; this rule denies whole modules for
 every package, with one entry per module.
@@ -868,11 +871,12 @@ None.
 
 ### Known limitations
 
-- Only direct imports are reported. A denied module that arrives through another dependency is not,
-  because policy rules see dependencies through export data, which omits imports used only in
-  function bodies.
-- Modules required in go.mod, and required-module checks, are not covered, because diagnostics
-  anchor in Go source.
+- Without transitive = true, only direct imports are reported.
+- A transitive finding is reported at every import that reaches the module, so one dependency
+  imported from many files is reported in each.
+- A transitive entry adds one metadata load of the package graph to each run.
+- A go.mod requirement that no package imports, and must-require lists, are not covered, because
+  diagnostics anchor in Go source; such a requirement does not enter the build.
 - A nested module under a denied module path, other than a major version, counts as part of the
   denied module.
 - Imports keep their original path under a go.mod replace directive, so denying the replacement

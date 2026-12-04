@@ -110,6 +110,7 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 			{
 				Module: "github.com/pkg/errors",
 				Reason: "use the standard errors package",
+				Transitive: true,
 			},
 		},
 		PackageLayouts: []policy.PackageLayoutPolicy{

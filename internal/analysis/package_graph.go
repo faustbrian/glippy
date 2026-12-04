@@ -3,6 +3,8 @@ package analysis
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"slices"
 
 	"golang.org/x/tools/go/packages"
 )
@@ -74,4 +76,81 @@ func DiscoverPackageGraph(
 		DependencyPackagePaths: dependencyPaths,
 		Diagnostics: packageDiagnostics(ordered),
 	}, nil
+}
+
+// packageGraphRoots returns load patterns that select the packages again
+// without tests: the directory of each package's Go files, or, for a
+// package the go command built from named files, such as a program tagged
+// ignore, a file= pattern for one of its files, because its directory
+// selects nothing.
+func packageGraphRoots(packages_ []*packages.Package) []string {
+	roots := make([]string, 0, len(packages_))
+	for _, pkg := range packages_ {
+		if len(pkg.GoFiles) == 0 {
+			continue
+		}
+		if pkg.PkgPath == "command-line-arguments" {
+			roots = append(roots, "file=" + pkg.GoFiles[0])
+			continue
+		}
+		roots = append(roots, filepath.Dir(pkg.GoFiles[0]))
+	}
+	slices.Sort(roots)
+	return slices.Compact(roots)
+}
+
+// packageImportGraphLoadMode asks go list for names, imports, and the file
+// lists that file= patterns match against. Compiled file lists are left out,
+// because they make go list run cgo preprocessing.
+const packageImportGraphLoadMode = packages.NeedName |
+	packages.NeedFiles |
+	packages.NeedImports |
+	packages.NeedDeps
+
+// loadPackageImportGraph loads the complete import graph of the packages
+// options selects, without syntax or types, for policy analyzers that need
+// imports export data omits. Test variants are not loaded, because policy
+// rules analyze production code; each path maps to its imported paths.
+func loadPackageImportGraph(
+	ctx context.Context,
+	options PackageLoadOptions,
+) (map[string][]string, error) {
+	patterns, limits, buildFlags, err := preparePackageLoadRequest(options)
+	if err != nil {
+		return nil, err
+	}
+	loaded, err := packages.Load(
+		&packages.Config{
+			Context: ctx,
+			Mode: packageImportGraphLoadMode,
+			Dir: options.Dir,
+			Env: packageLoadEnvironment(options),
+			BuildFlags: buildFlags,
+			Overlay: cloneOverlay(options.Overlay),
+		},
+		patterns...,
+	)
+	if contextErr := ctx.Err(); contextErr != nil {
+		return nil, contextErr
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load Go package import graph: %w", err)
+	}
+	if err := validatePackageGraphLimit(loaded, limits.maxPackages); err != nil {
+		return nil, err
+	}
+	imports := make(map[string][]string)
+	packages.Visit(
+		loaded,
+		func(pkg *packages.Package) bool {
+			paths := make([]string, 0, len(pkg.Imports))
+			for _, imported := range pkg.Imports {
+				paths = append(paths, imported.PkgPath)
+			}
+			imports[pkg.PkgPath] = paths
+			return true
+		},
+		nil,
+	)
+	return imports, nil
 }
