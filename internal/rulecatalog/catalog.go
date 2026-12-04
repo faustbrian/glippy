@@ -124,6 +124,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewStringRuneTruncationRule(),
 		rules.NewSleepInTestRule(),
 		rules.NewSubsumedConditionRule(),
+		rules.NewTautologicalComparisonRule(),
 		rules.NewSuspiciousRangeRule(),
 		rules.NewTestContextNotTContextRule(),
 		rules.NewTimerChannelLenRule(),
