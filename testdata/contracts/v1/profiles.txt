@@ -240,6 +240,7 @@ rule impossible-comparison: warn (profile strict)
 rule impossible-interface-nil-comparison: warn (profile strict)
 rule impossible-type-assertion: warn (profile strict)
 rule ineffective-break: warn (profile strict)
+rule ineffective-recover: warn (profile strict)
 rule ineffective-url-query-mutation: warn (profile strict)
 rule ineffective-value-receiver-assignment: warn (profile strict)
 rule inefficient-io-string-write: warn (profile strict)
@@ -255,6 +256,7 @@ rule invalid-strconv-argument: warn (profile strict)
 rule invalid-struct-tag: warn (profile strict)
 rule invalid-test-signature: warn (profile strict)
 rule invalid-unmarshal-target: warn (profile strict)
+rule legacy-octal-literal: warn (profile strict)
 rule lock-held-across-blocking-call: warn (profile strict)
 rule lock-not-released: warn (profile strict)
 rule log-and-return-error: warn (profile strict)
@@ -263,6 +265,8 @@ rule manual-bit-length: warn (profile strict)
 rule manual-hypot: warn (profile strict)
 rule mismatched-bit-width: warn (profile strict)
 rule must-use-result: warn (profile strict)
+rule naked-return-in-long-function: warn (profile strict)
+  option maximum=30
 rule nan-comparison: warn (profile strict)
 rule net-ip-bytes-equal: warn (profile strict)
 rule nil-context: warn (profile strict)
@@ -325,8 +329,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/116
-type errors: enabled rules eligible=5/116
+generated files: readable; writes refused; enabled rules eligible=0/119
+type errors: enabled rules eligible=5/119
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -371,6 +375,7 @@ rule deferred-time-since: warn (profile pedantic)
 rule discarded-error: warn (profile pedantic)
   option include-tests=false
 rule duplicate-condition: warn (profile pedantic)
+rule duplicated-sentinel-error: warn (profile pedantic)
 rule embedded-mutex: warn (profile pedantic)
 rule empty-branch: warn (profile pedantic)
 rule empty-deprecation-notice: warn (profile pedantic)
@@ -395,6 +400,7 @@ rule impossible-interface-nil-comparison: warn (profile pedantic)
 rule impossible-type-assertion: warn (profile pedantic)
 rule inconsistent-receiver-name: warn (profile pedantic)
 rule ineffective-break: warn (profile pedantic)
+rule ineffective-recover: warn (profile pedantic)
 rule ineffective-url-query-mutation: warn (profile pedantic)
 rule ineffective-value-receiver-assignment: warn (profile pedantic)
 rule inefficient-io-string-write: warn (profile pedantic)
@@ -411,6 +417,7 @@ rule invalid-strconv-argument: warn (profile pedantic)
 rule invalid-struct-tag: warn (profile pedantic)
 rule invalid-test-signature: warn (profile pedantic)
 rule invalid-unmarshal-target: warn (profile pedantic)
+rule legacy-octal-literal: warn (profile pedantic)
 rule lock-held-across-blocking-call: warn (profile pedantic)
 rule lock-not-released: warn (profile pedantic)
 rule log-and-return-error: warn (profile pedantic)
@@ -421,6 +428,8 @@ rule manual-min-max: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
 rule mixed-receiver-type: warn (profile pedantic)
 rule must-use-result: warn (profile pedantic)
+rule naked-return-in-long-function: warn (profile pedantic)
+  option maximum=30
 rule nan-comparison: warn (profile pedantic)
 rule needless-blank-identifier: warn (profile pedantic)
 rule net-ip-bytes-equal: warn (profile pedantic)
@@ -437,6 +446,7 @@ rule obsolete-timer-drain: warn (profile pedantic)
 rule overlapping-encoder-slices: warn (profile pedantic)
 rule oversized-shift: warn (profile pedantic)
 rule overwritten-error: warn (profile pedantic)
+rule pointer-to-reference-type: warn (profile pedantic)
 rule pooled-value-escape: warn (profile pedantic)
 rule printf-arguments: warn (profile pedantic)
 rule redundant-bool-comparison: warn (profile pedantic)
@@ -460,6 +470,7 @@ rule subsumed-condition: warn (profile pedantic)
 rule suspicious-range: warn (profile pedantic)
 rule suspicious-string-conversion: warn (profile pedantic)
 rule sync-pool-non-pointer: warn (profile pedantic)
+rule test-context-not-t-context: warn (profile pedantic)
 rule test-failure-omits-value: warn (profile pedantic)
 rule testing-goroutine-call: warn (profile pedantic)
 rule time-duration-unit: warn (profile pedantic)
@@ -496,8 +507,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/138
-type errors: enabled rules eligible=5/138
+generated files: readable; writes refused; enabled rules eligible=0/144
+type errors: enabled rules eligible=5/144
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

@@ -460,10 +460,10 @@ application monorepo and the reusable `go-*` modules.
 | 9 | `context-grows-in-loop` | Concurrency | 0 |
 | 10 | `unchecked-split-index` | Numeric safety | about 0 |
 | 11 | `string-rune-truncation` | Numeric safety | 11 prod measured; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
-| 12 | `query-in-loop` | Resource lifetimes | 100 |
+| 12 | `query-in-loop` | Resource lifetimes | 20 prod measured; admitted to nursery, see [record](research/query-in-loop-rule-admission-2026-12-04.md) |
 | 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 121, lower bound |
 | 14 | `sleep-in-test` | Code smell | 258, tests only |
-| 15 | `goroutine-without-recover` | Concurrency | 58 |
+| 15 | `goroutine-without-recover` | Concurrency | 143 prod measured; admitted to restriction, see [record](research/goroutine-without-recover-rule-admission-2026-12-04.md) |
 
 Each candidate needs its own admission record before implementation.
 
@@ -485,12 +485,14 @@ production code unless noted.
 | 1 | `numcpu-parallelism` | Effective Go, Go 1.25 GOMAXPROCS | suspicious | 2 of 5 calls; admitted to suspicious, see [record](research/numcpu-parallelism-rule-admission-2026-12-04.md) |
 | 2 | `log-and-return-error` | Uber, Google, Cheney | suspicious | 0; admitted to suspicious, see [record](research/log-and-return-error-rule-admission-2026-12-04.md) |
 | 3 | `ineffective-recover` | Effective Go | correctness | 0 |
+| 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21; admitted to style with a safe fix, see [record](research/legacy-octal-literal-rule-admission-2026-12-04.md) |
+| 3 | `ineffective-recover` | Effective Go | correctness | 0; admitted to suspicious, see [record](research/ineffective-recover-rule-admission-2026-12-04.md) |
 | 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21 |
 | 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77; admitted to style, see [record](research/context-not-first-parameter-rule-admission-2026-12-04.md) |
-| 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound |
-| 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49 |
+| 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound; admitted to pedantic, see [record](research/pointer-to-reference-type-rule-admission-2026-12-04.md) |
+| 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49; admitted to style, see [record](research/naked-return-in-long-function-rule-admission-2026-12-04.md) |
 | 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests |
-| 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only |
+| 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only; admitted to pedantic, see [record](research/test-context-not-t-context-rule-admission-2026-12-04.md) |
 | 10 | `error-message-match` in tests | Google, Cheney | pedantic | 2,277, tests only |
 | 11 | `shadowed-predeclared` | Uber | pedantic | 221; admitted, see [record](research/shadowed-predeclared-rule-admission-2026-12-04.md) |
 | 12 | `embedded-mutex` | Uber, 100 Go Mistakes | pedantic | 8; admitted, see [record](research/embedded-mutex-rule-admission-2026-12-04.md) |
@@ -507,7 +509,7 @@ adopts. These candidates rank after the shortlist above:
 | 15 | `timer-channel-len` | `go/references/concurrency.md` | correctness | 0; admitted to suspicious, see [record](research/timer-channel-len-rule-admission-2026-12-04.md) |
 | 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main`; admitted, see [record](research/exit-after-defer-rule-admission-2026-12-04.md) |
 | 17 | `obsolete-timer-drain` | `go/references/concurrency.md` | style | 4, plus 2 test; admitted, see [record](research/obsolete-timer-drain-rule-admission-2026-12-04.md) |
-| 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3 |
+| 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3; admitted, see [record](research/duplicated-sentinel-error-rule-admission-2026-12-04.md) |
 | 19 | `modernize` adapter | `go/SKILL.md`, `go/references/*.md` | migration | 1,368, upper bound; admitted as `modernize`, see [record](research/modernize-rule-admission-2026-12-04.md) |
 
 go-skills also rejects `internal/` in applications, layer-named packages,

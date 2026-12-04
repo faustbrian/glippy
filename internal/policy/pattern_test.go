@@ -51,6 +51,10 @@ func TestPackagePatternMatchesStructuralPatterns(t *testing.T) {
 	}
 	captures, _ := policy.ParsePackagePattern("example.com/{package}/model")
 	plain, _ := policy.ParsePackagePattern("example.com/*/model")
+	tree, _ := policy.ParsePackagePattern("example.com/app/...")
+	if !tree.Tree() || plain.Tree() {
+		t.Fatalf("Tree() = %v, %v", tree.Tree(), plain.Tree())
+	}
 	if !captures.Captures() || plain.Captures() {
 		t.Fatalf("Captures() = %v, %v", captures.Captures(), plain.Captures())
 	}

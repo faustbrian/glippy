@@ -19,6 +19,7 @@ the documented compatibility policy.
 - [architecture/forbidden-type-in-package](#architectureforbidden-type-in-package)
 - [architecture/import-boundary](#architectureimport-boundary)
 - [architecture/module-dependency-deny](#architecturemodule-dependency-deny)
+- [architecture/package-layout](#architecturepackage-layout)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
 - [blank-error-discard](#blank-error-discard)
@@ -49,6 +50,7 @@ the documented compatibility policy.
 - [discarded-error](#discarded-error)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [duplicate-condition](#duplicate-condition)
+- [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-deprecation-notice](#empty-deprecation-notice)
@@ -61,6 +63,7 @@ the documented compatibility policy.
 - [exported-api-documentation](#exported-api-documentation)
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [finalizer-captures-object](#finalizer-captures-object)
+- [goroutine-without-recover](#goroutine-without-recover)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
@@ -76,6 +79,7 @@ the documented compatibility policy.
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
 - [ineffective-assignment](#ineffective-assignment)
 - [ineffective-break](#ineffective-break)
+- [ineffective-recover](#ineffective-recover)
 - [ineffective-url-query-mutation](#ineffective-url-query-mutation)
 - [ineffective-value-receiver-assignment](#ineffective-value-receiver-assignment)
 - [inefficient-io-string-write](#inefficient-io-string-write)
@@ -92,6 +96,7 @@ the documented compatibility policy.
 - [invalid-struct-tag](#invalid-struct-tag)
 - [invalid-test-signature](#invalid-test-signature)
 - [invalid-unmarshal-target](#invalid-unmarshal-target)
+- [legacy-octal-literal](#legacy-octal-literal)
 - [lifecycle/cleanup-ownership](#lifecyclecleanup-ownership)
 - [lifecycle/lock-across-call](#lifecyclelock-across-call)
 - [lifecycle/no-constructor-goroutine](#lifecycleno-constructor-goroutine)
@@ -116,6 +121,7 @@ the documented compatibility policy.
 - [modernize](#modernize)
 - [money/no-float-amount](#moneyno-float-amount)
 - [must-use-result](#must-use-result)
+- [naked-return-in-long-function](#naked-return-in-long-function)
 - [nan-comparison](#nan-comparison)
 - [needless-blank-identifier](#needless-blank-identifier)
 - [net-ip-bytes-equal](#net-ip-bytes-equal)
@@ -133,9 +139,11 @@ the documented compatibility policy.
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
+- [pointer-to-reference-type](#pointer-to-reference-type)
 - [pooled-value-escape](#pooled-value-escape)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
+- [query-in-loop](#query-in-loop)
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
@@ -163,6 +171,7 @@ the documented compatibility policy.
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
+- [test-context-not-t-context](#test-context-not-t-context)
 - [test-failure-omits-value](#test-failure-omits-value)
 - [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
@@ -188,6 +197,7 @@ the documented compatibility policy.
 - [unnecessary-sprintf](#unnecessary-sprintf)
 - [unreachable-code](#unreachable-code)
 - [unsafe-host-port](#unsafe-host-port)
+- [unused-identifier](#unused-identifier)
 - [unused-result](#unused-result)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
@@ -766,6 +776,72 @@ import "github.com/pkg/errors" // denied: use the standard errors package
 
 ```go
 import "errors"
+```
+
+## architecture/package-layout
+
+Code outside the agreed package layout scatters responsibilities that the layout keeps in known places.
+
+Code outside the agreed package layout scatters responsibilities that the layout keeps in known
+places. Move or rename the code to fit the configured layout, or change the layout deliberately.
+
+Each package-layouts entry names a package pattern, as in forbidden-types, and the layout of
+matching packages. required-files lists Go file-name patterns, in path.Match syntax, that must each
+match a Go file of the package. A closed layout also reports every Go file that matches neither
+required-files nor optional-files, and every package below a matching package whose next path
+segment matches no subpackages pattern, even through directories without Go files; that package
+reports itself. Each contents entry selects Go files by pattern and lists text each must contain
+(require) or must not contain (deny). In every file, subpackage, and text value, {package} stands
+for the segment the pattern captured. A /... pattern takes only contents entries.
+
+architecture/import-boundary owns what a package may import; this rule owns which files and
+subpackages a package has and what its files contain.
+
+Configured by [lint.policy] `package-layouts`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Missing required subpackages are not reported, because a package's analysis does not list its
+  directory; only unexpected subpackages of a closed layout are.
+- Only Go files the analysis compiles are checked: test files, files excluded by build constraints,
+  non-Go files, and, with cgo enabled, files that import C are neither required nor reported.
+- A pattern names whole path segments, so * and {package} match exactly one segment.
+- Test files and external test packages are never analyzed, like every policy rule.
+- Diagnostics offer no fixes.
+
+### Example: Keep domain packages to their agreed files
+
+**Incorrect**
+
+```go
+// example.com/app/users holds users.go and helpers.go
+// under pattern example.com/app/{package},
+// required-files ["{package}.go"], closed = true
+```
+
+**Correct**
+
+```go
+// example.com/app/users holds users.go only
 ```
 
 ## atomic-update-assignment
@@ -2349,6 +2425,62 @@ if ready { use() } else if ready { retry() }
 if ready { use() } else if retryable { retry() }
 ```
 
+## duplicated-sentinel-error
+
+detects errors.New calls that recreate a package sentinel error
+
+A sentinel error such as var ErrNotFound = errors.New("not found") is matched by identity with
+errors.Is. Calling errors.New("not found") again elsewhere in the package creates a different error
+with the same text, so callers that check errors.Is(err, ErrNotFound) silently miss it. Return the
+sentinel itself, or wrap it with fmt.Errorf and %w to add context.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only package-level variables initialized directly with errors.New and a constant string count as
+  sentinels, and only errors.New calls with exactly the same constant text in the same package are
+  reported.
+- Sentinels declared in other packages and errors built with fmt.Errorf are not compared.
+- Two package-level variables initialized with the same text are both treated as sentinels and not
+  reported.
+- No fix is offered because returning the sentinel changes the error's identity for every caller.
+
+### Example: Return the declared sentinel
+
+**Incorrect**
+
+```go
+var ErrNotFound = errors.New("not found")
+
+func find() error { return errors.New("not found") }
+```
+
+**Correct**
+
+```go
+var ErrNotFound = errors.New("not found")
+
+func find() error { return ErrNotFound }
+```
+
 ## embedded-mutex
 
 detects structs that embed a mutex or hold one by pointer
@@ -3011,6 +3143,76 @@ runtime.SetFinalizer(value, func(*resource) { value.Close() })
 ```go
 value := &resource{}
 runtime.SetFinalizer(value, func(current *resource) { current.Close() })
+```
+
+## goroutine-without-recover
+
+detects goroutines started without a deferred recover
+
+A panic that escapes a goroutine terminates the whole process, including every request and job
+running beside it; unlike a Rust thread, whose panic stays inside its JoinHandle, nothing outside
+the goroutine can catch it. This restriction rule requires every function literal, or function or
+method declared in the same package, that a go statement starts to defer a recover before its work
+begins, directly or through a helper, so a project can contain panics at goroutine boundaries and
+report them instead of crashing. It is enabled only by exact rule ID because crashing on a
+programming error is often the intended behavior.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `go-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): report goroutines in files whose base name
+  ends in _test.go
+
+### Known limitations
+
+- Only go statements that start a function literal, or a function or method declared in the same
+  package, are checked; goroutines started through other packages, function values,
+  errgroup.Group.Go, or similar helpers are not.
+- Only the leading defer statements of the goroutine body count, because a panic before a defer is
+  registered is not contained; declarations and assignments of constants, names, function literals,
+  composite literals, and non-pointer fields may come before them. A leading defer is a panic
+  boundary when it defers a function literal that calls recover, calls a function whose name
+  contains recover in any letter case, or calls a function declared in the same package whose body
+  calls recover; defer recover() itself does nothing and does not count. Whether the recovering code
+  re-panics or a helper actually recovers is not checked further.
+- Test files are excluded by default; include-tests enables the same policy for tests.
+- No fix is offered because how to report a recovered panic is a program decision.
+
+### Example: Contain the panic at the goroutine boundary
+
+**Incorrect**
+
+```go
+go func() {
+	process(job)
+}()
+```
+
+**Correct**
+
+```go
+go func() {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			logger.Error("job panicked", "panic", recovered)
+		}
+	}()
+	process(job)
+}()
 ```
 
 ## http-canonical-header-key
@@ -3839,6 +4041,61 @@ for {
 }
 ```
 
+## ineffective-recover
+
+detects recover calls in function literals that run in place or in a new goroutine
+
+recover stops a panic only when a deferred function calls it directly. In a function literal that is
+invoked in place or started with go, recover always returns nil, whether it is called directly or
+deferred as defer recover(), because the literal is not deferred: called directly, recover is not
+called by a deferred function, and deferred, it runs before the panic is visible to it. go recover()
+runs in a new goroutine and never sees the panic. The panic keeps unwinding and crashes the program
+even though the code looks like it handles it. Effective Go states that recover is only useful
+inside deferred functions, and the specification makes the return value nil whenever recover was not
+called directly by a deferred function.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A recover call or defer recover() in a named function or method is not reported, because the
+  function may be deferred by name elsewhere, so defer recover() directly in main is not reported.
+- A recover call in a function literal that is stored, passed as an argument, or returned is not
+  reported, because the literal may be deferred later.
+- No fix is offered because moving the recover call into the deferred function can change which
+  panics are stopped.
+
+### Example: Call recover directly in the deferred function
+
+**Incorrect**
+
+```go
+defer func() { handle := func() { if r := recover(); r != nil { log.Print(r) } }; handle() }()
+```
+
+**Correct**
+
+```go
+defer func() { if r := recover(); r != nil { log.Print(r) } }()
+```
+
 ## ineffective-url-query-mutation
 
 detects mutations of temporary URL query values
@@ -4604,6 +4861,53 @@ json.Unmarshal(data, value)
 
 ```go
 json.Unmarshal(data, &value)
+```
+
+## legacy-octal-literal
+
+detects octal integer literals written with a bare leading zero instead of 0o
+
+Since Go 1.13 an octal integer literal can say so with the 0o prefix. The legacy spelling with a
+bare leading zero, such as 0644, reads like a decimal number with padding, so 0100 looks like one
+hundred but is sixty-four. 100 Go Mistakes #17 recommends 0o for every octal literal, and gofumpt
+rewrote these literals until Glippy's formatter replaced it.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `basic-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Categories: `style`
+
+### Fixes
+
+- `use-0o-prefix` (`safe`): insert o after the leading zero
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only integer literals are reported; a leading zero on an imaginary literal such as 0123i is
+  decimal, and floating-point literals are never octal.
+
+### Example: Spell octal literals with 0o
+
+**Incorrect**
+
+```go
+os.WriteFile(path, data, 0644)
+```
+
+**Correct**
+
+```go
+os.WriteFile(path, data, 0o644)
 ```
 
 ## lifecycle/cleanup-ownership
@@ -6068,6 +6372,61 @@ value, err := openResource()
 if err != nil { return err }
 ```
 
+## naked-return-in-long-function
+
+detects bare return statements in functions longer than a configured number of logical lines
+
+A bare return hands back whatever the named results hold at that point. In a short function the
+reader can see every assignment; in a long one the return site no longer shows which values are
+returned, so the reader must scan back through the body to learn them. Code Review Comments and the
+Google style guide allow bare returns only in small functions. Glippy counts logical lines exactly
+as too-many-lines counts them: physical lines with Go tokens inside the body, excluding comment-only
+and blank lines and the bodies of nested function literals.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `maximum` (`integer`; optional, default `30`, range `1..10000`): maximum logical lines of a
+  function whose bare returns are allowed
+
+### Known limitations
+
+- Each function literal is measured on its own, so a bare return in a short closure inside a long
+  function is not reported.
+- A multiline literal counts as one logical line, as in too-many-lines.
+- The other half of the guidance, not naming results only to allow bare returns, is a judgment the
+  rule does not check.
+- No fix is offered; listing the named results explicitly is mechanical except for blank results,
+  which need an explicit zero value, and the rule leaves that rewrite to review.
+
+### Example: Return the results explicitly
+
+**Incorrect**
+
+```go
+func parse(input string) (value int, err error) { /* 40 lines */ return }
+```
+
+**Correct**
+
+```go
+func parse(input string) (value int, err error) { /* 40 lines */ return value, err }
+```
+
 ## nan-comparison
 
 detects equality comparisons involving NaN
@@ -7006,6 +7365,70 @@ if err != nil { return err }
 value, err = second()
 ```
 
+## pointer-to-reference-type
+
+detects parameters that point to an interface, map, channel, or function but only read through the pointer
+
+Interface, map, channel, and function values already refer to their underlying data, so passing a
+pointer to one adds an indirection, a possible nil dereference, and a misleading hint that the
+callee replaces the value. The Uber style guide says a pointer to an interface is almost never
+needed, and Code Review Comments and Ardan Labs recommend passing these types by value. A pointer is
+needed when the callee assigns a new value through it, such as a decode target or an error
+out-parameter, or when a deferred call reads a value that changes later, so a parameter is reported
+only when every use in the body reads through the pointer and the function is not deferred.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only parameters of functions and function literals with a body are checked; interface methods,
+  function types, results, receivers, and struct fields are not.
+- A parameter is not reported when the body assigns through it, takes its address, passes the
+  pointer itself on, or compares it with anything but nil.
+- A function or method that a defer or go statement in the package calls, directly or through a
+  returned function as in defer trace(&err)(), and a deferred or started function literal, are not
+  reported, because such a call reads a changing value, such as a named error result, through a
+  pointer; a function deferred only from another package or from an in-package test file is still
+  reported.
+- Calling a pointer-receiver method through the dereference, as in (*p).Reset(), counts as a write.
+- A method that implements an interface, a function literal that matches a named function type, and
+  a stub that ignores the parameter are reported like any other function, although their signatures
+  are fixed elsewhere.
+- Pointers to type parameters are not reported, even when every type in the constraint is a
+  reference type.
+- No fix is offered because removing the pointer changes the signature for every caller.
+
+### Example: Pass the map by value
+
+**Incorrect**
+
+```go
+func count(seen *map[string]int, key string) int { return (*seen)[key] }
+```
+
+**Correct**
+
+```go
+func count(seen map[string]int, key string) int { return seen[key] }
+```
+
 ## pooled-value-escape
 
 detects values used or returned after they are put back into a sync.Pool
@@ -7182,6 +7605,68 @@ log.Fatalf("serve: %v", err)
 
 ```go
 return fmt.Errorf("serve: %w", err)
+```
+
+## query-in-loop
+
+detects database queries issued once per loop iteration
+
+A database query inside a loop costs one network round trip per iteration: the N+1 query pattern.
+Latency and database load then grow with the size of the input, and a list that is small in tests
+can be large in production. One query that handles the whole set, such as WHERE id = ANY($1), a
+multi-row INSERT, COPY, or a pgx.Batch, does the same work in one round trip.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct calls of Query, QueryContext, QueryRow, QueryRowContext, Exec, and ExecContext on
+  database/sql DB, Tx, and Stmt, the Context variants on database/sql Conn, and Query, QueryRow, and
+  Exec on pgx v5 Conn and Tx and pgxpool Pool, Conn, and Tx are recognized; queries made through
+  wrappers, interfaces declared elsewhere, method expressions, or other libraries are not.
+- Loops with a statically small bound are not reported: ranges over composite literals, arrays,
+  integer constants, and package-level variables, and counter loops that start at an integer
+  constant and compare the counter with another integer constant at most 100 away. Retry loops with
+  a run-time bound, migrations over a dynamic statement list, and other loops whose size is known
+  only at run time are still reported.
+- Worker loops are not reported when they range over a channel or have no condition; polling loops
+  with a condition, such as for ctx.Err() == nil, are still reported.
+- A query inside a function literal is reported only when the literal is called where it appears,
+  outside go and defer statements; other literals may run elsewhere.
+- No fix is offered because batching changes the query and its error handling.
+
+### Example: Load the whole set in one query
+
+**Incorrect**
+
+```go
+for _, id := range ids {
+	row := db.QueryRowContext(ctx, "SELECT name FROM users WHERE id = $1", id)
+	// scan row
+}
+```
+
+**Correct**
+
+```go
+rows, err := db.QueryContext(ctx, "SELECT id, name FROM users WHERE id = ANY($1)", ids)
 ```
 
 ## redundant-bool-comparison
@@ -8731,6 +9216,66 @@ pool.Put(bytes.Buffer{})
 pool.Put(&bytes.Buffer{})
 ```
 
+## test-context-not-t-context
+
+detects context.Background and context.TODO in tests that can use t.Context
+
+Since Go 1.24, testing.T, testing.B, testing.F, and testing.TB provide a Context method whose
+context is canceled just before the test's cleanup functions run. A test that starts work with
+context.Background or context.TODO instead gives that work no cancellation tied to the test, so
+goroutines and requests it starts can outlive the test and leak into the next one. The Google style
+guide asks tests to use the test's context.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked, and only calls inside a function or function literal that can see
+  a named *testing.T, *testing.B, *testing.F, or testing.TB parameter.
+- Calls inside a cleanup callback, a function literal passed to a testing Cleanup method directly or
+  through a local variable, are not reported, nor are calls whose result is stored in a context
+  variable, or a context derived from it, that such a callback in the same test uses, because the
+  test's context is canceled before cleanup runs.
+- Code that runs during cleanup but is not recognized as such is still reported: a helper called
+  from a cleanup callback, a teardown closure returned by another function, and a context stored in
+  a struct field or passed into a client that cleanup uses. The help says to use the test's context
+  unless the code runs during cleanup.
+- Past a function whose testing parameter is blank or unnamed, and for a *testing.F seen from inside
+  a function literal, where F.Context panics in the fuzz target, nothing is reported.
+- No fix is offered because the test's context is canceled when the test ends, which changes
+  behavior for work that must outlive it.
+
+### Example: Use the test's context
+
+**Incorrect**
+
+```go
+func TestFetch(t *testing.T) { item, err := client.Fetch(context.Background(), "id") }
+```
+
+**Correct**
+
+```go
+func TestFetch(t *testing.T) { item, err := client.Fetch(t.Context(), "id") }
+```
+
 ## test-failure-omits-value
 
 detects test failures for unexpected non-empty values that do not show the value
@@ -10086,6 +10631,74 @@ net.Dial("tcp", fmt.Sprintf("%s:%d", host, port))
 
 ```go
 net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+```
+
+## unused-identifier
+
+detects unexported functions, methods, types, fields, constants, and variables that nothing uses
+
+An unexported function, method, type, struct field, constant, or package variable that nothing in
+its package or the package's tests uses is dead code. It still has to be read, compiled, and
+maintained, and it often hides a missing call or an unfinished refactor. The rule follows
+Staticcheck's U1000 semantics: exported identifiers are used, methods that implement an interface
+seen in the package are used by their type, reading or writing a field uses it, one used constant
+keeps its whole constant group, and code in generated files counts as used.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only uses inside the package and its in-package and external tests count; code reached only
+  through reflection, assembly, or a go:linkname directive in another package is reported.
+- Uses in files the current build tags exclude, such as integration tests behind a tag, are not
+  seen, so code used only there is reported.
+- Package variables are used only when read, or when written while declared in a test file; a
+  variable that is only ever assigned, such as a non-test benchmark sink, is reported.
+- Type parameters are treated as used, as Staticcheck does, because a generic declaration may need a
+  parameter only to constrain its callers.
+- A method whose signature, or the interface method's, mentions a type parameter counts as
+  implementing that interface method by name, so some unused methods of generic types or behind
+  generic interfaces are not reported.
+- Functions whose doc comment has a cgo //export directive count as used even outside cgo files, and
+  any function or method named init, or named main in a main package, counts as used, as in
+  Staticcheck.
+- No fix is offered because removing a declaration can change behavior through initializers and may
+  be only part of the intended cleanup.
+
+### Example: Remove an unused helper
+
+**Incorrect**
+
+```go
+func parse(raw string) int { return len(raw) }
+func legacyParse(raw string) int { return 0 }
+
+func Run(raw string) int { return parse(raw) }
+```
+
+**Correct**
+
+```go
+func parse(raw string) int { return len(raw) }
+
+func Run(raw string) int { return parse(raw) }
 ```
 
 ## unused-result
