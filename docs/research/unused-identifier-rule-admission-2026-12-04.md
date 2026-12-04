@@ -88,15 +88,24 @@ Code reached only through reflection, assembly, or a `go:linkname` directive
 in another package is reported, as it is by Staticcheck; such code needs a
 reasoned suppression. Methods of generic interfaces count as implemented when
 their names match, which can hide a report Staticcheck makes but never adds
-one. Glippy suppressions replace `//lint:ignore U1000` and `//nolint:unused`
-comments, which the rule does not read.
+one. A cgo `//export` doc comment counts as a use, and any function or method
+named `init` counts as used, so those divergences only remove reports.
+
+The rule does not read `//lint:ignore U1000` or `//nolint:unused` comments. A
+Glippy suppression hides one diagnostic; unlike a Staticcheck ignore, it does
+not make the suppressed declaration a root, so what only that declaration
+uses is still reported and needs its own suppression. Code used only in files
+that the current build tags exclude is reported by both tools.
 
 ## Preset
 
 Dead code is a maintainability problem, not incorrect behavior, and adding a
 rule to the default `correctness` preset is an adoption-affecting change under
-the [compatibility policy](../compatibility-policy.md). The rule is admitted to
-the opt-in `suspicious` preset. Mono can select it by ID to replace U1000.
+the [compatibility policy](../compatibility-policy.md). A curated profile is
+not a good home either: package-wide unused reports would flood the
+recommended, strict, and pedantic profiles in code that has never run U1000.
+The rule is admitted to the `restriction` preset, which is enabled rule by
+rule, so mono selects it by ID when it replaces U1000.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
@@ -116,7 +125,30 @@ effects and is often only part of the intended cleanup.
 Parity was measured against Staticcheck v0.8.1 U1000 with tests enabled,
 built against the same `golang.org/x/tools` as Glippy, on every module under
 the application monorepo's `apps` directory and every module under `golib`.
-PARITY_RESULTS
+The rule and Staticcheck report exactly the same positions on all of them.
+The ten applications have no hits from either tool, as expected while U1000
+runs in their CI. Of the 139 `golib` modules, eight have hits, 21 in total,
+each reported identically by both tools:
+
+| Module | Hits | Notes |
+| --- | ---: | --- |
+| `glippy` | 4 | three unused helpers and an unused marker field |
+| `go-identity/otp` | 2 | test helpers |
+| `go-identity/postgres` | 6 | staged phases used only by tagged integration tests, an unused test type and field |
+| `go-migrations` | 1 | an unused constant |
+| `go-oauth-server/postgres` | 1 | an unused helper |
+| `go-organization` | 1 | a test helper |
+| `go-organization/postgres` | 1 | an example helper |
+| `go-sso/postgres` | 5 | superseded wrappers and a recovery helper with no caller |
+
+Each hit is dead code rather than a defect: the wrappers in `go-sso` have
+replacements that the live paths call, and the `go-identity` phases are
+deliberately dormant and exercised by tagged integration tests. No follow-up
+defect was filed, and no code was removed.
+
+The fixtures were also checked against Staticcheck: the positive fixture
+reports the same nine positions, and the near-miss fixture reports nothing
+in either tool.
 
 Each package walks its syntax once and its named types' method sets once per
 interface written in the package, with no extra loading. The focused
@@ -124,6 +156,6 @@ benchmark is `BenchmarkUnusedIdentifierPackageAnalysis`.
 
 ## Compatibility
 
-This is a new opt-in rule in the suspicious preset and does not change the
+This is a new opt-in rule in the restriction preset and does not change the
 default preset or any existing rule, so it is a minor change. The new
 `PackageContext.TestVariant` accessor is additive.

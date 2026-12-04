@@ -24,15 +24,17 @@ func (unusedIdentifierRule) Metadata() Metadata {
 		Summary: "detects unexported functions, methods, types, fields, constants, and variables that nothing uses",
 		Documentation: "An unexported function, method, type, struct field, constant, or package variable that nothing in its package or the package's tests uses is dead code. It still has to be read, compiled, and maintained, and it often hides a missing call or an unfinished refactor. The rule follows Staticcheck's U1000 semantics: exported identifiers are used, methods that implement an interface seen in the package are used by their type, reading or writing a field uses it, one used constant keeps its whole constant group, and code in generated files counts as used.",
 		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetSuspicious},
+		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		Categories: []Category{CategoryMaintainability, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only uses inside the package and its in-package and external tests count; code reached only through reflection, assembly, or a go:linkname directive in another package is reported.",
+			"Uses in files the current build tags exclude, such as integration tests behind a tag, are not seen, so code used only there is reported.",
 			"Package variables are used only when read, or when written while declared in a test file; a variable that is only ever assigned, such as a non-test benchmark sink, is reported.",
 			"Type parameters are treated as used, as Staticcheck does, because a generic declaration may need a parameter only to constrain its callers.",
-			"Methods of a generic interface count as implemented whenever their names match, so some unused methods behind generic interfaces are not reported.",
+			"A method whose signature, or the interface method's, mentions a type parameter counts as implementing that interface method by name, so some unused methods of generic types or behind generic interfaces are not reported.",
+			"Functions whose doc comment has a cgo //export directive count as used even outside cgo files, and any function or method named init, or named main in a main package, counts as used, as in Staticcheck.",
 			"No fix is offered because removing a declaration can change behavior through initializers and may be only part of the intended cleanup.",
 		},
 		Examples: []Example{
@@ -277,8 +279,11 @@ func unusedImplementingMethods(
 		if function == nil {
 			return nil
 		}
+		// A type parameter on either side may be instantiated to match, so
+		// such signatures count as implementing by name.
 		if !types.Identical(function.Type(), method.Type()) &&
-			!unusedMentionsTypeParameter(method.Type(), 0) {
+			!unusedMentionsTypeParameter(method.Type(), 0) &&
+			!unusedMentionsTypeParameter(function.Type(), 0) {
 			return nil
 		}
 		selections = append(selections, selection)
@@ -907,9 +912,9 @@ func (g *unusedGraph) funcDecl(declaration *ast.FuncDecl) {
 	switch {
 	case token.IsExported(name) && declaration.Recv == nil:
 		g.use(object, nil)
-	case name == "init" && declaration.Recv == nil:
+	case name == "init":
 		g.use(object, nil)
-	case name == "main" && declaration.Recv == nil && g.input.package_.Name() == "main":
+	case name == "main" && g.input.package_.Name() == "main":
 		g.use(object, nil)
 	case name == "_":
 		g.use(object, nil)

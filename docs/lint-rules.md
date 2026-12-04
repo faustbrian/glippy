@@ -9060,7 +9060,7 @@ seen in the package are used by their type, reading or writing a field uses it, 
 keeps its whole constant group, and code in generated files counts as used.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `restriction`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: none
@@ -9082,12 +9082,18 @@ None.
 
 - Only uses inside the package and its in-package and external tests count; code reached only
   through reflection, assembly, or a go:linkname directive in another package is reported.
+- Uses in files the current build tags exclude, such as integration tests behind a tag, are not
+  seen, so code used only there is reported.
 - Package variables are used only when read, or when written while declared in a test file; a
   variable that is only ever assigned, such as a non-test benchmark sink, is reported.
 - Type parameters are treated as used, as Staticcheck does, because a generic declaration may need a
   parameter only to constrain its callers.
-- Methods of a generic interface count as implemented whenever their names match, so some unused
-  methods behind generic interfaces are not reported.
+- A method whose signature, or the interface method's, mentions a type parameter counts as
+  implementing that interface method by name, so some unused methods of generic types or behind
+  generic interfaces are not reported.
+- Functions whose doc comment has a cgo //export directive count as used even outside cgo files, and
+  any function or method named init, or named main in a main package, counts as used, as in
+  Staticcheck.
 - No fix is offered because removing a declaration can change behavior through initializers and may
   be only part of the intended cleanup.
 

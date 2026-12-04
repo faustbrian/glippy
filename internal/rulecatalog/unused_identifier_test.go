@@ -191,6 +191,32 @@ func Closure() func() int {
 	value := 1
 	return func() int { return value }
 }
+
+type keyer interface{ key() string }
+
+type entry[K ~string] struct{ k K }
+
+func (e entry[K]) key() K { return e.k }
+
+func Key(value keyer) string { return value.key() }
+
+func Entry() keyer { return entry[string]{k: "x"} }
+
+type closer interface{ close() }
+
+type base struct{}
+
+func (base) close() {}
+
+type derived struct{ base }
+
+func Derived() closer { return derived{} }
+
+type initializer struct{}
+
+func (initializer) init() {}
+
+func Initializer() any { return initializer{} }
 `
 	result := runUnusedIdentifier(t, map[string]string{"sample.go": input}, false)
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
@@ -248,6 +274,51 @@ func unusedExternalHelper() {}
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("unused-identifier test-variant diagnostics = %q, want %q", got, want)
+	}
+}
+
+func TestUnusedIdentifierSkipsPackagesWithIllTypedTests(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/unused\n\ngo 1.25.0\n")
+	writeFixture(t, filepath.Join(root, "sample.go"), "package sample\n\nfunc unused() {}\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "sample_test.go"),
+		"package sample\n\nfunc broken() { var value string = 1; _ = value }\n",
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"unused-identifier": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			Tests: true,
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.LoadDiagnostics) == 0 {
+		t.Fatalf("unused-identifier ill-typed test load = %#v", result)
+	}
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("unused-identifier ill-typed test result = %#v", file)
+		}
 	}
 }
 
@@ -368,7 +439,7 @@ func TestUnusedIdentifierMetadata(t *testing.T) {
 	metadata, found := registry.Metadata("unused-identifier")
 	if !found ||
 		metadata.DefaultSeverity != rules.SeverityWarn ||
-		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetSuspicious}) ||
+		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetRestriction}) ||
 		metadata.MinimumGoVersion != "1.25" ||
 		metadata.Requirement != rules.RequireTypes ||
 		len(metadata.NodeInterests) != 0 ||
