@@ -5,7 +5,8 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"strings"
+
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 type mixedAtomicAccessRule struct{}
@@ -27,9 +28,8 @@ func (mixedAtomicAccessRule) Metadata() Metadata {
 		Requirement: RequireTypes,
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only struct fields and package-level variables whose address is passed directly, as &x.f or &v, to a sync/atomic function in the same package are tracked; values reached through pointers stored elsewhere or helpers are not.",
-			"Every other read or write of the same field or variable in the package is reported, including initialization before the value is shared, which needs the atomic functions too or a reasoned suppression; struct literal keys, which name a field without reading it, other address-of expressions, and unsafe.Offsetof or Sizeof arguments are not reported.",
-			"Fields of types declared in other packages are compared only within the analyzed package.",
+			"Only struct fields and package-level variables whose address is passed directly, as &x.f or &v, to a sync/atomic function in the same package variant are tracked; values reached through pointers stored elsewhere or helpers are not, and an atomic use that only a _test.go file makes does not mark production accesses.",
+			"Every other read or write of the same field or variable in the package is reported, including initialization before the value is shared, which needs the atomic functions too or a reasoned suppression. Not reported: the operand of an address-of expression, struct literal keys, unsafe.Offsetof, Sizeof, and Alignof arguments, and field reads through struct values only from a local variable, parameter, or receiver that is not a pointer, which read a private copy; the copy itself, made by assignment or a by-value call, is not reported either.",
 			"No fix is offered; converting the field to a sync/atomic type changes its API.",
 		},
 		Examples: []Example{
@@ -82,55 +82,65 @@ func (mixedAtomicAccessRule) RunPackage(ctx *PackageContext) ([]PackageFinding, 
 			continue
 		}
 		var walkErr error
-		ast.Inspect(
-			file.Syntax(),
-			func(node ast.Node) bool {
-				if walkErr != nil {
+		// exempt holds operands whose address is taken: the address hands the
+		// variable to code that may use atomic operations, so the operand
+		// itself is not a plain access, but its subexpressions still are.
+		exempt := make(map[ast.Expr]bool)
+		var visit func(ast.Node) bool
+		visit = func(node ast.Node) bool {
+			if walkErr != nil {
+				return false
+			}
+			switch value := node.(type) {
+			case *ast.UnaryExpr:
+				if value.Op == token.AND {
+					exempt[ast.Unparen(value.X)] = true
+				}
+			case *ast.CallExpr:
+				if isUnsafeLayoutCall(info, value) {
 					return false
 				}
-				switch value := node.(type) {
-				case *ast.UnaryExpr:
-					// Any other address-of hands the variable to code that may
-					// use atomic operations; it is not a plain access here.
-					return value.Op != token.AND
-				case *ast.CallExpr:
-					if isUnsafeLayoutCall(info, value) {
-						return false
+			case *ast.SelectorExpr, *ast.Ident:
+				expression := value.(ast.Expr)
+				if exempt[expression] || atomicOperands[expression] {
+					if selector, ok := expression.(*ast.SelectorExpr);
+						ok && info.Selections[selector] != nil {
+						ast.Inspect(selector.X, visit)
 					}
-				case *ast.SelectorExpr, *ast.Ident:
-					expression := value.(ast.Expr)
-					if atomicOperands[expression] {
-						return false
-					}
-					object := atomicTrackedObject(info, expression)
-					if object == nil || !atomicObjects[object] {
-						return true
-					}
-					range_, err := file.Range(expression)
-					if err != nil {
-						walkErr = err
-						return false
-					}
-					findings = append(
-						findings,
-						PackageFinding{
-							File: file,
-							Finding: Finding{
-								MessageKey: "mixed-atomic-access",
-								Message: fmt.Sprintf(
-									"%s is updated with sync/atomic elsewhere but accessed directly here",
-									object.Name(),
-								),
-								Range: range_,
-								Help: "use sync/atomic for every access, or change the field to a sync/atomic type such as atomic.Int64",
-							},
+					return false
+				}
+				object := atomicTrackedObject(info, expression)
+				if object == nil || !atomicObjects[object] {
+					return true
+				}
+				if unsharedCopy(info, expression) {
+					return false
+				}
+				range_, err := file.Range(expression)
+				if err != nil {
+					walkErr = err
+					return false
+				}
+				findings = append(
+					findings,
+					PackageFinding{
+						File: file,
+						Finding: Finding{
+							MessageKey: "mixed-atomic-access",
+							Message: fmt.Sprintf(
+								"%s is updated with sync/atomic elsewhere but accessed directly here",
+								object.Name(),
+							),
+							Range: range_,
+							Help: "use sync/atomic for every access, or change the field to a sync/atomic type such as atomic.Int64",
 						},
-					)
-					return false
-				}
-				return true
-			},
-		)
+					},
+				)
+				return false
+			}
+			return true
+		}
+		ast.Inspect(file.Syntax(), visit)
 		if walkErr != nil {
 			return nil, walkErr
 		}
@@ -157,6 +167,36 @@ func atomicTrackedObject(info *types.Info, expression ast.Expr) types.Object {
 	}
 }
 
+// unsharedCopy reports whether a field selector reaches its field through
+// struct values only, starting at a local variable, parameter, or receiver
+// that is not a pointer, so it reads a private copy rather than memory the
+// atomic operations touch.
+func unsharedCopy(info *types.Info, expression ast.Expr) bool {
+	selector, ok := expression.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	for {
+		selection := info.Selections[selector]
+		if selection == nil || selection.Kind() != types.FieldVal || selection.Indirect() {
+			return false
+		}
+		switch operand := ast.Unparen(selector.X).(type) {
+		case *ast.SelectorExpr:
+			selector = operand
+		case *ast.Ident:
+			variable, _ := info.Uses[operand].(*types.Var)
+			if variable == nil || packageLevelVariable(variable) != nil {
+				return false
+			}
+			_, pointer := variable.Type().Underlying().(*types.Pointer)
+			return !pointer
+		default:
+			return false
+		}
+	}
+}
+
 func packageLevelVariable(object types.Object) types.Object {
 	variable, _ := object.(*types.Var)
 	if variable == nil ||
@@ -169,20 +209,14 @@ func packageLevelVariable(object types.Object) types.Object {
 }
 
 // isSyncAtomicFunction reports whether the call is a package-level function
-// of sync/atomic, such as AddInt64 or LoadPointer.
+// of sync/atomic, such as AddInt64 or LoadPointer, however it is imported.
 func isSyncAtomicFunction(info *types.Info, call *ast.CallExpr) bool {
-	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil {
-		return false
-	}
-	function, _ := info.Uses[selector.Sel].(*types.Func)
+	function, _ := typeutil.Callee(info, call).(*types.Func)
 	if function == nil || function.Pkg() == nil || function.Pkg().Path() != "sync/atomic" {
 		return false
 	}
 	signature, _ := function.Type().(*types.Signature)
-	return signature != nil &&
-		signature.Recv() == nil &&
-		!strings.HasPrefix(function.Name(), "_")
+	return signature != nil && signature.Recv() == nil
 }
 
 func isUnsafeLayoutCall(info *types.Info, call *ast.CallExpr) bool {

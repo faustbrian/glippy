@@ -28,15 +28,23 @@ package. No Glippy rule does.
 
 The rule is package-wide. It records every struct field and package-level
 variable whose address is passed directly, as `&x.f` or `&v`, to a
-package-level function of `sync/atomic`. It then reports every other selector
-or identifier in the package that reads or writes the same field or variable,
-except:
+package-level function of `sync/atomic`, however the package is imported. It
+then reports every other selector or identifier in the package that reads or
+writes the same field or variable, except:
 
-- the operands of those atomic calls;
-- other address-of expressions, which hand the variable to code that may use
-  atomic operations;
-- arguments of `unsafe.Offsetof`, `unsafe.Sizeof`, and `unsafe.Alignof`; and
-- struct literal keys, which name a field without reading it.
+- the operand of an address-of expression, including the atomic calls'
+  operands, because the address hands the variable to code that may use
+  atomic operations; reads inside that operand, such as an index, and inside
+  an addressed composite literal are still reported;
+- arguments of `unsafe.Offsetof`, `unsafe.Sizeof`, and `unsafe.Alignof`;
+- struct literal keys, which name a field without reading it; and
+- field reads that reach the field through struct values only, starting at a
+  local variable, parameter, or receiver that is not a pointer. Those read a
+  private copy, such as a snapshot filled with an atomic load. The copy
+  itself, made by assignment or a by-value call, is not reported either.
+
+The package's test variant reports only its `_test.go` files, so an atomic use
+that only a test makes does not mark production accesses.
 
 Local variables are not tracked, because a local shared across goroutines is
 captured by a closure that the race detector already watches closely, and
@@ -47,14 +55,18 @@ atomic use on a local is usually a test helper.
 These do not report, and each has a fixture: atomic loads of the same field;
 `sync/atomic` typed fields; plain access to fields that are never used
 atomically, including a same-named field of another type; struct literal
-keys; returning the field's address; `unsafe` layout calls; and local
-variables. The cross-file fixture shows an atomic update in one file and a
-plain read in another.
+keys; returning the field's address; `unsafe.Offsetof`, `Sizeof`, and
+`Alignof`; value receivers, value parameters, and local snapshots; and local
+variables. Positive fixtures also cover reads inside an addressed composite
+literal and an addressed index, promoted embedded fields, fields of an
+instantiated generic type, a dot-imported `sync/atomic`, a plain read in
+another file, and a plain read in a `_test.go` file reported once.
 
 ## False-Positive Boundary
 
-A report is a plain access to memory the package also accesses atomically.
-It is safe only when no other goroutine can run at that moment, such as
+A report is a plain access, through a pointer or a package-level variable, to
+a field or variable the package also accesses atomically. It is safe only
+when no other goroutine can run at that moment, such as
 initialization before the value is shared or a test that reads after every
 worker stopped. Those sites need a reasoned suppression or an atomic access,
 which costs little.

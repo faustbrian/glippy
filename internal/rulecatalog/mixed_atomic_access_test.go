@@ -47,6 +47,31 @@ func (s *stats) reset() {
 func copyHits(other *stats, s stats) {
 	other.hits += s.hits
 }
+
+type snapshot struct{ hits int64 }
+
+func (s *stats) view(values []int) (*snapshot, *int) {
+	return &snapshot{hits: s.hits}, &values[s.misses+s.hits]
+}
+
+type outer struct {
+	stats
+}
+
+func (o *outer) promoted() int64 {
+	atomic.AddInt64(&o.hits, 1)
+	return o.stats.hits
+}
+
+type box[T any] struct {
+	count int64
+	value T
+}
+
+func generic(b *box[string]) int64 {
+	atomic.AddInt64(&b.count, 1)
+	return b.count
+}
 `
 	result := runOnePedanticRule(t, "mixed-atomic-access", input)
 	want := [][2]string{
@@ -56,9 +81,23 @@ func copyHits(other *stats, s stats) {
 		{"s.hits = 0", "s.hits"},
 		{"requests = 0", "requests"},
 		{"other.hits += s.hits", "other.hits"},
-		{"other.hits += s.hits", "s.hits"},
+		{"&snapshot{hits: s.hits}", "s.hits"},
+		{"&values[s.misses+s.hits]", "s.hits"},
+		{"return o.stats.hits", "o.stats.hits"},
+		{"return b.count", "b.count"},
 	}
-	names := []string{"hits", "requests", "state", "hits", "requests", "hits", "hits"}
+	names := []string{
+		"hits",
+		"requests",
+		"state",
+		"hits",
+		"requests",
+		"hits",
+		"hits",
+		"hits",
+		"hits",
+		"count",
+	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
 		t.Fatalf("mixed-atomic-access result = %#v", result)
@@ -69,9 +108,6 @@ func copyHits(other *stats, s stats) {
 			t.Fatalf("missing diagnostic context %q", want[index][0])
 		}
 		start := context + strings.Index(want[index][0], want[index][1])
-		if index == 6 {
-			start = context + strings.LastIndex(want[index][0], want[index][1])
-		}
 		if diagnostic.RuleID != "mixed-atomic-access" ||
 			diagnostic.MessageKey != "mixed-atomic-access" ||
 			diagnostic.Range.Start != start ||
@@ -116,8 +152,8 @@ func (s *stats) hit(o *other) int64 {
 	return atomic.LoadInt64(&s.hits) + s.typed.Load() + s.total
 }
 
-func newStats() *stats {
-	return &stats{hits: 1}
+func newStats() stats {
+	return stats{hits: 1}
 }
 
 func pointer(s *stats) *int64 {
@@ -127,6 +163,21 @@ func pointer(s *stats) *int64 {
 func layout() uintptr {
 	var s stats
 	return unsafe.Offsetof(s.hits) + unsafe.Sizeof(s.hits)
+}
+
+func (s stats) valueReceiver() int64 { return s.hits }
+
+func localSnapshot(shared *stats) stats {
+	var out stats
+	out.hits = atomic.LoadInt64(&shared.hits)
+	keyed := stats{hits: 2}
+	_ = keyed
+	return out
+}
+
+func alignment() uintptr {
+	var s stats
+	return unsafe.Alignof(s.hits)
 }
 
 func local() int64 {
@@ -186,6 +237,37 @@ func (c *counter) generated() int64 { return c.value }
 	)
 	writeFixture(
 		t,
+		filepath.Join(root, "counter_test.go"),
+		`package sample
+
+import "testing"
+
+func TestCounter(t *testing.T) {
+	c := &counter{}
+	c.inc()
+	if c.value != 1 {
+		t.Fatal(c.value)
+	}
+}
+`,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "dot", "dot.go"),
+		`package dot
+
+import . "sync/atomic"
+
+var total int64
+
+func add() int64 {
+	AddInt64(&total, 1)
+	return total
+}
+`,
+	)
+	writeFixture(
+		t,
 		filepath.Join(root, "invalid", "invalid.go"),
 		`package invalid
 
@@ -219,6 +301,7 @@ func (c *counter) inc() int64 {
 			Dir: root,
 			Patterns: []string{"./..."},
 			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
 		},
 	)
 	if err != nil {
@@ -227,8 +310,18 @@ func (c *counter) inc() int64 {
 	if len(result.LoadDiagnostics) == 0 {
 		t.Fatalf("mixed-atomic-access policy result = %#v", result)
 	}
+	seen := map[string]int{}
 	for _, file := range result.Files {
+		seen[filepath.Base(file.Path)]++
 		switch filepath.Base(file.Path) {
+		case "counter_test.go":
+			if len(file.Diagnostics) != 2 {
+				t.Fatalf("test-file mixed-atomic-access result = %#v", file)
+			}
+		case "dot.go":
+			if len(file.Diagnostics) != 1 {
+				t.Fatalf("dot-import mixed-atomic-access result = %#v", file)
+			}
 		case "read.go":
 			if len(file.Diagnostics) != 1 ||
 				file.Diagnostics[0].Severity != rules.SeverityError ||
@@ -243,6 +336,9 @@ func (c *counter) inc() int64 {
 		default:
 			t.Fatalf("unexpected policy file %q", file.Path)
 		}
+	}
+	if seen["read.go"] != 1 || seen["counter_test.go"] != 1 || seen["dot.go"] != 1 {
+		t.Fatalf("mixed-atomic-access files = %#v", seen)
 	}
 }
 
