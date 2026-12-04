@@ -18,16 +18,16 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-// definition is one ported go-analysis rule and the Glippy documentation that
-// the upstream rule metadata does not carry.
+// definition is one policy rule, ported from go-analysis or native, and the
+// Glippy documentation that its rule metadata does not carry.
 type definition struct {
 	rule shared.Rule
-	// construct builds a fresh analyzer from the policy, mirroring the
-	// go-analysis driver's buildSpecs for this rule.
+	// construct builds a fresh analyzer from the policy; for a ported rule it
+	// mirrors the go-analysis driver's buildSpecs.
 	construct analysis.PolicyAnalyzerFactory
 	// policyKeys names the [lint.policy] keys the rule reads.
 	policyKeys []string
-	// owner is the go-analysis governance owner of the rule.
+	// owner is the governance owner of the rule.
 	owner string
 	// overlaps names neighboring rules and tools and how the work is split.
 	overlaps string
@@ -53,7 +53,7 @@ var nativeLimitations = []string{
 	"Diagnostics offer no fixes.",
 }
 
-// Rules returns every ported policy rule adapted for the Glippy registry.
+// Rules returns every policy rule adapted for the Glippy registry.
 func Rules() ([]rules.Rule, error) {
 	adapted := make([]rules.Rule, 0, len(definitions))
 	for _, current := range definitions {

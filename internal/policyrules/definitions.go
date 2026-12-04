@@ -34,7 +34,7 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-// definitions lists the ported rules in rule ID order.
+// definitions lists the ported and native policy rules in rule ID order.
 var definitions = []definition{
 	{
 		rule: backenderror.Rule,
