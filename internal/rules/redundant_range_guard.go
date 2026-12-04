@@ -39,6 +39,7 @@ func (redundantRangeGuardRule) Metadata() Metadata {
 			"Only an if statement without an initializer and with no else branch or an empty one, whose condition is exactly x != nil for a variable x and whose block holds one range statement over x, is reported.",
 			"Channels, pointers to arrays, functions, and type parameters whose constraint lists any other kind of type are not reported, because their nil values block, panic, or behave differently in a range.",
 			"A type parameter is reported only when every type term its constraint lists is a slice or a map.",
+			"A range statement wrapped in an extra block, such as if x != nil { { for range x {} } }, is not reported, unlike Staticcheck.",
 			"A diagnostic has no automatic fix when removing the if statement would discard a comment, when the if statement is the else branch of another if statement, or when the range names the variable through a package qualifier while the condition reaches it through a dot import, because the import could become unused.",
 		},
 		Examples: []Example{
@@ -82,6 +83,7 @@ func (redundantRangeGuardRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 		retained,
 		&finding,
 		redundantRangeGuardFix,
+		FixSafe,
 		"removing the nil check would remove comments",
 	)
 	return []Finding{finding}, nil

@@ -38,9 +38,9 @@ statements are one of:
   signed, whose value is one.
 
 Expressions match when they are the same after removing parentheses and every
-identifier denotes the same object. Side effects follow Staticcheck's test:
-any call other than `len` and `cap`, any receive, and any address-of
-operation.
+identifier denotes the same object. Side effects follow Staticcheck's test
+without purity facts: any call, including conversions and `len` and `cap`, any
+receive, and any address-of operation.
 
 ## Deliberate Differences From Staticcheck
 
@@ -50,17 +50,20 @@ stores different elements, and `append(m[k])` against `[]string{}`, which
 stores a nil slice instead of an empty one for a missing key. The rule reports
 neither. It also does not report a guard whose values use the `ok` variable,
 because `ok` is true in one branch and false in the other, and it compares
-identifiers by object rather than by name.
+identifiers by object rather than by name. Staticcheck's matcher looks through
+a block that wraps either statement, and S1036 does not skip generated files;
+the rule reports neither the wrapped form nor generated files, like every
+other Glippy rule.
 
 ## Near Misses
 
 These do not report, and each has a fixture: an append without values, a
 spread append, values that use `ok`, mismatched values, counts or literals,
-different keys or maps, a nil or keyed composite literal, a guarded key with a
-call, `-=` and `--`, `= 2`, a float literal `1.0`, an else-if branch, an else
-block with two statements or another target, multiple assignment, `!ok`, a
-shadowed `append`, and the shadowed `ok` key. The Staticcheck test data is part
-of the parity fixtures.
+different keys or maps, a nil or keyed composite literal, a key with a call,
+including `len`, `-=` and `--`, `= 2`, a float literal `1.0`, an else-if
+branch, an else block with two statements or another target, multiple
+assignment, `!ok`, a shadowed `append`, and the shadowed `ok` key. The
+Staticcheck test data is part of the parity fixtures.
 
 ## False-Positive Boundary
 
@@ -83,10 +86,13 @@ statements, skips generated files and packages with type errors, supports Go
 
 ## Fix
 
-The safe fix `remove-map-access-guard` replaces the if statement with the
-update from the present branch, removing the indentation it gained inside the
-block. It matches Staticcheck's own fix, with these exceptions where the rule
-offers no fix:
+The fix replaces the if statement with the update from the present branch,
+removing the indentation it gained inside the block. For the `+=` and `++`
+shapes it is the safe fix `remove-map-access-guard`. For the append shape it
+is the suggestion `append-without-guard`: on a missing key, appending to the
+nil entry can allocate more capacity than the slice literal had, so a later
+append to one copy of the entry can overwrite an element another copy sees.
+Staticcheck offers the same rewrite as its fix. The rule offers no fix when:
 
 - the appended or added values may have side effects, because a call could
   change the entry and Go does not fix whether `m[key]` is read before or
@@ -94,12 +100,16 @@ offers no fix:
 - `+=` adds a non-constant floating-point or complex value, or a value of type
   parameter type, because adding a negative zero to zero gives a positive
   zero;
-- the else statement names an imported package that the update does not, such
-  as in the composite literal's type, because the import could become unused;
+- the else statement names an imported package, or a declaration of another
+  package, that the update does not, such as the composite literal's type
+  through a qualified or dot import, because the import could become unused;
 - a comment outside the update would be lost, in which case the fix is
   withheld; or
 - the if statement is the else branch of another if statement, where
   Staticcheck's fix produces invalid source.
+
+The appended or added values follow the same side-effect test as the key, so
+`len` and `cap` calls there also withhold the fix.
 
 ## Staticcheck Parity
 
@@ -112,7 +122,11 @@ produced source that builds.
 
 ## Frequency, Cost, And Dogfood
 
-DOGFOOD
+A read-only run of the three rules over the 12 modules of the private
+application monorepo and the 93 reusable `go-*` modules reported nothing. Two
+reusable modules did not load: `go-passkey` has a type error in its tests
+against the current `go-authentication` API, and `go-scim` needs a dependency
+missing from the module cache. The rules are preventive.
 
 Each visited if statement does work proportional to the size of its two
 statements.

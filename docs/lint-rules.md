@@ -8276,9 +8276,11 @@ None.
 - Only if _, ok := m[key]; ok { delete(m, key) } with no other statements and no else branch or an
   empty one is reported, where the map and key expressions are the same after removing parentheses
   and every identifier denotes the same object.
-- A diagnostic has no automatic fix when the map or key expression may have side effects, such as a
-  function call, a receive, or taking an address, because the guard evaluates them twice and the fix
-  once.
+- A diagnostic has no automatic fix when the map or key expression may have side effects, which
+  follows Staticcheck's test and counts every call, including conversions and len and cap, every
+  receive, and taking an address, because the guard evaluates them twice and the fix once.
+- A delete wrapped in an extra block, such as if _, ok := m[key]; ok { { delete(m, key) } }, is not
+  reported, unlike Staticcheck.
 - A diagnostic has no automatic fix when removing the if statement would discard a comment, or when
   the if statement is the else branch of another if statement.
 
@@ -8476,7 +8478,9 @@ on the zero value, the update alone does both. This is Staticcheck's S1036.
 
 ### Fixes
 
-- `remove-map-access-guard` (`safe`): replace the if statement with the update
+- `remove-map-access-guard` (`safe`): replace the if statement with the addition or increment
+- `append-without-guard` (`suggestion`): replace the if statement with the append, whose result can
+  have more capacity than the slice literal
 
 ### Configuration
 
@@ -8487,7 +8491,10 @@ None.
 - Only three shapes under if _, ok := m[key]; ok with a one-statement else branch are reported:
   m[key] = append(m[key], values...) against m[key] = T{values...}, m[key] += value against m[key] =
   value, and m[key]++ against m[key] = 1.
-- Guards whose map or key expression may have side effects are not reported, as in Staticcheck.
+- Guards whose map or key expression may have side effects are not reported, as in Staticcheck,
+  whose test counts every call, including conversions and len and cap, every receive, and taking an
+  address.
+- Statements wrapped in an extra block inside either branch are not reported, unlike Staticcheck.
 - An append without values, or one that spreads a slice with ..., is not reported, unlike
   Staticcheck, because the update then gives a nil slice or different elements on a missing key.
 - A guard whose values use the ok variable is not reported, because ok differs between the branches.
@@ -8495,9 +8502,13 @@ None.
   could change the entry before it is read, or when += adds a non-constant floating-point or complex
   value, or a value of type parameter type, because adding negative zero to zero gives positive
   zero.
+- The append fix is a suggestion rather than safe: on a missing key, appending to the nil entry can
+  allocate more capacity than the slice literal did, which changes what later appends to copies of
+  the entry share.
 - A diagnostic has no automatic fix when removing the if statement would discard a comment, when the
-  else statement names an imported package that the update does not, such as in the composite
-  literal's type, or when the if statement is the else branch of another if statement.
+  else statement names a declaration from another package that the update does not, such as the
+  composite literal's type through a qualified or dot import, or when the if statement is the else
+  branch of another if statement.
 
 ### Example: Append to the entry directly
 
@@ -8616,6 +8627,8 @@ None.
 - Channels, pointers to arrays, functions, and type parameters whose constraint lists any other kind
   of type are not reported, because their nil values block, panic, or behave differently in a range.
 - A type parameter is reported only when every type term its constraint lists is a slice or a map.
+- A range statement wrapped in an extra block, such as if x != nil { { for range x {} } }, is not
+  reported, unlike Staticcheck.
 - A diagnostic has no automatic fix when removing the if statement would discard a comment, when the
   if statement is the else branch of another if statement, or when the range names the variable
   through a package qualifier while the condition reaches it through a dot import, because the

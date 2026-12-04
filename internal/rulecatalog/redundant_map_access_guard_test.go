@@ -11,7 +11,10 @@ func TestRedundantMapAccessGuardReportsZeroValueGuards(t *testing.T) {
 
 	input := `package sample
 
-import "sort"
+import (
+	"sort"
+	. "sort"
+)
 
 type names []string
 
@@ -101,6 +104,11 @@ func run(groups map[string][]string, counts map[string]int, totals map[string]fl
 	} else {
 		groups[key] = []string{item}
 	}
+	if _, ok := groups[key]; ok {
+		groups[key] = append(groups[key], item)
+	} else {
+		groups[key] = StringSlice{item}
+	}
 }
 
 func generic[V int | float64](values map[string]V, key string, value V) {
@@ -120,30 +128,40 @@ func generic[V int | float64](values map[string]V, key string, value V) {
 		input,
 		result,
 		[]redundantGuardWant{
-			{line: 10, fix: "groups[key] = append(groups[key], item, \"b\")"},
-			{line: 15, fix: "(groups[key]) = (append((groups[key]), (item)))"},
-			{line: 20, fix: "counts[key] += 4"},
-			{line: 25, fix: "counts[key]++"},
-			{line: 30, fix: "counts[key+\"x\"]++"},
-			{line: 35, fix: "counts[key]++"},
-			{line: 40, fix: "texts[key] += item"},
-			{line: 45, fix: "totals[key] += 2.5"},
-			{line: 50},
-			{line: 55},
-			{line: 60},
-			{line: 65},
 			{
-				line: 70,
-				fix: "matrix[key] = append(matrix[key], rows[0][1:], rows[len(rows)-1][:1:1])",
+				line: 13,
+				fix: "groups[key] = append(groups[key], item, \"b\")",
+				suggestion: true,
 			},
-			{line: 76},
-			{line: 81, withheld: true},
-			{line: 87, fix: "groups[key] = append(groups[key],\n\t\titem)"},
+			{
+				line: 18,
+				fix: "(groups[key]) = (append((groups[key]), (item)))",
+				suggestion: true,
+			},
+			{line: 23, fix: "counts[key] += 4"},
+			{line: 28, fix: "counts[key]++"},
+			{line: 33, fix: "counts[key+\"x\"]++"},
+			{line: 38, fix: "counts[key]++"},
+			{line: 43, fix: "texts[key] += item"},
+			{line: 48, fix: "totals[key] += 2.5"},
+			{line: 53},
+			{line: 58},
+			{line: 63},
+			{line: 68},
+			{line: 73},
+			{line: 79},
+			{line: 84, withheld: true},
+			{
+				line: 90,
+				fix: "groups[key] = append(groups[key],\n\t\titem)",
+				suggestion: true,
+			},
 			{line: 96},
+			{line: 104},
 		},
 	)
 	fixed, after := applyRedundantGuardFixes(t, "redundant-map-access-guard", input, result)
-	if len(after.Files[0].Diagnostics) != 7 {
+	if len(after.Files[0].Diagnostics) != 9 {
 		t.Fatalf("redundant-map-access-guard after fixes = %#v\n%s", after, fixed)
 	}
 }
@@ -217,6 +235,11 @@ func run(groups map[string][]string, anys map[string][]any, counts map[string]in
 		groups[key] = groups[other]
 	} else {
 		groups[key] = []string{item}
+	}
+	if _, ok := counts[key[:len(key)]]; ok {
+		counts[key[:len(key)]]++
+	} else {
+		counts[key[:len(key)]] = 1
 	}
 	if _, ok := groups[label()]; ok {
 		groups[label()] = append(groups[label()], item)

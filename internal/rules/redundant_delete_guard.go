@@ -36,7 +36,8 @@ func (redundantDeleteGuardRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"Only if _, ok := m[key]; ok { delete(m, key) } with no other statements and no else branch or an empty one is reported, where the map and key expressions are the same after removing parentheses and every identifier denotes the same object.",
-			"A diagnostic has no automatic fix when the map or key expression may have side effects, such as a function call, a receive, or taking an address, because the guard evaluates them twice and the fix once.",
+			"A diagnostic has no automatic fix when the map or key expression may have side effects, which follows Staticcheck's test and counts every call, including conversions and len and cap, every receive, and taking an address, because the guard evaluates them twice and the fix once.",
+			"A delete wrapped in an extra block, such as if _, ok := m[key]; ok { { delete(m, key) } }, is not reported, unlike Staticcheck.",
 			"A diagnostic has no automatic fix when removing the if statement would discard a comment, or when the if statement is the else branch of another if statement.",
 		},
 		Examples: []Example{
@@ -71,7 +72,7 @@ func (redundantDeleteGuardRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 		Range: statementRange,
 		Help: "delete does nothing when the key is absent; call it directly",
 	}
-	if guardMayHaveSideEffects(ctx.Info(), index) {
+	if guardMayHaveSideEffects(index) {
 		return []Finding{finding}, nil
 	}
 	redundantGuardFix(
@@ -80,6 +81,7 @@ func (redundantDeleteGuardRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 		retained,
 		&finding,
 		redundantDeleteGuardFix,
+		FixSafe,
 		"removing the guard would remove comments",
 	)
 	return []Finding{finding}, nil

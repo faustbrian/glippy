@@ -39,7 +39,9 @@ The rule reports an if statement, at its source range, when:
   parameter, every type term its constraint lists must be a slice or a map.
 
 These are the shapes Staticcheck S1031 matches, including its treatment of an
-empty else block as absent.
+empty else block as absent. Staticcheck's matcher also looks through a block
+that wraps the range statement, as in `if x != nil { { for range x {} } }`;
+the rule does not report that rare form.
 
 ## Near Misses
 
@@ -93,7 +95,11 @@ produced source that builds.
 
 ## Frequency, Cost, And Dogfood
 
-DOGFOOD
+A read-only run of the three rules over the 12 modules of the private
+application monorepo and the 93 reusable `go-*` modules reported nothing. Two
+reusable modules did not load: `go-passkey` has a type error in its tests
+against the current `go-authentication` API, and `go-scim` needs a dependency
+missing from the module cache. The rules are preventive.
 
 Each visited if statement does constant work outside the type-set walk.
 

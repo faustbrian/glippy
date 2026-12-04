@@ -36,7 +36,8 @@ identifier denotes the same object. Staticcheck compares identifiers by name,
 so it also reports `if _, ok := m[ok]; ok { delete(m, ok) }`, where the
 `ok` in the delete call is the new variable and the outer `ok` in the index
 is a different one. The rule does not report that guard, because the two keys
-can differ.
+can differ. Staticcheck also looks through a block that wraps the
+delete statement; the rule does not report that rare form.
 
 ## Near Misses
 
@@ -72,13 +73,13 @@ statement, removing the indentation it gained inside the block. It matches
 Staticcheck's own fix.
 
 The guard evaluates the map and key expressions twice and the fix once, so the
-fix is not offered when either may have side effects: any call other than
-`len` and `cap`, including conversions, any receive, and any address-of
-operation, following Staticcheck's side-effect test. Staticcheck offers its
-fix in that case. The fix is also withheld when a comment outside the delete
-statement would be lost, and not offered when the if statement is the else
-branch of another if statement, where Staticcheck's fix produces invalid
-source.
+fix is not offered when either may have side effects: any call, including
+conversions and `len` and `cap`, any receive, and any address-of operation,
+following Staticcheck's side-effect test without purity facts. Staticcheck
+offers its fix in that case. The fix is also withheld when a comment outside
+the delete statement would be lost, and not offered when the if statement is
+the else branch of another if statement, where Staticcheck's fix produces
+invalid source.
 
 ## Staticcheck Parity
 
@@ -91,7 +92,11 @@ source that builds.
 
 ## Frequency, Cost, And Dogfood
 
-DOGFOOD
+A read-only run of the three rules over the 12 modules of the private
+application monorepo and the 93 reusable `go-*` modules reported nothing. Two
+reusable modules did not load: `go-passkey` has a type error in its tests
+against the current `go-authentication` API, and `go-scim` needs a dependency
+missing from the module cache. The rules are preventive.
 
 Each visited if statement does work proportional to the size of the key and
 map expressions.

@@ -22,6 +22,7 @@ func redundantGuardFix(
 	retained ast.Stmt,
 	finding *Finding,
 	name string,
+	safety FixSafety,
 	message string,
 ) {
 	file := ctx.File()
@@ -48,7 +49,7 @@ func redundantGuardFix(
 	finding.Fixes = []Fix{
 		{
 			Name: name,
-			Safety: FixSafe,
+			Safety: safety,
 			Edits: []Edit{{Range: finding.Range, NewText: replacement}},
 		},
 	}
@@ -183,10 +184,10 @@ func isUniverseBuiltin(info *types.Info, expression ast.Expr, name string) bool 
 }
 
 // guardMayHaveSideEffects follows Staticcheck's side-effect test without
-// purity facts: every call other than len and cap, every receive, and every
-// address-of operation may have side effects. Function literals are not
-// entered because only calling them can have side effects.
-func guardMayHaveSideEffects(info *types.Info, expression ast.Expr) bool {
+// purity facts: every call, including conversions and len and cap, every
+// receive, and every address-of operation may have side effects. Function
+// literals are not entered because only calling them can have side effects.
+func guardMayHaveSideEffects(expression ast.Expr) bool {
 	effect := false
 	ast.Inspect(
 		expression,
@@ -195,10 +196,7 @@ func guardMayHaveSideEffects(info *types.Info, expression ast.Expr) bool {
 			case *ast.FuncLit:
 				return false
 			case *ast.CallExpr:
-				if !isUniverseBuiltin(info, current.Fun, "len") &&
-					!isUniverseBuiltin(info, current.Fun, "cap") {
-					effect = true
-				}
+				effect = true
 			case *ast.UnaryExpr:
 				if current.Op == token.ARROW || current.Op == token.AND {
 					effect = true

@@ -174,7 +174,7 @@ Idiomatic Go style. The `strict` and `pedantic` profiles enable the whole group.
 | [`redundant-delete-guard`](lint-rules.md#redundant-delete-guard) | `strict`, `pedantic` | safe | detects membership checks around delete of the same key |
 | [`redundant-full-slice`](lint-rules.md#redundant-full-slice) | `strict`, `pedantic` | safe | detects s[:] on a value that is already a slice or string |
 | [`redundant-loop-variable-copy`](lint-rules.md#redundant-loop-variable-copy) | `strict`, `pedantic` | safe | detects x := x copies of loop variables that are already per-iteration since Go 1.22 |
-| [`redundant-map-access-guard`](lint-rules.md#redundant-map-access-guard) | `strict`, `pedantic` | safe | detects membership checks whose else branch repeats the update on a zero value |
+| [`redundant-map-access-guard`](lint-rules.md#redundant-map-access-guard) | `strict`, `pedantic` | safe, suggestion | detects membership checks whose else branch repeats the update on a zero value |
 | [`redundant-range-guard`](lint-rules.md#redundant-range-guard) | `strict`, `pedantic` | safe | detects nil checks around a range over the same slice or map |
 
 ## pedantic

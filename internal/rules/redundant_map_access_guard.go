@@ -9,7 +9,10 @@ import (
 
 type redundantMapAccessGuardRule struct{}
 
-const redundantMapAccessGuardFix = "remove-map-access-guard"
+const (
+	redundantMapAccessGuardFix = "remove-map-access-guard"
+	redundantMapAppendGuardFix = "append-without-guard"
+)
 
 // NewRedundantMapAccessGuardRule constructs the rule for membership checks
 // whose branches update a map entry in a way the zero value already handles.
@@ -31,17 +34,24 @@ func (redundantMapAccessGuardRule) Metadata() Metadata {
 		Fixes: []FixMetadata{
 			{
 				Name: redundantMapAccessGuardFix,
-				Description: "replace the if statement with the update",
+				Description: "replace the if statement with the addition or increment",
 				Safety: FixSafe,
+			},
+			{
+				Name: redundantMapAppendGuardFix,
+				Description: "replace the if statement with the append, whose result can have more capacity than the slice literal",
+				Safety: FixSuggestion,
 			},
 		},
 		KnownLimitations: []string{
 			"Only three shapes under if _, ok := m[key]; ok with a one-statement else branch are reported: m[key] = append(m[key], values...) against m[key] = T{values...}, m[key] += value against m[key] = value, and m[key]++ against m[key] = 1.",
-			"Guards whose map or key expression may have side effects are not reported, as in Staticcheck.",
+			"Guards whose map or key expression may have side effects are not reported, as in Staticcheck, whose test counts every call, including conversions and len and cap, every receive, and taking an address.",
+			"Statements wrapped in an extra block inside either branch are not reported, unlike Staticcheck.",
 			"An append without values, or one that spreads a slice with ..., is not reported, unlike Staticcheck, because the update then gives a nil slice or different elements on a missing key.",
 			"A guard whose values use the ok variable is not reported, because ok differs between the branches.",
 			"A diagnostic has no automatic fix when the appended or added values may have side effects, which could change the entry before it is read, or when += adds a non-constant floating-point or complex value, or a value of type parameter type, because adding negative zero to zero gives positive zero.",
-			"A diagnostic has no automatic fix when removing the if statement would discard a comment, when the else statement names an imported package that the update does not, such as in the composite literal's type, or when the if statement is the else branch of another if statement.",
+			"The append fix is a suggestion rather than safe: on a missing key, appending to the nil entry can allocate more capacity than the slice literal did, which changes what later appends to copies of the entry share.",
+			"A diagnostic has no automatic fix when removing the if statement would discard a comment, when the else statement names a declaration from another package that the update does not, such as the composite literal's type through a qualified or dot import, or when the if statement is the else branch of another if statement.",
 		},
 		Examples: []Example{
 			{
@@ -80,15 +90,20 @@ func (redundantMapAccessGuardRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 		Range: statementRange,
 		Help: "a missing key reads as the zero value; keep only the update",
 	}
-	if !match.fixable(ctx.Info()) {
+	if !match.fixable(ctx.Info(), ctx.Package()) {
 		return []Finding{finding}, nil
+	}
+	name, safety := redundantMapAccessGuardFix, FixSafe
+	if match.appended {
+		name, safety = redundantMapAppendGuardFix, FixSuggestion
 	}
 	redundantGuardFix(
 		ctx,
 		statement,
 		match.retained,
 		&finding,
-		redundantMapAccessGuardFix,
+		name,
+		safety,
 		"removing the guard would remove comments",
 	)
 	return []Finding{finding}, nil
@@ -99,33 +114,43 @@ type redundantMapAccessGuardMatch struct {
 	otherwise ast.Stmt
 	values []ast.Expr
 	addition ast.Expr
+	appended bool
 }
 
-func (match redundantMapAccessGuardMatch) fixable(info *types.Info) bool {
-	if dropsPackageReference(info, match.otherwise, match.retained) {
+func (match redundantMapAccessGuardMatch) fixable(info *types.Info, package_ *types.Package) bool {
+	if dropsForeignReference(info, package_, match.otherwise, match.retained) {
 		return false
 	}
 	for _, value := range match.values {
-		if guardMayHaveSideEffects(info, value) {
+		if guardMayHaveSideEffects(value) {
 			return false
 		}
 	}
 	return match.addition == nil || additionFromZeroIsExact(info, match.addition)
 }
 
-// dropsPackageReference reports whether removed names an imported package
-// that kept does not, so removing it could leave the import unused.
-func dropsPackageReference(info *types.Info, removed ast.Node, kept ast.Node) bool {
+// dropsForeignReference reports whether removed names an imported package,
+// or a declaration of another package, that kept does not. Removing it could
+// leave a qualified or dot import unused.
+func dropsForeignReference(
+	info *types.Info,
+	package_ *types.Package,
+	removed ast.Node,
+	kept ast.Node,
+) bool {
 	dropped := false
 	ast.Inspect(
 		removed,
 		func(node ast.Node) bool {
 			identifier, ok := node.(*ast.Ident)
 			if ok && !dropped {
-				if name, isPackage := info.ObjectOf(identifier).(*types.PkgName);
-					isPackage && !referencesObject(info, kept, name) {
-					dropped = true
-				}
+				object := info.ObjectOf(identifier)
+				_, isPackage := object.(*types.PkgName)
+				foreign := isPackage ||
+					object != nil &&
+						object.Pkg() != nil &&
+						object.Pkg() != package_
+				dropped = foreign && !referencesObject(info, kept, object)
 			}
 			return !dropped
 		},
@@ -155,10 +180,7 @@ func matchRedundantMapAccessGuard(
 	retained := singleStatement(statement.Body)
 	alternative, _ := statement.Else.(*ast.BlockStmt)
 	otherwise := singleStatement(alternative)
-	if index == nil ||
-		retained == nil ||
-		otherwise == nil ||
-		guardMayHaveSideEffects(info, index) {
+	if index == nil || retained == nil || otherwise == nil || guardMayHaveSideEffects(index) {
 		return redundantMapAccessGuardMatch{}, false
 	}
 	store, ok := unlabeledStatement(otherwise).(*ast.AssignStmt)
@@ -170,6 +192,7 @@ func matchRedundantMapAccessGuard(
 	case *ast.AssignStmt:
 		if singleAssignment(info, update, token.ASSIGN, index) {
 			match.values, ok = appendedValues(info, update.Rhs[0], store.Rhs[0], index)
+			match.appended = true
 		} else if singleAssignment(info, update, token.ADD_ASSIGN, index) {
 			match.addition = ast.Unparen(update.Rhs[0])
 			match.values = []ast.Expr{update.Rhs[0]}

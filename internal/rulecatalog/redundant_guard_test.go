@@ -26,6 +26,7 @@ type redundantGuardWant struct {
 	line int
 	fix string
 	withheld bool
+	suggestion bool
 }
 
 // checkRedundantGuardDiagnostics compares each diagnostic's start line, its
@@ -84,10 +85,14 @@ func checkRedundantGuardDiagnostics(
 				)
 			}
 		default:
+			name, safety := fixName, rules.FixSafe
+			if expected.suggestion {
+				name, safety = "append-without-guard", rules.FixSuggestion
+			}
 			if len(diagnostic.WithheldFixes) != 0 ||
 				len(diagnostic.Fixes) != 1 ||
-				diagnostic.Fixes[0].Name != fixName ||
-				diagnostic.Fixes[0].Safety != rules.FixSafe ||
+				diagnostic.Fixes[0].Name != name ||
+				diagnostic.Fixes[0].Safety != safety ||
 				len(diagnostic.Fixes[0].Edits) != 1 ||
 				diagnostic.Fixes[0].Edits[0].Range != diagnostic.Range ||
 				diagnostic.Fixes[0].Edits[0].NewText != expected.fix {
@@ -366,7 +371,7 @@ func TestRedundantGuardRulesMetadata(t *testing.T) {
 			!slices.Equal(metadata.Presets, []rules.Preset{rules.PresetStyle}) ||
 			metadata.Requirement != rules.RequireTypes ||
 			!slices.Equal(metadata.NodeInterests, []rules.NodeKind{rules.NodeIfStmt}) ||
-			len(metadata.Fixes) != 1 ||
+			len(metadata.Fixes) == 0 ||
 			metadata.MinimumGoVersion != "1.25" ||
 			!slices.Equal(
 				metadata.Categories,

@@ -78,7 +78,7 @@ func run(entries map[string]int, name string, owner registry, shards []map[strin
 			{line: 13, fix: "delete(entries, name)"},
 			{line: 17, fix: "(delete((entries), name))"},
 			{line: 20, fix: "delete(owner.entries, name)"},
-			{line: 23, fix: "delete(shards[len(names)], names[0])"},
+			{line: 23},
 			{line: 26},
 			{line: 29},
 			{line: 32},
