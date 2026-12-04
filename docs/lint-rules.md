@@ -162,6 +162,7 @@ the documented compatibility policy.
 - [unchecked-rows-error](#unchecked-rows-error)
 - [unchecked-scanner-error](#unchecked-scanner-error)
 - [unchecked-writer-error](#unchecked-writer-error)
+- [undocumented-must-call](#undocumented-must-call)
 - [unlock-without-lock](#unlock-without-lock)
 - [unnecessary-conversion](#unnecessary-conversion)
 - [unnecessary-format](#unnecessary-format)
@@ -8476,6 +8477,74 @@ defer writer.Close()
 
 ```go
 if err := writer.Close(); err != nil { return err }
+```
+
+## undocumented-must-call
+
+detects runtime Must calls without a Panic: comment
+
+By Go convention a function or method named Must or MustX panics instead of returning an error. At
+package initialization that is the intended way to reject a broken constant, but inside a function
+body the input usually comes from configuration, requests, or other runtime state, and a panic there
+takes down the goroutine or the process. This restriction rule requires each such call to carry a //
+Panic: comment, on the line above the call or its statement or at the end of the line where either
+starts, that says why the call cannot panic, so the reasoning is reviewed and kept next to the call.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `safety`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): report Must calls in files whose base name
+  ends in _test.go
+
+### Known limitations
+
+- A callee counts as a Must function only by its name: Must, or Must followed by an uppercase
+  letter, digit, or underscore. Functions that panic under other names are not covered.
+- Package-level variable initializers, init function bodies, and function literals they call
+  immediately run once at startup and are not reported; function literals there that escape, such as
+  registered handlers, and goroutines they start are reported.
+- Direct calls inside a function or method whose own name is a Must name are not reported, because
+  that function passes the panic on to its callers by contract; escaping function literals and
+  goroutines it starts are still reported.
+- Callees whose first parameter is a testing package type, such as *testing.T or testing.TB, are not
+  reported, because they fail the test instead of panicking.
+- A function named for a must-use contract rather than a panic, such as MustUse, is still reported
+  and needs a reasoned suppression.
+- Package-level function calls whose arguments are all constants are not reported to avoid noise
+  from fixed inputs such as literal patterns; such a callee that reads runtime state, such as an
+  environment lookup by a constant key, is missed. Method calls are always reported because the
+  receiver is runtime state.
+- Test files are excluded by default because tests commonly use Must helpers to fail fast;
+  include-tests enables the same policy for tests.
+- Generated files and packages with type errors are excluded.
+
+### Example: Say why the call cannot panic
+
+**Incorrect**
+
+```go
+pattern := regexp.MustCompile(config.Pattern)
+```
+
+**Correct**
+
+```go
+// Panic: Config.Validate already compiled this pattern.
+pattern := regexp.MustCompile(config.Pattern)
 ```
 
 ## unlock-without-lock
