@@ -50,14 +50,17 @@ range ends at its `*/`.
 These do not report, and each has a fixture: a doc comment whose indented
 example is real code, a cgo preamble holding Go-shaped lines, an example's
 lowercase `// output:` block followed by code-shaped lines, `//line` and
-`//export` directives, prose, a bare identifier such as `NOTE`, a bare
+`//export` directives that split a run, prose, a bare identifier such as `NOTE`, a bare
 `return`, `TODO: retry(3)`, which parses as a labeled statement, `-1 means
 unlimited`, an arithmetic note such as `37 * (10^256 - 1) = 37 * 10^256 -
 37.`, which parses as an assignment to an expression, `return early`, `type
 conversion needed`, `timeout (seconds)`, and `var shadowing intended`, and a
 comment trailing code. The doc, cgo, and output fixtures each fail when their
-exclusion is removed. A CRLF fixture checks that a directive splits a block
-and that a block comment's range ends at its physical `*/`.
+exclusion is removed. Positive fixtures check that code after `//export` and
+`//line` directives is still reported in its own run, that a commented-out
+statement above a local declaration is reported, that a commented-out type
+or constant followed by a function is reported, and, on CRLF input, that a
+block comment's range ends at its physical `*/`.
 
 ## False-Positive Boundary
 
@@ -98,8 +101,8 @@ an arithmetic note in checkout's money tests, `37 * (10^256 - 1) = 37 *
 now need a variable-shaped target, and that note has a fixture.
 
 Each comment run is parsed once as a statement list with `go/parser`,
-without object resolution, and a second time as a file only when it starts
-with `func` or `import`. The focused benchmark is `BenchmarkCommentedOutCodeFileAnalysis`.
+without object resolution, and a second time as a file only when one of its
+lines starts with `func` or `import`. The focused benchmark is `BenchmarkCommentedOutCodeFileAnalysis`.
 
 ## Compatibility
 

@@ -139,10 +139,6 @@ func ExampleRun() {
 
 func run() {
 	Run()
-	//line other.go:1
-	Stop()
-	//export Hidden
-	Stop()
 	// return early
 	// type conversion needed
 	// timeout (seconds)
@@ -152,6 +148,50 @@ func run() {
 	result := runCommentedOutCode(t, "sample.go", input)
 	if len(result.Diagnostics) != 0 {
 		t.Fatalf("commented-out-code exclusion diagnostics = %#v", result.Diagnostics)
+	}
+}
+
+func TestCommentedOutCodeReportsCodeAroundDirectivesAndDeclarations(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+func run() {
+	//export Hidden
+	// foo()
+	//line other.go:1
+	// bar()
+	// x := f()
+	var result []int
+	_ = result
+}
+
+// type legacy struct{}
+//
+// func (legacy) Close() {}
+
+// const limit = 3
+//
+// func check() bool { return limit > 1 }
+`
+	result := runCommentedOutCode(t, "sample.go", input)
+	want := []string{
+		"// foo()",
+		"// bar()\n\t// x := f()",
+		"// type legacy struct{}\n//\n// func (legacy) Close() {}",
+		"// const limit = 3\n//\n// func check() bool { return limit > 1 }",
+	}
+	if len(result.Diagnostics) != len(want) {
+		t.Fatalf("commented-out-code declaration diagnostics = %#v", result.Diagnostics)
+	}
+	for index, diagnostic := range result.Diagnostics {
+		if input[diagnostic.Range.Start:diagnostic.Range.End] != want[index] {
+			t.Fatalf(
+				"commented-out-code range[%d] = %q",
+				index,
+				input[diagnostic.Range.Start:diagnostic.Range.End],
+			)
+		}
 	}
 }
 

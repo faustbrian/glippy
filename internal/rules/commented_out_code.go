@@ -10,6 +10,10 @@ import (
 	"strings"
 )
 
+// declarationLine matches a line that starts a function or import
+// declaration, which only a file-level parse accepts.
+var declarationLine = regexp.MustCompile(`(?m)^\s*(func|import)\b`)
+
 // exampleOutput matches the output marker go/doc recognizes in examples.
 var exampleOutput = regexp.MustCompile(`(?i)^\s*(unordered )?output:`)
 
@@ -239,8 +243,7 @@ func parsesAsCode(text string) bool {
 	}
 	// Statement parsing already covers const, var, and type declarations;
 	// only function and import declarations need a file-level parse.
-	trimmed := strings.TrimSpace(text)
-	if !strings.HasPrefix(trimmed, "func ") && !strings.HasPrefix(trimmed, "import ") {
+	if !declarationLine.MatchString(text) {
 		return false
 	}
 	file, err := parser.ParseFile(
