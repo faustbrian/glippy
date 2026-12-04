@@ -28,7 +28,7 @@ func (staticWorkerPoolRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeForStmt, NodeRangeStmt},
 		Categories: []Category{CategoryMaintainability, CategoryStyle},
 		KnownLimitations: []string{
-			"Only counting loops are checked: a range over an integer, or a for loop whose condition compares an integer variable that its post statement increments or decrements. Go statements directly in the loop body count, not those in nested loops or function literals.",
+			"Only counting loops are checked: a range over an integer, or a for loop whose condition compares an integer variable that its post statement increments or decrements. Go statements directly in the loop body count, not those in nested loops or function literals; pools started through sync.WaitGroup.Go or errgroup.Group.Go are not reported.",
 			"A started goroutine is a worker when it is a function literal that reads a channel declared outside the loop, or a function literal or function declared in the same package that reads such a channel passed to it as an argument. Reading means ranging over the channel, or receiving from it inside a loop and using the value. Workers started as methods, through function values, or through helpers of other packages are not followed. A goroutine that receives once, such as from a start barrier, or that only waits on a channel, as in case <-stop:, is not a pool worker.",
 			"No fix is offered because replacing a pool with errgroup.Group changes how errors, cancellation, and results flow.",
 		},

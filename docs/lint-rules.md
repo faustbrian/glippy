@@ -9456,7 +9456,8 @@ None.
 
 - Only counting loops are checked: a range over an integer, or a for loop whose condition compares
   an integer variable that its post statement increments or decrements. Go statements directly in
-  the loop body count, not those in nested loops or function literals.
+  the loop body count, not those in nested loops or function literals; pools started through
+  sync.WaitGroup.Go or errgroup.Group.Go are not reported.
 - A started goroutine is a worker when it is a function literal that reads a channel declared
   outside the loop, or a function literal or function declared in the same package that reads such a
   channel passed to it as an argument. Reading means ranging over the channel, or receiving from it
