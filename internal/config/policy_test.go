@@ -99,6 +99,13 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 				AllowedPackages: []string{"example.com/service/internal/adapter"},
 			},
 		},
+		ForbiddenTypes: []policy.ForbiddenTypePolicy{
+			{
+				Packages: []string{"example.com/service/{package}/model"},
+				Types: []string{"sync.Mutex", "sync.RWMutex"},
+				Reason: "models are plain values",
+			},
+		},
 		DeniedModules: []policy.DeniedModulePolicy{
 			{
 				Module: "github.com/pkg/errors",

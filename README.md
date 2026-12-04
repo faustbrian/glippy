@@ -331,7 +331,8 @@ be sum types. A default clause counts only with
 
 The `policy` group holds the 27 organization policy rules ported from
 go-analysis, such as `architecture/import-boundary` and
-`lifecycle/transaction-rollback`, and native structural rules such as
+`lifecycle/transaction-rollback`, and native policy rules such as
+`architecture/forbidden-type-in-package` and
 `architecture/module-dependency-deny`. Each is enabled by exact rule ID and
 configured through the typed `[lint.policy]` table; see
 [ADR 0023](docs/decisions/0023-organization-policy-rules.md).

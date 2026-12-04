@@ -329,7 +329,9 @@ ported rules mirror the go-analysis v1 YAML schema field for field; each
 snake_case key is spelled in kebab-case, and structure, value types, and
 meaning are unchanged. Native policy rules add keys that have no go-analysis
 equivalent. Package values are exact import paths or trailing `/...` package
-trees, so they do not depend on the project root. Configuring a key never enables a rule; policy
+trees, except in the native structural keys, whose package patterns also
+accept `*` and `{package}` for any one path segment. Package values never
+depend on the project root. Configuring a key never enables a rule; policy
 rules are still selected by exact ID in `lint.rules`.
 
 | Key | go-analysis key | Shape |
@@ -361,6 +363,7 @@ rules are still selected by exact ID in `lint.rules`.
 | `[[backend-error-sources]]` | `backend_error_sources` | `package`, `symbol`, `result` |
 | `[[backend-error-passthroughs]]` | `backend_error_passthroughs` | `package`, `symbol`, `result`, `arguments`, `variadic-from` |
 | `[[goroutine-fanout]]` | `goroutine_fanout` | `package`, `max-static` |
+| `[[forbidden-types]]` | none (native) | `packages`, `types`, `reason` |
 | `[[denied-modules]]` | none (native) | `module`, `reason` |
 
 Unknown keys MUST fail. The reserved `adapter-roots` key MUST fail with a

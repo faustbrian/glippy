@@ -5,6 +5,7 @@ import (
 
 	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/deniedmodule"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/forbiddentype"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/backenderror"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/blockingcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/cleanupownership"
@@ -34,7 +35,7 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-// definitions lists the ported rules in rule ID order.
+// definitions lists the ported and native policy rules in rule ID order.
 var definitions = []definition{
 	{
 		rule: backenderror.Rule,
@@ -165,6 +166,41 @@ var definitions = []definition{
 		limitations: []string{
 			"Constraint-only interfaces, unexported interfaces, and local declarations are accepted.",
 		},
+	},
+	{
+		rule: forbiddentype.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return forbiddentype.New(configured.ForbiddenTypes)
+		},
+		policyKeys: []string{"forbidden-types"},
+		owner: "platform-architecture",
+		overlaps: "architecture/import-boundary owns which packages a package may import; this " +
+			"rule owns which types a package may use, including types from packages it is " +
+			"allowed to import.",
+		documentation: "Each forbidden-types entry lists package patterns, the types forbidden in " +
+			"matching packages, and the reason the report quotes. A pattern is an import path " +
+			"whose segments are literal, * (any one segment), or {package} (any one segment), " +
+			"optionally ending in /... for the package and every package below it. Types are " +
+			"written as import/path.Name. Every reference to a forbidden type is reported, " +
+			"directly or through an alias, including an alias of a composite or instantiated " +
+			"type, as is a variable declared without a type whose inferred type uses one " +
+			"through pointers, slices, arrays, maps, channels, function signatures, type " +
+			"arguments, or anonymous struct fields. unsafe.Pointer is not a named type and " +
+			"cannot be listed; security/no-unsafe covers it.",
+		example: rules.Example{
+			Title: "Keep synchronization out of model packages",
+			Incorrect: "type User struct {\n\tmu sync.Mutex // in example.com/app/users/model\n}",
+			Correct: "type User struct {\n\tName string\n}",
+		},
+		limitations: []string{
+			"Types reached only through the fields of another named type, such as a struct that " +
+				"embeds a forbidden type, are not reported.",
+			"Variables bound by a type switch guard are not checked for inferred types, and " +
+				"inferred interface types are not searched.",
+			"A pattern names whole path segments, so * matches exactly one segment; " +
+				"example.com/*/model does not match example.com/app/users/model.",
+		},
+		native: true,
 	},
 	{
 		rule: importboundary.Rule,

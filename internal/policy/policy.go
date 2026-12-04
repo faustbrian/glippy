@@ -20,7 +20,8 @@ var semanticVersionPattern = regexp.MustCompile(
 )
 
 // Policy is the [lint.policy] table. Package values are exact import paths or
-// trailing "/..." package trees. Each rule reads only the fields it owns;
+// trailing "/..." package trees, except that the native structural fields take
+// PackagePattern values. Each rule reads only the fields it owns;
 // configuring a field does not enable a rule.
 type Policy struct {
 	Packages []PackagePolicy `toml:"packages" json:"packages,omitempty"`
@@ -35,6 +36,7 @@ type Policy struct {
 	SensitiveTypes []NamedTypePolicy `toml:"sensitive-types" json:"sensitive_types,omitempty"`
 	SensitiveSinks []SensitiveSinkPolicy `toml:"sensitive-sinks" json:"sensitive_sinks,omitempty"`
 	ForbiddenAPIs []ForbiddenAPIPolicy `toml:"forbidden-apis" json:"forbidden_apis,omitempty"`
+	ForbiddenTypes []ForbiddenTypePolicy `toml:"forbidden-types" json:"forbidden_types,omitempty"`
 	DeniedModules []DeniedModulePolicy `toml:"denied-modules" json:"denied_modules,omitempty"`
 	BackendClients []BackendClientPolicy `toml:"backend-clients" json:"backend_clients,omitempty"`
 	MutableGlobals []MutableGlobalPolicy `toml:"mutable-globals" json:"mutable_globals,omitempty"`
@@ -150,6 +152,14 @@ type ForbiddenAPIPolicy struct {
 	Symbol string `toml:"symbol" json:"symbol"`
 	Replacement string `toml:"replacement" json:"replacement"`
 	AllowedPackages []string `toml:"allowed-packages" json:"allowed_packages,omitempty"`
+}
+
+// ForbiddenTypePolicy forbids named types in the packages that match its
+// structural package patterns. Types are written as import/path.Name.
+type ForbiddenTypePolicy struct {
+	Packages []string `toml:"packages" json:"packages"`
+	Types []string `toml:"types" json:"types"`
+	Reason string `toml:"reason" json:"reason"`
 }
 
 // DeniedModulePolicy names a module that packages must not depend on and the

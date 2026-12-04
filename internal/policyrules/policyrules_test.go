@@ -37,6 +37,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"api/forbidden-call",
 		"api/interface-naming",
 		"api/interface-placement",
+		"architecture/forbidden-type-in-package",
 		"architecture/import-boundary",
 		"architecture/module-dependency-deny",
 		"context/blocking-api-context",
@@ -376,6 +377,13 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 					Reason: "use the monetary types",
 				},
 			},
+			ForbiddenTypes: []policy.ForbiddenTypePolicy{
+				{
+					Packages: []string{"example.com/*"},
+					Types: []string{"sync.Mutex"},
+					Reason: "services synchronize through channels",
+				},
+			},
 			Layers: []policy.DirectionPolicy{{Name: "domain"}},
 			Packages: []policy.PackagePolicy{
 				{
@@ -607,6 +615,15 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				},
 				exempted: []string{"architecture/module-dependency-deny"},
 			},
+			{
+				name: "forbidden-types packages",
+				exempt: func(p *policy.Policy) {
+					p.ForbiddenTypes[0].Packages = []string{
+						"example.com/*/model",
+					}
+				},
+				exempted: []string{"architecture/forbidden-type-in-package"},
+			},
 		} {
 		want := slices.DeleteFunc(
 			slices.Clone(everyRule),
@@ -665,6 +682,17 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 				policy.Policy{
 					ForbiddenAPIs: []policy.ForbiddenAPIPolicy{
 						{Package: "a", Symbol: "F"},
+					},
+				},
+			},
+			{
+				"architecture/forbidden-type-in-package",
+				policy.Policy{
+					ForbiddenTypes: []policy.ForbiddenTypePolicy{
+						{
+							Packages: []string{"a"},
+							Types: []string{"sync.Mutex"},
+						},
 					},
 				},
 			},
