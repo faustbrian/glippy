@@ -426,7 +426,7 @@ reusable `go-*` modules.
 | 3 | `mismatched-bit-width` | `mismatched_bit_width_type` | suspicious | 0 |
 | 4 | `manual-hypot` | `imprecise_flops` | suspicious | 0; admitted, see [record](research/manual-hypot-rule-admission-2026-12-04.md) |
 | 5 | `test-failure-omits-value` | `assert_is_empty` | pedantic | 68 |
-| 6 | `if-as-logical-operator` | `ifs_as_logical_ops`, `needless_bool` | pedantic | 18 |
+| 6 | `if-as-logical-operator` | `ifs_as_logical_ops`, `needless_bool` | pedantic | 18; admitted, see [record](research/if-as-logical-operator-rule-admission-2026-12-04.md) |
 | 7 | `manual-bit-length` | `manual_bit_width` | style | 1 |
 | 8 | `approximate-math-constant` | `approx_constant` | style | 1 |
 | 9 | `undocumented-must-call` | `undocumented_may_panic_call` | restriction | 1 production site |
