@@ -182,6 +182,7 @@ unnecessary-format	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unnecessary-sprintf	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unreachable-code	default=warn	presets=correctness	tier=control-flow	fixes=suggestion
 unsafe-host-port	default=warn	presets=correctness	tier=types	fixes=suggestion
+unused-identifier	default=warn	presets=restriction	tier=types	fixes=none
 unused-result	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-misuse	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-negative-counter	default=warn	presets=correctness	tier=control-flow	fixes=none
