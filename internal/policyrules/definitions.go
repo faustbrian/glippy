@@ -8,6 +8,7 @@ import (
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/blockingcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/cleanupownership"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/constructorgoroutine"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/floatamount"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/forbiddenapi"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/globalgoroutine"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/httpclienttimeout"
@@ -582,6 +583,36 @@ var definitions = []definition{
 				"not resolved to the client and is not reported; only an analyzed adapter that calls a " +
 				"listed publish method directly is reported, unless it is in a relay package.",
 			"The rule does not prove that the outbox write shares the state change's transaction.",
+		},
+	},
+	{
+		rule: floatamount.Rule,
+		construct: fresh(floatamount.Analyzer),
+		owner: "platform-architecture",
+		documentation: "Two violations are reported. First, a call to a go-money root package function " +
+			"or method, at any major version, whose argument derives from a float32 or float64 value " +
+			"(including a named float type or an all-float type parameter), traced by bounded SSA data " +
+			"flow through conversions, arithmetic, call arguments and receivers whose used result is a " +
+			"string, number, or go-math value, phi nodes, interface boxing, tuple extraction, and " +
+			"local or variadic stores; a float is reported once, at the first go-money call it " +
+			"reaches. Second, a struct field, parameter, or named result of float type, or a bounded " +
+			"pointer, slice, array, or named collection of one, whose last camel-case or underscore " +
+			"word is amount, price, fee, cost, total, subtotal, balance, charge, refund, payment, " +
+			"payout, or cents, singular or plural; TaxRate, PriceRatio, and TotalWeight are accepted.",
+		example: rules.Example{
+			Title: "Keep amounts in go-money values",
+			Incorrect: "type Invoice struct { Amount float64 }",
+			Correct: "type Invoice struct { Amount money.Money }",
+		},
+		limitations: []string{
+			"Data flow does not follow comparisons, struct fields, maps, globals, or stores inside " +
+				"closures, stops at another go-money call's result, and stops after 256 values per call; " +
+				"a float read from a field or global still counts once it is the loaded value.",
+			"Local variables, unnamed parameters and results, maps, embedded fields, names ending in a " +
+				"currency code such as PriceUSD, integer amounts, and floats that never reach go-money are " +
+				"not reported.",
+			"With cgo enabled, a package that has cgo files and refers to go-money fails the whole " +
+				"run, as it does in go-analysis.",
 		},
 	},
 	{
