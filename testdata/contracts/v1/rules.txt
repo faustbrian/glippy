@@ -18,6 +18,7 @@ buffer-string-conversion	default=warn	presets=pedantic	tier=types	fixes=none
 busy-select-loop	default=warn	presets=suspicious	tier=syntax	fixes=none
 case-folded-literal-mismatch	default=warn	presets=suspicious	tier=types	fixes=none
 channel-used-after-close	default=warn	presets=correctness	tier=control-flow	fixes=none
+constant-or-unread-parameter	default=warn	presets=restriction	tier=types	fixes=none
 context-background	default=warn	presets=restriction	tier=types	fixes=none
 context-cancel-leak	default=warn	presets=correctness	tier=control-flow	fixes=none
 context-key	default=warn	presets=suspicious	tier=types	fixes=none
@@ -109,6 +110,7 @@ mismatched-bit-width	default=warn	presets=suspicious	tier=types	fixes=none
 missing-enum-map-key	default=warn	presets=restriction	tier=types	fixes=none
 missing-enum-switch-case	default=warn	presets=restriction	tier=types	fixes=none
 missing-sum-type-case	default=warn	presets=restriction	tier=types	fixes=none
+mixed-atomic-access	default=warn	presets=suspicious	tier=types	fixes=none
 mixed-receiver-type	default=warn	presets=pedantic	tier=types	fixes=none
 modernize	default=warn	presets=migration	tier=types	fixes=suggestion,unsafe
 money/no-float-amount	default=warn	presets=policy	tier=types	fixes=none

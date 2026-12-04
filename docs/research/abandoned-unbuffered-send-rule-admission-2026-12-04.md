@@ -40,12 +40,17 @@ The rule reports the `make` call of a local channel when:
   case of the parent function, and every such `select` has a default or
   another communication case through which the parent leaves without
   receiving: a case whose body returns or panics, or, when the `select` is
-  not inside a loop of the function, any case without `goto`, because a
-  `select` outside a loop runs once and nothing else receives afterwards.
+  not inside a loop of the function, any case, because a `select` outside a
+  loop runs once and nothing else receives afterwards. A function with any
+  `goto` outside nested closures counts every `select` as inside a loop,
+  because the jump can run it again.
 
 Any other use, such as a plain receive, a range, a close, passing the channel
 to a function, storing it, or capturing it in a literal that is not launched,
-means the receive may be guaranteed and suppresses the report. The
+means the receive may be guaranteed and suppresses the report. Assigning the
+variable a new channel is such a use. Channels are identified by their
+declared object, so an inner `ch :=` that shadows an outer channel is a
+separate channel whose uses neither report nor suppress the outer one. The
 diagnostic relates the first send in source order.
 
 ## Near Misses
@@ -56,12 +61,15 @@ whose other case continues; a receive after the select drains the channel;
 passing the channel on; a deferred close in the goroutine; a sending literal
 that is not launched; a send in a closure inside the goroutine; a `go`
 statement inside a nested closure; a receiving select inside a returned
-closure; an escape case that jumps with `goto`; a select whose only case
-receives; and a run-time buffer size. Positive fixtures cover a context case,
-a timer case that panics, a default case, an escape case that falls through
-or breaks, two goroutines on one channel, a fan-out loop, a function literal,
-a `var` declaration with an explicit zero size, and several sends in one
-goroutine.
+closure; an escape case that jumps back with `goto` and no other use of the
+channel; a poller that loops with a label and a trailing `goto`; a channel
+reassigned with a second `make`; a goroutine send inside a select case body;
+a select whose only case receives; and a run-time buffer size. Positive
+fixtures cover a context case, a timer case that panics, a default case, an
+escape case that falls through or breaks, two goroutines on one channel, a
+fan-out loop, a function literal, a `var` declaration with an explicit zero
+size, several sends in one goroutine, and an outer channel whose inner
+shadowing channel is received plainly.
 
 ## False-Positive Boundary
 
@@ -95,7 +103,11 @@ The survey prototype matched one test site and no production code with a
 syntactic matcher. Running the implemented rule over every module of the
 private application monorepo's applications and the reusable `go-*` modules
 reported nothing, because the contract also requires that the parent can
-leave without receiving and that the channel has no other use. The rule is preventive.
+leave without receiving and that the channel has no other use. A rerun after
+the `goto` loop handling, the shadowing and reassignment fixtures, and the
+select-body send fixture again reported zero hits, so there is no true or
+false positive to classify; the same build reports the documented example in
+a probe module. The rule is preventive.
 
 Each function costs one walk to find unbuffered channels and, only when one
 exists, three more walks over its body. The focused benchmark is

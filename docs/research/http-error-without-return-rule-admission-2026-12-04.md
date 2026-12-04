@@ -27,9 +27,11 @@ writes after an error response.
 The rule reports an `http.Error` statement, labeled or not, whose writer
 argument is a plain variable when a statement that runs next mentions the
 same variable, including inside a function literal; reads of the writer's
-struct fields, such as a status a recording wrapper keeps, do not count. It
-follows the rest of the statement's block, into the next case on
-`fallthrough`, out of the innermost loop, `switch`, or `select` or the
+struct fields, such as a status a recording wrapper keeps, do not count
+unless the field's type implements `io.Writer`, such as an embedded
+`http.ResponseWriter`. It follows the rest of the statement's block, into the
+next case on `fallthrough`, through chained `fallthrough` statements, and out
+of the `switch` when that case is empty, out of the innermost loop, `switch`, or `select` or the
 labeled statement on `break`, and, when a block ends, after the enclosing
 `if`, `switch`, type switch, `select`, or plain block, outward to the function
 body. It stops without a report at a `return`, `continue`, or `goto`, at
@@ -48,8 +50,12 @@ another writer; a case that returns; and a `fallthrough` into a case that
 returns. Positive fixtures cover a write after an `if`, a direct sequence, an
 error in a nested `if` inside a `switch` case, a plain block, a function
 literal handler, `fallthrough` into a writing case, `break` out of a loop,
-an `else if` chain, `select` and type switch clauses, and a labeled error
-reached by `goto`.
+an `else if` chain, `select` and type switch clauses, a labeled error
+reached by `goto`, a write through an embedded `http.ResponseWriter` field, a
+`fallthrough` into an empty case followed by a write after the `switch`, a
+write in a case reached by two chained `fallthrough` statements, a labeled
+`break` out of a loop from an inner `switch` followed by a write after the
+loop, and a handler literal inside a function declaration, reported once.
 
 ## False-Positive Boundary
 

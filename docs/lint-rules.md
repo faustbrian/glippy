@@ -29,6 +29,7 @@ the documented compatibility policy.
 - [busy-select-loop](#busy-select-loop)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [channel-used-after-close](#channel-used-after-close)
+- [constant-or-unread-parameter](#constant-or-unread-parameter)
 - [context-background](#context-background)
 - [context-cancel-leak](#context-cancel-leak)
 - [context-key](#context-key)
@@ -120,6 +121,7 @@ the documented compatibility policy.
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-sum-type-case](#missing-sum-type-case)
+- [mixed-atomic-access](#mixed-atomic-access)
 - [mixed-receiver-type](#mixed-receiver-type)
 - [modernize](#modernize)
 - [money/no-float-amount](#moneyno-float-amount)
@@ -251,10 +253,10 @@ None.
   checked; sends in selects or in closures nested in the goroutine are not.
 - The parent must use the channel only for receives in select cases, and every such select must have
   a default or another communication case through which the parent leaves without receiving: a case
-  that returns or panics, or, when the select is not inside a loop of the function, any case without
-  goto. Any other use, such as a plain receive, a range, a close, passing the channel on, storing
-  it, or capturing it in another closure, means the receive may be guaranteed and suppresses the
-  report.
+  that returns or panics, or, when the select is not inside a loop of the function and the function
+  has no goto, any case. Any other use, such as a plain receive, a range, a close, passing the
+  channel on, storing it, or capturing it in another closure, means the receive may be guaranteed
+  and suppresses the report.
 - No fix is offered because a buffer size or a cancellable send is a program decision.
 
 ### Example: Buffer the result channel
@@ -1352,6 +1354,73 @@ updates <- 1
 updates := make(chan int)
 updates <- 1
 close(updates)
+```
+
+## constant-or-unread-parameter
+
+detects parameters of unexported functions that are never read or always receive one constant, and results no caller uses
+
+An unexported function is called only from its own package and its tests, so those call sites are
+all the callers it will ever have. A parameter the body never reads, a parameter every call passes
+the same constant to, or a result every caller ignores is dead weight in the signature: callers must
+still supply or receive it, and readers assume it matters. This is the Go form of the unparam
+linter, limited to package-level functions whose every reference is a direct call.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only unexported package-level functions are checked; methods may need their signature to satisfy
+  an interface.
+- A function used as a value, such as a callback or a variable's initializer, keeps its signature
+  and is not checked.
+- As in unparam, a constant parameter needs at least four call sites passing the same constant of
+  the same type, an ignored result needs at least two ignoring call sites, and ignored error results
+  are left to error-handling rules.
+- Functions in build-constrained files, which may have other implementations, functions named by
+  go:linkname or exported to cgo, stub bodies that only panic, and zero-sized or underscore-named
+  parameters are not checked.
+- Callers that Go cannot see, such as assembly or another package's go:linkname pull, are not
+  counted.
+- A parameter passed only to the function's own recursive call counts as read.
+- Calls in files the current build tags exclude are not seen, so a parameter or result used only
+  there is reported.
+- No fix is offered because changing a signature changes every call site and may be part of a larger
+  design.
+
+### Example: Drop a parameter every caller sets to the same value
+
+**Incorrect**
+
+```go
+func render(name string, pretty bool) string { ... }
+render("a", true)
+render("b", true)
+```
+
+**Correct**
+
+```go
+func render(name string) string { ... }
+render("a")
+render("b")
 ```
 
 ## context-background
@@ -3332,11 +3401,15 @@ None.
   errgroup.Group.Go, or similar helpers are not.
 - Only the leading defer statements of the goroutine body count, because a panic before a defer is
   registered is not contained; declarations and assignments of constants, names, function literals,
-  composite literals, and non-pointer fields may come before them. A leading defer is a panic
-  boundary when it defers a function literal that calls recover, calls a function whose name
-  contains recover in any letter case, or calls a function declared in the same package whose body
-  calls recover; defer recover() itself does nothing and does not count. Whether the recovering code
-  re-panics or a helper actually recovers is not checked further.
+  composite literals, and fields read without a pointer indirection may come before them. A leading
+  defer is a panic boundary when it defers a function literal that calls recover, calls a function
+  whose name contains recover in any letter case, or calls a function declared in the same package
+  whose body calls recover; defer recover() itself does nothing and does not count. Leading defers,
+  including the recovering one, count only when their arguments and method receivers are evaluated
+  without a possible panic; a method value of an interface or one reached through a pointer may
+  panic. Whether the recovering code re-panics or a helper actually recovers is not checked further.
+- Defers registered before the recovering one run after it, so a panic raised while they run is not
+  contained; this is not checked.
 - Test files are excluded by default; include-tests enables the same policy for tests.
 - No fix is offered because how to report a recovered panic is a program decision.
 
@@ -3446,7 +3519,7 @@ None.
 
 - Only http.Error statements whose writer argument is a plain variable are checked, and a later use
   means any mention of that variable, including in a function literal, except reads of its struct
-  fields.
+  fields whose type does not implement io.Writer.
 - The statements that run next are followed through the rest of the block, into the next case on
   fallthrough, out of the enclosing or labeled statement on break, and out of enclosing if, switch,
   select, and plain blocks; a loop body that ends lets the loop continue, so the rule stops there,
@@ -6321,6 +6394,69 @@ case Square:
 }
 ```
 
+## mixed-atomic-access
+
+detects fields and variables accessed both atomically and directly
+
+A variable updated with sync/atomic functions must be read and written only through sync/atomic. A
+plain read or write of the same field elsewhere is a data race: it can observe a torn or stale
+value, and the race detector reports it only when a test happens to run both accesses at once. Use
+the atomic functions for every access, or better, change the field to a sync/atomic type such as
+atomic.Int64, whose methods make a plain access impossible.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only struct fields and package-level variables whose address is passed directly, as &x.f or &v, to
+  a sync/atomic function in the same package variant are tracked; values reached through pointers
+  stored elsewhere or helpers are not, and an atomic use that only a _test.go file makes does not
+  mark production accesses.
+- Every other read or write of the same field or variable in the package is reported, including
+  initialization before the value is shared, which needs the atomic functions too or a reasoned
+  suppression. Not reported: the operand of an address-of expression, struct literal keys,
+  unsafe.Offsetof, Sizeof, and Alignof arguments, and field reads through struct values only from a
+  call result, composite literal, map element, or a local variable, parameter, or receiver that is
+  not a pointer, which read a private copy; the copy itself, made by assignment or a by-value call,
+  is not reported either.
+- Reads rooted at a local variable, value parameter, or value receiver are not checked even when
+  that local's address is shared with another goroutine, so a plain read of a field of a local that
+  is also updated atomically through its address is missed.
+- No fix is offered; converting the field to a sync/atomic type changes its API.
+
+### Example: Read an atomically updated counter atomically
+
+**Incorrect**
+
+```go
+atomic.AddInt64(&s.hits, 1)
+return s.hits
+```
+
+**Correct**
+
+```go
+atomic.AddInt64(&s.hits, 1)
+return atomic.LoadInt64(&s.hits)
+```
+
 ## mixed-receiver-type
 
 detects mixed pointer and value receivers on one type
@@ -7203,11 +7339,15 @@ None.
 - Only function literals passed directly to sort.Slice, sort.SliceStable, or sort.SliceIsSorted, and
   Less methods with the sort.Interface signature on types that also have Len and Swap, are checked.
 - A <= or >= comparison, or a negated < or >, is reported when one operand refers to the first index
-  parameter and the other to the second, and it is a returned expression, the condition of an if
-  whose body is return true, or an operand of && and || in either, outside nested calls and function
-  literals. Comparisons against a threshold, as in partition comparators, and comparisons whose &&
-  chain also requires the operands to differ are not reported; less functions built from helpers or
-  stored in variables are not followed.
+  parameter and the other to the second, or one operand refers to both and the other is the constant
+  0, and it is a returned expression, the condition of an if whose body is return true, or an
+  operand of && and || in either, outside nested calls and function literals. Locals initialized
+  from one parameter and never reassigned count as that parameter. Comparisons against a threshold,
+  as in partition comparators, comparisons whose && chain also requires the operands to differ, and
+  comparisons after an if in the same statement list that returns anything but true when the same
+  operands are equal are not reported; a three-way comparison is not matched against a != of the
+  elements it compares, so strings.Compare(a, b) <= 0 && a != b is still reported; less functions
+  built from helpers or stored in variables are not followed.
 - No fix is offered because the tie-breaking order is a program decision.
 
 ### Example: Use a strict comparison
@@ -10646,13 +10786,14 @@ None.
 
 - Only strings and bytes Split, SplitN, SplitAfter, SplitAfterN, Fields, and FieldsFunc results
   whose input is not a constant are tracked, indexed with a constant directly or through a variable
-  whose last assignment before the index is such a call. Indexes from 1 are reported for the split
-  functions, which return at least one part for a non-empty separator and a non-zero count, and from
-  0 for the fields functions, an empty separator, and a zero count. Slice expressions are not
-  checked.
-- Any len or cap call on the variable, or a strings or bytes Contains, Count, Index, or LastIndex
-  call on the same input and separator, earlier in the function counts as a check, whether or not it
-  guards the index; so does passing the variable to another function before the index.
+  whose last assignment ending before the index assigns such a call. Indexes from 1 are reported for
+  the split functions, which return at least one part for a non-empty separator and a non-zero
+  count, and from 0 for the fields functions, a constant empty separator and a constant zero count.
+  Slice expressions are not checked.
+- Any len or cap call on the variable, or passing it to another function, between the variable's
+  last assignment and the index counts as a check, whether or not it guards the index; so does a
+  strings or bytes Contains, Count, Index, or LastIndex call on the same input and separator
+  anywhere earlier in the function.
 - No fix is offered because the right handling of malformed input is a program decision.
 
 ### Example: Use strings.Cut

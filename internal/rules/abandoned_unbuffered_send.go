@@ -30,7 +30,7 @@ func (abandonedUnbufferedSendRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only a local channel made with make(chan T) or a constant zero size, sent on with a plain send statement directly inside a function literal started by a go statement of the same function, is checked; sends in selects or in closures nested in the goroutine are not.",
-			"The parent must use the channel only for receives in select cases, and every such select must have a default or another communication case through which the parent leaves without receiving: a case that returns or panics, or, when the select is not inside a loop of the function, any case without goto. Any other use, such as a plain receive, a range, a close, passing the channel on, storing it, or capturing it in another closure, means the receive may be guaranteed and suppresses the report.",
+			"The parent must use the channel only for receives in select cases, and every such select must have a default or another communication case through which the parent leaves without receiving: a case that returns or panics, or, when the select is not inside a loop of the function and the function has no goto, any case. Any other use, such as a plain receive, a range, a close, passing the channel on, storing it, or capturing it in another closure, means the receive may be guaranteed and suppresses the report.",
 			"No fix is offered because a buffer size or a cancellable send is a program decision.",
 		},
 		Examples: []Example{
@@ -117,8 +117,8 @@ type unbufferedSendAnalysis struct {
 	makes map[types.Object]*ast.CallExpr
 	// sends holds plain sends on the channel inside launched literals.
 	sends map[types.Object][]*ast.SendStmt
-	// escapeReceives counts receives in select cases that have another
-	// non-default case.
+	// escapeReceives counts receives of the channel in select cases of the
+	// parent whose select has an escape case, as hasEscapeCase defines it.
 	escapeReceives map[types.Object]int
 	// otherUses records any other use of the channel.
 	otherUses map[types.Object]bool
@@ -179,7 +179,10 @@ func (a *unbufferedSendAnalysis) collect(body *ast.BlockStmt) {
 			},
 		)
 	}
-	// Receives in select cases of the parent, outside function literals.
+	// Receives in select cases of the parent, outside function literals. A
+	// goto anywhere in the function can jump back over a select, so it puts
+	// every select in a loop.
+	hasGoto := functionHasGoto(body)
 	var loops []ast.Node
 	var visit func(ast.Node) bool
 	visit = func(node ast.Node) bool {
@@ -200,7 +203,11 @@ func (a *unbufferedSendAnalysis) collect(body *ast.BlockStmt) {
 					}
 					object, identifier := a.receivedChannel(communication.Comm)
 					if object == nil ||
-						!a.hasEscapeCase(value, object, len(loops) != 0) {
+						!a.hasEscapeCase(
+							value,
+							object,
+							hasGoto || len(loops) != 0,
+						) {
 						continue
 					}
 					a.escapeReceives[object]++
@@ -309,7 +316,8 @@ func (a *unbufferedSendAnalysis) receivedChannel(statement ast.Stmt) (types.Obje
 // hasEscapeCase reports whether the select has a default or a communication
 // case that does not receive from the channel through which the parent
 // leaves without receiving: a case body that returns or panics, or, when the
-// select is not inside a loop of this function, any case body without goto.
+// select is not inside a loop of this function, any case body. A function
+// with a goto counts as a loop.
 func (a *unbufferedSendAnalysis) hasEscapeCase(
 	statement *ast.SelectStmt,
 	object types.Object,
@@ -320,8 +328,7 @@ func (a *unbufferedSendAnalysis) hasEscapeCase(
 		if communication == nil {
 			continue
 		}
-		leaves := clauseLeavesFunction(communication.Body) ||
-			(!inLoop && !containsGoto(communication.Body))
+		leaves := clauseLeavesFunction(communication.Body) || !inLoop
 		if !leaves {
 			continue
 		}
@@ -335,20 +342,24 @@ func (a *unbufferedSendAnalysis) hasEscapeCase(
 	return false
 }
 
-func containsGoto(statements []ast.Stmt) bool {
+// functionHasGoto reports whether the body has a goto outside nested
+// function literals, whose labels are their own.
+func functionHasGoto(body *ast.BlockStmt) bool {
 	found := false
-	for _, statement := range statements {
-		ast.Inspect(
-			statement,
-			func(node ast.Node) bool {
-				if branch, ok := node.(*ast.BranchStmt);
-					ok && branch.Tok == token.GOTO {
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.BranchStmt:
+				if value.Tok == token.GOTO {
 					found = true
 				}
-				return !found
-			},
-		)
-	}
+			}
+			return !found
+		},
+	)
 	return found
 }
 

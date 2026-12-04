@@ -28,19 +28,23 @@ constant. It reports a constant index into:
 
 - the call itself, as in `strings.Split(s, sep)[1]`; or
 - a variable whose last assignment before the index, in the same function
-  and outside nested function literals, is such a call.
+  and outside nested function literals, is such a call. An assignment counts
+  from the end of its statement, so in `parts = strings.Split(parts[1], ",")`
+  the index reads the earlier value of `parts`.
 
 The smallest reported index is 1 for the split functions, which return at
 least one part for a non-empty separator and a non-zero count, and 0 for the
-fields functions, a constant empty separator, and a constant zero count.
+fields functions, a constant empty separator and a constant zero count.
 
-An index is not reported when, between that assignment and the index, the
-variable is passed to `len`, `cap`, or any other function, or when, earlier
-in the function, a `strings` or `bytes` `Contains`, `Count`, `Index`, or
-`LastIndex` call searches the same input for the same separator, whether or
-not it guards the index. Inputs and separators match by the variables they
-name, so a shadowed variable does not match. Slice expressions are not
-checked.
+An index is not reported when, between the variable's last assignment and
+the index, the variable is passed to `len`, `cap`, or any other function; a
+call inside the assigning statement itself checks the earlier value, not the
+new one. It is also not reported when, earlier in the function, a `strings`
+or `bytes` `Contains`, `Count`, `Index`, or `LastIndex` call searches the
+same input for the same separator, whether or not it guards the index. Inputs and separators match by the variables they
+name, so a shadowed variable does not match, and by their operators, slice
+bounds, and call nesting, so `line[1:]` does not match `line[:1]`. Slice
+expressions are not checked.
 
 ## Near Misses
 
@@ -50,11 +54,14 @@ result; constant input; a result passed to a validator; a variable reassigned
 from something else, including a `:=` redeclaration; dynamic and `len`-based
 indexes; a closure that checks the length itself; a `[1:]` slice; and
 `strings` and `bytes` `Contains`, `Count`, `Index`, and `LastIndex` searches
-for the separator. Positive fixtures also cover a result logged after the
-index, a `var` declared before the split, a variable reassigned from another
+for the separator, with the capacity check and the `Count` search each in a
+fixture of their own; and a variable re-split from its own checked element.
+Positive fixtures also cover a result logged after the index, a `var` declared before the split, a variable reassigned from another
 split, a shadowed input, an empty separator, a zero count, the `bytes` fields
 functions, an index on the left of an assignment, a function literal,
-parentheses, and a named constant index.
+parentheses, a named constant index, a variable re-split from a call that
+takes its earlier value, and searches whose input differs from the split's
+input only in slice bounds, an operator, call nesting, or a spread argument.
 
 ## False-Positive Boundary
 
