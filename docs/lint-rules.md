@@ -15,6 +15,7 @@ the documented compatibility policy.
 - [api/interface-naming](#apiinterface-naming)
 - [api/interface-placement](#apiinterface-placement)
 - [append-no-values](#append-no-values)
+- [approximate-math-constant](#approximate-math-constant)
 - [architecture/import-boundary](#architectureimport-boundary)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
@@ -507,6 +508,58 @@ items = append(items)
 
 ```go
 items = append(items, item)
+```
+
+## approximate-math-constant
+
+detects float literals that approximate a math package constant
+
+A float literal such as 3.14159 or 2.718 that truncates or rounds a constant from the math package,
+such as math.Pi or math.E, loses precision the named constant keeps and hides which value was meant.
+The math constants are untyped and exact, so they can replace the literal in any float expression.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `basic-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only decimal float literals are compared; hexadecimal floats, imaginary literals, and constant
+  expressions such as 22.0 / 7 are not.
+- Only the constants the math package declares are recognized: E, Pi, Phi, Sqrt2, SqrtE, SqrtPi,
+  SqrtPhi, Ln2, Log2E, Ln10, and Log10E. Derived values such as Pi / 2 or 2 * Pi are not.
+- A literal must be longer than a per-constant minimum, so short values such as 3.1 or 2.72 are not
+  reported.
+- No fix is offered because the named constant changes the value, which a test expectation or
+  external format may depend on.
+
+### Example: Use the named constant
+
+**Incorrect**
+
+```go
+area := 3.14159 * radius * radius
+```
+
+**Correct**
+
+```go
+area := math.Pi * radius * radius
 ```
 
 ## architecture/import-boundary
