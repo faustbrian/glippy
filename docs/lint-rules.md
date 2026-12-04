@@ -18,6 +18,7 @@ the documented compatibility policy.
 - [approximate-math-constant](#approximate-math-constant)
 - [architecture/forbidden-type-in-package](#architectureforbidden-type-in-package)
 - [architecture/import-boundary](#architectureimport-boundary)
+- [architecture/module-dependency-deny](#architecturemodule-dependency-deny)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
 - [blank-error-discard](#blank-error-discard)
@@ -127,6 +128,7 @@ the documented compatibility policy.
 - [numcpu-parallelism](#numcpu-parallelism)
 - [observability/dynamic-label-name](#observabilitydynamic-label-name)
 - [observability/high-cardinality-label](#observabilityhigh-cardinality-label)
+- [obsolete-timer-drain](#obsolete-timer-drain)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
@@ -161,6 +163,7 @@ the documented compatibility policy.
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
 - [test-failure-omits-value](#test-failure-omits-value)
+- [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [time-duration-unit](#time-duration-unit)
 - [time-layout](#time-layout)
@@ -698,6 +701,70 @@ import "example.com/service/infrastructure/sql" // in domain
 
 ```go
 import "example.com/service/domain/ports"
+```
+
+## architecture/module-dependency-deny
+
+Importing a package from a denied module brings back code the project decided not to depend on.
+
+Importing a package from a denied module brings back code the project decided not to depend on.
+Replace the import with the alternative the reason names.
+
+Each denied-modules entry names a module path and the reason the report quotes. Every import of a
+package that belongs to a denied module is reported: a package belongs to a module when its import
+path equals the module path or continues it after a slash with an element other than a major-version
+suffix, so example.com/m/v2 is a module of its own. Overlapping module paths are rejected.
+
+architecture/import-boundary denies imports per package tree; this rule denies whole modules for
+every package, with one entry per module.
+
+Configured by [lint.policy] `denied-modules`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct imports are reported. A denied module that arrives through another dependency is not,
+  because policy rules see dependencies through export data, which omits imports used only in
+  function bodies.
+- Modules required in go.mod, and required-module checks, are not covered, because diagnostics
+  anchor in Go source.
+- A nested module under a denied module path, other than a major version, counts as part of the
+  denied module.
+- Imports keep their original path under a go.mod replace directive, so denying the replacement
+  module matches nothing.
+- Test files and external test packages are never analyzed, like every policy rule.
+- Diagnostics offer no fixes.
+
+### Example: Use the standard errors package
+
+**Incorrect**
+
+```go
+import "github.com/pkg/errors" // denied: use the standard errors package
+```
+
+**Correct**
+
+```go
+import "errors"
 ```
 
 ## atomic-update-assignment
@@ -6623,6 +6690,66 @@ counter.Label(string(userID))
 counter.Label(Bucket(userID))
 ```
 
+## obsolete-timer-drain
+
+detects the obsolete channel drain after time.Timer.Stop
+
+Before Go 1.23 a stopped timer could leave a stale value in its buffered channel, so code wrote if
+!t.Stop() { <-t.C } before reusing the timer. Since Go 1.23 the channel is unbuffered and the time
+package guarantees that a receive from t.C after Stop blocks rather than returning a stale value,
+and that Stop returns true while the timer is running and its value has not been received. With the
+default synchronous timer channels the drain is dead in the case it was written for; a non-blocking
+drain does nothing, and a blocking drain hangs forever when the value was already received.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-timer-drain` (`suggestion`): replace the if statement and its drain with the Stop call
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only an if statement without an initializer or else branch whose condition is !t.Stop() on a
+  time.Timer and whose body is exactly <-t.C, or a select with an empty case <-t.C and an empty
+  default, is recognized.
+- The timer must be the same variable, or the same field chain over one, in the condition and the
+  drain; a timer qualified by another package's name is not recognized.
+- The fix is a suggestion: a program built with GODEBUG asynctimerchan=1 restores the buffered
+  channel of Go 1.22 and earlier, where the drain still removes a stale value, and a blocking drain
+  removed by the fix could otherwise block forever.
+- A diagnostic has no automatic fix when removing the drain would discard a comment.
+
+### Example: Stop the timer without draining
+
+**Incorrect**
+
+```go
+if !timer.Stop() {
+	<-timer.C
+}
+timer.Reset(delay)
+```
+
+**Correct**
+
+```go
+timer.Stop()
+timer.Reset(delay)
+```
+
 ## overlapping-encoder-slices
 
 detects overlapping destination and source encoder buffers
@@ -8567,6 +8694,71 @@ if len(items) != 0 { t.Fatal("unexpected items") }
 
 ```go
 if len(items) != 0 { t.Fatalf("unexpected items: %v", items) }
+```
+
+## test-pairing
+
+requires each source file with functions to have a test file of the same name
+
+A project that keeps each source file's tests in a file of the same name can see untested code by
+its missing pair. The rule reports a non-test file foo.go that declares a function or method with a
+body, at the first such function, when the package directory has no foo_test.go in any build
+configuration. The test file may belong to the package or to its external test package. Files that
+only declare types, constants, or variables are not reported, and exclude-files lists base-name
+patterns, in path.Match syntax, of files that need no pair, such as doc.go or *_string.go.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `exclude-files` (`strings`; optional, default `[]`): base-name patterns, in path.Match syntax, of
+  source files that need no test file
+
+### Known limitations
+
+- The rule reports nothing when the analysis did not load every test variant, which includes editor
+  sessions and any run with an explicit file input, because a file query never loads the external
+  test package. A run that mixes package patterns with a file, such as ./... cmd/main.go, therefore
+  reports nothing for every package; run the package patterns alone to check pairing.
+- The report sits on the first function with a body, so a changed-code run does not report an
+  unchanged file whose test file was deleted.
+- Pairing is by file name only; a test file that exists but does not exercise its pair is accepted.
+- Directories are excluded with a [[lint.overrides]] entry that turns the rule off, not with
+  exclude-files.
+- An invalid exclude-files pattern fails the analysis when the rule runs, not when configuration
+  loads.
+- Generated files and packages with type errors are excluded.
+
+### Example: Add the test file of the same name
+
+**Incorrect**
+
+```go
+// parse.go
+func Parse(input string) (Value, error) { ... }
+// no parse_test.go
+```
+
+**Correct**
+
+```go
+// parse.go
+func Parse(input string) (Value, error) { ... }
+// parse_test.go
+func TestParse(t *testing.T) { ... }
 ```
 
 ## testing-goroutine-call
