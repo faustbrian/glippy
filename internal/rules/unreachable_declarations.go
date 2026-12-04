@@ -21,8 +21,9 @@ type declarationIndex struct {
 	groups map[mainReachabilityKey][]mainReachabilityKey
 	used map[mainReachabilityKey]bool
 	pending []declarationNode
-	// reflected holds the struct types whose fields reflection may read.
-	reflected map[*types.Struct]bool
+	// reflected holds the types already walked for fields that reflection
+	// or a public API's callers may read.
+	reflected map[types.Type]bool
 }
 
 type declarationNode struct {
@@ -50,7 +51,7 @@ func usedDeclarations(
 		nodes: make(map[mainReachabilityKey][]declarationNode),
 		groups: make(map[mainReachabilityKey][]mainReachabilityKey),
 		used: make(map[mainReachabilityKey]bool),
-		reflected: make(map[*types.Struct]bool),
+		reflected: make(map[types.Type]bool),
 	}
 	for _, view := range selected {
 		for _, file := range viewSyntax(view) {
@@ -70,7 +71,7 @@ func usedDeclarations(
 		for _, block := range function.Blocks {
 			for _, instruction := range block.Instrs {
 				if conversion, ok := instruction.(*ssa.MakeInterface); ok {
-					index.markReflectedFields(conversion.X.Type(), 0)
+					index.markReflectedFields(conversion.X.Type())
 				}
 			}
 		}
@@ -166,8 +167,8 @@ func (d *declarationIndex) indexFields(info *types.Info, structure *ast.StructTy
 }
 
 // markRoots marks what reachable function declarations refer to, the
-// exported declarations of a public package, and blank variable
-// initializers, which run whether or not anything reads them.
+// exported declarations of a public package, and package variable
+// initializers, which run whether or not anything reads the variable.
 func (d *declarationIndex) markRoots(
 	info *types.Info,
 	file *ast.File,
@@ -186,10 +187,10 @@ func (d *declarationIndex) markRoots(
 				library && ok && exportedAPIFunction(function) {
 				signature := function.Type().(*types.Signature)
 				for variable := range signature.Params().Variables() {
-					d.markReflectedFields(variable.Type(), 0)
+					d.markReflectedFields(variable.Type())
 				}
 				for variable := range signature.Results().Variables() {
-					d.markReflectedFields(variable.Type(), 0)
+					d.markReflectedFields(variable.Type())
 				}
 			}
 		case *ast.GenDecl:
@@ -200,6 +201,16 @@ func (d *declarationIndex) markRoots(
 						d.markAPI(info.Defs[typed.Name])
 					}
 				case *ast.ValueSpec:
+					// Package variable initializers run whether or not anything
+					// reads the variable.
+					if value.Tok == token.VAR {
+						for _, initializer := range typed.Values {
+							d.pending = append(
+								d.pending,
+								declarationNode{info, initializer},
+							)
+						}
+					}
 					for _, name := range typed.Names {
 						if name.Name == "_" {
 							d.mark(info.Defs[name])
@@ -220,7 +231,7 @@ func (d *declarationIndex) markAPI(object types.Object) {
 		return
 	}
 	d.mark(object)
-	d.markReflectedFields(object.Type(), 0)
+	d.markReflectedFields(object.Type())
 }
 
 // mark records an object as used and queues its declaration syntax, and for
@@ -250,28 +261,39 @@ func (d *declarationIndex) mark(object types.Object) {
 // pointers, arrays, slices, maps, and embedding, because a value converted to
 // an interface may be read by reflection, as encoders do, and a value that
 // crosses a public API may be read by its callers.
-func (d *declarationIndex) markReflectedFields(type_ types.Type, depth int) {
-	if type_ == nil || depth > 16 {
+func (d *declarationIndex) markReflectedFields(type_ types.Type) {
+	if type_ == nil || d.reflected[type_] {
 		return
 	}
+	d.reflected[type_] = true
 	switch value := type_.Underlying().(type) {
 	case *types.Pointer:
-		d.markReflectedFields(value.Elem(), depth + 1)
+		d.markReflectedFields(value.Elem())
 	case *types.Slice:
-		d.markReflectedFields(value.Elem(), depth + 1)
+		d.markReflectedFields(value.Elem())
 	case *types.Array:
-		d.markReflectedFields(value.Elem(), depth + 1)
+		d.markReflectedFields(value.Elem())
+	case *types.Chan:
+		d.markReflectedFields(value.Elem())
 	case *types.Map:
-		d.markReflectedFields(value.Elem(), depth + 1)
-	case *types.Struct:
-		if d.reflected[value] {
-			return
+		d.markReflectedFields(value.Key())
+		d.markReflectedFields(value.Elem())
+	case *types.Signature:
+		for variable := range value.Params().Variables() {
+			d.markReflectedFields(variable.Type())
 		}
-		d.reflected[value] = true
+		for variable := range value.Results().Variables() {
+			d.markReflectedFields(variable.Type())
+		}
+	case *types.Interface:
+		for method := range value.Methods() {
+			d.markReflectedFields(method.Type())
+		}
+	case *types.Struct:
 		for field := range value.Fields() {
 			if field.Exported() || field.Embedded() {
 				d.mark(field)
-				d.markReflectedFields(field.Type(), depth + 1)
+				d.markReflectedFields(field.Type())
 			}
 		}
 	}
@@ -285,9 +307,9 @@ func (d *declarationIndex) drain() {
 	}
 }
 
-// visit marks what one piece of syntax refers to: identifiers, the embedded
-// fields an implicit selection passes through, every field of an unkeyed
-// struct literal, and a method's receiver type.
+// visit marks what one piece of syntax refers to: identifiers, including a
+// method's receiver type and promoted fields, every field of an unkeyed
+// struct literal, and every field of both sides of a struct conversion.
 func (d *declarationIndex) visit(item declarationNode) {
 	info := item.info
 	ast.Inspect(
@@ -296,12 +318,10 @@ func (d *declarationIndex) visit(item declarationNode) {
 			switch value := node.(type) {
 			case *ast.Ident:
 				d.mark(info.Uses[value])
-			case *ast.SelectorExpr:
-				if selection, ok := info.Selections[value]; ok {
-					d.markSelectionPath(selection)
-				}
 			case *ast.CompositeLit:
-				structure, ok := info.TypeOf(value).Underlying().(*types.Struct)
+				structure, ok := unusedCoreType(
+					unusedDereference(info.TypeOf(value)),
+				).(*types.Struct)
 				if ok && len(value.Elts) != 0 {
 					if _, keyed := value.Elts[0].(*ast.KeyValueExpr); !keyed {
 						for field := range structure.Fields() {
@@ -329,35 +349,10 @@ func (d *declarationIndex) visit(item declarationNode) {
 						}
 					}
 				}
-			case *ast.FuncDecl:
-				if value.Recv != nil {
-					if function, ok := info.Defs[value.Name].(*types.Func); ok {
-						if receiver := receiverTypeName(function);
-							receiver != nil {
-							d.mark(receiver)
-						}
-					}
-				}
 			}
 			return true
 		},
 	)
-}
-
-// markSelectionPath marks the embedded fields an implicit selection passes
-// through before its final field or method.
-func (d *declarationIndex) markSelectionPath(selection *types.Selection) {
-	base := selection.Recv()
-	indices := selection.Index()
-	for _, position := range indices[:len(indices) - 1] {
-		structure, ok := unusedDereference(base).Underlying().(*types.Struct)
-		if !ok || position >= structure.NumFields() {
-			return
-		}
-		field := structure.Field(position)
-		d.mark(field)
-		base = field.Type()
-	}
 }
 
 // unreachableDeclarationFindings reports exported package-level types,
@@ -441,11 +436,28 @@ func unreachableDeclarationFindings(
 					if general.Tok == token.CONST {
 						kind = "constant"
 					}
-					for _, name := range value.Names {
-						if name.IsExported() && !isUsed(name.Pos()) {
-							if err := report(name, kind); err != nil {
-								return nil, err
+					for position, name := range value.Names {
+						if !name.IsExported() || isUsed(name.Pos()) {
+							continue
+						}
+						// A variable whose initializer calls something with
+						// possible side effects, such as a registration, may be
+						// kept for that effect.
+						if general.Tok == token.VAR &&
+							len(value.Values) != 0 {
+							initializer := value.Values[min(
+								position,
+								len(value.Values) - 1,
+							)]
+							if effectfulInitializer(
+								ctx.Info(),
+								initializer,
+							) {
+								continue
 							}
+						}
+						if err := report(name, kind); err != nil {
+							return nil, err
 						}
 					}
 				}
@@ -453,4 +465,41 @@ func unreachableDeclarationFindings(
 		}
 	}
 	return findings, nil
+}
+
+// effectfulInitializer reports whether an initializer calls anything other
+// than a conversion, a builtin, errors.New, or fmt.Errorf, outside function
+// literals, which do not run during initialization.
+func effectfulInitializer(info *types.Info, expression ast.Expr) bool {
+	effectful := false
+	ast.Inspect(
+		expression,
+		func(node ast.Node) bool {
+			if effectful {
+				return false
+			}
+			switch value := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.CallExpr:
+				callee := info.Types[value.Fun]
+				if callee.IsType() || callee.IsBuiltin() {
+					return true
+				}
+				var object types.Object
+				switch function := ast.Unparen(value.Fun).(type) {
+				case *ast.Ident:
+					object = info.Uses[function]
+				case *ast.SelectorExpr:
+					object = info.Uses[function.Sel]
+				}
+				if !exactPackageFunction(object, "errors", "New") &&
+					!exactPackageFunction(object, "fmt", "Errorf") {
+					effectful = true
+				}
+			}
+			return true
+		},
+	)
+	return effectful
 }

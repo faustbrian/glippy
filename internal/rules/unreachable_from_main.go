@@ -56,7 +56,7 @@ func (unreachableFromMainRule) Metadata() Metadata {
 			"Methods promoted into a generic exported type from an embedded internal type are not entry points, so they are reported when only that type's users could call them.",
 			"Configured roots declared only in test files are reported as unmatched while include-tests is off, because test files are then not loaded into the analysis.",
 			"A module nested below the application's path can import its internal packages; its public API counts as an entry point only when the load includes it, for example through a go.work workspace.",
-			"Only modules that contain a main package are judged, and the exported functions and methods of their public, non-main packages count as entry points, so internal code used only by that API is not reported.",
+			"Only modules that contain a main package are judged, and the exported functions and methods of their public, non-main packages, and the exported methods of every named type that API accepts or returns, count as entry points, so internal code used only by that API is not reported.",
 			"Packages with type errors anywhere in the program disable the rule for the load rather than risk reporting live code.",
 			"The whole program, including the standard library, is loaded from source and converted to SSA, which costs seconds on a large application.",
 			"A value converted to an interface counts as using every exported field of its struct type, because encoders and other reflection may read them; a compile-time assertion such as var _ I = (*T)(nil) counts as a use of I and T.",
@@ -493,35 +493,70 @@ func concreteRoots(function *ssa.Function) ([]*ssa.Function, []token.Pos) {
 }
 
 // exportedMethodRoots returns the concrete exported methods, including
-// promoted ones, of the exported types and type aliases a public package
-// declares.
+// promoted ones, of every named type a public package exposes: its exported
+// types and aliases and, transitively, the named types its exported
+// functions, variables, fields, and methods accept or return, since callers
+// in other modules can call methods on any of them.
 func exportedMethodRoots(program *ssa.Program, package_ *types.Package) []*ssa.Function {
 	roots := make([]*ssa.Function, 0)
-	scope := package_.Scope()
-	for _, name := range scope.Names() {
-		typeName, ok := scope.Lookup(name).(*types.TypeName)
-		if !ok || !typeName.Exported() {
-			continue
+	seen := make(map[types.Type]bool)
+	var expose func(types.Type)
+	expose = func(type_ types.Type) {
+		if type_ == nil || seen[type_] {
+			return
 		}
-		type_ := types.Unalias(typeName.Type())
-		if named, isNamed := type_.(*types.Named);
-			isNamed && named.TypeParams().Len() != 0 {
-			continue
-		}
-		if types.IsInterface(type_) {
-			continue
-		}
-		for _, receiver := range []types.Type{type_, types.NewPointer(type_)} {
-			methods := program.MethodSets.MethodSet(receiver)
-			for selection := range methods.Methods() {
-				if !selection.Obj().Exported() {
-					continue
-				}
-				// Methods of a non-generic type have no type parameters.
-				if method := program.MethodValue(selection); method != nil {
-					roots = append(roots, method)
+		seen[type_] = true
+		if named, ok := types.Unalias(type_).(*types.Named);
+			ok && named.TypeParams().Len() == 0 && !types.IsInterface(named) {
+			for _, receiver := range []types.Type{named, types.NewPointer(named)} {
+				for selection := range
+					program.MethodSets.MethodSet(receiver).Methods() {
+					if !selection.Obj().Exported() {
+						continue
+					}
+					if method := program.MethodValue(selection); method != nil {
+						roots = append(roots, method)
+						expose(method.Signature)
+					}
 				}
 			}
+		}
+		switch value := type_.Underlying().(type) {
+		case *types.Pointer:
+			expose(value.Elem())
+		case *types.Slice:
+			expose(value.Elem())
+		case *types.Array:
+			expose(value.Elem())
+		case *types.Chan:
+			expose(value.Elem())
+		case *types.Map:
+			expose(value.Key())
+			expose(value.Elem())
+		case *types.Signature:
+			for variable := range value.Params().Variables() {
+				expose(variable.Type())
+			}
+			for variable := range value.Results().Variables() {
+				expose(variable.Type())
+			}
+		case *types.Struct:
+			for field := range value.Fields() {
+				if field.Exported() || field.Embedded() {
+					expose(field.Type())
+				}
+			}
+		}
+	}
+	scope := package_.Scope()
+	for _, name := range scope.Names() {
+		object := scope.Lookup(name)
+		if !object.Exported() {
+			continue
+		}
+		switch object.(type) {
+		case *types.TypeName, *types.Var, *types.Func:
+			expose(object.Type())
 		}
 	}
 	return roots

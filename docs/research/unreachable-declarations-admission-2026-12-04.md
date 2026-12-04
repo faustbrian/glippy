@@ -47,7 +47,10 @@ used, and each exported field of a used struct type that is not used.
 ## Near Misses
 
 These do not report, and each has a fixture: a sentinel error a reachable
-method returns, a constant whose block has a used member, a type used only as
+method returns, a constant used by a registration variable's initializer, a
+struct nested twenty levels below a value passed to `json.Marshal`, fields of
+an elided `&T` composite literal, a type used only as a type argument, the
+methods of an internal type a public constructor returns, a constant whose block has a used member, a type used only as
 another used type's field, a field set by a keyed literal in reachable code,
 the fields of a struct passed to `json.Marshal`, the fields of a struct
 converted from another struct type, an interface and type named
@@ -61,7 +64,8 @@ A report means no reachable code, used declaration, or reflection boundary
 refers to the declaration. It can be wrong for the same reasons as the
 function reports: entry points RTA cannot see, other build configurations,
 and partial loads. Reflection that starts from a value never converted to an
-interface, such as `reflect.TypeFor[T]()` with no value, is not modelled.
+interface is not modelled, and a field that only an unseen reflection path
+reads is reported.
 
 ## Preset And Compatibility
 
@@ -71,7 +75,26 @@ documentation under the [compatibility policy](../compatibility-policy.md).
 
 ## Frequency, Cost, And Dogfood
 
-HIT_RESULTS
+A read-only run over the ten applications under the monorepo's `apps`
+directory and the ten `golib` modules with a main package found 357
+declaration reports: 167 types, 129 variables, 59 constants, and 2 fields.
+The applications hold 351 of them: track 131, postal 70, rate 57, ship 50,
+location 30, document 11, and forex 2. In `golib`, `go-openrpc` has 3 and
+`glippy`, `go-library-tools`, and `go-queue` one each. The function reports
+are unchanged by this extension: 453 in the applications and 25 in `golib`.
+
+Sampled reports are dead code: exported sentinel errors that nothing returns
+or compares, such as location's `ErrDiscoveryIdentityRetired` in each
+carrier's discovery store, and types whose only methods are themselves
+unreachable, such as location's legacy-import `Coordinator`. Two field
+reports remain, track's `CarrierEventStream.Carrier` and Glippy's
+`SourceMark.Offset`, both written but never read by reachable code. An
+earlier run reported a field set only through a struct conversion and a
+field of an elided-literal type; the contract now treats both as used. No
+defect was filed and no code was removed.
+
+The extension adds no measurable cost to the RTA run: the postal application
+takes 8.7 seconds with the rule selected, as before.
 
 The extra work is one walk over the syntax of reachable functions and used
 declarations, after the RTA run the rule already performs.

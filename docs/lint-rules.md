@@ -11146,8 +11146,8 @@ None.
 - A module nested below the application's path can import its internal packages; its public API
   counts as an entry point only when the load includes it, for example through a go.work workspace.
 - Only modules that contain a main package are judged, and the exported functions and methods of
-  their public, non-main packages count as entry points, so internal code used only by that API is
-  not reported.
+  their public, non-main packages, and the exported methods of every named type that API accepts or
+  returns, count as entry points, so internal code used only by that API is not reported.
 - Packages with type errors anywhere in the program disable the rule for the load rather than risk
   reporting live code.
 - The whole program, including the standard library, is loaded from source and converted to SSA,
@@ -11336,8 +11336,9 @@ None.
   have lost the only use.
 - A reference from another dead declaration still counts as a use, so only the outermost of two dead
   abstractions that mention each other is reported.
-- In a module with a main package, an exported generic function nothing calls is also reported by
-  unreachable-from-main when both rules are enabled.
+- In a module with a main package, an exported generic function nothing calls, an unused interface,
+  or a generic type never instantiated is also reported by unreachable-from-main when both rules are
+  enabled.
 - A reference inside the declaration itself, or inside the methods of a generic type, is not a use,
   because it cannot instantiate the declaration with a concrete type.
 - An interface counts as implemented when a package-level named type of its module or a module
