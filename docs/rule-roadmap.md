@@ -458,7 +458,7 @@ application monorepo and the reusable `go-*` modules.
 | 8 | `http-error-without-return` | API misuse | 0 |
 | 9 | `context-grows-in-loop` | Concurrency | 0 |
 | 10 | `unchecked-split-index` | Numeric safety | about 0 |
-| 11 | `string-rune-truncation` | Numeric safety | 9 |
+| 11 | `string-rune-truncation` | Numeric safety | 11 prod measured; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
 | 12 | `query-in-loop` | Resource lifetimes | 100 |
 | 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 121, lower bound |
 | 14 | `sleep-in-test` | Code smell | 258, tests only |
@@ -502,9 +502,9 @@ adopts. These candidates rank after the shortlist above:
 
 | Rank | Candidate | go-skills source | Group | Estimated hits |
 | ---: | --- | --- | --- | --- |
-| 14 | `shutdown-with-done-context` | `go/references/http.md` | correctness | 0, lower bound |
-| 15 | `timer-channel-len` | `go/references/concurrency.md` | correctness | 0 |
-| 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main` |
+| 14 | `shutdown-with-done-context` | `go/references/http.md` | correctness | 0, lower bound; admitted to suspicious, see [record](research/shutdown-with-done-context-rule-admission-2026-12-04.md) |
+| 15 | `timer-channel-len` | `go/references/concurrency.md` | correctness | 0; admitted to suspicious, see [record](research/timer-channel-len-rule-admission-2026-12-04.md) |
+| 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main`; admitted, see [record](research/exit-after-defer-rule-admission-2026-12-04.md) |
 | 17 | `obsolete-timer-drain` | `go/references/concurrency.md` | style | 4, plus 2 test |
 | 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3 |
 | 19 | `modernize` adapter | `go/SKILL.md`, `go/references/*.md` | migration | 1,368, upper bound |

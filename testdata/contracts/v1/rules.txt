@@ -43,6 +43,7 @@ errors-is-arguments	default=warn	presets=suspicious	tier=types	fixes=none
 exact-suffix-as-cutset	default=warn	presets=nursery	tier=types	fixes=unsafe
 excessive-nesting	default=warn	presets=complexity	tier=syntax	fixes=none
 exec-pipe-run	default=warn	presets=correctness	tier=types	fixes=none
+exit-after-defer	default=warn	presets=suspicious	tier=control-flow	fixes=none
 exported-api-documentation	default=warn	presets=restriction	tier=syntax	fixes=none
 failed-type-assertion-value	default=warn	presets=correctness	tier=ssa	fixes=none
 finalizer-captures-object	default=warn	presets=correctness	tier=ssa	fixes=none
@@ -134,11 +135,13 @@ security/sensitive-sink	default=warn	presets=policy	tier=types	fixes=none
 self-assignment	default=warn	presets=correctness	tier=types	fixes=suggestion
 shadowed-error	default=warn	presets=suspicious	tier=types	fixes=none
 shadowed-predeclared	default=warn	presets=pedantic	tier=types	fixes=none
+shutdown-with-done-context	default=warn	presets=suspicious	tier=types	fixes=none
 sql-transaction-not-completed	default=warn	presets=correctness	tier=control-flow	fixes=none
 sql-transaction-used-after-completion	default=warn	presets=correctness	tier=control-flow	fixes=none
 standard-library-version	default=warn	presets=correctness,migration	tier=types	fixes=none
 standard-method-signature	default=warn	presets=pedantic	tier=types	fixes=none
 string-range-rune-conversion	default=warn	presets=performance	tier=types	fixes=none
+string-rune-truncation	default=warn	presets=nursery	tier=types	fixes=none
 subsumed-condition	default=warn	presets=suspicious	tier=types	fixes=none
 suspicious-range	default=warn	presets=suspicious	tier=types	fixes=none
 suspicious-string-conversion	default=warn	presets=suspicious	tier=types	fixes=suggestion
@@ -150,6 +153,7 @@ time-duration-unit	default=warn	presets=suspicious	tier=types	fixes=none
 time-layout	default=warn	presets=correctness	tier=types	fixes=suggestion
 time-since	default=warn	presets=pedantic	tier=types	fixes=suggestion
 time-until	default=warn	presets=pedantic	tier=types	fixes=suggestion
+timer-channel-len	default=warn	presets=suspicious	tier=types	fixes=none
 too-many-lines	default=warn	presets=complexity	tier=syntax	fixes=none
 too-many-parameters	default=warn	presets=complexity	tier=syntax	fixes=none
 too-many-results	default=warn	presets=complexity	tier=syntax	fixes=none

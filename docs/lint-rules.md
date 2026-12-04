@@ -54,6 +54,7 @@ the documented compatibility policy.
 - [exact-suffix-as-cutset](#exact-suffix-as-cutset)
 - [excessive-nesting](#excessive-nesting)
 - [exec-pipe-run](#exec-pipe-run)
+- [exit-after-defer](#exit-after-defer)
 - [exported-api-documentation](#exported-api-documentation)
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [finalizer-captures-object](#finalizer-captures-object)
@@ -145,11 +146,13 @@ the documented compatibility policy.
 - [self-assignment](#self-assignment)
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
+- [shutdown-with-done-context](#shutdown-with-done-context)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
 - [standard-method-signature](#standard-method-signature)
 - [string-range-rune-conversion](#string-range-rune-conversion)
+- [string-rune-truncation](#string-rune-truncation)
 - [subsumed-condition](#subsumed-condition)
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
@@ -161,6 +164,7 @@ the documented compatibility policy.
 - [time-layout](#time-layout)
 - [time-since](#time-since)
 - [time-until](#time-until)
+- [timer-channel-len](#timer-channel-len)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
 - [too-many-results](#too-many-results)
@@ -2565,6 +2569,74 @@ stdout, _ := command.StdoutPipe()
 _ = command.Start()
 _, _ = io.ReadAll(stdout)
 _ = command.Wait()
+```
+
+## exit-after-defer
+
+detects os.Exit and log.Fatal calls that skip earlier defers
+
+os.Exit and the log.Fatal family end the process immediately without running deferred calls. When
+such a call is reachable after a defer statement in the same function, the deferred cleanup, such as
+flushing a writer, closing a file, stopping a signal handler, or releasing a lock, silently never
+runs. Return an error or exit code from a helper and call os.Exit from a function that holds no live
+defer.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `suspicious`, `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only exact os.Exit calls and log.Fatal, Fatalf, and Fatalln package or Logger method calls are
+  recognized; helpers that exit on the caller's behalf are not followed.
+- A defer counts when some control-flow path reaches the exit after the defer statement ran,
+  including through loop back edges; a deferred exit registered after another defer is reported too,
+  because deferred calls run last in, first out.
+- Defers and exits inside nested function literals belong to that literal, which is checked as its
+  own function.
+- No fix is offered because restructuring the exit path is a program decision.
+
+### Example: Exit from a function without live defers
+
+**Incorrect**
+
+```go
+func main() {
+	defer stop()
+	if err := serve(); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+**Correct**
+
+```go
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
+	defer stop()
+	return serve()
+}
 ```
 
 ## exported-api-documentation
@@ -7642,6 +7714,66 @@ limit := limits.Max
 return min(value, limit)
 ```
 
+## shutdown-with-done-context
+
+detects Shutdown calls that receive an already canceled context
+
+Graceful shutdown usually starts when a signal context is canceled. Passing that same context, or
+one derived from it with context.WithTimeout, WithDeadline, WithCancel, their Cause forms, or
+WithValue, to a Shutdown method hands it a context that is already done, so http.Server.Shutdown and
+similar methods return context.Canceled at once instead of draining in-flight work. Build the
+shutdown context from context.Background or context.WithoutCancel with its own timeout.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Functions containing goto are skipped, and a function literal only inherits contexts the enclosing
+  function never reassigns, because the literal may run later.
+- A context counts as done only inside a select case that receives from its Done channel, after a
+  statement that receives from its Done channel in an enclosing block, or when it is derived from
+  such a context; other proofs of cancellation, such as an Err check, are not followed.
+- Only local variables and parameters are tracked, and not those whose address is taken or that a
+  function literal assigns; contexts stored in fields or package variables, or passed through helper
+  functions, are not followed.
+- Any method or function named Shutdown whose first parameter is a context.Context is checked.
+- No fix is offered because the shutdown timeout is a program decision.
+
+### Example: Give Shutdown a fresh context
+
+**Incorrect**
+
+```go
+<-ctx.Done()
+return server.Shutdown(ctx)
+```
+
+**Correct**
+
+```go
+<-ctx.Done()
+shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+defer cancel()
+return server.Shutdown(shutdownCtx)
+```
+
 ## sql-transaction-not-completed
 
 detects database transactions left without commit or rollback
@@ -7912,6 +8044,79 @@ for _, runeValue := range []rune(text) { use(runeValue) }
 
 ```go
 for _, runeValue := range text { use(runeValue) }
+```
+
+## string-rune-truncation
+
+detects strings truncated to a byte length that can split a UTF-8 character
+
+Slicing a string indexes bytes, not characters. Truncating a string to a maximum length with s[:n]
+after checking len(s) > n cuts at byte n, which can fall inside a multi-byte UTF-8 sequence and
+leave an invalid trailing byte sequence. The broken text then shows as replacement characters, fails
+validation in JSON, protocol, or database layers that require valid UTF-8, or is rejected by a
+carrier or partner API. Truncate at a rune boundary instead, for example by moving the cut back
+while !utf8.RuneStart(s[n]), or count runes when the limit is in characters.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only truncations guarded by a direct len(s) comparison with the same bound are recognized: s[:n]
+  or s[len(s)-n:] inside if len(s) > n, or after an if len(s) <= n that returns or branches, and
+  s[:min(n, len(s))].
+- The bound must be the same constant, variable, field path, or arithmetic over those in the guard
+  and the slice; values that only hold ASCII, such as dates or hexadecimal digests, are still
+  reported and need a reasoned suppression.
+- A truncation whose if body or following statements use the unicode/utf8 package or
+  strings.ToValidUTF8 is not reported, because it may repair the cut, and neither is one guarded by
+  an if whose initializer assigns a strings or bytes index result or whose condition checks that
+  s[n] is an ASCII byte.
+- A truncation that is only compared, as an operand of == or !=, a switch tag with constant cases,
+  or an argument of strings.EqualFold, HasPrefix, or HasSuffix, is not reported, because a split
+  character only makes the comparison false; other uses that validate the cut afterwards are still
+  reported.
+- Package-level initializers are not checked.
+- Scanning stops at the first assignment to the string, the bound, or a variable either is built
+  from; a repair in an enclosing statement list after a nested block is not seen.
+- No fix is offered because whether the limit counts bytes or characters is a program decision.
+
+### Example: Cut at a rune boundary
+
+**Incorrect**
+
+```go
+if len(name) > maxName {
+	name = name[:maxName]
+}
+```
+
+**Correct**
+
+```go
+if len(name) > maxName {
+	cut := maxName
+	for cut > 0 && !utf8.RuneStart(name[cut]) {
+		cut--
+	}
+	name = name[:cut]
+}
 ```
 
 ## subsumed-condition
@@ -8210,7 +8415,9 @@ None.
 ### Known limitations
 
 - The rule reports nothing when the analysis did not load every test variant, which includes editor
-  sessions and runs on explicit files, because a file query never loads the external test package.
+  sessions and any run with an explicit file input, because a file query never loads the external
+  test package. A run that mixes package patterns with a file, such as ./... cmd/main.go, therefore
+  reports nothing for every package; run the package patterns alone to check pairing.
 - The report sits on the first function with a body, so a changed-code run does not report an
   unchanged file whose test file was deleted.
 - Pairing is by file name only; a test file that exists but does not exercise its pair is accepted.
@@ -8467,6 +8674,62 @@ deadline.Sub(time.Now())
 
 ```go
 time.Until(deadline)
+```
+
+## timer-channel-len
+
+detects len or cap of a time.Timer or time.Ticker channel
+
+Since Go 1.23 the channel of a time.Timer or time.Ticker is unbuffered: a value is delivered only
+when a receiver is ready, so len and cap of t.C always return zero. Code that polls len(t.C) to see
+whether the timer fired, or cap(t.C) to size a drain, never sees a pending tick. Receive from the
+channel in a select with a default case instead.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct len and cap calls on the C field of a time.Timer or time.Ticker are recognized; a
+  channel copied into another variable first is not followed.
+- A program built with GODEBUG asynctimerchan=1 restores the buffered channel of Go 1.22 and
+  earlier; the rule still reports, because that setting is a temporary compatibility switch.
+- No fix is offered because the replacement receive changes the code's control flow.
+
+### Example: Poll the timer with a non-blocking receive
+
+**Incorrect**
+
+```go
+if len(timer.C) > 0 {
+	return expired()
+}
+```
+
+**Correct**
+
+```go
+select {
+case <-timer.C:
+	return expired()
+default:
+}
 ```
 
 ## too-many-lines
