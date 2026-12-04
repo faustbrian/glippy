@@ -3714,6 +3714,81 @@ func TestLSPWorkspaceInvalidatesChangedDiskPackageSource(t *testing.T) {
 	}
 }
 
+// TestLSPWorkspaceInvalidatesPackageWhenSubdirectoriesChange covers the
+// directory listing that architecture/package-layout reads for required
+// subpackages: a new subdirectory reruns the cached package, and a new
+// non-Go file does not.
+func TestLSPWorkspaceInvalidatesPackageWhenSubdirectoriesChange(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/editor\n\ngo 1.26.0\n",
+	)
+	path := filepath.Join(root, "source.go")
+	sourceText := "package editor\n\nconst Value = 1\n"
+	writeChangedCLIFile(t, path, sourceText)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := 0
+	backend := &lspBackend{
+		registry: registry,
+		runPackageAnalysis: func(
+			ctx context.Context,
+			registry *rules.Registry,
+			task lintPackageTask,
+			overlay map[string][]byte,
+		) (analysis.PackageResult, error) {
+			runs++
+			return runPackageAnalysisWithOverlay(ctx, registry, task, overlay)
+		},
+	}
+	documents := []lsp.Document{
+		{
+			URI: "file://" + filepath.ToSlash(path),
+			Path: path,
+			Version: 1,
+			Text: []byte(sourceText),
+		},
+	}
+	analyze := func() {
+		t.Helper()
+		if _, err := backend.AnalyzeWorkspace(context.Background(), documents); err != nil {
+			t.Fatal(err)
+		}
+	}
+	analyze()
+	writeChangedCLIFile(t, filepath.Join(root, "notes.txt"), "not Go\n")
+	analyze()
+	if runs != 1 {
+		t.Fatalf("package runs after a non-Go file = %d, want the cached result", runs)
+	}
+	if err := os.Mkdir(filepath.Join(root, "model"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	analyze()
+	if err := os.Remove(filepath.Join(root, "model")); err != nil {
+		t.Fatal(err)
+	}
+	analyze()
+	if runs != 3 {
+		t.Fatalf("package runs = %d, want a rerun after each subdirectory change", runs)
+	}
+}
+
+func TestLSPGoDirectoryDigestReturnsListingErrors(t *testing.T) {
+	t.Parallel()
+
+	_, err := lspGoDirectoryDigest(filepath.Join(t.TempDir(), "missing"))
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("lspGoDirectoryDigest() error = %v", err)
+	}
+}
+
 func TestLSPWorkspacePackageCacheRetainsMostRecentBoundedEntries(t *testing.T) {
 	t.Parallel()
 

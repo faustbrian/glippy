@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -44,6 +46,7 @@ type compiledLayout struct {
 	pattern policy.PackagePattern
 	required []string
 	optional []string
+	requiredSubpackages []string
 	subpackages []string
 	closed bool
 	contents []compiledContent
@@ -105,6 +108,12 @@ func compileLayout(entry policy.PackageLayoutPolicy) (compiledLayout, error) {
 		}{
 			{"required-files", entry.RequiredFiles, &layout.required, true},
 			{"optional-files", entry.OptionalFiles, &layout.optional, true},
+			{
+				"required-subpackages",
+				entry.RequiredSubpackages,
+				&layout.requiredSubpackages,
+				false,
+			},
 			{"subpackages", entry.Subpackages, &layout.subpackages, false},
 		} {
 		if len(list.values) > maxEntries {
@@ -139,14 +148,20 @@ func compileLayout(entry policy.PackageLayoutPolicy) (compiledLayout, error) {
 		}
 		layout.contents = append(layout.contents, compiled)
 	}
-	if !layout.closed && len(layout.required) == 0 && len(layout.contents) == 0 {
+	if !layout.closed &&
+		len(layout.required) == 0 &&
+		len(layout.requiredSubpackages) == 0 &&
+		len(layout.contents) == 0 {
 		return compiledLayout{}, errors.New(
-			"layout has no enforceable policy; set required-files, contents, or closed",
+			"layout has no enforceable policy; set required-files, required-subpackages, contents, or closed",
 		)
 	}
-	if pattern.Tree() && (layout.closed || len(layout.required) != 0) {
+	if pattern.Tree() &&
+		(layout.closed ||
+			len(layout.required) != 0 ||
+			len(layout.requiredSubpackages) != 0) {
 		return compiledLayout{}, errors.New(
-			"a /... pattern takes only contents; required-files and closed apply to one package level",
+			"a /... pattern takes only contents; required-files, required-subpackages, and closed apply to one package level",
 		)
 	}
 	if !layout.closed && (len(layout.optional) != 0 || len(layout.subpackages) != 0) {
@@ -295,12 +310,78 @@ func checkLayout(pass *analysis.Pass, layout compiledLayout, files []packageFile
 			}
 		}
 	}
+	if err := checkRequiredSubpackages(pass, layout, captured, files[0]); err != nil {
+		return err
+	}
 	for _, content := range layout.contents {
 		if err := checkContent(pass, content, captured, files); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// checkRequiredSubpackages reports each required-subpackages pattern that
+// matches no subdirectory of the package's directory. Any directory the go
+// command could hold a package in counts, with or without Go files of its
+// own, so a required subpackage may hold only deeper packages. Directory
+// listings are part of the editor's result-cache identity, which is the only
+// cache that holds policy diagnostics, so a new subdirectory reruns the
+// rule.
+func checkRequiredSubpackages(
+	pass *analysis.Pass,
+	layout compiledLayout,
+	captured string,
+	first packageFile,
+) error {
+	if len(layout.requiredSubpackages) == 0 {
+		return nil
+	}
+	directory := filepath.Dir(first.path)
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return fmt.Errorf("list package directory %s: %w", directory, err)
+	}
+	subdirectories := packageSubdirectories(entries)
+	for _, pattern := range expand(layout.requiredSubpackages, captured) {
+		if slices.ContainsFunc(
+			subdirectories,
+			func(name string) bool {
+				matched, _ := path.Match(pattern, name)
+				return matched
+			},
+		) {
+			continue
+		}
+		reportAt(
+			pass,
+			first.syntax.Name,
+			"%s: package %s has no subpackage directory matching %s, as layout %s requires",
+			ruleID,
+			pass.Pkg.Path(),
+			pattern,
+			layout.pattern,
+		)
+	}
+	return nil
+}
+
+// packageSubdirectories returns the names of the directories that can hold a
+// package path segment. The go command ignores directories whose names begin
+// with a dot or an underscore, and directories named testdata.
+func packageSubdirectories(entries []fs.DirEntry) []string {
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() ||
+			strings.HasPrefix(name, ".") ||
+			strings.HasPrefix(name, "_") ||
+			name == "testdata" {
+			continue
+		}
+		names = append(names, name)
+	}
+	return names
 }
 
 func checkContent(
@@ -369,7 +450,8 @@ func checkSubpackage(pass *analysis.Pass, layout compiledLayout, first packageFi
 		if !ok {
 			continue
 		}
-		if matchesAny(expand(layout.subpackages, captured), segments[depth]) {
+		allowed := slices.Concat(layout.requiredSubpackages, layout.subpackages)
+		if matchesAny(expand(allowed, captured), segments[depth]) {
 			return
 		}
 		reportAt(

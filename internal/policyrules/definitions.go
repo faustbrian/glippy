@@ -264,11 +264,13 @@ var definitions = []definition{
 			"which files and subpackages a package has and what its files contain.",
 		documentation: "Each package-layouts entry names a package pattern, as in forbidden-types, " +
 			"and the layout of matching packages. required-files lists Go file-name patterns, in " +
-			"path.Match syntax, that must each match a Go file of the package. A closed layout " +
+			"path.Match syntax, that must each match a Go file of the package. " +
+			"required-subpackages lists directory-name patterns that must each match a " +
+			"subdirectory of the package, with or without Go files of its own. A closed layout " +
 			"also reports every Go file that matches neither required-files nor optional-files, " +
 			"and every package below a matching package whose next path segment matches no " +
-			"subpackages pattern, even through directories without Go files; that package " +
-			"reports itself. Each contents entry selects Go files by pattern and lists text each " +
+			"required-subpackages or subpackages pattern, even through directories without Go " +
+			"files; that package reports itself. Each contents entry selects Go files by pattern and lists text each " +
 			"must contain (require) or must not contain (deny). In every file, subpackage, and " +
 			"text value, {package} stands for the segment the pattern captured. A /... pattern " +
 			"takes only contents entries.",
@@ -280,8 +282,11 @@ var definitions = []definition{
 			Correct: "// example.com/app/users holds users.go only",
 		},
 		limitations: []string{
-			"Missing required subpackages are not reported, because a package's analysis does not " +
-				"list its directory; only unexpected subpackages of a closed layout are.",
+			"A missing required subpackage is reported only when the matching package has a Go " +
+				"file of its own, because the report anchors there.",
+			"Directories whose names begin with a dot or an underscore, and testdata directories, " +
+				"never satisfy required-subpackages, because the go command ignores them; an empty " +
+				"directory does.",
 			"Only Go files the analysis compiles are checked: test files, files excluded by build " +
 				"constraints, non-Go files, and, with cgo enabled, files that import C are neither " +
 				"required nor reported.",

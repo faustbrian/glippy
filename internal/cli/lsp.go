@@ -686,6 +686,11 @@ func lspWorkspaceFilesystemCurrent(entry lspWorkspacePackageEntry) bool {
 	return true
 }
 
+// lspGoDirectoryDigest identifies the Go file names and the subdirectory
+// names of a source directory. Subdirectories are part of the identity
+// because architecture/package-layout reports required subpackages from the
+// package directory's listing, so a new or removed subdirectory must rerun a
+// cached package.
 func lspGoDirectoryDigest(directory string) (cache.Digest, error) {
 	entries, err := os.ReadDir(directory)
 	if err != nil {
@@ -693,7 +698,10 @@ func lspGoDirectoryDigest(directory string) (cache.Digest, error) {
 	}
 	names := make([]string, 0)
 	for _, entry := range entries {
-		if filepath.Ext(entry.Name()) == ".go" {
+		switch {
+		case entry.IsDir():
+			names = append(names, entry.Name() + "/")
+		case filepath.Ext(entry.Name()) == ".go":
 			names = append(names, entry.Name())
 		}
 	}
