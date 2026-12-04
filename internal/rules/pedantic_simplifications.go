@@ -934,7 +934,7 @@ func (unnecessaryFormatRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unnecessary-format",
 		Summary: "detects formatting calls whose constant format contains no directives",
-		Documentation: "fmt.Sprintf adds parsing and formatting machinery only when its format contains directives. A compile-time constant format with no percent sign and no formatting arguments is already the complete result string. It covers the fmt.Sprintf form of Staticcheck's S1039; fmt.Sprint with a single string literal is not reported.",
+		Documentation: "fmt.Sprintf adds parsing and formatting machinery only when its format contains directives. A compile-time constant format with no percent sign and no formatting arguments is already the complete result string. It covers the fmt.Sprintf form of Staticcheck's S1039; sprint-of-literal reports the fmt.Sprint form.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",

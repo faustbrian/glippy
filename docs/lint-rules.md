@@ -216,6 +216,8 @@ the documented compatibility policy.
 - [sleep-in-test](#sleep-in-test)
 - [sort-wrapper-call](#sort-wrapper-call)
 - [split-declaration-assignment](#split-declaration-assignment)
+- [sprint-of-literal](#sprint-of-literal)
+- [sprintf-of-stringer](#sprintf-of-stringer)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
@@ -12271,6 +12273,117 @@ timeout = defaultTimeout
 var timeout time.Duration = defaultTimeout
 ```
 
+## sprint-of-literal
+
+detects fmt.Sprint calls whose only argument is a string literal
+
+fmt.Sprint with a single string operand returns that string unchanged. Called with a string literal,
+it only adds a call and the formatting machinery around a value already written in the source. It
+covers the fmt.Sprint form of Staticcheck's S1039; unnecessary-format covers the fmt.Sprintf form.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `performance`
+
+### Fixes
+
+- `use-string-literal` (`safe`): replace fmt.Sprint("text") with "text"
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a call to the standard library fmt.Sprint whose single argument is a string literal, possibly
+  parenthesized, is reported, as in Staticcheck. String variables and constants are not reported,
+  because fmt.Sprint(s) is sometimes used to copy a substring.
+- The literal is a constant while the call is not, so in a few places the replacement could stop
+  compiling, for example as a duplicate switch case or map key, or indexed out of range. The fix is
+  offered only when the call is an assigned or declared value, a return result, a send value, an
+  argument to a function call other than a built-in or a conversion, or a composite literal element
+  value; elsewhere the call is reported without a fix.
+- The fix is withheld when replacing the call would remove a comment.
+
+### Example: Use the literal directly
+
+**Incorrect**
+
+```go
+label := fmt.Sprint("ready")
+```
+
+**Correct**
+
+```go
+label := "ready"
+```
+
+## sprintf-of-stringer
+
+detects fmt.Sprintf("%s", x) calls where x has a String method
+
+fmt.Sprintf with the exact format %s and one argument that implements fmt.Stringer prints the result
+of the argument's String method. Calling String directly says the same thing without the formatting
+machinery. It covers the fmt.Stringer form of Staticcheck's S1025; unnecessary-sprintf covers the
+string and byte-slice forms.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `performance`
+
+### Fixes
+
+- `call-string-method` (`suggestion`): replace fmt.Sprintf("%s", x) with x.String()
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the standard library fmt.Sprintf function with one compile-time %s format and one argument is
+  checked. Arguments that implement fmt.Formatter, reflect.Value, and type parameters are not
+  reported, as in Staticcheck.
+- An argument that also implements error is reported without a fix: fmt prints its Error method for
+  %s, so x.String() could return different text. Staticcheck offers the String fix there.
+- Arguments whose static type is an interface or a pointer are reported without a fix, because the
+  value may be nil, or its dynamic type may implement error or fmt.Formatter, and fmt then prints
+  something else instead of calling String.
+- The fix is a suggestion rather than a safe fix because fmt recovers a panic inside String and
+  prints it, while a direct call lets the panic propagate.
+- The suggestion is withheld when replacing the call would remove a comment.
+
+### Example: Call the String method
+
+**Incorrect**
+
+```go
+text := fmt.Sprintf("%s", status)
+```
+
+**Correct**
+
+```go
+text := status.String()
+```
+
 ## sql-transaction-not-completed
 
 detects database transactions left without commit or rollback
@@ -14476,8 +14589,8 @@ detects formatting calls whose constant format contains no directives
 
 fmt.Sprintf adds parsing and formatting machinery only when its format contains directives. A
 compile-time constant format with no percent sign and no formatting arguments is already the
-complete result string. It covers the fmt.Sprintf form of Staticcheck's S1039; fmt.Sprint with a
-single string literal is not reported.
+complete result string. It covers the fmt.Sprintf form of Staticcheck's S1039; sprint-of-literal
+reports the fmt.Sprint form.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -14528,8 +14641,8 @@ detects fmt.Sprintf calls that only reproduce a string value
 
 fmt.Sprintf with the exact format %s is unnecessary when its only argument is already a string, has
 a string underlying type, or is a byte slice. Direct use or conversion is clearer and avoids the
-formatting machinery. It covers Staticcheck's S1025, except for fmt.Stringer values, which
-Staticcheck rewrites to x.String().
+formatting machinery. It covers Staticcheck's S1025 except for fmt.Stringer values, which
+sprintf-of-stringer reports.
 
 - Default severity: `warn`
 - Presets: `pedantic`

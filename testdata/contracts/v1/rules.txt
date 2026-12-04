@@ -205,6 +205,8 @@ single-case-select	default=warn	presets=style	tier=types	fixes=safe
 sleep-in-test	default=warn	presets=pedantic	tier=types	fixes=none
 sort-wrapper-call	default=warn	presets=style	tier=types	fixes=safe
 split-declaration-assignment	default=warn	presets=style	tier=types	fixes=safe
+sprint-of-literal	default=warn	presets=style	tier=types	fixes=safe
+sprintf-of-stringer	default=warn	presets=style	tier=types	fixes=suggestion
 sql-transaction-not-completed	default=warn	presets=correctness	tier=control-flow	fixes=none
 sql-transaction-used-after-completion	default=warn	presets=correctness	tier=control-flow	fixes=none
 standard-library-version	default=warn	presets=correctness,migration	tier=types	fixes=none

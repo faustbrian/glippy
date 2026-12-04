@@ -16,6 +16,21 @@ import (
 // has more than one file or when the coordinator rejects a selected fix.
 func applyAllSafeFixes(t *testing.T, result analysis.PackageResult) string {
 	t.Helper()
+	return applyFixesWithPolicy(t, result, false)
+}
+
+// applyAllSuggestedFixes is applyAllSafeFixes with suggestion fixes allowed.
+func applyAllSuggestedFixes(t *testing.T, result analysis.PackageResult) string {
+	t.Helper()
+	return applyFixesWithPolicy(t, result, true)
+}
+
+func applyFixesWithPolicy(
+	t *testing.T,
+	result analysis.PackageResult,
+	allowSuggestion bool,
+) string {
+	t.Helper()
 	if len(result.Files) != 1 {
 		t.Fatalf("fix result has %d files", len(result.Files))
 	}
@@ -40,6 +55,7 @@ func applyAllSafeFixes(t *testing.T, result analysis.PackageResult) string {
 		file,
 		selections,
 		fixengine.Options{
+			AllowSuggestion: allowSuggestion,
 			Format: glippyformat.Options{Width: 100, TabWidth: 8, FitBudget: 10_000},
 		},
 	)
