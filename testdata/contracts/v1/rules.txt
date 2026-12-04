@@ -4,6 +4,7 @@ api/forbidden-call	default=warn	presets=policy	tier=types	fixes=none
 api/interface-naming	default=warn	presets=policy	tier=types	fixes=none
 api/interface-placement	default=warn	presets=policy	tier=types	fixes=none
 append-no-values	default=warn	presets=correctness	tier=types	fixes=none
+architecture/import-boundary	default=warn	presets=policy	tier=types	fixes=none
 atomic-update-assignment	default=warn	presets=correctness	tier=types	fixes=none
 bad-bit-mask	default=warn	presets=correctness	tier=types	fixes=none
 blank-error-discard	default=warn	presets=restriction	tier=types	fixes=none
