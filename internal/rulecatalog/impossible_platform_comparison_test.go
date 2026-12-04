@@ -15,6 +15,15 @@ import (
 )
 
 var impossiblePlatformFixtures = map[string]string{
+	"a_b_linux_amd64.go": `package pkg
+
+import "runtime"
+
+func pair() {
+	if runtime.GOOS == "windows" {
+	}
+}
+`,
 	"dot_linux.go": `package pkg
 
 import . "runtime"
@@ -374,6 +383,7 @@ func TestImpossiblePlatformComparisonReportsStaticcheckPositives(t *testing.T) {
 			"amd64",
 			[]string{"custom"},
 			[]string{
+				"a_b_linux_amd64.go: due to the file's build constraints, runtime.GOOS will never equal \"windows\"",
 				"arch_amd64.go: due to the file's build constraints, runtime.GOARCH will never equal \"arm64\"",
 				"both_linux.go: due to the file's build constraints, runtime.GOOS will never equal \"windows\"",
 				"complex.go: due to the file's build constraints, runtime.GOOS will never equal \"darwin\"",
