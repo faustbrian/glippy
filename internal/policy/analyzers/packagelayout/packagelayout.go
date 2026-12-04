@@ -1,0 +1,397 @@
+// Package packagelayout checks the files, subpackages, and file contents of
+// packages that match a structural package pattern.
+package packagelayout
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"go/ast"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/go/analysis"
+
+	"github.com/faustbrian/glippy/internal/policy"
+	shared "github.com/faustbrian/glippy/internal/policy/upstream/analysis"
+)
+
+const ruleID = "architecture/package-layout"
+
+// maxEntries bounds the configured layouts and each layout's lists.
+const maxEntries = 1024
+
+// Rule is the stable metadata for package layout policy.
+var Rule = shared.Rule{
+	ID: ruleID,
+	Category: shared.CategoryArchitecture,
+	Severity: shared.SeverityError,
+	DefaultStatus: shared.StatusAdvisory,
+	Rationale: "Code outside the agreed package layout scatters responsibilities that the layout keeps in known places.",
+	Remediation: "Move or rename the code to fit the configured layout, or change the layout deliberately.",
+	IntroducedVersion: "1.2.0",
+}
+
+type compiledContent struct {
+	files string
+	require []string
+	deny []string
+}
+
+type compiledLayout struct {
+	pattern policy.PackagePattern
+	required []string
+	optional []string
+	subpackages []string
+	closed bool
+	contents []compiledContent
+}
+
+type packageFile struct {
+	name string
+	path string
+	syntax *ast.File
+}
+
+// New validates the package-layouts policy and constructs an analyzer.
+func New(entries []policy.PackageLayoutPolicy) (*analysis.Analyzer, error) {
+	if len(entries) > maxEntries {
+		return nil, fmt.Errorf("package-layouts accepts at most %d entries", maxEntries)
+	}
+	layouts := make([]compiledLayout, 0, len(entries))
+	for index, entry := range entries {
+		layout, err := compileLayout(entry)
+		if err != nil {
+			return nil, fmt.Errorf("package-layouts entry %d: %w", index, err)
+		}
+		layouts = append(layouts, layout)
+	}
+	return &analysis.Analyzer{
+		Name: "packagelayout",
+		Doc: Rule.Rationale,
+		Run: func(pass *analysis.Pass) (any, error) {
+			if len(layouts) == 0 {
+				return nil, nil
+			}
+			files := packageFiles(pass)
+			if len(files) == 0 {
+				return nil, nil
+			}
+			for _, layout := range layouts {
+				if err := checkLayout(pass, layout, files); err != nil {
+					return nil, err
+				}
+				checkSubpackage(pass, layout, files[0])
+			}
+			return nil, nil
+		},
+	}, nil
+}
+
+func compileLayout(entry policy.PackageLayoutPolicy) (compiledLayout, error) {
+	pattern, err := policy.ParsePackagePattern(entry.Pattern)
+	if err != nil {
+		return compiledLayout{}, fmt.Errorf("pattern %q: %w", entry.Pattern, err)
+	}
+	layout := compiledLayout{pattern: pattern, closed: entry.Closed}
+	for _, list := range
+		[]struct {
+			key string
+			values []string
+			target *[]string
+			goFile bool
+		}{
+			{"required-files", entry.RequiredFiles, &layout.required, true},
+			{"optional-files", entry.OptionalFiles, &layout.optional, true},
+			{"subpackages", entry.Subpackages, &layout.subpackages, false},
+		} {
+		if len(list.values) > maxEntries {
+			return compiledLayout{}, fmt.Errorf(
+				"%s accepts at most %d entries",
+				list.key,
+				maxEntries,
+			)
+		}
+		for _, value := range list.values {
+			if err := validateName(value, pattern, list.goFile); err != nil {
+				return compiledLayout{}, fmt.Errorf(
+					"%s %q: %w",
+					list.key,
+					value,
+					err,
+				)
+			}
+		}
+		*list.target = slices.Clone(list.values)
+	}
+	if len(entry.Contents) > maxEntries {
+		return compiledLayout{}, fmt.Errorf(
+			"contents accepts at most %d entries",
+			maxEntries,
+		)
+	}
+	for index, content := range entry.Contents {
+		compiled, err := compileContent(content, pattern)
+		if err != nil {
+			return compiledLayout{}, fmt.Errorf("contents entry %d: %w", index, err)
+		}
+		layout.contents = append(layout.contents, compiled)
+	}
+	if !layout.closed && len(layout.required) == 0 && len(layout.contents) == 0 {
+		return compiledLayout{}, errors.New(
+			"layout has no enforceable policy; set required-files, contents, or closed",
+		)
+	}
+	if pattern.Tree() && (layout.closed || len(layout.required) != 0) {
+		return compiledLayout{}, errors.New(
+			"a /... pattern takes only contents; required-files and closed apply to one package level",
+		)
+	}
+	if !layout.closed && (len(layout.optional) != 0 || len(layout.subpackages) != 0) {
+		return compiledLayout{}, errors.New(
+			"optional-files and subpackages only apply to a closed layout",
+		)
+	}
+	return layout, nil
+}
+
+func compileContent(
+	content policy.PackageLayoutContentPolicy,
+	pattern policy.PackagePattern,
+) (compiledContent, error) {
+	if err := validateName(content.Files, pattern, true); err != nil {
+		return compiledContent{}, fmt.Errorf("files %q: %w", content.Files, err)
+	}
+	if len(content.Require) == 0 && len(content.Deny) == 0 {
+		return compiledContent{}, errors.New("contents entry needs require or deny text")
+	}
+	if len(content.Require) > maxEntries || len(content.Deny) > maxEntries {
+		return compiledContent{}, fmt.Errorf(
+			"require and deny accept at most %d entries",
+			maxEntries,
+		)
+	}
+	for _, text := range slices.Concat(content.Require, content.Deny) {
+		if text == "" {
+			return compiledContent{}, errors.New(
+				"require and deny text must not be empty",
+			)
+		}
+		if strings.Contains(text, policy.PackagePlaceholder) && !pattern.Captures() {
+			return compiledContent{}, fmt.Errorf(
+				"text %q names {package}, which the layout pattern does not capture",
+				text,
+			)
+		}
+	}
+	return compiledContent{
+		files: content.Files,
+		require: slices.Clone(content.Require),
+		deny: slices.Clone(content.Deny),
+	}, nil
+}
+
+// validateName checks one file or subpackage name pattern. File patterns
+// must end in .go, because the rule sees only Go files.
+func validateName(name string, pattern policy.PackagePattern, goFile bool) error {
+	if name == "" || strings.Contains(name, "/") {
+		return errors.New("must be a non-empty name without a slash")
+	}
+	if goFile && !strings.HasSuffix(name, ".go") {
+		return errors.New("must end in .go, because only Go files are checked")
+	}
+	if strings.Contains(name, policy.PackagePlaceholder) && !pattern.Captures() {
+		return errors.New("names {package}, which the layout pattern does not capture")
+	}
+	if _, err := path.Match(strings.ReplaceAll(name, policy.PackagePlaceholder, "x"), "");
+		err != nil {
+		return fmt.Errorf("is not a valid path.Match pattern: %w", err)
+	}
+	return nil
+}
+
+func packageFiles(pass *analysis.Pass) []packageFile {
+	files := make([]packageFile, 0, len(pass.Files))
+	for _, syntax := range pass.Files {
+		filename := pass.Fset.File(syntax.Pos()).Name()
+		// An augmented test variant stands in for a package whose ordinary
+		// variant was not loaded; its test files are not part of the layout.
+		if strings.HasSuffix(filename, "_test.go") {
+			continue
+		}
+		files = append(
+			files,
+			packageFile{name: filepath.Base(filename), path: filename, syntax: syntax},
+		)
+	}
+	slices.SortFunc(
+		files,
+		func(left, right packageFile) int {
+			return strings.Compare(left.name, right.name)
+		},
+	)
+	return files
+}
+
+// expand substitutes the captured segment into each name pattern.
+func expand(names []string, captured string) []string {
+	expanded := make([]string, len(names))
+	for index, name := range names {
+		expanded[index] = strings.ReplaceAll(name, policy.PackagePlaceholder, captured)
+	}
+	return expanded
+}
+
+// matchesAny reports whether name matches one of the validated patterns.
+func matchesAny(patterns []string, name string) bool {
+	return slices.ContainsFunc(
+		patterns,
+		func(pattern string) bool {
+			matched, _ := path.Match(pattern, name)
+			return matched
+		},
+	)
+}
+
+func checkLayout(pass *analysis.Pass, layout compiledLayout, files []packageFile) error {
+	captured, ok := layout.pattern.Match(pass.Pkg.Path())
+	if !ok {
+		return nil
+	}
+	required := expand(layout.required, captured)
+	for _, pattern := range required {
+		if !slices.ContainsFunc(
+			files,
+			func(file packageFile) bool {
+				matched, _ := path.Match(pattern, file.name)
+				return matched
+			},
+		) {
+			reportAt(
+				pass,
+				files[0].syntax.Name,
+				"%s: package %s has no file matching %s, as layout %s requires",
+				ruleID,
+				pass.Pkg.Path(),
+				pattern,
+				layout.pattern,
+			)
+		}
+	}
+	if layout.closed {
+		expected := slices.Concat(required, expand(layout.optional, captured))
+		for _, file := range files {
+			if !matchesAny(expected, file.name) {
+				reportAt(
+					pass,
+					file.syntax.Name,
+					"%s: %s is not a file that closed layout %s expects",
+					ruleID,
+					file.name,
+					layout.pattern,
+				)
+			}
+		}
+	}
+	for _, content := range layout.contents {
+		if err := checkContent(pass, content, captured, files); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkContent(
+	pass *analysis.Pass,
+	content compiledContent,
+	captured string,
+	files []packageFile,
+) error {
+	glob := strings.ReplaceAll(content.files, policy.PackagePlaceholder, captured)
+	for _, file := range files {
+		if matched, _ := path.Match(glob, file.name); !matched {
+			continue
+		}
+		text, err := pass.ReadFile(file.path)
+		if err != nil {
+			return err
+		}
+		for _, required := range expand(content.require, captured) {
+			if !bytes.Contains(text, []byte(required)) {
+				reportAt(
+					pass,
+					file.syntax.Name,
+					"%s: %s must contain %q",
+					ruleID,
+					file.name,
+					required,
+				)
+			}
+		}
+		tokenFile := pass.Fset.File(file.syntax.Pos())
+		for _, denied := range expand(content.deny, captured) {
+			offset := bytes.Index(text, []byte(denied))
+			if offset < 0 {
+				continue
+			}
+			pass.Report(
+				analysis.Diagnostic{
+					Pos: tokenFile.Pos(offset),
+					End: tokenFile.Pos(offset + len(denied)),
+					Message: fmt.Sprintf(
+						"%s: %s must not contain %q",
+						ruleID,
+						file.name,
+						denied,
+					),
+				},
+			)
+		}
+	}
+	return nil
+}
+
+// checkSubpackage reports the analyzed package when one of its ancestors
+// matches a closed layout and the next path segment below that ancestor
+// matches no subpackages pattern, so a closed layout's descendants are
+// checked without listing directories, even through directories without Go
+// files. The shallowest such ancestor is reported.
+func checkSubpackage(pass *analysis.Pass, layout compiledLayout, first packageFile) {
+	if !layout.closed {
+		return
+	}
+	segments := strings.Split(pass.Pkg.Path(), "/")
+	for depth := 1; depth < len(segments); depth++ {
+		ancestor := strings.Join(segments[:depth], "/")
+		captured, ok := layout.pattern.Match(ancestor)
+		if !ok {
+			continue
+		}
+		if matchesAny(expand(layout.subpackages, captured), segments[depth]) {
+			return
+		}
+		reportAt(
+			pass,
+			first.syntax.Name,
+			"%s: package %s is under %s, which closed layout %s does not expect in %s",
+			ruleID,
+			pass.Pkg.Path(),
+			segments[depth],
+			layout.pattern,
+			ancestor,
+		)
+		return
+	}
+}
+
+func reportAt(pass *analysis.Pass, node ast.Node, format string, arguments ...any) {
+	pass.Report(
+		analysis.Diagnostic{
+			Pos: node.Pos(),
+			End: node.End(),
+			Message: fmt.Sprintf(format, arguments...),
+		},
+	)
+}

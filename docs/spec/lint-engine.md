@@ -40,7 +40,14 @@ architecture-specific type sizes, and file set, while marking only files
 canonically owned by that package and admitted by the rule's generated-file
 policy as reporter targets. This allows an augmented test package to inspect
 production declarations without duplicating production diagnostics; its
-test-only files remain its targets.
+test-only files remain its targets. The context MUST also report whether the
+load included every test variant of its packages, which a load with any
+`file=` query never does because such a query omits external test packages,
+even when other patterns in the same load are package patterns, and, when it did, the absolute
+paths of every
+`_test.go` file that any loaded package variant lists, in any build
+configuration, in the directories of the package's files, so a production
+package can see its test files without owning them.
 
 A package-wide finding MUST bind to a target descriptor from the same callback
 context. Foreign, stale, generated-but-ineligible, dependency, or non-owning
