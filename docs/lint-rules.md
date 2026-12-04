@@ -2202,15 +2202,17 @@ new wrap, or a dependency update silently breaks a test that compares err.Error(
 text, and a test that searches the text with strings.Contains can pass for the wrong error. The
 Google style guide asks tests to check error semantics with errors.Is and errors.As, and Dave Cheney
 warns against inspecting the output of err.Error(). The rule reports err.Error() calls on error
-interface values in _test.go files when they are compared with == or !=, used as a switch tag, or
-passed to a negated strings.Contains, HasPrefix, HasSuffix, or EqualFold call, the shape of a test
-that fails unless the message matches.
+interface values in _test.go files when they are compared with == or !=, used as a switch tag,
+passed to strings.EqualFold, or passed to a negated strings.Contains, HasPrefix, or HasSuffix call,
+the shape of a test that fails unless the message matches. The Google guide permits checking that a
+message from the package under test has a property, such as naming a parameter; such a check looks
+the same and needs a reasoned suppression.
 
 - Default severity: `warn`
 - Presets: `pedantic`
 - Minimum Go: `1.25`
 - Analysis tier: types
-- Node interests: `binary-expr`, `unary-expr`, `switch-stmt`
+- Node interests: `binary-expr`, `unary-expr`, `call-expr`, `switch-stmt`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -2231,9 +2233,13 @@ None.
   sentinel or type is out of scope.
 - Only Error calls on values whose static type is an interface are reported, so a test of a concrete
   error type's Error method is not.
-- A strings.Contains, HasPrefix, HasSuffix, or EqualFold call counts only when negated, as in if
-  !strings.Contains(err.Error(), "x"), so a redaction test that fails when the message does contain
-  a secret is not reported.
+- A strings.Contains, HasPrefix, or HasSuffix call counts only when negated, with ! or compared with
+  false, as in if !strings.Contains(err.Error(), "x"), so a redaction test that fails when the
+  message does contain a secret is not reported; strings.EqualFold counts like ==.
+- A property check on a message from the package under test, which the Google style guide permits,
+  is reported and needs a reasoned suppression.
+- A comparison with the empty string, which checks that a message exists rather than which error it
+  is, is not reported, and a comparison of two Error() calls is reported once.
 - A test that checks the message in addition to errors.Is, to pin an exact message format, is
   reported like any other and needs a reasoned suppression.
 - Assertion helpers, such as testify's EqualError and Contains, and messages stored in a variable

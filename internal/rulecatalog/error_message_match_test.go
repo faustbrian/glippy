@@ -40,7 +40,10 @@ func TestLoad(t *testing.T) {
 	if !strings.Contains(err.Error(), "found") || !(strings.HasPrefix(err.Error(), "not")) {
 		return
 	}
-	if !strings.HasSuffix(err.Error(), "d") || !strings.EqualFold(err.Error(), "NOT FOUND") {
+	if !strings.HasSuffix(err.Error(), "d") || strings.EqualFold(err.Error(), "NOT FOUND") {
+		return
+	}
+	if strings.Contains(err.Error(), "found") == false || err.Error() != load().Error() {
 		return
 	}
 	switch err.Error() {
@@ -67,6 +70,8 @@ func TestLoad(t *testing.T) {
 			"err.Error()",
 			"err.Error()",
 			"err.Error()",
+			"err.Error()",
+			"err.Error()",
 			"coded.Error()",
 		},
 	)
@@ -77,6 +82,8 @@ func TestLoad(t *testing.T) {
 		"strings.HasPrefix on",
 		"strings.HasSuffix on",
 		"strings.EqualFold on",
+		"strings.Contains on",
+		"comparing",
 		"switching on",
 		"comparing",
 	}
@@ -133,8 +140,11 @@ func TestShapes(t *testing.T) {
 	if strings.Index(err.Error(), "x") > 0 || !strings.HasPrefix("x", "y") {
 		return
 	}
-	if strings.Contains(err.Error(), "secret") {
+	if strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "x") == true {
 		t.Fatal("message leaks the secret")
+	}
+	if err.Error() == "" {
+		t.Fatal("empty message")
 	}
 	_ = fmt.Sprint(err) == "x"
 	_ = check(err)
@@ -337,6 +347,7 @@ func TestErrorMessageMatchMetadata(t *testing.T) {
 			[]rules.NodeKind{
 				rules.NodeBinaryExpr,
 				rules.NodeUnaryExpr,
+				rules.NodeCallExpr,
 				rules.NodeSwitchStmt,
 			},
 		) ||

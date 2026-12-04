@@ -33,28 +33,39 @@ In `_test.go` files the rule reports an `Error()` call, at its source range,
 on a value whose static type is an interface that implements `error`, when
 the call is:
 
-- an operand of `==` or `!=`;
-- the tag of a `switch`; or
-- an argument of a negated `strings.Contains`, `HasPrefix`, `HasSuffix`, or
-  `EqualFold` call, as in `!strings.Contains(err.Error(), "x")`, the shape of
-  a test that fails unless the message matches.
+- an operand of `==` or `!=`, unless the other operand is the empty string,
+  which checks that a message exists rather than which error it is;
+- the tag of a `switch`;
+- an argument of `strings.EqualFold`, which is an equality; or
+- an argument of a `strings.Contains`, `HasPrefix`, or `HasSuffix` call that
+  is negated with `!` or compared with `false`, as in
+  `!strings.Contains(err.Error(), "x")`, the shape of a test that fails
+  unless the message matches.
+
+A node reports at most once, so `err.Error() != want.Error()` gives one
+diagnostic.
 
 ## Near Misses
 
 These do not report, and each has a fixture: `Error()` on concrete error
 types, `errors.Is`, a message stored in a variable first, length and
-ordering comparisons, `strings.Index`, a negated `strings` call on other
-strings, a non-negated `strings.Contains` that fails a redaction test when
-the message leaks a secret, `fmt.Sprint(err)`, `Error()` on a type
+ordering comparisons, a comparison with `""`, `strings.Index`, a negated
+`strings` call on other strings, a non-negated `strings.Contains`, or one
+compared with `true`, that fails a redaction test when the message leaks a
+secret, `fmt.Sprint(err)`, `Error()` on a type
 parameter, a tagless `switch`, and non-test files.
 
 ## False-Positive Boundary
 
 The survey found prod hits matching third-party errors with no exported type
 or sentinel, which is why the rule skips non-test files. In tests a report
-can still be deliberate: a test that pins an exact message format, often
-next to an `errors.Is` check, or a test of an error from a package without
-sentinels. Those need a reasoned suppression. Redaction tests, which assert
+can still be deliberate, and the
+[Google decision](https://google.github.io/styleguide/go/decisions#test-error-semantics)
+itself permits string checks that a message from the package under test has
+a property, such as naming a parameter. Such checks, tests that pin an exact
+message format next to an `errors.Is` check, and tests of errors from a
+package without sentinels look the same as identification and need a
+reasoned suppression. Redaction tests, which assert
 that a message does not contain a secret, were the main false positives of
 a first version that reported every `strings.Contains`; requiring the
 negation removed them.
