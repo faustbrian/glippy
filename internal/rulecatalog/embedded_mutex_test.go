@@ -148,7 +148,11 @@ type store struct {
 	locker sync.Locker
 	mutexes []*sync.Mutex
 	byName map[string]*sync.Mutex
+	deep **sync.Mutex
+	aliasDeep *mutexPointer
 }
+
+type mutexPointer = *sync.Mutex
 
 type pointerToLocal struct {
 	*Mutex
