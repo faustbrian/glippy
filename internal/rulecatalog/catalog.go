@@ -47,6 +47,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDeprecatedIOUtilRule(),
 		rules.NewDirectPanicRule(),
 		rules.NewDiscardedErrorRule(),
+		rules.NewDuplicatedSentinelErrorRule(),
 		rules.NewEmptyBranchRule(),
 		rules.NewEmptyDeprecationNoticeRule(),
 		rules.NewExecPipeRunRule(),
