@@ -129,6 +129,7 @@ security/no-unsafe	default=warn	presets=policy	tier=types	fixes=none
 security/sensitive-sink	default=warn	presets=policy	tier=types	fixes=none
 self-assignment	default=warn	presets=correctness	tier=types	fixes=suggestion
 shadowed-error	default=warn	presets=suspicious	tier=types	fixes=none
+shadowed-predeclared	default=warn	presets=pedantic	tier=types	fixes=none
 sql-transaction-not-completed	default=warn	presets=correctness	tier=control-flow	fixes=none
 sql-transaction-used-after-completion	default=warn	presets=correctness	tier=control-flow	fixes=none
 standard-library-version	default=warn	presets=correctness,migration	tier=types	fixes=none
