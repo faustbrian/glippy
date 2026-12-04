@@ -45,6 +45,7 @@ the documented compatibility policy.
 - [discarded-error](#discarded-error)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [duplicate-condition](#duplicate-condition)
+- [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-deprecation-notice](#empty-deprecation-notice)
 - [errors-as-target](#errors-as-target)
@@ -2084,6 +2085,63 @@ if ready { use() } else if ready { retry() }
 
 ```go
 if ready { use() } else if retryable { retry() }
+```
+
+## embedded-mutex
+
+detects structs that embed a mutex or hold one by pointer
+
+Embedding sync.Mutex or sync.RWMutex promotes Lock, Unlock, and their relatives into the struct's
+method set, so every caller can take or release the lock and the locking protocol becomes part of
+the type's API. A pointer field to a mutex is rarely needed, because the zero-value mutex is ready
+to use, and it lets copies of the struct share one lock or leaves a nil mutex that panics on first
+use. Keep the mutex in a named, non-pointer field and use the struct by pointer.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `struct-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only sync.Mutex and sync.RWMutex fields, directly or through an alias, are recognized; a struct
+  that embeds another type containing a mutex is not reported.
+- A pointer field that deliberately shares one lock between several values is reported and needs a
+  reasoned suppression.
+- No fix is offered because renaming an embedded field changes every promoted Lock and Unlock call.
+
+### Example: Keep the mutex in a named field
+
+**Incorrect**
+
+```go
+type Cache struct {
+	sync.Mutex
+	entries map[string]string
+}
+```
+
+**Correct**
+
+```go
+type Cache struct {
+	mu sync.Mutex
+	entries map[string]string
+}
 ```
 
 ## empty-branch
