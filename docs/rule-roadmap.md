@@ -15,9 +15,10 @@ does not weaken ordinary compatibility guarantees.
 Restriction rules are enabled individually, and migration rules require an
 explicit target. The exact-ID `policy` group holds the 27 organization policy
 rules ported from go-analysis under
-[ADR 0023](decisions/0023-organization-policy-rules.md); it grows only through
-that decision's provenance and equivalence requirements, not through this
-queue.
+[ADR 0023](decisions/0023-organization-policy-rules.md), which change only
+through that decision's provenance and equivalence requirements, and the native
+organization rules its Consequences section admits, each with its own
+admission record rather than a place in this queue.
 
 ## Priorities
 

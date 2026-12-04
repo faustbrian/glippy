@@ -336,9 +336,10 @@ that need none. Editor sessions and any run with an explicit file input,
 including one that mixes `./...` with a file, report nothing, because file
 queries never load external test packages.
 
-The `policy` group holds 27 organization policy rules ported from
+The `policy` group holds the 27 organization policy rules ported from
 go-analysis, such as `architecture/import-boundary` and
-`lifecycle/transaction-rollback`. Each is enabled by exact rule ID and
+`lifecycle/transaction-rollback`, and native structural rules such as
+`architecture/forbidden-type-in-package`. Each is enabled by exact rule ID and
 configured through the typed `[lint.policy]` table; see
 [ADR 0023](docs/decisions/0023-organization-policy-rules.md).
 
