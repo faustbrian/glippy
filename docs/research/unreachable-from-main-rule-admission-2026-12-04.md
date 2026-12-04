@@ -3,9 +3,8 @@
 ## Defect
 
 In an application module, code under an `internal` directory can only be
-imported from below its parent directory, which in practice means the module
-and any module nested below it. An exported function or method there that no main
-package can reach is dead:
+imported from below its parent directory. An exported function or method
+there that no main package can reach is dead:
 
 ```go
 // internal/store/store.go
