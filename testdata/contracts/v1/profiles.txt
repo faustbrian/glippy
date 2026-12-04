@@ -294,6 +294,7 @@ rule sync-pool-non-pointer: warn (profile strict)
 rule testing-goroutine-call: warn (profile strict)
 rule time-duration-unit: warn (profile strict)
 rule time-layout: warn (profile strict)
+rule timer-channel-len: warn (profile strict)
 rule too-many-lines: warn (profile strict)
   option maximum=100
   option include-tests=false
@@ -320,8 +321,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/111
-type errors: enabled rules eligible=5/111
+generated files: readable; writes refused; enabled rules eligible=0/112
+type errors: enabled rules eligible=5/112
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -457,6 +458,7 @@ rule time-duration-unit: warn (profile pedantic)
 rule time-layout: warn (profile pedantic)
 rule time-since: warn (profile pedantic)
 rule time-until: warn (profile pedantic)
+rule timer-channel-len: warn (profile pedantic)
 rule too-many-lines: warn (profile pedantic)
   option maximum=100
   option include-tests=false
@@ -486,8 +488,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/133
-type errors: enabled rules eligible=5/133
+generated files: readable; writes refused; enabled rules eligible=0/134
+type errors: enabled rules eligible=5/134
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
