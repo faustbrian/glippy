@@ -99,7 +99,10 @@ func TestStoredValue(t *testing.T) {
 				"(); " +
 				wantNames[index] +
 				".Context() is canceled when the test ends" ||
-			diagnostic.Help != "use " + wantNames[index] + ".Context() unless this code runs during cleanup" ||
+			diagnostic.Help !=
+				"use " +
+					wantNames[index] +
+					".Context() unless this code runs during cleanup" ||
 			len(diagnostic.Fixes) != 0 {
 			t.Fatalf(
 				"test-context-not-t-context diagnostic[%d] = %#v",
