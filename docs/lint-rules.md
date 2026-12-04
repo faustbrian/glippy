@@ -223,6 +223,7 @@ the documented compatibility policy.
 - [unused-result](#unused-result)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
+- [write-only-state](#write-only-state)
 - [writer-not-finalized](#writer-not-finalized)
 - [zero-regexp-match-limit](#zero-regexp-match-limit)
 - [zero-replace-count](#zero-replace-count)
@@ -1427,7 +1428,8 @@ None.
   are left to error-handling rules.
 - Functions in build-constrained files, which may have other implementations, functions named by
   go:linkname or exported to cgo, stub bodies that only panic, and zero-sized or underscore-named
-  parameters are not checked.
+  parameters are not checked, and packages that use cgo are skipped because calls in cgo files are
+  invisible.
 - Callers that Go cannot see, such as assembly or another package's go:linkname pull, are not
   counted.
 - A parameter passed only to the function's own recursive call counts as read.
@@ -12571,6 +12573,75 @@ group.Done()
 var group sync.WaitGroup
 group.Add(1)
 group.Done()
+```
+
+## write-only-state
+
+detects unexported struct fields and package variables that are assigned but never read
+
+An unexported struct field or package variable can only be read by its own package and that
+package's tests. When those only ever assign it, the stored value has no effect: the writes are
+dead, and the field or variable often marks a feature that was never wired up or a read that was
+removed. unused-identifier and Staticcheck count a write as a use, so they do not report this.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: intersection
+- Categories: `maintainability`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only unexported package-level variables and unexported fields of package-level struct types that
+  no exported declaration exposes are checked; other packages can compare, hash, or reflect on
+  values of an exposed type, and exported state may be read by other packages and modules.
+- Packages that use cgo and variables named by go:linkname are skipped, because their reads can be
+  invisible to Go; with cgo disabled, files that import C are excluded from the build and their
+  reads are not seen.
+- A write is an assignment, increment, compound assignment, or composite literal element whose
+  target is the field or variable itself, or an element of an array value it holds; writing through
+  a slice, map, or pointer reads the reference, and every other reference, such as taking its
+  address, calling a method on it, or passing it to a function, counts as a read.
+- Comparing structs, switching on them, using them as map keys, or passing them as type arguments to
+  generic code counts as reading every field.
+- Package variables declared in test files are not checked, because they are usually benchmark
+  sinks.
+- A struct value converted to an interface in a call, assignment, return, send, or composite literal
+  counts as reading every field, because fmt, encoders, and other reflection may read them; fields
+  with struct tags and fields of structs converted to other struct types or through unsafe.Pointer
+  count as read too.
+- Reads in files the current build tags exclude, or through reflection this rule cannot see, are not
+  counted.
+- No fix is offered because removing the state may also remove the code that computes it.
+
+### Example: Remove a field nothing reads
+
+**Incorrect**
+
+```go
+type client struct{ retries int }
+func (c *client) fail() { c.retries++ }
+```
+
+**Correct**
+
+```go
+type client struct{}
+func (c *client) fail() {}
 ```
 
 ## writer-not-finalized
