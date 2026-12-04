@@ -18,8 +18,11 @@ func TestNonStrictSortComparatorReportsNonStrictLessFunctions(t *testing.T) {
 	input := `package sample
 
 import (
+	"bytes"
+	"cmp"
 	"sort"
 	ordering "sort"
+	"strings"
 )
 
 type item struct {
@@ -87,6 +90,35 @@ type embedded struct {
 }
 
 func (e embedded) Less(i, j int) bool { return e.values[i] <= e.values[j] }
+
+type named string
+
+func (n named) Compare(other named) int { return strings.Compare(string(n), string(other)) }
+
+func aliasesThreeWayAndParenthesized(items []item, names []named, values []int) {
+	sort.Slice(items, func(i, j int) bool {
+		a := items[i]
+		var b = items[j]
+		return a.rank <= b.rank
+	})
+	sort.Slice(items, func(i, j int) bool { return strings.Compare(items[i].name, items[j].name) <= 0 })
+	sort.Slice(items, func(i, j int) bool { return cmp.Compare(items[i].rank, items[j].rank) <= 0 })
+	sort.Slice(items, func(i, j int) bool {
+		return 0 >= bytes.Compare([]byte(items[i].name), []byte(items[j].name))
+	})
+	sort.Slice(names, func(i, j int) bool { return names[i].Compare(names[j]) <= 0 })
+	sort.Slice(values, func(i, j int) bool { return values[i]-values[j] <= 0 })
+	sort.Slice(values, (func(i, j int) bool { return values[i] <= values[j] }))
+}
+
+func guardReturnsTrue(items []item) {
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].rank == items[j].rank {
+			return true
+		}
+		return items[i].rank <= items[j].rank
+	})
+}
 `
 	result := runOnePedanticRule(t, "non-strict-sort-comparator", input)
 	want := []string{
@@ -99,8 +131,34 @@ func (e embedded) Less(i, j int) bool { return e.values[i] <= e.values[j] }
 		"items[a].name <=\n\t\t\titems[b].name",
 		"o[j] >= o[i]",
 		"e.values[i] <= e.values[j]",
+		"a.rank <= b.rank",
+		"strings.Compare(items[i].name, items[j].name) <= 0",
+		"cmp.Compare(items[i].rank, items[j].rank) <= 0",
+		"0 >= bytes.Compare([]byte(items[i].name), []byte(items[j].name))",
+		"names[i].Compare(names[j]) <= 0",
+		"values[i]-values[j] <= 0",
+		"values[i] <= values[j]",
+		"items[i].rank <= items[j].rank",
 	}
-	operators := []string{"<=", ">=", "<=", "<=", ">=", "<=", "<=", ">=", "<="}
+	operators := []string{
+		"<=",
+		">=",
+		"<=",
+		"<=",
+		">=",
+		"<=",
+		"<=",
+		">=",
+		"<=",
+		"<=",
+		"<=",
+		"<=",
+		">=",
+		"<=",
+		"<=",
+		"<=",
+		"<=",
+	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
 		t.Fatalf("non-strict-sort-comparator result = %#v", result)
@@ -147,7 +205,7 @@ import (
 	"sort"
 )
 
-type item struct{ rank int }
+type item struct{ rank, order int }
 
 func less(a, b item) bool { return a.rank <= b.rank }
 
@@ -183,6 +241,33 @@ func partitions(jobs []job, urgent int, items []item) {
 }
 
 func check(value bool) bool { return value }
+
+func negatedGuardedAndReassigned(items []item) {
+	sort.Slice(items, func(i, j int) bool {
+		return !(items[i].rank > items[j].rank) && items[i].rank != items[j].rank
+	})
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].rank == items[j].rank {
+			return items[i].order < items[j].order
+		}
+		return items[i].rank <= items[j].rank
+	})
+	sort.Slice(items, func(i, j int) bool {
+		a := items[i]
+		a = items[0]
+		return a.rank <= items[j].rank
+	})
+	sort.Slice(items, func(i, j int) bool {
+		switch {
+		case items[i].order != 0:
+			if items[i].rank == items[j].rank {
+				return items[i].order < items[j].order
+			}
+			return items[i].rank <= items[j].rank
+		}
+		return false
+	})
+}
 
 type notSortable []item
 

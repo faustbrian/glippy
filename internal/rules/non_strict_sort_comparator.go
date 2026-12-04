@@ -29,7 +29,7 @@ func (nonStrictSortComparatorRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only function literals passed directly to sort.Slice, sort.SliceStable, or sort.SliceIsSorted, and Less methods with the sort.Interface signature on types that also have Len and Swap, are checked.",
-			"A <= or >= comparison, or a negated < or >, is reported when one operand refers to the first index parameter and the other to the second, and it is a returned expression, the condition of an if whose body is return true, or an operand of && and || in either, outside nested calls and function literals. Comparisons against a threshold, as in partition comparators, and comparisons whose && chain also requires the operands to differ are not reported; less functions built from helpers or stored in variables are not followed.",
+			"A <= or >= comparison, or a negated < or >, is reported when one operand refers to the first index parameter and the other to the second, or one operand refers to both and the other is the constant 0, and it is a returned expression, the condition of an if whose body is return true, or an operand of && and || in either, outside nested calls and function literals. Locals initialized from one parameter and never reassigned count as that parameter. Comparisons against a threshold, as in partition comparators, comparisons whose && chain also requires the operands to differ, and comparisons after an if in the same statement list that returns anything but true when the same operands are equal are not reported; a three-way comparison is not matched against a != of the elements it compares, so strings.Compare(a, b) <= 0 && a != b is still reported; less functions built from helpers or stored in variables are not followed.",
 			"No fix is offered because the tie-breaking order is a program decision.",
 		},
 		Examples: []Example{
@@ -81,18 +81,31 @@ func (nonStrictSortComparatorRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 	if !checker.bindParameters(parameters) {
 		return nil, nil
 	}
+	checker.bindAliases(body)
 	findings := make([]Finding, 0)
 	var leaves []nonStrictLeaf
-	var walkErr error
+	var guards []equalityGuard
 	ast.Inspect(
 		body,
 		func(child ast.Node) bool {
-			if walkErr != nil {
-				return false
-			}
 			switch value := child.(type) {
 			case *ast.FuncLit:
 				return false
+			case *ast.BlockStmt:
+				guards = append(
+					guards,
+					equalityGuards(ctx.Info(), value.List, value.End())...,
+				)
+			case *ast.CaseClause:
+				guards = append(
+					guards,
+					equalityGuards(ctx.Info(), value.Body, value.End())...,
+				)
+			case *ast.CommClause:
+				guards = append(
+					guards,
+					equalityGuards(ctx.Info(), value.Body, value.End())...,
+				)
 			case *ast.ReturnStmt:
 				if len(value.Results) == 1 {
 					leaves = append(
@@ -113,6 +126,9 @@ func (nonStrictSortComparatorRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 		},
 	)
 	for _, leaf := range leaves {
+		if leaf.guarded(guards) {
+			continue
+		}
 		range_, err := ctx.Range(leaf.expression)
 		if err != nil {
 			return nil, err
@@ -133,9 +149,6 @@ func (nonStrictSortComparatorRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 			},
 		)
 	}
-	if walkErr != nil {
-		return nil, walkErr
-	}
 	return findings, nil
 }
 
@@ -144,10 +157,71 @@ type nonStrictLeaf struct {
 	operator token.Token
 }
 
+// comparison returns the leaf's comparison, unwrapping a negation.
+func (l nonStrictLeaf) comparison() *ast.BinaryExpr {
+	expression := l.expression
+	if negation, ok := expression.(*ast.UnaryExpr); ok {
+		expression = ast.Unparen(negation.X)
+	}
+	comparison, _ := expression.(*ast.BinaryExpr)
+	return comparison
+}
+
+// guarded reports whether the leaf follows an if that returns when the same
+// operands are equal, so equal elements never reach it.
+func (l nonStrictLeaf) guarded(guards []equalityGuard) bool {
+	for _, guard := range guards {
+		if l.expression.Pos() >= guard.from &&
+			l.expression.Pos() < guard.to &&
+			sameOperands(l.comparison(), guard.comparison) {
+			return true
+		}
+	}
+	return false
+}
+
+// equalityGuard is an if a == b whose body ends in a return of anything but
+// the constant true, covering the rest of its statement list.
+type equalityGuard struct {
+	comparison *ast.BinaryExpr
+	from token.Pos
+	to token.Pos
+}
+
+func equalityGuards(info *types.Info, list []ast.Stmt, end token.Pos) []equalityGuard {
+	var guards []equalityGuard
+	for _, statement := range list {
+		branch, _ := statement.(*ast.IfStmt)
+		if branch == nil || branch.Else != nil || len(branch.Body.List) == 0 {
+			continue
+		}
+		condition, _ := ast.Unparen(branch.Cond).(*ast.BinaryExpr)
+		last, _ := branch.Body.List[len(branch.Body.List) - 1].(*ast.ReturnStmt)
+		if condition != nil &&
+			condition.Op == token.EQL &&
+			last != nil &&
+			!returnsTrue(info, &ast.BlockStmt{List: []ast.Stmt{last}}) {
+			guards = append(
+				guards,
+				equalityGuard{comparison: condition, from: branch.End(), to: end},
+			)
+		}
+	}
+	return guards
+}
+
+func sameOperands(left, right *ast.BinaryExpr) bool {
+	leftX, leftY := types.ExprString(left.X), types.ExprString(left.Y)
+	rightX, rightY := types.ExprString(right.X), types.ExprString(right.Y)
+	return (leftX == rightX && leftY == rightY) || (leftX == rightY && leftY == rightX)
+}
+
 type comparatorChecker struct {
 	info *types.Info
 	first types.Object
 	second types.Object
+	// aliases maps locals copied from one parameter to that parameter.
+	aliases map[types.Object]types.Object
 }
 
 // bindParameters records the comparator's two index parameters.
@@ -167,6 +241,78 @@ func (c *comparatorChecker) bindParameters(parameters *ast.FieldList) bool {
 	return true
 }
 
+// bindAliases records never-reassigned locals initialized from exactly one
+// index parameter, as in a := items[i], as aliases of that parameter.
+func (c *comparatorChecker) bindAliases(body *ast.BlockStmt) {
+	reassigned := make(map[types.Object]bool)
+	mark := func(expression ast.Expr) {
+		if identifier, ok := ast.Unparen(expression).(*ast.Ident); ok {
+			reassigned[c.info.Uses[identifier]] = true
+		}
+	}
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.AssignStmt:
+				for _, target := range value.Lhs {
+					mark(target)
+				}
+			case *ast.IncDecStmt:
+				mark(value.X)
+			case *ast.UnaryExpr:
+				if value.Op == token.AND {
+					mark(value.X)
+				}
+			case *ast.RangeStmt:
+				mark(value.Key)
+				mark(value.Value)
+			}
+			return true
+		},
+	)
+	c.aliases = make(map[types.Object]types.Object)
+	bind := func(names []ast.Expr, values []ast.Expr) {
+		if len(names) != len(values) {
+			return
+		}
+		for index, name := range names {
+			identifier, _ := name.(*ast.Ident)
+			if identifier == nil {
+				continue
+			}
+			object := c.info.Defs[identifier]
+			if object == nil || reassigned[object] {
+				continue
+			}
+			switch first, second := c.references(values[index]); {
+			case first && !second:
+				c.aliases[object] = c.first
+			case second && !first:
+				c.aliases[object] = c.second
+			}
+		}
+	}
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.AssignStmt:
+				if value.Tok == token.DEFINE {
+					bind(value.Lhs, value.Rhs)
+				}
+			case *ast.ValueSpec:
+				names := make([]ast.Expr, len(value.Names))
+				for index, name := range value.Names {
+					names[index] = name
+				}
+				bind(names, value.Values)
+			}
+			return true
+		},
+	)
+}
+
 // nonStrictLeaves returns the <= and >= comparisons, and negated < and >
 // comparisons, between the two compared elements that are the expression
 // itself or operands of its && and || chains. A comparison whose && chain
@@ -175,7 +321,7 @@ func (c comparatorChecker) nonStrictLeaves(expression ast.Expr) []nonStrictLeaf 
 	expression = ast.Unparen(expression)
 	if negation, ok := expression.(*ast.UnaryExpr); ok && negation.Op == token.NOT {
 		inner, _ := ast.Unparen(negation.X).(*ast.BinaryExpr)
-		if inner == nil || !c.betweenElements(inner) {
+		if inner == nil || !c.ordersElements(inner) {
 			return nil
 		}
 		switch inner.Op {
@@ -205,7 +351,7 @@ func (c comparatorChecker) nonStrictLeaves(expression ast.Expr) []nonStrictLeaf 
 		}
 		return leaves
 	case token.LEQ, token.GEQ:
-		if c.betweenElements(binary) {
+		if c.ordersElements(binary) {
 			return []nonStrictLeaf{{expression: binary, operator: binary.Op}}
 		}
 	}
@@ -223,11 +369,7 @@ func andOperands(expression ast.Expr) []ast.Expr {
 // requiresDifference reports whether another conjunct compares the leaf's
 // operands with !=, <, or >, which excludes equal elements.
 func (c comparatorChecker) requiresDifference(leaf nonStrictLeaf, conjuncts []ast.Expr) bool {
-	comparison, _ := leaf.expression.(*ast.BinaryExpr)
-	if comparison == nil {
-		return false
-	}
-	left, right := types.ExprString(comparison.X), types.ExprString(comparison.Y)
+	comparison := leaf.comparison()
 	for _, conjunct := range conjuncts {
 		other, _ := ast.Unparen(conjunct).(*ast.BinaryExpr)
 		if other == nil || other == comparison {
@@ -235,12 +377,33 @@ func (c comparatorChecker) requiresDifference(leaf nonStrictLeaf, conjuncts []as
 		}
 		switch other.Op {
 		case token.NEQ, token.LSS, token.GTR:
-		default:
-			continue
+			if sameOperands(comparison, other) {
+				return true
+			}
 		}
-		otherLeft, otherRight := types.ExprString(other.X), types.ExprString(other.Y)
-		if (otherLeft == left && otherRight == right) ||
-			(otherLeft == right && otherRight == left) {
+	}
+	return false
+}
+
+// ordersElements reports whether the comparison orders the two elements,
+// directly or through a three-way result compared with 0.
+func (c comparatorChecker) ordersElements(comparison *ast.BinaryExpr) bool {
+	return c.betweenElements(comparison) || c.comparesThreeWay(comparison)
+}
+
+// comparesThreeWay reports whether one operand refers to both index
+// parameters and the other is the constant 0, as in
+// strings.Compare(a, b) <= 0 or x[i]-x[j] <= 0.
+func (c comparatorChecker) comparesThreeWay(comparison *ast.BinaryExpr) bool {
+	for _, operands := range
+		[][2]ast.Expr{{comparison.X, comparison.Y}, {comparison.Y, comparison.X}} {
+		first, second := c.references(operands[0])
+		value := c.info.Types[operands[1]].Value
+		if first &&
+			second &&
+			value != nil &&
+			(value.Kind() == constant.Int || value.Kind() == constant.Float) &&
+			constant.Sign(value) == 0 {
 			return true
 		}
 	}
@@ -264,7 +427,11 @@ func (c comparatorChecker) references(expression ast.Expr) (bool, bool) {
 		expression,
 		func(node ast.Node) bool {
 			if identifier, ok := node.(*ast.Ident); ok {
-				switch c.info.Uses[identifier] {
+				object := c.info.Uses[identifier]
+				if alias, ok := c.aliases[object]; ok {
+					object = alias
+				}
+				switch object {
 				case c.first:
 					first = true
 				case c.second:
