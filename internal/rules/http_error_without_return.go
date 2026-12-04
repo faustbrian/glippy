@@ -203,6 +203,9 @@ func firstWriterUseAfter(info *types.Info, path []statementSite, writer types.Ob
 	level := len(path) - 1
 	list := path[level].list
 	index := path[level].index + 1
+	// clause is the case clause whose body is being scanned. It moves on with
+	// each fallthrough, so chained fallthroughs make progress.
+	clause := path[level].owner
 	for {
 		for index < len(list) {
 			statement := unlabeled(list[index])
@@ -212,11 +215,11 @@ func firstWriterUseAfter(info *types.Info, path []statementSite, writer types.Ob
 			if branch, ok := statement.(*ast.BranchStmt); ok {
 				switch branch.Tok {
 				case token.FALLTHROUGH:
-					next := nextClauseBody(path, level)
+					next, nextClause := nextClauseBody(path, level, clause)
 					if next == nil {
 						return nil
 					}
-					list, index = next, 0
+					list, index, clause = next, 0, nextClause
 					continue
 				case token.BREAK:
 					target := breakTarget(path, level, branch.Label)
@@ -224,7 +227,8 @@ func firstWriterUseAfter(info *types.Info, path []statementSite, writer types.Ob
 						return nil
 					}
 					level = target
-					list, index = path[level].list, path[level].index + 1
+					list, index, clause = path[level].list, path[level].index +
+						1, path[level].owner
 					continue
 				default:
 					return nil
@@ -244,7 +248,7 @@ func firstWriterUseAfter(info *types.Info, path []statementSite, writer types.Ob
 			return nil
 		}
 		level--
-		list, index = path[level].list, path[level].index + 1
+		list, index, clause = path[level].list, path[level].index + 1, path[level].owner
 	}
 }
 
@@ -258,26 +262,30 @@ func unlabeled(statement ast.Stmt) ast.Stmt {
 	}
 }
 
-// nextClauseBody returns the body of the case clause after the one that
-// holds the list at the level, for a fallthrough.
-func nextClauseBody(path []statementSite, level int) []ast.Stmt {
-	clause, _ := path[level].owner.(*ast.CaseClause)
+// nextClauseBody returns the body of the case clause after current, the
+// clause whose list is being scanned at the level, and that next clause.
+func nextClauseBody(
+	path []statementSite,
+	level int,
+	current ast.Node,
+) ([]ast.Stmt, *ast.CaseClause) {
+	clause, _ := current.(*ast.CaseClause)
 	if clause == nil || level == 0 {
-		return nil
+		return nil, nil
 	}
 	switch_, _ := unlabeled(path[level - 1].list[path[level - 1].index]).(*ast.SwitchStmt)
 	if switch_ == nil {
-		return nil
+		return nil, nil
 	}
 	for index, candidate := range switch_.Body.List {
 		if candidate == clause && index + 1 < len(switch_.Body.List) {
 			next, _ := switch_.Body.List[index + 1].(*ast.CaseClause)
 			if next != nil {
-				return next.Body
+				return next.Body, next
 			}
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // breakTarget returns the path level of the statement a break leaves: the
