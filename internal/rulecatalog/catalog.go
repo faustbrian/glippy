@@ -91,6 +91,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewNakedReturnInLongFunctionRule(),
 		rules.NewNeedlessBlankIdentifierRule(),
 		rules.NewMixedAtomicAccessRule(),
+		rules.NewUncheckedSplitIndexRule(),
 		rules.NewNilContextRule(),
 		rules.NewNilErrorWrapRule(),
 		rules.NewNetIPBytesEqualRule(),
