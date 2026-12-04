@@ -60,6 +60,8 @@ the documented compatibility policy.
 - [error-message-match](#error-message-match)
 - [errors-as-target](#errors-as-target)
 - [errors-is-arguments](#errors-is-arguments)
+- [errors-new-sprintf](#errors-new-sprintf)
+- [escaped-regexp-literal](#escaped-regexp-literal)
 - [exact-suffix-as-cutset](#exact-suffix-as-cutset)
 - [excessive-nesting](#excessive-nesting)
 - [exec-pipe-run](#exec-pipe-run)
@@ -150,6 +152,7 @@ the documented compatibility policy.
 - [overwritten-error](#overwritten-error)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pooled-value-escape](#pooled-value-escape)
+- [print-of-sprintf](#print-of-sprintf)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
 - [query-in-loop](#query-in-loop)
@@ -3082,6 +3085,110 @@ errors.Is(io.EOF, err)
 
 ```go
 errors.Is(err, io.EOF)
+```
+
+## errors-new-sprintf
+
+detects errors.New calls whose message is formatted with fmt.Sprintf
+
+fmt.Errorf formats its message and returns an error in one call. errors.New(fmt.Sprintf(...)) does
+the same in two calls and reads as if it were different. Without a %w verb, fmt.Errorf returns the
+same error, created by errors.New, with the same message. This is Staticcheck's S1028.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-fmt-errorf` (`safe`): replace errors.New(fmt.Sprintf(...)) with fmt.Errorf(...)
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The fix is offered only for a constant format without a %w verb or an explicit argument index.
+  fmt.Errorf wraps the operand of %w and prints its message, while fmt.Sprintf prints %!w(...), so a
+  format with %w, or one that is not constant, would change the error.
+- A diagnostic has no automatic fix when the fix would remove a comment, or when fmt.Sprintf is
+  reached through a dot import. When the fix leaves the errors import unused, the fix coordinator
+  removes it. When unnecessary-sprintf or unnecessary-format also reports the inner fmt.Sprintf
+  call, the two fixes overlap and the fix coordinator applies neither.
+
+### Example: Format the error with fmt.Errorf
+
+**Incorrect**
+
+```go
+return errors.New(fmt.Sprintf("user %d not found", id))
+```
+
+**Correct**
+
+```go
+return fmt.Errorf("user %d not found", id)
+```
+
+## escaped-regexp-literal
+
+detects regexp patterns that escape backslashes in an interpreted string literal
+
+A regular expression pattern written as an interpreted string literal has to escape each backslash
+twice, once for Go and once for the regexp syntax, so "\\." means a literal dot. A raw string
+literal such as `\.` holds the pattern exactly as the regexp package reads it. This is Staticcheck's
+S1007.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-raw-string` (`safe`): rewrite the pattern as a raw string literal with the same value
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a string literal passed directly as the pattern is reported; constants, variables, and
+  concatenations are not.
+- Literals that use any escape other than \\, contain a backquote, or contain a carriage return are
+  not reported, because a raw string literal cannot hold the same value.
+- Staticcheck checks regexp.Compile and regexp.MustCompile; this rule also checks the POSIX variants
+  and regexp.Match, regexp.MatchReader, and regexp.MatchString.
+
+### Example: Write the pattern as a raw string
+
+**Incorrect**
+
+```go
+regexp.MustCompile("\\d+\\.\\d+")
+```
+
+**Correct**
+
+```go
+regexp.MustCompile(`\d+\.\d+`)
 ```
 
 ## exact-suffix-as-cutset
@@ -8259,6 +8366,78 @@ defer pool.Put(buf)
 buf.Reset()
 buf.WriteString(value)
 return bytes.Clone(buf.Bytes())
+```
+
+## print-of-sprintf
+
+detects print calls that only pass on the result of fmt.Sprintf
+
+fmt.Print, log.Println, t.Error, and similar functions have a variant such as fmt.Printf,
+log.Printf, or t.Errorf that takes a format and its arguments. Formatting the text with fmt.Sprintf
+first and passing the result to the plain function builds an extra string and hides the format from
+tools such as vet's printf check. This is Staticcheck's S1038.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `performance`
+
+### Fixes
+
+- `use-format-variant` (`safe`): call the formatting variant with the format and arguments of
+  fmt.Sprintf
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the functions and methods Staticcheck's S1038 covers are reported: fmt.Print, Sprint, Fprint
+  and their ln forms, the log package and *log.Logger Print, Fatal, Panic and their ln forms, and
+  the Error, Fatal, Log, and Skip methods of the testing types and testing.TB. A method is reported
+  only when its formatting variant comes from the same type, so a type that embeds *testing.T and
+  overrides one of the two is left alone.
+- fmt.Println, Sprintln, and Fprintln are reported only when the format is a string literal, as in
+  Staticcheck, because the caller of an outside format cannot know whether it already ends with a
+  newline.
+- The ln forms add a newline that the formatting variant does not, and log.Println, log.Fatalln, and
+  the testing methods add one only when the text lacks it. The fix keeps the output identical: where
+  the newline matters it appends \n to the format, which needs an interpreted string literal format
+  that uses every argument and has no explicit argument index. For log and testing, the format stays
+  unchanged when its text cannot end with a newline: it ends in literal text other than a newline,
+  or its last directive formats a number or boolean with a verb other than %c, or quotes or
+  hex-encodes a string. In any other case the diagnostic has no fix.
+- The fix replaces calls through testing.TB with the formatting method of the same interface; an
+  implementation that embeds testing.TB and overrides only one of the two methods would see a
+  different method called.
+- Two side effects outside the printed text can change. A logger whose output is io.Discard skips
+  formatting in the variant, so String, Error, or Format methods of the arguments no longer run. A
+  testing method called on *testing.F inside a fuzz target panics with a message that names the
+  method, which then names the formatting variant.
+- A diagnostic has no automatic fix when the fix would remove a comment, or when the function is
+  reached through a dot import. When unnecessary-sprintf or unnecessary-format also reports the
+  inner fmt.Sprintf call, the two fixes overlap and the fix coordinator applies neither.
+
+### Example: Call the formatting variant
+
+**Incorrect**
+
+```go
+t.Error(fmt.Sprintf("got %d, want %d", got, want))
+```
+
+**Correct**
+
+```go
+t.Errorf("got %d, want %d", got, want)
 ```
 
 ## printf-arguments

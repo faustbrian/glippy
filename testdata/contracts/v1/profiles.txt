@@ -225,6 +225,8 @@ rule duplicate-condition: warn (profile strict)
 rule elaborate-sleep: warn (profile strict)
 rule errors-as-target: warn (profile strict)
 rule errors-is-arguments: warn (profile strict)
+rule errors-new-sprintf: warn (profile strict)
+rule escaped-regexp-literal: warn (profile strict)
 rule excessive-nesting: warn (profile strict)
   option maximum=5
   option include-tests=false
@@ -290,6 +292,7 @@ rule overlapping-encoder-slices: warn (profile strict)
 rule oversized-shift: warn (profile strict)
 rule overwritten-error: warn (profile strict)
 rule pooled-value-escape: warn (profile strict)
+rule print-of-sprintf: warn (profile strict)
 rule printf-arguments: warn (profile strict)
 rule read-before-finalize: warn (profile strict)
 rule redundant-assertion-nil-check: warn (profile strict)
@@ -346,8 +349,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/136
-type errors: enabled rules eligible=5/136
+generated files: readable; writes refused; enabled rules eligible=0/139
+type errors: enabled rules eligible=5/139
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -401,6 +404,8 @@ rule empty-deprecation-notice: warn (profile pedantic)
 rule error-message-match: warn (profile pedantic)
 rule errors-as-target: warn (profile pedantic)
 rule errors-is-arguments: warn (profile pedantic)
+rule errors-new-sprintf: warn (profile pedantic)
+rule escaped-regexp-literal: warn (profile pedantic)
 rule excessive-nesting: warn (profile pedantic)
   option maximum=5
   option include-tests=false
@@ -473,6 +478,7 @@ rule oversized-shift: warn (profile pedantic)
 rule overwritten-error: warn (profile pedantic)
 rule pointer-to-reference-type: warn (profile pedantic)
 rule pooled-value-escape: warn (profile pedantic)
+rule print-of-sprintf: warn (profile pedantic)
 rule printf-arguments: warn (profile pedantic)
 rule read-before-finalize: warn (profile pedantic)
 rule redundant-assertion-nil-check: warn (profile pedantic)
@@ -543,8 +549,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/163
-type errors: enabled rules eligible=5/163
+generated files: readable; writes refused; enabled rules eligible=0/166
+type errors: enabled rules eligible=5/166
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
