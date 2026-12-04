@@ -495,6 +495,23 @@ func MaximumRequirement(selection []Selection) Requirement {
 	return maximum
 }
 
+func validateTargetMatrixMerge(merge TargetMatrixMerge) error {
+	if len(merge.PackageMessageKeys) != 0 && !merge.Intersect {
+		return fmt.Errorf("target matrix package message keys require intersection")
+	}
+	seen := make(map[string]struct{}, len(merge.PackageMessageKeys))
+	for _, key := range merge.PackageMessageKeys {
+		if strings.TrimSpace(key) == "" {
+			return fmt.Errorf("target matrix package message key is empty")
+		}
+		if _, duplicate := seen[key]; duplicate {
+			return fmt.Errorf("duplicate target matrix package message key %q", key)
+		}
+		seen[key] = struct{}{}
+	}
+	return nil
+}
+
 func validateMetadata(metadata Metadata, packageWide bool) error {
 	if err := validateRuleID(metadata); err != nil {
 		return err
@@ -592,6 +609,9 @@ func validateMetadata(metadata Metadata, packageWide bool) error {
 		return fmt.Errorf("%s: at least one category is required", metadata.ID)
 	}
 	if err := validateUnique(metadata.Categories, validCategory, "category"); err != nil {
+		return fmt.Errorf("%s: %w", metadata.ID, err)
+	}
+	if err := validateTargetMatrixMerge(metadata.TargetMatrix); err != nil {
 		return fmt.Errorf("%s: %w", metadata.ID, err)
 	}
 	fixNames := make(map[string]struct{}, len(metadata.Fixes))
