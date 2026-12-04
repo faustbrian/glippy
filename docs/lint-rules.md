@@ -9228,18 +9228,21 @@ None.
 
 ### Known limitations
 
-- Only _test.go files are checked, and only calls to time.Sleep made directly by a function or
-  function literal with a *testing.T, *testing.F, or testing.TB parameter, such as a test, a
-  subtest, a fuzz target, or a test helper. Sleeps in goroutines, handlers, fakes, and other
+- Only _test.go files are checked, and only direct calls to time.Sleep, not calls through a function
+  value such as sleep := time.Sleep, made directly by a function or function literal with a
+  *testing.T, *testing.F, or testing.TB parameter, such as a test, a subtest, a fuzz target, or a
+  test helper. Sleeps started by a go statement or made in goroutines, handlers, fakes, and other
   function literals without a testing parameter simulate work rather than wait for it and are not
   reported, nor are sleeps in benchmarks, which usually model the measured work.
-- Sleeps inside a function literal passed to synctest.Test, at any depth, are not reported, because
-  they advance the bubble's fake clock. A sleep in a helper that only a synctest bubble calls is
-  still reported.
-- A sleep inside a for or range loop of the test function is not reported, because it paces a loop
-  that polls a condition; such a loop without a deadline, or with a condition that never changes, is
-  not checked. Other waits on wall-clock time, such as receiving from time.After or a time.Ticker,
-  are not reported either.
+- Sleeps inside a function literal passed directly to synctest.Test, at any depth, are not reported,
+  because they advance the bubble's fake clock. A sleep in a helper that only a synctest bubble
+  calls, or in a literal bound to a variable before it is passed to synctest.Test, is still
+  reported.
+- A sleep inside a polling loop of the test function, a for loop with a condition or any for or
+  range loop whose body can break, return, or goto out of it, is not reported, because it paces a
+  loop that waits for a condition; whether that loop has a deadline is not checked, and a table loop
+  that exits early hides its sleeps too. Other waits on wall-clock time, such as receiving from
+  time.After or a time.Ticker, are not reported either.
 - No fix is offered because what the test should wait for is a test decision.
 
 ### Example: Wait for the event instead of sleeping

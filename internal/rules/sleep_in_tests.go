@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"strings"
 )
@@ -27,9 +28,9 @@ func (sleepInTestRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryMaintainability, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only _test.go files are checked, and only calls to time.Sleep made directly by a function or function literal with a *testing.T, *testing.F, or testing.TB parameter, such as a test, a subtest, a fuzz target, or a test helper. Sleeps in goroutines, handlers, fakes, and other function literals without a testing parameter simulate work rather than wait for it and are not reported, nor are sleeps in benchmarks, which usually model the measured work.",
-			"Sleeps inside a function literal passed to synctest.Test, at any depth, are not reported, because they advance the bubble's fake clock. A sleep in a helper that only a synctest bubble calls is still reported.",
-			"A sleep inside a for or range loop of the test function is not reported, because it paces a loop that polls a condition; such a loop without a deadline, or with a condition that never changes, is not checked. Other waits on wall-clock time, such as receiving from time.After or a time.Ticker, are not reported either.",
+			"Only _test.go files are checked, and only direct calls to time.Sleep, not calls through a function value such as sleep := time.Sleep, made directly by a function or function literal with a *testing.T, *testing.F, or testing.TB parameter, such as a test, a subtest, a fuzz target, or a test helper. Sleeps started by a go statement or made in goroutines, handlers, fakes, and other function literals without a testing parameter simulate work rather than wait for it and are not reported, nor are sleeps in benchmarks, which usually model the measured work.",
+			"Sleeps inside a function literal passed directly to synctest.Test, at any depth, are not reported, because they advance the bubble's fake clock. A sleep in a helper that only a synctest bubble calls, or in a literal bound to a variable before it is passed to synctest.Test, is still reported.",
+			"A sleep inside a polling loop of the test function, a for loop with a condition or any for or range loop whose body can break, return, or goto out of it, is not reported, because it paces a loop that waits for a condition; whether that loop has a deadline is not checked, and a table loop that exits early hides its sleeps too. Other waits on wall-clock time, such as receiving from time.After or a time.Ticker, are not reported either.",
 			"No fix is offered because what the test should wait for is a test decision.",
 		},
 		Examples: []Example{
@@ -107,14 +108,24 @@ func (sleepInTestRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, er
 
 // sleepWaitsInTest reports whether the innermost function around the call
 // has a *testing.T, *testing.F, or testing.TB parameter, so the test itself
-// is waiting, and the call is not inside a loop in that function, where it
-// paces polling rather than guessing a delay.
+// is waiting. A call started by a go statement, or inside a polling loop of
+// that function, does not make the test wait a guessed delay.
 func sleepWaitsInTest(info *types.Info, stack []ast.Node) bool {
 	for index := len(stack) - 1; index >= 0; index-- {
 		var function *ast.FuncType
 		switch value := stack[index].(type) {
-		case *ast.ForStmt, *ast.RangeStmt:
+		case *ast.GoStmt:
 			return false
+		case *ast.ForStmt:
+			if value.Cond != nil || loopExits(value.Body) {
+				return false
+			}
+			continue
+		case *ast.RangeStmt:
+			if loopExits(value.Body) {
+				return false
+			}
+			continue
 		case *ast.FuncDecl:
 			function = value.Type
 		case *ast.FuncLit:
@@ -126,6 +137,30 @@ func sleepWaitsInTest(info *types.Info, stack []ast.Node) bool {
 		return found && kind != "B"
 	}
 	return false
+}
+
+// loopExits reports whether a loop body can leave the loop early with a
+// break, return, or goto outside nested function literals, the shape of a
+// loop that polls until a condition holds.
+func loopExits(body *ast.BlockStmt) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ReturnStmt:
+				found = true
+			case *ast.BranchStmt:
+				if value.Tok == token.BREAK || value.Tok == token.GOTO {
+					found = true
+				}
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 // synctestBubbles returns the function literals passed to synctest.Test,

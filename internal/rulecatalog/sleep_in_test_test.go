@@ -27,9 +27,17 @@ func TestWorker(t *testing.T) {
 		clock.Sleep(clock.Second)
 	})
 	(clock.Sleep)(clock.Millisecond)
+	for _, name := range []string{"a"} {
+		t.Run(name, func(t *testing.T) { clock.Sleep(clock.Microsecond) })
+		clock.Sleep(clock.Nanosecond)
+	}
+	for range 3 {
+		clock.Sleep(clock.Hour)
+	}
 }
 
 func FuzzWorker(f *testing.F) {
+	clock.Sleep(clock.Minute)
 	f.Fuzz(func(t *testing.T, input string) { clock.Sleep(clock.Millisecond) })
 }
 
@@ -56,6 +64,10 @@ func aliased(t T) { clock.Sleep(clock.Millisecond) }
 			"clock.Sleep(100 * clock.Millisecond)",
 			"clock.Sleep(clock.Second)",
 			"(clock.Sleep)(clock.Millisecond)",
+			"clock.Sleep(clock.Microsecond)",
+			"clock.Sleep(clock.Nanosecond)",
+			"clock.Sleep(clock.Hour)",
+			"clock.Sleep(clock.Minute)",
 			"clock.Sleep(clock.Millisecond)",
 			"clock.Sleep(clock.Millisecond)",
 			"clock.Sleep(clock.Millisecond)",
@@ -118,6 +130,16 @@ func TestBubble(t *testing.T) {
 	})
 }
 
+func BenchmarkSetup(b *testing.B) {
+	time.Sleep(time.Millisecond)
+	for b.Loop() {
+	}
+}
+
+func TestStarted(t *testing.T) {
+	go time.Sleep(time.Millisecond)
+}
+
 func BenchmarkSlow(b *testing.B) {
 	for b.Loop() {
 		time.Sleep(time.Nanosecond)
@@ -134,7 +156,16 @@ func TestPolls(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+	for {
+		if ready() {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
 	for range 3 {
+		if ready() {
+			return
+		}
 		time.Sleep(time.Millisecond)
 	}
 }
