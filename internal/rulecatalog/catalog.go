@@ -81,6 +81,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewIfReturnConditionRule(),
 		rules.NewInconsistentReceiverNameRule(),
 		rules.NewImpossibleComparisonRule(),
+		rules.NewImpossiblePlatformComparisonRule(),
 		rules.NewIndexForContainsRule(),
 		rules.NewIneffectiveAssignmentRule(),
 		rules.NewIneffectiveRecoverRule(),

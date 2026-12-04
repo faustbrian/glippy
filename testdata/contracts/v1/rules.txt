@@ -80,6 +80,7 @@ if-return-condition	default=warn	presets=style	tier=types	fixes=safe
 ignored-append-result	default=warn	presets=suspicious	tier=types	fixes=none
 impossible-comparison	default=warn	presets=correctness	tier=types	fixes=none
 impossible-interface-nil-comparison	default=warn	presets=correctness	tier=types	fixes=none
+impossible-platform-comparison	default=warn	presets=suspicious	tier=types	fixes=none
 impossible-type-assertion	default=warn	presets=correctness	tier=types	fixes=none
 inconsistent-receiver-name	default=warn	presets=pedantic	tier=types	fixes=none
 index-for-contains	default=warn	presets=style	tier=types	fixes=safe
