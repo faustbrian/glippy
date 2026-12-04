@@ -252,8 +252,8 @@ func TestUnreachableFromMainRootsGenericAndPromotedPublicAPI(t *testing.T) {
 
 	module := map[string]string{
 		"cmd/tool/main.go": "package main\n\nfunc main() {}\n",
-		"api/api.go": "package api\n\nimport \"example.com/app/internal/store\"\n\nfunc Map[T any](value T) T { store.Convert(); return value }\n\ntype Client struct{ store.Engine }\n\ntype Pool = store.Pool\n\ntype Box[T any] struct{ value T }\n\nfunc (b Box[T]) Get() T { store.Boxed(); return b.value }\n",
-		"internal/store/store.go": "package store\n\nfunc Convert() {}\n\nfunc Boxed() {}\n\ntype Engine struct{}\n\nfunc (Engine) Start() {}\n\ntype Pool struct{}\n\nfunc (*Pool) Drain() {}\n\nfunc Dead() {}\n",
+		"api/api.go": "package api\n\nimport \"example.com/app/internal/store\"\n\nfunc Map[T any](value T) T { store.Convert(); return store.Identity(value) }\n\ntype Client struct{ store.Engine }\n\ntype Pool = store.Pool\n\ntype Box[T any] struct{ value T }\n\nfunc (b Box[T]) Get() T { store.Boxed(); return b.value }\n",
+		"internal/store/store.go": "package store\n\nfunc Convert() {}\n\nfunc Identity[T any](value T) T { inner(); return value }\n\nfunc inner() { Nested() }\n\nfunc Nested() {}\n\nfunc Boxed() {}\n\ntype Engine struct{}\n\nfunc (Engine) Start() {}\n\ntype Pool struct{}\n\nfunc (*Pool) Drain() {}\n\nfunc Dead() {}\n",
 	}
 	got := unreachableFromMainMessages(t, module, false, nil)
 	want := []string{"store.go: function Dead is not reachable from any main package"}

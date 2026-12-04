@@ -53,6 +53,8 @@ func (unreachableFromMainRule) Metadata() Metadata {
 			"Reachability is judged from the main packages in the load, so lint the whole module; a load without a main package reports nothing, and a load that omits some main packages reports what only those reach. A configured root in a loaded package that matches no function is reported on that package.",
 			"Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are not seen; list such entry points in roots.",
 			"The result holds for one GOOS, GOARCH, and build-tag configuration; code used only under other tags is reported.",
+			"Methods promoted into a generic exported type from an embedded internal type are not entry points, so they are reported when only that type's users could call them.",
+			"Configured roots declared only in test files are reported as unmatched while include-tests is off, because test files are then not loaded into the analysis.",
 			"Only modules that contain a main package are judged, and the exported functions and methods of their public, non-main packages count as entry points, so internal code used only by that API is not reported.",
 			"Packages with type errors anywhere in the program disable the rule for the load rather than risk reporting live code.",
 			"The whole program, including the standard library, is loaded from source and converted to SSA, which costs seconds on a large application.",
@@ -384,7 +386,9 @@ func analyzeMainReachability(
 					continue
 				}
 				rootPositions = append(rootPositions, function.Name.Pos())
-				roots = append(roots, concreteRoots(program.FuncValue(object))...)
+				concrete, live := concreteRoots(program.FuncValue(object))
+				roots = append(roots, concrete...)
+				rootPositions = append(rootPositions, live...)
 			}
 		}
 	}
@@ -417,37 +421,45 @@ func analyzeMainReachability(
 	}, nil
 }
 
-// concreteRoots returns the function itself when it has no type parameters.
-// A generic function has no callable instance of its own, so it returns the
-// non-generic functions its body, and the bodies of its generic callees and
-// closures, call or reference, which callers would reach through any
-// instantiation.
-func concreteRoots(function *ssa.Function) []*ssa.Function {
+// concreteRoots returns RTA roots for an entry point and the source
+// positions of the functions it makes live. A function without type
+// parameters is its own root. A generic function has no callable instance of
+// its own, so its body, its closures, and the bodies of the generic functions
+// it calls are walked: concrete functions and instances they reference become
+// roots, and every generic function on the way counts as live by position.
+func concreteRoots(function *ssa.Function) ([]*ssa.Function, []token.Pos) {
 	if function == nil {
-		return nil
+		return nil, nil
 	}
 	if function.TypeParams().Len() == 0 {
-		return []*ssa.Function{function}
+		return []*ssa.Function{function}, nil
 	}
 	roots := make([]*ssa.Function, 0)
-	seen := map[*ssa.Function]bool{function: true}
+	positions := make([]token.Pos, 0)
+	seen := make(map[*ssa.Function]bool)
 	pending := []*ssa.Function{function}
 	for len(pending) != 0 {
 		current := pending[len(pending) - 1]
 		pending = pending[:len(pending) - 1]
+		if seen[current] {
+			continue
+		}
+		seen[current] = true
+		positions = append(positions, current.Pos())
 		visit := func(candidate *ssa.Function) {
 			if candidate == nil || seen[candidate] {
 				return
 			}
-			seen[candidate] = true
 			// An instantiation over the caller's type parameters has no body of
 			// its own; its generic origin holds the callees.
 			if origin := candidate.Origin();
 				origin != nil && len(candidate.Blocks) == 0 {
+				seen[candidate] = true
 				pending = append(pending, origin)
 				return
 			}
 			if candidate.TypeParams().Len() == 0 && candidate.Parent() == nil {
+				seen[candidate] = true
 				roots = append(roots, candidate)
 				return
 			}
@@ -472,7 +484,7 @@ func concreteRoots(function *ssa.Function) []*ssa.Function {
 			}
 		}
 	}
-	return roots
+	return roots, positions
 }
 
 // exportedMethodRoots returns the concrete exported methods, including
@@ -500,10 +512,10 @@ func exportedMethodRoots(program *ssa.Program, package_ *types.Package) []*ssa.F
 				if !selection.Obj().Exported() {
 					continue
 				}
-				roots = append(
-					roots,
-					concreteRoots(program.MethodValue(selection))...,
-				)
+				// Methods of a non-generic type have no type parameters.
+				if method := program.MethodValue(selection); method != nil {
+					roots = append(roots, method)
+				}
 			}
 		}
 	}

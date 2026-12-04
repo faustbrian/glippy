@@ -84,7 +84,10 @@ A report means RTA finds no path from any main package in the load. It can be
 wrong when an entry point is reached only through `go:linkname`, assembly, or
 reflection RTA cannot model, which the `roots` option covers, when the code is
 used only under other build tags or platforms, or when the load leaves out
-some main packages. The rule is meant for whole-module runs such as
+some main packages. Two known gaps remain: methods promoted into a generic
+exported type from an embedded internal type are not entry points, and a
+configured root declared only in a test file is reported as unmatched while
+`include-tests` is off. The rule is meant for whole-module runs such as
 `glippy check ./...`; an editor session that loads one package without its
 main packages reports nothing.
 
