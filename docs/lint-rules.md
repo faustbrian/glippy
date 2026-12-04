@@ -145,6 +145,7 @@ the documented compatibility policy.
 - [self-assignment](#self-assignment)
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
+- [shutdown-with-done-context](#shutdown-with-done-context)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
@@ -160,6 +161,7 @@ the documented compatibility policy.
 - [time-layout](#time-layout)
 - [time-since](#time-since)
 - [time-until](#time-until)
+- [timer-channel-len](#timer-channel-len)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
 - [too-many-results](#too-many-results)
@@ -7641,6 +7643,66 @@ limit := limits.Max
 return min(value, limit)
 ```
 
+## shutdown-with-done-context
+
+detects Shutdown calls that receive an already canceled context
+
+Graceful shutdown usually starts when a signal context is canceled. Passing that same context, or
+one derived from it with context.WithTimeout, WithDeadline, WithCancel, their Cause forms, or
+WithValue, to a Shutdown method hands it a context that is already done, so http.Server.Shutdown and
+similar methods return context.Canceled at once instead of draining in-flight work. Build the
+shutdown context from context.Background or context.WithoutCancel with its own timeout.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Functions containing goto are skipped, and a function literal only inherits contexts the enclosing
+  function never reassigns, because the literal may run later.
+- A context counts as done only inside a select case that receives from its Done channel, after a
+  statement that receives from its Done channel in an enclosing block, or when it is derived from
+  such a context; other proofs of cancellation, such as an Err check, are not followed.
+- Only local variables and parameters are tracked, and not those whose address is taken or that a
+  function literal assigns; contexts stored in fields or package variables, or passed through helper
+  functions, are not followed.
+- Any method or function named Shutdown whose first parameter is a context.Context is checked.
+- No fix is offered because the shutdown timeout is a program decision.
+
+### Example: Give Shutdown a fresh context
+
+**Incorrect**
+
+```go
+<-ctx.Done()
+return server.Shutdown(ctx)
+```
+
+**Correct**
+
+```go
+<-ctx.Done()
+shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+defer cancel()
+return server.Shutdown(shutdownCtx)
+```
+
 ## sql-transaction-not-completed
 
 detects database transactions left without commit or rollback
@@ -8403,6 +8465,62 @@ deadline.Sub(time.Now())
 
 ```go
 time.Until(deadline)
+```
+
+## timer-channel-len
+
+detects len or cap of a time.Timer or time.Ticker channel
+
+Since Go 1.23 the channel of a time.Timer or time.Ticker is unbuffered: a value is delivered only
+when a receiver is ready, so len and cap of t.C always return zero. Code that polls len(t.C) to see
+whether the timer fired, or cap(t.C) to size a drain, never sees a pending tick. Receive from the
+channel in a select with a default case instead.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct len and cap calls on the C field of a time.Timer or time.Ticker are recognized; a
+  channel copied into another variable first is not followed.
+- A program built with GODEBUG asynctimerchan=1 restores the buffered channel of Go 1.22 and
+  earlier; the rule still reports, because that setting is a temporary compatibility switch.
+- No fix is offered because the replacement receive changes the code's control flow.
+
+### Example: Poll the timer with a non-blocking receive
+
+**Incorrect**
+
+```go
+if len(timer.C) > 0 {
+	return expired()
+}
+```
+
+**Correct**
+
+```go
+select {
+case <-timer.C:
+	return expired()
+default:
+}
 ```
 
 ## too-many-lines

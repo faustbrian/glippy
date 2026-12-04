@@ -34,6 +34,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewBadBitMaskRule(),
 		rules.NewBufferStringConversionRule(),
 		rules.NewBusySelectLoopRule(),
+		rules.NewShutdownWithDoneContextRule(),
 		rules.NewCaseFoldedLiteralMismatchRule(),
 		rules.NewChannelUsedAfterCloseRule(),
 		rules.NewContextCancelLeakRule(),
