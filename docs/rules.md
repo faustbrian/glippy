@@ -31,7 +31,6 @@ Code that is almost certainly wrong. Every profile enables this group.
 | [`failed-type-assertion-value`](lint-rules.md#failed-type-assertion-value) | `default`, `recommended`, `strict`, `pedantic` | none | detects reads of a shadowed zero value after a failed type assertion |
 | [`finalizer-captures-object`](lint-rules.md#finalizer-captures-object) | `default`, `recommended`, `strict`, `pedantic` | none | detects finalizers that retain the object they finalize |
 | [`http-response-before-error`](lint-rules.md#http-response-before-error) | `default`, `recommended`, `strict`, `pedantic` | none | detects HTTP responses used before their errors are checked |
-| [`identical-operands`](lint-rules.md#identical-operands) | `default`, `recommended`, `strict`, `pedantic` | none | detects binary operators with the same expression on both sides |
 | [`impossible-comparison`](lint-rules.md#impossible-comparison) | `default`, `recommended`, `strict`, `pedantic` | none | detects comparisons outside an integer type's value range |
 | [`impossible-interface-nil-comparison`](lint-rules.md#impossible-interface-nil-comparison) | `default`, `recommended`, `strict`, `pedantic` | none | detects nil comparisons against interfaces holding concrete values |
 | [`impossible-type-assertion`](lint-rules.md#impossible-type-assertion) | `default`, `recommended`, `strict`, `pedantic` | none | detects interface assertions that can never succeed |
@@ -104,6 +103,7 @@ whole group. The `recommended` profile enables some of its rules.
 | [`http-response-body-not-closed`](lint-rules.md#http-response-body-not-closed) | `recommended`, `strict`, `pedantic` | none | detects HTTP response bodies not closed on every normal return |
 | [`http-response-body-used-after-close`](lint-rules.md#http-response-body-used-after-close) | `strict`, `pedantic` | none | detects operations on definitely closed HTTP response bodies |
 | [`identical-branches`](lint-rules.md#identical-branches) | `recommended`, `strict`, `pedantic` | none | detects identical if and else branches |
+| [`identical-operands`](lint-rules.md#identical-operands) | `strict`, `pedantic` | none | detects binary operators with the same expression on both sides |
 | [`ignored-append-result`](lint-rules.md#ignored-append-result) | `recommended`, `strict`, `pedantic` | none | detects append results that are discarded |
 | [`ineffective-recover`](lint-rules.md#ineffective-recover) | `strict`, `pedantic` | none | detects recover calls in function literals that run in place or in a new goroutine |
 | [`ineffective-value-receiver-assignment`](lint-rules.md#ineffective-value-receiver-assignment) | `recommended`, `strict`, `pedantic` | none | detects field assignments that are lost on value receivers |

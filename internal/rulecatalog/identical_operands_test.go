@@ -21,6 +21,8 @@ type Ints [5]int
 
 type T struct{ X int }
 
+var _ = T{1} == T{1}
+
 var x = T{1} == T{1}
 
 var named = T{} == T{}
@@ -81,6 +83,7 @@ func recursive[T interface{ ~[1]T }](x T) bool {
 	result := runOnePedanticRule(t, "identical-operands", input)
 	want := []string{
 		"T{1} == T{1}",
+		"T{1} == T{1}",
 		"T{} == T{}",
 		"0 == 0",
 		"1 == 1",
@@ -116,6 +119,7 @@ func recursive[T interface{ ~[1]T }](x T) bool {
 	}
 	assertRuleRanges(t, input, result, "identical-operands", "identical-operands", want)
 	operators := []string{
+		"==",
 		"==",
 		"==",
 		"==",
@@ -191,6 +195,18 @@ type T2 struct {
 type T struct{ X int }
 
 var _ = T{} == T{}
+
+var nested = func() bool {
+	var _ = T{} == T{}
+	return true
+}
+
+func mixed[T interface {
+	comparable
+	~int
+}](x T) bool {
+	return x == x
+}
 
 func fn(a, c int, f1 float64, f2 Float, fs Floats, t1 T1, t2 T2, z complex128, value any, err error) {
 	_ = f1 == f1
@@ -366,7 +382,7 @@ func TestIdenticalOperandsMetadata(t *testing.T) {
 	metadata, found := registry.Metadata("identical-operands")
 	if !found ||
 		metadata.DefaultSeverity != rules.SeverityWarn ||
-		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetCorrectness}) ||
+		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetSuspicious}) ||
 		metadata.MinimumGoVersion != "1.25" ||
 		metadata.Requirement != rules.RequireTypes ||
 		!reflect.DeepEqual(
@@ -375,7 +391,7 @@ func TestIdenticalOperandsMetadata(t *testing.T) {
 		) ||
 		!reflect.DeepEqual(
 			metadata.Categories,
-			[]rules.Category{rules.CategoryCorrectness},
+			[]rules.Category{rules.CategoryCorrectness, rules.CategorySuspicious},
 		) ||
 		metadata.RunOnGenerated ||
 		metadata.RunDespiteTypeErrors ||

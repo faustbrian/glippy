@@ -536,7 +536,7 @@ with fixtures adapted from Staticcheck's own tests.
 
 | Check | Candidate | Group | Status |
 | --- | --- | --- | --- |
-| SA4000 | `identical-operands` | correctness | admitted, see [record](research/identical-operands-rule-admission-2026-12-04.md) |
+| SA4000 | `identical-operands` | suspicious | admitted, see [record](research/identical-operands-rule-admission-2026-12-04.md) |
 | SA1001, SA1002, SA1005, SA1007, SA1013, SA1020 | invalid constant arguments | correctness | queued |
 | SA1011, SA1023, SA1025, SA1026 | misused standard APIs | correctness | queued |
 | SA3001 | benchmark `b.N` assignment | correctness | queued |

@@ -3903,7 +3903,7 @@ as true for a == a or zero for a - a. Writing the same operand twice usually mea
 copied and not updated. Staticcheck reports the same mistake as SA4000.
 
 - Default severity: `warn`
-- Presets: `correctness`
+- Presets: `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `binary-expr`
@@ -3911,7 +3911,7 @@ copied and not updated. Staticcheck reports the same mistake as SA4000.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
-- Categories: `correctness`
+- Categories: `correctness`, `suspicious`
 
 ### Fixes
 
@@ -3928,8 +3928,10 @@ None.
 - Operands are compared by their printed form, so syntactically different spellings of the same
   value are not reported.
 - Operands whose type is or may contain a floating-point or complex value are not reported, because
-  x != x is the NaN test and float arithmetic on itself is not constant; interface operands and type
-  parameters without a float-free type set count as possibly floating-point.
+  x != x is the NaN test and float arithmetic on itself is not constant; untyped float and complex
+  constants, which cannot be NaN, are still reported. Interface operands and type parameters without
+  a float-free type set count as possibly floating-point, and every embedded constraint counts on
+  its own, so [T interface{ comparable; ~int }] is not reported.
 - Operands that contain a function call other than a type conversion or the len, cap, min, max,
   real, imag, or complex builtins, or a channel receive, are not reported, because two evaluations
   can differ.

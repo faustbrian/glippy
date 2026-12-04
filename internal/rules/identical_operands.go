@@ -21,15 +21,15 @@ func (identicalOperandsRule) Metadata() Metadata {
 		Summary: "detects binary operators with the same expression on both sides",
 		Documentation: "Comparing, subtracting, dividing, or combining an expression with itself gives a fixed result, such as true for a == a or zero for a - a. Writing the same operand twice usually means one side was copied and not updated. Staticcheck reports the same mistake as SA4000.",
 		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetCorrectness},
+		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		NodeInterests: []NodeKind{NodeBinaryExpr},
-		Categories: []Category{CategoryCorrectness},
+		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only ==, !=, <, <=, >, >=, -, /, %, &, |, ^, &^, &&, and || are checked; + and * on the same operand are meaningful.",
 			"Operands are compared by their printed form, so syntactically different spellings of the same value are not reported.",
-			"Operands whose type is or may contain a floating-point or complex value are not reported, because x != x is the NaN test and float arithmetic on itself is not constant; interface operands and type parameters without a float-free type set count as possibly floating-point.",
+			"Operands whose type is or may contain a floating-point or complex value are not reported, because x != x is the NaN test and float arithmetic on itself is not constant; untyped float and complex constants, which cannot be NaN, are still reported. Interface operands and type parameters without a float-free type set count as possibly floating-point, and every embedded constraint counts on its own, so [T interface{ comparable; ~int }] is not reported.",
 			"Operands that contain a function call other than a type conversion or the len, cap, min, max, real, imag, or complex builtins, or a channel receive, are not reported, because two evaluations can differ.",
 			"var _ = T{} == T{} with empty composite literals is not reported, because it asserts at compile time that T is comparable.",
 		},
@@ -45,9 +45,9 @@ func (identicalOperandsRule) Metadata() Metadata {
 
 func (identicalOperandsRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	expression, ok := node.(*ast.BinaryExpr)
-	if !ok || ctx == nil || ctx.Info() == nil {
+	if !ok || ctx == nil || ctx.Info() == nil || ctx.Syntax() == nil {
 		return nil, fmt.Errorf(
-			"identical-operands requires a binary expression and type information",
+			"identical-operands requires a binary expression, syntax, and type information",
 		)
 	}
 	if !identicalOperandsOperator(expression.Op) {
@@ -225,11 +225,11 @@ func comparableAssertion(file *ast.File, comparison *ast.BinaryExpr) bool {
 				return !found
 			}
 			for index, value := range specification.Values {
-				if value == comparison && index < len(specification.Names) {
+				if value == comparison {
 					found = specification.Names[index].Name == "_"
 				}
 			}
-			return false
+			return !found
 		},
 	)
 	return found
