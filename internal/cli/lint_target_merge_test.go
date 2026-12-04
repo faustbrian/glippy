@@ -353,3 +353,152 @@ func TestRunLintTargetMatrixBaselinesOnlyMergedDeadCode(t *testing.T) {
 		)
 	}
 }
+
+func TestRunLintTargetMatrixReportsBaselineEntriesTheMergeDrops(t *testing.T) {
+	t.Parallel()
+
+	root := writeDeadCodeMatrixModule(t)
+	configurationPath := filepath.Join(root, ".glippy.toml")
+	writeChangedCLIFile(
+		t,
+		configurationPath,
+		"version = 1\n\n[[analysis.targets]]\ngoos = \"linux\"\ngoarch = \"amd64\"\n" +
+			deadCodeMatrixRules,
+	)
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	if exitCode := runLintGenerateBaseline(
+		context.Background(),
+		lintInvocation{
+			configPath: configurationPath,
+			generateBaseline: "baseline.json",
+			only: []string{"unused-identifier", "unreachable-from-main"},
+			paths: []string{filepath.Join(root, "...")},
+			reporter: glippyreport.Text,
+		},
+		&stdout,
+		&stderr,
+		newDeadCodeMatrixRegistry(t),
+	);
+		exitCode != ExitSuccess || stderr.Len() != 0 {
+		t.Fatalf(
+			"runLintGenerateBaseline(linux) = exit %d, stderr %q",
+			exitCode,
+			stderr.String(),
+		)
+	}
+	exitCode, lintOutput, lintError := runDeadCodeMatrixLint(
+		t,
+		root,
+		"version = 1\n" +
+			deadCodeMatrixTargets +
+			deadCodeMatrixRules +
+			"\n[lint.baseline]\npath = \"baseline.json\"\n",
+	)
+	if exitCode != ExitFindings ||
+		lintError != "" ||
+		!strings.Contains(lintOutput, "windowsOnlyUnused is unused") ||
+		strings.Count(lintOutput, "baseline[stale]") != 7 {
+		t.Fatalf(
+			"runLintCheck(stale matrix baseline) = exit %d\nstdout:\n%s\nstderr %q",
+			exitCode,
+			lintOutput,
+			lintError,
+		)
+	}
+}
+
+func TestRunLintOneTargetMatrixMatchesBaseSelection(t *testing.T) {
+	t.Parallel()
+
+	root := writeDeadCodeMatrixModule(t)
+	baseExit, baseOutput, baseError := runDeadCodeMatrixLint(
+		t,
+		root,
+		"version = 1\n\n[analysis]\ngoos = \"windows\"\ngoarch = \"amd64\"\ncgo-enabled = false\n" +
+			deadCodeMatrixRules,
+	)
+	matrixExit, matrixOutput, matrixError := runDeadCodeMatrixLint(
+		t,
+		root,
+		"version = 1\n\n[[analysis.targets]]\ngoos = \"windows\"\ngoarch = \"amd64\"\n" +
+			deadCodeMatrixRules,
+	)
+	untagged := strings.ReplaceAll(matrixOutput, "[windows/amd64]", "")
+	if baseExit != ExitFindings ||
+		matrixExit != baseExit ||
+		baseError != "" ||
+		matrixError != "" ||
+		untagged != baseOutput {
+		t.Fatalf(
+			"one-target matrix = exit %d\n%s\nbase selection = exit %d\n%s",
+			matrixExit,
+			matrixOutput,
+			baseExit,
+			baseOutput,
+		)
+	}
+}
+
+func TestRunLintTargetMatrixIntersectsUnreachableCode(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module example.com/stop\n\ngo 1.26.0\n",
+		"stop.go": "package stop\n\nfunc Run() {\n\tstop()\n\twork()\n}\n\nfunc Always() {\n\tpanic(\"done\")\n\twork()\n}\n\nfunc work() {}\n",
+		"stop_windows.go": "package stop\n\nfunc stop() { panic(\"windows\") }\n",
+		"stop_other.go": "//go:build !windows\n\npackage stop\n\nfunc stop() {}\n",
+	}
+	for name, content := range files {
+		writeChangedCLIFile(t, filepath.Join(root, name), content)
+	}
+	windowsTarget := "\n[[analysis.targets]]\ngoos = \"windows\"\ngoarch = \"amd64\"\n"
+	path := filepath.Join(root, "stop.go")
+	lint := func(targets string) (int, string, string) {
+		configurationPath := filepath.Join(root, ".glippy.toml")
+		writeChangedCLIFile(t, configurationPath, "version = 1\n" + targets)
+		var stdout bytes.Buffer
+		var stderr bytes.Buffer
+		exitCode := runLintCheck(
+			context.Background(),
+			lintInvocation{
+				configPath: configurationPath,
+				only: []string{"unreachable-code"},
+				paths: []string{filepath.Join(root, "...")},
+				reporter: glippyreport.Short,
+			},
+			&stdout,
+			&stderr,
+			newDeadCodeMatrixRegistry(t),
+		)
+		return exitCode, stdout.String(), stderr.String()
+	}
+	if exitCode, stdout, stderr := lint(windowsTarget);
+		exitCode != ExitFindings ||
+			!strings.Contains(stdout, path + ":5:2: ") ||
+			stderr != "" {
+		t.Fatalf(
+			"runLintCheck(windows only) = exit %d\nstdout:\n%s\nstderr %q",
+			exitCode,
+			stdout,
+			stderr,
+		)
+	}
+	exitCode, stdout, stderr := lint(
+		"\n[[analysis.targets]]\ngoos = \"linux\"\ngoarch = \"amd64\"\n" + windowsTarget,
+	)
+	want := path +
+		":10:2: warn[unreachable-code][linux/amd64,windows/amd64]: unreachable code\n"
+	if exitCode != ExitFindings ||
+		!strings.HasPrefix(stdout, want) ||
+		strings.Contains(stdout, ":5:2:") ||
+		stderr != "" {
+		t.Fatalf(
+			"runLintCheck(unreachable-code matrix) = exit %d\nstdout:\n%s\nstderr %q",
+			exitCode,
+			stdout,
+			stderr,
+		)
+	}
+}

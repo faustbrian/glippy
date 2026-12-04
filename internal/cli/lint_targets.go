@@ -78,8 +78,9 @@ func runLintTargets(
 // target matrix by intersection unless every target that compiled the
 // finding's file reported it. A finding under one of the rule's package
 // message keys must instead be reported by every target that compiled its
-// package, in any of the package's files. It is then kept once, preferably in
-// a file every such target compiled, and attributed to all of them.
+// package, in any of the package's files. It is then kept once, in a file
+// every such target compiled when one reported it, and attributed to all of
+// them. Baselines and changed-code filtering run later, on the merged view.
 func intersectTargetMatrixFindings(result *analysis.PackageResult, registry *rules.Registry) {
 	type packageFinding struct {
 		packageID string
@@ -161,11 +162,6 @@ func intersectTargetMatrixFindings(result *analysis.PackageResult, registry *rul
 			return false
 		}
 		file.Diagnostics = filterTargetMatrixDiagnostics(file.Diagnostics, filter)
-		file.PreexistingDiagnostics = filterTargetMatrixDiagnostics(
-			file.PreexistingDiagnostics,
-			filter,
-		)
-		file.Baselined = filterTargetMatrixDiagnostics(file.Baselined, filter)
 		suppressed := file.Suppressed[:0]
 		for index := range file.Suppressed {
 			if !filter(&file.Suppressed[index].Diagnostic) {
@@ -192,17 +188,7 @@ func filterTargetMatrixDiagnostics(
 }
 
 func targetMatrixFileDiagnostics(file analysis.Result) []rules.Diagnostic {
-	result := make(
-		[]rules.Diagnostic,
-		0,
-		len(file.Diagnostics) +
-			len(file.PreexistingDiagnostics) +
-			len(file.Baselined) +
-			len(file.Suppressed),
-	)
-	result = append(result, file.Diagnostics...)
-	result = append(result, file.PreexistingDiagnostics...)
-	result = append(result, file.Baselined...)
+	result := slices.Clone(file.Diagnostics)
 	for _, suppressed := range file.Suppressed {
 		result = append(result, suppressed.Diagnostic)
 	}

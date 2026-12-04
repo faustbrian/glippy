@@ -34,16 +34,16 @@ Windows target.
 
 The intersection keys a finding by its rule, file, range, message and other
 diagnostic fields, which identify the declaration the way Staticcheck's object
-identity does. It runs after the targets are merged and before baselines,
-`--new-from` and the exit policy, so those see the same merged view a
-single-target run produces. It covers the reported, pre-existing, baselined and
-suppressed lists alike.
+identity does. It runs on the merged reported and suppressed findings, before
+baselines, `--new-from` and the exit policy, so those see the same merged view
+a single-target run produces.
 
 A rule may also name message keys for findings about a configured entry. Such a
 finding is valid when any target resolves the entry, so the matrix keeps it
 only when every target that compiled the finding's package reported it, in any
-of the package's files. The finding is then reported once, in a file every one
-of those targets compiled when there is one, and attributed to all of them.
+of the package's files. The finding is then reported once, attributed to all of
+those targets, and placed in a file every one of them compiled when such a file
+carries it; otherwise it stays in the first file that does.
 `unreachable-from-main` uses this for `unmatched-root`.
 
 The rules that intersect are `unused-identifier`, `unreachable-from-main`,
@@ -58,7 +58,9 @@ matches nothing is ignored rather than reported. Suppressions already merge
 this way. A suppression is unused only when no
 target used it, so one that waives a finding on a single target stays valid.
 Baselines match the merged findings, so an entry for a finding that the merge
-drops becomes stale.
+drops becomes stale. A matrix baseline generated before this change can hold
+such entries, and stale entries fail the run by default; regenerate the
+baseline once after upgrading.
 
 Single-target runs and runs without a matrix are unchanged, because a finding
 reported by the only target that compiled its file passes the intersection.
@@ -85,6 +87,12 @@ code as unused. A finding that some target does not report is dropped silently,
 which is the intended trade-off: a matrix reports less dead code than its
 noisiest target. A target that fails to analyse contributes nothing and fails
 the run, as before.
+
+A target counts as compiling a file even when a rule judges nothing there. The
+case that matters is `unreachable-from-main` under a target that loads no main
+package: it reports nothing, so the matrix drops what the other targets report
+in files that target also compiles. Matrices should only list targets that
+build a main package.
 
 Semantic contracts still resolve per target. A contract symbol that only one
 target declares fails the other targets.
