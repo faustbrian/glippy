@@ -9,6 +9,7 @@ the documented compatibility policy.
 
 ## Rules
 
+- [abandoned-unbuffered-send](#abandoned-unbuffered-send)
 - [almost-swapped](#almost-swapped)
 - [api/backend-error-boundary](#apibackend-error-boundary)
 - [api/forbidden-call](#apiforbidden-call)
@@ -209,6 +210,76 @@ the documented compatibility policy.
 - [writer-not-finalized](#writer-not-finalized)
 - [zero-regexp-match-limit](#zero-regexp-match-limit)
 - [zero-replace-count](#zero-replace-count)
+
+## abandoned-unbuffered-send
+
+detects goroutines that send on an unbuffered channel the parent may abandon
+
+A goroutine that delivers its result on an unbuffered channel blocks until someone receives. When
+the parent receives only inside a select that can take another case, such as ctx.Done() or a
+timeout, and then returns, nobody ever receives: the goroutine blocks forever and leaks, together
+with everything it references. Give the channel a buffer of one, so the send always completes, or
+make the goroutine's send select on the same cancellation.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a local channel made with make(chan T) or a constant zero size, sent on with a plain send
+  statement directly inside a function literal started by a go statement of the same function, is
+  checked; sends in selects or in closures nested in the goroutine are not.
+- The parent must use the channel only for receives in select cases, and every such select must have
+  a default or another communication case through which the parent leaves without receiving: a case
+  that returns or panics, or, when the select is not inside a loop of the function, any case without
+  goto. Any other use, such as a plain receive, a range, a close, passing the channel on, storing
+  it, or capturing it in another closure, means the receive may be guaranteed and suppresses the
+  report.
+- No fix is offered because a buffer size or a cancellable send is a program decision.
+
+### Example: Buffer the result channel
+
+**Incorrect**
+
+```go
+result := make(chan int)
+go func() { result <- compute() }()
+select {
+case value := <-result:
+	return value, nil
+case <-ctx.Done():
+	return 0, ctx.Err()
+}
+```
+
+**Correct**
+
+```go
+result := make(chan int, 1)
+go func() { result <- compute() }()
+select {
+case value := <-result:
+	return value, nil
+case <-ctx.Done():
+	return 0, ctx.Err()
+}
+```
 
 ## almost-swapped
 
@@ -10783,12 +10854,12 @@ return
 
 detects exported functions and methods in internal packages that no main package reaches
 
-Code under an internal directory can only be imported by its own module, so in an application module
-an exported function or method there that no main package can reach is dead, even though
-unused-identifier and Staticcheck treat every exported identifier as used. The rule builds the whole
-program and runs rapid type analysis (RTA) from the init and main functions of every main package in
-the load, the analysis golang.org/x/tools/cmd/deadcode uses, and reports exported functions and
-methods in internal packages that it never reaches.
+Code under an internal directory can only be imported from below its parent directory, so in an
+application module an exported function or method there that no main package can reach is dead, even
+though unused-identifier and Staticcheck treat every exported identifier as used. The rule builds
+the whole program and runs rapid type analysis (RTA) from the init and main functions of every main
+package in the load, the analysis golang.org/x/tools/cmd/deadcode uses, and reports exported
+functions and methods in internal packages that it never reaches.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -10826,6 +10897,8 @@ None.
   so they are reported when only that type's users could call them.
 - Configured roots declared only in test files are reported as unmatched while include-tests is off,
   because test files are then not loaded into the analysis.
+- A module nested below the application's path can import its internal packages; its public API
+  counts as an entry point only when the load includes it, for example through a go.work workspace.
 - Only modules that contain a main package are judged, and the exported functions and methods of
   their public, non-main packages count as entry points, so internal code used only by that API is
   not reported.

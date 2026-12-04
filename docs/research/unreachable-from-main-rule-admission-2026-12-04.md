@@ -3,8 +3,8 @@
 ## Defect
 
 In an application module, code under an `internal` directory can only be
-imported by that module. An exported function or method there that no main
-package can reach is dead:
+imported from below its parent directory. An exported function or method
+there that no main package can reach is dead:
 
 ```go
 // internal/store/store.go
@@ -46,7 +46,10 @@ Only modules that contain a main package are judged, so a library module in
 the same workspace load is never reported. Within such a module, the exported
 functions and methods of exported types in public, non-main packages are also
 roots, because other modules may call them; `deadcode` does not root them and
-reports internal code that only that API uses. The roots include methods
+reports internal code that only that API uses. The public API of a module
+nested below a main module's path, such as an adapter module in a workspace,
+is rooted the same way, because Go lets it import the parent's internal
+packages; a nested module the load leaves out cannot be seen. The roots include methods
 promoted into exported types and type aliases from embedded internal types,
 and, because a generic function has no callable instance of its own, the
 concrete functions a generic API function or method calls or references. A
