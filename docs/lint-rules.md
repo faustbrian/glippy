@@ -145,6 +145,7 @@ the documented compatibility policy.
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
+- [overwritten-parameter](#overwritten-parameter)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pooled-value-escape](#pooled-value-escape)
 - [printf-arguments](#printf-arguments)
@@ -7911,6 +7912,66 @@ if err != nil { return err }
 value, err := first()
 if err != nil { return err }
 value, err = second()
+```
+
+## overwritten-parameter
+
+detects parameters overwritten before their argument is used
+
+A parameter that is assigned a new value before the incoming argument is ever read discards whatever
+the caller passed. Either the assignment was meant for another variable, or the parameter is not
+needed and callers are passing a value that has no effect. The rule uses SSA, so a read on any path,
+including through a closure or a later branch join, keeps the argument alive. This is the Glippy
+counterpart of Staticcheck's SA4009.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only named parameters of functions and function literals with a body are checked; receivers and
+  results are not.
+- A parameter whose address is taken or that a closure captures is treated as used, because SSA
+  keeps it in memory.
+- The related location is the first assignment to the parameter in source order, which may be on a
+  different path from the one that discards the argument.
+- No fix is offered because the assignment may target the wrong variable or the parameter may be
+  unnecessary.
+
+### Example: Read the argument before replacing it
+
+**Incorrect**
+
+```go
+func scale(value int) int {
+	value = 10
+	return value * 2
+}
+```
+
+**Correct**
+
+```go
+func scale(value int) int {
+	return value * 2
+}
 ```
 
 ## pointer-to-reference-type

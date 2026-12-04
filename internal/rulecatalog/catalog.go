@@ -102,6 +102,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewObsoleteTimerDrainRule(),
 		rules.NewNumCPUParallelismRule(),
 		rules.NewOverwrittenErrorRule(),
+		rules.NewOverwrittenParameterRule(),
 		rules.NewOverlappingEncoderSlicesRule(),
 		rules.NewPointerToReferenceTypeRule(),
 		rules.NewPooledValueEscapeRule(),
