@@ -50,13 +50,14 @@ edits reach another file, such as an `atomictypes` change whose uses sit in
 other files, is dropped and its diagnostic kept, because a native fix edits
 one file.
 
-An `atomictypes` fix for a package-level variable or a field is dropped too.
+An `atomictypes` fix for a package-level variable or struct field is dropped
+too.
 Upstream skips those when the package has files excluded by build
 constraints, because a use there would stop compiling; Glippy's pass does not
 see excluded files or the package's tests, so it never offers that
 conversion. Upstream fixes add imports with their own text edits, so two
-fixes in one file that both add an import insert at the same offset, conflict,
-and neither applies in that run.
+fixes in one file that each add an import insert at the same offset and
+conflict, so neither applies until one is applied by hand.
 
 ## Facts And Dependencies
 

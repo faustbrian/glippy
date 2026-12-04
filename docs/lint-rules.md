@@ -7287,11 +7287,11 @@ None.
   to omitzero, which changes JSON encoding.
 - A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files,
   is dropped and the diagnostic is kept.
-- An atomictypes fix for a package-level variable is dropped, because files excluded by build
-  constraints or a test variant may use the variable in ways the conversion breaks; the diagnostic
-  is kept.
-- Upstream fixes add imports with their own text edits, so two fixes in one file that both add the
-  same import conflict and neither applies in that run.
+- An atomictypes fix for a package-level variable or struct field is dropped, because files excluded
+  by build constraints or a test variant may use the variable in ways the conversion breaks; the
+  diagnostic is kept.
+- Upstream fixes add imports with their own text edits, so two fixes in one file that each add an
+  import insert at the same offset and conflict, so neither applies until one is applied by hand.
 - Dependency packages run the suite only when their source may declare a new-like function, the one
   shape whose facts the newexpr analyzer exports.
 

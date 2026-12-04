@@ -56,8 +56,8 @@ func modernizeRule() (rules.Rule, error) {
 				"The rule runs the upstream modernize suite pinned by Glippy's golang.org/x/tools version, which leaves out bloop, fmtappendf, appendclipped, and slicesdelete because they can change behavior or results.",
 				"Each fix is the upstream suggested edit, offered as a suggestion. Only the first upstream fix of a diagnostic is offered, so omitzero offers removing omitempty and not its alternative of switching to omitzero, which changes JSON encoding.",
 				"A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files, is dropped and the diagnostic is kept.",
-				"An atomictypes fix for a package-level variable is dropped, because files excluded by build constraints or a test variant may use the variable in ways the conversion breaks; the diagnostic is kept.",
-				"Upstream fixes add imports with their own text edits, so two fixes in one file that both add the same import conflict and neither applies in that run.",
+				"An atomictypes fix for a package-level variable or struct field is dropped, because files excluded by build constraints or a test variant may use the variable in ways the conversion breaks; the diagnostic is kept.",
+				"Upstream fixes add imports with their own text edits, so two fixes in one file that each add an import insert at the same offset and conflict, so neither applies until one is applied by hand.",
 				"Dependency packages run the suite only when their source may declare a new-like function, the one shape whose facts the newexpr analyzer exports.",
 			},
 			Examples: []rules.Example{
