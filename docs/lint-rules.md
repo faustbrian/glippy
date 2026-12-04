@@ -5533,11 +5533,11 @@ if err != nil { return err }
 detects bare return statements in functions longer than a configured number of logical lines
 
 A bare return hands back whatever the named results hold at that point. In a short function the
-reader can see every assignment; in a long one they must scan back through the body to learn what is
-returned, and a later edit that assigns a result in between silently changes the return value. Code
-Review Comments and the Google style guide allow bare returns only in small functions. Glippy counts
-logical lines the same way as too-many-lines: physical lines with Go tokens inside the body,
-excluding comments, blank lines, and nested function literals.
+reader can see every assignment; in a long one the return site no longer shows which values are
+returned, so the reader must scan back through the body to learn them. Code Review Comments and the
+Google style guide allow bare returns only in small functions. Glippy counts logical lines exactly
+as too-many-lines counts them: physical lines with Go tokens inside the body, excluding comment-only
+and blank lines and the bodies of nested function literals.
 
 - Default severity: `warn`
 - Presets: `style`
@@ -5563,8 +5563,11 @@ None.
 
 - Each function literal is measured on its own, so a bare return in a short closure inside a long
   function is not reported.
-- No fix is offered; listing the named results explicitly is mechanical, but the rule leaves that
-  rewrite to review.
+- A multiline literal counts as one logical line, as in too-many-lines.
+- The other half of the guidance, not naming results only to allow bare returns, is a judgment the
+  rule does not check.
+- No fix is offered; listing the named results explicitly is mechanical except for blank results,
+  which need an explicit zero value, and the rule leaves that rewrite to review.
 
 ### Example: Return the results explicitly
 

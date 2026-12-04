@@ -11,9 +11,8 @@ func parse(input string) (value int, err error) {
 }
 ```
 
-The reader must scan back through the body to learn what each named result
-holds, and a later edit that assigns a result in between silently changes
-the return value. [Code Review Comments](https://go.dev/wiki/CodeReviewComments#named-result-parameters)
+The return site no longer shows which values are returned, so the reader
+must scan back through the body to learn what each named result holds. [Code Review Comments](https://go.dev/wiki/CodeReviewComments#named-result-parameters)
 and the [Google style guide](https://google.github.io/styleguide/go/decisions#named-result-parameters)
 allow bare returns only in short functions. This is rank 7 of the
 [expert guidance survey](go-expert-guidance-2026-12-04.md).
@@ -29,17 +28,22 @@ rule covers them.
 The rule reports each bare `return` statement, at its source range, in a
 function declaration or function literal that has named results and whose
 body has more logical lines than the `maximum` option, 30 by default.
-Logical lines are counted as `too-many-lines` counts them: physical lines
-with Go tokens inside the body, excluding blank lines, comment-only lines,
-and nested function literals. A bare return in a nested literal belongs to
-that literal and is measured against its own length.
+Logical lines are counted exactly as `too-many-lines` counts them, through
+the same helper: physical lines with Go tokens inside the body, excluding
+blank lines, comment-only lines, and the bodies of nested function literals,
+with a multiline literal counting as one line. A bare return in a nested literal belongs to
+that literal and is measured against its own length. The guidance's other
+half, not naming results only to allow bare returns, is a judgment the rule
+does not check.
 
 ## Near Misses
 
 These do not report, and each has a fixture: a function at the limit,
 explicit returns of named results, unnamed results, functions without
 results, a short closure inside a long function, and a function whose length
-comes only from comments and blank lines.
+comes only from comments and blank lines. Bare returns inside `switch`,
+`select`, and labeled statements and in a function with only blank named
+results are reported, with fixtures.
 
 ## False-Positive Boundary
 
@@ -62,8 +66,9 @@ suppressions. The `maximum` option takes 1 to 10000.
 ## Fix
 
 No fix is offered. Listing the named results is mechanical, because Go
-rejects a bare return where a result is shadowed, but the survey admitted
-the rule without a fix, so the rewrite is left to review.
+rejects a bare return where a result is shadowed, except for blank results,
+which need an explicit zero value. The survey admitted the rule without a
+fix, so the rewrite is left to review.
 
 ## Frequency, Cost, And Dogfood
 
@@ -81,5 +86,6 @@ focused benchmark is `BenchmarkNakedReturnInLongFunctionFileAnalysis`.
 
 ## Compatibility
 
-This is a new rule in the opt-in style preset and does not change the
-default preset or any existing rule, so it is a minor change.
+This is a new rule in the style preset and does not change the default
+preset or any existing rule, so it is a minor change. The curated strict and
+pedantic profiles, which enable `style`, now include it with `maximum` 30.

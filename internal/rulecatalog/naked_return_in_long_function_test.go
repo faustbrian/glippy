@@ -78,6 +78,23 @@ func TestNakedReturnInLongFunctionHonorsTheConfiguredMaximum(t *testing.T) {
 	}
 }
 
+func TestNakedReturnInLongFunctionReportsNestedStatementsAndBlankResults(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\nfunc nested(kind int, ch chan int) (_ int, err error) {\n" +
+		"\tvalue := 0\n" +
+		nakedReturnBody(30) +
+		"\tswitch kind {\n\tcase 1:\n\t\treturn\n\t}\n" +
+		"\tselect {\n\tcase <-ch:\n\t\treturn\n\tdefault:\n\t}\n" +
+		"done:\n\tfor {\n\t\tif value > 0 {\n\t\t\treturn\n\t\t}\n\t\tbreak done\n\t}\n" +
+		"\treturn\n}\n"
+	options := map[string]rules.OptionSet{}
+	result := runNakedReturnInLongFunction(t, "sample.go", input, options, rules.SeverityWarn)
+	if len(result.Diagnostics) != 4 {
+		t.Fatalf("nested naked-return-in-long-function result = %#v", result)
+	}
+}
+
 func TestNakedReturnInLongFunctionIgnoresShortAndExplicitReturns(t *testing.T) {
 	t.Parallel()
 
