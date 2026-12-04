@@ -19,8 +19,12 @@ func TestIneffectiveRecoverReportsRecoverOutsideDeferredFunctions(t *testing.T) 
 import "log"
 
 func run(work func()) {
-	defer recover()
+	func() {
+		defer recover()
+		work()
+	}()
 	defer func() {
+		go recover()
 		handle := func() {}
 		handle()
 		func() {
@@ -34,6 +38,7 @@ func run(work func()) {
 		work()
 	}()
 	(func() { _ = recover() })()
+	((func() { _ = recover() }))()
 	work()
 }
 
@@ -46,12 +51,22 @@ var started = func() any { return recover() }()
 		result,
 		"ineffective-recover",
 		"ineffective-recover",
-		[]string{"recover()", "recover()", "recover()", "recover()", "recover()"},
+		[]string{
+			"recover()",
+			"recover()",
+			"recover()",
+			"recover()",
+			"recover()",
+			"recover()",
+			"recover()",
+		},
 	)
 	wantMessages := []string{
-		"defer recover() never stops a panic because recover is not called by a deferred function",
+		"recover in an immediately invoked function literal never stops a panic because the literal is not deferred",
+		"go recover() never stops a panic because it runs in a new goroutine",
 		"recover in an immediately invoked function literal never stops a panic because the literal is not deferred",
 		"recover in a function literal started with go never stops a panic because the literal is not deferred",
+		"recover in an immediately invoked function literal never stops a panic because the literal is not deferred",
 		"recover in an immediately invoked function literal never stops a panic because the literal is not deferred",
 		"recover in an immediately invoked function literal never stops a panic because the literal is not deferred",
 	}
@@ -102,6 +117,20 @@ func run(work func()) {
 	work()
 }
 
+func deferredInDeferred() {
+	defer func() {
+		defer recover()
+	}()
+}
+
+func (guard) Done() {
+	defer recover()
+}
+
+func deferredByName(g guard) {
+	defer g.Done()
+}
+
 func shadowed() {
 	recover := func() any { return nil }
 	func() { _ = recover() }()
@@ -132,8 +161,10 @@ func TestIneffectiveRecoverHonorsSuppressionsGeneratedFilesAndTypeErrors(t *test
 		`package sample
 
 func suppressed() {
-	//glippy:ignore ineffective-recover -- documents the nil result in an example
-	defer recover()
+	func() {
+		//glippy:ignore ineffective-recover -- documents the nil result in an example
+		defer recover()
+	}()
 }
 `,
 	)
@@ -144,7 +175,7 @@ func suppressed() {
 package sample
 
 func generated() {
-	defer recover()
+	func() { defer recover() }()
 }
 `,
 	)
@@ -156,7 +187,7 @@ func generated() {
 func invalid() {
 	var broken string = 1
 	_ = broken
-	defer recover()
+	func() { defer recover() }()
 }
 `,
 	)
@@ -255,6 +286,6 @@ func BenchmarkIneffectiveRecoverPackageAnalysis(b *testing.B) {
 	benchmarkPedanticExpressionRule(
 		b,
 		"ineffective-recover",
-		"package sample\nfunc run() { defer recover() }\n",
+		"package sample\nfunc run() { func() { defer recover() }() }\n",
 	)
 }

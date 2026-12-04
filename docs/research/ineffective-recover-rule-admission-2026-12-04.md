@@ -17,9 +17,14 @@ defer func() {
 
 Here `recover` runs in a function the deferred function calls, so it returns
 nil, the panic keeps unwinding, and the program crashes although the code
-looks like it handles the panic. The same holds for `defer recover()`, where
-`recover` is the deferred function rather than called by one, and for a
-literal started with `go`. [Effective Go](https://go.dev/doc/effective_go#recover)
+looks like it handles the panic. The same holds for `recover` directly in a
+function literal that is invoked in place or started with `go`, because the
+literal is not deferred. `defer recover()` in such a literal is also a no-op:
+it runs too early, as the `test2` case of Go's
+[`test/recover.go`](https://go.dev/test/recover.go) records. `defer recover()`
+does work in a function that is itself deferred (`test4` there), so the rule
+judges it by its enclosing function like a direct call. `go recover()` runs in
+a new goroutine and never sees the panic. [Effective Go](https://go.dev/doc/effective_go#recover)
 says "recover is only useful inside deferred functions", and the
 [specification](https://go.dev/ref/spec#Handling_panics) makes the result nil
 whenever "recover was not called directly by a deferred function". This is
@@ -28,15 +33,18 @@ rank 3 of the [expert guidance survey](go-expert-guidance-2026-12-04.md).
 ## Existing Coverage
 
 The compiler accepts every form. `go vet` and Staticcheck's default set do
-not report them, and no Glippy rule covers them.
+not report them, and no Glippy rule covers them. revive's `defer` rule has
+`recover` and `immediate-recover` options for nearby shapes, but revive is not
+on our lint floor.
 
 ## Contract
 
 The rule reports a call of the builtin `recover`, at its source range, when:
 
-- it is the call of a `defer` statement, `defer recover()`; or
-- the innermost function enclosing it is a function literal that is invoked
-  where it is written, `func() { ... }()` or `(func() { ... })()`, and that
+- it is the call of a `go` statement, `go recover()`; or
+- the innermost function enclosing it, whether the call is direct or deferred
+  as `defer recover()`, is a function literal that is invoked where it is
+  written, `func() { ... }()` behind any number of parentheses, and that
   invocation is not the call of a `defer` statement. A literal started with
   `go` gets its own message.
 
@@ -45,18 +53,21 @@ The rule reports a call of the builtin `recover`, at its source range, when:
 These do not report, and each has a fixture: `recover` in a deferred
 literal, in a parenthesized deferred literal, in a named function deferred by
 name, in a method, in a literal stored in a variable and deferred later, in a
-literal passed to a helper that defers it, in a returned literal, a local
-function named `recover` that shadows the builtin, and a function named
-`recoverValue`.
+literal passed to a helper that defers it, in a returned literal,
+`defer recover()` inside a deferred literal and inside a method deferred by
+name, a local function named `recover` that shadows the builtin, and a
+function named `recoverValue`.
 
 ## False-Positive Boundary
 
-A report is a `recover` call that the specification guarantees returns nil,
-so a false positive would need a deferred caller the rule cannot see; an
+A report is a `recover` call whose enclosing literal runs in place or in a
+new goroutine, so it cannot be the deferred function that sees the panic; a
+false positive would need a deferred caller the rule cannot see, and an
 invoked-in-place literal has none. A deliberate nil-returning call, for
 example in an example of the pitfall, needs a reasoned suppression. Named
 functions and stored or passed literals are not reported, because they may be
-deferred elsewhere, so the rule is a lower bound.
+deferred elsewhere, so `defer recover()` directly in `main` is missed and the
+rule is a lower bound.
 
 ## Preset
 

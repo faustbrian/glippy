@@ -3453,14 +3453,16 @@ for {
 
 ## ineffective-recover
 
-detects recover calls that are not made directly by a deferred function
+detects recover calls in function literals that run in place or in a new goroutine
 
-recover stops a panic only when a deferred function calls it directly. Called from a function
-literal that is invoked immediately or started with go, or deferred itself as defer recover(), it
-always returns nil, so the panic keeps unwinding and crashes the program even though the code looks
-like it handles it. Effective Go states that recover is only useful inside deferred functions, and
-the specification makes the return value nil whenever recover was not called directly by a deferred
-function.
+recover stops a panic only when a deferred function calls it directly. In a function literal that is
+invoked in place or started with go, recover always returns nil, whether it is called directly or
+deferred as defer recover(), because the literal is not deferred: called directly, recover is not
+called by a deferred function, and deferred, it runs before the panic is visible to it. go recover()
+runs in a new goroutine and never sees the panic. The panic keeps unwinding and crashes the program
+even though the code looks like it handles it. Effective Go states that recover is only useful
+inside deferred functions, and the specification makes the return value nil whenever recover was not
+called directly by a deferred function.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -3483,8 +3485,8 @@ None.
 
 ### Known limitations
 
-- A recover call in a named function or method is not reported, because the function may be deferred
-  by name elsewhere.
+- A recover call or defer recover() in a named function or method is not reported, because the
+  function may be deferred by name elsewhere, so defer recover() directly in main is not reported.
 - A recover call in a function literal that is stored, passed as an argument, or returned is not
   reported, because the literal may be deferred later.
 - No fix is offered because moving the recover call into the deferred function can change which

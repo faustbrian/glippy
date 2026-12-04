@@ -17,8 +17,8 @@ func NewIneffectiveRecoverRule() Rule {
 func (ineffectiveRecoverRule) Metadata() Metadata {
 	return Metadata{
 		ID: "ineffective-recover",
-		Summary: "detects recover calls that are not made directly by a deferred function",
-		Documentation: "recover stops a panic only when a deferred function calls it directly. Called from a function literal that is invoked immediately or started with go, or deferred itself as defer recover(), it always returns nil, so the panic keeps unwinding and crashes the program even though the code looks like it handles it. Effective Go states that recover is only useful inside deferred functions, and the specification makes the return value nil whenever recover was not called directly by a deferred function.",
+		Summary: "detects recover calls in function literals that run in place or in a new goroutine",
+		Documentation: "recover stops a panic only when a deferred function calls it directly. In a function literal that is invoked in place or started with go, recover always returns nil, whether it is called directly or deferred as defer recover(), because the literal is not deferred: called directly, recover is not called by a deferred function, and deferred, it runs before the panic is visible to it. go recover() runs in a new goroutine and never sees the panic. The panic keeps unwinding and crashes the program even though the code looks like it handles it. Effective Go states that recover is only useful inside deferred functions, and the specification makes the return value nil whenever recover was not called directly by a deferred function.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -26,7 +26,7 @@ func (ineffectiveRecoverRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"A recover call in a named function or method is not reported, because the function may be deferred by name elsewhere.",
+			"A recover call or defer recover() in a named function or method is not reported, because the function may be deferred by name elsewhere, so defer recover() directly in main is not reported.",
 			"A recover call in a function literal that is stored, passed as an argument, or returned is not reported, because the literal may be deferred later.",
 			"No fix is offered because moving the recover call into the deferred function can change which panics are stopped.",
 		},
@@ -100,9 +100,8 @@ func (ineffectiveRecoverRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 func ineffectiveRecoverMessage(stack []ast.Node) string {
 	call := len(stack) - 1
 	if call > 0 {
-		if deferred, ok := stack[call - 1].(*ast.DeferStmt);
-			ok && deferred.Call == stack[call] {
-			return "defer recover() never stops a panic because recover is not called by a deferred function"
+		if started, ok := stack[call - 1].(*ast.GoStmt); ok && started.Call == stack[call] {
+			return "go recover() never stops a panic because it runs in a new goroutine"
 		}
 	}
 	for index := call - 1; index >= 0; index-- {
@@ -116,17 +115,23 @@ func ineffectiveRecoverMessage(stack []ast.Node) string {
 	return ""
 }
 
+// ineffectiveRecoverLiteralMessage reports a recover call, or a deferred
+// recover call, whose innermost enclosing function literal is invoked in
+// place or started with go rather than deferred. Either way recover cannot
+// see a panic: called directly it is not called by a deferred function, and
+// deferred it runs too early in a function that is not itself deferred.
 func ineffectiveRecoverLiteralMessage(stack []ast.Node, literal int) string {
-	if literal < 1 {
-		return ""
-	}
 	parent := literal - 1
-	if paren, ok := stack[parent].(*ast.ParenExpr); ok && paren.X == stack[literal] {
+	for parent >= 0 {
+		paren, ok := stack[parent].(*ast.ParenExpr)
+		if !ok || paren.X != stack[literal] {
+			break
+		}
 		literal = parent
 		parent--
-		if parent < 0 {
-			return ""
-		}
+	}
+	if parent < 0 {
+		return ""
 	}
 	invocation, _ := stack[parent].(*ast.CallExpr)
 	if invocation == nil || invocation.Fun != stack[literal] {
