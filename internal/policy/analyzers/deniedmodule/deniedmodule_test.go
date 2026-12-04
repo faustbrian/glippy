@@ -20,6 +20,7 @@ func TestAnalyzerReportsImportsThatBringInDeniedModules(t *testing.T) {
 				Reason: " use the standard errors package ",
 			},
 			{Module: "unused.example/module", Reason: "never imported"},
+			{Module: "other.example/m/v2", Reason: "retired"},
 		},
 	)
 	if err != nil {
@@ -54,32 +55,44 @@ func TestNewRejectsInvalidPolicy(t *testing.T) {
 			want string
 		}{
 			{
-				policy.DeniedModulePolicy{Reason: "r"},
-				`module "" must be a clean module path`,
+				policy.DeniedModulePolicy{Module: ".", Reason: "r"},
+				"must be a module path",
 			},
 			{
+				policy.DeniedModulePolicy{Module: "../x", Reason: "r"},
+				"must be a module path",
+			},
+			{
+				policy.DeniedModulePolicy{
+					Module: "github.com/pkg/errors@v0.9.1",
+					Reason: "r",
+				},
+				"must be a module path",
+			},
+			{policy.DeniedModulePolicy{Reason: "r"}, `module "" must be a module path`},
+			{
 				policy.DeniedModulePolicy{Module: "example.com/b/", Reason: "r"},
-				"must be a clean module path",
+				"must be a module path",
 			},
 			{
 				policy.DeniedModulePolicy{Module: "/example.com/b", Reason: "r"},
-				"must be a clean module path",
+				"must be a module path",
 			},
 			{
 				policy.DeniedModulePolicy{Module: "example.com/b/...", Reason: "r"},
-				"must be a clean module path",
+				"must be a module path",
 			},
 			{
 				policy.DeniedModulePolicy{Module: "example.com/*", Reason: "r"},
-				"must be a clean module path",
+				"must be a module path",
 			},
 			{
 				policy.DeniedModulePolicy{Module: " example.com/b", Reason: "r"},
-				"must be a clean module path",
+				"must be a module path",
 			},
 			{
 				policy.DeniedModulePolicy{Module: `example.com\b`, Reason: "r"},
-				"must be a clean module path",
+				"must be a module path",
 			},
 			{
 				policy.DeniedModulePolicy{Module: "example.com/b", Reason: " "},
@@ -110,6 +123,12 @@ func TestNewRejectsInvalidPolicy(t *testing.T) {
 	);
 		err != nil {
 		t.Fatalf("New(sibling prefix) = %v", err)
+	}
+	if _, err := deniedmodule.New(
+		[]policy.DeniedModulePolicy{valid, {Module: "example.com/a/v2", Reason: "r"}},
+	);
+		err != nil {
+		t.Fatalf("New(next major version) = %v", err)
 	}
 	if _, err := deniedmodule.New(make([]policy.DeniedModulePolicy, 1025));
 		err == nil || err.Error() != "denied-modules accepts at most 1024 entries" {

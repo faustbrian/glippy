@@ -329,9 +329,7 @@ ported rules mirror the go-analysis v1 YAML schema field for field; each
 snake_case key is spelled in kebab-case, and structure, value types, and
 meaning are unchanged. Native policy rules add keys that have no go-analysis
 equivalent. Package values are exact import paths or trailing `/...` package
-trees, except in the native structural keys, whose package patterns also
-accept `*` and `{package}` for any one path segment. Package values never
-depend on the project root. Configuring a key never enables a rule; policy
+trees, so they do not depend on the project root. Configuring a key never enables a rule; policy
 rules are still selected by exact ID in `lint.rules`.
 
 | Key | go-analysis key | Shape |

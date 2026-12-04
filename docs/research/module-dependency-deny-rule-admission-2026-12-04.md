@@ -34,13 +34,15 @@ reason = "use the standard errors package"
 
 Every import of a package that belongs to a denied module is reported at the
 import path, with the module and reason. A package belongs to a module when
-its import path equals the module path or continues it after a slash, so
-`example.com/a` does not cover `example.com/ab`. The path is the imported
+its import path equals the module path or continues it after a slash with an
+element other than a major-version suffix, so `example.com/a` covers neither
+`example.com/ab` nor `example.com/a/v2`, which is a module of its own and may
+be denied or allowed separately. The path is the imported
 package's path from type information.
 
-Validation rejects an empty or unclean module path, whitespace, backslashes,
-`*`, braces, or `...` in it, a blank reason, overlapping module paths, and
-more than 1024 entries.
+Validation rejects a module path that `golang.org/x/mod/module` does not
+accept as an import path, such as `.`, `../x`, or `github.com/pkg/errors@v0.9.1`,
+a blank reason, overlapping module paths, and more than 1024 entries.
 
 ## Deliberate Boundaries
 
@@ -59,15 +61,17 @@ more than 1024 entries.
 
 Each has a fixture: imports of packages outside the denied module, an
 allowed package whose own dependencies include the denied module, a sibling
-module path that shares a prefix, a denied module that nothing imports, and
-cgo's `import "C"`.
+module path that shares a prefix, the next major version of a denied module,
+and a denied module that nothing imports. A unit test covers an import that
+names no package, as cgo's `import "C"` does.
 
 ## False-Positive Boundary
 
-A report is an exact import of a configured module, so every report is a
-policy violation by construction. A nested module under a denied module path
-counts as denied; a project that needs one exempted uses a reasoned
-suppression or a path override.
+A report is an import of a package under a configured module path. A nested
+module under that path, other than a major version, counts as denied; a
+project that needs one exempted uses a reasoned suppression or a path
+override. Under a go.mod `replace`, imports keep the original module path,
+so the original path is the one to deny.
 
 ## Preset, Tier, And Exclusions
 
@@ -86,8 +90,9 @@ No fix is offered. The replacement API differs per module.
 A read-only run on the ten Go applications in the private monorepo and the
 93 golib modules, denying `github.com/pkg/errors`,
 `github.com/sirupsen/logrus`, `github.com/golang/protobuf`,
-`gopkg.in/yaml.v2`, `github.com/satori/go.uuid`,
-`github.com/stretchr/testify`, and `golang.org/x/exp`, reported nothing. A
+`gopkg.in/yaml.v2`, `github.com/satori/go.uuid`, and `golang.org/x/exp`,
+reported nothing. The run also denied `github.com/stretchr/testify`, which
+proves nothing, because test files are never analyzed. A
 probe that denied `github.com/jackc/pgx/v5` on forex reported its 13 direct
 imports. One golib module failed to type-check under its committed
 workspace, which is filed separately; it is not a rule finding.

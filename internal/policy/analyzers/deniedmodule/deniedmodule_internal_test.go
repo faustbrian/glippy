@@ -27,3 +27,28 @@ func TestReportImportSkipsUnresolvedImports(t *testing.T) {
 		t.Fatalf("reportImport reported %d diagnostics", reported)
 	}
 }
+
+func TestContainsSeparatesMajorVersionModules(t *testing.T) {
+	t.Parallel()
+
+	module := deniedModule{path: "example.com/m"}
+	for packagePath, want := range
+		map[string]bool{
+			"example.com/m": true,
+			"example.com/m/sub": true,
+			"example.com/m/v1": true,
+			"example.com/m/v0": true,
+			"example.com/m/v": true,
+			"example.com/m/v02": true,
+			"example.com/m/v2x": true,
+			"example.com/m/version": true,
+			"example.com/m/v2": false,
+			"example.com/m/v10/sub": false,
+			"example.com/mx": false,
+			"example.com": false,
+		} {
+		if got := module.contains(packagePath); got != want {
+			t.Fatalf("contains(%q) = %v, want %v", packagePath, got, want)
+		}
+	}
+}

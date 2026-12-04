@@ -6,10 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
-	"path"
 	"strings"
-	"unicode"
 
+	modulepath "golang.org/x/mod/module"
 	"golang.org/x/tools/go/analysis"
 
 	"github.com/faustbrian/glippy/internal/policy"
@@ -27,8 +26,8 @@ var Rule = shared.Rule{
 	Category: shared.CategoryArchitecture,
 	Severity: shared.SeverityError,
 	DefaultStatus: shared.StatusAdvisory,
-	Rationale: "Denied modules entering the dependency graph bring in code the project decided not to depend on.",
-	Remediation: "Use the alternative the reason names, or depend on a package that does not pull in the denied module.",
+	Rationale: "Importing a package from a denied module brings back code the project decided not to depend on.",
+	Remediation: "Replace the import with the alternative the reason names.",
 	IntroducedVersion: "1.2.0",
 }
 
@@ -37,8 +36,34 @@ type deniedModule struct {
 	reason string
 }
 
+// contains reports whether packagePath belongs to the module. A path that
+// continues the module path with a major-version element, such as
+// example.com/m/v2 under example.com/m, belongs to another module.
 func (m deniedModule) contains(packagePath string) bool {
-	return packagePath == m.path || strings.HasPrefix(packagePath, m.path + "/")
+	if packagePath == m.path {
+		return true
+	}
+	rest, found := strings.CutPrefix(packagePath, m.path + "/")
+	if !found {
+		return false
+	}
+	first, _, _ := strings.Cut(rest, "/")
+	return !majorVersion(first)
+}
+
+// majorVersion reports whether a path element is a Go module major-version
+// suffix, v2 or later.
+func majorVersion(element string) bool {
+	digits, ok := strings.CutPrefix(element, "v")
+	if !ok || digits == "" || digits[0] == '0' || digits == "1" {
+		return false
+	}
+	return !strings.ContainsFunc(
+		digits,
+		func(digit rune) bool {
+			return digit < '0' || digit > '9'
+		},
+	)
 }
 
 // New validates the denied-modules policy and constructs an analyzer.
@@ -72,18 +97,12 @@ func New(entries []policy.DeniedModulePolicy) (*analysis.Analyzer, error) {
 
 func compileEntry(entry policy.DeniedModulePolicy, earlier []deniedModule) (deniedModule, error) {
 	module := entry.Module
-	if module == "" ||
-		path.Clean(module) != module ||
-		strings.HasPrefix(module, "/") ||
-		strings.Contains(module, "...") ||
-		strings.ContainsFunc(
+	if err := modulepath.CheckImportPath(module); err != nil {
+		return deniedModule{}, fmt.Errorf(
+			"module %q must be a module path: %w",
 			module,
-			func(character rune) bool {
-				return unicode.IsSpace(character) ||
-					strings.ContainsRune(`\*{}`, character)
-			},
-		) {
-		return deniedModule{}, fmt.Errorf("module %q must be a clean module path", module)
+			err,
+		)
 	}
 	reason := strings.TrimSpace(entry.Reason)
 	if reason == "" {

@@ -196,7 +196,8 @@ var definitions = []definition{
 		documentation: "Each denied-modules entry names a module path and the reason the report " +
 			"quotes. Every import of a package that belongs to a denied module is reported: a " +
 			"package belongs to a module when its import path equals the module path or " +
-			"continues it after a slash. Overlapping module paths are rejected.",
+			"continues it after a slash with an element other than a major-version suffix, so " +
+			"example.com/m/v2 is a module of its own. Overlapping module paths are rejected.",
 		example: rules.Example{
 			Title: "Use the standard errors package",
 			Incorrect: "import \"github.com/pkg/errors\" // denied: use the standard errors package",
@@ -208,7 +209,10 @@ var definitions = []definition{
 				"which omits imports used only in function bodies.",
 			"Modules required in go.mod, and required-module checks, are not covered, because " +
 				"diagnostics anchor in Go source.",
-			"A nested module under a denied module path counts as part of the denied module.",
+			"A nested module under a denied module path, other than a major version, counts as " +
+				"part of the denied module.",
+			"Imports keep their original path under a go.mod replace directive, so denying the " +
+				"replacement module matches nothing.",
 		},
 		native: true,
 	},

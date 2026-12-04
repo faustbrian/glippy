@@ -622,14 +622,15 @@ import "example.com/service/domain/ports"
 
 ## architecture/module-dependency-deny
 
-Denied modules entering the dependency graph bring in code the project decided not to depend on.
+Importing a package from a denied module brings back code the project decided not to depend on.
 
-Denied modules entering the dependency graph bring in code the project decided not to depend on. Use
-the alternative the reason names, or depend on a package that does not pull in the denied module.
+Importing a package from a denied module brings back code the project decided not to depend on.
+Replace the import with the alternative the reason names.
 
 Each denied-modules entry names a module path and the reason the report quotes. Every import of a
 package that belongs to a denied module is reported: a package belongs to a module when its import
-path equals the module path or continues it after a slash. Overlapping module paths are rejected.
+path equals the module path or continues it after a slash with an element other than a major-version
+suffix, so example.com/m/v2 is a module of its own. Overlapping module paths are rejected.
 
 architecture/import-boundary denies imports per package tree; this rule denies whole modules for
 every package, with one entry per module.
@@ -662,7 +663,10 @@ None.
   function bodies.
 - Modules required in go.mod, and required-module checks, are not covered, because diagnostics
   anchor in Go source.
-- A nested module under a denied module path counts as part of the denied module.
+- A nested module under a denied module path, other than a major version, counts as part of the
+  denied module.
+- Imports keep their original path under a go.mod replace directive, so denying the replacement
+  module matches nothing.
 - Test files and external test packages are never analyzed, like every policy rule.
 - Diagnostics offer no fixes.
 
