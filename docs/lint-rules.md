@@ -21,6 +21,8 @@ the documented compatibility policy.
 - [context-cancel-leak](#context-cancel-leak)
 - [context-key](#context-key)
 - [context-todo](#context-todo)
+- [context/no-background](#contextno-background)
+- [context/no-stored-context](#contextno-stored-context)
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
@@ -47,6 +49,8 @@ the documented compatibility policy.
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
 - [http-response-body-used-after-close](#http-response-body-used-after-close)
+- [http/client-timeout](#httpclient-timeout)
+- [http/no-default-client](#httpno-default-client)
 - [identical-branches](#identical-branches)
 - [ignored-append-result](#ignored-append-result)
 - [impossible-comparison](#impossible-comparison)
@@ -71,7 +75,9 @@ the documented compatibility policy.
 - [invalid-struct-tag](#invalid-struct-tag)
 - [invalid-test-signature](#invalid-test-signature)
 - [invalid-unmarshal-target](#invalid-unmarshal-target)
+- [lifecycle/no-global-goroutine](#lifecycleno-global-goroutine)
 - [lifecycle/no-init](#lifecycleno-init)
+- [lifecycle/no-process-control](#lifecycleno-process-control)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
@@ -103,6 +109,7 @@ the documented compatibility policy.
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
 - [security/no-unsafe](#securityno-unsafe)
+- [security/sensitive-sink](#securitysensitive-sink)
 - [self-assignment](#self-assignment)
 - [shadowed-error](#shadowed-error)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
@@ -766,6 +773,117 @@ result, err := load(context.TODO())
 
 ```go
 result, err := load(ctx)
+```
+
+## context/no-background
+
+Replacing an available lifecycle with a root context loses cancellation and deadlines.
+
+Replacing an available lifecycle with a root context loses cancellation and deadlines. Propagate the
+caller context or create roots only in approved composition packages.
+
+context.Background, context.TODO, and context.WithoutCancel are resolved through type information,
+including aliases and dot imports. The exact composition-root packages listed in entrypoints may
+create root or detached contexts.
+
+The restriction rules context-background and context-todo report the same calls without package
+exemptions; enable either set, not both. go vet lostcancel remains authoritative for dropped
+cancellation functions.
+
+Configured by [lint.policy] `entrypoints`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the exact packages in entrypoints are exempt; package trees are not.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Propagate the caller's context
+
+**Incorrect**
+
+```go
+result, err := load(context.Background())
+```
+
+**Correct**
+
+```go
+result, err := load(ctx)
+```
+
+## context/no-stored-context
+
+Struct storage obscures who owns context cancellation and lifetime.
+
+Struct storage obscures who owns context cancellation and lifetime. Pass context through each
+operation instead of retaining it.
+
+Embedded, aliased, and context-compatible struct field types are checked. The exact reviewed
+packages listed in context-owners may retain a context.
+
+Configured by [lint.policy] `context-owners`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the exact packages in context-owners are exempt; package trees are not.
+- A package that does not import context directly is not checked, even when a field uses another
+  package's alias of context.Context.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Pass context per operation
+
+**Incorrect**
+
+```go
+type Service struct { ctx context.Context }
+```
+
+**Correct**
+
+```go
+func (Service) Load(ctx context.Context) error
 ```
 
 ## contradictory-condition
@@ -2129,6 +2247,120 @@ _, err = io.ReadAll(response.Body)
 response.Body.Close()
 ```
 
+## http/client-timeout
+
+HTTP clients without explicit positive timeouts can retain blocked operations and resources indefinitely.
+
+HTTP clients without explicit positive timeouts can retain blocked operations and resources
+indefinitely. Set Client.Timeout to a positive reviewed duration, or isolate an intentional
+streaming client in an approved package.
+
+Keyed http.Client literals with a missing or non-positive constant Timeout, new(http.Client), and
+zero-value client declarations are reported. Construct the client with its timeout; list reviewed
+streaming packages in http-timeout-exceptions.
+
+golangci-lint noctx remains authoritative for outbound request context and gosec G114 for HTTP
+server timeouts; this rule owns explicit http.Client timeout construction.
+
+Configured by [lint.policy] `http-timeout-exceptions`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Unkeyed literals are left to go vet; later assignments to Timeout are not modeled.
+- Only the exact packages in http-timeout-exceptions are exempt; package trees are not.
+- An element literal that omits its http.Client type makes the analyzer fail, as upstream.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Bound the client
+
+**Incorrect**
+
+```go
+client := &http.Client{}
+```
+
+**Correct**
+
+```go
+client := &http.Client{Timeout: 10 * time.Second}
+```
+
+## http/no-default-client
+
+Process-global HTTP defaults hide connection, timeout, and shutdown ownership.
+
+Process-global HTTP defaults hide connection, timeout, and shutdown ownership. Construct and inject
+an explicit http.Client and cloned transport with reviewed timeouts.
+
+http.DefaultClient and http.DefaultTransport are resolved as typed package variables. The exact
+ownership transfer http.DefaultTransport.(*http.Transport).Clone() is accepted.
+
+golangci-lint noctx remains authoritative for contextless HTTP convenience calls; this rule owns
+direct use of the shared globals.
+
+The rule has no [lint.policy] configuration. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Convenience functions such as http.Get are left to golangci-lint noctx.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Inject an owned client
+
+**Incorrect**
+
+```go
+response, err := http.DefaultClient.Do(request)
+```
+
+**Correct**
+
+```go
+response, err := client.Do(request)
+```
+
 ## identical-branches
 
 detects identical if and else branches
@@ -3303,6 +3535,59 @@ json.Unmarshal(data, value)
 json.Unmarshal(data, &value)
 ```
 
+## lifecycle/no-global-goroutine
+
+Goroutines started during package initialization have no caller-visible lifetime, shutdown, or error owner.
+
+Goroutines started during package initialization have no caller-visible lifetime, shutdown, or error
+owner. Move startup behind explicit construction or Start and expose cancellation, waiting, and
+error contracts.
+
+The analyzer follows only code proven to execute directly from package-level variable initializers,
+including immediately invoked and deferred function literals.
+
+The rule has no [lint.policy] configuration. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Stored callbacks and calls through named helpers are not followed.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Start work explicitly
+
+**Incorrect**
+
+```go
+var ready = func() bool { go serve(); return true }()
+```
+
+**Correct**
+
+```go
+var callback = func() { go serve() }
+```
+
 ## lifecycle/no-init
 
 Package init hides ordering, failure, and lifecycle ownership.
@@ -3354,6 +3639,64 @@ func init() { register() }
 
 ```go
 func NewRegistry() *Registry { return register() }
+```
+
+## lifecycle/no-process-control
+
+Library process termination bypasses caller-owned error handling and cleanup.
+
+Library process termination bypasses caller-owned error handling and cleanup. Return a classified
+error and let an approved entrypoint terminate the process.
+
+panic, the log.Fatal variants, and os.Exit are detected semantically outside the exact packages
+listed in entrypoints. Return a classified error and let the approved process entrypoint choose the
+exit code after cleanup.
+
+The restriction rules direct-panic and process-exit report the same calls without package
+exemptions; enable either set, not both.
+
+Configured by [lint.policy] `entrypoints`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the exact packages in entrypoints are exempt; package trees are not.
+- Only direct calls are reported: calls through a function value, log.Panic, runtime.Goexit, and
+  syscall.Exit are not.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Return the failure to the caller
+
+**Incorrect**
+
+```go
+log.Fatal(err)
+```
+
+**Correct**
+
+```go
+return fmt.Errorf("load: %w", err)
 ```
 
 ## lock-held-across-blocking-call
@@ -5077,6 +5420,65 @@ import "unsafe"
 
 ```go
 import "encoding/binary"
+```
+
+## security/sensitive-sink
+
+Sensitive typed values can leak through logs, telemetry, errors, formatting, and URLs.
+
+Sensitive typed values can leak through logs, telemetry, errors, formatting, and URLs. Pass an
+explicitly redacted representation or remove the value from the configured sink.
+
+Configure exact sensitive-types and sink callables with zero-based arguments or variadic-from; the
+rule reports nothing until both are set. Pointers, arrays, slices, and maps of configured types keep
+the evidence; messages number arguments from 1.
+
+gosec G101 remains authoritative for hardcoded credentials; this rule owns typed values flowing into
+configured sinks.
+
+Configured by [lint.policy] `sensitive-types` and `sensitive-sinks`. Owner: platform-security.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An explicit conversion to an unannotated type removes the evidence; expose reviewed redaction APIs
+  instead.
+- Structs that only reference a configured type are not themselves sensitive.
+- Values held in interfaces and calls through function values are not tracked.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Log an explicit representation
+
+**Incorrect**
+
+```go
+slog.Any("token", token) // with Token and slog.Any configured
+```
+
+**Correct**
+
+```go
+slog.String("token", token.Redacted())
 ```
 
 ## self-assignment
