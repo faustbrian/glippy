@@ -37,12 +37,15 @@ The finding is on the parameter name, with the first assignment in source
 order as related information. A read on any path, a compound assignment such
 as `value += 1`, a branch join, a closure capture, or taking the address
 keeps the argument alive in SSA, so none of them reports. This follows
-Staticcheck's SA4009, which uses the same SSA referrer test on the same
-debug-form SSA, and its fixture is the first positive case. One difference
-remains: Staticcheck's IR can partly lift a parameter whose address escapes
-after an earlier read, and then reports an overwrite before that read, while
-x/tools SSA keeps any escaping parameter in memory, so Glippy does not
-report it.
+Staticcheck's SA4009, which uses the same SSA referrer test, and its fixture
+is the first positive case. In both tools a `_ = value` evaluation counts as
+a use. Two differences remain. Glippy keeps debug references as uses, so
+other discarded evaluations of the parameter, such as an identity
+conversion, also count, while Staticcheck strips debug references after
+lifting. Staticcheck's IR can also partly lift a parameter whose address
+escapes after an earlier read, and then reports an overwrite before that
+read, while x/tools SSA keeps any escaping parameter in memory, so Glippy
+does not report it.
 
 ## Near Misses
 
