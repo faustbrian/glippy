@@ -27,9 +27,10 @@ func (writeOnlyStateRule) Metadata() Metadata {
 		Requirement: RequireTypes,
 		Categories: []Category{CategoryMaintainability, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only unexported package-level variables and unexported fields of package-level struct types are checked; exported state may be read by other packages.",
-			"A write is an assignment, increment, compound assignment, or composite literal element whose target is the field or variable itself, or an element of it reached through indexing; every other reference, such as taking its address, calling a method on it, or passing it to a function, counts as a read.",
-			"Comparing structs, switching on them, or using them as map keys counts as reading every field.",
+			"Only unexported package-level variables and unexported fields of package-level struct types that no exported declaration exposes are checked; other packages can compare, hash, or reflect on values of an exposed type, and exported state may be read by other packages and modules.",
+			"Packages with cgo files and variables named by go:linkname are skipped, because their reads can be invisible to Go.",
+			"A write is an assignment, increment, compound assignment, or composite literal element whose target is the field or variable itself, or an element of an array value it holds; writing through a slice, map, or pointer reads the reference, and every other reference, such as taking its address, calling a method on it, or passing it to a function, counts as a read.",
+			"Comparing structs, switching on them, using them as map keys, or passing them as type arguments to generic code counts as reading every field.",
 			"Package variables declared in test files are not checked, because they are usually benchmark sinks.",
 			"A struct value converted to an interface in a call, assignment, return, send, or composite literal counts as reading every field, because fmt, encoders, and other reflection may read them; fields with struct tags and fields of structs converted to other struct types or through unsafe.Pointer count as read too.",
 			"Reads in files the current build tags exclude, or through reflection this rule cannot see, are not counted.",
@@ -49,15 +50,21 @@ func (writeOnlyStateRule) RunPackage(ctx *PackageContext) ([]PackageFinding, err
 	if ctx == nil || ctx.Info() == nil || ctx.Package() == nil || ctx.FileSet() == nil {
 		return nil, fmt.Errorf("write-only-state requires type information")
 	}
-	fileSet, info, files := ctx.FileSet(), ctx.Info(), ctx.Files()
+	fileSet, info, files, package_ := ctx.FileSet(), ctx.Info(), ctx.Files(), ctx.Package()
 	// The in-package test variant also sees the reads made by tests.
 	if variant, found := ctx.TestVariant(); found {
-		if variant.IllTyped() || variant.Info() == nil {
+		if variant.IllTyped() || variant.Info() == nil || variant.Package() == nil {
 			return []PackageFinding{}, nil
 		}
-		fileSet, info, files = variant.FileSet(), variant.Info(), variant.Files()
+		fileSet, info, files, package_ = variant.FileSet(), variant.Info(), variant.Files(), variant.Package()
 	}
-	state := newWriteOnlyAnalysis(info, files)
+	// Reads in cgo files are not visible in the typed syntax.
+	for _, file := range files {
+		if file.Syntax() != nil && buildConstrainedFileImportsC(file.Syntax()) {
+			return []PackageFinding{}, nil
+		}
+	}
+	state := newWriteOnlyAnalysis(info, files, exposedTypes(package_))
 	targets := make(map[string]PackageFile)
 	for _, file := range ctx.Files() {
 		if file.Target() && file.Source() != nil {
@@ -127,11 +134,21 @@ type writeOnlyAnalysis struct {
 	writeTargets map[*ast.Ident]bool
 	// reflected holds the types already walked for fields reflection reads.
 	reflected map[types.Type]bool
+	// exposed holds the named types other packages can obtain values of.
+	exposed map[*types.TypeName]bool
+	// linked holds names a go:linkname directive exposes to other packages.
+	linked map[string]bool
 }
 
-func newWriteOnlyAnalysis(info *types.Info, files []PackageFile) *writeOnlyAnalysis {
+func newWriteOnlyAnalysis(
+	info *types.Info,
+	files []PackageFile,
+	exposed map[*types.TypeName]bool,
+) *writeOnlyAnalysis {
 	state := &writeOnlyAnalysis{
 		info: info,
+		exposed: exposed,
+		linked: linknamedNames(files),
 		tracked: make(map[types.Object]bool),
 		read: make(map[types.Object]bool),
 		written: make(map[types.Object]bool),
@@ -154,6 +171,18 @@ func newWriteOnlyAnalysis(info *types.Info, files []PackageFile) *writeOnlyAnaly
 	for _, file := range files {
 		if file.Syntax() != nil {
 			state.collectReads(file.Syntax())
+		}
+	}
+	// A map key is hashed and compared, which reads every field, and generic
+	// code may compare, hash, or reflect on any type argument.
+	for _, typed := range info.Types {
+		if mapType, ok := typed.Type.Underlying().(*types.Map); ok {
+			state.readAllFields(mapType.Key())
+		}
+	}
+	for _, instance := range info.Instances {
+		for argument := range instance.TypeArgs.Types() {
+			state.readAllFields(argument)
 		}
 	}
 	return state
@@ -183,11 +212,16 @@ func (s *writeOnlyAnalysis) collectCandidates(file *ast.File, testFile bool) {
 					continue
 				}
 				for _, name := range value.Names {
-					s.track("variable", name)
+					if !s.linked[name.Name] {
+						s.track("variable", name)
+					}
 				}
 			case *ast.TypeSpec:
 				structure, ok := value.Type.(*ast.StructType)
-				if !ok {
+				// Other packages can compare, hash, or reflect on values of an
+				// exposed type, which reads its unexported fields too.
+				typeName, _ := s.info.Defs[value.Name].(*types.TypeName)
+				if !ok || typeName == nil || s.exposed[typeName] {
 					continue
 				}
 				for _, field := range structure.Fields.List {
@@ -242,6 +276,13 @@ func (s *writeOnlyAnalysis) writeTarget(target ast.Expr) {
 	for {
 		switch value := ast.Unparen(target).(type) {
 		case *ast.IndexExpr:
+			// Writing an element of an array value writes the array itself;
+			// writing through a slice, map, or pointer reads the reference to
+			// shared storage the caller may hold.
+			if _, array := unusedCoreType(s.info.TypeOf(value.X)).(*types.Array);
+				!array {
+				return
+			}
 			target = value.X
 			continue
 		case *ast.Ident:
@@ -318,6 +359,22 @@ func (s *writeOnlyAnalysis) collectReads(file *ast.File) {
 					ok {
 					s.interfaceRead(channel.Elem(), value.Value)
 				}
+			case *ast.ValueSpec:
+				if value.Type != nil {
+					for _, initializer := range value.Values {
+						s.interfaceRead(
+							s.info.TypeOf(value.Type),
+							initializer,
+						)
+					}
+				}
+			case *ast.IndexExpr:
+				if mapType, ok := unusedCoreType(
+					s.info.TypeOf(value.X),
+				).(*types.Map);
+					ok {
+					s.interfaceRead(mapType.Key(), value.Index)
+				}
 			case *ast.CompositeLit:
 				s.literalReads(value)
 			case *ast.BinaryExpr:
@@ -334,19 +391,30 @@ func (s *writeOnlyAnalysis) collectReads(file *ast.File) {
 			return true
 		},
 	)
-	// A map key is hashed and compared, which reads every field.
-	for _, typed := range s.info.Types {
-		if mapType, ok := typed.Type.(*types.Map); ok {
-			s.readAllFields(mapType.Key())
-		}
-	}
 	for _, declaration := range file.Decls {
-		function, _ := declaration.(*ast.FuncDecl)
-		if function == nil || function.Body == nil {
-			continue
+		switch value := declaration.(type) {
+		case *ast.FuncDecl:
+			if value.Body != nil {
+				signature, _ := s.info.TypeOf(value.Name).(*types.Signature)
+				s.returnReads(value.Body, signature)
+			}
+		case *ast.GenDecl:
+			// Function literals in package-level initializers have their own
+			// returns.
+			ast.Inspect(
+				value,
+				func(node ast.Node) bool {
+					if literal, ok := node.(*ast.FuncLit); ok {
+						signature, _ := s.info.TypeOf(
+							literal,
+						).(*types.Signature)
+						s.returnReads(literal.Body, signature)
+						return false
+					}
+					return true
+				},
+			)
 		}
-		signature, _ := s.info.TypeOf(function.Name).(*types.Signature)
-		s.returnReads(function.Body, signature)
 	}
 }
 
@@ -411,6 +479,9 @@ func (s *writeOnlyAnalysis) literalReads(literal *ast.CompositeLit) {
 	case *types.Map:
 		for _, element := range literal.Elts {
 			s.interfaceRead(container.Elem(), literalValue(element))
+			if pair, ok := element.(*ast.KeyValueExpr); ok {
+				s.interfaceRead(container.Key(), pair.Key)
+			}
 		}
 	case *types.Struct:
 		for index, element := range literal.Elts {
@@ -463,7 +534,11 @@ func (s *writeOnlyAnalysis) returnReads(body *ast.BlockStmt, signature *types.Si
 // interface type as read, because the receiver of the interface may inspect
 // it by reflection.
 func (s *writeOnlyAnalysis) interfaceRead(target types.Type, value ast.Expr) {
-	if target == nil || value == nil || !types.IsInterface(target) {
+	if target == nil || value == nil {
+		return
+	}
+	// A multi-value call spread into parameters converts each value.
+	if _, tuple := s.info.TypeOf(value).(*types.Tuple); !tuple && !types.IsInterface(target) {
 		return
 	}
 	s.readAllFields(s.info.TypeOf(value))
@@ -474,6 +549,12 @@ func (s *writeOnlyAnalysis) readAllFields(type_ types.Type) {
 		return
 	}
 	s.reflected[type_] = true
+	if tuple, ok := type_.(*types.Tuple); ok {
+		for variable := range tuple.Variables() {
+			s.readAllFields(variable.Type())
+		}
+		return
+	}
 	switch value := type_.Underlying().(type) {
 	case *types.Pointer:
 		s.readAllFields(value.Elem())
@@ -490,4 +571,75 @@ func (s *writeOnlyAnalysis) readAllFields(type_ types.Type) {
 			s.readAllFields(field.Type())
 		}
 	}
+}
+
+// buildConstrainedFileImportsC reports whether a file imports "C".
+func buildConstrainedFileImportsC(file *ast.File) bool {
+	for _, imported := range file.Imports {
+		if imported.Path != nil && imported.Path.Value == `"C"` {
+			return true
+		}
+	}
+	return false
+}
+
+// exposedTypes returns the named types of a package whose values other
+// packages can obtain: exported types and every named type reachable from
+// the types of exported declarations and exported methods.
+func exposedTypes(package_ *types.Package) map[*types.TypeName]bool {
+	exposed := make(map[*types.TypeName]bool)
+	seen := make(map[types.Type]bool)
+	var expose func(types.Type)
+	expose = func(type_ types.Type) {
+		if type_ == nil || seen[type_] {
+			return
+		}
+		seen[type_] = true
+		if named, ok := types.Unalias(type_).(*types.Named); ok {
+			exposed[named.Origin().Obj()] = true
+			for method := range named.Methods() {
+				if method.Exported() {
+					expose(method.Type())
+				}
+			}
+			for argument := range named.TypeArgs().Types() {
+				expose(argument)
+			}
+		}
+		switch value := type_.Underlying().(type) {
+		case *types.Pointer:
+			expose(value.Elem())
+		case *types.Slice:
+			expose(value.Elem())
+		case *types.Array:
+			expose(value.Elem())
+		case *types.Chan:
+			expose(value.Elem())
+		case *types.Map:
+			expose(value.Key())
+			expose(value.Elem())
+		case *types.Signature:
+			for variable := range value.Params().Variables() {
+				expose(variable.Type())
+			}
+			for variable := range value.Results().Variables() {
+				expose(variable.Type())
+			}
+		case *types.Interface:
+			for method := range value.Methods() {
+				expose(method.Type())
+			}
+		case *types.Struct:
+			for field := range value.Fields() {
+				expose(field.Type())
+			}
+		}
+	}
+	scope := package_.Scope()
+	for _, name := range scope.Names() {
+		if object := scope.Lookup(name); object.Exported() {
+			expose(object.Type())
+		}
+	}
+	return exposed
 }

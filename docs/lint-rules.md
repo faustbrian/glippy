@@ -11658,13 +11658,17 @@ None.
 
 ### Known limitations
 
-- Only unexported package-level variables and unexported fields of package-level struct types are
-  checked; exported state may be read by other packages.
+- Only unexported package-level variables and unexported fields of package-level struct types that
+  no exported declaration exposes are checked; other packages can compare, hash, or reflect on
+  values of an exposed type, and exported state may be read by other packages and modules.
+- Packages with cgo files and variables named by go:linkname are skipped, because their reads can be
+  invisible to Go.
 - A write is an assignment, increment, compound assignment, or composite literal element whose
-  target is the field or variable itself, or an element of it reached through indexing; every other
-  reference, such as taking its address, calling a method on it, or passing it to a function, counts
-  as a read.
-- Comparing structs, switching on them, or using them as map keys counts as reading every field.
+  target is the field or variable itself, or an element of an array value it holds; writing through
+  a slice, map, or pointer reads the reference, and every other reference, such as taking its
+  address, calling a method on it, or passing it to a function, counts as a read.
+- Comparing structs, switching on them, using them as map keys, or passing them as type arguments to
+  generic code counts as reading every field.
 - Package variables declared in test files are not checked, because they are usually benchmark
   sinks.
 - A struct value converted to an interface in a call, assignment, return, send, or composite literal

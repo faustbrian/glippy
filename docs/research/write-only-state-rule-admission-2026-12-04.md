@@ -28,12 +28,17 @@ written but never read.
 
 The rule checks unexported package-level variables declared in non-test
 files and unexported fields of package-level struct types without struct
-tags. It reports one when the package and its in-package tests assign it at
+tags, when no exported declaration exposes the struct type: other packages
+can compare, hash, or reflect on values of an exposed type, which reads its
+unexported fields. Packages with cgo files and variables named by
+`go:linkname` are skipped. It reports one when the package and its in-package tests assign it at
 least once and never read it.
 
 A write is an assignment, increment, compound assignment, range assignment,
 initializer, or composite literal element whose target is the variable or
-field itself, or an element of it reached through indexing. Every other
+field itself, or an element of an array value it holds. Writing through a
+slice, map, or pointer reads the reference, since the caller may share the
+storage. Every other
 reference is a read, including taking the address, calling a method,
 passing it to a function, and `_ = x`.
 
@@ -42,8 +47,9 @@ pointers, slices, arrays, maps, and nested structs: a struct value converted
 to an interface in a call argument, assignment, return, channel send, or
 composite literal element, since `fmt`, encoders, and other reflection may
 read it; struct comparisons, switches on struct values, and map keys of
-struct type, since equality and hashing read every field; and conversions
-between struct types or through `unsafe.Pointer`.
+struct type, since equality and hashing read every field; type arguments of
+any generic instantiation, since generic code may compare, hash, or print
+them; and conversions between struct types or through `unsafe.Pointer`.
 
 ## Near Misses
 
@@ -52,8 +58,12 @@ used as a map key, a struct printed with `fmt`, a struct passed to
 `json.Marshal`, a tagged field, fields of converted and `unsafe.Pointer`
 structs, a field whose address is passed to a function, a struct sent on a
 channel, placed in an `[]any`, compared with `==`, or returned as `any`,
-exported fields, a field read only by a test, and a benchmark sink variable
-declared in a test file.
+exported fields, a field read only by a test, a benchmark sink variable
+declared in a test file, a field holding a caller's map, a struct passed to
+`slices.Contains` or a generic printer, fields of a type an exported function
+returns, a generic struct field read through an instance, a variable named by
+`go:linkname`, a variable read only by a generated file, a suppression, and a
+package whose test variant has type errors.
 
 ## False-Positive Boundary
 
@@ -83,25 +93,24 @@ No fix is offered; removing state may also remove the code that computes it.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over the ten applications under the monorepo's `apps`
-directory and all 139 `golib` modules found 23 reports. The applications
-have 9: three fields of checkout's bootstrap test harness, a `titleFont`
+directory and all 139 `golib` modules found 15 reports. The applications
+have 8: three fields of checkout's bootstrap test harness, a `titleFont`
 field in document's Matkahuolto template data, three dependency fields of
-ship's pickup runtime that hold references nothing reads, a test harness
-field in track, and track's `snapshotBytes` on the tracking identity
-preimage. The `golib` modules have 14, among them Glippy's own
-`waitgroup-misuse` `indirect` field, parser and Unicode table fields in
-`go-ecma-regexp`, and three decoded commitments in `go-verkle-tree`'s storage
-node that are stored but never read.
+ship's pickup runtime that hold references nothing reads, and a test harness
+field in track. The `golib` modules have 7, among them Glippy's own
+`waitgroup-misuse` `indirect` field and parser and Unicode table fields in
+`go-ecma-regexp`. All are dead state and were left in place; no code was
+removed.
 
-The decoded `go-verkle-tree` commitments are recorded as a suspicion on the
-golib defect parent, DEVELOP-6419, because a commitment decoded and never
-compared may mark a missing verification. The rest are dead state and were
-left in place; no code was removed. The postal application, the largest
-package set, takes 5.4 seconds with only this rule selected, most of it
-loading types.
+An earlier run, before fields of exposed types were excluded, also reported
+three decoded commitments in `go-verkle-tree`'s exported storage node type.
+Nothing in that module reads them, so they are recorded as a suspicion on the
+golib defect parent, DEVELOP-6419, in case a verification is missing.
 
-The rule walks each package's syntax three times and its recorded types
-once. The focused benchmark is `BenchmarkWriteOnlyStatePackageAnalysis`.
+The postal application, the largest package set, takes 5.4 seconds with only
+this rule selected, most of it loading types. The rule walks each package's
+syntax three times and its recorded types once. The focused benchmark is
+`BenchmarkWriteOnlyStatePackageAnalysis`.
 
 ## Compatibility
 
