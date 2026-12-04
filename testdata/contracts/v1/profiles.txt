@@ -279,6 +279,7 @@ rule nil-map-write: warn (profile strict)
 rule nilness: warn (profile strict)
 rule non-octal-file-mode: warn (profile strict)
 rule non-slice-sort: warn (profile strict)
+rule non-strict-sort-comparator: warn (profile strict)
 rule numcpu-parallelism: warn (profile strict)
 rule obsolete-timer-drain: warn (profile strict)
 rule overlapping-encoder-slices: warn (profile strict)
@@ -333,8 +334,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/123
-type errors: enabled rules eligible=5/123
+generated files: readable; writes refused; enabled rules eligible=0/124
+type errors: enabled rules eligible=5/124
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -448,6 +449,7 @@ rule nil-map-write: warn (profile pedantic)
 rule nilness: warn (profile pedantic)
 rule non-octal-file-mode: warn (profile pedantic)
 rule non-slice-sort: warn (profile pedantic)
+rule non-strict-sort-comparator: warn (profile pedantic)
 rule numcpu-parallelism: warn (profile pedantic)
 rule obsolete-timer-drain: warn (profile pedantic)
 rule overlapping-encoder-slices: warn (profile pedantic)
@@ -516,8 +518,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/149
-type errors: enabled rules eligible=5/149
+generated files: readable; writes refused; enabled rules eligible=0/150
+type errors: enabled rules eligible=5/150
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

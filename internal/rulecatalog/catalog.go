@@ -95,6 +95,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewNetIPBytesEqualRule(),
 		rules.NewNonOctalFileModeRule(),
 		rules.NewNonSliceSortRule(),
+		rules.NewNonStrictSortComparatorRule(),
 		rules.NewObsoleteTimerDrainRule(),
 		rules.NewNumCPUParallelismRule(),
 		rules.NewOverwrittenErrorRule(),
