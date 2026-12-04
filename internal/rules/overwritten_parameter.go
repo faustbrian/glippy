@@ -42,6 +42,11 @@ func (overwrittenParameterRule) Metadata() Metadata {
 	}
 }
 
+// RequiresSSADebug builds the debug form Staticcheck analyzes, in which a
+// discarded evaluation such as _ = value is a use, whether or not another
+// selected rule also asks for debug mappings.
+func (overwrittenParameterRule) RequiresSSADebug() {}
+
 func (overwrittenParameterRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 	parameters, body := functionParametersAndBody(ctx.Syntax())
 	if ctx.Function() == nil || ctx.Info() == nil || body == nil {
@@ -62,7 +67,7 @@ func (overwrittenParameterRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 				continue
 			}
 			parameter := ssaParameters[object]
-			if parameter == nil || ssaValueIsRead(parameter) {
+			if parameter == nil || len(*parameter.Referrers()) != 0 {
 				continue
 			}
 			assignment := firstParameterAssignment(info, body, object)
@@ -113,17 +118,6 @@ func functionParametersAndBody(node ast.Node) (*ast.FieldList, *ast.BlockStmt) {
 		return function.Type.Params, function.Body
 	}
 	return nil, nil
-}
-
-// ssaValueIsRead reports whether any instruction other than a debug reference
-// uses value. Debug references exist only when an SSA debug rule is active.
-func ssaValueIsRead(value ssa.Value) bool {
-	for _, referrer := range *value.Referrers() {
-		if _, debug := referrer.(*ssa.DebugRef); !debug {
-			return true
-		}
-	}
-	return false
 }
 
 func firstParameterAssignment(

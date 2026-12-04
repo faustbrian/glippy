@@ -1,13 +1,9 @@
 package rulecatalog_test
 
 import (
-	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/faustbrian/glippy/internal/analysis"
-	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -128,6 +124,20 @@ func shadowed(value int) int {
 
 func unnamed(int, string) {}
 
+func joined(value int, reset bool) int {
+	if reset {
+		value = 0
+	}
+	_ = value
+	return 1
+}
+
+func discarded(input int) int {
+	_ = input
+	input = 1
+	return input
+}
+
 var initialized = len("value")
 `
 	result := runOnePedanticRule(t, "overwritten-parameter", input)
@@ -141,57 +151,5 @@ func TestOverwrittenParameterRequiresACompleteContext(t *testing.T) {
 
 	if _, err := rules.NewOverwrittenParameterRule().(rules.SSARule).RunSSA(nil); err == nil {
 		t.Fatal("overwritten-parameter accepted a missing SSA context")
-	}
-}
-
-func TestOverwrittenParameterIgnoresSSADebugReferences(t *testing.T) {
-	t.Parallel()
-
-	input := `package sample
-
-func pair(first, second string) string {
-	second = "fixed"
-	return first + second
-}
-`
-	root := t.TempDir()
-	writeFixture(
-		t,
-		filepath.Join(root, "go.mod"),
-		"module example.com/overwrittenparameter\n\ngo 1.25.0\n",
-	)
-	writeFixture(t, filepath.Join(root, "sample.go"), input)
-	registry, err := rulecatalog.NewRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := analysis.RunPackages(
-		context.Background(),
-		registry,
-		analysis.RunOptions{
-			Presets: []rules.Preset{},
-			Overrides: map[string]rules.Severity{
-				"overwritten-parameter": rules.SeverityWarn,
-				"ineffective-assignment": rules.SeverityWarn,
-			},
-			SourceGoVersion: "go1.25",
-		},
-		analysis.PackageLoadOptions{
-			Dir: root,
-			Patterns: []string{"."},
-			ModuleMode: analysis.ModuleReadonly,
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reported := 0
-	for _, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.RuleID == "overwritten-parameter" {
-			reported++
-		}
-	}
-	if reported != 1 {
-		t.Fatalf("overwritten-parameter with SSA debug references = %#v", result.Files)
 	}
 }

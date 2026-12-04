@@ -30,16 +30,19 @@ SA4009 before this one.
 For every function declaration and function literal with a body, the rule
 reports a named parameter when:
 
-- its SSA parameter value has no use other than a debug reference, so no path
-  reads the argument; and
+- its SSA parameter value has no use, so no path reads the argument; and
 - the body assigns to the parameter with `=` or `:=`.
 
 The finding is on the parameter name, with the first assignment in source
 order as related information. A read on any path, a compound assignment such
 as `value += 1`, a branch join, a closure capture, or taking the address
 keeps the argument alive in SSA, so none of them reports. This follows
-Staticcheck's SA4009, which uses the same SSA referrer test, and its fixture
-is the first positive case.
+Staticcheck's SA4009, which uses the same SSA referrer test on the same
+debug-form SSA, and its fixture is the first positive case. One difference
+remains: Staticcheck's IR can partly lift a parameter whose address escapes
+after an earlier read, and then reports an overwrite before that read, while
+x/tools SSA keeps any escaping parameter in memory, so Glippy does not
+report it.
 
 ## Near Misses
 
@@ -48,7 +51,10 @@ reassigned, a compound assignment, a reassignment on one branch followed by a
 read after the join, a parameter captured by a closure or whose address is
 taken, an unused parameter that is never assigned, blank and unnamed
 parameters, a shadowing declaration in an inner block or closure, and package
-initializers.
+initializers, a parameter evaluated only by `_ =` before it is reassigned,
+and a parameter reassigned on one branch and then only evaluated by `_ =`.
+Staticcheck v0.8.1 reports none of these fixtures and reports exactly the
+five positive ones.
 
 ## False-Positive Boundary
 
@@ -69,8 +75,9 @@ the default preset is a separate compatibility decision.
 
 The rule needs SSA referrers. It runs once per function and literal, skips
 generated files and packages with type errors, supports Go 1.25 and later,
-and honors ordinary suppressions. Debug references, which exist only when an
-SSA debug rule is active, are not uses, so the result does not depend on
+and honors ordinary suppressions. It always asks for the debug form of SSA,
+as Staticcheck builds it, so a discarded evaluation such as `_ = value`
+counts as a use, as it does in Staticcheck, and the result does not depend on
 which other rules run.
 
 ## Fix
@@ -93,7 +100,8 @@ in-progress cross-module changes: `go-identity/oauth`,
 `postgres` modules, `go-passkey`, and `go-scim` with its `organization` and
 `postgres` modules. Those load failures are not caused by the rule.
 
-Each function does work linear in its parameters and body size.
+Each unread parameter costs one walk of the function body, so the worst case
+is the number of parameters times the body size.
 
 ## Compatibility
 
