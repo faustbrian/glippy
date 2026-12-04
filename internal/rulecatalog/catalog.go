@@ -64,6 +64,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewHTTPErrorWithoutReturnRule(),
 		rules.NewHTTPResponseBodyNotClosedRule(),
 		rules.NewHTTPResponseBodyUsedAfterCloseRule(),
+		rules.NewIdenticalOperandsRule(),
 		rules.NewIfAsLogicalOperatorRule(),
 		rules.NewInconsistentReceiverNameRule(),
 		rules.NewImpossibleComparisonRule(),

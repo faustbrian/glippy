@@ -24,6 +24,7 @@ rule exec-pipe-run: warn (profile default)
 rule failed-type-assertion-value: warn (profile default)
 rule finalizer-captures-object: warn (profile default)
 rule http-response-before-error: warn (profile default)
+rule identical-operands: warn (profile default)
 rule impossible-comparison: warn (profile default)
 rule impossible-interface-nil-comparison: warn (profile default)
 rule impossible-type-assertion: warn (profile default)
@@ -72,8 +73,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/61
-type errors: enabled rules eligible=5/61
+generated files: readable; writes refused; enabled rules eligible=0/62
+type errors: enabled rules eligible=5/62
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -115,6 +116,7 @@ rule finalizer-captures-object: warn (profile recommended)
 rule http-response-before-error: warn (profile recommended)
 rule http-response-body-not-closed: warn (profile recommended)
 rule identical-branches: warn (profile recommended)
+rule identical-operands: warn (profile recommended)
 rule ignored-append-result: warn (profile recommended)
 rule impossible-comparison: warn (profile recommended)
 rule impossible-interface-nil-comparison: warn (profile recommended)
@@ -176,8 +178,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/80
-type errors: enabled rules eligible=5/80
+generated files: readable; writes refused; enabled rules eligible=0/81
+type errors: enabled rules eligible=5/81
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -237,6 +239,7 @@ rule http-response-before-error: warn (profile strict)
 rule http-response-body-not-closed: warn (profile strict)
 rule http-response-body-used-after-close: warn (profile strict)
 rule identical-branches: warn (profile strict)
+rule identical-operands: warn (profile strict)
 rule ignored-append-result: warn (profile strict)
 rule impossible-comparison: warn (profile strict)
 rule impossible-interface-nil-comparison: warn (profile strict)
@@ -335,8 +338,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/125
-type errors: enabled rules eligible=5/125
+generated files: readable; writes refused; enabled rules eligible=0/126
+type errors: enabled rules eligible=5/126
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -402,6 +405,7 @@ rule http-response-before-error: warn (profile pedantic)
 rule http-response-body-not-closed: warn (profile pedantic)
 rule http-response-body-used-after-close: warn (profile pedantic)
 rule identical-branches: warn (profile pedantic)
+rule identical-operands: warn (profile pedantic)
 rule if-as-logical-operator: warn (profile pedantic)
 rule ignored-append-result: warn (profile pedantic)
 rule impossible-comparison: warn (profile pedantic)
@@ -520,8 +524,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/151
-type errors: enabled rules eligible=5/151
+generated files: readable; writes refused; enabled rules eligible=0/152
+type errors: enabled rules eligible=5/152
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

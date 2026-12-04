@@ -75,6 +75,7 @@ the documented compatibility policy.
 - [http/client-timeout](#httpclient-timeout)
 - [http/no-default-client](#httpno-default-client)
 - [identical-branches](#identical-branches)
+- [identical-operands](#identical-operands)
 - [if-as-logical-operator](#if-as-logical-operator)
 - [ignored-append-result](#ignored-append-result)
 - [impossible-comparison](#impossible-comparison)
@@ -3891,6 +3892,62 @@ if ready { run() } else { run() }
 
 ```go
 if ready { run() } else { wait() }
+```
+
+## identical-operands
+
+detects binary operators with the same expression on both sides
+
+Comparing, subtracting, dividing, or combining an expression with itself gives a fixed result, such
+as true for a == a or zero for a - a. Writing the same operand twice usually means one side was
+copied and not updated. Staticcheck reports the same mistake as SA4000.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only ==, !=, <, <=, >, >=, -, /, %, &, |, ^, &^, &&, and || are checked; + and * on the same
+  operand are meaningful.
+- Operands are compared by their printed form, so syntactically different spellings of the same
+  value are not reported.
+- Operands whose type is or may contain a floating-point or complex value are not reported, because
+  x != x is the NaN test and float arithmetic on itself is not constant; interface operands and type
+  parameters without a float-free type set count as possibly floating-point.
+- Operands that contain a function call other than a type conversion or the len, cap, min, max,
+  real, imag, or complex builtins, or a channel receive, are not reported, because two evaluations
+  can differ.
+- var _ = T{} == T{} with empty composite literals is not reported, because it asserts at compile
+  time that T is comparable.
+
+### Example: Compare against the intended operand
+
+**Incorrect**
+
+```go
+if left.ID == left.ID {
+```
+
+**Correct**
+
+```go
+if left.ID == right.ID {
 ```
 
 ## if-as-logical-operator

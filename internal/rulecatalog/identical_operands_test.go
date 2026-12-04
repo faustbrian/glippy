@@ -1,0 +1,439 @@
+package rulecatalog_test
+
+import (
+	"context"
+	"go/ast"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+func TestIdenticalOperandsReportsStaticcheckPositives(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+type Ints [5]int
+
+type T struct{ X int }
+
+var x = T{1} == T{1}
+
+var named = T{} == T{}
+
+func fn(a int, s []int, is Ints, b bool, ok bool, p *int, values []string) {
+	_ = 0 == 0
+	_ = 1 == 1
+	_ = a == a
+	_ = a != a
+	_ = s[0] == s[0]
+	_ = 1&1 == 1
+	_ = (1 + 2 + 3) == (1 + 2 + 3)
+	_ = is == is
+	_ = a - a
+	_ = a / a
+	_ = a % a
+	_ = a | a
+	_ = a ^ a
+	_ = a &^ a
+	_ = b && b
+	_ = ok || ok
+	_ = a < a
+	_ = a <= a
+	_ = a > a
+	_ = a >= a
+	_ = int64(a) == int64(a)
+	_ = len(values) - len(values)
+	_ = min(a, 1) == min(a, 1)
+	_ = p == p
+	_ = 1.5 == 1.5
+	local := T{} == T{}
+	_ = local
+}
+
+func tpfn2[T int | string](x T) bool {
+	return x != x
+}
+
+func tpfn4[E int | int64, T [4]E](x T) bool {
+	return x != x
+}
+
+func exact[T interface{ int }](x T) bool {
+	return x == x
+}
+
+func stringer[T interface {
+	~int
+	String() string
+}](x T) bool {
+	return x == x
+}
+
+func recursive[T interface{ ~[1]T }](x T) bool {
+	return x == x
+}
+`
+	result := runOnePedanticRule(t, "identical-operands", input)
+	want := []string{
+		"T{1} == T{1}",
+		"T{} == T{}",
+		"0 == 0",
+		"1 == 1",
+		"a == a",
+		"a != a",
+		"s[0] == s[0]",
+		"1&1",
+		"(1 + 2 + 3) == (1 + 2 + 3)",
+		"is == is",
+		"a - a",
+		"a / a",
+		"a % a",
+		"a | a",
+		"a ^ a",
+		"a &^ a",
+		"b && b",
+		"ok || ok",
+		"a < a",
+		"a <= a",
+		"a > a",
+		"a >= a",
+		"int64(a) == int64(a)",
+		"len(values) - len(values)",
+		"min(a, 1) == min(a, 1)",
+		"p == p",
+		"1.5 == 1.5",
+		"T{} == T{}",
+		"x != x",
+		"x != x",
+		"x == x",
+		"x == x",
+		"x == x",
+	}
+	assertRuleRanges(t, input, result, "identical-operands", "identical-operands", want)
+	operators := []string{
+		"==",
+		"==",
+		"==",
+		"==",
+		"==",
+		"!=",
+		"==",
+		"&",
+		"==",
+		"==",
+		"-",
+		"/",
+		"%",
+		"|",
+		"^",
+		"&^",
+		"&&",
+		"||",
+		"<",
+		"<=",
+		">",
+		">=",
+		"==",
+		"-",
+		"==",
+		"==",
+		"==",
+		"==",
+		"!=",
+		"!=",
+		"==",
+		"==",
+		"==",
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message !=
+			"identical expressions on both sides of the " +
+				operators[index] +
+				" operator" ||
+			diagnostic.Help !=
+				"replace one operand with the value it was meant to use" ||
+			len(diagnostic.Fixes) != 0 {
+			t.Fatalf("identical-operands diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+}
+
+func TestIdenticalOperandsIgnoresStaticcheckNegativesAndNearMisses(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"fmt"
+	"math/rand"
+	randv2 "math/rand/v2"
+)
+
+type Float float64
+
+type Floats [5]float64
+
+type T1 struct {
+	A float64
+	B float64
+}
+
+type T2 struct {
+	A float64
+	B int
+}
+
+type T struct{ X int }
+
+var _ = T{} == T{}
+
+func fn(a, c int, f1 float64, f2 Float, fs Floats, t1 T1, t2 T2, z complex128, value any, err error) {
+	_ = f1 == f1
+	_ = f1 != f1
+	_ = f1 > f1
+	_ = f1-f1 == 0
+	_ = f2 == f2
+	_ = fs == fs
+	_ = t1 == t1
+	_ = t2 == t2
+	_ = z != z
+	_ = value == value
+	_ = err != err
+	_ = a + a
+	_ = a * a
+	_ = a << a
+	_ = a == c
+	_ = a == (a)
+}
+
+func calls(ch chan int, rng *rand.Rand, next func() int, s fmt.Stringer) {
+	_ = rand.Int() - rand.Int()
+	_ = rng.Intn(3) - rng.Intn(3)
+	_ = randv2.N[uint](5) == randv2.N[uint](5)
+	_ = rand.NewSource(0) == rand.NewSource(0)
+	_ = next() - next()
+	_ = s.String() == s.String()
+	_ = new(int) == new(int)
+	_ = <-ch == <-ch
+	_ = (next)() == (next)()
+}
+
+func tpfn1[T comparable](x T) bool {
+	return x != x
+}
+
+func tpfn3[T int | float64](x T) bool {
+	return x != x
+}
+
+func tpfn5[E int | float64, T [4]E](x T) bool {
+	return x != x
+}
+
+func embedded[T interface{ comparable }](x T) bool {
+	return x == x
+}
+
+func methods[T interface {
+	fmt.Stringer
+	comparable
+}](x T) bool {
+	return x == x
+}
+
+func exactFloat[T interface{ float64 }](x T) bool {
+	return x == x
+}
+
+func floatStruct[T interface{ ~struct{ V float64 } }](x T) bool {
+	return x == x
+}
+`
+	result := runOnePedanticRule(t, "identical-operands", input)
+	assertRuleRanges(t, input, result, "identical-operands", "identical-operands", nil)
+}
+
+func TestIdenticalOperandsHonorsSuppressionsGeneratedFilesAndTypeErrors(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/identical\n\ngo 1.25.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "suppressed.go"),
+		`package sample
+
+func suppressed(a int) bool {
+	//glippy:ignore identical-operands -- documents that the comparison is reflexive
+	return a == a
+}
+`,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "generated.go"),
+		`// Code generated by fixture. DO NOT EDIT.
+package sample
+
+func generated(a int) bool { return a == a }
+`,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "invalid", "invalid.go"),
+		`package invalid
+
+func invalid(a int) bool {
+	var broken string = 1
+	_ = broken
+	return a == a
+}
+`,
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"identical-operands": rules.SeverityError,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 3 || len(result.LoadDiagnostics) == 0 {
+		t.Fatalf("identical-operands policy result = %#v", result)
+	}
+	for _, file := range result.Files {
+		switch filepath.Base(file.Path) {
+		case "suppressed.go":
+			if len(file.Diagnostics) != 0 ||
+				len(file.Suppressed) != 1 ||
+				file.Suppressed[0].Diagnostic.RuleID != "identical-operands" ||
+				file.Suppressed[0].Diagnostic.Severity != rules.SeverityError {
+				t.Fatalf("suppressed identical-operands result = %#v", file)
+			}
+		case "generated.go", "invalid.go":
+			if len(file.Diagnostics) != 0 || len(file.Suppressed) != 0 {
+				t.Fatalf("excluded identical-operands result = %#v", file)
+			}
+		default:
+			t.Fatalf("unexpected policy file %q", file.Path)
+		}
+	}
+}
+
+func TestIdenticalOperandsMetadata(t *testing.T) {
+	t.Parallel()
+
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	older, err := registry.ResolveOptions(
+		rules.ResolveOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"identical-operands": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.24",
+		},
+	)
+	if err != nil || len(older) != 0 {
+		t.Fatalf("go1.24 identical-operands selection = %#v, %v", older, err)
+	}
+	metadata, found := registry.Metadata("identical-operands")
+	if !found ||
+		metadata.DefaultSeverity != rules.SeverityWarn ||
+		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetCorrectness}) ||
+		metadata.MinimumGoVersion != "1.25" ||
+		metadata.Requirement != rules.RequireTypes ||
+		!reflect.DeepEqual(
+			metadata.NodeInterests,
+			[]rules.NodeKind{rules.NodeBinaryExpr},
+		) ||
+		!reflect.DeepEqual(
+			metadata.Categories,
+			[]rules.Category{rules.CategoryCorrectness},
+		) ||
+		metadata.RunOnGenerated ||
+		metadata.RunDespiteTypeErrors ||
+		len(metadata.Fixes) != 0 {
+		t.Fatalf("identical-operands metadata = %#v, found = %v", metadata, found)
+	}
+}
+
+func TestIdenticalOperandsRejectsUnexpectedInput(t *testing.T) {
+	t.Parallel()
+
+	rule := rules.NewIdenticalOperandsRule().(rules.TypesRule)
+	if findings, err := rule.RunTypes(nil, nil); err == nil || findings != nil {
+		t.Fatalf("RunTypes(nil, nil) = %#v, %v", findings, err)
+	}
+	if findings, err := rule.RunTypes(nil, &ast.BinaryExpr{}); err == nil || findings != nil {
+		t.Fatalf("RunTypes(nil, binary) = %#v, %v", findings, err)
+	}
+}
+
+func BenchmarkIdenticalOperandsPackageAnalysis(b *testing.B) {
+	root := b.TempDir()
+	writeFixture(
+		b,
+		filepath.Join(root, "go.mod"),
+		"module example.com/identical\n\ngo 1.25.0\n",
+	)
+	writeFixture(
+		b,
+		filepath.Join(root, "sample.go"),
+		"package sample\n\nfunc same(a, b int) bool { return a == a || a == b }\n",
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		b.Fatal(err)
+	}
+	options := analysis.RunOptions{
+		Presets: []rules.Preset{},
+		Overrides: map[string]rules.Severity{"identical-operands": rules.SeverityWarn},
+		SourceGoVersion: "go1.25",
+	}
+	load := analysis.PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"."},
+		ModuleMode: analysis.ModuleReadonly,
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		result, runErr := analysis.RunPackages(
+			context.Background(),
+			registry,
+			options,
+			load,
+		)
+		if runErr != nil ||
+			len(result.Files) != 1 ||
+			len(result.Files[0].Diagnostics) != 1 {
+			b.Fatalf("benchmark result = %#v, error = %v", result, runErr)
+		}
+	}
+}
