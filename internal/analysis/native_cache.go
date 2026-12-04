@@ -33,6 +33,7 @@ type nativeRuleSnapshot struct {
 	NodeInterests []rules.NodeKind `json:"nodeInterests"`
 	RequiresDependencySyntax bool `json:"requiresDependencySyntax"`
 	RequiresEffectFacts bool `json:"requiresEffectFacts"`
+	RequiresPurityFacts bool `json:"requiresPurityFacts,omitempty"`
 	RunOnGenerated bool `json:"runOnGenerated"`
 	RunDespiteTypeErrors bool `json:"runDespiteTypeErrors"`
 	MinimumGoVersion string `json:"minimumGoVersion"`
@@ -259,6 +260,7 @@ func nativeRuleSnapshots(
 			NodeInterests: slices.Clone(metadata.NodeInterests),
 			RequiresDependencySyntax: metadata.RequiresDependencySyntax,
 			RequiresEffectFacts: metadata.RequiresEffectFacts,
+			RequiresPurityFacts: metadata.RequiresPurityFacts,
 			RunOnGenerated: metadata.RunOnGenerated,
 			RunDespiteTypeErrors: metadata.RunDespiteTypeErrors,
 			MinimumGoVersion: metadata.MinimumGoVersion,
@@ -273,7 +275,7 @@ func nativeEffectCacheDigests(facts *nativeEffectFacts) map[string]cache.Digest 
 	if facts == nil {
 		return map[string]cache.Digest{}
 	}
-	return map[string]cache.Digest{"native-effects-v18": facts.digest()}
+	return map[string]cache.Digest{"native-effects-v19": facts.digest()}
 }
 
 func nativeSourceOwners(loaded PackageLoadResult) (map[string]string, error) {
