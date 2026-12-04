@@ -123,6 +123,7 @@ the documented compatibility policy.
 - [numcpu-parallelism](#numcpu-parallelism)
 - [observability/dynamic-label-name](#observabilitydynamic-label-name)
 - [observability/high-cardinality-label](#observabilityhigh-cardinality-label)
+- [obsolete-timer-drain](#obsolete-timer-drain)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
@@ -6363,6 +6364,66 @@ counter.Label(string(userID))
 
 ```go
 counter.Label(Bucket(userID))
+```
+
+## obsolete-timer-drain
+
+detects the obsolete channel drain after time.Timer.Stop
+
+Before Go 1.23 a stopped timer could leave a stale value in its buffered channel, so code wrote if
+!t.Stop() { <-t.C } before reusing the timer. Since Go 1.23 the channel is unbuffered and the time
+package guarantees that a receive from t.C after Stop blocks rather than returning a stale value,
+and that Stop returns true while the timer is running and its value has not been received. With the
+default synchronous timer channels the drain is dead in the case it was written for; a non-blocking
+drain does nothing, and a blocking drain hangs forever when the value was already received.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-timer-drain` (`suggestion`): replace the if statement and its drain with the Stop call
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only an if statement without an initializer or else branch whose condition is !t.Stop() on a
+  time.Timer and whose body is exactly <-t.C, or a select with an empty case <-t.C and an empty
+  default, is recognized.
+- The timer must be the same variable, or the same field chain over one, in the condition and the
+  drain; a timer qualified by another package's name is not recognized.
+- The fix is a suggestion: a program built with GODEBUG asynctimerchan=1 restores the buffered
+  channel of Go 1.22 and earlier, where the drain still removes a stale value, and a blocking drain
+  removed by the fix could otherwise block forever.
+- A diagnostic has no automatic fix when removing the drain would discard a comment.
+
+### Example: Stop the timer without draining
+
+**Incorrect**
+
+```go
+if !timer.Stop() {
+	<-timer.C
+}
+timer.Reset(delay)
+```
+
+**Correct**
+
+```go
+timer.Stop()
+timer.Reset(delay)
 ```
 
 ## overlapping-encoder-slices
