@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 	"strings"
@@ -49,10 +50,10 @@ func (unreachableFromMainRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"Reachability is judged from the main packages in the load, so lint the whole module; a load without a main package reports nothing, and a load that omits some main packages reports what only those reach.",
+			"Reachability is judged from the main packages in the load, so lint the whole module; a load without a main package reports nothing, and a load that omits some main packages reports what only those reach. A configured root in a loaded package that matches no function is an error.",
 			"Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are not seen; list such entry points in roots.",
 			"The result holds for one GOOS, GOARCH, and build-tag configuration; code used only under other tags is reported.",
-			"Empty methods whose names match a method of an interface in the same package are treated as marker methods and not reported.",
+			"Only modules that contain a main package are judged, and the exported functions and methods of their public, non-main packages count as entry points, so internal code used only by that API is not reported.",
 			"Packages with type errors anywhere in the program disable the rule for the load rather than risk reporting live code.",
 			"The whole program, including the standard library, is loaded from source and converted to SSA, which costs seconds on a large application.",
 			"No fix is offered because removing an unreachable function may leave other code unused and is a program decision.",
@@ -93,11 +94,10 @@ func (unreachableFromMainRule) RunPackage(ctx *PackageContext) ([]PackageFinding
 		return nil, err
 	}
 	reachability := value.(*mainReachability)
-	if !reachability.analyzed {
+	if !reachability.analyzed || !reachability.mainModules[packageModulePath(ctx)] {
 		return []PackageFinding{}, nil
 	}
 	findings := make([]PackageFinding, 0)
-	interfaceMethods := packageInterfaceMethodNames(ctx.Package())
 	for _, file := range ctx.Files() {
 		if !file.Target() ||
 			file.Syntax() == nil ||
@@ -108,11 +108,6 @@ func (unreachableFromMainRule) RunPackage(ctx *PackageContext) ([]PackageFinding
 		for _, declaration := range file.Syntax().Decls {
 			function, _ := declaration.(*ast.FuncDecl)
 			if function == nil || function.Body == nil || !function.Name.IsExported() {
-				continue
-			}
-			if function.Recv != nil &&
-				len(function.Body.List) == 0 &&
-				interfaceMethods[function.Name.Name] {
 				continue
 			}
 			position := ctx.FileSet().PositionFor(function.Name.Pos(), false)
@@ -176,21 +171,16 @@ func internalPackagePath(path string) bool {
 	return slices.Contains(strings.Split(path, "/"), "internal")
 }
 
-func packageInterfaceMethodNames(package_ *types.Package) map[string]bool {
-	names := make(map[string]bool)
-	scope := package_.Scope()
-	for _, name := range scope.Names() {
-		typeName, ok := scope.Lookup(name).(*types.TypeName)
-		if !ok {
-			continue
-		}
-		if interface_, ok := typeName.Type().Underlying().(*types.Interface); ok {
-			for method := range interface_.Methods() {
-				names[method.Name()] = true
-			}
+// packageModulePath returns the module path recorded for the callback's own
+// package among the program views, or an empty path.
+func packageModulePath(ctx *PackageContext) string {
+	views, _ := ctx.ProgramPackages()
+	for _, view := range views {
+		if view.PackageID() == ctx.PackageID() {
+			return view.ModulePath()
 		}
 	}
-	return names
+	return ""
 }
 
 type mainReachabilityKey struct {
@@ -200,13 +190,15 @@ type mainReachabilityKey struct {
 
 type mainReachability struct {
 	analyzed bool
+	mainModules map[string]bool
 	reachable map[mainReachabilityKey]bool
 }
 
 // analyzeMainReachability builds SSA for the whole program and returns the
 // source positions of every function RTA reaches from the main packages.
-// It reports analyzed=false when the load has no main package or a package
-// with type errors.
+// It reports analyzed=false when the load has no main package or a selected
+// package with type errors. Only modules that contain a main package are
+// judged, and their exported non-internal API counts as an entry point.
 func analyzeMainReachability(
 	views []PackageDependency,
 	includeTests bool,
@@ -220,11 +212,11 @@ func analyzeMainReachability(
 				view.PackageID(),
 			)
 		}
-		if view.IllTyped() {
-			return &mainReachability{}, nil
-		}
 		if !includeTests && testPackageID(view.PackageID()) {
 			continue
+		}
+		if view.IllTyped() {
+			return &mainReachability{}, nil
 		}
 		selected = append(selected, view)
 	}
@@ -270,29 +262,48 @@ func analyzeMainReachability(
 
 	rootSet := make(map[string]bool, len(extraRoots))
 	for _, root := range extraRoots {
-		rootSet[root] = true
+		rootSet[normalizeRootName(root)] = true
+	}
+	matchedRoots := make(map[string]bool, len(rootSet))
+	mainModules := make(map[string]bool)
+	for _, view := range selected {
+		if view.Package().Name() == "main" &&
+			!testPackageID(view.PackageID()) &&
+			created[view.Package()] != nil &&
+			created[view.Package()].Func("main") != nil {
+			mainModules[view.ModulePath()] = true
+		}
+	}
+	if len(mainModules) == 0 {
+		return &mainReachability{}, nil
 	}
 	roots := make([]*ssa.Function, 0)
-	mains := 0
+	rootPositions := make([]token.Pos, 0)
+	loadedPaths := make(map[string]bool, len(selected))
 	for _, view := range selected {
 		ssaPackage := created[view.Package()]
 		if ssaPackage == nil {
 			continue
 		}
 		testVariant := testPackageID(view.PackageID())
+		if !testVariant {
+			loadedPaths[view.Package().Path()] = true
+		}
+		inMainModule := view.ModulePath() != "" && mainModules[view.ModulePath()]
+		// A public, non-main package of a module with a main package is API
+		// that other modules may call, so its exported functions are roots.
+		library := inMainModule &&
+			!testVariant &&
+			view.Package().Name() != "main" &&
+			!internalPackagePath(view.Package().Path())
 		if view.Package().Name() == "main" && !testVariant {
 			if main := ssaPackage.Func("main"); main != nil {
-				mains++
 				roots = append(roots, main)
-				if initializer := ssaPackage.Func("init"); initializer != nil {
-					roots = append(roots, initializer)
-				}
 			}
 		}
-		if testVariant {
-			if initializer := ssaPackage.Func("init"); initializer != nil {
-				roots = append(roots, initializer)
-			}
+		if (view.Package().Name() == "main" || testVariant || library) &&
+			ssaPackage.Func("init") != nil {
+			roots = append(roots, ssaPackage.Func("init"))
 		}
 		for _, syntax := range viewSyntax(view) {
 			testFile := strings.HasSuffix(
@@ -308,7 +319,13 @@ func analyzeMainReachability(
 				if object == nil {
 					continue
 				}
-				isRoot := rootSet[qualifiedFunctionName(object)] ||
+				name := qualifiedFunctionName(object)
+				configured := rootSet[name]
+				if configured {
+					matchedRoots[name] = true
+				}
+				isRoot := configured ||
+					(library && !testFile && exportedAPIFunction(object)) ||
 					(testVariant &&
 						testFile &&
 						function.Recv == nil &&
@@ -316,24 +333,39 @@ func analyzeMainReachability(
 				if !isRoot {
 					continue
 				}
-				if value := program.FuncValue(object); value != nil {
+				rootPositions = append(rootPositions, function.Name.Pos())
+				if value := program.FuncValue(object);
+					value != nil && value.TypeParams().Len() == 0 {
 					roots = append(roots, value)
 				}
 			}
 		}
 	}
-	if mains == 0 {
-		return &mainReachability{}, nil
+	for root := range rootSet {
+		if !matchedRoots[root] && loadedPaths[rootPackagePath(root)] {
+			return nil, fmt.Errorf(
+				"unreachable-from-main root %q matches no function in its loaded package",
+				root,
+			)
+		}
 	}
 	result := rta.Analyze(roots, false)
-	reachable := make(map[mainReachabilityKey]bool, len(result.Reachable))
+	reachable := make(map[mainReachabilityKey]bool, len(result.Reachable) + len(rootPositions))
+	for _, position := range rootPositions {
+		physical := fileSet.PositionFor(position, false)
+		reachable[mainReachabilityKey{physical.Filename, physical.Offset}] = true
+	}
 	for function := range result.Reachable {
 		if function.Pos().IsValid() {
 			position := fileSet.PositionFor(function.Pos(), false)
 			reachable[mainReachabilityKey{position.Filename, position.Offset}] = true
 		}
 	}
-	return &mainReachability{analyzed: true, reachable: reachable}, nil
+	return &mainReachability{
+		analyzed: true,
+		mainModules: mainModules,
+		reachable: reachable,
+	}, nil
 }
 
 func viewSyntax(view PackageDependency) []*ast.File {
@@ -347,10 +379,47 @@ func viewSyntax(view PackageDependency) []*ast.File {
 	return result
 }
 
-// testPackageID reports whether a go/packages ID names a test variant, an
-// external test package, or a generated test main.
+// testPackageID reports whether a go/packages ID names a test variant or an
+// external test package. The loader drops generated test mains.
 func testPackageID(id string) bool {
-	return strings.Contains(id, " [") || strings.HasSuffix(id, ".test")
+	return strings.Contains(id, " [")
+}
+
+// exportedAPIFunction reports whether another module can call the function:
+// an exported function, or an exported method of an exported type.
+func exportedAPIFunction(function *types.Func) bool {
+	if !function.Exported() {
+		return false
+	}
+	signature, _ := function.Type().(*types.Signature)
+	if signature == nil || signature.Recv() == nil {
+		return true
+	}
+	receiver := signature.Recv().Type()
+	if pointer, ok := receiver.(*types.Pointer); ok {
+		receiver = pointer.Elem()
+	}
+	named, ok := types.Unalias(receiver).(*types.Named)
+	return ok && named.Obj().Exported()
+}
+
+// normalizeRootName accepts the import/path.(*Type).Method and
+// import/path.(Type).Method spellings the rule prints and returns the
+// import/path.Type.Method form.
+func normalizeRootName(root string) string {
+	root = strings.ReplaceAll(root, ".(*", ".")
+	root = strings.ReplaceAll(root, ".(", ".")
+	return strings.ReplaceAll(root, ").", ".")
+}
+
+// rootPackagePath returns the import path part of a configured root.
+func rootPackagePath(root string) string {
+	slash := strings.LastIndex(root, "/")
+	dot := strings.Index(root[slash + 1:], ".")
+	if dot < 0 {
+		return root
+	}
+	return root[:slash + 1 + dot]
 }
 
 // testEntryPoint reports whether go test runs a function with this name: a

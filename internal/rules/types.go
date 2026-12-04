@@ -393,6 +393,7 @@ type PackageDependency struct {
 	sizes types.Sizes
 	illTyped bool
 	files []PackageFile
+	modulePath string
 }
 
 // PackageFinding binds one ordinary finding to the owned physical file it
@@ -555,6 +556,21 @@ func (c *PackageContext) Dependencies() []PackageDependency {
 		return nil
 	}
 	return slices.Clone(c.dependencies)
+}
+
+// WithModulePath returns a copy of the view that records the path of the
+// module containing the package, or an empty path for packages outside any
+// module, such as the standard library.
+func (d PackageDependency) WithModulePath(path string) PackageDependency {
+	d.files = slices.Clone(d.files)
+	d.modulePath = path
+	return d
+}
+
+// ModulePath returns the path of the module containing the package, when the
+// view records one.
+func (d PackageDependency) ModulePath() string {
+	return d.modulePath
 }
 
 // PackageID returns the opaque go/packages identity for this dependency.

@@ -42,10 +42,15 @@ Options:
   generated registries, written as `import/path.Function` or
   `import/path.Type.Method`.
 
-Like `deadcode`, an empty method whose name matches a method of an interface
-in its package is a marker method and is not reported, and RTA treats the
-methods of types converted to interfaces as reachable when a matching dynamic
-call or reflection could reach them.
+Only modules that contain a main package are judged, so a library module in
+the same workspace load is never reported. Within such a module, the exported
+functions and methods of exported types in public, non-main packages are also
+roots, because other modules may call them; `deadcode` does not root them and
+reports internal code that only that API uses. A configured root in a loaded
+package that matches no function is an error rather than a silent no-op, and
+the `(*Type).Method` spelling the rule prints is accepted. As in `deadcode`,
+RTA treats the methods of types converted to interfaces as reachable when a
+matching dynamic call or reflection could reach them.
 
 ## Engine Change
 
@@ -60,10 +65,12 @@ callback's own files, and the native cache key already covers the whole load.
 
 These do not report, and each has a fixture: functions reached from `main`,
 methods called through an interface value, methods of types converted to an
-interface, marker methods, unexported functions, test files, packages outside
-`internal`, configured roots, functions reached from tests with
-`include-tests`, a module with no main package, and a program with type
-errors.
+interface, called generic functions, unexported functions, generated files,
+packages outside `internal`, internal code used by the module's public API,
+configured roots in both spellings, functions reached from tests with
+`include-tests`, a module with no main package, a library module beside an
+application in one workspace, and a program with type errors. A type error
+in a test file does not disable the rule when `include-tests` is off.
 
 ## False-Positive Boundary
 
@@ -95,12 +102,45 @@ unused, and whether to delete or wire it up is a program decision.
 
 ## Frequency, Cost, And Dogfood
 
-PARITY_RESULTS
+Parity was measured against `golang.org/x/tools/cmd/deadcode` at the same
+`x/tools` version, filtering its output to exported functions and methods in
+non-test files of internal packages, on the ten applications under the
+monorepo's `apps` directory and all 139 `golib` modules.
+
+On the applications the two tools report exactly the same 453 positions:
+
+| Application | Hits |
+| --- | ---: |
+| `document` | 25 |
+| `forex` | 3 |
+| `location` | 24 |
+| `postal` | 180 |
+| `rate` | 68 |
+| `ship` | 24 |
+| `track` | 129 |
+| `checkout`, `identity`, `mcp` | 0 |
+
+On `golib`, ten modules have a main package. The rule reports 25 positions,
+all of which `deadcode` also reports: `glippy` 16, `go-queue` 4,
+`go-library-tools` 3, `go-international` 1, and `go-openrpc` 1. `deadcode`
+reports 29 more in `go-openapi`, `go-international`, `go-wire`,
+`go-authorization`, `go-postgres`, and `go-lease`; each is internal code
+that the module's public API calls, which this rule roots and `deadcode`
+does not. The rule never reports a position `deadcode` does not.
+
+The hits are dead code, not defects. Sampled cases are superseded
+implementations, such as the location application's original legacy-import
+`Coordinator`, which the online coordinator that `location-online-migrate`
+runs has replaced, and constructors for carrier policies that the runtime
+wiring no longer selects. No follow-up defect was filed and no code was
+removed; cleaning these up is ordinary maintenance for each application.
 
 Loading the whole program from source and building SSA dominates the cost:
 about eight seconds for the location application against about one second
 for the types tier alone. The rule runs only when selected by ID, so the
-default and curated profiles pay nothing.
+default and curated profiles pay nothing. `glippy lint --fix` revalidates
+each fixed file with the full selection, so selecting this rule beside fixing
+rules repeats that cost per fixed file; run it in a separate check.
 
 ## Compatibility
 
