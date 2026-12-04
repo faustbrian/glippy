@@ -159,6 +159,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewUnreachableCodeRule(),
 		rules.NewUnreachableFromMainRule(),
 		rules.NewUnusedIdentifierRule(),
+		rules.NewUnusedInterfaceOrGenericRule(),
 		rules.NewWaitGroupNegativeCounterRule(),
 		rules.NewWriterNotFinalizedRule(),
 	)

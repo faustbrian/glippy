@@ -203,6 +203,7 @@ the documented compatibility policy.
 - [unreachable-from-main](#unreachable-from-main)
 - [unsafe-host-port](#unsafe-host-port)
 - [unused-identifier](#unused-identifier)
+- [unused-interface-or-generic](#unused-interface-or-generic)
 - [unused-result](#unused-result)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
@@ -11041,6 +11042,74 @@ func Run(raw string) int { return parse(raw) }
 func parse(raw string) int { return len(raw) }
 
 func Run(raw string) int { return parse(raw) }
+```
+
+## unused-interface-or-generic
+
+detects internal interfaces nothing implements or uses and generic declarations never instantiated in the module
+
+Code under an internal directory can only be imported from below its parent directory, so linting
+that tree finds every use of it. An exported interface there that no type in the module implements
+and no code refers to, or an exported generic function or type that the module never instantiates,
+is dead abstraction: it still shapes how readers understand the package. unused-identifier and
+Staticcheck treat every exported identifier as used, so they cannot report these.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only exported declarations in internal packages are reported; unexported ones with no use are
+  unused-identifier's, and exported API outside internal packages may have users in other modules.
+- Uses are counted across every module package and test in the load, so lint the whole tree; a
+  partial load, or a nested module under the internal directory's parent that the load leaves out,
+  can hide the only use. Modules whose own path has an internal element are skipped.
+- Loads that do not include every test variant, such as file= queries from editors, report nothing,
+  because they cannot see the package's importers.
+- A type error in any loaded module package disables the rule for the load, because its syntax may
+  have lost the only use.
+- A reference from another dead declaration still counts as a use, so only the outermost of two dead
+  abstractions that mention each other is reported.
+- In a module with a main package, an exported generic function nothing calls is also reported by
+  unreachable-from-main when both rules are enabled.
+- A reference inside the declaration itself, or inside the methods of a generic type, is not a use,
+  because it cannot instantiate the declaration with a concrete type.
+- An interface counts as implemented when a package-level named type of its module or a module
+  nested below it, or a pointer to one, implements it, even if no value of that type ever reaches
+  the interface; types declared inside functions and instantiations of generic types are not
+  considered.
+- Uses in files the current build tags exclude are not seen.
+- No fix is offered because removing an abstraction is a design decision.
+
+### Example: Remove a generic helper nothing instantiates
+
+**Incorrect**
+
+```go
+// internal/collections/collections.go
+func Map[T, U any](values []T, convert func(T) U) []U { ... } // never called
+```
+
+**Correct**
+
+```go
+// internal/collections/collections.go: delete Map
 ```
 
 ## unused-result
