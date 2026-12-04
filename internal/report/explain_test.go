@@ -571,6 +571,69 @@ func TestPublishedRuleIndexIsCurrent(t *testing.T) {
 	}
 }
 
+func TestRenderRuleIndexMarkdownDerivesGroupNotesFromProfiles(t *testing.T) {
+	t.Parallel()
+
+	registry, err := rules.NewRegistry(
+		documentedRule{
+			metadata: rules.Metadata{
+				ID: "two-group-rule",
+				Summary: "reports a pattern in two groups",
+				Documentation: "The rule belongs to suspicious and pedantic.",
+				DefaultSeverity: rules.SeverityWarn,
+				Presets: []rules.Preset{
+					rules.PresetSuspicious,
+					rules.PresetPedantic,
+				},
+				MinimumGoVersion: "1.25",
+				Requirement: rules.RequireLexical,
+				Categories: []rules.Category{rules.CategorySuspicious},
+				Examples: []rules.Example{
+					{Incorrect: "old()", Correct: "current()"},
+				},
+			},
+		},
+		documentedRule{
+			metadata: rules.Metadata{
+				ID: "migration-only-rule",
+				Summary: "reports an old API",
+				Documentation: "The rule belongs only to migration.",
+				DefaultSeverity: rules.SeverityWarn,
+				Presets: []rules.Preset{rules.PresetMigration},
+				MinimumGoVersion: "1.25",
+				Requirement: rules.RequireLexical,
+				Categories: []rules.Category{rules.CategoryMigration},
+				Examples: []rules.Example{
+					{Incorrect: "old()", Correct: "current()"},
+				},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := report.RenderRuleIndexMarkdown(registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Join(strings.Fields(string(output)), " ")
+	for _, want := range
+		[]string{
+			"## pedantic Stricter simplifications and conventions. The `pedantic` profile " +
+				"enables the whole group. The `strict` profile enables some of its rules.",
+			"## suspicious Code that is probably wrong. The `strict` and `pedantic` profiles " +
+				"enable the whole group.",
+			"| [`two-group-rule`](lint-rules.md#two-group-rule) | `strict`, `pedantic` | none |",
+			"## migration Rules that help move code to newer APIs. No profile enables this " +
+				"group. The group cannot be selected as a whole;",
+			"| [`migration-only-rule`](lint-rules.md#migration-only-rule) | none | none |",
+		} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("RenderRuleIndexMarkdown() lacks %q:\n%s", want, output)
+		}
+	}
+}
+
 func TestRenderRuleCatalogMarkdownLinksPolicyRulesToGitHubHeadingIDs(t *testing.T) {
 	t.Parallel()
 

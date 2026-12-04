@@ -10,13 +10,13 @@ import (
 )
 
 // ruleIndexGroups lists every rule group in the order the index presents
-// them. The description says what the group holds. The profile sentence is
-// derived from the built-in profiles; unselected explains how to enable the
-// group's rules when no profile enables any of them.
+// them. The description says what the group holds, and enablement, when set,
+// says how to enable rules no profile selects. Which profiles enable the
+// group is derived from the built-in profiles.
 var ruleIndexGroups = []struct {
 	preset rules.Preset
 	description string
-	unselected string
+	enablement string
 }{
 	{preset: rules.PresetCorrectness, description: "Code that is almost certainly wrong."},
 	{preset: rules.PresetSuspicious, description: "Code that is probably wrong."},
@@ -27,27 +27,26 @@ var ruleIndexGroups = []struct {
 	{
 		preset: rules.PresetNursery,
 		description: "Rules still under broad validation.",
-		unselected: "No profile enables them. Select the whole group with " +
-			"`lint.presets` or `-Wnursery`, or enable single rules by ID in `[lint.rules]`.",
+		enablement: "Select the whole group with `lint.presets` or `-Wnursery`, or enable " +
+			"single rules by ID in `[lint.rules]`.",
 	},
 	{
 		preset: rules.PresetRestriction,
 		description: "Project policies that are right for some codebases and wrong for others.",
-		unselected: "No profile enables them, and the group cannot be selected as a whole. " +
-			"Enable each rule by its ID in `[lint.rules]`.",
+		enablement: "The group cannot be selected as a whole; enable each rule by its ID in " +
+			"`[lint.rules]`.",
 	},
 	{
 		preset: rules.PresetMigration,
 		description: "Rules that help move code to newer APIs.",
-		unselected: "No profile selects this group, and it cannot be selected as a whole. " +
-			"Enable each rule by its ID in `[lint.rules]`; a rule that also belongs to " +
-			"another group is enabled wherever that group is.",
+		enablement: "The group cannot be selected as a whole; enable each rule by its ID in " +
+			"`[lint.rules]`.",
 	},
 	{
 		preset: rules.PresetPolicy,
 		description: "Organization policy rules configured through `[lint.policy]`.",
-		unselected: "No profile enables them, and the group cannot be selected as a whole. " +
-			"Enable each rule by its quoted ID in `[lint.rules]`.",
+		enablement: "The group cannot be selected as a whole; enable each rule by its quoted " +
+			"ID in `[lint.rules]`.",
 	},
 }
 
@@ -112,7 +111,7 @@ func RenderRuleIndexMarkdown(registry *rules.Registry) ([]byte, error) {
 		fmt.Fprintf(&output, "## %s\n\n", group.preset)
 		note := group.description +
 			" " +
-			ruleIndexGroupSelection(group.preset, metadata, profiles, group.unselected)
+			ruleIndexGroupSelection(group.preset, metadata, profiles, group.enablement)
 		writeWrappedMarkdown(&output, "", "", note, 80)
 		output.WriteString("\n| Rule | Profiles | Fix | Summary |\n")
 		output.WriteString("| --- | --- | --- | --- |\n")
@@ -151,13 +150,13 @@ func ruleIndexProfiles() ([]ruleIndexProfile, error) {
 	return result, nil
 }
 
-// ruleIndexGroupSelection says which profiles enable the whole group and
-// which enable only some of its rules.
+// ruleIndexGroupSelection says which profiles enable the whole group, which
+// enable only some of its rules, and how to enable the rest.
 func ruleIndexGroupSelection(
 	preset rules.Preset,
 	members []rules.Metadata,
 	profiles []ruleIndexProfile,
-	unselected string,
+	enablement string,
 ) string {
 	var whole, subset []string
 	for _, profile := range profiles {
@@ -167,7 +166,7 @@ func ruleIndexGroupSelection(
 			continue
 		}
 		for _, member := range members {
-			if slices.Contains(profile.ruleIDs, member.ID) {
+			if profile.selects(member) {
 				subset = append(subset, name)
 				break
 			}
@@ -184,10 +183,10 @@ func ruleIndexGroupSelection(
 		sentences = append(sentences, profileSubject(subset) + " some of its rules.")
 	}
 	if len(sentences) == 0 {
-		if unselected == "" {
-			return "No profile enables this group; enable its rules by ID in `[lint.rules]`."
-		}
-		return unselected
+		sentences = append(sentences, "No profile enables this group.")
+	}
+	if enablement != "" {
+		sentences = append(sentences, enablement)
 	}
 	return strings.Join(sentences, " ")
 }
@@ -214,16 +213,24 @@ func ruleIndexKnowsGroup(preset rules.Preset) bool {
 	return false
 }
 
+// selects reports whether the profile enables the rule, through one of the
+// rule's groups or by its exact ID.
+func (p ruleIndexProfile) selects(metadata rules.Metadata) bool {
+	if slices.Contains(p.ruleIDs, metadata.ID) {
+		return true
+	}
+	for _, preset := range metadata.Presets {
+		if slices.Contains(p.presets, preset) {
+			return true
+		}
+	}
+	return false
+}
+
 func ruleIndexProfileCell(metadata rules.Metadata, profiles []ruleIndexProfile) string {
 	var names []string
 	for _, profile := range profiles {
-		selected := slices.Contains(profile.ruleIDs, metadata.ID)
-		for _, preset := range metadata.Presets {
-			if slices.Contains(profile.presets, preset) {
-				selected = true
-			}
-		}
-		if selected {
+		if profile.selects(metadata) {
 			names = append(names, "`" + string(profile.name) + "`")
 		}
 	}

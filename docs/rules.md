@@ -170,7 +170,7 @@ Idiomatic Go style. The `strict` and `pedantic` profiles enable the whole group.
 ## pedantic
 
 Stricter simplifications and conventions. The `pedantic` profile enables the
-whole group. The `recommended` profile enables some of its rules.
+whole group. The `recommended` and `strict` profiles enable some of its rules.
 
 | Rule | Profiles | Fix | Summary |
 | --- | --- | --- | --- |
@@ -203,8 +203,8 @@ whole group. The `recommended` profile enables some of its rules.
 
 ## nursery
 
-Rules still under broad validation. No profile enables them. Select the whole
-group with `lint.presets` or `-Wnursery`, or enable single rules by ID in
+Rules still under broad validation. No profile enables this group. Select the
+whole group with `lint.presets` or `-Wnursery`, or enable single rules by ID in
 `[lint.rules]`.
 
 | Rule | Profiles | Fix | Summary |
@@ -218,7 +218,7 @@ group with `lint.presets` or `-Wnursery`, or enable single rules by ID in
 ## restriction
 
 Project policies that are right for some codebases and wrong for others. No
-profile enables them, and the group cannot be selected as a whole. Enable each
+profile enables this group. The group cannot be selected as a whole; enable each
 rule by its ID in `[lint.rules]`.
 
 | Rule | Profiles | Fix | Summary |
@@ -240,9 +240,9 @@ rule by its ID in `[lint.rules]`.
 
 ## migration
 
-Rules that help move code to newer APIs. No profile selects this group, and it
-cannot be selected as a whole. Enable each rule by its ID in `[lint.rules]`; a
-rule that also belongs to another group is enabled wherever that group is.
+Rules that help move code to newer APIs. The `default`, `recommended`, `strict`
+and `pedantic` profiles enable some of its rules. The group cannot be selected
+as a whole; enable each rule by its ID in `[lint.rules]`.
 
 | Rule | Profiles | Fix | Summary |
 | --- | --- | --- | --- |
@@ -252,7 +252,7 @@ rule that also belongs to another group is enabled wherever that group is.
 ## policy
 
 Organization policy rules configured through `[lint.policy]`. No profile enables
-them, and the group cannot be selected as a whole. Enable each rule by its
+this group. The group cannot be selected as a whole; enable each rule by its
 quoted ID in `[lint.rules]`.
 
 | Rule | Profiles | Fix | Summary |
