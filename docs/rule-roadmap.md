@@ -504,7 +504,7 @@ adopts. These candidates rank after the shortlist above:
 | ---: | --- | --- | --- | --- |
 | 14 | `shutdown-with-done-context` | `go/references/http.md` | correctness | 0, lower bound; admitted to suspicious, see [record](research/shutdown-with-done-context-rule-admission-2026-12-04.md) |
 | 15 | `timer-channel-len` | `go/references/concurrency.md` | correctness | 0; admitted to suspicious, see [record](research/timer-channel-len-rule-admission-2026-12-04.md) |
-| 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main` |
+| 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main`; admitted, see [record](research/exit-after-defer-rule-admission-2026-12-04.md) |
 | 17 | `obsolete-timer-drain` | `go/references/concurrency.md` | style | 4, plus 2 test |
 | 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3 |
 | 19 | `modernize` adapter | `go/SKILL.md`, `go/references/*.md` | migration | 1,368, upper bound |

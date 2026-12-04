@@ -54,6 +54,7 @@ the documented compatibility policy.
 - [exact-suffix-as-cutset](#exact-suffix-as-cutset)
 - [excessive-nesting](#excessive-nesting)
 - [exec-pipe-run](#exec-pipe-run)
+- [exit-after-defer](#exit-after-defer)
 - [exported-api-documentation](#exported-api-documentation)
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [finalizer-captures-object](#finalizer-captures-object)
@@ -2567,6 +2568,74 @@ stdout, _ := command.StdoutPipe()
 _ = command.Start()
 _, _ = io.ReadAll(stdout)
 _ = command.Wait()
+```
+
+## exit-after-defer
+
+detects os.Exit and log.Fatal calls that skip earlier defers
+
+os.Exit and the log.Fatal family end the process immediately without running deferred calls. When
+such a call is reachable after a defer statement in the same function, the deferred cleanup, such as
+flushing a writer, closing a file, stopping a signal handler, or releasing a lock, silently never
+runs. Return an error or exit code from a helper and call os.Exit from a function that holds no live
+defer.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `suspicious`, `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only exact os.Exit calls and log.Fatal, Fatalf, and Fatalln package or Logger method calls are
+  recognized; helpers that exit on the caller's behalf are not followed.
+- A defer counts when some control-flow path reaches the exit after the defer statement ran,
+  including through loop back edges; a deferred exit registered after another defer is reported too,
+  because deferred calls run last in, first out.
+- Defers and exits inside nested function literals belong to that literal, which is checked as its
+  own function.
+- No fix is offered because restructuring the exit path is a program decision.
+
+### Example: Exit from a function without live defers
+
+**Incorrect**
+
+```go
+func main() {
+	defer stop()
+	if err := serve(); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+**Correct**
+
+```go
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
+	defer stop()
+	return serve()
+}
 ```
 
 ## exported-api-documentation
