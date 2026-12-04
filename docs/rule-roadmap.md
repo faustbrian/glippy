@@ -456,7 +456,7 @@ application monorepo and the reusable `go-*` modules.
 | 5 | `mixed-atomic-access` | Concurrency | 0; admitted to suspicious, see [record](research/mixed-atomic-access-rule-admission-2026-12-04.md) |
 | 6 | `abandoned-unbuffered-send` | Concurrency | 0; admitted to suspicious, see [record](research/abandoned-unbuffered-send-rule-admission-2026-12-04.md) |
 | 7 | `non-strict-sort-comparator` | Closed sets and ordering | 0; admitted to suspicious, see [record](research/non-strict-sort-comparator-rule-admission-2026-12-04.md) |
-| 8 | `http-error-without-return` | API misuse | 0 |
+| 8 | `http-error-without-return` | API misuse | 0; admitted to suspicious, see [record](research/http-error-without-return-rule-admission-2026-12-04.md) |
 | 9 | `context-grows-in-loop` | Concurrency | 0 |
 | 10 | `unchecked-split-index` | Numeric safety | about 0 |
 | 11 | `string-rune-truncation` | Numeric safety | 11 prod measured; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |

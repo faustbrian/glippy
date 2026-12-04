@@ -56,6 +56,7 @@ failed-type-assertion-value	default=warn	presets=correctness	tier=ssa	fixes=none
 finalizer-captures-object	default=warn	presets=correctness	tier=ssa	fixes=none
 goroutine-without-recover	default=warn	presets=restriction	tier=types	fixes=none
 http-canonical-header-key	default=warn	presets=suspicious	tier=types	fixes=none
+http-error-without-return	default=warn	presets=suspicious	tier=types	fixes=none
 http-response-before-error	default=warn	presets=correctness	tier=types	fixes=none
 http-response-body-not-closed	default=warn	presets=suspicious	tier=control-flow	fixes=none
 http-response-body-used-after-close	default=warn	presets=suspicious	tier=control-flow	fixes=none
