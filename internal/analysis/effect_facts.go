@@ -735,7 +735,9 @@ func (f *nativeEffectFacts) addCleanupManagedResults(analysis *managedResultAnal
 	}
 }
 
-func (f *nativeEffectFacts) addPurity(analysis *purityAnalysis) {
+// addPurity exports one wave's purity and returns the identities it found
+// impure in at least one package variant.
+func (f *nativeEffectFacts) addPurity(analysis *purityAnalysis) []string {
 	aggregated := make(map[string]bool)
 	for _, function := range analysis.functions {
 		identity := stableFunctionIdentity(function.Object().(*types.Func))
@@ -745,13 +747,16 @@ func (f *nativeEffectFacts) addPurity(analysis *purityAnalysis) {
 		}
 		aggregated[identity] = pure
 	}
+	impure := make([]string, 0)
 	for identity, pure := range aggregated {
 		if pure {
 			f.pure[identity] = struct{}{}
 		} else {
 			delete(f.pure, identity)
+			impure = append(impure, identity)
 		}
 	}
+	return impure
 }
 
 func (f *nativeEffectFacts) digest() cache.Digest {

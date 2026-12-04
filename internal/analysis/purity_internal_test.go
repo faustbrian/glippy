@@ -7,8 +7,10 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
+	"math"
 	"os"
 	"slices"
+	"sync/atomic"
 	"path/filepath"
 	"testing"
 
@@ -179,9 +181,19 @@ func TestPurityWavesFollowImportsAndBounds(t *testing.T) {
 	importer := newPackage("example.com/importer", 0)
 	importer.Imports["example.com/dependency"] = dependency
 	importer.Imports["example.com/external"] = external
+	importer.Imports["example.com/missing"] = nil
+	importer.Imports["example.com/untyped"] = &packages.Package{ID: "example.com/untyped"}
 	waves := purityWaves([]*packages.Package{importer, dependency})
 	if len(waves) != 1 || len(waves[0]) != 2 || waves[0][0] != dependency {
 		t.Fatalf("purity waves did not put the dependency first: %#v", waves)
+	}
+	if functions := newPurityAnalysis(
+		context.Background(),
+		waves[0],
+		newNativeEffectFacts(),
+	).functions;
+		len(functions) != 0 {
+		t.Fatalf("empty packages produced %d functions", len(functions))
 	}
 
 	many := make([]*packages.Package, 0, maximumSSAPackagesPerProgram + 1)
@@ -222,7 +234,7 @@ func TestEffectFactLoadingStopsAfterCanceledPurity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	counting := &purityCancelAfterChecks{cancelAt: int(^uint(0) >> 1)}
+	counting := &purityCancelAfterChecks{cancelAt: math.MaxInt64}
 	counting.Context, counting.cancel = context.WithCancel(context.Background())
 	facts, err := loadNativeEffectFacts(counting, options, loaded.Packages, loaded.Sources)
 	if err != nil {
@@ -232,7 +244,7 @@ func TestEffectFactLoadingStopsAfterCanceledPurity(t *testing.T) {
 		t.Fatal("effect loading lost the dependency purity fact")
 	}
 	// The final check follows the purity analysis of the last layer.
-	final := &purityCancelAfterChecks{cancelAt: counting.checks}
+	final := &purityCancelAfterChecks{cancelAt: counting.checks.Load()}
 	final.Context, final.cancel = context.WithCancel(context.Background())
 	if _, err := loadNativeEffectFacts(final, options, loaded.Packages, loaded.Sources);
 		err == nil {
@@ -243,13 +255,12 @@ func TestEffectFactLoadingStopsAfterCanceledPurity(t *testing.T) {
 type purityCancelAfterChecks struct {
 	context.Context
 	cancel context.CancelFunc
-	checks int
-	cancelAt int
+	checks atomic.Int64
+	cancelAt int64
 }
 
 func (ctx *purityCancelAfterChecks) Err() error {
-	ctx.checks++
-	if ctx.checks >= ctx.cancelAt {
+	if ctx.checks.Add(1) >= ctx.cancelAt {
 		ctx.cancel()
 	}
 	return ctx.Context.Err()
@@ -337,13 +348,13 @@ func TestPurityRebuildAndControlFlowStopOnCancellation(t *testing.T) {
 	if !facts.Pure(purityInternalImported(user, "Add")) {
 		t.Fatal("rebuilt effect facts lost the dependency purity fact")
 	}
-	counting := &purityCancelAfterChecks{cancelAt: int(^uint(0) >> 1)}
+	counting := &purityCancelAfterChecks{cancelAt: math.MaxInt64}
 	counting.Context, counting.cancel = context.WithCancel(context.Background())
 	if _, err := rebuildPackageSessionEffectFacts(counting, options, roots, freshByID);
 		err != nil {
 		t.Fatal(err)
 	}
-	final := &purityCancelAfterChecks{cancelAt: counting.checks}
+	final := &purityCancelAfterChecks{cancelAt: counting.checks.Load()}
 	final.Context, final.cancel = context.WithCancel(context.Background())
 	if _, err := rebuildPackageSessionEffectFacts(final, options, roots, freshByID);
 		err == nil {
@@ -371,12 +382,12 @@ func TestPurityRebuildAndControlFlowStopOnCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	counting = &purityCancelAfterChecks{cancelAt: int(^uint(0) >> 1)}
+	counting = &purityCancelAfterChecks{cancelAt: math.MaxInt64}
 	counting.Context, counting.cancel = context.WithCancel(context.Background())
 	if _, err := RunControlFlow(counting, loaded, registry, selection); err != nil {
 		t.Fatal(err)
 	}
-	for cancelAt := 1; cancelAt <= counting.checks; cancelAt++ {
+	for cancelAt := int64(1); cancelAt <= counting.checks.Load(); cancelAt++ {
 		ctx := &purityCancelAfterChecks{cancelAt: cancelAt}
 		ctx.Context, ctx.cancel = context.WithCancel(context.Background())
 		if _, err := RunControlFlow(ctx, loaded, registry, selection); err == nil {
@@ -424,12 +435,12 @@ func TestPuritySSATierStopsOnCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	counting := &purityCancelAfterChecks{cancelAt: int(^uint(0) >> 1)}
+	counting := &purityCancelAfterChecks{cancelAt: math.MaxInt64}
 	counting.Context, counting.cancel = context.WithCancel(context.Background())
 	if _, err := RunSSA(counting, loaded, registry, selection); err != nil {
 		t.Fatal(err)
 	}
-	for cancelAt := 1; cancelAt <= counting.checks; cancelAt++ {
+	for cancelAt := int64(1); cancelAt <= counting.checks.Load(); cancelAt++ {
 		ctx := &purityCancelAfterChecks{cancelAt: cancelAt}
 		ctx.Context, ctx.cancel = context.WithCancel(context.Background())
 		if _, err := RunSSA(ctx, loaded, registry, selection); err == nil {
