@@ -41,11 +41,18 @@ value in that bound gives the same result. The bounded expressions are:
 - a remainder by a positive constant `n`, between `-(n-1)` and `n-1`, or
   between zero and `n-1` for an unsigned operand.
 
-Comparisons the operand's own type decides are left to
-`impossible-comparison`, so the two rules never report the same comparison,
-and comparisons with a constant whose value depends on the target
-architecture, such as `math.MaxInt` or `bits.UintSize`, are not reported,
-because they can go either way on another target.
+A remainder by one has the single value zero, so `x % 1 == 0` is always
+true. Comparisons the operand's own type decides are left to
+`impossible-comparison`, so the two rules never report the same comparison.
+Constants whose defining syntax depends on the target architecture, such as
+`math.MaxInt` or `bits.UintSize`, are not reported, because they can go
+either way on another target, and constants without available defining
+syntax, such as imported constants, are treated conservatively, as
+`impossible-comparison` treats them.
+
+The rule is the Glippy counterpart of Staticcheck's SA4024, which reports a
+builtin's result compared with a value it cannot have, such as
+`len(x) < 0`, and SA4028, which reports `x % 1`, always zero.
 
 ## Near Misses
 

@@ -20,7 +20,7 @@ func (tautologicalComparisonRule) Metadata() Metadata {
 	return Metadata{
 		ID: "tautological-comparison",
 		Summary: "detects comparisons that are always true or false because of the operand's derived value range",
-		Documentation: "Some expressions can only produce a narrower range than their type allows: len, cap, and copy never return a negative number, a conversion from a smaller integer type keeps the source type's range, a bitwise AND with a non-negative constant mask stays between zero and the mask, and a remainder by a positive constant stays below the divisor. Comparing such an expression with a constant outside that range is always true or always false, which usually hides a dead branch or a wrong bound. impossible-comparison already reports comparisons decided by the operand's own type.",
+		Documentation: "Some expressions can only produce a narrower range than their type allows: len, cap, and copy never return a negative number, a conversion from a smaller integer type keeps the source type's range, a bitwise AND with a non-negative constant mask stays between zero and the mask, and a remainder by a positive constant stays below the divisor. Comparing such an expression with a constant outside that range is always true or always false, which usually hides a dead branch or a wrong bound. A remainder by one is always zero. This covers Staticcheck's SA4024 (comparing a builtin's result with an impossible value) and SA4028 (x % 1 is always zero); impossible-comparison already reports comparisons decided by the operand's own type.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -29,7 +29,7 @@ func (tautologicalComparisonRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only comparisons between a constant and an expression built from len, cap, copy, integer conversions, bitwise AND with a constant mask, or remainder by a constant are evaluated; ranges are not tracked through variables or control flow.",
-			"Comparisons decided by the operand's own integer type, such as an unsigned value below zero, are left to impossible-comparison, and comparisons with a constant whose value depends on the target architecture, such as math.MaxInt, are not reported.",
+			"Comparisons decided by the operand's own integer type, such as an unsigned value below zero, are left to impossible-comparison; constants whose defining syntax depends on the target architecture, such as math.MaxInt, are not reported, and constants without available defining syntax, such as imported constants, are treated conservatively.",
 			"No fix is offered because the intended bound is a program decision.",
 		},
 		Examples: []Example{
@@ -192,16 +192,16 @@ func derivedRange(info *types.Info, expression ast.Expr, depth int) (valueRange,
 			if unsignedInteger(info.TypeOf(value.X)) {
 				minimum = constant.MakeInt64(0)
 			}
-			return valueRange{
-				minimum: minimum,
-				maximum: limit,
-				reason: fmt.Sprintf(
-					"a remainder by %s stays between %s and %s",
-					divisor,
-					minimum,
-					limit,
-				),
-			}, true
+			reason := fmt.Sprintf(
+				"a remainder by %s stays between %s and %s",
+				divisor,
+				minimum,
+				limit,
+			)
+			if constant.Sign(limit) == 0 {
+				reason = "a remainder by 1 is always 0"
+			}
+			return valueRange{minimum: minimum, maximum: limit, reason: reason}, true
 		}
 	}
 	return valueRange{}, false
@@ -327,6 +327,10 @@ func rangeComparisonResult(
 	case token.EQL, token.NEQ:
 		if below(minimum, token.GTR) || below(maximum, token.LSS) {
 			return operator == token.NEQ, true
+		}
+		// A range of one value, such as x % 1, always equals that value.
+		if below(minimum, token.EQL) && below(maximum, token.EQL) {
+			return operator == token.EQL, true
 		}
 	}
 	return false, false

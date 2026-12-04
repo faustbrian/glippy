@@ -33,6 +33,7 @@ func check(items []int, text string, table map[string]int, value int, small uint
 		int(raw) <= 255,
 		(len(items)) != -3,
 		level(raw&0x7) > 7,
+		value%1 == 0,
 	}
 }
 `
@@ -57,6 +58,7 @@ func check(items []int, text string, table map[string]int, value int, small uint
 			"int(raw) <= 255",
 			"(len(items)) != -3",
 			"level(raw&0x7) > 7",
+			"value%1 == 0",
 		},
 	)
 	want := []string{
@@ -73,6 +75,7 @@ func check(items []int, text string, table map[string]int, value int, small uint
 		"comparison is always true because converting byte to int keeps it between 0 and 255",
 		"comparison is always true because len never returns a negative number",
 		"comparison is always false because a value masked with 7 stays between 0 and 7",
+		"comparison is always true because a remainder by 1 is always 0",
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message != want[index] || len(diagnostic.Fixes) != 0 {
