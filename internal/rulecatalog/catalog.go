@@ -116,6 +116,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewTooManyLinesRule(),
 		rules.NewTooManyParametersRule(),
 		rules.NewTooManyResultsRule(),
+		rules.NewUndocumentedMustCallRule(),
 		rules.NewSQLTransactionNotCompletedRule(),
 		rules.NewSQLTransactionUsedAfterCompletionRule(),
 		rules.NewUncheckedRowsErrorRule(),
