@@ -161,6 +161,7 @@ the documented compatibility policy.
 - [time-layout](#time-layout)
 - [time-since](#time-since)
 - [time-until](#time-until)
+- [timer-channel-len](#timer-channel-len)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
 - [too-many-results](#too-many-results)
@@ -8464,6 +8465,62 @@ deadline.Sub(time.Now())
 
 ```go
 time.Until(deadline)
+```
+
+## timer-channel-len
+
+detects len or cap of a time.Timer or time.Ticker channel
+
+Since Go 1.23 the channel of a time.Timer or time.Ticker is unbuffered: a value is delivered only
+when a receiver is ready, so len and cap of t.C always return zero. Code that polls len(t.C) to see
+whether the timer fired, or cap(t.C) to size a drain, never sees a pending tick. Receive from the
+channel in a select with a default case instead.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct len and cap calls on the C field of a time.Timer or time.Ticker are recognized; a
+  channel copied into another variable first is not followed.
+- A program built with GODEBUG asynctimerchan=1 restores the buffered channel of Go 1.22 and
+  earlier; the rule still reports, because that setting is a temporary compatibility switch.
+- No fix is offered because the replacement receive changes the code's control flow.
+
+### Example: Poll the timer with a non-blocking receive
+
+**Incorrect**
+
+```go
+if len(timer.C) > 0 {
+	return expired()
+}
+```
+
+**Correct**
+
+```go
+select {
+case <-timer.C:
+	return expired()
+default:
+}
 ```
 
 ## too-many-lines
