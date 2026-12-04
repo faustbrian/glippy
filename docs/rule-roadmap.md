@@ -553,8 +553,12 @@ this order, with fixtures adapted from Staticcheck's own tests.
 | SA1023 | `writer-modifies-buffer` | suspicious | admitted, see [record](research/writer-modifies-buffer-rule-admission-2026-12-04.md) |
 | SA1025 | `timer-reset-result` | suspicious | admitted, see [record](research/timer-reset-result-rule-admission-2026-12-04.md) |
 | SA1026 | marshalling channels and functions | correctness | queued |
-| SA3001 | benchmark `b.N` assignment | correctness | queued |
-| SA4001, SA4008, SA4013, SA4015, SA4032, SA9004 | dead logic and typos | correctness or suspicious | queued |
+| SA3001 | `benchmark-n-assignment` | suspicious | admitted, see [record](research/benchmark-n-assignment-rule-admission-2026-12-04.md) |
+| SA4001 | `ineffective-copy` | suspicious | admitted, see [record](research/ineffective-copy-rule-admission-2026-12-04.md) |
+| SA4013 | `double-negation` | suspicious | admitted, see [record](research/double-negation-rule-admission-2026-12-04.md) |
+| SA4015 | `pointless-integer-rounding` | suspicious | admitted, see [record](research/pointless-integer-rounding-rule-admission-2026-12-04.md) |
+| SA9004 | `partially-typed-const-group` | suspicious | admitted, see [record](research/partially-typed-const-group-rule-admission-2026-12-04.md) |
+| SA4008, SA4032 | dead logic | correctness or suspicious | queued |
 | SA4024, SA4028 | `tautological-comparison` | suspicious | covered, see [record](research/tautological-comparison-rule-admission-2026-12-04.md) |
 | SA4009, SA4017 | overwritten argument, discarded pure result | correctness | waits for purity facts |
 | ST1008, ST1011, ST1013, ST1018 | style checks | style | queued |

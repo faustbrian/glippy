@@ -204,6 +204,7 @@ rule append-no-values: warn (profile strict)
 rule approximate-math-constant: warn (profile strict)
 rule atomic-update-assignment: warn (profile strict)
 rule bad-bit-mask: warn (profile strict)
+rule benchmark-n-assignment: warn (profile strict)
 rule busy-select-loop: warn (profile strict)
 rule case-folded-literal-mismatch: warn (profile strict)
 rule channel-used-after-close: warn (profile strict)
@@ -222,6 +223,7 @@ rule deferred-lock: warn (profile strict)
 rule deferred-time-since: warn (profile strict)
 rule discarded-error: warn (profile strict)
   option include-tests=false
+rule double-negation: warn (profile strict)
 rule duplicate-condition: warn (profile strict)
 rule elaborate-sleep: warn (profile strict)
 rule errors-as-target: warn (profile strict)
@@ -252,6 +254,7 @@ rule impossible-interface-nil-comparison: warn (profile strict)
 rule impossible-type-assertion: warn (profile strict)
 rule index-for-contains: warn (profile strict)
 rule ineffective-break: warn (profile strict)
+rule ineffective-copy: warn (profile strict)
 rule ineffective-recover: warn (profile strict)
 rule ineffective-url-query-mutation: warn (profile strict)
 rule ineffective-value-receiver-assignment: warn (profile strict)
@@ -306,6 +309,8 @@ rule overlapping-encoder-slices: warn (profile strict)
 rule oversized-shift: warn (profile strict)
 rule overwritten-error: warn (profile strict)
 rule overwritten-parameter: warn (profile strict)
+rule partially-typed-const-group: warn (profile strict)
+rule pointless-integer-rounding: warn (profile strict)
 rule pooled-value-escape: warn (profile strict)
 rule print-of-sprintf: warn (profile strict)
 rule printf-arguments: warn (profile strict)
@@ -373,8 +378,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/163
-type errors: enabled rules eligible=5/163
+generated files: readable; writes refused; enabled rules eligible=0/168
+type errors: enabled rules eligible=5/168
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -401,6 +406,7 @@ rule append-no-values: warn (profile pedantic)
 rule approximate-math-constant: warn (profile pedantic)
 rule atomic-update-assignment: warn (profile pedantic)
 rule bad-bit-mask: warn (profile pedantic)
+rule benchmark-n-assignment: warn (profile pedantic)
 rule buffer-string-conversion: warn (profile pedantic)
 rule busy-select-loop: warn (profile pedantic)
 rule case-folded-literal-mismatch: warn (profile pedantic)
@@ -421,6 +427,7 @@ rule deferred-lock: warn (profile pedantic)
 rule deferred-time-since: warn (profile pedantic)
 rule discarded-error: warn (profile pedantic)
   option include-tests=false
+rule double-negation: warn (profile pedantic)
 rule duplicate-condition: warn (profile pedantic)
 rule duplicated-sentinel-error: warn (profile pedantic)
 rule elaborate-sleep: warn (profile pedantic)
@@ -458,6 +465,7 @@ rule impossible-type-assertion: warn (profile pedantic)
 rule inconsistent-receiver-name: warn (profile pedantic)
 rule index-for-contains: warn (profile pedantic)
 rule ineffective-break: warn (profile pedantic)
+rule ineffective-copy: warn (profile pedantic)
 rule ineffective-recover: warn (profile pedantic)
 rule ineffective-url-query-mutation: warn (profile pedantic)
 rule ineffective-value-receiver-assignment: warn (profile pedantic)
@@ -516,7 +524,9 @@ rule overlapping-encoder-slices: warn (profile pedantic)
 rule oversized-shift: warn (profile pedantic)
 rule overwritten-error: warn (profile pedantic)
 rule overwritten-parameter: warn (profile pedantic)
+rule partially-typed-const-group: warn (profile pedantic)
 rule pointer-to-reference-type: warn (profile pedantic)
+rule pointless-integer-rounding: warn (profile pedantic)
 rule pooled-value-escape: warn (profile pedantic)
 rule print-of-sprintf: warn (profile pedantic)
 rule printf-arguments: warn (profile pedantic)
@@ -598,8 +608,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/191
-type errors: enabled rules eligible=5/191
+generated files: readable; writes refused; enabled rules eligible=0/196
+type errors: enabled rules eligible=5/196
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
