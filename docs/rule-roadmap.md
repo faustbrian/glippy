@@ -492,7 +492,7 @@ production code unless noted.
 | 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only |
 | 10 | `error-message-match` in tests | Google, Cheney | pedantic | 2,277, tests only |
 | 11 | `shadowed-predeclared` | Uber | pedantic | 221; admitted, see [record](research/shadowed-predeclared-rule-admission-2026-12-04.md) |
-| 12 | `embedded-mutex` | Uber, 100 Go Mistakes | pedantic | 8 |
+| 12 | `embedded-mutex` | Uber, 100 Go Mistakes | pedantic | 8; admitted, see [record](research/embedded-mutex-rule-admission-2026-12-04.md) |
 | 13 | `blank-import-in-library` | Code Review Comments, Google | restriction | 16; admitted, see [record](research/blank-import-in-library-rule-admission-2026-12-04.md) |
 
 The survey also mines spf13's
