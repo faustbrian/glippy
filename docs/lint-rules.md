@@ -57,11 +57,13 @@ the documented compatibility policy.
 - [double-negation](#double-negation)
 - [duplicate-condition](#duplicate-condition)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
+- [duration-unit-suffix](#duration-unit-suffix)
 - [elaborate-sleep](#elaborate-sleep)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-deprecation-notice](#empty-deprecation-notice)
 - [error-message-match](#error-message-match)
+- [error-not-last-result](#error-not-last-result)
 - [errors-as-target](#errors-as-target)
 - [errors-is-arguments](#errors-is-arguments)
 - [errors-new-sprintf](#errors-new-sprintf)
@@ -82,6 +84,7 @@ the documented compatibility policy.
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
 - [http-response-body-used-after-close](#http-response-body-used-after-close)
+- [http-status-literal](#http-status-literal)
 - [http/client-timeout](#httpclient-timeout)
 - [http/no-default-client](#httpno-default-client)
 - [identical-branches](#identical-branches)
@@ -119,6 +122,7 @@ the documented compatibility policy.
 - [invalid-unmarshal-target](#invalid-unmarshal-target)
 - [invalid-url](#invalid-url)
 - [invalid-utf8-cutset](#invalid-utf8-cutset)
+- [invisible-character-literal](#invisible-character-literal)
 - [legacy-octal-literal](#legacy-octal-literal)
 - [lifecycle/cleanup-ownership](#lifecyclecleanup-ownership)
 - [lifecycle/lock-across-call](#lifecyclelock-across-call)
@@ -2944,6 +2948,54 @@ var ErrNotFound = errors.New("not found")
 func find() error { return ErrNotFound }
 ```
 
+## duration-unit-suffix
+
+detects time.Duration names with a unit suffix such as Secs or Ms
+
+A time.Duration already carries its unit. A name such as timeoutSecs or delayMs suggests a plain
+number of seconds or milliseconds and invites conversions like time.Duration(timeoutSecs) *
+time.Second, which multiply the unit twice. Staticcheck reports the same convention as ST1011.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `value-spec`, `field-list`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Variables, constants, struct fields, parameters, and results of type time.Duration or
+  *time.Duration are checked when they are declared; the suffixes are Staticcheck's: Sec, Secs,
+  Seconds, Msec, Msecs, Milli, Millis, Milliseconds, Usec, Usecs, Microseconds, MS, and Ms.
+
+### Example: Name the duration without its unit
+
+**Incorrect**
+
+```go
+var timeoutSecs = 30 * time.Second
+```
+
+**Correct**
+
+```go
+var timeout = 30 * time.Second
+```
+
 ## elaborate-sleep
 
 detects a select whose only case waits for time.After
@@ -3238,6 +3290,55 @@ if err == nil || err.Error() != "not found" { t.Fatalf("err = %v", err) }
 
 ```go
 if !errors.Is(err, ErrNotFound) { t.Fatalf("err = %v, want ErrNotFound", err) }
+```
+
+## error-not-last-result
+
+detects functions that return an error before their last result
+
+Go code returns an error as the last result, so callers read value, err := f() the same way
+everywhere. A function that returns its error earlier breaks that expectation and makes mistakes in
+call sites more likely. Staticcheck reports the same convention as ST1008.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Functions that end with an error anywhere are not reported, nor functions whose last two results
+  are an error and a bool, which may be a comma-ok form.
+- Function declarations and literals are checked, including declarations implemented in assembly;
+  interface methods and function types are not.
+
+### Example: Return the error last
+
+**Incorrect**
+
+```go
+func load() (error, *Config)
+```
+
+**Correct**
+
+```go
+func load() (*Config, error)
 ```
 
 ## errors-as-target
@@ -4405,6 +4506,55 @@ response, err := http.Get(url)
 if err != nil { return err }
 _, err = io.ReadAll(response.Body)
 response.Body.Close()
+```
+
+## http-status-literal
+
+detects numeric HTTP status codes passed to net/http helpers
+
+http.Error, http.Redirect, http.StatusText, and http.RedirectHandler take a status code. Writing it
+as a number such as 422 makes readers look it up; the net/http constant such as
+http.StatusUnprocessableEntity names it. Staticcheck reports the same convention as ST1013.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-http-status-constant` (`safe`): replace the number with the net/http constant
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The well-known codes 200, 400, 404, and 500 are not reported, matching Staticcheck's default allow
+  list; the list is not configurable.
+- Only an integer literal, optionally behind a unary plus, written directly as the status argument
+  is reported, and only for codes that have a net/http constant.
+
+### Example: Name the status
+
+**Incorrect**
+
+```go
+http.Error(w, "invalid input", 422)
+```
+
+**Correct**
+
+```go
+http.Error(w, "invalid input", http.StatusUnprocessableEntity)
 ```
 
 ## http/client-timeout
@@ -6346,6 +6496,56 @@ value = strings.TrimRight(value, "\xff")
 for len(value) > 0 && value[len(value)-1] == 0xff {
 	value = value[:len(value)-1]
 }
+```
+
+## invisible-character-literal
+
+detects string literals that contain invisible format or control characters
+
+A zero-width space, a bidirectional override, or a raw control character inside a string literal is
+invisible or misleading in an editor and in review, so the string is not what it looks like. An
+escape sequence such as \u200b shows it. Emoji sequences that use the zero-width joiner, variation
+selectors, or tag characters are allowed. Staticcheck reports the same convention as ST1018.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `basic-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `escape-invisible-character` (`safe`): replace each invisible character with its escape sequence
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Tab, newline, and carriage return are allowed; other control characters and Unicode format
+  characters are reported.
+- A raw string literal is reported without a fix, because an escape sequence has no meaning inside
+  backquotes.
+
+### Example: Escape the invisible character
+
+**Incorrect**
+
+```go
+separator := "​" // holds an invisible U+200B
+```
+
+**Correct**
+
+```go
+separator := "\u200b"
 ```
 
 ## legacy-octal-literal

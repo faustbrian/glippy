@@ -562,7 +562,10 @@ this order, with fixtures adapted from Staticcheck's own tests.
 | SA4032 | impossible platform comparison | correctness or suspicious | queued |
 | SA4024, SA4028 | `tautological-comparison` | suspicious | covered, see [record](research/tautological-comparison-rule-admission-2026-12-04.md) |
 | SA4009, SA4017 | overwritten argument, discarded pure result | correctness | waits for purity facts |
-| ST1008, ST1011, ST1013, ST1018 | style checks | style | queued |
+| ST1008 | `error-not-last-result` | style | admitted, see [record](research/error-not-last-result-rule-admission-2026-12-04.md) |
+| ST1011 | `duration-unit-suffix` | style | admitted, see [record](research/duration-unit-suffix-rule-admission-2026-12-04.md) |
+| ST1013 | `http-status-literal` | style | admitted, see [record](research/http-status-literal-rule-admission-2026-12-04.md) |
+| ST1018 | `invisible-character-literal` | style | admitted, see [record](research/invisible-character-literal-rule-admission-2026-12-04.md) |
 
 ## Admission Evidence
 
