@@ -33,33 +33,36 @@ reports only its own shape.
 
 The rule reports the if statement, at its source range, when in a block:
 
-- the if statement and a return statement are the last two statements, and
-  the statement before them, if any, is not an if statement;
+- the if statement and a return statement are the last two statements,
+  either possibly labeled, and the statement before them, if any, is not an
+  if statement;
 - the if statement has no initializer and no else, and its body is a single
   return;
-- both returns have one result, each the unparenthesized predeclared `true`
-  or `false`, and the results differ;
-- the condition is not an unparenthesized `&&` or `||` expression; and
+- both returns have one result, each the predeclared `true` or `false`,
+  possibly parenthesized, and the results differ;
+- the condition, after removing parentheses, is not an `&&` or `||`
+  expression; and
 - no comment starts inside the two statements, on the lines between the
   statement before them and the if statement, or between the final return
   and the closing brace.
 
-These are Staticcheck's conditions. Staticcheck uses the comment map, which
-also treats a comment separated from the if statement by a blank line as
-belonging to the statement before; the rule treats every comment on those
-lines as attached, so it can miss a report that Staticcheck makes there.
+These are Staticcheck's conditions; its pattern matcher also looks through
+parentheses and labels. Staticcheck decides which comments belong to the
+statements with the comment map, and the rule decides by position. The two
+agree on every placement tested, including a comment above the if statement
+after a blank line, but they can differ on unusual placements.
 
 ## Near Misses
 
 These do not report, and each has a fixture: a series of if statements,
-equal results, `&&` and `||` conditions, an else branch, an initializer, a
-body with more than one statement, a body that panics, multiple results,
-package constants with the values true and false, a local constant named
-`true`, a parenthesized `(true)`, integer results, a non-literal result, a
-comment inside the condition, above the if statement, between the
-statements, after the final return and before the closing brace, an if
-statement in a switch case body, a block that ends without an if statement,
-and a block that ends with a panic.
+equal results, `&&` and `||` conditions with and without parentheses, an
+else branch, an initializer, a body with more than one statement, a body
+that panics, multiple results, package constants with the values true and
+false, a local constant named `true`, integer results, a non-literal result,
+a comment inside the condition, above the if statement, between the
+statements, after the final return and before the closing brace, comments
+inside one-line forms, an if statement in a switch case body, a block that
+ends without an if statement, and a block that ends with a panic.
 
 ## False-Positive Boundary
 
@@ -92,7 +95,9 @@ Ordered comparisons flip only when both operands are integers or strings;
 with a floating-point or type-parameter operand the rule writes `!(a < b)`,
 because `a >= b` differs from `!(a < b)` when an operand is NaN.
 
-The fix is offered only when the condition is an untyped boolean or has
+No fix is offered when either statement is labeled, because the label may
+be the target of a goto. The fix is offered only when the condition is an
+untyped boolean or has
 exactly the type of the result slot, mirroring `if-as-logical-operator`'s
 check, so the return compiles and an interface result keeps its dynamic
 type. The comment condition above means no reported statement holds a
@@ -104,12 +109,17 @@ the result.
 Staticcheck's S1008 test data, with its `//@ diag` markers removed so they do
 not count as comments, gives the same 13 reports from both tools with the
 same suggested expressions, and its comment test data gives no report from
-either. Fixtures for a named boolean result and an interface result also
-match.
+either. Fixtures for a named boolean result, an interface result,
+parenthesized results, a parenthesized `&&` condition, labeled statements and
+a one-line form with a comment inside the condition also match.
 
 ## Frequency, Cost, And Dogfood
 
-DOGFOOD_IF_RETURN_CONDITION
+A read-only run of the three S1 rules over the 261 modules under the private
+application monorepo at `ae64a43e27` and the reusable `go-*` modules, with
+packages that did not load skipped, reported no instance of the form. The rule
+is preventive; Staticcheck already enforces S1008 in seven of the
+applications.
 
 Each visited block does constant work. The focused benchmark is
 `BenchmarkIfReturnConditionPackageAnalysis`.

@@ -167,11 +167,18 @@ func index(x []bool) bool {
 	return true
 }
 
-func paren(a, b bool) bool {
-	if (a && b) {
+func paren(a, b int) bool {
+	if (a == b) {
 		return false
 	}
 	return true
+}
+
+func parenthesizedResults(x bool) bool {
+	if x {
+		return (true)
+	}
+	return (false)
 }
 
 func constant() bool {
@@ -219,9 +226,9 @@ func literal() func(bool) bool {
 	}
 }
 
-func multiline(a, b int) bool {
-	if (a == 1 ||
-		b == 2) {
+func multiline(a int) bool {
+	if a ==
+		1 {
 		return true
 	}
 	return false
@@ -239,6 +246,27 @@ func dynamic(x flag) any {
 		return false
 	}
 	return true
+}
+
+func labeledIf(x bool) bool {
+	goto check
+check:
+	if x {
+		return true
+	}
+	return false
+}
+
+func labeledReturn(x, y bool) bool {
+	if y {
+		goto done
+	}
+	_ = x
+	if x {
+		return true
+	}
+done:
+	return false
 }
 `
 
@@ -272,20 +300,19 @@ func TestIfReturnConditionReportsBooleanLiteralReturnsWithSafeFixes(t *testing.T
 		{condition: "<-ch()", returned: "!<-ch()", fixed: true},
 		{condition: "*ptr()", returned: "!*ptr()", fixed: true},
 		{condition: "x[0]", returned: "!x[0]", fixed: true},
-		{condition: "(a && b)", returned: "!(a && b)", fixed: true},
+		{condition: "(a == b)", returned: "!(a == b)", fixed: true},
+		{condition: "x", returned: "x", fixed: true},
 		{condition: "1 > 2", returned: "1 > 2", fixed: true},
 		{condition: "x", returned: "x", fixed: true},
 		{condition: "1 > 2", returned: "1 <= 2", fixed: true},
 		{condition: "x", returned: "x", fixed: true},
 		{condition: "y", returned: "y", fixed: true},
 		{condition: "x", returned: "x", fixed: true},
-		{
-			condition: "(a == 1 ||\n\t\tb == 2)",
-			returned: "(a == 1 ||\n\t\tb == 2)",
-			fixed: true,
-		},
+		{condition: "a ==\n\t\t1", returned: "a ==\n\t\t1", fixed: true},
 		{condition: "x", returned: "x, converted to flag"},
 		{condition: "x", returned: "!x, converted to bool"},
+		{condition: "x", returned: "x"},
+		{condition: "x", returned: "x"},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(result.Files) != 1 || len(diagnostics) != len(want) {
@@ -358,7 +385,7 @@ func TestIfReturnConditionFixedSourceCompilesAndKeepsResults(t *testing.T) {
 			"func named(x flag) flag {\n\treturn x\n}",
 			"func trailing(x bool) bool {\n\ty := x // keep\n\treturn y\n}",
 			"\treturn func(x bool) bool {\n\t\treturn x\n\t}",
-			"func multiline(a, b int) bool {\n\treturn (a == 1 || b == 2)\n}",
+			"func parenthesizedResults(x bool) bool {\n\treturn x\n}",
 		} {
 		if !strings.Contains(fixed, want) {
 			t.Fatalf("fixed source lacks %q:\n%s", want, fixed)
@@ -366,7 +393,7 @@ func TestIfReturnConditionFixedSourceCompilesAndKeepsResults(t *testing.T) {
 	}
 	// runOnePedanticRule fails on any type error, so the fixed package compiles.
 	second := runOnePedanticRule(t, "if-return-condition", fixed)
-	if len(second.Files[0].Diagnostics) != 2 {
+	if len(second.Files[0].Diagnostics) != 4 {
 		t.Fatalf("fixed if-return-condition result = %#v", second)
 	}
 }
@@ -466,12 +493,16 @@ func shadow(x bool) bool {
 	return false
 }
 
-func parenthesized(x bool) bool {
-	if x {
-		return (true)
+func parenthesizedAnd(x, y bool) bool {
+	if (x && y) {
+		return true
 	}
 	return false
 }
+
+func oneLine(x int) bool { if x > 0 /* keep */ { return true }; return false }
+
+func oneLineAfter(x int) bool { if x > 0 { return true }; return false /* keep */ }
 
 func numbers(x bool) int {
 	if x {

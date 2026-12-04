@@ -4054,15 +4054,20 @@ None.
 
 ### Known limitations
 
-- As in Staticcheck, only the last two statements of a block are checked, the if statement has no
-  initializer and no else, both returns have one result that is the predeclared true or false, and
-  the results differ.
-- As in Staticcheck, a condition that is an unparenthesized && or || is not reported, an if
-  statement that directly follows another if statement is not reported, and a comment inside the
-  statements, on the lines before the if statement, or before the closing brace suppresses the
-  report.
-- Results that are not literals, multiple results, and else branches are covered by
-  if-as-logical-operator in the pedantic preset.
+- As in Staticcheck, only the last two statements of a block are checked, either of which may be
+  labeled, the if statement has no initializer and no else, both returns have one result that is the
+  predeclared true or false, possibly parenthesized, and the results differ.
+- As in Staticcheck, a condition that is an && or || expression, possibly parenthesized, is not
+  reported, and an if statement that directly follows another if statement is not reported.
+- A comment inside the two statements, on the lines between the statement before them and the if
+  statement, or between the final return and the closing brace suppresses the report. This
+  approximates Staticcheck's comment map by position, so it can differ from Staticcheck for unusual
+  comment placements.
+- Results that are not literals and multiple results are covered by if-as-logical-operator in the
+  pedantic preset; the literal form with an else branch is reported by neither rule, as in
+  Staticcheck.
+- No fix is offered when either statement is labeled, because removing the label could break a goto
+  or labeled statement that refers to it.
 - The fix is offered only when the condition is an untyped boolean or has exactly the type of the
   result, so the return compiles and keeps its dynamic type.
 - A negated comparison flips its operator, and len, cap, or copy compared with > 0 becomes == 0;

@@ -40,9 +40,11 @@ func (ifReturnConditionRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"As in Staticcheck, only the last two statements of a block are checked, the if statement has no initializer and no else, both returns have one result that is the predeclared true or false, and the results differ.",
-			"As in Staticcheck, a condition that is an unparenthesized && or || is not reported, an if statement that directly follows another if statement is not reported, and a comment inside the statements, on the lines before the if statement, or before the closing brace suppresses the report.",
-			"Results that are not literals, multiple results, and else branches are covered by if-as-logical-operator in the pedantic preset.",
+			"As in Staticcheck, only the last two statements of a block are checked, either of which may be labeled, the if statement has no initializer and no else, both returns have one result that is the predeclared true or false, possibly parenthesized, and the results differ.",
+			"As in Staticcheck, a condition that is an && or || expression, possibly parenthesized, is not reported, and an if statement that directly follows another if statement is not reported.",
+			"A comment inside the two statements, on the lines between the statement before them and the if statement, or between the final return and the closing brace suppresses the report. This approximates Staticcheck's comment map by position, so it can differ from Staticcheck for unusual comment placements.",
+			"Results that are not literals and multiple results are covered by if-as-logical-operator in the pedantic preset; the literal form with an else branch is reported by neither rule, as in Staticcheck.",
+			"No fix is offered when either statement is labeled, because removing the label could break a goto or labeled statement that refers to it.",
 			"The fix is offered only when the condition is an untyped boolean or has exactly the type of the result, so the return compiles and keeps its dynamic type.",
 			"A negated comparison flips its operator, and len, cap, or copy compared with > 0 becomes == 0; ordered comparisons flip only for integer and string operands, so a comparison that may involve NaN is negated with ! instead.",
 		},
@@ -80,7 +82,8 @@ func (ifReturnConditionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	}
 	// PositionRange has validated the region against the physical source.
 	text, _ := ctx.File().Slice(region)
-	if commentBeforeClosingBrace(ctx.File().Comments(), region, text) {
+	statementStart := region.Start + int(shape.statement.Pos() - shape.after)
+	if commentBeforeClosingBrace(ctx.File().Comments(), region, statementStart, text) {
 		return nil, nil
 	}
 	offset := func(position token.Pos) int {
@@ -113,6 +116,9 @@ func (ifReturnConditionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 			types.TypeString(slot, types.RelativeTo(ctx.Package()))
 		return []Finding{finding}, nil
 	}
+	if shape.labeled {
+		return []Finding{finding}, nil
+	}
 	finding.Fixes = []Fix{
 		{
 			Name: ifReturnConditionFix,
@@ -140,6 +146,9 @@ type ifReturnCondition struct {
 	statement *ast.IfStmt
 	final *ast.ReturnStmt
 	negate bool
+	// labeled reports whether either statement carries a label, which the
+	// fix would remove.
+	labeled bool
 }
 
 func ifReturnConditionShape(info *types.Info, block *ast.BlockStmt) (ifReturnCondition, bool) {
@@ -155,8 +164,10 @@ func ifReturnConditionShape(info *types.Info, block *ast.BlockStmt) (ifReturnCon
 		}
 		after = previous.End()
 	}
-	statement, _ := block.List[count - 2].(*ast.IfStmt)
-	final, _ := block.List[count - 1].(*ast.ReturnStmt)
+	statementNode, labeledStatement := unlabeledStatement(block.List[count - 2])
+	finalNode, labeledFinal := unlabeledStatement(block.List[count - 1])
+	statement, _ := statementNode.(*ast.IfStmt)
+	final, _ := finalNode.(*ast.ReturnStmt)
 	if statement == nil ||
 		final == nil ||
 		statement.Init != nil ||
@@ -169,12 +180,12 @@ func ifReturnConditionShape(info *types.Info, block *ast.BlockStmt) (ifReturnCon
 	if taken == nil || len(taken.Results) != 1 {
 		return ifReturnCondition{}, false
 	}
-	first := literalBoolean(info, taken.Results[0])
-	second := literalBoolean(info, final.Results[0])
+	first := universeBoolean(info, taken.Results[0])
+	second := universeBoolean(info, final.Results[0])
 	if first == "" || second == "" || first == second {
 		return ifReturnCondition{}, false
 	}
-	if binary, isBinary := statement.Cond.(*ast.BinaryExpr);
+	if binary, isBinary := ast.Unparen(statement.Cond).(*ast.BinaryExpr);
 		isBinary && !comparisonOperator(binary.Op) {
 		return ifReturnCondition{}, false
 	}
@@ -183,16 +194,21 @@ func ifReturnConditionShape(info *types.Info, block *ast.BlockStmt) (ifReturnCon
 		statement: statement,
 		final: final,
 		negate: first == "false",
+		labeled: labeledStatement || labeledFinal,
 	}, true
 }
 
-// literalBoolean returns "true" or "false" for an unparenthesized predeclared
-// boolean constant and an empty string for anything else.
-func literalBoolean(info *types.Info, expression ast.Expr) string {
-	if _, isIdentifier := expression.(*ast.Ident); !isIdentifier {
-		return ""
+// unlabeledStatement returns the statement inside any labels and whether it
+// had one.
+func unlabeledStatement(statement ast.Stmt) (ast.Stmt, bool) {
+	labeled := false
+	for {
+		label, isLabel := statement.(*ast.LabeledStmt)
+		if !isLabel {
+			return statement, labeled
+		}
+		statement, labeled = label.Stmt, true
 	}
-	return universeBoolean(info, expression)
 }
 
 func comparisonOperator(operator token.Token) bool {
@@ -205,14 +221,21 @@ func comparisonOperator(operator token.Token) bool {
 }
 
 // commentBeforeClosingBrace reports whether a comment starts inside the region
-// on a line after its first line. A comment on the first line trails the
-// statement before the if statement or the opening brace.
-func commentBeforeClosingBrace(comments []source.Comment, region source.Range, text string) bool {
+// at or after the if statement, or before it on a line after the region's
+// first line. A comment before the if statement on the first line trails the
+// statement before it or the opening brace.
+func commentBeforeClosingBrace(
+	comments []source.Comment,
+	region source.Range,
+	statementStart int,
+	text string,
+) bool {
 	for _, comment := range comments {
 		if comment.Range.Start < region.Start || comment.Range.Start >= region.End {
 			continue
 		}
-		if strings.Contains(text[:comment.Range.Start - region.Start], "\n") {
+		if comment.Range.Start >= statementStart ||
+			strings.Contains(text[:comment.Range.Start - region.Start], "\n") {
 			return true
 		}
 	}
