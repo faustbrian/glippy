@@ -95,8 +95,8 @@ func TestRunDisplaysCommandHelp(t *testing.T) {
 
 	topics := map[string]string{
 		"fmt": "fmt [--write|--check|--diff] [--reporter=text|json] [--config=<path>] [--stdin-filepath=<path>] [--fragment=declaration|statement|expression] [path...]",
-		"lint": "lint [--fix] [--fix-suggestions] [--fix-unsafe] [--diff] [-A|--allow <rules-or-groups>] [-W|--warn <rules-or-groups>] [-D|--deny <rules-or-groups>] [-F|--forbid <rules-or-groups>] [--only=<rules>] [--except=<rules>] [--new-from=<git-ref>] [--generate-baseline=<path>] [--reporter=text|short|json|github|sarif] [--stats[=text|json]] [--config=<path>] [path...]",
-		"check": "check [-A|--allow <rules-or-groups>] [-W|--warn <rules-or-groups>] [-D|--deny <rules-or-groups>] [-F|--forbid <rules-or-groups>] [--new-from=<git-ref>] [--reporter=text|short|json|github|sarif] [--stats[=text|json]] [--config=<path>] [path...]",
+		"lint": "lint [--fix] [--fix-suggestions] [--fix-unsafe] [--diff] [-A|--allow <rules-or-groups>] [-W|--warn <rules-or-groups>] [-D|--deny <rules-or-groups>] [-F|--forbid <rules-or-groups>] [--only=<rules>] [--except=<rules>] [--new-from=<git-ref>] [--generate-baseline=<path>] [--target=<goos>/<goarch>[+cgo][+tags=<tags>]...] [--reporter=text|short|json|github|sarif] [--stats[=text|json]] [--config=<path>] [path...]",
+		"check": "check [-A|--allow <rules-or-groups>] [-W|--warn <rules-or-groups>] [-D|--deny <rules-or-groups>] [-F|--forbid <rules-or-groups>] [--new-from=<git-ref>] [--target=<goos>/<goarch>[+cgo][+tags=<tags>]...] [--reporter=text|short|json|github|sarif] [--stats[=text|json]] [--config=<path>] [path...]",
 		"lsp": "lsp [--fix-suggestions] [--fix-unsafe] [--config=<path>]",
 		"init": "init [--profile=<profile>] [directory]",
 		"config": "config <check|show> [--config=<path>] [path]",

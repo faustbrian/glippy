@@ -1264,6 +1264,7 @@ func (b *lspBackend) task(path string) (lintTask, rules.Requirement, error) {
 		nil,
 		nil,
 		nil,
+		nil,
 	)
 	if err != nil {
 		return lintTask{}, 0, err
