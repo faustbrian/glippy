@@ -44,6 +44,7 @@ the documented compatibility policy.
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
+- [default-case-position](#default-case-position)
 - [defer-before-error-check](#defer-before-error-check)
 - [defer-in-infinite-loop](#defer-in-infinite-loop)
 - [defer-in-loop](#defer-in-loop)
@@ -2268,6 +2269,71 @@ defer os.RemoveAll(directory)
 directory, err := os.MkdirTemp("", "project-*")
 if err != nil { return err }
 defer os.RemoveAll(directory)
+```
+
+## default-case-position
+
+detects a switch default case placed between other cases
+
+A reader looks for a switch's default case at the start or the end. A default case in the middle is
+easy to miss and makes the cases after it look unreachable, although Go tries every case before the
+default. Staticcheck reports the same convention as ST1015.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `switch-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only expression switches are checked; type switches are not, as in Staticcheck.
+- A default case that falls through to the next case, or that the previous case falls through to, is
+  not reported, because moving it would change control flow.
+- No fix is offered because moving the case also moves its comments and may change fallthrough
+  behavior.
+- Generated files are excluded.
+
+### Example: Put the default case last
+
+**Incorrect**
+
+```go
+switch x {
+case 1:
+	one()
+default:
+	other()
+case 2:
+	two()
+}
+```
+
+**Correct**
+
+```go
+switch x {
+case 1:
+	one()
+case 2:
+	two()
+default:
+	other()
+}
 ```
 
 ## defer-before-error-check
