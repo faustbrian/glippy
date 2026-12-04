@@ -31,8 +31,9 @@ func (impossiblePlatformComparisonRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeBinaryExpr},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only runtime.GOOS or runtime.GOARCH on the left of == or != with a string literal on the right is checked, as in Staticcheck.",
-			"Values Go does not know as a GOOS or GOARCH are not reported, and GOOS and GOARCH are not checked together.",
+			"Only runtime.GOOS or runtime.GOARCH on the left of == or != with a string literal on the right, parentheses allowed, is checked, as in Staticcheck.",
+			"Values outside Staticcheck's GOOS and GOARCH lists are not reported, and GOOS and GOARCH are not checked together.",
+			"File names are read as go/build reads them, which differs from Staticcheck for names with a dot or with four or more underscore-separated parts.",
 			"Constraints with more than ten tags that are neither operating systems nor architectures are not evaluated.",
 			"A file is analyzed only for the build configurations Glippy loads it in.",
 		},
@@ -59,12 +60,16 @@ func (impossiblePlatformComparisonRule) RunTypes(
 	if comparison.Op != token.EQL && comparison.Op != token.NEQ {
 		return nil, nil
 	}
-	variable := runtimePlatformVariable(ctx.Info(), comparison.X)
-	literal, ok := comparison.Y.(*ast.BasicLit)
+	variable := runtimePlatformVariable(ctx.Info(), ast.Unparen(comparison.X))
+	literal, ok := ast.Unparen(comparison.Y).(*ast.BasicLit)
 	if variable == "" || !ok || literal.Kind != token.STRING {
 		return nil, nil
 	}
-	value := constant.StringVal(ctx.Info().Types[literal].Value)
+	constantValue := ctx.Info().Types[literal].Value
+	if constantValue == nil || constantValue.Kind() != constant.String {
+		return nil, fmt.Errorf("impossible-platform-comparison requires a string constant")
+	}
+	value := constant.StringVal(constantValue)
 	match := goosTag
 	known := staticcheckGOOS
 	if variable == "GOARCH" {
@@ -147,22 +152,29 @@ func fileBuildConstraint(path string, file *ast.File) constraint.Expr {
 	return &constraint.AndExpr{X: expression, Y: named}
 }
 
+// constraintFromFileName returns the GOOS and GOARCH constraint of a file
+// name as go/build reads it: after cutting at the first dot and dropping a
+// _test suffix, only the last two underscore-separated parts after the first
+// count.
 func constraintFromFileName(path string) constraint.Expr {
-	name := strings.TrimSuffix(strings.TrimSuffix(filepath.Base(path), ".go"), "_test")
-	parts := strings.Split(name, "_")
-	if len(parts) < 2 {
+	name, _, _ := strings.Cut(filepath.Base(path), ".")
+	underscore := strings.Index(name, "_")
+	if underscore < 0 {
 		return nil
+	}
+	parts := strings.Split(name[underscore:], "_")
+	if parts[len(parts) - 1] == "test" {
+		parts = parts[:len(parts) - 1]
 	}
 	last := parts[len(parts) - 1]
 	var goos, goarch string
 	switch {
+	case len(parts) >= 2 && staticcheckGOOS[parts[len(parts) - 2]] && staticcheckGOARCH[last]:
+		goos, goarch = parts[len(parts) - 2], last
 	case staticcheckGOOS[last]:
 		goos = last
 	case staticcheckGOARCH[last]:
 		goarch = last
-		if len(parts) > 2 && staticcheckGOOS[parts[1]] {
-			goos = parts[1]
-		}
 	}
 	var expression constraint.Expr
 	for _, tag := range []string{goos, goarch} {
@@ -195,6 +207,21 @@ var staticcheckGOOS = map[string]bool{
 	"solaris": true,
 	"wasip1": true,
 	"windows": true,
+}
+
+var unixGOOS = map[string]bool{
+	"aix": true,
+	"android": true,
+	"darwin": true,
+	"dragonfly": true,
+	"freebsd": true,
+	"hurd": true,
+	"illumos": true,
+	"ios": true,
+	"linux": true,
+	"netbsd": true,
+	"openbsd": true,
+	"solaris": true,
 }
 
 var staticcheckGOARCH = map[string]bool{

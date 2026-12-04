@@ -15,6 +15,53 @@ import (
 )
 
 var impossiblePlatformFixtures = map[string]string{
+	"dot_linux.go": `package pkg
+
+import . "runtime"
+
+func dot() {
+	if GOOS != "windows" {
+	}
+}
+`,
+	"x_linux_y_amd64.go": `package pkg
+
+import "runtime"
+
+func fourParts() {
+	if runtime.GOOS == "windows" {
+	}
+}
+`,
+	"api.pb_linux.go": `package pkg
+
+import "runtime"
+
+func dotted() {
+	if runtime.GOOS == "windows" {
+	}
+}
+`,
+	"suffix_linux_test.go": `package pkg
+
+import "runtime"
+
+func suffixTest() {
+	if runtime.GOOS == "windows" {
+	}
+}
+`,
+	"osonly.go": `//go:build linux || windows
+
+package pkg
+
+import "runtime"
+
+func osOnly() {
+	if runtime.GOARCH == "arm64" {
+	}
+}
+`,
 	"both_linux.go": `//go:build custom
 
 package pkg
@@ -177,15 +224,12 @@ func arch() {
 `,
 	"plat_linux_amd64.go": `package pkg
 
-import (
-	"runtime"
-	. "runtime"
-)
+import "runtime"
 
 const name = "linux"
 
 func platform(dynamic string) {
-	if GOOS != "windows" {
+	if (runtime.GOOS) == ("windows") {
 	}
 	if runtime.GOOS < "windows" {
 	}
@@ -257,6 +301,7 @@ func runImpossiblePlatformComparison(
 			Dir: root,
 			Patterns: []string{"."},
 			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
 			GOOS: goos,
 			GOARCH: goarch,
 			BuildTags: tags,
@@ -280,13 +325,32 @@ func runImpossiblePlatformComparison(
 					"fix the build constraint or the compared platform" ||
 				!strings.HasPrefix(
 					strings.TrimPrefix(
-						content[diagnostic.Range.Start:],
+						strings.TrimLeft(
+							content[diagnostic.Range.Start:],
+							"(",
+						),
 						"runtime.",
 					),
 					"GO",
 				) {
 				t.Fatalf(
 					"impossible-platform-comparison diagnostic = %#v",
+					diagnostic,
+				)
+			}
+			if filepath.Base(file.Path) == "plat_linux_amd64.go" &&
+				content[diagnostic.Range.Start:diagnostic.Range.End] !=
+					`(runtime.GOOS) == ("windows")` {
+				t.Fatalf(
+					"impossible-platform-comparison plat diagnostic = %#v",
+					diagnostic,
+				)
+			}
+			if filepath.Base(file.Path) == "dot_linux.go" &&
+				content[diagnostic.Range.Start:diagnostic.Range.End] !=
+					`GOOS != "windows"` {
+				t.Fatalf(
+					"impossible-platform-comparison dot diagnostic = %#v",
 					diagnostic,
 				)
 			}
@@ -314,8 +378,10 @@ func TestImpossiblePlatformComparisonReportsStaticcheckPositives(t *testing.T) {
 				"both_linux.go: due to the file's build constraints, runtime.GOOS will never equal \"windows\"",
 				"complex.go: due to the file's build constraints, runtime.GOOS will never equal \"darwin\"",
 				"custom.go: due to the file's build constraints, runtime.GOOS will never equal \"windows\"",
+				"dot_linux.go: due to the file's build constraints, runtime.GOOS will never equal \"windows\"",
 				"f_linux.go: due to the file's build constraints, runtime.GOOS will never equal \"windows\"",
 				"plat_linux_amd64.go: due to the file's build constraints, runtime.GOOS will never equal \"windows\"",
+				"suffix_linux_test.go: due to the file's build constraints, runtime.GOOS will never equal \"windows\"",
 				"tlinux.go: due to the file's build constraints, runtime.GOOS will never equal \"windows\"",
 				"tunix.go: due to the file's build constraints, runtime.GOOS will never equal \"windows\"",
 				"unixlike.go: due to the file's build constraints, runtime.GOOS will never equal \"windows\"",

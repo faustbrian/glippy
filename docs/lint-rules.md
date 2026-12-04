@@ -4967,10 +4967,12 @@ None.
 
 ### Known limitations
 
-- Only runtime.GOOS or runtime.GOARCH on the left of == or != with a string literal on the right is
-  checked, as in Staticcheck.
-- Values Go does not know as a GOOS or GOARCH are not reported, and GOOS and GOARCH are not checked
-  together.
+- Only runtime.GOOS or runtime.GOARCH on the left of == or != with a string literal on the right,
+  parentheses allowed, is checked, as in Staticcheck.
+- Values outside Staticcheck's GOOS and GOARCH lists are not reported, and GOOS and GOARCH are not
+  checked together.
+- File names are read as go/build reads them, which differs from Staticcheck for names with a dot or
+  with four or more underscore-separated parts.
 - Constraints with more than ten tags that are neither operating systems nor architectures are not
   evaluated.
 - A file is analyzed only for the build configurations Glippy loads it in.

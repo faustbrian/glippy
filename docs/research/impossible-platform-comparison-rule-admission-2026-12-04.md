@@ -29,9 +29,11 @@ the comparison to a constant without reporting it.
 
 The rule reports `runtime.GOOS` or `runtime.GOARCH`, through a package
 selector or a dot import, compared with `==` or `!=` to a string literal on
-the right, when the value is a GOOS or GOARCH Staticcheck knows and the
+the right, parentheses allowed, when the value is a GOOS or GOARCH Staticcheck knows and the
 file's constraint cannot hold for it. The constraint is the file's
-`//go:build` line combined with its GOOS and GOARCH file-name suffix.
+`//go:build` line combined with its GOOS and GOARCH file-name suffix, read as
+go/build reads it: cut at the first dot, without a `_test` suffix, looking
+only at the last two underscore-separated parts.
 Platform tags follow go/build: `darwin` covers `ios`, `linux` covers
 `android`, `solaris` covers `illumos`, and `unix` covers every Unix-like
 system. Every other tag may take any value, as in Staticcheck, which tries
@@ -52,6 +54,14 @@ comparisons of other constants.
 On Staticcheck's SA4032 fixtures the rule reports exactly Staticcheck's
 positives, checked under linux, windows, and plan9 builds, since each file
 is only analyzed in the configurations that build it.
+
+Reading file names as go/build does differs from Staticcheck in two places,
+both to match what actually builds. A name with a dot before its suffix, such
+as `api.pb_linux.go`, has no platform constraint, while Staticcheck treats it
+as linux-only and can report a reachable branch. A name with four or more
+parts, such as `x_linux_y_amd64.go`, is constrained only by `amd64`, while a
+name such as `a_b_linux_amd64.go` is constrained by both, which Staticcheck
+misses. Each has a fixture.
 
 ## False-Positive Boundary
 
