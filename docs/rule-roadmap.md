@@ -508,7 +508,7 @@ adopts. These candidates rank after the shortlist above:
 | 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main`; admitted, see [record](research/exit-after-defer-rule-admission-2026-12-04.md) |
 | 17 | `obsolete-timer-drain` | `go/references/concurrency.md` | style | 4, plus 2 test; admitted, see [record](research/obsolete-timer-drain-rule-admission-2026-12-04.md) |
 | 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3 |
-| 19 | `modernize` adapter | `go/SKILL.md`, `go/references/*.md` | migration | 1,368, upper bound |
+| 19 | `modernize` adapter | `go/SKILL.md`, `go/references/*.md` | migration | 1,368, upper bound; admitted as `modernize`, see [record](research/modernize-rule-admission-2026-12-04.md) |
 
 go-skills also rejects `internal/` in applications, layer-named packages,
 and `cmd/<name>/` for a single binary. Our applications use all three
