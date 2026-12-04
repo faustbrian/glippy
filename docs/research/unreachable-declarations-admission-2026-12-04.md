@@ -93,8 +93,9 @@ earlier run reported a field set only through a struct conversion and a
 field of an elided-literal type; the contract now treats both as used. No
 defect was filed and no code was removed.
 
-The extension adds no measurable cost to the RTA run: the postal application
-takes 8.7 seconds with the rule selected, as before.
+With the extension, the postal application takes 8.7 seconds with the rule
+selected; the declaration pass is one walk over syntax already loaded and is
+small next to building SSA for the whole program.
 
 The extra work is one walk over the syntax of reachable functions and used
 declarations, after the RTA run the rule already performs.
