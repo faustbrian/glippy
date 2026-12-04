@@ -19,6 +19,7 @@ deferred status is an explicit gate, not silent approval.
 | Rule API and `go/analysis` | ADR 0006 and lint specification; native package-wide types rules plus syntax, typed DAG, package-fact, and object-fact adapters implemented |
 | Analysis requirement tiers | ADR 0005; ADR 0017 owns cross-package semantic effect facts |
 | CI analysis target matrices | ADR 0020; typed lint, combined check, baselines, reporters, and cache identity implement the bounded matrix contract |
+| Target matrix merge for dead-code rules | ADR 0024; rules that report an absence keep a finding only when every target that compiled its file reports it, and unmatched reachability roots only when no target resolves them |
 | Project semantic contracts | ADR 0021; strict static contract files seed exact versioned effects without executable plugins |
 | Curated lint profiles | ADR 0022; default, recommended, strict, and pedantic compose versioned policy before exact overrides |
 | Organization policy rules | ADR 0023; go-analysis rules join an exact-ID-only `policy` group with typed `[lint.policy]` configuration, unchanged rule IDs, and a corpus equivalence proof |
