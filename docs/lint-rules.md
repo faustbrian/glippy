@@ -98,6 +98,7 @@ the documented compatibility policy.
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-sum-type-case](#missing-sum-type-case)
 - [mixed-receiver-type](#mixed-receiver-type)
+- [money/no-float-amount](#moneyno-float-amount)
 - [must-use-result](#must-use-result)
 - [nan-comparison](#nan-comparison)
 - [needless-blank-identifier](#needless-blank-identifier)
@@ -4919,6 +4920,72 @@ func (v *Value) Write() {}
 ```go
 func (v *Value) Read() {}
 func (v *Value) Write() {}
+```
+
+## money/no-float-amount
+
+Binary floating point cannot represent most decimal amounts exactly, so float-based money silently rounds totals, taxes and conversions.
+
+Binary floating point cannot represent most decimal amounts exactly, so float-based money silently
+rounds totals, taxes and conversions. Represent amounts with go-money values and build them from
+decimal text, go-math decimals or integer minor units, never from float32 or float64.
+
+Two violations are reported. First, a call to a go-money root package function or method, at any
+major version, whose argument derives from a float32 or float64 value (including a named float type
+or an all-float type parameter), traced by bounded SSA data flow through conversions, arithmetic,
+call arguments and receivers whose used result is a string, number, or go-math value, phi nodes,
+interface boxing, tuple extraction, and local or variadic stores; a float is reported once, at the
+first go-money call it reaches. Second, a struct field, parameter, or named result of float type, or
+a bounded pointer, slice, array, or named collection of one, whose last camel-case or underscore
+word is amount, price, fee, cost, total, subtotal, balance, charge, refund, payment, payout, or
+cents, singular or plural; TaxRate, PriceRatio, and TotalWeight are accepted.
+
+The rule has no [lint.policy] configuration. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Data flow does not follow comparisons, struct fields, maps, globals, or stores inside closures,
+  stops at another go-money call's result, and stops after 256 values per call; a float read from a
+  field or global still counts once it is the loaded value.
+- Local variables, unnamed parameters and results, maps, embedded fields, names ending in a currency
+  code such as PriceUSD, integer amounts, and floats that never reach go-money are not reported.
+- With cgo enabled, a package that has cgo files and refers to go-money fails the whole run, as it
+  does in go-analysis.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Keep amounts in go-money values
+
+**Incorrect**
+
+```go
+type Invoice struct { Amount float64 }
+```
+
+**Correct**
+
+```go
+type Invoice struct { Amount money.Money }
 ```
 
 ## must-use-result
