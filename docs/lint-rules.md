@@ -8174,10 +8174,11 @@ None.
 
 - Only the shapes Staticcheck matches are reported: an if statement whose initializer is _, ok :=
   x.(T) or _, ok = x.(T) and whose condition is ok && x != nil or x != nil && ok, and an if x != nil
-  statement whose only statement is an if with that initializer, the condition ok, and no else
-  branch or an empty one.
-- The asserted value must be an identifier; nil checks written as nil != x or wrapped in parentheses
-  are not matched.
+  statement without an else branch, or with an empty one, whose only statement is an if with that
+  initializer, the condition ok, and no else branch or an empty one. Parentheses around any part are
+  ignored.
+- The asserted value must be an identifier, and nil checks written as nil != x are not matched, as
+  in Staticcheck. Unlike Staticcheck, a labeled inner if statement is not matched.
 - The fix for the nested form is withheld when the inner initializer assigns to an existing ok with
   =, because removing the outer check would then assign ok when the value is nil.
 - The fix for the nested form is withheld when the inner statement contains a multi-line raw string
@@ -10577,14 +10578,16 @@ None.
 
 ### Known limitations
 
-- Only switches without an initializer whose value is a plain identifier are reported, as in
-  Staticcheck.
+- Only switches without an initializer or binding whose value is an identifier, possibly
+  parenthesized, are reported, as in Staticcheck; the repeated assertions must name the identifier
+  without parentheses.
 - A case that lists exactly one type is reported only when every type assertion in it asserts the
   switched identifier to that type; a case that also asserts another value or another type is left
   alone, as in Staticcheck.
 - No fix is offered when any case has such an unrelated assertion, when a case that lists one type
   uses the value other than as the operand of a reported assertion, when a reported assertion is in
-  comma-ok form, or when an assertion or the switch guard would lose a comment.
+  comma-ok form, when a case body declares the switched name at its top level, which the binding
+  would then redeclare, or when an assertion would lose a comment.
 - No fix is offered when the switched value is a package-level variable, a named result, or a
   variable that is assigned or has its address taken anywhere in the file, because the bound copy
   could then differ from the variable.

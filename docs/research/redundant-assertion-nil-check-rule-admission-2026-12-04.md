@@ -40,27 +40,33 @@ The rule visits if statements and reports two shapes, as Staticcheck does:
 - an if statement whose initializer is `_, ok := x.(T)` or `_, ok = x.(T)`,
   with `x` and `ok` identifiers, and whose condition is `ok && x != nil` or
   `x != nil && ok`; the report covers `x != nil`;
-- an if statement without an initializer or else branch whose condition is
-  `x != nil` and whose only statement is an if statement with that
-  initializer, the condition `ok`, and no else branch or an empty one; the
-  report covers the outer `x != nil`.
+- an if statement without an initializer, and without an else branch or
+  with an empty one, whose condition is `x != nil` and whose only statement
+  is an if statement with that initializer, the condition `ok`, and no else
+  branch or an empty one; the report covers the outer `x != nil`.
+
+Parentheses around the condition, its operands or the assertion are ignored,
+as Staticcheck's pattern matcher ignores them.
 
 Staticcheck reports both shapes at the if keyword of the statement that
 holds the assertion. Glippy reports the redundant comparison itself, which
-is the text the fix removes. The positives are the same.
+is the text the fix removes. The positives are the same, with one
+deliberate difference: Staticcheck also matches a labeled inner if
+statement, which Glippy leaves alone because the label would have to move
+with it.
 
 ## Near Misses
 
 These do not report, and each has a fixture adapted from Staticcheck's
 testdata or added for the port: `x != nil || ok`, `x != nil && !ok`,
-`x == nil && ok`, `nil != x`, a parenthesized `(x != nil)`, a nil check of
+`x == nil && ok`, `nil != x`, a nil check of
 another value, an assertion that binds its value (`v, ok :=`), a selector
 operand such as `h.value`, an initializer that is not a comma-ok assertion,
 `_, _ = x.(T)`, a nil identifier that is not the predeclared `nil`, and in
 the nested form an inner else branch with statements, a statement after the
 inner if, an outer `x == nil`, an inner `!ok`, an outer check of another
-value, an inner assertion of another value, an outer else branch, and an
-outer body without an inner if.
+value, an inner assertion of another value, an outer else branch with
+statements, and an outer body without an inner if.
 
 ## False-Positive Boundary
 
@@ -102,9 +108,8 @@ type-check it again.
 
 Staticcheck's S1020 testdata yields the same 4 positives in Glippy and in
 Staticcheck 0.8.1, and an added fixture with the withheld cases matches
-Staticcheck's 5 reports. A read-only run over the private application
-monorepo's modules and the reusable `go-*` modules is recorded in the pull
-request. Most applications already run Staticcheck, so the rule is mainly
+Staticcheck's 5 reports. A read-only run over 266 modules, the 12 under the private application
+monorepo and the 254 reusable `go-*` and tool modules, reported nothing for this rule. Most applications already run Staticcheck, so the rule is mainly
 preventive for the others and for Glippy users.
 
 Each visited if statement does constant work. The focused benchmark is

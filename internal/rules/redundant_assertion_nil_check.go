@@ -39,8 +39,8 @@ func (redundantAssertionNilCheckRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"Only the shapes Staticcheck matches are reported: an if statement whose initializer is _, ok := x.(T) or _, ok = x.(T) and whose condition is ok && x != nil or x != nil && ok, and an if x != nil statement whose only statement is an if with that initializer, the condition ok, and no else branch or an empty one.",
-			"The asserted value must be an identifier; nil checks written as nil != x or wrapped in parentheses are not matched.",
+			"Only the shapes Staticcheck matches are reported: an if statement whose initializer is _, ok := x.(T) or _, ok = x.(T) and whose condition is ok && x != nil or x != nil && ok, and an if x != nil statement without an else branch, or with an empty one, whose only statement is an if with that initializer, the condition ok, and no else branch or an empty one. Parentheses around any part are ignored.",
+			"The asserted value must be an identifier, and nil checks written as nil != x are not matched, as in Staticcheck. Unlike Staticcheck, a labeled inner if statement is not matched.",
 			"The fix for the nested form is withheld when the inner initializer assigns to an existing ok with =, because removing the outer check would then assign ok when the value is nil.",
 			"The fix for the nested form is withheld when the inner statement contains a multi-line raw string literal or a line that does not carry the inner indentation, because its lines are moved one level out.",
 			"A diagnostic has no automatic fix when removing the nil check would discard a comment.",
@@ -79,7 +79,7 @@ func assertionNilCheckInCondition(ctx *TypesContext, statement *ast.IfStmt) ([]F
 	if !found {
 		return nil, nil
 	}
-	condition, _ := statement.Cond.(*ast.BinaryExpr)
+	condition, _ := ast.Unparen(statement.Cond).(*ast.BinaryExpr)
 	if condition == nil || condition.Op != token.LAND {
 		return nil, nil
 	}
@@ -121,7 +121,7 @@ func assertionNilCheckInCondition(ctx *TypesContext, statement *ast.IfStmt) ([]F
 // assertionNilCheckAround reports if x != nil { if _, ok := x.(T); ok {} }.
 func assertionNilCheckAround(ctx *TypesContext, outer *ast.IfStmt) ([]Finding, error) {
 	info := ctx.Info()
-	if outer.Else != nil || len(outer.Body.List) != 1 {
+	if !emptyElse(outer.Else) || len(outer.Body.List) != 1 {
 		return nil, nil
 	}
 	inner, _ := outer.Body.List[0].(*ast.IfStmt)
@@ -191,11 +191,11 @@ func blankCommaOkAssertion(
 	}
 	blank, _ := assignment.Lhs[0].(*ast.Ident)
 	okIdentifier, _ := assignment.Lhs[1].(*ast.Ident)
-	assertion, _ := assignment.Rhs[0].(*ast.TypeAssertExpr)
+	assertion, _ := ast.Unparen(assignment.Rhs[0]).(*ast.TypeAssertExpr)
 	if blank == nil || blank.Name != "_" || okIdentifier == nil || assertion == nil {
 		return nil, nil, false
 	}
-	valueIdentifier, _ := assertion.X.(*ast.Ident)
+	valueIdentifier, _ := ast.Unparen(assertion.X).(*ast.Ident)
 	if valueIdentifier == nil {
 		return nil, nil, false
 	}
@@ -208,19 +208,19 @@ func blankCommaOkAssertion(
 }
 
 func identifierOf(info *types.Info, expression ast.Expr, object types.Object) bool {
-	identifier, _ := expression.(*ast.Ident)
+	identifier, _ := ast.Unparen(expression).(*ast.Ident)
 	return identifier != nil && info.ObjectOf(identifier) == object
 }
 
 // nonNilComparisonOf matches x != nil with the predeclared nil.
 func nonNilComparisonOf(info *types.Info, expression ast.Expr, object types.Object) bool {
-	comparison, _ := expression.(*ast.BinaryExpr)
+	comparison, _ := ast.Unparen(expression).(*ast.BinaryExpr)
 	if comparison == nil ||
 		comparison.Op != token.NEQ ||
 		!identifierOf(info, comparison.X, object) {
 		return false
 	}
-	identifier, _ := comparison.Y.(*ast.Ident)
+	identifier, _ := ast.Unparen(comparison.Y).(*ast.Ident)
 	return identifier != nil && info.ObjectOf(identifier) == types.Universe.Lookup("nil")
 }
 

@@ -38,9 +38,9 @@ func (typeSwitchReassertionRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"Only switches without an initializer whose value is a plain identifier are reported, as in Staticcheck.",
+			"Only switches without an initializer or binding whose value is an identifier, possibly parenthesized, are reported, as in Staticcheck; the repeated assertions must name the identifier without parentheses.",
 			"A case that lists exactly one type is reported only when every type assertion in it asserts the switched identifier to that type; a case that also asserts another value or another type is left alone, as in Staticcheck.",
-			"No fix is offered when any case has such an unrelated assertion, when a case that lists one type uses the value other than as the operand of a reported assertion, when a reported assertion is in comma-ok form, or when an assertion or the switch guard would lose a comment.",
+			"No fix is offered when any case has such an unrelated assertion, when a case that lists one type uses the value other than as the operand of a reported assertion, when a reported assertion is in comma-ok form, when a case body declares the switched name at its top level, which the binding would then redeclare, or when an assertion would lose a comment.",
 			"No fix is offered when the switched value is a package-level variable, a named result, or a variable that is assigned or has its address taken anywhere in the file, because the bound copy could then differ from the variable.",
 		},
 		Examples: []Example{
@@ -66,7 +66,7 @@ func (typeSwitchReassertionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 		return nil, nil
 	}
 	assertion := guard.X.(*ast.TypeAssertExpr)
-	identifier, _ := assertion.X.(*ast.Ident)
+	identifier, _ := ast.Unparen(assertion.X).(*ast.Ident)
 	if identifier == nil {
 		return nil, nil
 	}
@@ -111,7 +111,9 @@ func (typeSwitchReassertionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 			NewText: identifier.Name + " := ",
 		},
 	}
-	fixable := scan.fixable && !reassignableValue(info, ctx.Syntax(), ctx.Package(), value)
+	fixable := scan.fixable &&
+		!clauseDeclares(info, statement, identifier.Name) &&
+		!reassignableValue(info, ctx.Syntax(), ctx.Package(), value)
 	commented := false
 	for index := range scan.offenders {
 		range_, operandRange := ranges[1 + 2 * index], ranges[2 + 2 * index]
@@ -284,4 +286,17 @@ func reassignableValue(
 		},
 	)
 	return written
+}
+
+// clauseDeclares reports whether a case body declares the name at its top
+// level, or its scope is unknown. Go declares a type switch binding in each
+// case's own block, so such a declaration would redeclare the binding.
+func clauseDeclares(info *types.Info, statement *ast.TypeSwitchStmt, name string) bool {
+	for _, clause := range statement.Body.List {
+		scope := info.Scopes[clause]
+		if scope == nil || scope.Lookup(name) != nil {
+			return true
+		}
+	}
+	return false
 }

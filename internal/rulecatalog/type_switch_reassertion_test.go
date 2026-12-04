@@ -67,6 +67,12 @@ func kinds(value any) {
 		fmt.Println(value.(error), value)
 	}
 }
+func parenthesized(value any) {
+	switch (value).(type) {
+	case int:
+		_ = value.(int)
+	}
+}
 `
 	want := `package sample
 
@@ -123,6 +129,12 @@ func kinds(value any) {
 		fmt.Println(value.(error), value)
 	}
 }
+func parenthesized(value any) {
+	switch value := (value).(type) {
+	case int:
+		_ = value
+	}
+}
 `
 	result := runOnePedanticRule(t, "type-switch-reassertion", input)
 	type expectation struct {
@@ -141,6 +153,7 @@ func kinds(value any) {
 			name: "value",
 			related: []string{"value.(int)", "value.(int)"},
 		},
+		{guard: "(value).(type)", name: "value", related: []string{"value.(int)"}},
 	}
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(expected) {
 		t.Fatalf("type-switch-reassertion result = %#v", result)
@@ -163,7 +176,8 @@ func kinds(value any) {
 					current.name +
 					".(type) and use it in the cases" ||
 			diagnostic.Range.Start != guardStart ||
-			diagnostic.Range.End != guardStart + len(current.name + ".(type)") ||
+			diagnostic.Range.End !=
+				guardStart + guardLength(current.guard, current.name) ||
 			len(diagnostic.Related) != len(current.related) ||
 			len(diagnostic.Fixes) != 1 ||
 			diagnostic.Fixes[0].Name != "bind-type-switch-value" ||
@@ -330,6 +344,32 @@ func packageLevel() {
 	}
 }
 
+func redeclared(x any) {
+	switch x.(type) {
+	case int:
+		x := x.(int)
+		fmt.Println(x + 1)
+	}
+}
+
+func declared(x any) {
+	switch x.(type) {
+	case int:
+		var x = x.(int)
+		fmt.Println(x)
+	}
+}
+
+func declaredInDefault(x any) {
+	switch x.(type) {
+	case int:
+		fmt.Println(x.(int))
+	default:
+		x := fmt.Sprint(x)
+		fmt.Println(x)
+	}
+}
+
 func commented(x any) {
 	switch x.(type) {
 	case int:
@@ -338,7 +378,7 @@ func commented(x any) {
 }
 `
 	result := runOnePedanticRule(t, "type-switch-reassertion", input)
-	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 10 {
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 13 {
 		t.Fatalf("type-switch-reassertion withheld result = %#v", result)
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
@@ -346,7 +386,7 @@ func commented(x any) {
 			t.Fatalf("type-switch-reassertion diagnostic[%d] = %#v", index, diagnostic)
 		}
 		wantWithheld := 0
-		if index == 9 {
+		if index == 12 {
 			wantWithheld = 1
 		}
 		if len(diagnostic.WithheldFixes) != wantWithheld {
@@ -357,9 +397,18 @@ func commented(x any) {
 			)
 		}
 	}
-	commentedFix := result.Files[0].Diagnostics[9].WithheldFixes[0]
+	commentedFix := result.Files[0].Diagnostics[12].WithheldFixes[0]
 	if commentedFix.Name != "bind-type-switch-value" ||
 		commentedFix.Reason != rules.FixWithheldComments {
 		t.Fatalf("type-switch-reassertion comment withheld fix = %#v", commentedFix)
 	}
+}
+
+// guardLength is the length of the reported guard: the guard text itself
+// when it is exactly the assertion, or name.(type) otherwise.
+func guardLength(guard, name string) int {
+	if strings.HasSuffix(guard, ".(type)") {
+		return len(guard)
+	}
+	return len(name + ".(type)")
 }

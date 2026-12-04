@@ -38,6 +38,13 @@ func fn(i interface{}) {
 		} else {
 		}
 	}
+	if _, ok := (i).(string); (ok) && (i != nil) {
+	}
+	if i != nil {
+		if _, ok := i.(string); ok {
+		}
+	} else {
+	}
 	fmt.Println(ok)
 }
 `
@@ -64,11 +71,23 @@ func fn(i interface{}) {
 	if _, ok := i.(string); ok {
 	} else {
 	}
+	if _, ok := (i).(string); ok {
+	}
+	if _, ok := i.(string); ok {
+	}
 	fmt.Println(ok)
 }
 `
 	result := runOnePedanticRule(t, "redundant-assertion-nil-check", input)
-	ranges := []string{"i != nil", "i != nil", "i != nil", "i != nil", "i != nil"}
+	ranges := []string{
+		"i != nil",
+		"i != nil",
+		"i != nil",
+		"i != nil",
+		"i != nil",
+		"(i != nil)",
+		"i != nil",
+	}
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(ranges) {
 		t.Fatalf("redundant-assertion-nil-check result = %#v", result)
 	}
@@ -121,8 +140,6 @@ func fn(i interface{}, x interface{}, h holder) {
 	}
 	if _, ok := i.(string); ok && nil != i {
 	}
-	if _, ok := i.(string); ok && (i != nil) {
-	}
 	if _, ok := i.(string); ok && x != nil {
 	}
 	if v, ok := i.(string); ok && i != nil {
@@ -165,6 +182,7 @@ func fn(i interface{}, x interface{}, h holder) {
 		if _, ok := i.(string); ok {
 		}
 	} else {
+		println()
 	}
 	if i != nil {
 		println()

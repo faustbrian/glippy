@@ -70,8 +70,11 @@ that it is not. Staticcheck offers no fix either.
 ## Frequency, Cost, And Dogfood
 
 Staticcheck's S1040 testdata yields the same 17 positives in Glippy and in
-Staticcheck 0.8.1. A read-only run over the private application monorepo's
-modules and the reusable `go-*` modules is recorded in the pull request.
+Staticcheck 0.8.1. A read-only run over 266 modules, the 12 under the private application
+monorepo and the 254 reusable `go-*` and tool modules, reported 2
+assertions, both real: a comma-ok assertion of an `ast.Expr` element to
+`ast.Expr` in Glippy's own analysis package, and a test in an identity
+module that asserts a field to its own interface type.
 
 Each visited assertion does constant work. The focused benchmark is
 `BenchmarkAssertionSimplificationsPackageAnalysis`.

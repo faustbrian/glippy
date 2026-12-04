@@ -28,7 +28,7 @@ applications, the reusable modules and Glippy users have no such check.
 ## Contract
 
 The rule visits type switches without an initializer or binding whose
-switched value is a plain identifier. In every case that lists exactly one
+switched value is an identifier, possibly parenthesized. In every case that lists exactly one
 type it collects the type assertions in the case body. When each of them
 asserts the switched identifier to the case type, they are reported; a case
 with any other assertion, of another value or to another type, contributes
@@ -79,9 +79,11 @@ bound variable in each case's implicit block, so:
 - in a case that lists several types, the nil case and the default case, the
   binding has the switched value's own type and value, so assertions and
   other uses there keep their meaning;
-- an inner declaration with the same name still shadows the binding, and an
-  identifier that refers to it is never a reported assertion, so the binding
-  captures nothing else;
+- a declaration with the same name in a block nested inside a case shadows
+  the binding, and an identifier that refers to it is never a reported
+  assertion, so the binding captures nothing else; a declaration at the top
+  level of a case body would instead redeclare the binding, so the fix is
+  withheld then;
 - Go rejects a binding only when no case uses it, and a fix always replaces
   at least one assertion with a use.
 
@@ -97,6 +99,9 @@ behave differently:
   variable that the file assigns after its declaration or whose address it
   takes, because the bound copy could then differ from a later read of the
   variable;
+- a case body declares the switched name at its top level, in any case,
+  because Go declares the binding in that same block and the declaration
+  would then fail to compile or assign to the binding;
 - a comment between an assertion's operand and its type would be lost.
 
 Fixture tests apply every offered fix, compare the result with the expected
@@ -107,9 +112,9 @@ source, and type-check it again.
 Staticcheck's S1034 testdata yields the same single positive in Glippy and
 in Staticcheck 0.8.1, and an added fixture with shadowing, closures,
 multi-type, nil and default cases and every withheld case matches
-Staticcheck's 8 reports. A read-only run over the private application
-monorepo's modules and the reusable `go-*` modules is recorded in the pull
-request.
+Staticcheck's 8 reports. A read-only run over 266 modules, the 12 under the private application
+monorepo and the 254 reusable `go-*` and tool modules, reported
+nothing for this rule.
 
 Each visited switch walks its case bodies once, and a switch whose fix is
 otherwise possible walks the file once to look for writes to the switched
