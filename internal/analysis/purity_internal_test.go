@@ -181,9 +181,19 @@ func TestPurityWavesFollowImportsAndBounds(t *testing.T) {
 	importer := newPackage("example.com/importer", 0)
 	importer.Imports["example.com/dependency"] = dependency
 	importer.Imports["example.com/external"] = external
+	importer.Imports["example.com/missing"] = nil
+	importer.Imports["example.com/untyped"] = &packages.Package{ID: "example.com/untyped"}
 	waves := purityWaves([]*packages.Package{importer, dependency})
 	if len(waves) != 1 || len(waves[0]) != 2 || waves[0][0] != dependency {
 		t.Fatalf("purity waves did not put the dependency first: %#v", waves)
+	}
+	if functions := newPurityAnalysis(
+		context.Background(),
+		waves[0],
+		newNativeEffectFacts(),
+	).functions;
+		len(functions) != 0 {
+		t.Fatalf("empty packages produced %d functions", len(functions))
 	}
 
 	many := make([]*packages.Package, 0, maximumSSAPackagesPerProgram + 1)

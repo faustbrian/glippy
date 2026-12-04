@@ -79,7 +79,8 @@ the wave reads those facts and then the standard-library table; anything
 else is impure. Cancellation is checked between package builds and between
 functions.
 Facts use the stable `types.ObjectString` identity, so independent loads agree.
-Test variants of one package must agree before a fact is kept.
+Test variants of one package must agree before a fact is kept, across every
+wave of one analysis.
 
 Direct self-recursion does not change purity. Mutual recursion is impure: the
 function reached a second time while its own summary is in progress counts as

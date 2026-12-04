@@ -36,13 +36,21 @@ func addPurityFacts(
 	packages_ []*packages.Package,
 	facts *nativeEffectFacts,
 ) error {
+	impure := make(map[string]struct{})
 	for _, wave := range purityWaves(packages_) {
 		analysis := newPurityAnalysis(ctx, wave, facts)
 		analysis.buildAll()
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		facts.addPurity(analysis)
+		for _, identity := range facts.addPurity(analysis) {
+			impure[identity] = struct{}{}
+		}
+	}
+	// Package variants can land in different waves, so a fact survives only
+	// when every variant in the whole call agrees.
+	for identity := range impure {
+		delete(facts.pure, identity)
 	}
 	return nil
 }
@@ -68,8 +76,9 @@ func purityWaves(packages_ []*packages.Package) [][]*packages.Package {
 		}
 		visited[pkg] = struct{}{}
 		for _, path := range sortedImportPaths(pkg) {
-			if imported := selected[pkg.Imports[path].Types]; imported != nil {
-				visit(imported)
+			if imported := pkg.Imports[path];
+				imported != nil && selected[imported.Types] != nil {
+				visit(selected[imported.Types])
 			}
 		}
 		ordered = append(ordered, pkg)
@@ -158,6 +167,9 @@ func newPurityAnalysis(
 		visited[pkg] = struct{}{}
 		for _, path := range sortedImportPaths(pkg) {
 			imported := pkg.Imports[path]
+			if imported == nil || imported.Types == nil {
+				continue
+			}
 			if _, found := created[imported.Types]; !found {
 				created[imported.Types] = struct{}{}
 				program.CreatePackage(imported.Types, nil, nil, true)
