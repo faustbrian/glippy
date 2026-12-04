@@ -28,28 +28,41 @@ The rule checks function literals passed directly to `sort.Slice`,
 methods of types that also have `Len` and `Swap` methods, including generic
 types and promoted methods. It reports a `<=` or `>=` comparison, or a negated
 `<` or `>`, whose one operand refers to the first index parameter and the other
-to the second, when it is a returned expression, the condition of an `if`
+to the second, or whose one operand refers to both and the other is the
+constant 0, as in `strings.Compare(a, b) <= 0` or `x[i]-x[j] <= 0`, when it is a returned expression, the condition of an `if`
 whose body is `return true`, or an operand of an `&&` or `||` chain in either,
 outside nested calls and function literals. A non-strict tie-breaker, as in
 `a.x < b.x || (a.x == b.x && a.y <= b.y)`, is reported too, because equal
-elements still compare less.
+elements still compare less. A local initialized from exactly one index
+parameter and never reassigned, as in `a := items[i]`, counts as that
+parameter.
 
 Comparisons against a threshold, as in the partition comparator
 `p[i] >= urgent && p[j] < urgent`, are a valid strict weak ordering and are
 not reported. A comparison whose `&&` chain also compares the same operands
-with `!=`, `<`, or `>` excludes equal elements and is not reported either.
+with `!=`, `<`, or `>` excludes equal elements and is not reported either,
+including a negated leaf such as `!(a > b) && a != b`. A comparison after an
+`if a == b` in the same block or case whose body ends in a return of
+anything but `true` never sees equal operands and is not reported; a guard
+that returns `true` makes equal elements less, so the comparison after it is
+still reported. A three-way comparison is not matched against a `!=` of the
+elements it compares, so `strings.Compare(a, b) <= 0 && a != b` is still
+reported; that is a rare false positive.
 
 ## Near Misses
 
 These do not report, and each has a fixture: strict comparisons; less
 functions passed as values or built from helper calls; `<=` in a nested
 function literal or a nested call; partition comparators against a
-threshold; `a <= b && a != b`; comparisons of one element with itself;
+threshold; `a <= b && a != b` and `!(a > b) && a != b`; a `<=` after an
+`if a == b` that returns, in a block or a switch case; a `<=` on a local that is reassigned; comparisons of one element with itself;
 three-way `slices.SortFunc` comparators; `sort.Search` predicates, which are
 not orderings; `Less` methods on types without `Len` and `Swap`, or with
 another signature; and a `<=` stored in a variable before the return.
-Positive fixtures also cover negated comparisons, `if` conditions returning
-true, multi-line comparisons, parenthesized literals, an aliased `sort`
+Positive fixtures also cover locals copied from elements, three-way
+results of `strings.Compare`, `cmp.Compare`, `bytes.Compare`, a `Compare`
+method, and a subtraction compared with 0, negated comparisons, `if` conditions returning
+true, a `<=` after an `if a == b` guard that returns `true`, multi-line comparisons, parenthesized literals, an aliased `sort`
 import, generic and pointer-receiver types, and promoted `Len` and `Swap`.
 
 ## False-Positive Boundary

@@ -119,6 +119,22 @@ var inLiteral = func(ctx context.Context) int {
 		return 0
 	}
 }
+
+func shadowed(ctx context.Context, wait bool) int {
+	shadow := make(chan int)
+	go func() { shadow <- 7 }()
+	if wait {
+		shadow := make(chan int)
+		go func() { shadow <- 8 }()
+		<-shadow
+	}
+	select {
+	case value := <-shadow:
+		return value
+	case <-ctx.Done():
+		return 0
+	}
+}
 `
 	result := runOnePedanticRule(t, "abandoned-unbuffered-send", input)
 	want := [][2]string{
@@ -129,6 +145,7 @@ var inLiteral = func(ctx context.Context) int {
 		{"reply := make(chan int)", "make(chan int)"},
 		{"results := make(chan int)", "make(chan int)"},
 		{"out := make(chan int)", "make(chan int)"},
+		{"shadow := make(chan int)", "make(chan int)"},
 	}
 	related := []string{
 		"result <- compute()",
@@ -138,8 +155,9 @@ var inLiteral = func(ctx context.Context) int {
 		"reply <- compute()",
 		"results <- compute()",
 		"out <- compute()",
+		"shadow <- 7",
 	}
-	names := []string{"result", "done", "ready", "answer", "reply", "results", "out"}
+	names := []string{"result", "done", "ready", "answer", "reply", "results", "out", "shadow"}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
 		t.Fatalf("abandoned-unbuffered-send result = %#v", result)
@@ -333,14 +351,54 @@ func receiveInClosure(ctx context.Context) func() int {
 func gotoEscape(ctx context.Context) int {
 	result := make(chan int)
 	go func() { result <- compute() }()
+retry:
 	select {
 	case value := <-result:
 		return value
 	case <-ctx.Done():
 		goto retry
 	}
-retry:
-	return <-result
+}
+
+func gotoPoller(ticker *time.Ticker) int {
+	result := make(chan int)
+	go func() { result <- compute() }()
+poll:
+	select {
+	case value := <-result:
+		return value
+	case <-ticker.C:
+	}
+	goto poll
+}
+
+func reassigned(ctx context.Context) int {
+	result := make(chan int)
+	go func() { result <- compute() }()
+	result = make(chan int)
+	select {
+	case value := <-result:
+		return value
+	case <-ctx.Done():
+		return 0
+	}
+}
+
+func sendInSelectBody(ctx context.Context, tick <-chan time.Time) int {
+	result := make(chan int)
+	go func() {
+		select {
+		case <-tick:
+			result <- compute()
+		case <-ctx.Done():
+		}
+	}()
+	select {
+	case value := <-result:
+		return value
+	case <-ctx.Done():
+		return 0
+	}
 }
 
 func sized(ctx context.Context, size int) int {

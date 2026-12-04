@@ -27,7 +27,7 @@ func (httpErrorWithoutReturnRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only http.Error statements whose writer argument is a plain variable are checked, and a later use means any mention of that variable, including in a function literal, except reads of its struct fields.",
+			"Only http.Error statements whose writer argument is a plain variable are checked, and a later use means any mention of that variable, including in a function literal, except reads of its struct fields whose type does not implement io.Writer.",
 			"The statements that run next are followed through the rest of the block, into the next case on fallthrough, out of the enclosing or labeled statement on break, and out of enclosing if, switch, select, and plain blocks; a loop body that ends lets the loop continue, so the rule stops there, and it stops at return, continue, goto, panic, os.Exit, and log.Fatal calls.",
 			"A compound statement that mentions the writer in any branch counts as a use, even when that branch cannot run after the error.",
 			"No fix is offered because whether to return or restructure the handler is a program decision.",
@@ -215,11 +215,11 @@ func firstWriterUseAfter(info *types.Info, path []statementSite, writer types.Ob
 			if branch, ok := statement.(*ast.BranchStmt); ok {
 				switch branch.Tok {
 				case token.FALLTHROUGH:
-					next, nextClause := nextClauseBody(path, level, clause)
+					next := nextCaseClause(path, level, clause)
 					if next == nil {
 						return nil
 					}
-					list, index, clause = next, 0, nextClause
+					list, index, clause = next.Body, 0, next
 					continue
 				case token.BREAK:
 					target := breakTarget(path, level, branch.Label)
@@ -262,30 +262,25 @@ func unlabeled(statement ast.Stmt) ast.Stmt {
 	}
 }
 
-// nextClauseBody returns the body of the case clause after current, the
-// clause whose list is being scanned at the level, and that next clause.
-func nextClauseBody(
-	path []statementSite,
-	level int,
-	current ast.Node,
-) ([]ast.Stmt, *ast.CaseClause) {
+// nextCaseClause returns the case clause after current, the clause whose
+// list is being scanned at the level, or nil when there is none. An empty
+// clause is still returned, so its end leaves the switch.
+func nextCaseClause(path []statementSite, level int, current ast.Node) *ast.CaseClause {
 	clause, _ := current.(*ast.CaseClause)
 	if clause == nil || level == 0 {
-		return nil, nil
+		return nil
 	}
 	switch_, _ := unlabeled(path[level - 1].list[path[level - 1].index]).(*ast.SwitchStmt)
 	if switch_ == nil {
-		return nil, nil
+		return nil
 	}
 	for index, candidate := range switch_.Body.List {
 		if candidate == clause && index + 1 < len(switch_.Body.List) {
 			next, _ := switch_.Body.List[index + 1].(*ast.CaseClause)
-			if next != nil {
-				return next.Body, next
-			}
+			return next
 		}
 	}
-	return nil, nil
+	return nil
 }
 
 // breakTarget returns the path level of the statement a break leaves: the
@@ -326,7 +321,9 @@ func fallsOutOf(statement ast.Stmt) bool {
 
 // writerMention returns the first identifier in the statement that refers to
 // the writer, including inside function literals, which may run later. Reads
-// of the writer's struct fields, such as a recorded status, do not count.
+// of the writer's struct fields, such as a recorded status, do not count
+// unless the field is itself an io.Writer, such as an embedded
+// http.ResponseWriter.
 func writerMention(info *types.Info, statement ast.Stmt, writer types.Object) ast.Node {
 	var use ast.Node
 	ast.Inspect(
@@ -342,7 +339,11 @@ func writerMention(info *types.Info, statement ast.Stmt, writer types.Object) as
 				if ok &&
 					info.Uses[identifier] == writer &&
 					selection != nil &&
-					selection.Kind() == types.FieldVal {
+					selection.Kind() == types.FieldVal &&
+					!types.Implements(
+						selection.Obj().Type(),
+						ioWriterInterface,
+					) {
 					return false
 				}
 			case *ast.Ident:
@@ -356,6 +357,48 @@ func writerMention(info *types.Info, statement ast.Stmt, writer types.Object) as
 	)
 	return use
 }
+
+// ioWriterInterface is the method set of io.Writer.
+var ioWriterInterface = types.
+	NewInterfaceType(
+		[]*types.Func{
+			types.NewFunc(
+				token.NoPos,
+				nil,
+				"Write",
+				types.NewSignatureType(
+					nil,
+					nil,
+					nil,
+					types.NewTuple(
+						types.NewParam(
+							token.NoPos,
+							nil,
+							"p",
+							types.NewSlice(types.Typ[types.Byte]),
+						),
+					),
+					types.NewTuple(
+						types.NewParam(
+							token.NoPos,
+							nil,
+							"n",
+							types.Typ[types.Int],
+						),
+						types.NewParam(
+							token.NoPos,
+							nil,
+							"err",
+							types.Universe.Lookup("error").Type(),
+						),
+					),
+					false,
+				),
+			),
+		},
+		nil,
+	).
+	Complete()
 
 // leavesFlow reports whether the statement always leaves the straight-line
 // flow: a return, a branch, or a call that does not return.

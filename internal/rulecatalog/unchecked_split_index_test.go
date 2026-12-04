@@ -76,6 +76,46 @@ func after(line string) string {
 	}
 	return first
 }
+
+func rejoined(line string) string {
+	parts := strings.Split(line, ",")
+	parts = strings.Split(strings.Join(parts, ";"), "=")
+	return parts[1]
+}
+
+func remeasured(line string) string {
+	cells := strings.Split(line, ",")
+	cells = strings.Split(line[len(cells):], "=")
+	return cells[1]
+}
+
+func distinctSlices(line string) string {
+	if !strings.Contains(line[1:], ",") {
+		return ""
+	}
+	return strings.Split(line[:1], ",")[1]
+}
+
+func distinctOperators(line string, n int) string {
+	if !strings.Contains(line[n+1:], ";") {
+		return ""
+	}
+	return strings.Split(line[n-1:], ";")[1]
+}
+
+func distinctCalls(line string, pick func(...string) string) string {
+	if !strings.Contains(pick(pick(line), line), "|") {
+		return ""
+	}
+	return strings.Split(pick(pick(line, line)), "|")[1]
+}
+
+func distinctSpread(values []any, pick func(...any) string) string {
+	if !strings.Contains(pick(values...), "|") {
+		return ""
+	}
+	return strings.Split(pick(values), "|")[1]
+}
 `
 	result := runOnePedanticRule(t, "unchecked-split-index", input)
 	want := []string{
@@ -95,6 +135,12 @@ func after(line string) string {
 		"pieces[1]",
 		"(strings.Split(line, \"/\"))[second]",
 		"segments[1]",
+		"parts[1]",
+		"cells[1]",
+		"strings.Split(line[:1], \",\")[1]",
+		"strings.Split(line[n-1:], \";\")[1]",
+		"strings.Split(pick(pick(line, line)), \"|\")[1]",
+		"strings.Split(pick(values), \"|\")[1]",
 	}
 	messages := []string{
 		"index 1 of a strings.Split result panics when the input has fewer parts",
@@ -113,6 +159,12 @@ func after(line string) string {
 		"index 1 of a strings.Split result panics when the input has fewer parts",
 		"index 1 of a strings.Split result panics when the input has fewer parts",
 		"index 1 of a strings.SplitAfter result panics when the input has fewer parts",
+		"index 1 of a strings.Split result panics when the input has fewer parts",
+		"index 1 of a strings.Split result panics when the input has fewer parts",
+		"index 1 of a strings.Split result panics when the input has fewer parts",
+		"index 1 of a strings.Split result panics when the input has fewer parts",
+		"index 1 of a strings.Split result panics when the input has fewer parts",
+		"index 1 of a strings.Split result panics when the input has fewer parts",
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -217,15 +269,39 @@ func searched(value *string, line string) (string, string) {
 	return parts[1], strings.Split(line, ":")[1]
 }
 
-func searchedOther(line, other string, raw []byte) (string, string, string) {
-	a := strings.Split(line, ";")
-	if strings.Count(line, ";") < 1 || strings.LastIndex(other, "=") < 0 || bytes.Index(raw, []byte("=")) < 0 {
-		return "", "", ""
+func searchedOther(other string, raw []byte) (string, string) {
+	if strings.LastIndex(other, "=") < 0 || bytes.Index(raw, []byte("=")) < 0 {
+		return "", ""
 	}
 	b := strings.Split(other, "=")
 	c := bytes.Split(raw, []byte("="))
+	return b[1], string(c[1])
+}
+
+func counted(line string) string {
+	a := strings.Split(line, ";")
+	if strings.Count(line, ";") < 1 {
+		return ""
+	}
+	return a[1]
+}
+
+func capped(line string) string {
+	a := strings.Split(line, ";")
 	_ = cap(a)
-	return a[1], b[1], string(c[1])
+	return a[1]
+}
+
+func resplit(line string) string {
+	parts := strings.Split(line, "=")
+	if len(parts) < 2 {
+		return ""
+	}
+	parts = strings.Split(parts[1], ",")
+	if len(parts) < 2 {
+		return ""
+	}
+	return parts[1]
 }
 
 func redeclared(line string, next func() ([]string, error)) string {
