@@ -523,7 +523,8 @@ deliberately, so Glippy adds no restriction or judgment item for layout.
 The survey recommends that DEVELOP-6422's `static-worker-pool` stay a
 restriction rather than join a curated preset, because the Go team's own
 pipelines and Effective Go examples use fixed worker pools, and that its
-message suggest `errgroup` with `SetLimit` as go-skills does. It is admitted to the restriction preset with 17 production pools
+message suggest `errgroup` with `SetLimit` as go-skills does. DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
+measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). It is admitted to the restriction preset with 17 production pools
 measured, see [record](research/static-worker-pool-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
