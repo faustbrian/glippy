@@ -12,6 +12,7 @@ architecture/module-dependency-deny	default=warn	presets=policy	tier=types	fixes
 architecture/package-layout	default=warn	presets=policy	tier=types	fixes=none
 atomic-update-assignment	default=warn	presets=correctness	tier=types	fixes=none
 bad-bit-mask	default=warn	presets=correctness	tier=types	fixes=none
+benchmark-n-assignment	default=warn	presets=suspicious	tier=types	fixes=none
 blank-error-discard	default=warn	presets=restriction	tier=types	fixes=none
 blank-import-in-library	default=warn	presets=restriction	tier=syntax	fixes=none
 buffer-string-conversion	default=warn	presets=pedantic	tier=types	fixes=none
@@ -41,6 +42,7 @@ deprecated-ioutil	default=warn	presets=migration	tier=types	fixes=none
 direct-panic	default=warn	presets=restriction	tier=types	fixes=none
 discarded-error	default=warn	presets=suspicious	tier=types	fixes=none
 domain/typed-identifier	default=warn	presets=policy	tier=types	fixes=none
+double-negation	default=warn	presets=suspicious	tier=syntax	fixes=suggestion
 duplicate-condition	default=warn	presets=correctness	tier=syntax	fixes=none
 duplicated-sentinel-error	default=warn	presets=pedantic	tier=types	fixes=none
 elaborate-sleep	default=warn	presets=style	tier=types	fixes=safe
@@ -79,6 +81,7 @@ inconsistent-receiver-name	default=warn	presets=pedantic	tier=types	fixes=none
 index-for-contains	default=warn	presets=style	tier=types	fixes=safe
 ineffective-assignment	default=warn	presets=nursery	tier=ssa	fixes=none
 ineffective-break	default=warn	presets=correctness	tier=syntax	fixes=suggestion
+ineffective-copy	default=warn	presets=suspicious	tier=syntax	fixes=none
 ineffective-recover	default=warn	presets=suspicious	tier=types	fixes=none
 ineffective-url-query-mutation	default=warn	presets=correctness	tier=types	fixes=none
 ineffective-value-receiver-assignment	default=warn	presets=suspicious	tier=types	fixes=none
@@ -142,7 +145,9 @@ obsolete-timer-drain	default=warn	presets=style	tier=types	fixes=suggestion
 overlapping-encoder-slices	default=warn	presets=correctness	tier=ssa	fixes=none
 oversized-shift	default=warn	presets=correctness	tier=types	fixes=none
 overwritten-error	default=warn	presets=suspicious	tier=ssa	fixes=none
+partially-typed-const-group	default=warn	presets=pedantic	tier=types	fixes=suggestion
 pointer-to-reference-type	default=warn	presets=pedantic	tier=types	fixes=none
+pointless-integer-rounding	default=warn	presets=suspicious	tier=types	fixes=none
 pooled-value-escape	default=warn	presets=suspicious	tier=types	fixes=none
 print-of-sprintf	default=warn	presets=style	tier=types	fixes=safe
 printf-arguments	default=warn	presets=correctness	tier=types	fixes=suggestion
