@@ -13,7 +13,11 @@ need broad corpus validation and is excluded from every curated profile. v1
 freezes the nursery IDs and rule contracts it ships; later validation status
 does not weaken ordinary compatibility guarantees.
 Restriction rules are enabled individually, and migration rules require an
-explicit target.
+explicit target. The exact-ID `policy` group holds the 27 organization policy
+rules ported from go-analysis under
+[ADR 0023](decisions/0023-organization-policy-rules.md); it grows only through
+that decision's provenance and equivalence requirements, not through this
+queue.
 
 ## Priorities
 

@@ -57,6 +57,24 @@ func TestPolicyValidateMirrorsGoAnalysisDocumentChecks(t *testing.T) {
 			},
 			want: `package policy "example.com/a" has no enforceable policy`,
 		},
+		{
+			name: "promotion without a semantic version",
+			policy: policy.Policy{
+				Promotions: map[string]policy.Promotion{
+					"lifecycle/no-init": {Version: "v1", Evidence: "corpus"},
+				},
+			},
+			want: `promotion for "lifecycle/no-init" requires a semantic version`,
+		},
+		{
+			name: "promotion with blank evidence",
+			policy: policy.Policy{
+				Promotions: map[string]policy.Promotion{
+					"lifecycle/no-init": {Version: "1.0.0", Evidence: " \t"},
+				},
+			},
+			want: `promotion for "lifecycle/no-init" requires non-empty evidence`,
+		},
 	}
 	for _, test := range tests {
 		test := test
