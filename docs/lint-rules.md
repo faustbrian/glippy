@@ -96,6 +96,7 @@ the documented compatibility policy.
 - [invalid-struct-tag](#invalid-struct-tag)
 - [invalid-test-signature](#invalid-test-signature)
 - [invalid-unmarshal-target](#invalid-unmarshal-target)
+- [legacy-octal-literal](#legacy-octal-literal)
 - [lifecycle/cleanup-ownership](#lifecyclecleanup-ownership)
 - [lifecycle/lock-across-call](#lifecyclelock-across-call)
 - [lifecycle/no-constructor-goroutine](#lifecycleno-constructor-goroutine)
@@ -4860,6 +4861,53 @@ json.Unmarshal(data, value)
 
 ```go
 json.Unmarshal(data, &value)
+```
+
+## legacy-octal-literal
+
+detects octal integer literals written with a bare leading zero instead of 0o
+
+Since Go 1.13 an octal integer literal can say so with the 0o prefix. The legacy spelling with a
+bare leading zero, such as 0644, reads like a decimal number with padding, so 0100 looks like one
+hundred but is sixty-four. 100 Go Mistakes #17 recommends 0o for every octal literal, and gofumpt
+rewrote these literals until Glippy's formatter replaced it.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `basic-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Categories: `style`
+
+### Fixes
+
+- `use-0o-prefix` (`safe`): insert o after the leading zero
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only integer literals are reported; a leading zero on an imaginary literal such as 0123i is
+  decimal, and floating-point literals are never octal.
+
+### Example: Spell octal literals with 0o
+
+**Incorrect**
+
+```go
+os.WriteFile(path, data, 0644)
+```
+
+**Correct**
+
+```go
+os.WriteFile(path, data, 0o644)
 ```
 
 ## lifecycle/cleanup-ownership
