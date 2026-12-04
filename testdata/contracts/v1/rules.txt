@@ -57,6 +57,7 @@ failed-type-assertion-value	default=warn	presets=correctness	tier=ssa	fixes=none
 finalizer-captures-object	default=warn	presets=correctness	tier=ssa	fixes=none
 goroutine-without-recover	default=warn	presets=restriction	tier=types	fixes=none
 http-canonical-header-key	default=warn	presets=suspicious	tier=types	fixes=none
+http-error-without-return	default=warn	presets=suspicious	tier=types	fixes=none
 http-response-before-error	default=warn	presets=correctness	tier=types	fixes=none
 http-response-body-not-closed	default=warn	presets=suspicious	tier=control-flow	fixes=none
 http-response-body-used-after-close	default=warn	presets=suspicious	tier=control-flow	fixes=none
@@ -109,6 +110,7 @@ mismatched-bit-width	default=warn	presets=suspicious	tier=types	fixes=none
 missing-enum-map-key	default=warn	presets=restriction	tier=types	fixes=none
 missing-enum-switch-case	default=warn	presets=restriction	tier=types	fixes=none
 missing-sum-type-case	default=warn	presets=restriction	tier=types	fixes=none
+mixed-atomic-access	default=warn	presets=suspicious	tier=types	fixes=none
 mixed-receiver-type	default=warn	presets=pedantic	tier=types	fixes=none
 modernize	default=warn	presets=migration	tier=types	fixes=suggestion,unsafe
 money/no-float-amount	default=warn	presets=policy	tier=types	fixes=none
@@ -124,6 +126,7 @@ nil-map-write	default=warn	presets=correctness	tier=types	fixes=none
 nilness	default=warn	presets=suspicious	tier=ssa	fixes=none
 non-octal-file-mode	default=warn	presets=suspicious	tier=types	fixes=suggestion
 non-slice-sort	default=warn	presets=correctness	tier=types	fixes=none
+non-strict-sort-comparator	default=warn	presets=suspicious	tier=types	fixes=none
 numcpu-parallelism	default=warn	presets=suspicious	tier=types	fixes=none
 observability/dynamic-label-name	default=warn	presets=policy	tier=types	fixes=none
 observability/high-cardinality-label	default=warn	presets=policy	tier=types	fixes=none
@@ -183,6 +186,7 @@ uncatchable-signal	default=warn	presets=correctness	tier=types	fixes=none
 unchecked-csv-writer-error	default=warn	presets=correctness	tier=control-flow	fixes=none
 unchecked-rows-error	default=warn	presets=suspicious	tier=control-flow	fixes=none
 unchecked-scanner-error	default=warn	presets=suspicious	tier=control-flow	fixes=none
+unchecked-split-index	default=warn	presets=nursery	tier=types	fixes=none
 unchecked-writer-error	default=warn	presets=correctness	tier=control-flow	fixes=none
 undocumented-must-call	default=warn	presets=restriction	tier=types	fixes=none
 unlock-without-lock	default=warn	presets=correctness	tier=control-flow	fixes=none

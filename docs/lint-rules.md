@@ -68,6 +68,7 @@ the documented compatibility policy.
 - [finalizer-captures-object](#finalizer-captures-object)
 - [goroutine-without-recover](#goroutine-without-recover)
 - [http-canonical-header-key](#http-canonical-header-key)
+- [http-error-without-return](#http-error-without-return)
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
 - [http-response-body-used-after-close](#http-response-body-used-after-close)
@@ -120,6 +121,7 @@ the documented compatibility policy.
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-sum-type-case](#missing-sum-type-case)
+- [mixed-atomic-access](#mixed-atomic-access)
 - [mixed-receiver-type](#mixed-receiver-type)
 - [modernize](#modernize)
 - [money/no-float-amount](#moneyno-float-amount)
@@ -135,6 +137,7 @@ the documented compatibility policy.
 - [nilness](#nilness)
 - [non-octal-file-mode](#non-octal-file-mode)
 - [non-slice-sort](#non-slice-sort)
+- [non-strict-sort-comparator](#non-strict-sort-comparator)
 - [numcpu-parallelism](#numcpu-parallelism)
 - [observability/dynamic-label-name](#observabilitydynamic-label-name)
 - [observability/high-cardinality-label](#observabilityhigh-cardinality-label)
@@ -194,6 +197,7 @@ the documented compatibility policy.
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
 - [unchecked-rows-error](#unchecked-rows-error)
 - [unchecked-scanner-error](#unchecked-scanner-error)
+- [unchecked-split-index](#unchecked-split-index)
 - [unchecked-writer-error](#unchecked-writer-error)
 - [undocumented-must-call](#undocumented-must-call)
 - [unlock-without-lock](#unlock-without-lock)
@@ -248,10 +252,10 @@ None.
   checked; sends in selects or in closures nested in the goroutine are not.
 - The parent must use the channel only for receives in select cases, and every such select must have
   a default or another communication case through which the parent leaves without receiving: a case
-  that returns or panics, or, when the select is not inside a loop of the function, any case without
-  goto. Any other use, such as a plain receive, a range, a close, passing the channel on, storing
-  it, or capturing it in another closure, means the receive may be guaranteed and suppresses the
-  report.
+  that returns or panics, or, when the select is not inside a loop of the function and the function
+  has no goto, any case. Any other use, such as a plain receive, a range, a close, passing the
+  channel on, storing it, or capturing it in another closure, means the receive may be guaranteed
+  and suppresses the report.
 - No fix is offered because a buffer size or a cancellable send is a program decision.
 
 ### Example: Buffer the result channel
@@ -3396,11 +3400,15 @@ None.
   errgroup.Group.Go, or similar helpers are not.
 - Only the leading defer statements of the goroutine body count, because a panic before a defer is
   registered is not contained; declarations and assignments of constants, names, function literals,
-  composite literals, and non-pointer fields may come before them. A leading defer is a panic
-  boundary when it defers a function literal that calls recover, calls a function whose name
-  contains recover in any letter case, or calls a function declared in the same package whose body
-  calls recover; defer recover() itself does nothing and does not count. Whether the recovering code
-  re-panics or a helper actually recovers is not checked further.
+  composite literals, and fields read without a pointer indirection may come before them. A leading
+  defer is a panic boundary when it defers a function literal that calls recover, calls a function
+  whose name contains recover in any letter case, or calls a function declared in the same package
+  whose body calls recover; defer recover() itself does nothing and does not count. Leading defers,
+  including the recovering one, count only when their arguments and method receivers are evaluated
+  without a possible panic; a method value of an interface or one reached through a pointer may
+  panic. Whether the recovering code re-panics or a helper actually recovers is not checked further.
+- Defers registered before the recovering one run after it, so a panic raised while they run is not
+  contained; this is not checked.
 - Test files are excluded by default; include-tests enables the same policy for tests.
 - No fix is offered because how to report a recovered panic is a program decision.
 
@@ -3475,6 +3483,69 @@ value := header["content-type"]
 
 ```go
 value := header["Content-Type"]
+```
+
+## http-error-without-return
+
+detects handlers that keep using the response writer after http.Error
+
+http.Error writes the status line and an error body, but it does not stop the handler. Code after it
+that writes to the same ResponseWriter appends a second body to the error response, and a later
+WriteHeader call only logs "superfluous response.WriteHeader". The client receives a 500 with the
+success payload glued on, or a success body it should never have seen. Return right after
+http.Error.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only http.Error statements whose writer argument is a plain variable are checked, and a later use
+  means any mention of that variable, including in a function literal, except reads of its struct
+  fields whose type does not implement io.Writer.
+- The statements that run next are followed through the rest of the block, into the next case on
+  fallthrough, out of the enclosing or labeled statement on break, and out of enclosing if, switch,
+  select, and plain blocks; a loop body that ends lets the loop continue, so the rule stops there,
+  and it stops at return, continue, goto, panic, os.Exit, and log.Fatal calls.
+- A compound statement that mentions the writer in any branch counts as a use, even when that branch
+  cannot run after the error.
+- No fix is offered because whether to return or restructure the handler is a program decision.
+
+### Example: Return after writing the error
+
+**Incorrect**
+
+```go
+if err != nil {
+	http.Error(w, err.Error(), http.StatusBadRequest)
+}
+json.NewEncoder(w).Encode(result)
+```
+
+**Correct**
+
+```go
+if err != nil {
+	http.Error(w, err.Error(), http.StatusBadRequest)
+	return
+}
+json.NewEncoder(w).Encode(result)
 ```
 
 ## http-response-before-error
@@ -6322,6 +6393,69 @@ case Square:
 }
 ```
 
+## mixed-atomic-access
+
+detects fields and variables accessed both atomically and directly
+
+A variable updated with sync/atomic functions must be read and written only through sync/atomic. A
+plain read or write of the same field elsewhere is a data race: it can observe a torn or stale
+value, and the race detector reports it only when a test happens to run both accesses at once. Use
+the atomic functions for every access, or better, change the field to a sync/atomic type such as
+atomic.Int64, whose methods make a plain access impossible.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only struct fields and package-level variables whose address is passed directly, as &x.f or &v, to
+  a sync/atomic function in the same package variant are tracked; values reached through pointers
+  stored elsewhere or helpers are not, and an atomic use that only a _test.go file makes does not
+  mark production accesses.
+- Every other read or write of the same field or variable in the package is reported, including
+  initialization before the value is shared, which needs the atomic functions too or a reasoned
+  suppression. Not reported: the operand of an address-of expression, struct literal keys,
+  unsafe.Offsetof, Sizeof, and Alignof arguments, and field reads through struct values only from a
+  call result, composite literal, map element, or a local variable, parameter, or receiver that is
+  not a pointer, which read a private copy; the copy itself, made by assignment or a by-value call,
+  is not reported either.
+- Reads rooted at a local variable, value parameter, or value receiver are not checked even when
+  that local's address is shared with another goroutine, so a plain read of a field of a local that
+  is also updated atomically through its address is missed.
+- No fix is offered; converting the field to a sync/atomic type changes its API.
+
+### Example: Read an atomically updated counter atomically
+
+**Incorrect**
+
+```go
+atomic.AddInt64(&s.hits, 1)
+return s.hits
+```
+
+**Correct**
+
+```go
+atomic.AddInt64(&s.hits, 1)
+return atomic.LoadInt64(&s.hits)
+```
+
 ## mixed-receiver-type
 
 detects mixed pointer and value receivers on one type
@@ -7168,6 +7302,65 @@ sort.Slice(&values, less)
 
 ```go
 sort.Slice(values, less)
+```
+
+## non-strict-sort-comparator
+
+detects sort less functions that compare with <= or >=
+
+A less function must be a strict weak ordering: less(a, a) is false. Returning a <= or >= comparison
+makes equal elements less than each other, so sort.Slice and sort.Sort may order equal elements
+unpredictably, sort.SliceStable no longer keeps them in their original order, and sort.SliceIsSorted
+can disagree with the sort. Rust's sort functions panic on such comparators since Rust 1.81. Use <
+or >, and break ties with a further key if needed.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only function literals passed directly to sort.Slice, sort.SliceStable, or sort.SliceIsSorted, and
+  Less methods with the sort.Interface signature on types that also have Len and Swap, are checked.
+- A <= or >= comparison, or a negated < or >, is reported when one operand refers to the first index
+  parameter and the other to the second, or one operand refers to both and the other is the constant
+  0, and it is a returned expression, the condition of an if whose body is return true, or an
+  operand of && and || in either, outside nested calls and function literals. Locals initialized
+  from one parameter and never reassigned count as that parameter. Comparisons against a threshold,
+  as in partition comparators, comparisons whose && chain also requires the operands to differ, and
+  comparisons after an if in the same statement list that returns anything but true when the same
+  operands are equal are not reported; a three-way comparison is not matched against a != of the
+  elements it compares, so strings.Compare(a, b) <= 0 && a != b is still reported; less functions
+  built from helpers or stored in variables are not followed.
+- No fix is offered because the tie-breaking order is a program decision.
+
+### Example: Use a strict comparison
+
+**Incorrect**
+
+```go
+sort.Slice(items, func(i, j int) bool { return items[i].Rank <= items[j].Rank })
+```
+
+**Correct**
+
+```go
+sort.Slice(items, func(i, j int) bool { return items[i].Rank < items[j].Rank })
 ```
 
 ## numcpu-parallelism
@@ -10488,6 +10681,66 @@ return nil
 ```go
 for scanner.Scan() { consume(scanner.Bytes()) }
 return scanner.Err()
+```
+
+## unchecked-split-index
+
+detects constant indexes into split results without a length check
+
+strings.Split returns a single element when the separator is missing, and strings.Fields returns
+none for blank input, so strings.Split(header, " ")[1] or fields[0] panics with an index out of
+range on malformed input. Input that comes from a request, a file, or a carrier is exactly where the
+separator can be missing. Check the length first, or use strings.Cut, which reports whether the
+separator was found.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only strings and bytes Split, SplitN, SplitAfter, SplitAfterN, Fields, and FieldsFunc results
+  whose input is not a constant are tracked, indexed with a constant directly or through a variable
+  whose last assignment ending before the index assigns such a call. Indexes from 1 are reported for
+  the split functions, which return at least one part for a non-empty separator and a non-zero
+  count, and from 0 for the fields functions, a constant empty separator and a constant zero count.
+  Slice expressions are not checked.
+- Any len or cap call on the variable, or passing it to another function, between the variable's
+  last assignment and the index counts as a check, whether or not it guards the index; so does a
+  strings or bytes Contains, Count, Index, or LastIndex call on the same input and separator
+  anywhere earlier in the function.
+- No fix is offered because the right handling of malformed input is a program decision.
+
+### Example: Use strings.Cut
+
+**Incorrect**
+
+```go
+token := strings.Split(header, " ")[1]
+```
+
+**Correct**
+
+```go
+_, token, found := strings.Cut(header, " ")
+if !found {
+	return errMalformedHeader
+}
 ```
 
 ## unchecked-writer-error

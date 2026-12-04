@@ -232,6 +232,7 @@ rule exit-after-defer: warn (profile strict)
 rule failed-type-assertion-value: warn (profile strict)
 rule finalizer-captures-object: warn (profile strict)
 rule http-canonical-header-key: warn (profile strict)
+rule http-error-without-return: warn (profile strict)
 rule http-response-before-error: warn (profile strict)
 rule http-response-body-not-closed: warn (profile strict)
 rule http-response-body-used-after-close: warn (profile strict)
@@ -265,6 +266,7 @@ rule loop-capture: warn (profile strict)
 rule manual-bit-length: warn (profile strict)
 rule manual-hypot: warn (profile strict)
 rule mismatched-bit-width: warn (profile strict)
+rule mixed-atomic-access: warn (profile strict)
 rule must-use-result: warn (profile strict)
 rule naked-return-in-long-function: warn (profile strict)
   option maximum=30
@@ -278,6 +280,7 @@ rule nil-map-write: warn (profile strict)
 rule nilness: warn (profile strict)
 rule non-octal-file-mode: warn (profile strict)
 rule non-slice-sort: warn (profile strict)
+rule non-strict-sort-comparator: warn (profile strict)
 rule numcpu-parallelism: warn (profile strict)
 rule obsolete-timer-drain: warn (profile strict)
 rule overlapping-encoder-slices: warn (profile strict)
@@ -332,8 +335,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/122
-type errors: enabled rules eligible=5/122
+generated files: readable; writes refused; enabled rules eligible=0/125
+type errors: enabled rules eligible=5/125
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -394,6 +397,7 @@ rule exit-after-defer: warn (profile pedantic)
 rule failed-type-assertion-value: warn (profile pedantic)
 rule finalizer-captures-object: warn (profile pedantic)
 rule http-canonical-header-key: warn (profile pedantic)
+rule http-error-without-return: warn (profile pedantic)
 rule http-response-before-error: warn (profile pedantic)
 rule http-response-body-not-closed: warn (profile pedantic)
 rule http-response-body-used-after-close: warn (profile pedantic)
@@ -431,6 +435,7 @@ rule manual-bit-length: warn (profile pedantic)
 rule manual-hypot: warn (profile pedantic)
 rule manual-min-max: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
+rule mixed-atomic-access: warn (profile pedantic)
 rule mixed-receiver-type: warn (profile pedantic)
 rule must-use-result: warn (profile pedantic)
 rule naked-return-in-long-function: warn (profile pedantic)
@@ -446,6 +451,7 @@ rule nil-map-write: warn (profile pedantic)
 rule nilness: warn (profile pedantic)
 rule non-octal-file-mode: warn (profile pedantic)
 rule non-slice-sort: warn (profile pedantic)
+rule non-strict-sort-comparator: warn (profile pedantic)
 rule numcpu-parallelism: warn (profile pedantic)
 rule obsolete-timer-drain: warn (profile pedantic)
 rule overlapping-encoder-slices: warn (profile pedantic)
@@ -514,8 +520,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/148
-type errors: enabled rules eligible=5/148
+generated files: readable; writes refused; enabled rules eligible=0/151
+type errors: enabled rules eligible=5/151
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
