@@ -10853,12 +10853,12 @@ return
 
 detects exported functions and methods in internal packages that no main package reaches
 
-Code under an internal directory can only be imported by its own module, so in an application module
-an exported function or method there that no main package can reach is dead, even though
-unused-identifier and Staticcheck treat every exported identifier as used. The rule builds the whole
-program and runs rapid type analysis (RTA) from the init and main functions of every main package in
-the load, the analysis golang.org/x/tools/cmd/deadcode uses, and reports exported functions and
-methods in internal packages that it never reaches.
+Code under an internal directory can only be imported from below its parent directory, so in an
+application module an exported function or method there that no main package can reach is dead, even
+though unused-identifier and Staticcheck treat every exported identifier as used. The rule builds
+the whole program and runs rapid type analysis (RTA) from the init and main functions of every main
+package in the load, the analysis golang.org/x/tools/cmd/deadcode uses, and reports exported
+functions and methods in internal packages that it never reaches.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -10896,6 +10896,8 @@ None.
   so they are reported when only that type's users could call them.
 - Configured roots declared only in test files are reported as unmatched while include-tests is off,
   because test files are then not loaded into the analysis.
+- A module nested below the application's path can import its internal packages; its public API
+  counts as an entry point only when the load includes it, for example through a go.work workspace.
 - Only modules that contain a main package are judged, and the exported functions and methods of
   their public, non-main packages count as entry points, so internal code used only by that API is
   not reported.

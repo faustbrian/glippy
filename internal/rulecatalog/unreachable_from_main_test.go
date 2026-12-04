@@ -204,6 +204,51 @@ func TestUnreachableFromMainJudgesOnlyModulesWithMainPackages(t *testing.T) {
 	}
 }
 
+func TestUnreachableFromMainRootsNestedModuleAPI(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.work"),
+		"go 1.25.0\n\nuse (\n\t.\n\t./adapters/kafka\n)\n",
+	)
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/app\n\ngo 1.25.0\n")
+	writeFixture(t, filepath.Join(root, "main.go"), "package main\n\nfunc main() {}\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "internal", "adapter", "adapter.go"),
+		"package adapter\n\nfunc Wrap() {}\n\nfunc Dead() {}\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "adapters", "kafka", "go.mod"),
+		"module example.com/app/adapters/kafka\n\ngo 1.25.0\n\nrequire example.com/app v0.0.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "adapters", "kafka", "kafka.go"),
+		"package kafka\n\nimport \"example.com/app/internal/adapter\"\n\nfunc Publish() { adapter.Wrap() }\n",
+	)
+	result := runUnreachableFromMainIn(
+		t,
+		root,
+		[]string{"./...", "./adapters/kafka/..."},
+		false,
+		nil,
+	)
+	got := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			got = append(got, filepath.Base(file.Path) + ": " + diagnostic.Message)
+		}
+	}
+	want := []string{"adapter.go: function Dead is not reachable from any main package"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unreachable-from-main nested-module diagnostics = %q, want %q", got, want)
+	}
+}
+
 func TestUnreachableFromMainAcceptsPrintedRootsAndRejectsUnknownRoots(t *testing.T) {
 	t.Parallel()
 
