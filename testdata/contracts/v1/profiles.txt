@@ -368,6 +368,7 @@ rule deferred-time-since: warn (profile pedantic)
 rule discarded-error: warn (profile pedantic)
   option include-tests=false
 rule duplicate-condition: warn (profile pedantic)
+rule duplicated-sentinel-error: warn (profile pedantic)
 rule embedded-mutex: warn (profile pedantic)
 rule empty-branch: warn (profile pedantic)
 rule empty-deprecation-notice: warn (profile pedantic)
@@ -492,8 +493,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/136
-type errors: enabled rules eligible=5/136
+generated files: readable; writes refused; enabled rules eligible=0/137
+type errors: enabled rules eligible=5/137
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

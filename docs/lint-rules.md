@@ -47,6 +47,7 @@ the documented compatibility policy.
 - [discarded-error](#discarded-error)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [duplicate-condition](#duplicate-condition)
+- [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-deprecation-notice](#empty-deprecation-notice)
@@ -2220,6 +2221,62 @@ if ready { use() } else if ready { retry() }
 
 ```go
 if ready { use() } else if retryable { retry() }
+```
+
+## duplicated-sentinel-error
+
+detects errors.New calls that recreate a package sentinel error
+
+A sentinel error such as var ErrNotFound = errors.New("not found") is matched by identity with
+errors.Is. Calling errors.New("not found") again elsewhere in the package creates a different error
+with the same text, so callers that check errors.Is(err, ErrNotFound) silently miss it. Return the
+sentinel itself, or wrap it with fmt.Errorf and %w to add context.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only package-level variables initialized directly with errors.New and a constant string count as
+  sentinels, and only errors.New calls with exactly the same constant text in the same package are
+  reported.
+- Sentinels declared in other packages and errors built with fmt.Errorf are not compared.
+- Two package-level variables initialized with the same text are both treated as sentinels and not
+  reported.
+- No fix is offered because returning the sentinel changes the error's identity for every caller.
+
+### Example: Return the declared sentinel
+
+**Incorrect**
+
+```go
+var ErrNotFound = errors.New("not found")
+
+func find() error { return errors.New("not found") }
+```
+
+**Correct**
+
+```go
+var ErrNotFound = errors.New("not found")
+
+func find() error { return ErrNotFound }
 ```
 
 ## embedded-mutex
