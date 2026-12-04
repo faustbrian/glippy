@@ -164,6 +164,18 @@ wait:
 		}
 	}
 }
+
+func timeout(d time.Duration, ready bool) (err error) {
+	if ready {
+		select {
+		case <-time.After(d):
+			err := fmt.Errorf("timed out after %v", d)
+			fmt.Println(err)
+		}
+		return
+	}
+	return nil
+}
 `
 	assertSelectDiagnostics(
 		t,
@@ -176,6 +188,7 @@ wait:
 			"28:elaborate-sleep:withheld",
 			"31:elaborate-sleep:none",
 			"33:elaborate-sleep:fix",
+			"41:elaborate-sleep:none",
 		},
 	)
 }

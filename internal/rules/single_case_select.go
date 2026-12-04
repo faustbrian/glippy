@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/faustbrian/glippy/internal/source"
+	"golang.org/x/tools/go/ast/astutil"
 )
 
 type singleCaseSelectRule struct{}
@@ -43,9 +44,10 @@ func (singleCaseSelectRule) Metadata() Metadata {
 			"A select with only a default clause is not reported, although Staticcheck reports it.",
 			"A conditionless for loop is reported as a for range candidate only when its receive assigns at most one value and the channel expression contains no call or receive; Staticcheck also suggests for range for two-value receives, which range cannot express, and for channel expressions that the loop evaluates again on every iteration. Those loops have their select reported instead.",
 			"The for range form has no automatic fix, because the range loop stops when the channel is closed and an unlabeled break in the case then leaves the loop instead of the select.",
-			"No fix is offered for a labeled select, for a case body with an unlabeled break that leaves the select, or when the variables the case declares would clash with or shadow names in the enclosing block.",
+			"No fix is offered for a labeled select, for a case body with an unlabeled break that leaves the select, for a receive assigned to anything other than identifiers, or when the names the case declares would clash with or shadow names in the enclosing block or the function's named results.",
+			"No fix is offered when code follows the select's closing brace on the same line.",
 			"A diagnostic has no automatic fix when replacing the select would discard a comment outside the communication and the case body.",
-			"When a case body contains another single-case select, only the innermost select gets a fix, so fixes never overlap; the next run fixes the outer one.",
+			"A select whose case contains another single-case select gets no fix, so fixes never overlap; once the inner select is fixed, the next run fixes the outer one.",
 		},
 		Examples: []Example{
 			{
@@ -291,7 +293,7 @@ func (inline selectInline) attachFix(
 	first string,
 	firstRange source.Range,
 ) (Finding, error) {
-	if !inline.behaviourPreserved(ctx.Info()) {
+	if !inline.behaviourPreserved(ctx) {
 		return finding, nil
 	}
 	bodyRange, err := ctx.PositionRange(inline.clause.Colon + 1, inline.selection.Body.Rbrace)
@@ -314,6 +316,9 @@ func (inline selectInline) attachFix(
 		)
 		return finding, nil
 	}
+	if codeFollowsOnLine(ctx.File().Bytes()[selectionRange.End:]) {
+		return finding, nil
+	}
 	body, _ := ctx.File().Slice(bodyRange)
 	finding.Fixes = []Fix{
 		{
@@ -325,6 +330,14 @@ func (inline selectInline) attachFix(
 		},
 	}
 	return finding, nil
+}
+
+// codeFollowsOnLine reports whether code follows the select on its closing
+// line, which a line comment at the end of the case body would then hide.
+func codeFollowsOnLine(rest []byte) bool {
+	line, _, _ := strings.Cut(string(rest), "\n")
+	line = strings.TrimSpace(line)
+	return line != "" && !strings.HasPrefix(line, "//")
 }
 
 // selectBodySuffix returns the case body to append after the first
@@ -348,10 +361,14 @@ func selectBodySuffix(body string) string {
 // fix, and the names the case declares neither clash with names in the
 // enclosing block or in an earlier select that is inlined in the same run,
 // nor capture later uses of outer names.
-func (inline selectInline) behaviourPreserved(info *types.Info) bool {
-	if inline.labeled || breaksSelect(inline.clause.Body) || inline.containsFixableSelect() {
+func (inline selectInline) behaviourPreserved(ctx *TypesContext) bool {
+	if inline.labeled ||
+		!assignsIdentifiersOnly(inline.clause.Comm) ||
+		breaksSelect(inline.clause.Body) ||
+		inline.containsFixableSelect() {
 		return false
 	}
+	info := ctx.Info()
 	clauseScope := info.Scopes[inline.clause]
 	names := clauseScope.Names()
 	if len(names) == 0 {
@@ -364,14 +381,61 @@ func (inline selectInline) behaviourPreserved(info *types.Info) bool {
 			return false
 		}
 	}
+	results := enclosingResultNames(ctx.Syntax(), inline.selection)
 	for _, name := range names {
-		if enclosing.Lookup(name) != nil ||
+		if results[name] ||
+			enclosing.Lookup(name) != nil ||
 			inline.earlierSelectDeclares(info, name) ||
 			capturesOuterUse(info, enclosing, following, name) {
 			return false
 		}
 	}
 	return true
+}
+
+// assignsIdentifiersOnly reports whether a receive assignment writes only
+// to identifiers. A select evaluates the operands of other assignment
+// targets after the receive, but a plain assignment evaluates them before
+// it, so moving such an assignment out of the select reorders evaluation.
+func assignsIdentifiersOnly(comm ast.Stmt) bool {
+	assignment, isAssignment := comm.(*ast.AssignStmt)
+	if !isAssignment {
+		return true
+	}
+	for _, target := range assignment.Lhs {
+		if _, isIdentifier := target.(*ast.Ident); !isIdentifier {
+			return false
+		}
+	}
+	return true
+}
+
+// enclosingResultNames returns the named results of the innermost function
+// around the select. A declaration moved into the enclosing block with one of
+// those names would hide the result from a later bare return.
+func enclosingResultNames(file *ast.File, selection *ast.SelectStmt) map[string]bool {
+	path, _ := astutil.PathEnclosingInterval(file, selection.Pos(), selection.End())
+	var function *ast.FuncType
+	for _, node := range path {
+		if literal, isLiteral := node.(*ast.FuncLit); isLiteral {
+			function = literal.Type
+			break
+		}
+		if declaration, isDeclaration := node.(*ast.FuncDecl); isDeclaration {
+			function = declaration.Type
+			break
+		}
+	}
+	names := make(map[string]bool)
+	if function.Results == nil {
+		return names
+	}
+	for _, field := range function.Results.List {
+		for _, name := range field.Names {
+			names[name.Name] = true
+		}
+	}
+	return names
 }
 
 // earlierSelectDeclares reports whether an earlier single-case select in

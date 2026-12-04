@@ -227,6 +227,52 @@ func nested(ch chan int) {
 		}
 	}
 }
+
+func results(errs chan error, ready bool) (err error) {
+	if ready {
+		select {
+		case err := <-errs:
+			fmt.Println(err)
+		}
+		return
+	}
+	run := func() (count int) {
+		if ready {
+			select {
+			case count := <-make(chan int):
+				_ = count
+			}
+			return
+		}
+		return 0
+	}
+	_ = run
+	return nil
+}
+
+func targets(ch chan int, m map[string]int, key func() string, item *record) {
+	select {
+	case m[key()] = <-ch:
+	}
+	select {
+	case item.value = <-ch:
+	}
+}
+
+type record struct {
+	value int
+}
+
+func sameLine(ch chan int) {
+	select {
+	case <-ch:
+		fmt.Println("got") // note
+	}; fmt.Println("after")
+	select {
+	case <-ch:
+		fmt.Println("got") // note
+	} // after
+}
 `
 	assertSelectDiagnostics(
 		t,
@@ -246,6 +292,12 @@ func nested(ch chan int) {
 			"81:single-case-select:none",
 			"90:single-case-select:none",
 			"92:single-case-select:fix",
+			"100:single-case-select:none",
+			"108:single-case-select:none",
+			"121:single-case-select:none",
+			"124:single-case-select:none",
+			"134:single-case-select:none",
+			"138:single-case-select:fix",
 		},
 	)
 }

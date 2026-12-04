@@ -80,8 +80,9 @@ formatter re-indents it. Staticcheck offers a fix only for an empty body.
 The fix has the same limits as `single-case-select`: no fix for a labeled
 select, for a body with an unlabeled break that leaves the select, for case
 body declarations that would clash with or shadow names in the enclosing
-block, or when the body contains another single-case select with its own
-fix. It is withheld when a comment outside the argument and the case body
+block or the function's named results, when code follows the select's
+closing brace on the same line, or when the body contains another
+single-case select. It is withheld when a comment outside the argument and the case body
 would be lost. Fix tests apply every offered fix, format the result, check
 the exact output, and type-check it again with nothing left to fix.
 

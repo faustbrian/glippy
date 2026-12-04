@@ -71,7 +71,10 @@ with two cases and a loop with a plain receive report nothing.
 ## False-Positive Boundary
 
 Every report is a statement whose single-case select can be written as the
-plain operation with identical blocking, panics and evaluation order. The
+plain operation with the same blocking and panics. The evaluation order is
+the same too, except for a receive assigned to an index, field or
+dereference, whose operands a select evaluates after the receive and a
+plain assignment evaluates before it; the fix is not offered there. The
 for range report is advice without a fix: the range loop stops when the
 channel is closed, where the select loop keeps receiving zero values, and an
 unlabeled break in the case then leaves the loop instead of the select.
@@ -110,15 +113,21 @@ No fix is offered when:
 - the select is labeled, since the label could be a break or goto target;
 - an unlabeled break in the body, outside nested loops, switches, selects
   and function literals, leaves the select;
+- a receive is assigned to anything other than identifiers, such as
+  `m[key()] = <-ch`, since moving it would evaluate `key()` before the
+  receive;
 - a name the case declares already exists in the enclosing block, is
   declared by an earlier single-case select in the same block whose fix
   would move it there in the same run, or is used by a later statement to
   refer to an outer object it would then shadow;
+- a name the case declares is a named result of the enclosing function,
+  since a later bare return would then not compile;
+- code follows the select's closing brace on the same line, which a line
+  comment at the end of the case body would hide;
 - the case declares names and a labeled statement follows in the block,
   since a goto could then jump over the moved declaration; or
-- the body contains another single-case select with its own fix, so the
-  edits would overlap. Only the innermost select is fixed, and the next run
-  fixes the outer one.
+- the body contains another single-case select, so the edits could
+  overlap. Once the inner select is fixed, the next run fixes the outer one.
 
 The fix is withheld when a comment outside the communication and the case
 body, such as one after `select {` or between `case` and the operation,

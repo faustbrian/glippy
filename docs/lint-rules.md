@@ -2667,11 +2667,13 @@ None.
   after the time.Sleep call when that keeps behaviour.
 - No fix is offered for a labeled select, for a case body with an unlabeled break that leaves the
   select, when the names the case body declares would clash with or shadow names in the enclosing
-  block, or when time is dot-imported and Sleep does not name time.Sleep at the select.
+  block or the function's named results, or when time is dot-imported and Sleep does not name
+  time.Sleep at the select.
 - A diagnostic has no automatic fix when replacing the select would discard a comment outside the
   duration argument and the case body.
-- When a case body contains another single-case select, only the innermost select gets a fix, so
-  fixes never overlap; the next run fixes the outer one.
+- A select whose case contains another single-case select gets no fix, so fixes never overlap; once
+  the inner select is fixed, the next run fixes the outer one.
+- No fix is offered when code follows the select's closing brace on the same line.
 
 ### Example: Sleep directly
 
@@ -9297,12 +9299,13 @@ None.
 - The for range form has no automatic fix, because the range loop stops when the channel is closed
   and an unlabeled break in the case then leaves the loop instead of the select.
 - No fix is offered for a labeled select, for a case body with an unlabeled break that leaves the
-  select, or when the variables the case declares would clash with or shadow names in the enclosing
-  block.
+  select, for a receive assigned to anything other than identifiers, or when the names the case
+  declares would clash with or shadow names in the enclosing block or the function's named results.
+- No fix is offered when code follows the select's closing brace on the same line.
 - A diagnostic has no automatic fix when replacing the select would discard a comment outside the
   communication and the case body.
-- When a case body contains another single-case select, only the innermost select gets a fix, so
-  fixes never overlap; the next run fixes the outer one.
+- A select whose case contains another single-case select gets no fix, so fixes never overlap; once
+  the inner select is fixed, the next run fixes the outer one.
 
 ### Example: Receive directly
 

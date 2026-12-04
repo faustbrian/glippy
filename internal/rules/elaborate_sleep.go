@@ -37,9 +37,10 @@ func (elaborateSleepRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only a receive whose value is discarded is reported; a case that assigns the received time is left to single-case-select.",
 			"Staticcheck offers a fix only when the case body is empty; this rule also moves a non-empty body after the time.Sleep call when that keeps behaviour.",
-			"No fix is offered for a labeled select, for a case body with an unlabeled break that leaves the select, when the names the case body declares would clash with or shadow names in the enclosing block, or when time is dot-imported and Sleep does not name time.Sleep at the select.",
+			"No fix is offered for a labeled select, for a case body with an unlabeled break that leaves the select, when the names the case body declares would clash with or shadow names in the enclosing block or the function's named results, or when time is dot-imported and Sleep does not name time.Sleep at the select.",
 			"A diagnostic has no automatic fix when replacing the select would discard a comment outside the duration argument and the case body.",
-			"When a case body contains another single-case select, only the innermost select gets a fix, so fixes never overlap; the next run fixes the outer one.",
+			"A select whose case contains another single-case select gets no fix, so fixes never overlap; once the inner select is fixed, the next run fixes the outer one.",
+			"No fix is offered when code follows the select's closing brace on the same line.",
 		},
 		Examples: []Example{
 			{
