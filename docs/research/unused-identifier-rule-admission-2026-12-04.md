@@ -88,8 +88,9 @@ Code reached only through reflection, assembly, or a `go:linkname` directive
 in another package is reported, as it is by Staticcheck; such code needs a
 reasoned suppression. Methods of generic interfaces count as implemented when
 their names match, which can hide a report Staticcheck makes but never adds
-one. A cgo `//export` doc comment counts as a use, and any function or method
-named `init` counts as used, so those divergences only remove reports.
+one. A cgo `//export` doc comment counts as a use, a divergence from
+Staticcheck that only removes reports. As in Staticcheck, any function or
+method named `init` counts as used.
 
 The rule does not read `//lint:ignore U1000` or `//nolint:unused` comments. A
 Glippy suppression hides one diagnostic; unlike a Staticcheck ignore, it does

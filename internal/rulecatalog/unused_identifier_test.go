@@ -315,10 +315,20 @@ func TestUnusedIdentifierSkipsPackagesWithIllTypedTests(t *testing.T) {
 	if len(result.LoadDiagnostics) == 0 {
 		t.Fatalf("unused-identifier ill-typed test load = %#v", result)
 	}
+	sawSample := false
 	for _, file := range result.Files {
+		if filepath.Base(file.Path) == "sample.go" {
+			sawSample = true
+		}
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("unused-identifier ill-typed test result = %#v", file)
 		}
+	}
+	if !sawSample {
+		t.Fatalf(
+			"unused-identifier ill-typed test did not analyze sample.go: %#v",
+			result.Files,
+		)
 	}
 }
 

@@ -34,7 +34,8 @@ func (unusedIdentifierRule) Metadata() Metadata {
 			"Package variables are used only when read, or when written while declared in a test file; a variable that is only ever assigned, such as a non-test benchmark sink, is reported.",
 			"Type parameters are treated as used, as Staticcheck does, because a generic declaration may need a parameter only to constrain its callers.",
 			"A method whose signature, or the interface method's, mentions a type parameter counts as implementing that interface method by name, so some unused methods of generic types or behind generic interfaces are not reported.",
-			"Functions whose doc comment has a cgo //export directive count as used even outside cgo files, and any function or method named init, or named main in a main package, counts as used, as in Staticcheck.",
+			"Functions whose doc comment has a cgo //export directive count as used even outside cgo files, which Staticcheck does not do; this only removes reports.",
+			"Any function or method named init, or named main in a main package, counts as used, as in Staticcheck.",
 			"No fix is offered because removing a declaration can change behavior through initializers and may be only part of the intended cleanup.",
 		},
 		Examples: []Example{
