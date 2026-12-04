@@ -460,7 +460,7 @@ application monorepo and the reusable `go-*` modules.
 | 9 | `context-grows-in-loop` | Concurrency | 0 |
 | 10 | `unchecked-split-index` | Numeric safety | about 0 |
 | 11 | `string-rune-truncation` | Numeric safety | 11 prod measured; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
-| 12 | `query-in-loop` | Resource lifetimes | 100 |
+| 12 | `query-in-loop` | Resource lifetimes | 20 prod measured; admitted to nursery, see [record](research/query-in-loop-rule-admission-2026-12-04.md) |
 | 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 121, lower bound |
 | 14 | `sleep-in-test` | Code smell | 258, tests only |
 | 15 | `goroutine-without-recover` | Concurrency | 143 prod measured; admitted to restriction, see [record](research/goroutine-without-recover-rule-admission-2026-12-04.md) |
@@ -490,7 +490,7 @@ production code unless noted.
 | 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound; admitted to pedantic, see [record](research/pointer-to-reference-type-rule-admission-2026-12-04.md) |
 | 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49; admitted to style, see [record](research/naked-return-in-long-function-rule-admission-2026-12-04.md) |
 | 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests |
-| 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only |
+| 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only; admitted to pedantic, see [record](research/test-context-not-t-context-rule-admission-2026-12-04.md) |
 | 10 | `error-message-match` in tests | Google, Cheney | pedantic | 2,277, tests only |
 | 11 | `shadowed-predeclared` | Uber | pedantic | 221; admitted, see [record](research/shadowed-predeclared-rule-admission-2026-12-04.md) |
 | 12 | `embedded-mutex` | Uber, 100 Go Mistakes | pedantic | 8; admitted, see [record](research/embedded-mutex-rule-admission-2026-12-04.md) |

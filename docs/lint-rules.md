@@ -141,6 +141,7 @@ the documented compatibility policy.
 - [pooled-value-escape](#pooled-value-escape)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
+- [query-in-loop](#query-in-loop)
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
@@ -168,6 +169,7 @@ the documented compatibility policy.
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
+- [test-context-not-t-context](#test-context-not-t-context)
 - [test-failure-omits-value](#test-failure-omits-value)
 - [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
@@ -7465,6 +7467,68 @@ log.Fatalf("serve: %v", err)
 return fmt.Errorf("serve: %w", err)
 ```
 
+## query-in-loop
+
+detects database queries issued once per loop iteration
+
+A database query inside a loop costs one network round trip per iteration: the N+1 query pattern.
+Latency and database load then grow with the size of the input, and a list that is small in tests
+can be large in production. One query that handles the whole set, such as WHERE id = ANY($1), a
+multi-row INSERT, COPY, or a pgx.Batch, does the same work in one round trip.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct calls of Query, QueryContext, QueryRow, QueryRowContext, Exec, and ExecContext on
+  database/sql DB, Tx, and Stmt, the Context variants on database/sql Conn, and Query, QueryRow, and
+  Exec on pgx v5 Conn and Tx and pgxpool Pool, Conn, and Tx are recognized; queries made through
+  wrappers, interfaces declared elsewhere, method expressions, or other libraries are not.
+- Loops with a statically small bound are not reported: ranges over composite literals, arrays,
+  integer constants, and package-level variables, and counter loops that start at an integer
+  constant and compare the counter with another integer constant at most 100 away. Retry loops with
+  a run-time bound, migrations over a dynamic statement list, and other loops whose size is known
+  only at run time are still reported.
+- Worker loops are not reported when they range over a channel or have no condition; polling loops
+  with a condition, such as for ctx.Err() == nil, are still reported.
+- A query inside a function literal is reported only when the literal is called where it appears,
+  outside go and defer statements; other literals may run elsewhere.
+- No fix is offered because batching changes the query and its error handling.
+
+### Example: Load the whole set in one query
+
+**Incorrect**
+
+```go
+for _, id := range ids {
+	row := db.QueryRowContext(ctx, "SELECT name FROM users WHERE id = $1", id)
+	// scan row
+}
+```
+
+**Correct**
+
+```go
+rows, err := db.QueryContext(ctx, "SELECT id, name FROM users WHERE id = ANY($1)", ids)
+```
+
 ## redundant-bool-comparison
 
 detects comparisons with boolean constants
@@ -9010,6 +9074,66 @@ pool.Put(bytes.Buffer{})
 
 ```go
 pool.Put(&bytes.Buffer{})
+```
+
+## test-context-not-t-context
+
+detects context.Background and context.TODO in tests that can use t.Context
+
+Since Go 1.24, testing.T, testing.B, testing.F, and testing.TB provide a Context method whose
+context is canceled just before the test's cleanup functions run. A test that starts work with
+context.Background or context.TODO instead gives that work no cancellation tied to the test, so
+goroutines and requests it starts can outlive the test and leak into the next one. The Google style
+guide asks tests to use the test's context.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked, and only calls inside a function or function literal that can see
+  a named *testing.T, *testing.B, *testing.F, or testing.TB parameter.
+- Calls inside a cleanup callback, a function literal passed to a testing Cleanup method directly or
+  through a local variable, are not reported, nor are calls whose result is stored in a context
+  variable, or a context derived from it, that such a callback in the same test uses, because the
+  test's context is canceled before cleanup runs.
+- Code that runs during cleanup but is not recognized as such is still reported: a helper called
+  from a cleanup callback, a teardown closure returned by another function, and a context stored in
+  a struct field or passed into a client that cleanup uses. The help says to use the test's context
+  unless the code runs during cleanup.
+- Past a function whose testing parameter is blank or unnamed, and for a *testing.F seen from inside
+  a function literal, where F.Context panics in the fuzz target, nothing is reported.
+- No fix is offered because the test's context is canceled when the test ends, which changes
+  behavior for work that must outlive it.
+
+### Example: Use the test's context
+
+**Incorrect**
+
+```go
+func TestFetch(t *testing.T) { item, err := client.Fetch(context.Background(), "id") }
+```
+
+**Correct**
+
+```go
+func TestFetch(t *testing.T) { item, err := client.Fetch(t.Context(), "id") }
 ```
 
 ## test-failure-omits-value
