@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
@@ -22,7 +23,7 @@ import (
 
 func defects(text string, writer io.Writer, data []byte, pool *sync.Pool) {
 	for range data { defer func() {}() }
-	for { regexp.MatchString("constant", text); break }
+	for range data { regexp.MatchString("constant", text) }
 	pool.Put(data)
 	for _, runeValue := range []rune(text) { _ = runeValue }
 	io.WriteString(writer, string(data))
@@ -115,6 +116,186 @@ func run(values []string) {
 	if countPackageDiagnostics(result) != 1 ||
 		result.Files[0].Diagnostics[0].RuleID != "regexp-compile-in-loop" {
 		t.Fatalf("immediate function literal result = %#v", result)
+	}
+}
+
+func TestRegexpCompileInLoopSkipsCallsThatLeaveTheLoop(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "regexp"
+
+func once(values []string) (bool, error) {
+	for _, value := range values {
+		if matched, err := regexp.MatchString("return", value); matched {
+			return true, err
+		}
+	}
+	for _, value := range values {
+		regexp.MatchString("break", value)
+		break
+	}
+	for _, value := range values {
+		if value == "" {
+			regexp.MatchString("nested break", value)
+			break
+		}
+	}
+	for _, value := range values {
+		return regexp.MatchString("direct return", value)
+	}
+	for _, value := range values {
+		regexp.MatchString("panic", value)
+		panic("stop")
+	}
+	for _, value := range values {
+		{
+			regexp.MatchString("block", value)
+		}
+		value += "!"
+		return false, nil
+	}
+	for _, value := range values {
+		func() { regexp.MatchString("closure", value) }()
+		break
+	}
+	for _, value := range values {
+		switch any(value).(type) {
+		case string:
+			regexp.MatchString("type switch", value)
+		}
+		return false, nil
+	}
+	for _, value := range values {
+		if value == "" {
+			value += "!"
+		} else {
+			regexp.MatchString("else", value)
+		}
+		break
+	}
+	for _, value := range values {
+		regexp.MatchString("nested loop continue", value)
+		for range values {
+			continue
+		}
+		break
+	}
+	return false, nil
+}
+
+func repeated(values []string, labels map[string]bool) {
+	for _, value := range values {
+		regexp.MatchString("plain", value)
+	}
+	for _, value := range values {
+		regexp.MatchString("continue first", value)
+		if value == "" {
+			continue
+		}
+		break
+	}
+	for _, value := range values {
+		if matched, _ := regexp.MatchString("condition", value); matched {
+			continue
+		}
+		break
+	}
+	for _, value := range values {
+		switch value {
+		case "x":
+			regexp.MatchString("switch break", value)
+			break
+		}
+	}
+	for _, value := range values {
+		select {
+		default:
+			regexp.MatchString("select break", value)
+			break
+		}
+	}
+outer:
+	for _, value := range values {
+		regexp.MatchString("labeled", value)
+		break outer
+	}
+	for _, value := range values {
+		regexp.MatchString("goto", value)
+		goto done
+	}
+done:
+	for _, value := range values {
+		if value == "" {
+			regexp.MatchString("conditional exit", value)
+		}
+		if labels[value] {
+			break
+		}
+	}
+	for _, value := range values {
+		for range values {
+			continue
+		}
+		regexp.MatchString("inner continue", value)
+		for range values {
+			continue
+		}
+		if value == "" {
+			continue
+		}
+		return
+	}
+	for _, value := range values {
+		if value == "" {
+			regexp.MatchString("nested continue", value)
+			if value == "x" {
+				continue
+			}
+		}
+		break
+	}
+	for _, value := range values {
+	mark:
+		switch value {
+		default:
+			regexp.MatchString("labeled switch", value)
+			break mark
+		}
+		return
+	}
+	for index := 0; index < len(values); regexp.MatchString("post", values[index]) {
+		break
+	}
+}
+`
+	result := runPerformanceRules(t, input, nil)
+	want := []string{
+		`regexp.MatchString("return", value)`,
+		`regexp.MatchString("plain", value)`,
+		`regexp.MatchString("continue first", value)`,
+		`regexp.MatchString("condition", value)`,
+		`regexp.MatchString("switch break", value)`,
+		`regexp.MatchString("select break", value)`,
+		`regexp.MatchString("labeled", value)`,
+		`regexp.MatchString("goto", value)`,
+		`regexp.MatchString("conditional exit", value)`,
+		`regexp.MatchString("inner continue", value)`,
+		`regexp.MatchString("nested continue", value)`,
+		`regexp.MatchString("labeled switch", value)`,
+		`regexp.MatchString("post", values[index])`,
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("regexp exit-path result = %#v", result)
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		start := strings.Index(input, want[index])
+		if diagnostic.RuleID != "regexp-compile-in-loop" ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(want[index]) {
+			t.Fatalf("regexp exit-path diagnostic[%d] = %#v", index, diagnostic)
+		}
 	}
 }
 

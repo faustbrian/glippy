@@ -6370,6 +6370,10 @@ None.
   functions with compile-time constant patterns are reported.
 - Immediately invoked function literals are included; function literals stored or passed for later
   execution are not attributed to the surrounding loop.
+- A call in the loop body is skipped when every path after it leaves the loop through a return, a
+  built-in panic, or an unlabeled break before any continue, goto, or labeled branch; calls in the
+  loop condition and post statement always repeat. Labeled breaks and other functions that never
+  return are not followed, so those calls still report.
 - The rule offers no automatic fix because choosing declaration scope, error handling, and Compile
   versus MustCompile requires program intent.
 
