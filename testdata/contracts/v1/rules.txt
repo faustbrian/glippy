@@ -210,6 +210,7 @@ unused-interface-or-generic	default=warn	presets=restriction	tier=types	fixes=no
 unused-result	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-misuse	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-negative-counter	default=warn	presets=correctness	tier=control-flow	fixes=none
+write-only-state	default=warn	presets=restriction	tier=types	fixes=none
 writer-not-finalized	default=warn	presets=correctness	tier=control-flow	fixes=none
 zero-regexp-match-limit	default=warn	presets=correctness	tier=types	fixes=none
 zero-replace-count	default=warn	presets=correctness	tier=types	fixes=none

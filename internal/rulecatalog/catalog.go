@@ -175,6 +175,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewUnusedIdentifierRule(),
 		rules.NewUnusedInterfaceOrGenericRule(),
 		rules.NewWaitGroupNegativeCounterRule(),
+		rules.NewWriteOnlyStateRule(),
 		rules.NewWriterNotFinalizedRule(),
 	)
 	all = append(all, rules.NewAlmostSwappedRule())
