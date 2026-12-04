@@ -259,6 +259,22 @@ func fallthroughReturn(w http.ResponseWriter, mode int) {
 	w.WriteHeader(http.StatusOK)
 }
 
+func chainedFallthrough(w http.ResponseWriter, mode int, count int) {
+	switch mode {
+	case 1:
+		http.Error(w, "one", http.StatusBadRequest)
+		fallthrough
+	case 2:
+		count++
+		fallthrough
+	case 3:
+		fallthrough
+	case 4:
+		return
+	}
+	w.WriteHeader(count)
+}
+
 func fatal(w http.ResponseWriter, broken bool) {
 	if broken {
 		http.Error(w, "broken", http.StatusInternalServerError)
