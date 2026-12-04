@@ -30,7 +30,7 @@ Glippy rule covers it.
 
 The rule reports a `runtime.NumCPU()` call, at its source range, when its
 value reaches one of these sizing uses, directly or through parentheses,
-conversions, `+`, `-`, `*`, `/`, `<<`, and the `min` and `max` builtins:
+conversions, `+`, `-`, `*`, `/`, `%`, `<<`, `>>`, and the `min` and `max` builtins:
 
 - the right side of an assignment or variable declaration, or the value of a
   keyed composite-literal field, whose destination name contains `worker`,
@@ -57,8 +57,10 @@ the other three compare a configured `MaxWorkers` limit with the CPU count or
 record the count as a metric, and the contract excludes all three shapes. A
 report can still be deliberate, for example a benchmark that wants every
 host processor, which needs a reasoned suppression. A destination name match
-is a heuristic: a name such as `threadName` would match, but no such name was
-seen.
+is a heuristic: a metric named `NumProcs` or a value such as `threadName`
+would match, but no such name was seen. Calls such as
+`errgroup.Group.SetLimit` and `semaphore.NewWeighted` are not followed; the
+survey found none sized from `runtime.NumCPU`.
 
 ## Preset
 
@@ -75,8 +77,12 @@ honors ordinary suppressions.
 
 ## Fix
 
-No fix is offered. `runtime.GOMAXPROCS(0)` is the usual replacement, but a
-smaller worker count changes throughput, so the change needs review.
+No fix is offered. For a worker count, buffer, or loop bound the help
+suggests `runtime.GOMAXPROCS(0)`, but a smaller worker count changes
+throughput, so the change needs review. For `runtime.GOMAXPROCS(runtime.NumCPU())`
+the help says to remove the call instead, because any explicit
+`runtime.GOMAXPROCS` setting turns off the container-aware updates, and
+`runtime.SetDefaultGOMAXPROCS` restores the default.
 
 ## Frequency, Cost, And Dogfood
 

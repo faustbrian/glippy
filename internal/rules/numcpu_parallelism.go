@@ -47,9 +47,10 @@ func (numCPUParallelismRule) Metadata() Metadata {
 		},
 		Categories: []Category{CategoryPerformance, CategorySuspicious},
 		KnownLimitations: []string{
-			"A runtime.NumCPU result is followed only through parentheses, conversions, arithmetic, and the min and max builtins; a value stored in a variable first, or returned from a helper, is not followed.",
-			"An assignment, variable declaration, or keyed composite-literal field counts as a worker count only when the destination name contains worker, concurren, parallel, goroutine, pool, thread, or procs, ignoring case.",
-			"Comparisons, metrics, and other uses that record the processor count without sizing work are not reported.",
+			"A runtime.NumCPU result is followed only through parentheses, conversions, the +, -, *, /, %, <<, and >> operators, and the min and max builtins; a value stored in a variable first, or returned from a helper, is not followed.",
+			"An assignment, variable declaration, or keyed composite-literal field counts as a worker count only when the destination name contains worker, concurren, parallel, goroutine, pool, thread, or procs, ignoring case, so a metric named that way is reported and a worker count named otherwise is not.",
+			"Only <, <=, >, and >= loop conditions and range operands count as loop bounds; a != condition is not reported, and a loop that walks per-CPU data is reported like any other loop bound.",
+			"Call arguments other than the sizes passed to make and the value passed to runtime.GOMAXPROCS are not followed, so limits such as errgroup.Group.SetLimit and semaphore.NewWeighted are not reported.",
 			"No fix is offered because replacing the value changes how much work the program starts.",
 		},
 		Examples: []Example{
@@ -70,6 +71,7 @@ func (numCPUParallelismRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	type sink struct {
 		value ast.Expr
 		use string
+		help string
 	}
 	var sinks []sink
 	switch value := node.(type) {
@@ -113,7 +115,14 @@ func (numCPUParallelismRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 				"runtime",
 				"GOMAXPROCS",
 			) {
-			sinks = append(sinks, sink{value: value.Args[0], use: "GOMAXPROCS"})
+			sinks = append(
+				sinks,
+				sink{
+					value: value.Args[0],
+					use: "GOMAXPROCS",
+					help: "remove the call; the runtime sizes GOMAXPROCS from the CPU limit, and runtime.SetDefaultGOMAXPROCS restores that default",
+				},
+			)
 		}
 	case *ast.ForStmt:
 		condition, _ := ast.Unparen(value.Cond).(*ast.BinaryExpr)
@@ -139,6 +148,10 @@ func (numCPUParallelismRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		if err != nil {
 			return nil, err
 		}
+		help := candidate.help
+		if help == "" {
+			help = "use runtime.GOMAXPROCS(0), which follows the CPU limit since Go 1.25"
+		}
 		findings = append(
 			findings,
 			Finding{
@@ -148,7 +161,7 @@ func (numCPUParallelismRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 					candidate.use,
 				),
 				Range: range_,
-				Help: "use runtime.GOMAXPROCS(0), which follows the CPU limit since Go 1.25",
+				Help: help,
 			},
 		)
 	}
@@ -180,7 +193,7 @@ func numCPUSource(info *types.Info, expression ast.Expr) *ast.CallExpr {
 		}
 	case *ast.BinaryExpr:
 		switch value.Op {
-		case token.ADD, token.SUB, token.MUL, token.QUO, token.SHL:
+		case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.SHL, token.SHR:
 			if call := numCPUSource(info, value.X); call != nil {
 				return call
 			}

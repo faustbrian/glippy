@@ -31,6 +31,8 @@ var defaultWorkerCount = int64(runtime.NumCPU())
 func configure(config *Config) chan int {
 	config.Workers = runtime.NumCPU()
 	maxConcurrency := max(1, rt.NumCPU()-1)
+	halfWorkers := runtime.NumCPU() >> 1
+	_ = halfWorkers
 	_ = maxConcurrency
 	_ = Config{PoolSize: int64(runtime.NumCPU() * 2)}
 	runtime.GOMAXPROCS(runtime.NumCPU())
@@ -57,9 +59,11 @@ func configure(config *Config) chan int {
 			"runtime.NumCPU()",
 			"runtime.NumCPU()",
 			"runtime.NumCPU()",
+			"runtime.NumCPU()",
 		},
 	)
 	wantUses := []string{
+		"a worker count",
 		"a worker count",
 		"a worker count",
 		"a worker count",
@@ -70,12 +74,15 @@ func configure(config *Config) chan int {
 		"a buffer size",
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
+		wantHelp := "use runtime.GOMAXPROCS(0), which follows the CPU limit since Go 1.25"
+		if wantUses[index] == "GOMAXPROCS" {
+			wantHelp = "remove the call; the runtime sizes GOMAXPROCS from the CPU limit, and runtime.SetDefaultGOMAXPROCS restores that default"
+		}
 		if diagnostic.Message !=
 			"runtime.NumCPU() sizes " +
 				wantUses[index] +
 				" but ignores the container CPU limit" ||
-			diagnostic.Help !=
-				"use runtime.GOMAXPROCS(0), which follows the CPU limit since Go 1.25" ||
+			diagnostic.Help != wantHelp ||
 			len(diagnostic.Fixes) != 0 {
 			t.Fatalf("numcpu-parallelism diagnostic[%d] = %#v", index, diagnostic)
 		}
