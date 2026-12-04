@@ -120,11 +120,13 @@ the documented compatibility policy.
 - [nilness](#nilness)
 - [non-octal-file-mode](#non-octal-file-mode)
 - [non-slice-sort](#non-slice-sort)
+- [numcpu-parallelism](#numcpu-parallelism)
 - [observability/dynamic-label-name](#observabilitydynamic-label-name)
 - [observability/high-cardinality-label](#observabilityhigh-cardinality-label)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
+- [pooled-value-escape](#pooled-value-escape)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
 - [redundant-bool-comparison](#redundant-bool-comparison)
@@ -6176,6 +6178,66 @@ sort.Slice(&values, less)
 sort.Slice(values, less)
 ```
 
+## numcpu-parallelism
+
+detects runtime.NumCPU results that size worker pools, buffers, loops, or GOMAXPROCS
+
+runtime.NumCPU reports the processors visible to the process, not the CPU budget it may use. Since
+Go 1.25 the runtime sets GOMAXPROCS from the cgroup CPU limit, so in a container limited to two CPUs
+on a 32-core node runtime.GOMAXPROCS(0) returns 2 while runtime.NumCPU returns 32. Sizing worker
+counts, buffers, or loops from NumCPU then starts far more parallel work than the process can run,
+and passing it to runtime.GOMAXPROCS turns off the container-aware default. Effective Go sizes
+parallelism from runtime.GOMAXPROCS(0) to honor the user's resource request.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`, `value-spec`, `key-value-expr`, `call-expr`, `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `performance`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A runtime.NumCPU result is followed only through parentheses, conversions, the +, -, *, /, %, <<,
+  and >> operators, and the min and max builtins; a value stored in a variable first, or returned
+  from a helper, is not followed.
+- An assignment, variable declaration, or keyed composite-literal field counts as a worker count
+  only when the destination name contains worker, concurren, parallel, goroutine, pool, thread, or
+  procs, ignoring case, so a metric named that way is reported and a worker count named otherwise is
+  not.
+- Only <, <=, >, and >= loop conditions and range operands count as loop bounds; a != condition is
+  not reported, and a loop that walks per-CPU data is reported like any other loop bound.
+- Call arguments other than the sizes passed to make and the value passed to runtime.GOMAXPROCS are
+  not followed, so limits such as errgroup.Group.SetLimit and semaphore.NewWeighted are not
+  reported.
+- No fix is offered because replacing the value changes how much work the program starts.
+
+### Example: Size workers from GOMAXPROCS
+
+**Incorrect**
+
+```go
+config.Workers = runtime.NumCPU()
+```
+
+**Correct**
+
+```go
+config.Workers = runtime.GOMAXPROCS(0)
+```
+
 ## observability/dynamic-label-name
 
 Attacker-controlled metric label names create unbounded metric schemas and time series.
@@ -6461,6 +6523,78 @@ if err != nil { return err }
 value, err := first()
 if err != nil { return err }
 value, err = second()
+```
+
+## pooled-value-escape
+
+detects values used or returned after they are put back into a sync.Pool
+
+A value passed to (*sync.Pool).Put belongs to the pool: any goroutine may take it with Get, reset
+it, and overwrite it. Returning the pooled value, a slice of it, or the bytes of a pooled
+bytes.Buffer from a function that defers the Put hands the caller memory the pool already owns, and
+so does using the value after an immediate Put. The caller then reads data that a concurrent user of
+the pool can change at any moment, which is a use-after-free in all but name. Copy the data before
+the Put, for example with bytes.Clone or buf.String(), or return the value to the pool only after
+its last use.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a local variable passed directly to (*sync.Pool).Put is tracked, either in a defer statement,
+  in a top-level statement of a deferred function literal that no earlier statement can skip, or in
+  a statement of its own; parameters, named results, and variables a nested function literal assigns
+  or takes the address of are not tracked.
+- An alias is the pooled variable itself when it has a pointer, slice, or map type, a slice
+  expression or dereference of an alias, the result of Bytes or AvailableBuffer on a pooled
+  *bytes.Buffer, or a local variable that is only ever assigned aliases of the same pooled variable
+  after that variable's own assignments; other derived values, such as fields or method results of
+  other types, are not followed.
+- After a deferred Put, only return statements in the same block as the defer, or nested inside it,
+  are checked, and bare returns of named results are not; values stored elsewhere before the
+  function returns are not reported.
+- After an immediate Put, only the following statements of the same block are checked, up to the
+  first assignment of the pooled variable, a return, or a labeled statement; len and cap calls are
+  not uses.
+- No fix is offered because whether to copy the data or move the Put is a program decision.
+
+### Example: Copy the bytes before the deferred Put runs
+
+**Incorrect**
+
+```go
+buf := pool.Get().(*bytes.Buffer)
+defer pool.Put(buf)
+buf.Reset()
+buf.WriteString(value)
+return buf.Bytes()
+```
+
+**Correct**
+
+```go
+buf := pool.Get().(*bytes.Buffer)
+defer pool.Put(buf)
+buf.Reset()
+buf.WriteString(value)
+return bytes.Clone(buf.Bytes())
 ```
 
 ## printf-arguments
