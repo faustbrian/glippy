@@ -207,6 +207,7 @@ rule bad-bit-mask: warn (profile strict)
 rule busy-select-loop: warn (profile strict)
 rule case-folded-literal-mismatch: warn (profile strict)
 rule channel-used-after-close: warn (profile strict)
+rule compare-for-equal: warn (profile strict)
 rule context-cancel-leak: warn (profile strict)
 rule context-key: warn (profile strict)
 rule context-not-first-parameter: warn (profile strict)
@@ -241,6 +242,7 @@ rule ignored-append-result: warn (profile strict)
 rule impossible-comparison: warn (profile strict)
 rule impossible-interface-nil-comparison: warn (profile strict)
 rule impossible-type-assertion: warn (profile strict)
+rule index-for-contains: warn (profile strict)
 rule ineffective-break: warn (profile strict)
 rule ineffective-recover: warn (profile strict)
 rule ineffective-url-query-mutation: warn (profile strict)
@@ -265,6 +267,7 @@ rule log-and-return-error: warn (profile strict)
 rule loop-capture: warn (profile strict)
 rule manual-bit-length: warn (profile strict)
 rule manual-hypot: warn (profile strict)
+rule manual-trim: warn (profile strict)
 rule mismatched-bit-width: warn (profile strict)
 rule mixed-atomic-access: warn (profile strict)
 rule must-use-result: warn (profile strict)
@@ -335,8 +338,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/125
-type errors: enabled rules eligible=5/125
+generated files: readable; writes refused; enabled rules eligible=0/128
+type errors: enabled rules eligible=5/128
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -367,6 +370,7 @@ rule buffer-string-conversion: warn (profile pedantic)
 rule busy-select-loop: warn (profile pedantic)
 rule case-folded-literal-mismatch: warn (profile pedantic)
 rule channel-used-after-close: warn (profile pedantic)
+rule compare-for-equal: warn (profile pedantic)
 rule context-cancel-leak: warn (profile pedantic)
 rule context-key: warn (profile pedantic)
 rule context-not-first-parameter: warn (profile pedantic)
@@ -408,6 +412,7 @@ rule impossible-comparison: warn (profile pedantic)
 rule impossible-interface-nil-comparison: warn (profile pedantic)
 rule impossible-type-assertion: warn (profile pedantic)
 rule inconsistent-receiver-name: warn (profile pedantic)
+rule index-for-contains: warn (profile pedantic)
 rule ineffective-break: warn (profile pedantic)
 rule ineffective-recover: warn (profile pedantic)
 rule ineffective-url-query-mutation: warn (profile pedantic)
@@ -434,6 +439,7 @@ rule loop-capture: warn (profile pedantic)
 rule manual-bit-length: warn (profile pedantic)
 rule manual-hypot: warn (profile pedantic)
 rule manual-min-max: warn (profile pedantic)
+rule manual-trim: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
 rule mixed-atomic-access: warn (profile pedantic)
 rule mixed-receiver-type: warn (profile pedantic)
@@ -520,8 +526,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/151
-type errors: enabled rules eligible=5/151
+generated files: readable; writes refused; enabled rules eligible=0/154
+type errors: enabled rules eligible=5/154
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

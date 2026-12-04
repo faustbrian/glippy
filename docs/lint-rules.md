@@ -29,6 +29,7 @@ the documented compatibility policy.
 - [busy-select-loop](#busy-select-loop)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [channel-used-after-close](#channel-used-after-close)
+- [compare-for-equal](#compare-for-equal)
 - [constant-or-unread-parameter](#constant-or-unread-parameter)
 - [context-background](#context-background)
 - [context-cancel-leak](#context-cancel-leak)
@@ -81,6 +82,7 @@ the documented compatibility policy.
 - [impossible-interface-nil-comparison](#impossible-interface-nil-comparison)
 - [impossible-type-assertion](#impossible-type-assertion)
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
+- [index-for-contains](#index-for-contains)
 - [ineffective-assignment](#ineffective-assignment)
 - [ineffective-break](#ineffective-break)
 - [ineffective-recover](#ineffective-recover)
@@ -116,6 +118,7 @@ the documented compatibility policy.
 - [manual-bit-length](#manual-bit-length)
 - [manual-hypot](#manual-hypot)
 - [manual-min-max](#manual-min-max)
+- [manual-trim](#manual-trim)
 - [messaging/outbox-only](#messagingoutbox-only)
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
@@ -1354,6 +1357,60 @@ updates <- 1
 updates := make(chan int)
 updates <- 1
 close(updates)
+```
+
+## compare-for-equal
+
+detects bytes.Compare results compared with zero to test equality
+
+bytes.Compare orders two byte slices; comparing its result with zero using == or != only asks
+whether they are equal. bytes.Equal answers that directly, treats nil and empty slices the same way,
+and states the intent. This is Staticcheck's S1004.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `use-bytes-equal` (`safe`): replace the comparison with bytes.Equal, negated for !=
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a bytes.Compare call written as a package-qualified selector on the left of == 0 or != 0 is
+  reported; the reversed form, such as 0 == bytes.Compare(a, b), and dot imports are not.
+- Ordering comparisons such as < 0 and > 0 are not reported.
+- A comparison whose result is converted to a defined boolean type is reported without a fix,
+  because bytes.Equal returns bool.
+- A diagnostic has no automatic fix when replacing the comparison would discard a comment.
+
+### Example: Test byte slices for equality with bytes.Equal
+
+**Incorrect**
+
+```go
+if bytes.Compare(got, want) != 0 {
+	return errMismatch
+}
+```
+
+**Correct**
+
+```go
+if !bytes.Equal(got, want) {
+	return errMismatch
+}
 ```
 
 ## constant-or-unread-parameter
@@ -4208,6 +4265,61 @@ func (c *Client) Open() {}
 func (c *Client) Close() {}
 ```
 
+## index-for-contains
+
+detects Index, IndexAny, and IndexRune results compared only to test for a match
+
+Comparing the result of strings.Index, strings.IndexAny, or strings.IndexRune, or their bytes
+counterparts, with -1 or 0 only asks whether a match exists. Contains, ContainsAny, and ContainsRune
+are defined as exactly that comparison and say so directly. This is Staticcheck's S1003.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `use-contains` (`safe`): replace the comparison with the matching Contains call, negated when the
+  comparison tests for no match
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a call written as a package-qualified selector on the left of the comparison is reported; the
+  reversed form, such as -1 != strings.Index(s, sub), and dot imports are not.
+- Comparisons that are not exact match tests, such as > 0, >= -1, or != 0, are not reported.
+- A comparison whose result is converted to a defined boolean type is reported without a fix,
+  because the Contains call returns bool.
+- A diagnostic has no automatic fix when replacing the comparison would discard a comment.
+
+### Example: Test for a substring with Contains
+
+**Incorrect**
+
+```go
+if strings.Index(line, "#") != -1 {
+	return
+}
+```
+
+**Correct**
+
+```go
+if strings.Contains(line, "#") {
+	return
+}
+```
+
 ## ineffective-assignment
 
 detects assigned values that are never read
@@ -6079,6 +6191,74 @@ if current < candidate { current = candidate }
 
 ```go
 current = max(current, candidate)
+```
+
+## manual-trim
+
+detects prefix and suffix trimming written as a check followed by slicing
+
+An if statement that checks strings.HasPrefix and then slices the prefix off by hand, such as if
+strings.HasPrefix(s, p) { s = s[len(p):] }, is exactly s = strings.TrimPrefix(s, p): TrimPrefix
+returns its argument unchanged when the prefix is absent. The same holds for HasSuffix with
+s[:len(s)-len(p)] and TrimSuffix, for the bytes package, and for strings.Contains guarding
+strings.Replace. The unconditional call is shorter and avoids off-by-one slicing mistakes. This is
+Staticcheck's S1017.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `use-unconditional-trim` (`safe`): replace the if statement with an unconditional TrimPrefix,
+  TrimSuffix, or Replace assignment
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only an if statement without an init statement or else branch, that is not itself an else branch,
+  and whose body is exactly one = assignment to the checked operand is reported.
+- Operands must be the same variables, constants, field selections, index expressions, or literals
+  in the check and the body; calls and other expressions are not compared.
+- A slice offset written as an integer literal is accepted only when the strings prefix or suffix is
+  a string literal of that length.
+- A HasPrefix or HasSuffix check guarding a TrimPrefix or TrimSuffix call is not reported, because
+  the modernize rule's stringscutprefix analyzer reports that form and suggests strings.CutPrefix or
+  CutSuffix instead.
+- An assignment to a map element is reported without a fix, because the unconditional assignment
+  would add the key when the check fails.
+- bytes.Contains guarding bytes.Replace is reported without a fix, because bytes.Replace always
+  returns a copy and the unconditional call would stop the slice from sharing its original backing
+  array.
+- strings.Contains guarding strings.Replace is reported without a fix when the replacement or count
+  argument is not a constant or variable, because the unconditional call would evaluate it when the
+  check fails.
+- A diagnostic has no automatic fix when replacing the if statement would discard a comment.
+
+### Example: Trim a prefix unconditionally
+
+**Incorrect**
+
+```go
+if strings.HasPrefix(name, prefix) {
+	name = name[len(prefix):]
+}
+```
+
+**Correct**
+
+```go
+name = strings.TrimPrefix(name, prefix)
 ```
 
 ## messaging/outbox-only
