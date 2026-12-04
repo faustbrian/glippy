@@ -3395,12 +3395,20 @@ None.
 
 ### Known limitations
 
-- Only a goroutine whose function is a function literal, a local function value, or a function or
-  method declared in the same package is followed, and only calls directly in that function's body
-  count; calls in nested function literals or further callees are not followed.
-- A call that testing-goroutine-call already reports is left to it: one whose receiver is a plain
-  variable, in a goroutine started inside a function declaring a *testing.T or *testing.B parameter
-  or outside any function declaration.
+- Only a goroutine whose function is a function literal, a local function value, a function or
+  method declared in the same package, or a bound method value is followed, and only calls directly
+  in that function's body count; calls in nested function literals, further callees, and functions
+  of other packages are not followed.
+- A call testing-goroutine-call reports is left to it, so the two rules report each mistake once: a
+  call x.Method() with x a variable, in a package that imports testing, in a goroutine started
+  inside a function declaring a *testing.T or *testing.B parameter or outside any function
+  declaration, whose function the go vet analyzer resolves from syntax. With testing-goroutine-call
+  turned off, those calls are not reported.
+- A go statement inside a function that a test starts with go, such as go s.run() where run starts
+  its own goroutine, can be reported by both rules, because the go vet analyzer also reads nested
+  goroutines of the function it follows.
+- Goroutines started in the body of a range-over-func loop are not checked, because the loop body
+  becomes a synthetic function that SSA rules do not visit.
 - Calls through the testing.TB interface are not reported, because the callee is not static.
 - Each goroutine is reported once per method name, at the go statement.
 

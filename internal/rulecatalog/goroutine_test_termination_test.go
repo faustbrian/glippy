@@ -2,6 +2,7 @@ package rulecatalog_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -425,6 +426,147 @@ func BenchmarkGoroutineTestTerminationPackageAnalysis(b *testing.B) {
 			len(result.Files) != 1 ||
 			len(result.Files[0].Diagnostics) != 11 {
 			b.Fatalf("benchmark result = %#v, error = %v", result, runErr)
+		}
+	}
+}
+
+func TestGoroutineTestTerminationAndVetReportEachMistakeOnce(t *testing.T) {
+	t.Parallel()
+
+	header := "package sample\n\nimport \"testing\"\n\nfunc fn4(t *testing.T) { t.Fatal() }\n\ntype suite struct{ t *testing.T }\n"
+	cases := map[string]struct {
+		body string
+		rule string
+	}{
+		"literal": {
+			"func TestA(t *testing.T) {\n\tgo func() { t.Fatal() }()\n}\n",
+			"testing-goroutine-call",
+		},
+		"local": {
+			"func TestA(t *testing.T) {\n\tfn := func() { t.FailNow() }\n\tgo fn()\n}\n",
+			"testing-goroutine-call",
+		},
+		"declared": {
+			"func TestA(t *testing.T) {\n\tgo fn4(t)\n}\n",
+			"testing-goroutine-call",
+		},
+		"alias": {
+			"func TestA(t *testing.T) {\n\tstop := fn4\n\tgo stop(t)\n}\n",
+			"goroutine-test-termination",
+		},
+		"assigned": {
+			"func TestA(t *testing.T) {\n\tvar later func()\n\tlater = func() { t.Fatal() }\n\tgo later()\n}\n",
+			"goroutine-test-termination",
+		},
+		"reassigned": {
+			"func TestA(t *testing.T) {\n\tfirst := func() {}\n\tfirst = func() { t.Fatal() }\n\tgo first()\n}\n",
+			"goroutine-test-termination",
+		},
+		"field": {
+			"func TestA(t *testing.T) {\n\ts := suite{t: t}\n\tgo func() { s.t.Fatal() }()\n}\n",
+			"goroutine-test-termination",
+		},
+		"bound": {
+			"func TestA(t *testing.T) {\n\tbound := t.SkipNow\n\tgo bound()\n}\n",
+			"goroutine-test-termination",
+		},
+		"helper": {
+			"func helper(s *suite) {\n\tt := s.t\n\tgo func() { t.Fatal() }()\n}\n",
+			"goroutine-test-termination",
+		},
+		"declaredVar": {
+			"func TestA(t *testing.T) {\n\tvar fn = func() { t.Fatal() }\n\tgo fn()\n}\n",
+			"testing-goroutine-call",
+		},
+		"package": {
+			"var start = func(t *testing.T) {\n\tgo func() { t.Fatal() }()\n}\n",
+			"testing-goroutine-call",
+		},
+	}
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/once\n\ngo 1.25.0\n")
+	for name, current := range cases {
+		writeFixture(t, filepath.Join(root, name, name + ".go"), header + current.body)
+	}
+	writeFixture(
+		t,
+		filepath.Join(root, "split", "split.go"),
+		"package split\n\nimport \"testing\"\n\nfunc TestSplit(t *testing.T) {\n\tgo elsewhere(t)\n}\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "split", "other.go"),
+		"package split\n\nimport \"testing\"\n\nfunc elsewhere(t *testing.T) { t.Fatal() }\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "remote", "remote.go"),
+		"package remote\n\nimport \"testing\"\n\nfunc Helper(t *testing.T) { t.Fatal() }\n\nvar Current *testing.T\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "caller", "caller.go"),
+		"package caller\n\nimport \"example.com/once/remote\"\n\nfunc run() {\n\tgo remote.Helper(remote.Current)\n}\n\nvar start = func() {\n\tt := remote.Current\n\tgo func() { t.Fatal() }()\n}\n",
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"goroutine-test-termination": rules.SeverityWarn,
+				"testing-goroutine-call": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil || len(result.LoadDiagnostics) != 0 || len(result.Files) != len(cases) + 4 {
+		t.Fatalf("combined result = %#v, %v", result, err)
+	}
+	for _, file := range result.Files {
+		name := strings.TrimSuffix(filepath.Base(file.Path), ".go")
+		switch name {
+		case "split":
+			if len(file.Diagnostics) != 1 ||
+				file.Diagnostics[0].RuleID != "testing-goroutine-call" {
+				t.Fatalf("split diagnostics = %#v", file.Diagnostics)
+			}
+		case "remote", "other":
+			if len(file.Diagnostics) != 0 {
+				t.Fatalf("remote diagnostics = %#v", file.Diagnostics)
+			}
+		case "caller":
+			content, readErr := os.ReadFile(file.Path)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if len(file.Diagnostics) != 1 ||
+				file.Diagnostics[0].RuleID != "goroutine-test-termination" ||
+				!strings.HasPrefix(
+					string(content[file.Diagnostics[0].Range.Start:]),
+					"go func() { t.Fatal() }()",
+				) {
+				t.Fatalf("caller diagnostics = %#v", file.Diagnostics)
+			}
+		default:
+			if len(file.Diagnostics) != 1 ||
+				file.Diagnostics[0].RuleID != cases[name].rule {
+				t.Fatalf(
+					"%s diagnostics = %#v, want one from %s",
+					name,
+					file.Diagnostics,
+					cases[name].rule,
+				)
+			}
 		}
 	}
 }

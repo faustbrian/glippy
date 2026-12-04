@@ -40,12 +40,35 @@ statement once for each of the six methods called there on `testing.common`,
 the type that `testing.T`, `testing.B`, and `testing.F` embed. This is
 Staticcheck's SA2002 algorithm on SSA.
 
-To avoid two diagnostics for one mistake, the rule leaves out a call that
-`testing-goroutine-call` already reports: a call whose receiver is a plain
-variable, in a goroutine started inside a function declaration with a
-`*testing.T` or `*testing.B` parameter, or outside any function declaration.
-A bound method value such as `stop := t.SkipNow; go stop()` is still
-reported there, because the vet analyzer does not follow it.
+To avoid two diagnostics for one mistake, the rule leaves out exactly the
+calls `testing-goroutine-call` reports. The go vet analyzer runs only in
+packages that import `testing`, only looks at goroutines started inside a
+function declaration with a parameter written as `*testing.T` or
+`*testing.B` or outside any function declaration, only reads the started
+function when it can resolve it from syntax (a function literal in the `go`
+statement, an identifier whose syntax object is first assigned a function
+literal, or a static call of a function declared in the package), and only
+reports `x.Method()` with `x` a variable. The rule mirrors each of those
+conditions. So `stop := fn; go stop(t)`, a function value assigned after its
+declaration, a receiver such as `s.t`, and a bound method value such as
+`stop := t.SkipNow; go stop()` are still reported inside tests. A combined
+fixture runs both rules and checks that each mistake is reported once.
+
+The rule depends on `testing-goroutine-call` being enabled for those calls;
+every profile that includes this rule includes both.
+
+## Known Gaps
+
+- A goroutine started inside a function that a test starts with `go`, such
+  as `go s.run()` where `run` starts its own goroutine, can be reported by
+  both rules, because the vet analyzer also reads nested goroutines of the
+  function it follows.
+- Goroutines started in the body of a range-over-func loop are not checked.
+  The loop body becomes a synthetic SSA function, and Glippy's SSA dispatch
+  visits only function declarations and literals. Staticcheck reports them.
+- Functions of other packages are not followed. Staticcheck has no bodies
+  for them either, and following them would make results depend on which
+  packages share a run.
 
 ## Near Misses
 

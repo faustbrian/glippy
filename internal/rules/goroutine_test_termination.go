@@ -7,6 +7,7 @@ import (
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 type goroutineTestTerminationRule struct{}
@@ -28,8 +29,10 @@ func (goroutineTestTerminationRule) Metadata() Metadata {
 		Requirement: RequireSSA,
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only a goroutine whose function is a function literal, a local function value, or a function or method declared in the same package is followed, and only calls directly in that function's body count; calls in nested function literals or further callees are not followed.",
-			"A call that testing-goroutine-call already reports is left to it: one whose receiver is a plain variable, in a goroutine started inside a function declaring a *testing.T or *testing.B parameter or outside any function declaration.",
+			"Only a goroutine whose function is a function literal, a local function value, a function or method declared in the same package, or a bound method value is followed, and only calls directly in that function's body count; calls in nested function literals, further callees, and functions of other packages are not followed.",
+			"A call testing-goroutine-call reports is left to it, so the two rules report each mistake once: a call x.Method() with x a variable, in a package that imports testing, in a goroutine started inside a function declaring a *testing.T or *testing.B parameter or outside any function declaration, whose function the go vet analyzer resolves from syntax. With testing-goroutine-call turned off, those calls are not reported.",
+			"A go statement inside a function that a test starts with go, such as go s.run() where run starts its own goroutine, can be reported by both rules, because the go vet analyzer also reads nested goroutines of the function it follows.",
+			"Goroutines started in the body of a range-over-func loop are not checked, because the loop body becomes a synthetic function that SSA rules do not visit.",
 			"Calls through the testing.TB interface are not reported, because the callee is not static.",
 			"Each goroutine is reported once per method name, at the go statement.",
 		},
@@ -47,7 +50,7 @@ func (goroutineTestTerminationRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 	if ctx == nil || ctx.Function() == nil || ctx.Syntax() == nil || ctx.Info() == nil {
 		return nil, fmt.Errorf("goroutine-test-termination requires a complete SSA context")
 	}
-	vetScans := testingGoroutineVetScans(ctx.Function())
+	vetScans := importsTesting(ctx.Package()) && testingGoroutineVetScans(ctx.Function())
 	findings := make([]Finding, 0)
 	for _, block := range ctx.Function().Blocks {
 		for _, instruction := range block.Instrs {
@@ -55,17 +58,19 @@ func (goroutineTestTerminationRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 			if !ok {
 				continue
 			}
-			names := terminatingCallNames(
-				ctx.Info(),
-				goroutineFunction(statement),
-				vetScans,
-			)
-			if len(names) == 0 {
-				continue
-			}
 			syntax := goStatementAt(ctx.Syntax(), statement.Pos())
 			if syntax == nil {
 				return nil, fmt.Errorf("cannot map go statement to source")
+			}
+			function := goroutineFunction(statement, ctx.SSAPackage())
+			names := terminatingCallNames(
+				ctx.Info(),
+				function,
+				vetScans &&
+					testingGoroutineVetFollows(ctx.Info(), syntax, function),
+			)
+			if len(names) == 0 {
+				continue
 			}
 			statementRange, err := ctx.Range(syntax)
 			if err != nil {
@@ -93,22 +98,29 @@ func (goroutineTestTerminationRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 }
 
 // goroutineFunction returns the function a go statement starts, when it is a
-// static function or a closure.
-func goroutineFunction(statement *ssa.Go) *ssa.Function {
+// static function or a closure of the current package or a synthetic wrapper
+// such as a bound method value. Functions of other packages are left out,
+// because whether SSA built their bodies depends on which packages share the
+// run.
+func goroutineFunction(statement *ssa.Go, current *ssa.Package) *ssa.Function {
+	var function *ssa.Function
 	switch value := statement.Call.Value.(type) {
 	case *ssa.Function:
-		return value
+		function = value
 	case *ssa.MakeClosure:
-		return value.Fn.(*ssa.Function)
+		function = value.Fn.(*ssa.Function)
 	}
-	return nil
+	if function == nil || function.Package() != nil && function.Package() != current {
+		return nil
+	}
+	return function
 }
 
 // terminatingCallNames returns, in first-call order and without repeats, the
 // names of the testing methods that stop the calling goroutine and are called
 // directly in the function's body, leaving out calls testing-goroutine-call
 // already reports.
-func terminatingCallNames(info *types.Info, function *ssa.Function, vetScans bool) []string {
+func terminatingCallNames(info *types.Info, function *ssa.Function, vetFollows bool) []string {
 	if function == nil {
 		return nil
 	}
@@ -123,7 +135,7 @@ func terminatingCallNames(info *types.Info, function *ssa.Function, vetScans boo
 			name := terminatingMethodName(call.Common())
 			if name == "" ||
 				seen[name] ||
-				vetScans &&
+				vetFollows &&
 					plainVariableReceiver(info, function.Syntax(), call.Pos()) {
 				continue
 			}
@@ -191,13 +203,76 @@ func testingGoroutineVetScans(function *ssa.Function) bool {
 	return false
 }
 
+// importsTesting reports whether the package imports testing directly; the
+// go vet testinggoroutine analyzer does nothing in other packages.
+func importsTesting(current *types.Package) bool {
+	for _, imported := range current.Imports() {
+		if imported.Path() == "testing" {
+			return true
+		}
+	}
+	return false
+}
+
+// testingGoroutineVetFollows reports whether the go vet testinggoroutine
+// analyzer reads the body of the function the go statement starts: a
+// function literal written in the statement, an identifier first assigned a
+// function literal as found through its syntax object, or a static call of a
+// function declared in the package.
+func testingGoroutineVetFollows(
+	info *types.Info,
+	statement *ast.GoStmt,
+	function *ssa.Function,
+) bool {
+	if function == nil || function.Syntax() == nil {
+		return false
+	}
+	callee := ast.Unparen(statement.Call.Fun)
+	if callee == function.Syntax() {
+		return true
+	}
+	if identifier, ok := callee.(*ast.Ident);
+		ok && initialFunctionLiteral(identifier) == function.Syntax() {
+		return true
+	}
+	declaration, ok := function.Syntax().(*ast.FuncDecl)
+	return ok && typeutil.StaticCallee(info, statement.Call) == info.Defs[declaration.Name]
+}
+
+// initialFunctionLiteral returns the function literal an identifier is first
+// assigned, as the go vet testinggoroutine analyzer finds it through the
+// identifier's syntax object.
+func initialFunctionLiteral(identifier *ast.Ident) ast.Node {
+	if identifier.Obj == nil {
+		return nil
+	}
+	var value ast.Expr
+	switch declaration := identifier.Obj.Decl.(type) {
+	case *ast.AssignStmt:
+		for index, target := range declaration.Lhs {
+			name, ok := target.(*ast.Ident)
+			if ok && name.Name == identifier.Name && index < len(declaration.Rhs) {
+				value = declaration.Rhs[index]
+			}
+		}
+	case *ast.ValueSpec:
+		for index, name := range declaration.Names {
+			if name.Name == identifier.Name && index < len(declaration.Values) {
+				value = declaration.Values[index]
+			}
+		}
+	}
+	literal, ok := value.(*ast.FuncLit)
+	if !ok {
+		return nil
+	}
+	return literal
+}
+
 // plainVariableReceiver reports whether the call at the position, in the
 // function's syntax, has the form x.Method() with x a variable, the only form
 // the go vet testinggoroutine analyzer reports.
 func plainVariableReceiver(info *types.Info, syntax ast.Node, position token.Pos) bool {
-	if syntax == nil {
-		return false
-	}
 	plain := false
 	ast.Inspect(
 		syntax,
