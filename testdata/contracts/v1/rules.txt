@@ -18,6 +18,8 @@ buffer-string-conversion	default=warn	presets=pedantic	tier=types	fixes=none
 busy-select-loop	default=warn	presets=suspicious	tier=syntax	fixes=none
 case-folded-literal-mismatch	default=warn	presets=suspicious	tier=types	fixes=none
 channel-used-after-close	default=warn	presets=correctness	tier=control-flow	fixes=none
+commented-out-code	default=warn	presets=pedantic	tier=syntax	fixes=none
+compare-for-equal	default=warn	presets=style	tier=types	fixes=safe
 constant-or-unread-parameter	default=warn	presets=restriction	tier=types	fixes=none
 context-background	default=warn	presets=restriction	tier=types	fixes=none
 context-cancel-leak	default=warn	presets=correctness	tier=control-flow	fixes=none
@@ -49,6 +51,8 @@ empty-deprecation-notice	default=warn	presets=pedantic	tier=syntax	fixes=none
 error-message-match	default=warn	presets=pedantic	tier=types	fixes=none
 errors-as-target	default=warn	presets=correctness	tier=types	fixes=none
 errors-is-arguments	default=warn	presets=suspicious	tier=types	fixes=none
+errors-new-sprintf	default=warn	presets=style	tier=types	fixes=safe
+escaped-regexp-literal	default=warn	presets=style	tier=types	fixes=safe
 exact-suffix-as-cutset	default=warn	presets=nursery	tier=types	fixes=unsafe
 excessive-nesting	default=warn	presets=complexity	tier=syntax	fixes=none
 exec-pipe-run	default=warn	presets=correctness	tier=types	fixes=none
@@ -73,6 +77,7 @@ impossible-comparison	default=warn	presets=correctness	tier=types	fixes=none
 impossible-interface-nil-comparison	default=warn	presets=correctness	tier=types	fixes=none
 impossible-type-assertion	default=warn	presets=correctness	tier=types	fixes=none
 inconsistent-receiver-name	default=warn	presets=pedantic	tier=types	fixes=none
+index-for-contains	default=warn	presets=style	tier=types	fixes=safe
 ineffective-assignment	default=warn	presets=nursery	tier=ssa	fixes=none
 ineffective-break	default=warn	presets=correctness	tier=syntax	fixes=suggestion
 ineffective-recover	default=warn	presets=suspicious	tier=types	fixes=none
@@ -108,6 +113,7 @@ loop-capture	default=warn	presets=correctness	tier=types	fixes=none
 manual-bit-length	default=warn	presets=style	tier=types	fixes=safe
 manual-hypot	default=warn	presets=suspicious	tier=types	fixes=none
 manual-min-max	default=warn	presets=pedantic	tier=types	fixes=none
+manual-trim	default=warn	presets=style	tier=types	fixes=safe
 messaging/outbox-only	default=warn	presets=policy	tier=types	fixes=none
 mismatched-bit-width	default=warn	presets=suspicious	tier=types	fixes=none
 missing-enum-map-key	default=warn	presets=restriction	tier=types	fixes=none
@@ -139,12 +145,14 @@ oversized-shift	default=warn	presets=correctness	tier=types	fixes=none
 overwritten-error	default=warn	presets=suspicious	tier=ssa	fixes=none
 pointer-to-reference-type	default=warn	presets=pedantic	tier=types	fixes=none
 pooled-value-escape	default=warn	presets=suspicious	tier=types	fixes=none
+print-of-sprintf	default=warn	presets=style	tier=types	fixes=safe
 printf-arguments	default=warn	presets=correctness	tier=types	fixes=suggestion
 process-exit	default=warn	presets=restriction	tier=types	fixes=none
 query-in-loop	default=warn	presets=nursery	tier=types	fixes=none
 read-before-finalize	default=warn	presets=suspicious	tier=types	fixes=none
 redundant-assertion-nil-check	default=warn	presets=style	tier=types	fixes=safe
 redundant-bool-comparison	default=warn	presets=style	tier=types	fixes=safe
+redundant-canonical-header-key	default=warn	presets=style	tier=types	fixes=safe
 redundant-closure	default=warn	presets=pedantic	tier=types	fixes=none
 redundant-else	default=warn	presets=pedantic	tier=syntax	fixes=none
 redundant-full-slice	default=warn	presets=style	tier=types	fixes=safe
@@ -166,6 +174,7 @@ shadowed-predeclared	default=warn	presets=pedantic	tier=types	fixes=none
 shutdown-with-done-context	default=warn	presets=suspicious	tier=types	fixes=none
 single-case-select	default=warn	presets=style	tier=types	fixes=safe
 sleep-in-test	default=warn	presets=pedantic	tier=types	fixes=none
+sort-wrapper-call	default=warn	presets=style	tier=types	fixes=safe
 sql-transaction-not-completed	default=warn	presets=correctness	tier=control-flow	fixes=none
 sql-transaction-used-after-completion	default=warn	presets=correctness	tier=control-flow	fixes=none
 standard-library-version	default=warn	presets=correctness,migration	tier=types	fixes=none
