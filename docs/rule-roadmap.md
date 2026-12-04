@@ -462,7 +462,7 @@ application monorepo and the reusable `go-*` modules.
 | 11 | `string-rune-truncation` | Numeric safety | 11 prod measured; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
 | 12 | `query-in-loop` | Resource lifetimes | 20 prod measured; admitted to nursery, see [record](research/query-in-loop-rule-admission-2026-12-04.md) |
 | 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 121, lower bound |
-| 14 | `sleep-in-test` | Code smell | 258, tests only |
+| 14 | `sleep-in-test` | Code smell | 30 tests measured; admitted to pedantic, see [record](research/sleep-in-test-rule-admission-2026-12-04.md) |
 | 15 | `goroutine-without-recover` | Concurrency | 143 prod measured; admitted to restriction, see [record](research/goroutine-without-recover-rule-admission-2026-12-04.md) |
 
 Each candidate needs its own admission record before implementation.
@@ -523,7 +523,8 @@ deliberately, so Glippy adds no restriction or judgment item for layout.
 The survey recommends that DEVELOP-6422's `static-worker-pool` stay a
 restriction rather than join a curated preset, because the Go team's own
 pipelines and Effective Go examples use fixed worker pools, and that its
-message suggest `errgroup` with `SetLimit` as go-skills does. Each candidate
+message suggest `errgroup` with `SetLimit` as go-skills does. It is admitted to the restriction preset with 17 production pools
+measured, see [record](research/static-worker-pool-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
 ## Admission Evidence

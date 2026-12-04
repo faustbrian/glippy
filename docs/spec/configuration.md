@@ -311,7 +311,12 @@ When the selected rule policy requires package analysis, non-writing `lint`,
 combined `check`, and baseline generation MUST analyze every configured target.
 Identical diagnostics and prerequisite problems MUST be emitted once with the
 sorted union of target identities; target-specific findings MUST remain
-distinct. Syntax-only lint remains file-oriented and MUST NOT execute the
+distinct. A rule whose metadata declares an intersecting target matrix merge,
+such as a dead-code rule, MUST keep a finding only when every target that
+compiled the finding's file reported it, and a finding under one of the rule's
+package message keys only when every target that compiled its package reported
+it, once, attributed to those targets
+([ADR 0024](../decisions/0024-target-matrix-dead-code-merge.md)). Syntax-only lint remains file-oriented and MUST NOT execute the
 matrix. The base `[analysis]` selection remains authoritative for LSP analysis
 and typed fix validation. Every fix mode MUST reject a configured matrix before
 mutation because one source transaction cannot safely choose among

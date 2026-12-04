@@ -28,9 +28,10 @@ func (unusedIdentifierRule) Metadata() Metadata {
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		Categories: []Category{CategoryMaintainability, CategorySuspicious},
+		TargetMatrix: TargetMatrixMerge{Intersect: true},
 		KnownLimitations: []string{
 			"Only uses inside the package and its in-package and external tests count; code reached only through reflection, assembly, or a go:linkname directive in another package is reported.",
-			"Uses in files the current build tags exclude, such as integration tests behind a tag, are not seen, so code used only there is reported.",
+			"Uses in files the build selection excludes, such as integration tests behind a tag, are not seen, so code used only there is reported unless analysis.targets adds a target that compiles them; a target matrix reports only what every target compiling the file reports.",
 			"Package variables are used only when read, or when written while declared in a test file; a variable that is only ever assigned, such as a non-test benchmark sink, is reported.",
 			"Type parameters are treated as used, as Staticcheck does, because a generic declaration may need a parameter only to constrain its callers.",
 			"A method whose signature, or the interface method's, mentions a type parameter counts as implementing that interface method by name, so some unused methods of generic types or behind generic interfaces are not reported.",
