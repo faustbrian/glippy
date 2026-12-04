@@ -234,18 +234,24 @@ var definitions = []definition{
 			"quotes. Every import of a package that belongs to a denied module is reported: a " +
 			"package belongs to a module when its import path equals the module path or " +
 			"continues it after a slash with an element other than a major-version suffix, so " +
-			"example.com/m/v2 is a module of its own. Overlapping module paths are rejected.",
+			"example.com/m/v2 is a module of its own. With transitive = true, an import whose " +
+			"dependencies reach a package of the module is also reported, with the shortest " +
+			"import chain. The chain comes from a metadata load of the complete import graph, " +
+			"so imports that only function bodies use count. Overlapping module paths are " +
+			"rejected.",
 		example: rules.Example{
 			Title: "Use the standard errors package",
 			Incorrect: "import \"github.com/pkg/errors\" // denied: use the standard errors package",
 			Correct: "import \"errors\"",
 		},
 		limitations: []string{
-			"Only direct imports are reported. A denied module that arrives through another " +
-				"dependency is not, because policy rules see dependencies through export data, " +
-				"which omits imports used only in function bodies.",
-			"Modules required in go.mod, and required-module checks, are not covered, because " +
-				"diagnostics anchor in Go source.",
+			"Without transitive = true, only direct imports are reported.",
+			"A transitive finding is reported at every import that reaches the module, so one " +
+				"dependency imported from many files is reported in each.",
+			"A transitive entry adds one metadata load of the package graph to each run.",
+			"A go.mod requirement that no package imports, and must-require lists, are not " +
+				"covered, because diagnostics anchor in Go source; such a requirement does not " +
+				"enter the build.",
 			"A nested module under a denied module path, other than a major version, counts as " +
 				"part of the denied module.",
 			"Imports keep their original path under a go.mod replace directive, so denying the " +
@@ -264,11 +270,13 @@ var definitions = []definition{
 			"which files and subpackages a package has and what its files contain.",
 		documentation: "Each package-layouts entry names a package pattern, as in forbidden-types, " +
 			"and the layout of matching packages. required-files lists Go file-name patterns, in " +
-			"path.Match syntax, that must each match a Go file of the package. A closed layout " +
+			"path.Match syntax, that must each match a Go file of the package. " +
+			"required-subpackages lists directory-name patterns that must each match a " +
+			"subdirectory of the package, with or without Go files of its own. A closed layout " +
 			"also reports every Go file that matches neither required-files nor optional-files, " +
 			"and every package below a matching package whose next path segment matches no " +
-			"subpackages pattern, even through directories without Go files; that package " +
-			"reports itself. Each contents entry selects Go files by pattern and lists text each " +
+			"required-subpackages or subpackages pattern, even through directories without Go " +
+			"files; that package reports itself. Each contents entry selects Go files by pattern and lists text each " +
 			"must contain (require) or must not contain (deny). In every file, subpackage, and " +
 			"text value, {package} stands for the segment the pattern captured. A /... pattern " +
 			"takes only contents entries.",
@@ -280,8 +288,13 @@ var definitions = []definition{
 			Correct: "// example.com/app/users holds users.go only",
 		},
 		limitations: []string{
-			"Missing required subpackages are not reported, because a package's analysis does not " +
-				"list its directory; only unexpected subpackages of a closed layout are.",
+			"A missing required subpackage is reported only when the matching package has a Go " +
+				"file of its own, because the report anchors there.",
+			"Directories whose names begin with a dot or an underscore, and testdata directories, " +
+				"never satisfy required-subpackages, because the go command ignores them; an empty " +
+				"directory does.",
+			"In an editor, creating or removing a directory that holds no Go file is noticed at " +
+				"the next analysis, such as the next edit.",
 			"Only Go files the analysis compiles are checked: test files, files excluded by build " +
 				"constraints, non-Go files, and, with cgo enabled, files that import C are neither " +
 				"required nor reported.",
@@ -675,10 +688,17 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"goroutine-fanout"},
 		owner: "platform-runtime",
+		remediation: "Start one goroutine per item under a bound, with errgroup.Group and SetLimit or " +
+			"a buffered-channel semaphore, or complete each iteration synchronously.",
 		overlaps: "loop-capture remains authoritative for loop-variable capture and waitgroup-misuse " +
 			"for WaitGroup.Add inside launched goroutines (go-analysis defers to go vet loopclosure " +
 			"and Staticcheck SA2000); waitgroup-misuse does not report launches nested in loops. This " +
-			"rule owns configured fan-out bounds, so keep both enabled.",
+			"rule owns configured fan-out bounds, so keep both enabled. A fixed worker pool started by " +
+			"a loop whose constant bound is within max-static is not reported by this rule; the " +
+			"policy prefers a bounded spawn per item, so enable static-worker-pool, which reports " +
+			"pools started by integer or counting loops, to keep them from counting as compliant. " +
+			"See its limitations for the pool shapes it misses. A pool sized at run time or above " +
+			"max-static is reported by both rules.",
 		documentation: "goroutine-fanout lists exact packages or /... trees with a max-static from 1 " +
 			"through 1024. Nested loop bounds are multiplied; constant integer ranges, arrays, " +
 			"literal slices and maps, constant strings, and canonical counter loops are static. " +
@@ -689,9 +709,9 @@ var definitions = []definition{
 			"the launch and received by a deferred closure, is accepted when its bound is within " +
 			"max-static.",
 		example: rules.Example{
-			Title: "Use a fixed worker count",
+			Title: "Bound a spawn per item with errgroup",
 			Incorrect: "for _, item := range request.Items {\n\tgo process(item)\n}",
-			Correct: "for range 8 {\n\tgo worker(jobs)\n}",
+			Correct: "var group errgroup.Group\ngroup.SetLimit(8)\nfor _, item := range request.Items {\n\tgroup.Go(func() error { return process(item) })\n}\nerr := group.Wait()",
 		},
 		limitations: []string{
 			"Launches through named helpers or spawner APIs such as errgroup.Group.Go are not " +

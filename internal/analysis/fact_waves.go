@@ -115,6 +115,7 @@ func loadPackageFactRoots(
 	rootOptions.Requirement = rules.RequireTypes
 	rootOptions.LoadDependencySyntax = false
 	rootOptions.LoadEffectFacts = false
+	rootOptions.LoadPurityFacts = false
 	rootOptions.compactDependencySource = false
 	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
 	loaded, err := LoadPackages(ctx, rootOptions)
@@ -180,6 +181,7 @@ func (r *packageAnalyzerRule) runPackageFactWave(
 	waveOptions.Tests = false
 	waveOptions.LoadDependencySyntax = false
 	waveOptions.LoadEffectFacts = false
+	waveOptions.LoadPurityFacts = false
 	waveOptions.compactDependencySource = false
 	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
 	wave, err := LoadPackages(ctx, waveOptions)
@@ -462,7 +464,7 @@ func (r *packageAnalyzerRule) runRetainedFactPackage(
 		}
 	}
 	if produced == nil {
-		produced, err = r.runPackage(ctx, pkg, files, owners, severity, facts)
+		produced, err = r.runPackage(ctx, pkg, files, owners, severity, facts, nil)
 		if err != nil {
 			return nil, err
 		}
