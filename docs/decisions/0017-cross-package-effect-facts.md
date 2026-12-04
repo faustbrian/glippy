@@ -167,6 +167,16 @@ unconditional result states or nil/error return relationships. The selected
 build alone cannot prove that an unloaded platform or tag variant agrees, so
 the cross-package fact remains unknown.
 
+The 2026-12-04 purity refinement advances the active schema and cache component
+to `native-effects-v19`. Exact selected-module functions may export
+staticcheck's purity fact, derived over SSA in import-ordered waves bounded like
+the SSA rule tier, with a generated standard-library table for calls into
+`std`. Only rules that declare `RequiresPurityFacts` pay for it. Receives,
+function-value arguments, build-variant files, package-variant disagreement,
+mutual recursion, and unknown callees reject the fact.
+`docs/research/purity-facts-2026-12-04.md` records the definition and its
+differences from staticcheck.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

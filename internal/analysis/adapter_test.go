@@ -25,6 +25,7 @@ import (
 
 	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/policy/importgraph"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -4509,5 +4510,29 @@ func TestAdaptAnalyzerRejectsUnsupportedRuntimeResults(t *testing.T) {
 func adapterOptions(id string) analysis.AnalyzerAdapterOptions {
 	return analysis.AnalyzerAdapterOptions{
 		Metadata: analysisMetadata(id, rules.NodeFile, false),
+	}
+}
+
+func TestAdaptAnalyzerRejectsImportGraphWithFacts(t *testing.T) {
+	t.Parallel()
+
+	analyzer := &goanalysis.Analyzer{
+		Name: "graphfacts",
+		Doc: "asks for the import graph and exports facts",
+		Requires: []*goanalysis.Analyzer{importgraph.New()},
+		Run: func(*goanalysis.Pass) (any, error) {
+			return nil, nil
+		},
+		FactTypes: []goanalysis.Fact{new(adapterFact)},
+	}
+	options := adapterOptions("graph-facts")
+	options.Metadata.Requirement = rules.RequireTypes
+	_, err := analysis.AdaptAnalyzer(analyzer, options)
+	if err == nil ||
+		!strings.Contains(
+			err.Error(),
+			"import graph is not available to analyzers with facts",
+		) {
+		t.Fatalf("AdaptAnalyzer() error = %v", err)
 	}
 }

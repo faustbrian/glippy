@@ -32,8 +32,10 @@ does not either; `mvdan.cc/unparam` does and is the reference here.
 The rule checks unexported package-level functions with a body whose every
 reference is a direct call, including through parentheses and explicit
 instantiation, and that something other than their own body calls. Calls
-from in-package tests count, through the package's test variant. For each
-such function it reports:
+from in-package tests count, through the package's test variant. Packages
+that use cgo are skipped: their cgo files are type-checked only in generated
+form and left out of the analyzed syntax, so calls there are invisible. For
+each such function it reports:
 
 - a named parameter the body never reads;
 - a parameter that at least four call sites all pass the same constant of
