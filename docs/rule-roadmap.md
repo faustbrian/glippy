@@ -484,7 +484,7 @@ production code unless noted.
 | 1 | `numcpu-parallelism` | Effective Go, Go 1.25 GOMAXPROCS | suspicious | 2 of 5 calls |
 | 2 | `log-and-return-error` | Uber, Google, Cheney | suspicious | 0 |
 | 3 | `ineffective-recover` | Effective Go | correctness | 0 |
-| 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21 |
+| 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21; admitted to style with a safe fix, see [record](research/legacy-octal-literal-rule-admission-2026-12-04.md) |
 | 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77 |
 | 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound |
 | 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49 |
