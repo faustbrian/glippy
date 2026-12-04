@@ -39,6 +39,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"api/interface-placement",
 		"architecture/forbidden-type-in-package",
 		"architecture/import-boundary",
+		"architecture/module-dependency-deny",
 		"context/blocking-api-context",
 		"context/no-background",
 		"context/no-stored-context",
@@ -370,6 +371,12 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 			MutableGlobals: []policy.MutableGlobalPolicy{
 				{Package: "example.com/service"},
 			},
+			DeniedModules: []policy.DeniedModulePolicy{
+				{
+					Module: "github.com/faustbrian/go-money/v3",
+					Reason: "use the monetary types",
+				},
+			},
 			ForbiddenTypes: []policy.ForbiddenTypePolicy{
 				{
 					Packages: []string{"example.com/*"},
@@ -602,6 +609,13 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"security/sensitive-sink"},
 			},
 			{
+				name: "denied-modules module",
+				exempt: func(p *policy.Policy) {
+					p.DeniedModules[0].Module = "github.com/faustbrian/go-money/v4"
+				},
+				exempted: []string{"architecture/module-dependency-deny"},
+			},
+			{
 				name: "forbidden-types packages",
 				exempt: func(p *policy.Policy) {
 					p.ForbiddenTypes[0].Packages = []string{
@@ -680,6 +694,12 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 							Types: []string{"sync.Mutex"},
 						},
 					},
+				},
+			},
+			{
+				"architecture/module-dependency-deny",
+				policy.Policy{
+					DeniedModules: []policy.DeniedModulePolicy{{Module: "a"}},
 				},
 			},
 			{

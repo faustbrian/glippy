@@ -18,6 +18,7 @@ the documented compatibility policy.
 - [approximate-math-constant](#approximate-math-constant)
 - [architecture/forbidden-type-in-package](#architectureforbidden-type-in-package)
 - [architecture/import-boundary](#architectureimport-boundary)
+- [architecture/module-dependency-deny](#architecturemodule-dependency-deny)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
 - [blank-error-discard](#blank-error-discard)
@@ -699,6 +700,70 @@ import "example.com/service/infrastructure/sql" // in domain
 
 ```go
 import "example.com/service/domain/ports"
+```
+
+## architecture/module-dependency-deny
+
+Importing a package from a denied module brings back code the project decided not to depend on.
+
+Importing a package from a denied module brings back code the project decided not to depend on.
+Replace the import with the alternative the reason names.
+
+Each denied-modules entry names a module path and the reason the report quotes. Every import of a
+package that belongs to a denied module is reported: a package belongs to a module when its import
+path equals the module path or continues it after a slash with an element other than a major-version
+suffix, so example.com/m/v2 is a module of its own. Overlapping module paths are rejected.
+
+architecture/import-boundary denies imports per package tree; this rule denies whole modules for
+every package, with one entry per module.
+
+Configured by [lint.policy] `denied-modules`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct imports are reported. A denied module that arrives through another dependency is not,
+  because policy rules see dependencies through export data, which omits imports used only in
+  function bodies.
+- Modules required in go.mod, and required-module checks, are not covered, because diagnostics
+  anchor in Go source.
+- A nested module under a denied module path, other than a major version, counts as part of the
+  denied module.
+- Imports keep their original path under a go.mod replace directive, so denying the replacement
+  module matches nothing.
+- Test files and external test packages are never analyzed, like every policy rule.
+- Diagnostics offer no fixes.
+
+### Example: Use the standard errors package
+
+**Incorrect**
+
+```go
+import "github.com/pkg/errors" // denied: use the standard errors package
+```
+
+**Correct**
+
+```go
+import "errors"
 ```
 
 ## atomic-update-assignment

@@ -364,6 +364,7 @@ rules are still selected by exact ID in `lint.rules`.
 | `[[backend-error-passthroughs]]` | `backend_error_passthroughs` | `package`, `symbol`, `result`, `arguments`, `variadic-from` |
 | `[[goroutine-fanout]]` | `goroutine_fanout` | `package`, `max-static` |
 | `[[forbidden-types]]` | none (native) | `packages`, `types`, `reason` |
+| `[[denied-modules]]` | none (native) | `module`, `reason` |
 
 Unknown keys MUST fail. The reserved `adapter-roots` key MUST fail with a
 pointer to `backend-clients`. A `[[packages]]` entry MUST fail when it allows
