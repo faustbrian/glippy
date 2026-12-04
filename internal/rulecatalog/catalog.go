@@ -89,6 +89,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewProcessExitRule(),
 		rules.NewShadowedErrorRule(),
 		rules.NewShadowedPredeclaredRule(),
+		rules.NewBlankImportInLibraryRule(),
 		rules.NewEmbeddedMutexRule(),
 		rules.NewRedundantClosureRule(),
 		rules.NewResourceNotClosedRule(),
