@@ -16,7 +16,12 @@ func TestCaseFoldedLiteralMismatchReportsUnmatchableConstants(t *testing.T) {
 
 	input := `package sample
 
-import "strings"
+import (
+	"strings"
+	folding "strings"
+)
+
+func aliased(method string) bool { return folding.ToUpper(method) == "Get" }
 
 func route(method string) string {
 	switch strings.ToLower(method) {
@@ -61,6 +66,7 @@ const methodPost Method = "Post"
 		"case-folded-literal-mismatch",
 		"case-folded-literal-mismatch",
 		[]string{
+			`"Get"`,
 			`"Post"`,
 			`methodGet`,
 			`"patch"`,
@@ -71,6 +77,7 @@ const methodPost Method = "Post"
 		},
 	)
 	wantMessages := []string{
+		`constant "Get" can never equal the result of strings.ToUpper`,
 		`constant "Post" can never equal the result of strings.ToLower`,
 		`constant "GET" can never equal the result of strings.ToLower`,
 		`constant "patch" can never equal the result of strings.ToUpper`,
@@ -80,6 +87,7 @@ const methodPost Method = "Post"
 		`constant "Trace" can never equal the result of strings.ToLower`,
 	}
 	wantHelps := []string{
+		"uppercase",
 		"lowercase",
 		"lowercase",
 		"uppercase",
@@ -122,6 +130,11 @@ func (folder) ToLower(value string) string { return value }
 var dynamic = "Dynamic"
 
 func lower(value string) string { return value }
+
+func shadowed(method string) bool {
+	strings := folder{}
+	return strings.ToLower(method) == "GET"
+}
 
 func route(method string, local folder, raw []byte, other string) bool {
 	switch strings.ToLower(method) {
@@ -278,6 +291,18 @@ func TestCaseFoldedLiteralMismatchMetadata(t *testing.T) {
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
+	}
+	older, err := registry.ResolveOptions(
+		rules.ResolveOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"case-folded-literal-mismatch": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.24",
+		},
+	)
+	if err != nil || len(older) != 0 {
+		t.Fatalf("go1.24 case-folded-literal-mismatch selection = %#v, %v", older, err)
 	}
 	metadata, found := registry.Metadata("case-folded-literal-mismatch")
 	if !found ||

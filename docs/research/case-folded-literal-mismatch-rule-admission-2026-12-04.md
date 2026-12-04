@@ -15,14 +15,15 @@ case "GET":
 is dead and `GET` requests fall through unhandled. The same holds for
 `strings.ToLower(x) == "Head"`, and for `strings.ToUpper` against a constant
 with an ASCII lowercase letter. This is the Go form of clippy's
-`match_str_case` (correctness), whose or-pattern extension (#17759) was
+`match_str_case_mismatch` (correctness), whose or-pattern extension (#17759) was
 recorded in the [clippy catch-up review](clippy-catch-up-2026-12-03.md).
 
 ## Existing Coverage
 
 The compiler accepts the comparison. `go vet` and Staticcheck do not report
-it; Staticcheck SA6005 suggests `strings.EqualFold` for case-folded
-comparisons but does not prove one unmatchable. No Glippy rule covers it.
+it; Staticcheck SA6005 only flags comparisons that fold both operands, such as
+`strings.ToLower(a) == strings.ToLower(b)`, and never inspects constant
+operands or switch cases. No Glippy rule covers it.
 
 ## Contract
 
@@ -37,9 +38,9 @@ The rule reports a constant string, at its source range, when:
 Only ASCII letters decide the mismatch. `strings.ToLower` maps every ASCII
 uppercase letter and leaves other ASCII bytes alone, and no Unicode lowercase
 mapping produces an ASCII uppercase letter; the same holds in reverse for
-`ToUpper`. Non-ASCII runes are ignored because Unicode case mapping can map
-runes such as the Kelvin sign onto letters, so a mismatch decided by them
-could be wrong. Named constants and constant conversions count, because the
+`ToUpper`. Non-ASCII letters are ignored because some cased letters, such as ϒ
+(U+03D2) or ß, have no simple case mapping and survive the folding call
+unchanged, so `strings.ToLower(x) == "ϒ"` can be true. Named constants and constant conversions count, because the
 value, not the spelling, decides the comparison.
 
 ## Near Misses
@@ -47,7 +48,8 @@ value, not the spelling, decides the comparison.
 These do not report, and each has a fixture: matching-case constants, empty
 strings, digits and punctuation, non-ASCII letters of either case, variables
 and package variables, `strings.TrimSpace` and other functions, tagless
-switches, look-alike methods and local functions, concatenations of the folded
+switches, look-alike methods and local functions, a local variable that shadows the
+`strings` package, concatenations of the folded
 result, ordering comparisons, `bytes.ToLower`, `strings.ToTitle`,
 `strings.EqualFold`, `unicode.ToLower`, and a folded value stored in a variable
 before comparison.

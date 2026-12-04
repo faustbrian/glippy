@@ -21,7 +21,7 @@ func (caseFoldedLiteralMismatchRule) Metadata() Metadata {
 	return Metadata{
 		ID: "case-folded-literal-mismatch",
 		Summary: "detects constant strings compared with a case-folded value they can never equal",
-		Documentation: "The result of strings.ToLower never contains an ASCII uppercase letter, and the result of strings.ToUpper never contains an ASCII lowercase letter. A switch case or equality comparison that tests such a result against a constant string containing a letter of the other case can never match, so the branch is dead and the intended input is silently unhandled.",
+		Documentation: "The result of strings.ToLower never contains an ASCII uppercase letter, and the result of strings.ToUpper never contains an ASCII lowercase letter. A switch case or equality comparison that tests such a result against a constant string containing an ASCII letter of the other case can never match, so the branch is dead and the intended input is silently unhandled.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -30,7 +30,7 @@ func (caseFoldedLiteralMismatchRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only direct strings.ToLower and strings.ToUpper calls used as a switch tag or as one operand of == or != are recognized; values stored in variables first are not followed.",
-			"Only ASCII letters decide a mismatch, because Unicode case mapping can map other runes onto letters of either case; a constant whose only mismatched letters are outside ASCII is not reported.",
+			"Only ASCII letters decide a mismatch, because some non-ASCII cased letters, such as ϒ or ß, have no simple case mapping and survive the folding call unchanged; a constant whose only mismatched letters are outside ASCII is not reported.",
 			"No fix is offered because the intended literal, folding function, or comparison is a program decision.",
 		},
 		Examples: []Example{
