@@ -66,6 +66,7 @@ the documented compatibility policy.
 - [escaped-regexp-literal](#escaped-regexp-literal)
 - [exact-suffix-as-cutset](#exact-suffix-as-cutset)
 - [excessive-nesting](#excessive-nesting)
+- [exec-command-shell-string](#exec-command-shell-string)
 - [exec-pipe-run](#exec-pipe-run)
 - [exit-after-defer](#exit-after-defer)
 - [exported-api-documentation](#exported-api-documentation)
@@ -103,13 +104,17 @@ the documented compatibility policy.
 - [invalid-binary-write](#invalid-binary-write)
 - [invalid-build-constraint](#invalid-build-constraint)
 - [invalid-directive](#invalid-directive)
+- [invalid-listen-address](#invalid-listen-address)
 - [invalid-random-bound](#invalid-random-bound)
 - [invalid-regexp](#invalid-regexp)
 - [invalid-slog-arguments](#invalid-slog-arguments)
 - [invalid-strconv-argument](#invalid-strconv-argument)
 - [invalid-struct-tag](#invalid-struct-tag)
+- [invalid-template](#invalid-template)
 - [invalid-test-signature](#invalid-test-signature)
+- [invalid-time-parse-layout](#invalid-time-parse-layout)
 - [invalid-unmarshal-target](#invalid-unmarshal-target)
+- [invalid-url](#invalid-url)
 - [legacy-octal-literal](#legacy-octal-literal)
 - [lifecycle/cleanup-ownership](#lifecyclecleanup-ownership)
 - [lifecycle/lock-across-call](#lifecyclelock-across-call)
@@ -209,6 +214,7 @@ the documented compatibility policy.
 - [subsumed-condition](#subsumed-condition)
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
+- [swapped-seek-arguments](#swapped-seek-arguments)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
 - [tautological-comparison](#tautological-comparison)
 - [test-context-not-t-context](#test-context-not-t-context)
@@ -3440,6 +3446,54 @@ func run() { if ready { for next() { if valid() { work() } } } }
 func run() { if !ready { return }; processValid() }
 ```
 
+## exec-command-shell-string
+
+detects exec.Command program names that contain a whole command line
+
+exec.Command runs the program named by its first argument and passes the rest as arguments without a
+shell. A constant first argument such as "ls -la" names a program called "ls -la", which does not
+exist. Staticcheck reports the same mistake as SA1005.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant program names passed to exec.Command and exec.CommandContext are checked.
+- A name containing a slash or a backslash is treated as a path, which may contain spaces, and is
+  not reported.
+
+### Example: Pass arguments separately
+
+**Incorrect**
+
+```go
+exec.Command("git status")
+```
+
+**Correct**
+
+```go
+exec.Command("git", "status")
+```
+
 ## exec-pipe-run
 
 detects Cmd.Run after StdoutPipe or StderrPipe
@@ -5555,6 +5609,56 @@ package library
 package main
 ```
 
+## invalid-listen-address
+
+detects constant listen addresses without a valid port or service name
+
+http.ListenAndServe and ListenAndServeTLS need a host:port address. A constant such as "localhost"
+or "localhost:8080/" has no valid port, so the server fails to start. Staticcheck reports the same
+mistake as SA1020.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant addresses passed directly to net/http.ListenAndServe and ListenAndServeTLS are
+  checked; an address held in a local variable or a call through a function value is not, while
+  Staticcheck follows both.
+- An empty address is valid and means :http, and an empty port such as ":" is valid and picks a free
+  port. The host part is not validated.
+
+### Example: Include the port
+
+**Incorrect**
+
+```go
+http.ListenAndServe("localhost", handler)
+```
+
+**Correct**
+
+```go
+http.ListenAndServe("localhost:8080", handler)
+```
+
 ## invalid-random-bound
 
 detects random bounds that panic or always return zero
@@ -5799,6 +5903,54 @@ Field string `json:"field`
 Field string `json:"field"`
 ```
 
+## invalid-template
+
+detects constant templates with syntax errors
+
+A template parsed from a constant string with a syntax error, such as an unclosed action, fails at
+run time every time. Staticcheck reports the same mistake as SA1001.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Parse called directly on the result of text/template.New or html/template.New is checked,
+  because a template built another way may set different delimiters or functions.
+- Only syntax errors are reported; a call to a function the template does not define yet is not,
+  because Funcs may add it later.
+
+### Example: Close every template action
+
+**Incorrect**
+
+```go
+template.New("name").Parse("{{.Name}")
+```
+
+**Correct**
+
+```go
+template.New("name").Parse("{{.Name}}")
+```
+
 ## invalid-test-signature
 
 detects malformed tests, benchmarks, fuzz targets, and examples
@@ -5844,6 +5996,58 @@ func TestValue[T any](t *testing.T) {}
 
 ```go
 func TestValue(t *testing.T) {}
+```
+
+## invalid-time-parse-layout
+
+detects constant time.Parse layouts that do not describe Go's reference time
+
+time.Parse needs a layout written in Go's reference time, Mon Jan 2 15:04:05 MST 2006. A constant
+layout that cannot parse itself, such as "2006-01-02 13:04" with 13 where the 24-hour token 15
+belongs, makes every call fail. Staticcheck reports the same mistake as SA1002; time-layout covers
+only the transposed 2006-02-01 date.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant layouts passed directly to time.Parse are checked; a layout held in a local variable
+  or a call through a function value, time.ParseInLocation, and Format are not, while Staticcheck
+  follows both.
+- A layout is valid when time.Parse accepts it as its own input, after underscores become spaces and
+  Z becomes a minus sign, as in Staticcheck. A layout without any reference element, such as
+  "YYYY-MM-DD", matches itself literally and is not reported.
+
+### Example: Write the layout in the reference time
+
+**Incorrect**
+
+```go
+time.Parse("2006-01-02 13:04", value)
+```
+
+**Correct**
+
+```go
+time.Parse("2006-01-02 15:04", value)
 ```
 
 ## invalid-unmarshal-target
@@ -5892,6 +6096,52 @@ json.Unmarshal(data, value)
 
 ```go
 json.Unmarshal(data, &value)
+```
+
+## invalid-url
+
+detects constant URLs that url.Parse rejects
+
+url.Parse returns an error for a constant string that is not a valid URL, such as ":" or one with a
+control character, so every call fails. Staticcheck reports the same mistake as SA1007.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant strings passed directly to url.Parse are checked; a string held in a local variable,
+  a call through a function value, and url.ParseRequestURI are not, while Staticcheck follows both.
+
+### Example: Give the URL a scheme before the colon
+
+**Incorrect**
+
+```go
+url.Parse("://example.com")
+```
+
+**Correct**
+
+```go
+url.Parse("https://example.com")
 ```
 
 ## legacy-octal-literal
@@ -11952,6 +12202,54 @@ text := string(number)
 
 ```go
 text := fmt.Sprint(number)
+```
+
+## swapped-seek-arguments
+
+detects Seek calls that pass a whence constant as the offset
+
+io.Seeker's Seek takes the offset first and the whence value second. Passing io.SeekStart,
+io.SeekCurrent, or io.SeekEnd first seeks to a small offset from the wrong position. Staticcheck
+reports the same mistake as SA1013.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+- `swap-seek-arguments` (`suggestion`): swap the offset and whence arguments
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a first argument written as io.SeekStart, io.SeekCurrent, or io.SeekEnd is reported; a
+  literal 0, 1, or 2 or a local constant is not.
+- The method must be named Seek and have io.Seeker's signature.
+
+### Example: Pass the offset first
+
+**Incorrect**
+
+```go
+file.Seek(io.SeekStart, 0)
+```
+
+**Correct**
+
+```go
+file.Seek(0, io.SeekStart)
 ```
 
 ## sync-pool-non-pointer

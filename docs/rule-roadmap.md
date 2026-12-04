@@ -543,7 +543,12 @@ this order, with fixtures adapted from Staticcheck's own tests.
 | --- | --- | --- | --- |
 | SA4000 | `identical-operands` | suspicious | admitted, see [record](research/identical-operands-rule-admission-2026-12-04.md) |
 | SA2002 | `goroutine-test-termination` | suspicious | admitted, see [record](research/goroutine-test-termination-rule-admission-2026-12-04.md) |
-| SA1001, SA1002, SA1005, SA1007, SA1013, SA1020 | invalid constant arguments | correctness | queued |
+| SA1001 | `invalid-template` | suspicious | admitted, see [record](research/invalid-template-rule-admission-2026-12-04.md) |
+| SA1002 | `invalid-time-parse-layout` | suspicious | admitted, see [record](research/invalid-time-parse-layout-rule-admission-2026-12-04.md) |
+| SA1005 | `exec-command-shell-string` | suspicious | admitted, see [record](research/exec-command-shell-string-rule-admission-2026-12-04.md) |
+| SA1007 | `invalid-url` | suspicious | admitted, see [record](research/invalid-url-rule-admission-2026-12-04.md) |
+| SA1013 | `swapped-seek-arguments` | suspicious | admitted, see [record](research/swapped-seek-arguments-rule-admission-2026-12-04.md) |
+| SA1020 | `invalid-listen-address` | suspicious | admitted, see [record](research/invalid-listen-address-rule-admission-2026-12-04.md) |
 | SA1011, SA1023, SA1025, SA1026 | misused standard APIs | correctness | queued |
 | SA3001 | benchmark `b.N` assignment | correctness | queued |
 | SA4001, SA4008, SA4013, SA4015, SA4032, SA9004 | dead logic and typos | correctness or suspicious | queued |
