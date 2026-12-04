@@ -68,6 +68,7 @@ impossible-type-assertion	default=warn	presets=correctness	tier=types	fixes=none
 inconsistent-receiver-name	default=warn	presets=pedantic	tier=types	fixes=none
 ineffective-assignment	default=warn	presets=nursery	tier=ssa	fixes=none
 ineffective-break	default=warn	presets=correctness	tier=syntax	fixes=suggestion
+ineffective-recover	default=warn	presets=suspicious	tier=types	fixes=none
 ineffective-url-query-mutation	default=warn	presets=correctness	tier=types	fixes=none
 ineffective-value-receiver-assignment	default=warn	presets=suspicious	tier=types	fixes=none
 inefficient-io-string-write	default=warn	presets=performance	tier=types	fixes=none
