@@ -84,6 +84,7 @@ the documented compatibility policy.
 - [lifecycle/no-global-goroutine](#lifecycleno-global-goroutine)
 - [lifecycle/no-init](#lifecycleno-init)
 - [lifecycle/no-process-control](#lifecycleno-process-control)
+- [lifecycle/transaction-rollback](#lifecycletransaction-rollback)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
@@ -4053,6 +4054,75 @@ log.Fatal(err)
 
 ```go
 return fmt.Errorf("load: %w", err)
+```
+
+## lifecycle/transaction-rollback
+
+A transaction without immediate rollback ownership can remain open on early returns and failed commits.
+
+A transaction without immediate rollback ownership can remain open on early returns and failed
+commits. After the constructor error guard, immediately defer Rollback on the transaction before
+performing work.
+
+After a call to a constructor listed in transactions, the zero-based result must have its
+rollback-method deferred immediately, either right after the call or after one err != nil (or nil !=
+err) guard whose last statement is return, break, continue, or goto. Returning the transaction at
+once transfers ownership to the caller.
+
+golangci-lint sqlclosecheck remains authoritative for rows, statements, named statements, and pgx
+query results. Glippy's sql-transaction-not-completed proves database/sql completion on every path;
+this rule owns the configured immediate-defer contract, so enabling both can report one missing
+rollback twice.
+
+Configured by [lint.policy] `transactions`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The contract is structural: conditional defers, helper defers, work before the defer, and rollback
+  inside a deferred function literal are reported.
+- It does not prove that the rollback runs or succeeds.
+- Only assignment statements directly inside a {} block are checked; calls in case bodies, init
+  statements, var declarations, bare calls, field or index targets, function values, and an
+  out-of-range result are not reported.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Defer rollback before transactional work
+
+**Incorrect**
+
+```go
+tx, err := db.BeginTx(ctx, nil)
+if err != nil { return err }
+return tx.Commit()
+```
+
+**Correct**
+
+```go
+tx, err := db.BeginTx(ctx, nil)
+if err != nil { return err }
+defer tx.Rollback()
 ```
 
 ## lock-held-across-blocking-call

@@ -73,6 +73,7 @@ lifecycle/no-constructor-goroutine	default=warn	presets=policy	tier=types	fixes=
 lifecycle/no-global-goroutine	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/no-init	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/no-process-control	default=warn	presets=policy	tier=types	fixes=none
+lifecycle/transaction-rollback	default=warn	presets=policy	tier=types	fixes=none
 lock-held-across-blocking-call	default=warn	presets=suspicious	tier=control-flow	fixes=none
 lock-not-released	default=warn	presets=suspicious	tier=control-flow	fixes=none
 loop-capture	default=warn	presets=correctness	tier=types	fixes=none
