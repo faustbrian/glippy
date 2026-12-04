@@ -195,6 +195,7 @@ the documented compatibility policy.
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
 - [unchecked-rows-error](#unchecked-rows-error)
 - [unchecked-scanner-error](#unchecked-scanner-error)
+- [unchecked-split-index](#unchecked-split-index)
 - [unchecked-writer-error](#unchecked-writer-error)
 - [undocumented-must-call](#undocumented-must-call)
 - [unlock-without-lock](#unlock-without-lock)
@@ -10540,6 +10541,64 @@ return nil
 ```go
 for scanner.Scan() { consume(scanner.Bytes()) }
 return scanner.Err()
+```
+
+## unchecked-split-index
+
+detects constant indexes into split results without a length check
+
+strings.Split returns a single element when the separator is missing, and strings.Fields returns
+none for blank input, so strings.Split(header, " ")[1] or fields[0] panics with an index out of
+range on malformed input. Input that comes from a request, a file, or a carrier is exactly where the
+separator can be missing. Check the length first, or use strings.Cut, which reports whether the
+separator was found.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only strings and bytes Split, SplitN, SplitAfter, SplitAfterN, Fields, and FieldsFunc results are
+  tracked, indexed with a constant directly or through a local variable assigned once from the call;
+  indexes from 1 are reported for the split functions, which always return at least one element, and
+  from 0 for the fields functions.
+- Any len call on the variable, or a strings or bytes Contains, Count, Index, or LastIndex call on
+  the same input and separator, earlier in the function counts as a check, whether or not it guards
+  the index; a result passed to another function or reassigned is not followed, and calls with a
+  constant string argument are not reported.
+- No fix is offered because the right handling of malformed input is a program decision.
+
+### Example: Use strings.Cut
+
+**Incorrect**
+
+```go
+token := strings.Split(header, " ")[1]
+```
+
+**Correct**
+
+```go
+_, token, found := strings.Cut(header, " ")
+if !found {
+	return errMalformedHeader
+}
 ```
 
 ## unchecked-writer-error
