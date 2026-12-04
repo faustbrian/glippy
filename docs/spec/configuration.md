@@ -322,9 +322,12 @@ and typed fix validation. Every fix mode MUST reject a configured matrix before
 mutation because one source transaction cannot safely choose among
 target-dependent fixes.
 
-`analysis.targets` contributes to canonical configuration identity. Each
-individual package load and persistent cache entry MUST additionally bind its
-resolved target fields, so results from two matrix entries cannot collide.
+`analysis.targets` contributes to canonical configuration identity, but not to
+the configuration digest in analysis cache keys. Each individual
+package load and persistent cache entry MUST instead bind its resolved target
+fields, so results from two matrix entries cannot collide and adding or
+removing a target keeps the other targets' cached results. The repeatable
+`--target` flag of `lint` and `check` replaces the configured matrix.
 
 ## Organization Policy
 

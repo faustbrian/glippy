@@ -1220,3 +1220,51 @@ func TestParseFailOnSelectsOutcomeThresholdOutsideIdentity(t *testing.T) {
 		t.Fatal("Parse() accepted a non-string lint.fail-on")
 	}
 }
+
+func TestParseAnalysisTargetReadsTargetIdentity(t *testing.T) {
+	t.Parallel()
+
+	valid := map[string]config.AnalysisTarget{
+		"linux/amd64": {GOOS: "linux", GOARCH: "amd64"},
+		"windows/arm64+cgo": {GOOS: "windows", GOARCH: "arm64", CGOEnabled: true},
+		"linux/amd64+tags=race,integration,race": {
+			GOOS: "linux",
+			GOARCH: "amd64",
+			BuildTags: []string{"integration", "race"},
+		},
+		"darwin/arm64+cgo+tags=go1.26": {
+			GOOS: "darwin",
+			GOARCH: "arm64",
+			CGOEnabled: true,
+			BuildTags: []string{"go1.26"},
+		},
+	}
+	for identity, want := range valid {
+		got, err := config.ParseAnalysisTarget(identity)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf(
+				"ParseAnalysisTarget(%q) = %#v, %v; want %#v",
+				identity,
+				got,
+				err,
+				want,
+			)
+		}
+	}
+	invalid := map[string]string{
+		"linux": "must start with GOOS/GOARCH",
+		"Linux/amd64": "must start with GOOS/GOARCH",
+		"linux/": "must start with GOOS/GOARCH",
+		"linux/amd64+": "may only add +cgo and then +tags=<tags>",
+		"linux/amd64+tags=": `contains invalid tag ""`,
+		"linux/amd64+tags=a-b": `contains invalid tag "a-b"`,
+		"linux/amd64+tags=a+cgo": "may only add +cgo and then +tags=<tags>",
+		"linux/amd64+race": "may only add +cgo and then +tags=<tags>",
+	}
+	for identity, want := range invalid {
+		_, err := config.ParseAnalysisTarget(identity)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("ParseAnalysisTarget(%q) error = %v, want %q", identity, err, want)
+		}
+	}
+}
