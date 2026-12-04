@@ -368,6 +368,7 @@ rule http-response-before-error: warn (profile pedantic)
 rule http-response-body-not-closed: warn (profile pedantic)
 rule http-response-body-used-after-close: warn (profile pedantic)
 rule identical-branches: warn (profile pedantic)
+rule if-as-logical-operator: warn (profile pedantic)
 rule ignored-append-result: warn (profile pedantic)
 rule impossible-comparison: warn (profile pedantic)
 rule impossible-interface-nil-comparison: warn (profile pedantic)
@@ -463,8 +464,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/119
-type errors: enabled rules eligible=5/119
+generated files: readable; writes refused; enabled rules eligible=0/120
+type errors: enabled rules eligible=5/120
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
