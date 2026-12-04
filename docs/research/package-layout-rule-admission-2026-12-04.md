@@ -54,10 +54,11 @@ For a matching package, the rule reports:
   the first occurrence of each `deny` text, at the text.
 
 Validation rejects an invalid pattern, an empty or slash-containing name, an
-invalid `path.Match` pattern, `{package}` without a capturing pattern, a
-layout with nothing to enforce, `optional-files` or `subpackages` on an open
-layout, a contents entry with no text or empty text, and more than 1024
-entries in any list.
+invalid `path.Match` pattern, a file pattern that does not end in `.go`,
+`required-files` or `closed` on a `/...` pattern, `{package}` without a
+capturing pattern, a layout with nothing to enforce, `optional-files` or
+`subpackages` on an open layout, a contents entry with no text or empty
+text, and more than 1024 entries in any list.
 
 ## Deliberate Boundaries
 

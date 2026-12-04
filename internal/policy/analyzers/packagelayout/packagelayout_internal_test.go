@@ -122,3 +122,43 @@ func TestTestFilesAreNotPartOfTheLayout(t *testing.T) {
 		t.Fatalf("diagnostics = %#v, %v", diagnostics, err)
 	}
 }
+
+// TestTestFileDoesNotSatisfyRequiredFiles covers a test file beside a
+// production file: a_test.go must not satisfy required-files a*.go.
+func TestTestFileDoesNotSatisfyRequiredFiles(t *testing.T) {
+	t.Parallel()
+
+	fileSet := token.NewFileSet()
+	var files []*ast.File
+	for _, name := range []string{"/module/a/a_test.go", "/module/a/b.go"} {
+		file, err := parser.ParseFile(fileSet, name, "package a\n", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, file)
+	}
+	analyzer, err := New(
+		[]policy.PackageLayoutPolicy{
+			{Pattern: "example.com/a", RequiredFiles: []string{"a*.go"}},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var messages []string
+	pass := &analysis.Pass{
+		Fset: fileSet,
+		Files: files,
+		Pkg: types.NewPackage("example.com/a", "a"),
+		Report: func(diagnostic analysis.Diagnostic) {
+			messages = append(messages, diagnostic.Message)
+		},
+	}
+	if _, err := analyzer.Run(pass); err != nil {
+		t.Fatal(err)
+	}
+	want := "architecture/package-layout: package example.com/a has no file matching a*.go, as layout example.com/a requires"
+	if len(messages) != 1 || messages[0] != want {
+		t.Fatalf("messages = %q, want %q", messages, want)
+	}
+}
