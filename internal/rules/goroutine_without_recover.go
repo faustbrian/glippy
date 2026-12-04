@@ -39,7 +39,8 @@ func (goroutineWithoutRecoverRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"Only go statements that start a function literal, or a function or method declared in the same package, are checked; goroutines started through other packages, function values, errgroup.Group.Go, or similar helpers are not.",
-			"Only the leading defer statements of the goroutine body count, because a panic before a defer is registered is not contained; declarations and assignments of constants, names, function literals, composite literals, and non-pointer fields may come before them. A leading defer is a panic boundary when it defers a function literal that calls recover, calls a function whose name contains recover in any letter case, or calls a function declared in the same package whose body calls recover; defer recover() itself does nothing and does not count. Whether the recovering code re-panics or a helper actually recovers is not checked further.",
+			"Only the leading defer statements of the goroutine body count, because a panic before a defer is registered is not contained; declarations and assignments of constants, names, function literals, composite literals, and fields read without a pointer indirection may come before them. A leading defer is a panic boundary when it defers a function literal that calls recover, calls a function whose name contains recover in any letter case, or calls a function declared in the same package whose body calls recover; defer recover() itself does nothing and does not count. Leading defers that do not recover count only when their arguments and method receivers are evaluated without a possible panic. Whether the recovering code re-panics or a helper actually recovers is not checked further.",
+			"Defers registered before the recovering one run after it, so a panic raised while they run is not contained; this is not checked.",
 			"Test files are excluded by default; include-tests enables the same policy for tests.",
 			"No fix is offered because how to report a recovered panic is a program decision.",
 		},
@@ -198,31 +199,56 @@ func hasRecoverDefer(ctx *TypesContext, body *ast.BlockStmt) bool {
 			}
 			return false
 		}
-		if isRecoverCall(ctx.Info(), deferred.Call) {
-			continue
-		}
-		if literal, ok := ast.Unparen(deferred.Call.Fun).(*ast.FuncLit); ok {
-			if callsRecover(ctx.Info(), literal.Body) {
-				return true
-			}
-			continue
-		}
-		if name := calleeName(deferred.Call.Fun);
-			strings.Contains(strings.ToLower(name), "recover") {
+		if deferRecovers(ctx, deferred.Call) {
 			return true
 		}
-		function := staticGoroutineCallee(ctx.Info(), deferred.Call.Fun)
-		if function == nil {
-			continue
-		}
-		if declaration := packageFunctionDeclaration(ctx, function);
-			declaration != nil &&
-				declaration.Body != nil &&
-				callsRecover(ctx.Info(), declaration.Body) {
-			return true
+		if !deferEvaluationPanicFree(ctx.Info(), deferred.Call) {
+			return false
 		}
 	}
 	return false
+}
+
+// deferRecovers reports whether the deferred call is a panic boundary.
+func deferRecovers(ctx *TypesContext, call *ast.CallExpr) bool {
+	if isRecoverCall(ctx.Info(), call) {
+		return false
+	}
+	if literal, ok := ast.Unparen(call.Fun).(*ast.FuncLit); ok {
+		return callsRecover(ctx.Info(), literal.Body)
+	}
+	if name := calleeName(call.Fun); strings.Contains(strings.ToLower(name), "recover") {
+		return true
+	}
+	function := staticGoroutineCallee(ctx.Info(), call.Fun)
+	if function == nil {
+		return false
+	}
+	declaration := packageFunctionDeclaration(ctx, function)
+	return declaration != nil &&
+		declaration.Body != nil &&
+		callsRecover(ctx.Info(), declaration.Body)
+}
+
+// deferEvaluationPanicFree reports whether a defer statement evaluates its
+// function value, method receiver, and arguments without a possible panic.
+// Go evaluates them when the defer statement runs, before a later recovering
+// defer is registered.
+func deferEvaluationPanicFree(info *types.Info, call *ast.CallExpr) bool {
+	for _, argument := range call.Args {
+		if !panicFreeExpression(info, argument) {
+			return false
+		}
+	}
+	function := ast.Unparen(call.Fun)
+	if selector, ok := function.(*ast.SelectorExpr); ok {
+		if selection := info.Selections[selector];
+			selection != nil && selection.Kind() == types.MethodVal {
+			return !methodValueDereferences(selection) &&
+				panicFreeExpression(info, selector.X)
+		}
+	}
+	return staticGoroutineCallee(info, function) != nil || panicFreeExpression(info, function)
 }
 
 // panicFreeSetup reports whether the statement only declares or assigns local
@@ -268,7 +294,10 @@ func panicFreeSetup(info *types.Info, statement ast.Stmt) bool {
 
 // panicFreeExpression reports whether evaluating the expression cannot
 // panic: constants, names, function literals, composite literals of such
-// values, their addresses, and fields read without a pointer indirection.
+// values, their addresses, and fields read without a pointer indirection. A
+// map literal's keys must be such values too, and a key of an interface key
+// type must be a constant or of a comparable non-interface type, because
+// hashing an incomparable dynamic value panics.
 func panicFreeExpression(info *types.Info, expression ast.Expr) bool {
 	expression = ast.Unparen(expression)
 	if info.Types[expression].Value != nil {
@@ -278,8 +307,12 @@ func panicFreeExpression(info *types.Info, expression ast.Expr) bool {
 	case *ast.Ident, *ast.BasicLit, *ast.FuncLit:
 		return true
 	case *ast.CompositeLit:
+		mapType, _ := info.TypeOf(value).Underlying().(*types.Map)
 		for _, element := range value.Elts {
 			if pair, ok := element.(*ast.KeyValueExpr); ok {
+				if mapType != nil && !panicFreeMapKey(info, mapType, pair.Key) {
+					return false
+				}
 				element = pair.Value
 			}
 			if !panicFreeExpression(info, element) {
@@ -301,6 +334,36 @@ func panicFreeExpression(info *types.Info, expression ast.Expr) bool {
 	default:
 		return false
 	}
+}
+
+// methodValueDereferences reports whether evaluating a method value follows
+// a pointer, which panics when the pointer is nil. Selection.Indirect is true
+// for any pointer operand, even when the method takes that pointer as its
+// receiver, so a direct pointer-receiver method is checked separately.
+func methodValueDereferences(selection *types.Selection) bool {
+	if _, pointer := selection.Recv().Underlying().(*types.Pointer); !pointer {
+		return selection.Indirect()
+	}
+	if len(selection.Index()) > 1 {
+		return true
+	}
+	signature, _ := selection.Obj().Type().(*types.Signature)
+	if signature == nil || signature.Recv() == nil {
+		return true
+	}
+	_, pointerReceiver := signature.Recv().Type().Underlying().(*types.Pointer)
+	return !pointerReceiver
+}
+
+func panicFreeMapKey(info *types.Info, mapType *types.Map, key ast.Expr) bool {
+	if !panicFreeExpression(info, key) {
+		return false
+	}
+	if !types.IsInterface(mapType.Key()) || info.Types[ast.Unparen(key)].Value != nil {
+		return true
+	}
+	keyType := info.TypeOf(key)
+	return keyType != nil && !types.IsInterface(keyType) && types.Comparable(keyType)
 }
 
 func calleeName(expression ast.Expr) string {

@@ -166,6 +166,124 @@ fail:
 	}
 }
 
+func TestHTTPErrorWithoutReturnFollowsFieldsFallthroughsBreaksAndClosures(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "net/http"
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func embeddedField(w http.ResponseWriter) {
+	rec := &statusRecorder{ResponseWriter: w}
+	http.Error(rec, "embedded", http.StatusBadRequest)
+	_, _ = rec.ResponseWriter.Write([]byte("embedded"))
+}
+
+func emptyCaseFallthrough(w http.ResponseWriter, mode int) {
+	switch mode {
+	case 1:
+		http.Error(w, "empty", http.StatusBadRequest)
+		fallthrough
+	case 2:
+	case 3:
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	w.WriteHeader(http.StatusTeapot)
+}
+
+func chainedFallthroughUse(w http.ResponseWriter, mode int, count int) {
+	switch mode {
+	case 1:
+		http.Error(w, "chained", http.StatusBadRequest)
+		fallthrough
+	case 2:
+		count++
+		fallthrough
+	case 3:
+		w.WriteHeader(http.StatusAccepted + count)
+	}
+}
+
+func labeledBreak(w http.ResponseWriter, items []string) {
+outer:
+	for _, item := range items {
+		switch item {
+		case "":
+			http.Error(w, "labeled", http.StatusBadRequest)
+			break outer
+		}
+	}
+	w.WriteHeader(http.StatusCreated)
+}
+
+func closureOnce(mux *http.ServeMux) {
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "closure", http.StatusBadRequest)
+		w.WriteHeader(http.StatusPartialContent)
+	})
+}
+`
+	result := runOnePedanticRule(t, "http-error-without-return", input)
+	// Each pair is the http.Error call and the later use; the name of the
+	// writer starts the use.
+	want := [][2]string{
+		{
+			"http.Error(rec, \"embedded\", http.StatusBadRequest)",
+			"rec.ResponseWriter.Write",
+		},
+		{
+			"http.Error(w, \"empty\", http.StatusBadRequest)",
+			"w.WriteHeader(http.StatusTeapot)",
+		},
+		{
+			"http.Error(w, \"chained\", http.StatusBadRequest)",
+			"w.WriteHeader(http.StatusAccepted",
+		},
+		{
+			"http.Error(w, \"labeled\", http.StatusBadRequest)",
+			"w.WriteHeader(http.StatusCreated)",
+		},
+		{
+			"http.Error(w, \"closure\", http.StatusBadRequest)",
+			"w.WriteHeader(http.StatusPartialContent)",
+		},
+	}
+	names := []string{"rec", "w", "w", "w", "w"}
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != len(want) {
+		t.Fatalf("http-error-without-return result = %#v", result)
+	}
+	for index, diagnostic := range diagnostics {
+		start := strings.Index(input, want[index][0])
+		related := strings.Index(input, want[index][1])
+		if start < 0 ||
+			related < 0 ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(want[index][0]) ||
+			diagnostic.Message !=
+				"the handler keeps using " +
+					names[index] +
+					" after http.Error has written the error response" ||
+			len(diagnostic.Related) != 1 ||
+			diagnostic.Related[0].Range.Start != related ||
+			diagnostic.Related[0].Range.End != related + len(names[index]) {
+			t.Fatalf(
+				"http-error-without-return diagnostic[%d] (want %d %d) = %#v",
+				index,
+				start,
+				related,
+				diagnostic,
+			)
+		}
+	}
+}
+
 func TestHTTPErrorWithoutReturnIgnoresReturnedAndUnrelatedShapes(t *testing.T) {
 	t.Parallel()
 

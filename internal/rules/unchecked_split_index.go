@@ -28,8 +28,8 @@ func (uncheckedSplitIndexRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only strings and bytes Split, SplitN, SplitAfter, SplitAfterN, Fields, and FieldsFunc results whose input is not a constant are tracked, indexed with a constant directly or through a variable whose last assignment before the index is such a call. Indexes from 1 are reported for the split functions, which return at least one part for a non-empty separator and a non-zero count, and from 0 for the fields functions, an empty separator, and a zero count. Slice expressions are not checked.",
-			"Any len or cap call on the variable, or a strings or bytes Contains, Count, Index, or LastIndex call on the same input and separator, earlier in the function counts as a check, whether or not it guards the index; so does passing the variable to another function before the index.",
+			"Only strings and bytes Split, SplitN, SplitAfter, SplitAfterN, Fields, and FieldsFunc results whose input is not a constant are tracked, indexed with a constant directly or through a variable whose last assignment statement that ends before the index is such a call. Indexes from 1 are reported for the split functions, which return at least one part for a non-empty separator and a non-zero count, and from 0 for the fields functions, a constant empty separator and a constant zero count. Slice expressions are not checked.",
+			"Any len or cap call on the variable, or passing it to another function, between the variable's last assignment and the index counts as a check, whether or not it guards the index; so does a strings or bytes Contains, Count, Index, or LastIndex call on the same input and separator anywhere earlier in the function.",
 			"No fix is offered because the right handling of malformed input is a program decision.",
 		},
 		Examples: []Example{
@@ -77,12 +77,15 @@ func (uncheckedSplitIndexRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 	) {
 		positions[object] = append(positions[object], position)
 	}
-	record := func(identifier *ast.Ident, value ast.Expr) {
+	// record notes an assignment at the end of its statement, so an index
+	// inside the statement reads the value from the earlier assignment and
+	// a check inside it does not count for the new value.
+	record := func(identifier *ast.Ident, value ast.Expr, end token.Pos) {
 		object := info.ObjectOf(identifier)
 		if object == nil {
 			return
 		}
-		assignment := splitAssignment{position: identifier.Pos()}
+		assignment := splitAssignment{end: end}
 		if value != nil && splitFunction(info, value) != "" {
 			assignment.call, _ = ast.Unparen(value).(*ast.CallExpr)
 		}
@@ -102,7 +105,7 @@ func (uncheckedSplitIndexRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 					if len(value.Lhs) == len(value.Rhs) {
 						assigned = value.Rhs[index]
 					}
-					record(identifier, assigned)
+					record(identifier, assigned, value.End())
 				}
 			case *ast.ValueSpec:
 				if len(value.Values) == 0 {
@@ -113,7 +116,7 @@ func (uncheckedSplitIndexRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 					if len(value.Values) == len(value.Names) {
 						assigned = value.Values[index]
 					}
-					record(name, assigned)
+					record(name, assigned, value.End())
 				}
 			case *ast.CallExpr:
 				if key := separatorSearchKey(info, value); key != "" {
@@ -138,15 +141,15 @@ func (uncheckedSplitIndexRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 			}
 		},
 	)
-	// between reports whether one of the positions lies after the value's
-	// assignment and before its index.
+	// between reports whether one of the positions lies after the end of
+	// the value's assignment and before its index.
 	between := func(
 		positions map[types.Object][]token.Pos,
 		object types.Object,
 		start, end token.Pos,
 	) bool {
 		for _, position := range positions[object] {
-			if start < position && position < end {
+			if start <= position && position < end {
 				return true
 			}
 		}
@@ -176,19 +179,19 @@ func (uncheckedSplitIndexRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 					return
 				}
 				object := info.Uses[identifier]
-				// The value indexed is the one from the last assignment before
-				// the index, and it must be a split call with nothing that
-				// could have validated it in between.
+				// The value indexed is the one from the last assignment whose
+				// statement ends before the index, and it must be a split call
+				// with nothing that could have validated it in between.
 				var last *splitAssignment
 				for current := range assignments[object] {
-					if assignments[object][current].position < index.Pos() {
+					if assignments[object][current].end <= index.Pos() {
 						last = &assignments[object][current]
 					}
 				}
 				if last == nil ||
 					last.call == nil ||
-					between(checked, object, last.position, index.Pos()) ||
-					between(escaped, object, last.position, index.Pos()) {
+					between(checked, object, last.end, index.Pos()) ||
+					between(escaped, object, last.end, index.Pos()) {
 					return
 				}
 				call = last.call
@@ -228,10 +231,10 @@ func (uncheckedSplitIndexRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 	return findings, nil
 }
 
-// splitAssignment is one assignment of a variable, with the split call when
-// the assigned value is one.
+// splitAssignment is one assignment of a variable, ending where its
+// statement ends, with the split call when the assigned value is one.
 type splitAssignment struct {
-	position token.Pos
+	end token.Pos
 	call *ast.CallExpr
 }
 
@@ -286,18 +289,39 @@ func splitKey(info *types.Info, call *ast.CallExpr) string {
 }
 
 // operandKey renders an expression with each identifier replaced by the
-// identity of the object it names, so shadowed variables differ.
+// identity of the object it names, so shadowed variables differ. Every other
+// node is rendered with its type, its operator, which slice bounds and
+// whether a call spreads its last argument, and a closing marker, so distinct
+// expressions such as a[b:] and a[:b], or f(g(a), b) and f(g(a, b)), differ.
 func operandKey(info *types.Info, expression ast.Expr) string {
 	var key []byte
 	ast.Inspect(
 		expression,
 		func(node ast.Node) bool {
 			switch value := node.(type) {
+			case nil:
+				key = append(key, ')')
+				return false
 			case *ast.Ident:
-				key = fmt.Appendf(key, "%s@%p;", value.Name, info.ObjectOf(value))
+				key = fmt.Appendf(key, "%s@%p;(", value.Name, info.ObjectOf(value))
 			case *ast.BasicLit:
-				key = fmt.Appendf(key, "%s;", value.Value)
-			case ast.Expr:
+				key = fmt.Appendf(key, "%s;(", value.Value)
+			case *ast.BinaryExpr:
+				key = fmt.Appendf(key, "%T%s(", value, value.Op)
+			case *ast.UnaryExpr:
+				key = fmt.Appendf(key, "%T%s(", value, value.Op)
+			case *ast.SliceExpr:
+				key = fmt.Appendf(
+					key,
+					"%T[%t:%t:%t](",
+					value,
+					value.Low != nil,
+					value.High != nil,
+					value.Max != nil,
+				)
+			case *ast.CallExpr:
+				key = fmt.Appendf(key, "%T...%t(", value, value.Ellipsis.IsValid())
+			default:
 				key = fmt.Appendf(key, "%T(", value)
 			}
 			return true

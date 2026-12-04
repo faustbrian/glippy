@@ -115,6 +115,41 @@ func generics(b box[int]) {
 	go b.run()
 	go work[int](9)
 }
+
+func mapKeys(values []int, key any) {
+	go func() {
+		seen := map[int]bool{values[0]: true}
+		defer func() { _ = recover() }()
+		process(len(seen))
+	}()
+	go func() {
+		seen := map[any]bool{key: true}
+		defer func() { _ = recover() }()
+		process(len(seen))
+	}()
+}
+
+type service struct{ wait sync.WaitGroup }
+
+func (service) stop() {}
+
+func riskyDefers(values []int, s *service) {
+	go func() {
+		defer process(values[0])
+		defer func() { _ = recover() }()
+		process(10)
+	}()
+	go func() {
+		defer s.wait.Done()
+		defer func() { _ = recover() }()
+		process(11)
+	}()
+	go func() {
+		defer s.stop()
+		defer func() { _ = recover() }()
+		process(12)
+	}()
+}
 `
 	result := runOnePedanticRule(t, "goroutine-without-recover", input)
 	want := []string{
@@ -131,6 +166,11 @@ func generics(b box[int]) {
 		"go func()",
 		"go b.run",
 		"go work[int]",
+		"go func()",
+		"go func()",
+		"go func()",
+		"go func()",
+		"go func()",
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -170,6 +210,7 @@ func TestGoroutineWithoutRecoverIgnoresProtectedAndUnknownGoroutines(t *testing.
 import (
 	"errors"
 	"log"
+	"sync"
 )
 
 type guard struct{}
@@ -256,6 +297,21 @@ func leadingDefers(done func()) {
 
 func namedProtected() {
 	go protectedRun()
+}
+
+type pool struct{}
+
+func (*pool) release(int) {}
+
+func safeDefers(wait *sync.WaitGroup, p *pool, name string, size int) {
+	go func() {
+		counts := map[string]int{"a": size, name: 1}
+		keys := map[any]int{name: 1, 2: size}
+		defer wait.Done()
+		defer p.release(size)
+		defer func() { _ = recover() }()
+		process(counts[name] + keys[name])
+	}()
 }
 
 func unknown(fn func(), err error) {

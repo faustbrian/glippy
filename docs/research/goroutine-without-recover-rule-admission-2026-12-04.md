@@ -43,8 +43,15 @@ and none of the body's leading `defer` statements defers:
 Leading means before the first statement that could panic: declarations and
 assignments of constants, names, function literals, composite literals of
 those, their addresses, and fields read without a pointer indirection may
-come first. A defer after any other statement does not count, because a panic
-before it is registered is not contained. `defer recover()` does nothing,
+come first. A map literal's keys must be such values too, and a key of an
+interface key type must be a constant or have a comparable non-interface
+type, because hashing an incomparable dynamic value panics. Defers before the
+recovering one count only when their function value, method receiver, and
+arguments are such values, with no pointer followed to reach the method,
+because Go evaluates them when the defer statement runs. A defer after any
+other statement does not count, because a panic before it is registered is
+not contained. Defers registered before the recovering one run after it, so a
+panic while they run is not contained; that is not checked. `defer recover()` does nothing,
 because `recover` only stops a panic when a deferred function calls it, so it
 does not count either. Whether recovering code re-panics, or a helper whose
 name contains `recover` actually recovers, is not checked further.
@@ -59,12 +66,16 @@ These do not report, and each has a fixture: a deferred literal that recovers;
 deferred helpers named `recoverPanic` and `Recover`; a deferred package helper
 that calls `recover` under another name, including a method of a generic
 type; a named package function in another file whose body defers a recover;
-panic-free setup before the defer; other defers before the recovering one;
+panic-free setup before the defer, including map literals with constant,
+name, and comparable keys; other defers before the recovering one, including
+pointer-receiver methods on pointer names;
 function values, calls returning functions, and functions from other
 packages. Reported shapes include deferred calls that do not recover, a
 recover nested one function deeper or in a helper called from the deferred
 literal, `defer recover()`, a defer inside a branch or after the work or after
-setup that can panic, named functions, methods, generic methods, and explicit
+setup that can panic, a map literal key that can panic or hashes an interface
+value, an earlier defer whose argument can panic or whose method value
+follows a pointer, named functions, methods, generic methods, and explicit
 instantiations without a defer, and literals with arguments.
 
 ## False-Positive Boundary
