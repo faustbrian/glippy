@@ -21,6 +21,7 @@ the documented compatibility policy.
 - [blank-error-discard](#blank-error-discard)
 - [buffer-string-conversion](#buffer-string-conversion)
 - [busy-select-loop](#busy-select-loop)
+- [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [channel-used-after-close](#channel-used-after-close)
 - [context-background](#context-background)
 - [context-cancel-leak](#context-cancel-leak)
@@ -817,6 +818,58 @@ for {
 		consume(value)
 	}
 }
+```
+
+## case-folded-literal-mismatch
+
+detects constant strings compared with a case-folded value they can never equal
+
+The result of strings.ToLower never contains an ASCII uppercase letter, and the result of
+strings.ToUpper never contains an ASCII lowercase letter. A switch case or equality comparison that
+tests such a result against a constant string containing an ASCII letter of the other case can never
+match, so the branch is dead and the intended input is silently unhandled.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `switch-stmt`, `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct strings.ToLower and strings.ToUpper calls used as a switch tag or as one operand of ==
+  or != are recognized; values stored in variables first are not followed.
+- Only ASCII letters decide a mismatch, because some non-ASCII cased letters, such as ϒ or ß, have
+  no simple case mapping and survive the folding call unchanged; a constant whose only mismatched
+  letters are outside ASCII is not reported.
+- No fix is offered because the intended literal, folding function, or comparison is a program
+  decision.
+
+### Example: Compare with a lowercase literal
+
+**Incorrect**
+
+```go
+switch strings.ToLower(method) { case "GET": return read() }
+```
+
+**Correct**
+
+```go
+switch strings.ToLower(method) { case "get": return read() }
 ```
 
 ## channel-used-after-close
