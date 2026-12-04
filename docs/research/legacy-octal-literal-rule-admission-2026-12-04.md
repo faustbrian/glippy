@@ -33,8 +33,8 @@ starts with `0` followed by a digit `0` to `7` or an underscore, such as
 
 These do not report, and each has a fixture: `0`, `0o` and `0O` literals
 including `0o_600`, hexadecimal and binary literals in either case,
-floating-point literals including `00.5` and `0e1`, imaginary literals
-including `0123i`, which Go reads as decimal, decimal literals with
+floating-point literals including `00.5`, `09.5`, and `0e1`, imaginary
+literals including `0123i` and `0_7i`, which Go reads as decimal, decimal literals with
 underscores, strings, and runes.
 
 ## False-Positive Boundary
@@ -73,5 +73,8 @@ benchmark is `BenchmarkLegacyOctalLiteralFileAnalysis`.
 
 ## Compatibility
 
-This is a new rule in the style preset, which is opt-in, and does not change
-the default preset or any existing rule, so it is a minor change.
+This is a new rule in the style preset and does not change the default
+preset or any existing rule, so it is a minor change. The `style` preset is
+not part of the default preset; the curated strict and pedantic profiles,
+which enable `style`, now include the rule, so repositories on those profiles
+see new warnings.
