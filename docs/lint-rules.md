@@ -9239,10 +9239,10 @@ None.
   calls, or in a literal bound to a variable before it is passed to synctest.Test, is still
   reported.
 - A sleep inside a polling loop of the test function, a for loop with a condition or any for or
-  range loop whose body can break, return, or goto out of it, is not reported, because it paces a
-  loop that waits for a condition; whether that loop has a deadline is not checked, and a table loop
-  that exits early hides its sleeps too. Other waits on wall-clock time, such as receiving from
-  time.After or a time.Ticker, are not reported either.
+  range loop whose body can leave it early with a return, a break, or a labelled continue or goto,
+  is not reported, because it paces a loop that waits for a condition; whether that loop has a
+  deadline is not checked, and a table loop that exits early hides its sleeps too. Other waits on
+  wall-clock time, such as receiving from time.After or a time.Ticker, are not reported either.
 - No fix is offered because what the test should wait for is a test decision.
 
 ### Example: Wait for the event instead of sleeping

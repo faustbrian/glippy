@@ -30,7 +30,7 @@ func (sleepInTestRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only _test.go files are checked, and only direct calls to time.Sleep, not calls through a function value such as sleep := time.Sleep, made directly by a function or function literal with a *testing.T, *testing.F, or testing.TB parameter, such as a test, a subtest, a fuzz target, or a test helper. Sleeps started by a go statement or made in goroutines, handlers, fakes, and other function literals without a testing parameter simulate work rather than wait for it and are not reported, nor are sleeps in benchmarks, which usually model the measured work.",
 			"Sleeps inside a function literal passed directly to synctest.Test, at any depth, are not reported, because they advance the bubble's fake clock. A sleep in a helper that only a synctest bubble calls, or in a literal bound to a variable before it is passed to synctest.Test, is still reported.",
-			"A sleep inside a polling loop of the test function, a for loop with a condition or any for or range loop whose body can break, return, or goto out of it, is not reported, because it paces a loop that waits for a condition; whether that loop has a deadline is not checked, and a table loop that exits early hides its sleeps too. Other waits on wall-clock time, such as receiving from time.After or a time.Ticker, are not reported either.",
+			"A sleep inside a polling loop of the test function, a for loop with a condition or any for or range loop whose body can leave it early with a return, a break, or a labelled continue or goto, is not reported, because it paces a loop that waits for a condition; whether that loop has a deadline is not checked, and a table loop that exits early hides its sleeps too. Other waits on wall-clock time, such as receiving from time.After or a time.Ticker, are not reported either.",
 			"No fix is offered because what the test should wait for is a test decision.",
 		},
 		Examples: []Example{
@@ -139,27 +139,59 @@ func sleepWaitsInTest(info *types.Info, stack []ast.Node) bool {
 	return false
 }
 
-// loopExits reports whether a loop body can leave the loop early with a
-// break, return, or goto outside nested function literals, the shape of a
-// loop that polls until a condition holds.
+// loopExits reports whether a loop body can leave the loop early, the shape
+// of a loop that polls until a condition holds: a return, an unlabelled
+// break outside nested loops, switches, and selects, or a break, continue,
+// or goto to a label outside the body. Nested function literals are
+// skipped.
 func loopExits(body *ast.BlockStmt) bool {
-	found := false
+	inside := make(map[string]bool)
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
-			switch value := node.(type) {
-			case *ast.FuncLit:
-				return false
-			case *ast.ReturnStmt:
-				found = true
-			case *ast.BranchStmt:
-				if value.Tok == token.BREAK || value.Tok == token.GOTO {
-					found = true
-				}
+			if labeled, ok := node.(*ast.LabeledStmt); ok {
+				inside[labeled.Label.Name] = true
 			}
-			return !found
+			_, literal := node.(*ast.FuncLit)
+			return !literal
 		},
 	)
+	found := false
+	var walk func(node ast.Node, nested bool)
+	walk = func(node ast.Node, nested bool) {
+		ast.Inspect(
+			node,
+			func(child ast.Node) bool {
+				if found || child == nil {
+					return false
+				}
+				switch value := child.(type) {
+				case *ast.FuncLit:
+					return false
+				case *ast.ReturnStmt:
+					found = true
+				case *ast.BranchStmt:
+					if value.Label != nil {
+						found = value.Tok != token.FALLTHROUGH &&
+							!inside[value.Label.Name]
+					} else {
+						found = value.Tok == token.BREAK && !nested
+					}
+				case *ast.ForStmt,
+					*ast.RangeStmt,
+					*ast.SwitchStmt,
+					*ast.TypeSwitchStmt,
+					*ast.SelectStmt:
+					if child != node {
+						walk(child, true)
+						return false
+					}
+				}
+				return !found
+			},
+		)
+	}
+	walk(body, false)
 	return found
 }
 

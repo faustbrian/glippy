@@ -34,6 +34,22 @@ func TestWorker(t *testing.T) {
 	for range 3 {
 		clock.Sleep(clock.Hour)
 	}
+	for _, name := range []string{"a", ""} {
+		clock.Sleep(2 * clock.Hour)
+		for _, part := range name {
+			if part == ' ' {
+				break
+			}
+		}
+		switch name {
+		case "":
+			break
+		}
+	inner:
+		for range 2 {
+			break inner
+		}
+	}
 }
 
 func FuzzWorker(f *testing.F) {
@@ -67,6 +83,7 @@ func aliased(t T) { clock.Sleep(clock.Millisecond) }
 			"clock.Sleep(clock.Microsecond)",
 			"clock.Sleep(clock.Nanosecond)",
 			"clock.Sleep(clock.Hour)",
+			"clock.Sleep(2 * clock.Hour)",
 			"clock.Sleep(clock.Minute)",
 			"clock.Sleep(clock.Millisecond)",
 			"clock.Sleep(clock.Millisecond)",
@@ -171,6 +188,19 @@ func TestPolls(t *testing.T) {
 }
 
 func ready() bool { return true }
+
+func TestTable(t *testing.T) {
+outer:
+	for _, name := range []string{"a"} {
+		for range 10 {
+			if name != "" {
+				continue outer
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatal("not ready")
+	}
+}
 `
 	result := runSleepInTest(
 		t,
