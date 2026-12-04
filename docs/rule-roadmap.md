@@ -538,6 +538,8 @@ IDs Glippy's rules cite. None is fully covered by an existing rule; for
 SA2002, `testing-goroutine-call` only reports goroutines started in
 functions with a `*testing.T` or `*testing.B` parameter. Each is ported in
 this order, with fixtures adapted from Staticcheck's own tests.
+DEVELOP-6525 extends the queue with the remaining ST1015, ST1017, ST1021
+and ST1023.
 
 | Check | Candidate | Group | Status |
 | --- | --- | --- | --- |
@@ -566,6 +568,7 @@ this order, with fixtures adapted from Staticcheck's own tests.
 | ST1011 | `duration-unit-suffix` | style | admitted, see [record](research/duration-unit-suffix-rule-admission-2026-12-04.md) |
 | ST1013 | `http-status-literal` | style | admitted, see [record](research/http-status-literal-rule-admission-2026-12-04.md) |
 | ST1018 | `invisible-character-literal` | style | admitted, see [record](research/invisible-character-literal-rule-admission-2026-12-04.md) |
+| ST1015 | `default-case-position` | style | admitted, see [record](research/default-case-position-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 
