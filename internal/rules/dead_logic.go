@@ -216,7 +216,7 @@ func (pointlessIntegerRoundingRule) Metadata() Metadata {
 			"Only a conversion written directly as the first argument is reported; a converted value stored in a variable first is not, while Staticcheck follows it.",
 			"A constant conversion such as float64(3) is not reported.",
 			"A type parameter counts as an integer only when every term of its constraint, including terms of embedded constraints, is an integer type.",
-			"A converted integer division, as in math.Ceil(float64(a / b)), is left to integer-division-before-conversion, which reports the division itself.",
+			"A converted division of two basic integer types, as in math.Ceil(float64(a / b)), is left to integer-division-before-conversion, which reports the division itself; a division of type parameters or an exact constant quotient is still reported here.",
 		},
 		Examples: []Example{
 			{
