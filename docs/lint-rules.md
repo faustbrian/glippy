@@ -115,6 +115,7 @@ the documented compatibility policy.
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-sum-type-case](#missing-sum-type-case)
+- [mixed-atomic-access](#mixed-atomic-access)
 - [mixed-receiver-type](#mixed-receiver-type)
 - [money/no-float-amount](#moneyno-float-amount)
 - [must-use-result](#must-use-result)
@@ -6000,6 +6001,63 @@ switch shape.(type) {
 case Circle:
 case Square:
 }
+```
+
+## mixed-atomic-access
+
+detects fields and variables accessed both atomically and directly
+
+A variable updated with sync/atomic functions must be read and written only through sync/atomic. A
+plain read or write of the same field elsewhere is a data race: it can observe a torn or stale
+value, and the race detector reports it only when a test happens to run both accesses at once. Use
+the atomic functions for every access, or better, change the field to a sync/atomic type such as
+atomic.Int64, whose methods make a plain access impossible.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only struct fields and package-level variables whose address is passed directly, as &x.f or &v, to
+  a sync/atomic function in the same package are tracked; values reached through pointers stored
+  elsewhere or helpers are not.
+- Every other read or write of the same field or variable in the package is reported, including
+  initialization before the value is shared, which needs the atomic functions too or a reasoned
+  suppression; struct literal keys, which name a field without reading it, other address-of
+  expressions, and unsafe.Offsetof or Sizeof arguments are not reported.
+- Fields of types declared in other packages are compared only within the analyzed package.
+- No fix is offered; converting the field to a sync/atomic type changes its API.
+
+### Example: Read an atomically updated counter atomically
+
+**Incorrect**
+
+```go
+atomic.AddInt64(&s.hits, 1)
+return s.hits
+```
+
+**Correct**
+
+```go
+atomic.AddInt64(&s.hits, 1)
+return atomic.LoadInt64(&s.hits)
 ```
 
 ## mixed-receiver-type
