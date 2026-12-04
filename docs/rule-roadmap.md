@@ -486,8 +486,8 @@ production code unless noted.
 | 2 | `log-and-return-error` | Uber, Google, Cheney | suspicious | 0; admitted to suspicious, see [record](research/log-and-return-error-rule-admission-2026-12-04.md) |
 | 3 | `ineffective-recover` | Effective Go | correctness | 0 |
 | 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21 |
-| 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77 |
-| 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound |
+| 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77; admitted to style, see [record](research/context-not-first-parameter-rule-admission-2026-12-04.md) |
+| 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound; admitted to pedantic, see [record](research/pointer-to-reference-type-rule-admission-2026-12-04.md) |
 | 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49 |
 | 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests |
 | 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only |
@@ -507,7 +507,7 @@ adopts. These candidates rank after the shortlist above:
 | 15 | `timer-channel-len` | `go/references/concurrency.md` | correctness | 0; admitted to suspicious, see [record](research/timer-channel-len-rule-admission-2026-12-04.md) |
 | 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main`; admitted, see [record](research/exit-after-defer-rule-admission-2026-12-04.md) |
 | 17 | `obsolete-timer-drain` | `go/references/concurrency.md` | style | 4, plus 2 test; admitted, see [record](research/obsolete-timer-drain-rule-admission-2026-12-04.md) |
-| 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3 |
+| 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3; admitted, see [record](research/duplicated-sentinel-error-rule-admission-2026-12-04.md) |
 | 19 | `modernize` adapter | `go/SKILL.md`, `go/references/*.md` | migration | 1,368, upper bound |
 
 go-skills also rejects `internal/` in applications, layer-named packages,

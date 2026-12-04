@@ -1,0 +1,148 @@
+// Package deniedmodule reports imports of packages that belong to a denied
+// module.
+package deniedmodule
+
+import (
+	"errors"
+	"fmt"
+	"go/ast"
+	"strings"
+
+	modulepath "golang.org/x/mod/module"
+	"golang.org/x/tools/go/analysis"
+
+	"github.com/faustbrian/glippy/internal/policy"
+	shared "github.com/faustbrian/glippy/internal/policy/upstream/analysis"
+)
+
+const ruleID = "architecture/module-dependency-deny"
+
+// maxEntries bounds the configured denied modules.
+const maxEntries = 1024
+
+// Rule is the stable metadata for denied module dependencies.
+var Rule = shared.Rule{
+	ID: ruleID,
+	Category: shared.CategoryArchitecture,
+	Severity: shared.SeverityError,
+	DefaultStatus: shared.StatusAdvisory,
+	Rationale: "Importing a package from a denied module brings back code the project decided not to depend on.",
+	Remediation: "Replace the import with the alternative the reason names.",
+	IntroducedVersion: "1.2.0",
+}
+
+type deniedModule struct {
+	path string
+	reason string
+}
+
+// contains reports whether packagePath belongs to the module. A path that
+// continues the module path with a major-version element, such as
+// example.com/m/v2 under example.com/m, belongs to another module.
+func (m deniedModule) contains(packagePath string) bool {
+	if packagePath == m.path {
+		return true
+	}
+	rest, found := strings.CutPrefix(packagePath, m.path + "/")
+	if !found {
+		return false
+	}
+	first, _, _ := strings.Cut(rest, "/")
+	return !majorVersion(first)
+}
+
+// majorVersion reports whether a path element is a Go module major-version
+// suffix, v2 or later.
+func majorVersion(element string) bool {
+	digits, ok := strings.CutPrefix(element, "v")
+	if !ok || digits == "" || digits[0] == '0' || digits == "1" {
+		return false
+	}
+	return !strings.ContainsFunc(
+		digits,
+		func(digit rune) bool {
+			return digit < '0' || digit > '9'
+		},
+	)
+}
+
+// New validates the denied-modules policy and constructs an analyzer.
+func New(entries []policy.DeniedModulePolicy) (*analysis.Analyzer, error) {
+	if len(entries) > maxEntries {
+		return nil, fmt.Errorf("denied-modules accepts at most %d entries", maxEntries)
+	}
+	denied := make([]deniedModule, 0, len(entries))
+	for index, entry := range entries {
+		module, err := compileEntry(entry, denied)
+		if err != nil {
+			return nil, fmt.Errorf("denied-modules entry %d: %w", index, err)
+		}
+		denied = append(denied, module)
+	}
+	return &analysis.Analyzer{
+		Name: "deniedmodule",
+		Doc: Rule.Rationale,
+		Run: func(pass *analysis.Pass) (any, error) {
+			if len(denied) != 0 {
+				for _, file := range pass.Files {
+					for _, spec := range file.Imports {
+						reportImport(pass, denied, spec)
+					}
+				}
+			}
+			return nil, nil
+		},
+	}, nil
+}
+
+func compileEntry(entry policy.DeniedModulePolicy, earlier []deniedModule) (deniedModule, error) {
+	module := entry.Module
+	if err := modulepath.CheckImportPath(module); err != nil {
+		return deniedModule{}, fmt.Errorf(
+			"module %q must be a module path: %w",
+			module,
+			err,
+		)
+	}
+	reason := strings.TrimSpace(entry.Reason)
+	if reason == "" {
+		return deniedModule{}, errors.New("reason is required")
+	}
+	for _, other := range earlier {
+		if other.contains(module) || (deniedModule{path: module}).contains(other.path) {
+			return deniedModule{}, fmt.Errorf(
+				"module %q overlaps denied module %q",
+				module,
+				other.path,
+			)
+		}
+	}
+	return deniedModule{path: module, reason: reason}, nil
+}
+
+func reportImport(pass *analysis.Pass, denied []deniedModule, spec *ast.ImportSpec) {
+	// cgo's import "C" names no package.
+	name := pass.TypesInfo.PkgNameOf(spec)
+	if name == nil {
+		return
+	}
+	importPath := name.Imported().Path()
+	for _, module := range denied {
+		if module.contains(importPath) {
+			pass.Report(
+				analysis.Diagnostic{
+					Pos: spec.Path.Pos(),
+					End: spec.Path.End(),
+					Message: fmt.Sprintf(
+						"%s: %s belongs to denied module %s: %s",
+						ruleID,
+						importPath,
+						module.path,
+						module.reason,
+					),
+				},
+			)
+			return
+		}
+	}
+}

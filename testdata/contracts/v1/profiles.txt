@@ -208,6 +208,7 @@ rule case-folded-literal-mismatch: warn (profile strict)
 rule channel-used-after-close: warn (profile strict)
 rule context-cancel-leak: warn (profile strict)
 rule context-key: warn (profile strict)
+rule context-not-first-parameter: warn (profile strict)
 rule contradictory-condition: warn (profile strict)
 rule copied-lock: warn (profile strict)
 rule dangerous-remove-all: warn (profile strict)
@@ -324,8 +325,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/115
-type errors: enabled rules eligible=5/115
+generated files: readable; writes refused; enabled rules eligible=0/116
+type errors: enabled rules eligible=5/116
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -357,6 +358,7 @@ rule case-folded-literal-mismatch: warn (profile pedantic)
 rule channel-used-after-close: warn (profile pedantic)
 rule context-cancel-leak: warn (profile pedantic)
 rule context-key: warn (profile pedantic)
+rule context-not-first-parameter: warn (profile pedantic)
 rule contradictory-condition: warn (profile pedantic)
 rule copied-lock: warn (profile pedantic)
 rule dangerous-remove-all: warn (profile pedantic)
@@ -369,6 +371,7 @@ rule deferred-time-since: warn (profile pedantic)
 rule discarded-error: warn (profile pedantic)
   option include-tests=false
 rule duplicate-condition: warn (profile pedantic)
+rule duplicated-sentinel-error: warn (profile pedantic)
 rule embedded-mutex: warn (profile pedantic)
 rule empty-branch: warn (profile pedantic)
 rule empty-deprecation-notice: warn (profile pedantic)
@@ -435,6 +438,7 @@ rule obsolete-timer-drain: warn (profile pedantic)
 rule overlapping-encoder-slices: warn (profile pedantic)
 rule oversized-shift: warn (profile pedantic)
 rule overwritten-error: warn (profile pedantic)
+rule pointer-to-reference-type: warn (profile pedantic)
 rule pooled-value-escape: warn (profile pedantic)
 rule printf-arguments: warn (profile pedantic)
 rule redundant-bool-comparison: warn (profile pedantic)
@@ -494,8 +498,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/137
-type errors: enabled rules eligible=5/137
+generated files: readable; writes refused; enabled rules eligible=0/140
+type errors: enabled rules eligible=5/140
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

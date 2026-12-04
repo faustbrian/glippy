@@ -18,6 +18,7 @@ the documented compatibility policy.
 - [approximate-math-constant](#approximate-math-constant)
 - [architecture/forbidden-type-in-package](#architectureforbidden-type-in-package)
 - [architecture/import-boundary](#architectureimport-boundary)
+- [architecture/module-dependency-deny](#architecturemodule-dependency-deny)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
 - [blank-error-discard](#blank-error-discard)
@@ -29,6 +30,7 @@ the documented compatibility policy.
 - [context-background](#context-background)
 - [context-cancel-leak](#context-cancel-leak)
 - [context-key](#context-key)
+- [context-not-first-parameter](#context-not-first-parameter)
 - [context-todo](#context-todo)
 - [context/blocking-api-context](#contextblocking-api-context)
 - [context/no-background](#contextno-background)
@@ -47,6 +49,7 @@ the documented compatibility policy.
 - [discarded-error](#discarded-error)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [duplicate-condition](#duplicate-condition)
+- [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-deprecation-notice](#empty-deprecation-notice)
@@ -130,6 +133,7 @@ the documented compatibility policy.
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
+- [pointer-to-reference-type](#pointer-to-reference-type)
 - [pooled-value-escape](#pooled-value-escape)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
@@ -162,6 +166,7 @@ the documented compatibility policy.
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
 - [test-failure-omits-value](#test-failure-omits-value)
+- [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [time-duration-unit](#time-duration-unit)
 - [time-layout](#time-layout)
@@ -699,6 +704,70 @@ import "example.com/service/infrastructure/sql" // in domain
 
 ```go
 import "example.com/service/domain/ports"
+```
+
+## architecture/module-dependency-deny
+
+Importing a package from a denied module brings back code the project decided not to depend on.
+
+Importing a package from a denied module brings back code the project decided not to depend on.
+Replace the import with the alternative the reason names.
+
+Each denied-modules entry names a module path and the reason the report quotes. Every import of a
+package that belongs to a denied module is reported: a package belongs to a module when its import
+path equals the module path or continues it after a slash with an element other than a major-version
+suffix, so example.com/m/v2 is a module of its own. Overlapping module paths are rejected.
+
+architecture/import-boundary denies imports per package tree; this rule denies whole modules for
+every package, with one entry per module.
+
+Configured by [lint.policy] `denied-modules`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct imports are reported. A denied module that arrives through another dependency is not,
+  because policy rules see dependencies through export data, which omits imports used only in
+  function bodies.
+- Modules required in go.mod, and required-module checks, are not covered, because diagnostics
+  anchor in Go source.
+- A nested module under a denied module path, other than a major version, counts as part of the
+  denied module.
+- Imports keep their original path under a go.mod replace directive, so denying the replacement
+  module matches nothing.
+- Test files and external test packages are never analyzed, like every policy rule.
+- Diagnostics offer no fixes.
+
+### Example: Use the standard errors package
+
+**Incorrect**
+
+```go
+import "github.com/pkg/errors" // denied: use the standard errors package
+```
+
+**Correct**
+
+```go
+import "errors"
 ```
 
 ## atomic-update-assignment
@@ -1288,6 +1357,64 @@ context.WithValue(ctx, "request-id", requestID)
 ```go
 type requestIDKey struct{}
 context.WithValue(ctx, requestIDKey{}, requestID)
+```
+
+## context-not-first-parameter
+
+detects context.Context parameters that are not the first parameter
+
+Go code passes a context.Context as the first parameter, conventionally named ctx, so readers and
+tools find the cancellation and deadline scope of a call in one place. Code Review Comments, the Go
+blog's context post, the Google style guide, and Peter Bourgon all state the convention. A context
+later in the list hides that the call is cancellable and makes signatures inconsistent across a
+package.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A context after a first parameter from the testing package, such as *testing.T or testing.TB, is
+  not reported, because test helpers put the testing value first.
+- A function whose first parameter is already a context.Context is not reported for a second context
+  parameter.
+- A variadic ...context.Context parameter is not reported, and a first parameter whose type is a
+  type parameter constrained to a testing type does not count as a testing value.
+- Every function type is checked on its own, so a function type nested in a parameter, result, or
+  field, such as a callback parameter func(string, context.Context), is reported separately from the
+  function that declares it.
+- Signatures fixed by another package, such as a method that must satisfy a third-party interface,
+  are reported like any other and need a reasoned suppression.
+- No fix is offered because reordering parameters changes every caller.
+
+### Example: Take the context first
+
+**Incorrect**
+
+```go
+func Fetch(id string, ctx context.Context) (Item, error)
+```
+
+**Correct**
+
+```go
+func Fetch(ctx context.Context, id string) (Item, error)
 ```
 
 ## context-todo
@@ -2222,6 +2349,62 @@ if ready { use() } else if ready { retry() }
 
 ```go
 if ready { use() } else if retryable { retry() }
+```
+
+## duplicated-sentinel-error
+
+detects errors.New calls that recreate a package sentinel error
+
+A sentinel error such as var ErrNotFound = errors.New("not found") is matched by identity with
+errors.Is. Calling errors.New("not found") again elsewhere in the package creates a different error
+with the same text, so callers that check errors.Is(err, ErrNotFound) silently miss it. Return the
+sentinel itself, or wrap it with fmt.Errorf and %w to add context.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only package-level variables initialized directly with errors.New and a constant string count as
+  sentinels, and only errors.New calls with exactly the same constant text in the same package are
+  reported.
+- Sentinels declared in other packages and errors built with fmt.Errorf are not compared.
+- Two package-level variables initialized with the same text are both treated as sentinels and not
+  reported.
+- No fix is offered because returning the sentinel changes the error's identity for every caller.
+
+### Example: Return the declared sentinel
+
+**Incorrect**
+
+```go
+var ErrNotFound = errors.New("not found")
+
+func find() error { return errors.New("not found") }
+```
+
+**Correct**
+
+```go
+var ErrNotFound = errors.New("not found")
+
+func find() error { return ErrNotFound }
 ```
 
 ## embedded-mutex
@@ -6790,6 +6973,70 @@ if err != nil { return err }
 value, err = second()
 ```
 
+## pointer-to-reference-type
+
+detects parameters that point to an interface, map, channel, or function but only read through the pointer
+
+Interface, map, channel, and function values already refer to their underlying data, so passing a
+pointer to one adds an indirection, a possible nil dereference, and a misleading hint that the
+callee replaces the value. The Uber style guide says a pointer to an interface is almost never
+needed, and Code Review Comments and Ardan Labs recommend passing these types by value. A pointer is
+needed when the callee assigns a new value through it, such as a decode target or an error
+out-parameter, or when a deferred call reads a value that changes later, so a parameter is reported
+only when every use in the body reads through the pointer and the function is not deferred.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only parameters of functions and function literals with a body are checked; interface methods,
+  function types, results, receivers, and struct fields are not.
+- A parameter is not reported when the body assigns through it, takes its address, passes the
+  pointer itself on, or compares it with anything but nil.
+- A function or method that a defer or go statement in the package calls, directly or through a
+  returned function as in defer trace(&err)(), and a deferred or started function literal, are not
+  reported, because such a call reads a changing value, such as a named error result, through a
+  pointer; a function deferred only from another package or from an in-package test file is still
+  reported.
+- Calling a pointer-receiver method through the dereference, as in (*p).Reset(), counts as a write.
+- A method that implements an interface, a function literal that matches a named function type, and
+  a stub that ignores the parameter are reported like any other function, although their signatures
+  are fixed elsewhere.
+- Pointers to type parameters are not reported, even when every type in the constraint is a
+  reference type.
+- No fix is offered because removing the pointer changes the signature for every caller.
+
+### Example: Pass the map by value
+
+**Incorrect**
+
+```go
+func count(seen *map[string]int, key string) int { return (*seen)[key] }
+```
+
+**Correct**
+
+```go
+func count(seen map[string]int, key string) int { return seen[key] }
+```
+
 ## pooled-value-escape
 
 detects values used or returned after they are put back into a sync.Pool
@@ -8634,6 +8881,71 @@ if len(items) != 0 { t.Fatal("unexpected items") }
 
 ```go
 if len(items) != 0 { t.Fatalf("unexpected items: %v", items) }
+```
+
+## test-pairing
+
+requires each source file with functions to have a test file of the same name
+
+A project that keeps each source file's tests in a file of the same name can see untested code by
+its missing pair. The rule reports a non-test file foo.go that declares a function or method with a
+body, at the first such function, when the package directory has no foo_test.go in any build
+configuration. The test file may belong to the package or to its external test package. Files that
+only declare types, constants, or variables are not reported, and exclude-files lists base-name
+patterns, in path.Match syntax, of files that need no pair, such as doc.go or *_string.go.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `exclude-files` (`strings`; optional, default `[]`): base-name patterns, in path.Match syntax, of
+  source files that need no test file
+
+### Known limitations
+
+- The rule reports nothing when the analysis did not load every test variant, which includes editor
+  sessions and any run with an explicit file input, because a file query never loads the external
+  test package. A run that mixes package patterns with a file, such as ./... cmd/main.go, therefore
+  reports nothing for every package; run the package patterns alone to check pairing.
+- The report sits on the first function with a body, so a changed-code run does not report an
+  unchanged file whose test file was deleted.
+- Pairing is by file name only; a test file that exists but does not exercise its pair is accepted.
+- Directories are excluded with a [[lint.overrides]] entry that turns the rule off, not with
+  exclude-files.
+- An invalid exclude-files pattern fails the analysis when the rule runs, not when configuration
+  loads.
+- Generated files and packages with type errors are excluded.
+
+### Example: Add the test file of the same name
+
+**Incorrect**
+
+```go
+// parse.go
+func Parse(input string) (Value, error) { ... }
+// no parse_test.go
+```
+
+**Correct**
+
+```go
+// parse.go
+func Parse(input string) (Value, error) { ... }
+// parse_test.go
+func TestParse(t *testing.T) { ... }
 ```
 
 ## testing-goroutine-call
