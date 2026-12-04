@@ -15,9 +15,10 @@ does not weaken ordinary compatibility guarantees.
 Restriction rules are enabled individually, and migration rules require an
 explicit target. The exact-ID `policy` group holds the 27 organization policy
 rules ported from go-analysis under
-[ADR 0023](decisions/0023-organization-policy-rules.md); it grows only through
-that decision's provenance and equivalence requirements, not through this
-queue.
+[ADR 0023](decisions/0023-organization-policy-rules.md), which change only
+through that decision's provenance and equivalence requirements, and the native
+organization rules its Consequences section admits, each with its own
+admission record rather than a place in this queue.
 
 ## Priorities
 
@@ -448,7 +449,7 @@ application monorepo and the reusable `go-*` modules.
 
 | Rank | Candidate | Defect class | Estimated hits |
 | ---: | --- | --- | --- |
-| 1 | `pooled-value-escape` | Memory and aliasing | 1, confirmed |
+| 1 | `pooled-value-escape` | Memory and aliasing | 1, confirmed; admitted to suspicious, see [record](research/pooled-value-escape-rule-admission-2026-12-04.md) |
 | 2 | `ineffective-omitempty` | API misuse | 10, lower bound |
 | 3 | `swallowed-error` | Error handling | 7, 1 to 2 likely real |
 | 4 | `read-before-finalize` | Resource lifetimes | 0 |
@@ -458,7 +459,7 @@ application monorepo and the reusable `go-*` modules.
 | 8 | `http-error-without-return` | API misuse | 0 |
 | 9 | `context-grows-in-loop` | Concurrency | 0 |
 | 10 | `unchecked-split-index` | Numeric safety | about 0 |
-| 11 | `string-rune-truncation` | Numeric safety | 9 |
+| 11 | `string-rune-truncation` | Numeric safety | 11 prod measured; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
 | 12 | `query-in-loop` | Resource lifetimes | 100 |
 | 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 121, lower bound |
 | 14 | `sleep-in-test` | Code smell | 258, tests only |
@@ -481,19 +482,19 @@ production code unless noted.
 
 | Rank | Candidate | Source | Group | Estimated hits |
 | ---: | --- | --- | --- | --- |
-| 1 | `numcpu-parallelism` | Effective Go, Go 1.25 GOMAXPROCS | suspicious | 2 of 5 calls |
-| 2 | `log-and-return-error` | Uber, Google, Cheney | suspicious | 0 |
+| 1 | `numcpu-parallelism` | Effective Go, Go 1.25 GOMAXPROCS | suspicious | 2 of 5 calls; admitted to suspicious, see [record](research/numcpu-parallelism-rule-admission-2026-12-04.md) |
+| 2 | `log-and-return-error` | Uber, Google, Cheney | suspicious | 0; admitted to suspicious, see [record](research/log-and-return-error-rule-admission-2026-12-04.md) |
 | 3 | `ineffective-recover` | Effective Go | correctness | 0 |
 | 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21 |
-| 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77 |
+| 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77; admitted to style, see [record](research/context-not-first-parameter-rule-admission-2026-12-04.md) |
 | 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound; admitted to pedantic, see [record](research/pointer-to-reference-type-rule-admission-2026-12-04.md) |
 | 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49 |
 | 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests |
 | 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only |
 | 10 | `error-message-match` in tests | Google, Cheney | pedantic | 2,277, tests only |
-| 11 | `shadowed-predeclared` | Uber | pedantic | 221 |
-| 12 | `embedded-mutex` | Uber, 100 Go Mistakes | pedantic | 8 |
-| 13 | `blank-import-in-library` | Code Review Comments, Google | restriction | 16 |
+| 11 | `shadowed-predeclared` | Uber | pedantic | 221; admitted, see [record](research/shadowed-predeclared-rule-admission-2026-12-04.md) |
+| 12 | `embedded-mutex` | Uber, 100 Go Mistakes | pedantic | 8; admitted, see [record](research/embedded-mutex-rule-admission-2026-12-04.md) |
+| 13 | `blank-import-in-library` | Code Review Comments, Google | restriction | 16; admitted, see [record](research/blank-import-in-library-rule-admission-2026-12-04.md) |
 
 The survey also mines spf13's
 [go-skills](https://github.com/spf13/go-skills) playbook, the source of the
@@ -502,10 +503,10 @@ adopts. These candidates rank after the shortlist above:
 
 | Rank | Candidate | go-skills source | Group | Estimated hits |
 | ---: | --- | --- | --- | --- |
-| 14 | `shutdown-with-done-context` | `go/references/http.md` | correctness | 0, lower bound |
-| 15 | `timer-channel-len` | `go/references/concurrency.md` | correctness | 0 |
-| 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main` |
-| 17 | `obsolete-timer-drain` | `go/references/concurrency.md` | style | 4, plus 2 test |
+| 14 | `shutdown-with-done-context` | `go/references/http.md` | correctness | 0, lower bound; admitted to suspicious, see [record](research/shutdown-with-done-context-rule-admission-2026-12-04.md) |
+| 15 | `timer-channel-len` | `go/references/concurrency.md` | correctness | 0; admitted to suspicious, see [record](research/timer-channel-len-rule-admission-2026-12-04.md) |
+| 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main`; admitted, see [record](research/exit-after-defer-rule-admission-2026-12-04.md) |
+| 17 | `obsolete-timer-drain` | `go/references/concurrency.md` | style | 4, plus 2 test; admitted, see [record](research/obsolete-timer-drain-rule-admission-2026-12-04.md) |
 | 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3 |
 | 19 | `modernize` adapter | `go/SKILL.md`, `go/references/*.md` | migration | 1,368, upper bound |
 
