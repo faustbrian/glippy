@@ -10621,9 +10621,10 @@ None.
   unreachable-from-main when both rules are enabled.
 - A reference inside the declaration itself, or inside the methods of a generic type, is not a use,
   because it cannot instantiate the declaration with a concrete type.
-- An interface counts as implemented when a package-level named type in a loaded module, or a
-  pointer to one, implements it, even if no value of that type ever reaches the interface; types
-  declared inside functions and instantiations of generic types are not considered.
+- An interface counts as implemented when a package-level named type of its module or a module
+  nested below it, or a pointer to one, implements it, even if no value of that type ever reaches
+  the interface; types declared inside functions and instantiations of generic types are not
+  considered.
 - Uses in files the current build tags exclude are not seen.
 - No fix is offered because removing an abstraction is a design decision.
 

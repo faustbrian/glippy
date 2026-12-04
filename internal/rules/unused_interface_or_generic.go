@@ -35,7 +35,7 @@ func (unusedInterfaceOrGenericRule) Metadata() Metadata {
 			"A reference from another dead declaration still counts as a use, so only the outermost of two dead abstractions that mention each other is reported.",
 			"In a module with a main package, an exported generic function nothing calls is also reported by unreachable-from-main when both rules are enabled.",
 			"A reference inside the declaration itself, or inside the methods of a generic type, is not a use, because it cannot instantiate the declaration with a concrete type.",
-			"An interface counts as implemented when a package-level named type in a loaded module, or a pointer to one, implements it, even if no value of that type ever reaches the interface; types declared inside functions and instantiations of generic types are not considered.",
+			"An interface counts as implemented when a package-level named type of its module or a module nested below it, or a pointer to one, implements it, even if no value of that type ever reaches the interface; types declared inside functions and instantiations of generic types are not considered.",
 			"Uses in files the current build tags exclude are not seen.",
 			"No fix is offered because removing an abstraction is a design decision.",
 		},
@@ -99,7 +99,8 @@ func (unusedInterfaceOrGenericRule) RunPackage(ctx *PackageContext) ([]PackageFi
 			) {
 				continue
 			}
-			if candidate.kind == "interface" && uses.implemented(candidate.object) {
+			if candidate.kind == "interface" &&
+				uses.implemented(candidate.object, module) {
 				continue
 			}
 			range_, err := file.Range(candidate.name)
@@ -343,14 +344,24 @@ func (u *moduleUses) usedOutside(
 	return false
 }
 
-// implemented reports whether a named type declared in a non-test package of
-// the module, or a pointer to one, implements the interface.
-func (u *moduleUses) implemented(object types.Object) bool {
+// implemented reports whether a package-level named type declared in a
+// non-test package of the module or of a module nested below it, or a
+// pointer to one, implements the interface. Types from unrelated modules,
+// such as dependencies, do not count: they cannot have been written for it.
+func (u *moduleUses) implemented(object types.Object, module string) bool {
 	interface_, ok := object.Type().Underlying().(*types.Interface)
 	if !ok {
 		return true
 	}
 	for _, named := range u.named {
+		path := ""
+		if typeName, isNamed := named.(*types.Named);
+			isNamed && typeName.Obj().Pkg() != nil {
+			path = typeName.Obj().Pkg().Path()
+		}
+		if path != module && !strings.HasPrefix(path, module + "/") {
+			continue
+		}
 		if types.Implements(named, interface_) ||
 			types.Implements(types.NewPointer(named), interface_) {
 			return true
