@@ -240,6 +240,7 @@ rule impossible-comparison: warn (profile strict)
 rule impossible-interface-nil-comparison: warn (profile strict)
 rule impossible-type-assertion: warn (profile strict)
 rule ineffective-break: warn (profile strict)
+rule ineffective-recover: warn (profile strict)
 rule ineffective-url-query-mutation: warn (profile strict)
 rule ineffective-value-receiver-assignment: warn (profile strict)
 rule inefficient-io-string-write: warn (profile strict)
@@ -327,8 +328,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/117
-type errors: enabled rules eligible=5/117
+generated files: readable; writes refused; enabled rules eligible=0/118
+type errors: enabled rules eligible=5/118
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -398,6 +399,7 @@ rule impossible-interface-nil-comparison: warn (profile pedantic)
 rule impossible-type-assertion: warn (profile pedantic)
 rule inconsistent-receiver-name: warn (profile pedantic)
 rule ineffective-break: warn (profile pedantic)
+rule ineffective-recover: warn (profile pedantic)
 rule ineffective-url-query-mutation: warn (profile pedantic)
 rule ineffective-value-receiver-assignment: warn (profile pedantic)
 rule inefficient-io-string-write: warn (profile pedantic)
@@ -502,8 +504,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/141
-type errors: enabled rules eligible=5/141
+generated files: readable; writes refused; enabled rules eligible=0/142
+type errors: enabled rules eligible=5/142
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

@@ -11,7 +11,7 @@ here.
 
 ## Release Support
 
-Glippy v1.0.0 is the current stable release. Gox v0.1.0 is superseded and
+Glippy v1.2.0 is the current stable release. Gox v0.1.0 is superseded and
 unsupported. Branch heads, untagged commits, locally built binaries, workflow
 artifacts, rehearsal archives, and prerelease plans are development artifacts
 and are not supported releases. Release support follows this table:

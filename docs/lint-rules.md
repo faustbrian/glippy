@@ -79,6 +79,7 @@ the documented compatibility policy.
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
 - [ineffective-assignment](#ineffective-assignment)
 - [ineffective-break](#ineffective-break)
+- [ineffective-recover](#ineffective-recover)
 - [ineffective-url-query-mutation](#ineffective-url-query-mutation)
 - [ineffective-value-receiver-assignment](#ineffective-value-receiver-assignment)
 - [inefficient-io-string-write](#inefficient-io-string-write)
@@ -193,6 +194,7 @@ the documented compatibility policy.
 - [unnecessary-sprintf](#unnecessary-sprintf)
 - [unreachable-code](#unreachable-code)
 - [unsafe-host-port](#unsafe-host-port)
+- [unused-identifier](#unused-identifier)
 - [unused-result](#unused-result)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
@@ -4034,6 +4036,61 @@ for {
 		break loop
 	}
 }
+```
+
+## ineffective-recover
+
+detects recover calls in function literals that run in place or in a new goroutine
+
+recover stops a panic only when a deferred function calls it directly. In a function literal that is
+invoked in place or started with go, recover always returns nil, whether it is called directly or
+deferred as defer recover(), because the literal is not deferred: called directly, recover is not
+called by a deferred function, and deferred, it runs before the panic is visible to it. go recover()
+runs in a new goroutine and never sees the panic. The panic keeps unwinding and crashes the program
+even though the code looks like it handles it. Effective Go states that recover is only useful
+inside deferred functions, and the specification makes the return value nil whenever recover was not
+called directly by a deferred function.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A recover call or defer recover() in a named function or method is not reported, because the
+  function may be deferred by name elsewhere, so defer recover() directly in main is not reported.
+- A recover call in a function literal that is stored, passed as an argument, or returned is not
+  reported, because the literal may be deferred later.
+- No fix is offered because moving the recover call into the deferred function can change which
+  panics are stopped.
+
+### Example: Call recover directly in the deferred function
+
+**Incorrect**
+
+```go
+defer func() { handle := func() { if r := recover(); r != nil { log.Print(r) } }; handle() }()
+```
+
+**Correct**
+
+```go
+defer func() { if r := recover(); r != nil { log.Print(r) } }()
 ```
 
 ## ineffective-url-query-mutation
@@ -10373,6 +10430,74 @@ net.Dial("tcp", fmt.Sprintf("%s:%d", host, port))
 
 ```go
 net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+```
+
+## unused-identifier
+
+detects unexported functions, methods, types, fields, constants, and variables that nothing uses
+
+An unexported function, method, type, struct field, constant, or package variable that nothing in
+its package or the package's tests uses is dead code. It still has to be read, compiled, and
+maintained, and it often hides a missing call or an unfinished refactor. The rule follows
+Staticcheck's U1000 semantics: exported identifiers are used, methods that implement an interface
+seen in the package are used by their type, reading or writing a field uses it, one used constant
+keeps its whole constant group, and code in generated files counts as used.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only uses inside the package and its in-package and external tests count; code reached only
+  through reflection, assembly, or a go:linkname directive in another package is reported.
+- Uses in files the current build tags exclude, such as integration tests behind a tag, are not
+  seen, so code used only there is reported.
+- Package variables are used only when read, or when written while declared in a test file; a
+  variable that is only ever assigned, such as a non-test benchmark sink, is reported.
+- Type parameters are treated as used, as Staticcheck does, because a generic declaration may need a
+  parameter only to constrain its callers.
+- A method whose signature, or the interface method's, mentions a type parameter counts as
+  implementing that interface method by name, so some unused methods of generic types or behind
+  generic interfaces are not reported.
+- Functions whose doc comment has a cgo //export directive count as used even outside cgo files, and
+  any function or method named init, or named main in a main package, counts as used, as in
+  Staticcheck.
+- No fix is offered because removing a declaration can change behavior through initializers and may
+  be only part of the intended cleanup.
+
+### Example: Remove an unused helper
+
+**Incorrect**
+
+```go
+func parse(raw string) int { return len(raw) }
+func legacyParse(raw string) int { return 0 }
+
+func Run(raw string) int { return parse(raw) }
+```
+
+**Correct**
+
+```go
+func parse(raw string) int { return len(raw) }
+
+func Run(raw string) int { return parse(raw) }
 ```
 
 ## unused-result
