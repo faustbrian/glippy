@@ -75,3 +75,59 @@ func DiscoverPackageGraph(
 		Diagnostics: packageDiagnostics(ordered),
 	}, nil
 }
+
+// packageImportGraphLoadMode asks go list for names, imports, and the file
+// lists that file= patterns match against. Compiled file lists are left out,
+// because they make go list run cgo preprocessing.
+const packageImportGraphLoadMode = packages.NeedName |
+	packages.NeedFiles |
+	packages.NeedImports |
+	packages.NeedDeps
+
+// loadPackageImportGraph loads the complete import graph of the packages
+// options selects, without syntax or types, for policy analyzers that need
+// imports export data omits. Test variants are not loaded, because policy
+// rules analyze production code; each path maps to its imported paths.
+func loadPackageImportGraph(
+	ctx context.Context,
+	options PackageLoadOptions,
+) (map[string][]string, error) {
+	patterns, limits, buildFlags, err := preparePackageLoadRequest(options)
+	if err != nil {
+		return nil, err
+	}
+	loaded, err := packages.Load(
+		&packages.Config{
+			Context: ctx,
+			Mode: packageImportGraphLoadMode,
+			Dir: options.Dir,
+			Env: packageLoadEnvironment(options),
+			BuildFlags: buildFlags,
+			Overlay: cloneOverlay(options.Overlay),
+		},
+		patterns...,
+	)
+	if contextErr := ctx.Err(); contextErr != nil {
+		return nil, contextErr
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load Go package import graph: %w", err)
+	}
+	if err := validatePackageGraphLimit(loaded, limits.maxPackages); err != nil {
+		return nil, err
+	}
+	imports := make(map[string][]string)
+	packages.Visit(
+		loaded,
+		func(pkg *packages.Package) bool {
+			paths := make([]string, 0, len(pkg.Imports))
+			for _, imported := range pkg.Imports {
+				paths = append(paths, imported.PkgPath)
+			}
+			imports[pkg.PkgPath] = paths
+			return true
+		},
+		nil,
+	)
+	return imports, nil
+}

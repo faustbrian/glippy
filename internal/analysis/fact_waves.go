@@ -462,7 +462,7 @@ func (r *packageAnalyzerRule) runRetainedFactPackage(
 		}
 	}
 	if produced == nil {
-		produced, err = r.runPackage(ctx, pkg, files, owners, severity, facts)
+		produced, err = r.runPackage(ctx, pkg, files, owners, severity, facts, nil)
 		if err != nil {
 			return nil, err
 		}

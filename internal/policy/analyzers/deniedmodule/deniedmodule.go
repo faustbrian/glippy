@@ -12,6 +12,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 
 	"github.com/faustbrian/glippy/internal/policy"
+	"github.com/faustbrian/glippy/internal/policy/importgraph"
 	shared "github.com/faustbrian/glippy/internal/policy/upstream/analysis"
 )
 
@@ -34,6 +35,7 @@ var Rule = shared.Rule{
 type deniedModule struct {
 	path string
 	reason string
+	transitive bool
 }
 
 // contains reports whether packagePath belongs to the module. A path that
@@ -79,14 +81,18 @@ func New(entries []policy.DeniedModulePolicy) (*analysis.Analyzer, error) {
 		}
 		denied = append(denied, module)
 	}
+	graph := importgraph.New()
 	return &analysis.Analyzer{
 		Name: "deniedmodule",
 		Doc: Rule.Rationale,
+		Requires: []*analysis.Analyzer{graph},
 		Run: func(pass *analysis.Pass) (any, error) {
-			if len(denied) != 0 {
-				for _, file := range pass.Files {
-					for _, spec := range file.Imports {
-						reportImport(pass, denied, spec)
+			imports := pass.ResultOf[graph].(*importgraph.Graph)
+			for _, file := range pass.Files {
+				for _, spec := range file.Imports {
+					if err := reportImport(pass, denied, imports, spec);
+						err != nil {
+						return nil, err
 					}
 				}
 			}
@@ -117,32 +123,62 @@ func compileEntry(entry policy.DeniedModulePolicy, earlier []deniedModule) (deni
 			)
 		}
 	}
-	return deniedModule{path: module, reason: reason}, nil
+	return deniedModule{path: module, reason: reason, transitive: entry.Transitive}, nil
 }
 
-func reportImport(pass *analysis.Pass, denied []deniedModule, spec *ast.ImportSpec) {
+// reportImport reports an import of a package in a denied module, and, for
+// each transitive denied module the imported package does not belong to,
+// the shortest import chain from it into that module.
+func reportImport(
+	pass *analysis.Pass,
+	denied []deniedModule,
+	graph *importgraph.Graph,
+	spec *ast.ImportSpec,
+) error {
 	// cgo's import "C" names no package.
 	name := pass.TypesInfo.PkgNameOf(spec)
 	if name == nil {
-		return
+		return nil
 	}
 	importPath := name.Imported().Path()
+	report := func(format string, arguments ...any) {
+		pass.Report(
+			analysis.Diagnostic{
+				Pos: spec.Path.Pos(),
+				End: spec.Path.End(),
+				Message: ruleID + ": " + fmt.Sprintf(format, arguments...),
+			},
+		)
+	}
 	for _, module := range denied {
 		if module.contains(importPath) {
-			pass.Report(
-				analysis.Diagnostic{
-					Pos: spec.Path.Pos(),
-					End: spec.Path.End(),
-					Message: fmt.Sprintf(
-						"%s: %s belongs to denied module %s: %s",
-						ruleID,
-						importPath,
-						module.path,
-						module.reason,
-					),
-				},
+			report(
+				"%s belongs to denied module %s: %s",
+				importPath,
+				module.path,
+				module.reason,
 			)
-			return
+			return nil
 		}
 	}
+	for _, module := range denied {
+		if !module.transitive {
+			continue
+		}
+		chain, err := graph.Chain(importPath, module.contains)
+		if err != nil {
+			return fmt.Errorf("trace imports of %s: %w", importPath, err)
+		}
+		if chain == nil {
+			continue
+		}
+		report(
+			"%s brings in denied module %s through %s: %s",
+			importPath,
+			module.path,
+			strings.Join(chain, " -> "),
+			module.reason,
+		)
+	}
+	return nil
 }

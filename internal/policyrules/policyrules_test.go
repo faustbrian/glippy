@@ -860,3 +860,79 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 		}
 	}
 }
+
+// TestTransitiveDeniedModulesSeeBodyOnlyImports covers a dependency that
+// uses a denied module only in the body of a function that is not inlined.
+// Export data omits that import, so the finding depends on the import graph
+// Glippy loads for the rule.
+func TestTransitiveDeniedModulesSeeBodyOnlyImports(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for name, contents := range
+		map[string]string{
+			"go.mod": "module example.com/service\n\ngo 1.26.0\n\n" +
+				"require legacy.example/errors v1.0.0\n\n" +
+				"replace legacy.example/errors => ./legacy\n",
+			"legacy/go.mod": "module legacy.example/errors\n\ngo 1.26.0\n",
+			"legacy/errors.go": "package errors\n\nfunc New(string) error { return nil }\n",
+			"client/client.go": "package client\n\nimport \"legacy.example/errors\"\n\n" +
+				"//go:noinline\nfunc Call() { _ = errors.New(\"x\") }\n",
+			"service.go": "package service\n\nimport \"example.com/service/client\"\n\n" +
+				"func Run() { client.Call() }\n",
+		} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte(contents), 0o600);
+			err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(transitive bool) []string {
+		t.Helper()
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry(t),
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: map[string]rules.Severity{
+					"architecture/module-dependency-deny": rules.SeverityWarn,
+				},
+				Policy: policy.Policy{
+					DeniedModules: []policy.DeniedModulePolicy{
+						{
+							Module: "legacy.example/errors",
+							Reason: "use the standard errors package",
+							Transitive: transitive,
+						},
+					},
+				},
+			},
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"."},
+				ModuleMode: analysis.ModuleReadonly,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var messages []string
+		for _, file := range result.Files {
+			for _, diagnostic := range file.Diagnostics {
+				messages = append(messages, diagnostic.Message)
+			}
+		}
+		return messages
+	}
+	want := "architecture/module-dependency-deny: example.com/service/client brings in " +
+		"denied module legacy.example/errors through example.com/service/client -> " +
+		"legacy.example/errors: use the standard errors package"
+	if got := run(true); !slices.Equal(got, []string{want}) {
+		t.Fatalf("transitive messages = %q, want %q", got, want)
+	}
+	if got := run(false); len(got) != 0 {
+		t.Fatalf("direct-only messages = %q, want none", got)
+	}
+}

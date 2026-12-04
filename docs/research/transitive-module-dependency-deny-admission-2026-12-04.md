@@ -1,0 +1,129 @@
+# Transitive Module Dependency Deny Admission, 2026-12-04
+
+## Defect
+
+`architecture/module-dependency-deny` reported only direct imports of a
+denied module. A module that a project has decided against still reaches the
+build through any dependency that imports it, and the rule said nothing. On
+the forex application, `golang.org/x/sys/unix` reaches the build through
+`go.opentelemetry.io/otel/sdk/resource`, which no forex file imports
+directly. DEVELOP-6508 tracks it, with go.mod require and deny lists.
+
+## Existing Coverage
+
+The [module-dependency-deny admission](module-dependency-deny-rule-admission-2026-12-04.md)
+left transitive dependencies out. Policy rules see dependencies through
+export data, and export data lists only the packages a dependency's exported
+API and inlinable bodies refer to. An import used only in the body of a
+function that is not inlined is missing, so a transitive check built on
+export data would report some paths and miss others.
+
+## Design
+
+Two designs were open: anchor module-level findings in go.mod, a new
+non-Go diagnostic source with its own suppressions and baselines, or give
+policy rules the complete import graph and report at the import that brings
+the module in. The second covers transitive denial without a new source
+kind, and the finding sits where a developer can act on it: the import that
+pulls the module in.
+
+The graph comes from a metadata load: `go list -deps` through go/packages
+with names, file lists and imports only, no compiled file lists, syntax or
+types. go list reads every import declaration, so body-only imports are
+complete. A new prerequisite analyzer, `importgraph`, carries the graph.
+Glippy's package adapter recognizes it by its result type and supplies one
+graph per run, loaded on first use, so a run whose entries are all direct
+pays nothing. Under analysistest the analyzer walks type-checked imports,
+which is complete there because analysistest type-checks dependencies from
+source. The adapter rejects the graph for analyzers with facts, whose cached
+results are keyed by imported fact identity, which does not cover it.
+
+Editor results stay current: the editor's workspace cache already reruns a
+package when a source it loaded changes, and a closed workspace dependency
+that gains an import of a denied module reruns the importing package. A
+test covers that path.
+
+## Contract
+
+`[[lint.policy.denied-modules]]` takes `transitive`, default `false`. With
+`transitive = true`, besides every direct import of the module, each import
+of a package whose dependencies reach a package of the module is reported at
+the import path:
+
+```text
+architecture/module-dependency-deny: github.com/faustbrian/go-telemetry/v4
+brings in denied module golang.org/x/sys through
+github.com/faustbrian/go-telemetry/v4 -> go.opentelemetry.io/otel/sdk/resource
+-> golang.org/x/sys/unix: use the standard library
+```
+
+The chain is the shortest one, ties broken by import-path order. A direct
+import of the module is reported once, as before, and an import reaching
+several transitive denied modules is reported once for each. Module
+membership, major-version separation, and overlap validation are unchanged.
+
+## Deliberate Boundaries
+
+- **Opt-in per entry.** Existing configurations keep their v1.2.0 findings;
+  transitive denial is a wider reporting boundary, so it needs a key.
+- **Every import that reaches the module is reported.** A dependency imported
+  from many files is reported in each, because each is a place the module
+  enters. Fixing or replacing the dependency clears them all.
+- **Test-only paths are out of reach.** The graph is loaded without test
+  variants, matching every policy rule, which never analyzes test files.
+- **No go.mod checks.** A `require` line for a denied module that no package
+  imports does not enter the build; once code imports it, the rule reports
+  the import. A must-require list has no Go source to anchor in.
+  DEVELOP-6550 tracks go.mod-anchored findings.
+
+## Near Misses
+
+Each has a fixture or test: a dependency whose imports reach only a module
+sharing a prefix, a dependency reaching the next major version of a denied
+module, a dependency reaching a denied module whose entry is not transitive,
+a direct import of the denied module, which is not reported twice, a test-only
+import left out of the graph, and the same configuration with
+`transitive = false` on a body-only import.
+
+## False-Positive Boundary
+
+A report names a real import chain from the configured build into the
+denied module, so it is a dependency on that module by construction. A chain
+can run through a build-tag or platform-specific file of a dependency; the
+graph follows the configured build tags, GOOS and GOARCH.
+
+## Preset, Tier, And Exclusions
+
+Unchanged from the module-dependency-deny admission: the opt-in `policy`
+group, selectable only by exact ID, `warn` by default, types tier through
+the policy analyzer adapter, generated files analyzed, test files never.
+
+## Fix
+
+No fix is offered. Removing a transitive dependency means replacing the
+dependency that brings it in.
+
+## Frequency, Cost, And Dogfood
+
+A read-only run on the ten Go applications in the private monorepo and the
+92 golib modules denied `github.com/pkg/errors`, `github.com/golang/protobuf`,
+`gopkg.in/yaml.v2`, `github.com/sirupsen/logrus` and `golang.org/x/exp`, all
+transitively. It reported 4 findings, all logrus through testcontainers:
+two in go-postgres's `postgrestest` package and two in postal's
+`postal-schema-manifest` command, which imports `postgrestest` in a
+production binary. These measure adoption cost; nothing is configured in
+the monorepo by this change. A probe denying `golang.org/x/sys` transitively
+on forex reported the otel resource chain from the ticket, which export data
+could not see. go-passkey's tests do not compile under the committed
+workspace (DEVELOP-6505), and go-scim did not load offline in the local
+checkout.
+
+The graph load added about half a second to a warm `glippy lint ./...` on
+the rate application, from about 1.3 to about 2 seconds. Each import costs one breadth-first
+search per transitive entry over the graph.
+
+## Compatibility
+
+This adds an optional key, default off, to an opt-in policy rule. Entries
+without `transitive` report exactly what they did before, so it is a minor
+change.
