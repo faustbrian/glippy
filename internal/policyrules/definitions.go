@@ -4,8 +4,10 @@ import (
 	goanalysis "golang.org/x/tools/go/analysis"
 
 	"github.com/faustbrian/glippy/internal/policy"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/constructorgoroutine"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/globalgoroutine"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/httpclienttimeout"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/interfaceplacement"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nobackground"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nodefaulthttp"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/noinit"
@@ -18,6 +20,31 @@ import (
 
 // definitions lists the ported rules in rule ID order.
 var definitions = []definition{
+	{
+		rule: interfaceplacement.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return interfaceplacement.New(
+				interfaceplacement.Options{
+					Packages: configured.InterfaceProviderPackages,
+				},
+			)
+		},
+		policyKeys: []string{"interface-provider-packages"},
+		owner: "platform-architecture",
+		overlaps: "golangci-lint ireturn keeps return-site interface policy and interfacebloat " +
+			"method-count thresholds; this rule owns configured declaration placement.",
+		documentation: "Exported package-scope interfaces usable as runtime values are reported in " +
+			"the exact packages or trailing /... trees listed in interface-provider-packages. " +
+			"Overlapping entries are rejected. Move the smallest required interface to its consumer.",
+		example: rules.Example{
+			Title: "Declare the interface where it is consumed",
+			Incorrect: "type Client interface { Call() } // in a provider package",
+			Correct: "type client interface { Call() } // in the consumer",
+		},
+		limitations: []string{
+			"Constraint-only interfaces, unexported interfaces, and local declarations are accepted.",
+		},
+	},
 	{
 		rule: nobackground.Rule,
 		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
@@ -122,6 +149,38 @@ var definitions = []definition{
 		},
 		limitations: []string{
 			"Stored callbacks and calls through named helpers are not followed.",
+		},
+	},
+	{
+		rule: constructorgoroutine.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			var policies []constructorgoroutine.Policy
+			for _, constructor := range configured.Constructors {
+				policies = append(
+					policies,
+					constructorgoroutine.Policy(constructor),
+				)
+			}
+			return constructorgoroutine.New(
+				constructorgoroutine.Options{Policies: policies},
+			)
+		},
+		policyKeys: []string{"constructors"},
+		owner: "platform-runtime",
+		documentation: "The constructor functions or Type.Method symbols listed for an exact package in " +
+			"constructors must " +
+			"not start goroutines. Directly executed flow is followed, including immediate and " +
+			"deferred function literals.",
+		example: rules.Example{
+			Title: "Start work explicitly after construction",
+			Incorrect: "func New() *Worker { go run(); return &Worker{} }",
+			Correct: "func New() *Worker { return &Worker{} }",
+		},
+		limitations: []string{
+			"Stored or returned callbacks are ignored because their execution is not established.",
+			"Calls through named helpers and function literals passed to other calls are not followed.",
+			"A trailing /... in a constructors package is accepted but matches nothing, and unknown " +
+				"symbols are ignored.",
 		},
 	},
 	{

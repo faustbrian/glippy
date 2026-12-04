@@ -10,6 +10,7 @@ the documented compatibility policy.
 ## Rules
 
 - [almost-swapped](#almost-swapped)
+- [api/interface-placement](#apiinterface-placement)
 - [append-no-values](#append-no-values)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
@@ -75,6 +76,7 @@ the documented compatibility policy.
 - [invalid-struct-tag](#invalid-struct-tag)
 - [invalid-test-signature](#invalid-test-signature)
 - [invalid-unmarshal-target](#invalid-unmarshal-target)
+- [lifecycle/no-constructor-goroutine](#lifecycleno-constructor-goroutine)
 - [lifecycle/no-global-goroutine](#lifecycleno-global-goroutine)
 - [lifecycle/no-init](#lifecycleno-init)
 - [lifecycle/no-process-control](#lifecycleno-process-control)
@@ -195,6 +197,62 @@ right = left
 
 ```go
 left, right = right, left
+```
+
+## api/interface-placement
+
+Provider-owned interfaces couple consumers to abstractions they do not require.
+
+Provider-owned interfaces couple consumers to abstractions they do not require. Declare the smallest
+interface in the consuming package and accept it at the use site.
+
+Exported package-scope interfaces usable as runtime values are reported in the exact packages or
+trailing /... trees listed in interface-provider-packages. Overlapping entries are rejected. Move
+the smallest required interface to its consumer.
+
+golangci-lint ireturn keeps return-site interface policy and interfacebloat method-count thresholds;
+this rule owns configured declaration placement.
+
+Configured by [lint.policy] `interface-provider-packages`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Constraint-only interfaces, unexported interfaces, and local declarations are accepted.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Declare the interface where it is consumed
+
+**Incorrect**
+
+```go
+type Client interface { Call() } // in a provider package
+```
+
+**Correct**
+
+```go
+type client interface { Call() } // in the consumer
 ```
 
 ## append-no-values
@@ -3532,6 +3590,62 @@ json.Unmarshal(data, value)
 
 ```go
 json.Unmarshal(data, &value)
+```
+
+## lifecycle/no-constructor-goroutine
+
+Constructors that start goroutines hide lifetime, shutdown, and error ownership from callers.
+
+Constructors that start goroutines hide lifetime, shutdown, and error ownership from callers. Start
+work explicitly after construction and expose cancellation, waiting, and error contracts.
+
+The constructor functions or Type.Method symbols listed for an exact package in constructors must
+not start goroutines. Directly executed flow is followed, including immediate and deferred function
+literals.
+
+Configured by [lint.policy] `constructors`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Stored or returned callbacks are ignored because their execution is not established.
+- Calls through named helpers and function literals passed to other calls are not followed.
+- A trailing /... in a constructors package is accepted but matches nothing, and unknown symbols are
+  ignored.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Start work explicitly after construction
+
+**Incorrect**
+
+```go
+func New() *Worker { go run(); return &Worker{} }
+```
+
+**Correct**
+
+```go
+func New() *Worker { return &Worker{} }
 ```
 
 ## lifecycle/no-global-goroutine
