@@ -44,6 +44,12 @@ func fn13() (int, string)        { return 0, "" }
 
 var literal = func() (error, string) { return nil, "" }
 
+type receiver struct{}
+
+func (receiver) method() (error, int) { var zero int; return nil, zero }
+
+func generic[T any]() (error, T) { var zero T; return nil, zero }
+
 type iface interface {
 	Method() (error, int)
 }
@@ -59,6 +65,8 @@ type signature func() (error, int)
 		{"func fn10", "Alias"},
 		{"func fn12", "error"},
 		{"var literal", "error"},
+		{"func (receiver) method", "error"},
+		{"func generic", "error"},
 	}
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
 		t.Fatalf("error-not-last-result result = %#v", result)
@@ -168,6 +176,7 @@ func fn() {
 	http.StatusText(500)
 	http.Error(fn2())
 	http.StatusText(0x1f6)
+	http.StatusText(+(424))
 	http.NotFound(nil, nil)
 }
 
@@ -177,13 +186,14 @@ func fn2() (http.ResponseWriter, string, int) { return nil, "", 0 }
 	want := []struct {
 		text, name, fix string
 	}{
-		{"506", "StatusVariantAlsoNegotiates", "http.StatusVariantAlsoNegotiates"},
-		{"422", "StatusUnprocessableEntity", "http.StatusUnprocessableEntity"},
-		{"429", "StatusTooManyRequests", "http.StatusTooManyRequests"},
-		{"301", "StatusMovedPermanently", "http.StatusMovedPermanently"},
-		{"503", "StatusServiceUnavailable", "web.StatusServiceUnavailable"},
+		{"506", "http.StatusVariantAlsoNegotiates", "http.StatusVariantAlsoNegotiates"},
+		{"422", "http.StatusUnprocessableEntity", "http.StatusUnprocessableEntity"},
+		{"429", "http.StatusTooManyRequests", "http.StatusTooManyRequests"},
+		{"301", "http.StatusMovedPermanently", "http.StatusMovedPermanently"},
+		{"503", "web.StatusServiceUnavailable", "web.StatusServiceUnavailable"},
 		{"418", "StatusTeapot", ""},
-		{"0x1f6", "StatusBadGateway", "http.StatusBadGateway"},
+		{"0x1f6", "http.StatusBadGateway", "http.StatusBadGateway"},
+		{"+(424)", "http.StatusFailedDependency", "http.StatusFailedDependency"},
 	}
 	texts := make([]string, 0, len(want))
 	for _, expectation := range want {
@@ -194,11 +204,9 @@ func fn2() (http.ResponseWriter, string, int) { return nil, "", 0 }
 		fixes := diagnostic.Fixes
 		if !strings.HasPrefix(
 			diagnostic.Message,
-			"should use constant http." +
-				want[index].name +
-				" instead of numeric literal ",
+			"should use constant " + want[index].name + " instead of numeric literal ",
 		) ||
-			diagnostic.Help != "use http." + want[index].name {
+			diagnostic.Help != "use " + want[index].name {
 			t.Fatalf("http-status-literal diagnostic[%d] = %#v", index, diagnostic)
 		}
 		if want[index].fix == "" {
@@ -227,55 +235,62 @@ func TestInvisibleCharacterLiteralReportsStaticcheckPositivesWithSafeFix(t *test
 
 	input := "package sample\n\nvar (\n" +
 		"\ta = \"\a\"\n" +
-		"\tb = \"\a\x7f\"\n" +
+		"\tb = \"\a\x1a\"\n" +
 		"\tc = \"Test\ttest\"\n" +
 		"\td = `T\nest`\n" +
 		"\te = `Zero\u200bWidth`\n" +
 		"\tf = \"\\u200b\"\n" +
 		"\tg = \"\U0001F469\U0001F3FD\u200d\U0001F52C\a\"\n" +
-		"\th = \"\U0001F469\U0001F3FD\u200d\U0001F52C\u200b\a\"\n" +
+		"\th = \"\U0001F469\U0001F3FD\u200d\U0001F52C\a\u200b\"\n" +
 		"\ti = \"\U0001F468\u200d\U0001F469\u200d\U0001F466\"\n" +
 		"\tj = \"\U0001F3F3\ufe0f\u200d\U0001F308\"\n" +
 		"\tk = \"\U0001F3F4\U000E0067\U000E0062\U000E0077\U000E006C\U000E0073\U000E007F\"\n" +
 		"\tl = \"x\u202ey\"\n" +
 		"\tm = \"\u0600\"\n" +
-		"\tn = 'x'\n" +
+		"\tn = '\u200b'\n" +
 		")\n"
 	result := runAdoptionSyntaxRule(t, "invisible-character-literal", input)
 	type expectation struct {
 		variable, message string
 		edits []string
+		kept []string
 	}
 	want := []expectation{
 		{
 			"a",
 			"string literal contains the Unicode control character U+0007, consider using the '\\a' escape sequence instead",
 			[]string{`\a`},
+			[]string{`\a`},
 		},
 		{
 			"b",
 			"string literal contains Unicode control characters, consider using escape sequences instead",
-			[]string{`\a`, `\x7f`},
+			[]string{`\a`, `\x1a`},
+			[]string{`\a\x1a`},
 		},
 		{
 			"e",
 			"string literal contains the Unicode format character U+200B, consider using the '\\u200b' escape sequence instead",
+			nil,
 			nil,
 		},
 		{
 			"g",
 			"string literal contains the Unicode control character U+0007, consider using the '\\a' escape sequence instead",
 			[]string{`\a`},
+			[]string{"\U0001F469\U0001F3FD\u200d\U0001F52C", `\a`},
 		},
 		{
 			"h",
 			"string literal contains Unicode format and control characters, consider using escape sequences instead",
-			[]string{`\u200b`, `\a`},
+			[]string{`\a`, `\u200b`},
+			[]string{"\U0001F469\U0001F3FD\u200d\U0001F52C", `\a\u200b`},
 		},
 		{
 			"l",
 			"string literal contains the Unicode format character U+202E, consider using the '\\u202e' escape sequence instead",
 			[]string{`\u202e`},
+			[]string{`x\u202ey`},
 		},
 	}
 	if len(result.Diagnostics) != len(want) {
@@ -316,6 +331,16 @@ func TestInvisibleCharacterLiteralReportsStaticcheckPositivesWithSafeFix(t *test
 				index,
 				fix,
 			)
+		}
+		fixed := input[start:end]
+		for editIndex := len(fix[0].Edits) - 1; editIndex >= 0; editIndex-- {
+			edit := fix[0].Edits[editIndex]
+			fixed = fixed[:edit.Range.Start - start] +
+				edit.NewText +
+				fixed[edit.Range.End - start:]
+		}
+		if fixed != "\"" + strings.Join(want[index].kept, "") + "\"" {
+			t.Fatalf("invisible-character-literal fixed literal[%d] = %q", index, fixed)
 		}
 		for editIndex, edit := range fix[0].Edits {
 			if edit.NewText != want[index].edits[editIndex] ||

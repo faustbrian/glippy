@@ -24,10 +24,11 @@ return.
 
 ## Near Misses
 
-These do not report, and each has a fixture from Staticcheck's tests:
+These do not report, and each has a fixture, most of them from Staticcheck's
+tests:
 tabs and newlines, escape sequences such as `\u200b`, emoji family, flag, and
-subdivision-flag sequences, a visible Arabic format character, and rune
-literals.
+subdivision-flag sequences, a visible Arabic format character, and a rune
+literal holding a raw U+200B.
 
 ## Parity With Staticcheck
 

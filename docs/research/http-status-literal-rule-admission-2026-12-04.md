@@ -15,7 +15,8 @@ No Glippy rule checks status code arguments.
 
 ## Contract
 
-The rule reports an integer literal passed as the status code of
+The rule reports an integer literal, optionally behind a unary plus, passed
+as the status code of
 `http.Error`, `http.Redirect`, `http.StatusText`, or `http.RedirectHandler`
 when net/http has a constant for it and it is not 200, 400, 404, or 500.
 

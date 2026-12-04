@@ -4536,8 +4536,8 @@ None.
 
 - The well-known codes 200, 400, 404, and 500 are not reported, matching Staticcheck's default allow
   list; the list is not configurable.
-- Only an integer literal written directly as the status argument is reported, and only for codes
-  that have a net/http constant.
+- Only an integer literal, optionally behind a unary plus, written directly as the status argument
+  is reported, and only for codes that have a net/http constant.
 
 ### Example: Name the status
 
@@ -6482,7 +6482,7 @@ None.
 **Incorrect**
 
 ```go
-separator := "" // holds an invisible U+200B
+separator := "​" // holds an invisible U+200B
 ```
 
 **Correct**

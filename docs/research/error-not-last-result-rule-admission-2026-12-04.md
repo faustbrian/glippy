@@ -35,9 +35,7 @@ results without an error, interface methods, and function types.
 ## Parity With Staticcheck
 
 On Staticcheck's ST1008 fixtures the rule reports exactly Staticcheck's
-positives. It also checks function declarations without a body, which are
-implemented in assembly; Staticcheck checks only source functions with a
-body.
+positives, including methods, generic functions, and function literals.
 
 ## Preset
 
