@@ -169,6 +169,7 @@ func standardAnalyzerRules() ([]rules.Rule, error) {
 		invalidTestSignatureRule,
 		unbufferedSignalChannelRule,
 		standardLibraryVersionRule,
+		missingSumTypeCaseRule,
 	}
 	result := make([]rules.Rule, 0, len(constructors))
 	for _, construct := range constructors {

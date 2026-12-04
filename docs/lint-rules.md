@@ -85,6 +85,7 @@ the documented compatibility policy.
 - [loop-capture](#loop-capture)
 - [manual-min-max](#manual-min-max)
 - [missing-enum-switch-case](#missing-enum-switch-case)
+- [missing-sum-type-case](#missing-sum-type-case)
 - [mixed-receiver-type](#mixed-receiver-type)
 - [must-use-result](#must-use-result)
 - [nan-comparison](#nan-comparison)
@@ -4097,6 +4098,73 @@ default:
 switch direction {
 case North, South:
 case East, West:
+}
+```
+
+## missing-sum-type-case
+
+detects type switches that do not name every variant of a sealed sum type
+
+Go has no closed sum type, but an interface with an unexported method can only be implemented in its
+own package. A //sumtype:decl comment on such a sealed interface declares its variants to be every
+named type in that package implementing it. This restriction rule requires a type switch on the
+interface to name every variant, so adding one fails each switch that does not handle it. A default
+clause does not count unless default-signifies-exhaustive is enabled, and then not when its only
+statement is a panic call. It follows alecthomas/go-check-sumtype and also reports //sumtype:decl
+comments on declarations that cannot be sum types.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `default-signifies-exhaustive` (`boolean`; optional, default `false`): treat a type switch with a
+  non-panicking default clause as exhaustive
+- `include-shared-interfaces` (`boolean`; optional, default `false`): let a case on an interface
+  cover every variant that implements it
+
+### Known limitations
+
+- A sum type declared in another package is known only through a direct import of that package, as
+  upstream.
+- Variants are the non-generic named types of the declaring package; interface variants are never
+  required.
+- Findings in generated files and packages with type errors are excluded. Declarations in generated
+  files still count, but a package made only of generated files exports no declarations while it is
+  itself selected for linting, so its sum types are checked only when it is analyzed as a
+  dependency.
+
+### Example: Name every variant of a sealed interface
+
+**Incorrect**
+
+```go
+//sumtype:decl
+type Shape interface{ isShape() }
+
+switch shape.(type) {
+case Circle:
+}
+```
+
+**Correct**
+
+```go
+switch shape.(type) {
+case Circle:
+case Square:
 }
 ```
 
