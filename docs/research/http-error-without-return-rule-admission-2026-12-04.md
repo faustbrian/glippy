@@ -24,24 +24,32 @@ writes after an error response.
 
 ## Contract
 
-The rule reports an `http.Error` statement whose writer argument is a plain
-variable when a statement that runs next mentions the same variable. It
-follows the rest of the statement's block and, when the block ends, continues
-after the enclosing `if`, `switch`, type switch, `select`, or plain block,
-outward to the function body. It stops without a report at a `return`,
-`break`, `continue`, or `goto`, at `panic`, `os.Exit`, and `log.Fatal` calls,
-and at the end of a loop body, whose next iteration it does not follow. A
-compound statement that mentions the writer in any branch counts as a use.
-The diagnostic relates the first later mention.
+The rule reports an `http.Error` statement, labeled or not, whose writer
+argument is a plain variable when a statement that runs next mentions the
+same variable, including inside a function literal; reads of the writer's
+struct fields, such as a status a recording wrapper keeps, do not count. It
+follows the rest of the statement's block, into the next case on
+`fallthrough`, out of the innermost loop, `switch`, or `select` or the
+labeled statement on `break`, and, when a block ends, after the enclosing
+`if`, `switch`, type switch, `select`, or plain block, outward to the function
+body. It stops without a report at a `return`, `continue`, or `goto`, at
+`panic`, `os.Exit`, and `log.Fatal` calls, and at the end of a loop body,
+whose next iteration it does not follow. A compound statement that mentions
+the writer in any branch counts as a use. The diagnostic relates the first
+later mention.
 
 ## Near Misses
 
 These do not report, and each has a fixture: a return after the error; a
 write in the `else` branch; a log call after the error; a `continue` in a
-loop and the end of a loop body; `os.Exit` and `panic`; a writer passed as a
-field; another writer; and a case that returns. Positive fixtures cover a
-write after an `if`, a direct sequence, an error in a nested `if` inside a
-`switch` case, a plain block, and a function literal handler.
+loop and the end of a loop body; `os.Exit`, `log.Fatalf`, `panic`, and
+`goto`; a writer passed as a field; a status read from a recording wrapper;
+another writer; a case that returns; and a `fallthrough` into a case that
+returns. Positive fixtures cover a write after an `if`, a direct sequence, an
+error in a nested `if` inside a `switch` case, a plain block, a function
+literal handler, `fallthrough` into a writing case, `break` out of a loop,
+an `else if` chain, `select` and type switch clauses, and a labeled error
+reached by `goto`.
 
 ## False-Positive Boundary
 

@@ -56,6 +56,46 @@ var literal = func(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = w.Write([]byte("ok"))
 }
+
+func flows(w http.ResponseWriter, fields []string, mode int, done chan struct{}, value any) {
+	switch mode {
+	case 1:
+		http.Error(w, "one", http.StatusBadRequest)
+		fallthrough
+	case 2:
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	for _, field := range fields {
+		if field == "" {
+			http.Error(w, "missing", http.StatusBadRequest)
+			break
+		}
+	}
+	w.Header().Set("X-Fields", "ok")
+	if mode == 3 {
+		return
+	} else if mode == 4 {
+		http.Error(w, "four", http.StatusBadRequest)
+	}
+	select {
+	case <-done:
+		http.Error(w, "done", http.StatusServiceUnavailable)
+	default:
+	}
+	switch value.(type) {
+	case string:
+		http.Error(w, "string", http.StatusBadRequest)
+	}
+	if mode == 5 {
+		goto fail
+	}
+	w.WriteHeader(http.StatusOK)
+	return
+fail:
+	http.Error(w, "fail", http.StatusBadRequest)
+	_, _ = w.Write(nil)
+}
 `
 	result := runOnePedanticRule(t, "http-error-without-return", input)
 	want := [][2]string{
@@ -66,8 +106,23 @@ var literal = func(w http.ResponseWriter, r *http.Request) {
 			"writer.WriteHeader",
 		},
 		{"http.Error(w, \"bad\", http.StatusBadRequest)", "w.Write("},
+		{
+			"http.Error(w, \"one\", http.StatusBadRequest)",
+			"w.WriteHeader(http.StatusAccepted)",
+		},
+		{"http.Error(w, \"missing\", http.StatusBadRequest)", "w.Header().Set"},
+		{
+			"http.Error(w, \"four\", http.StatusBadRequest)",
+			"(w, \"done\", http.StatusService",
+		},
+		{"http.Error(w, \"done\", http.StatusServiceUnavailable)", "w, \"string\""},
+		{
+			"http.Error(w, \"string\", http.StatusBadRequest)",
+			"w.WriteHeader(http.StatusOK)",
+		},
+		{"http.Error(w, \"fail\", http.StatusBadRequest)", "w.Write(nil)"},
 	}
-	names := []string{"w", "w", "writer", "w"}
+	names := []string{"w", "w", "writer", "w", "w", "w", "w", "w", "w", "w"}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
 		t.Fatalf("http-error-without-return result = %#v", result)
@@ -76,6 +131,9 @@ var literal = func(w http.ResponseWriter, r *http.Request) {
 		start := strings.Index(input, want[index][0])
 		related := strings.Index(input, want[index][1])
 		related += strings.Index(want[index][1], names[index])
+		if index == 2 {
+			related = strings.Index(input, "writer.WriteHeader")
+		}
 		if index == 0 {
 			related = strings.Index(input, "json.NewEncoder(w)") +
 				len("json.NewEncoder(")
@@ -98,8 +156,10 @@ var literal = func(w http.ResponseWriter, r *http.Request) {
 			diagnostic.Related[0].Range.End != related + len(names[index]) ||
 			len(diagnostic.Fixes) != 0 {
 			t.Fatalf(
-				"http-error-without-return diagnostic[%d] = %#v",
+				"http-error-without-return diagnostic[%d] (want %d %d) = %#v",
 				index,
+				start,
+				related,
 				diagnostic,
 			)
 		}
@@ -173,6 +233,47 @@ func fieldWriter(rec recorder) {
 func otherWriter(w, other http.ResponseWriter) {
 	http.Error(w, "first", http.StatusBadRequest)
 	other.WriteHeader(http.StatusOK)
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func middleware(w http.ResponseWriter, allowed bool, record func(int)) {
+	rec := &statusRecorder{ResponseWriter: w}
+	if !allowed {
+		http.Error(rec, "forbidden", http.StatusForbidden)
+	}
+	record(rec.status)
+}
+
+func fallthroughReturn(w http.ResponseWriter, mode int) {
+	switch mode {
+	case 1:
+		http.Error(w, "one", http.StatusBadRequest)
+		fallthrough
+	case 2:
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+func fatal(w http.ResponseWriter, broken bool) {
+	if broken {
+		http.Error(w, "broken", http.StatusInternalServerError)
+		log.Fatalf("broken")
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+func jumps(w http.ResponseWriter, broken bool) {
+	if broken {
+		http.Error(w, "broken", http.StatusInternalServerError)
+		goto end
+	}
+	w.WriteHeader(http.StatusOK)
+end:
 }
 
 func caseBreak(w http.ResponseWriter, mode int) {

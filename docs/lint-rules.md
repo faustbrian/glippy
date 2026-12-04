@@ -3443,10 +3443,12 @@ None.
 ### Known limitations
 
 - Only http.Error statements whose writer argument is a plain variable are checked, and a later use
-  means any mention of that variable.
-- The statements that run next are followed through the rest of the block and out of enclosing if,
-  switch, select, and plain blocks; a loop body that ends lets the loop continue, so the rule stops
-  there, and it stops at return, break, continue, goto, panic, os.Exit, and log.Fatal calls.
+  means any mention of that variable, including in a function literal, except reads of its struct
+  fields.
+- The statements that run next are followed through the rest of the block, into the next case on
+  fallthrough, out of the enclosing or labeled statement on break, and out of enclosing if, switch,
+  select, and plain blocks; a loop body that ends lets the loop continue, so the rule stops there,
+  and it stops at return, continue, goto, panic, os.Exit, and log.Fatal calls.
 - A compound statement that mentions the writer in any branch counts as a use, even when that branch
   cannot run after the error.
 - No fix is offered because whether to return or restructure the handler is a program decision.

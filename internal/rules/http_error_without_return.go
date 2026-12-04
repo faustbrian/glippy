@@ -27,8 +27,8 @@ func (httpErrorWithoutReturnRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only http.Error statements whose writer argument is a plain variable are checked, and a later use means any mention of that variable.",
-			"The statements that run next are followed through the rest of the block and out of enclosing if, switch, select, and plain blocks; a loop body that ends lets the loop continue, so the rule stops there, and it stops at return, break, continue, goto, panic, os.Exit, and log.Fatal calls.",
+			"Only http.Error statements whose writer argument is a plain variable are checked, and a later use means any mention of that variable, including in a function literal, except reads of its struct fields.",
+			"The statements that run next are followed through the rest of the block, into the next case on fallthrough, out of the enclosing or labeled statement on break, and out of enclosing if, switch, select, and plain blocks; a loop body that ends lets the loop continue, so the rule stops there, and it stops at return, continue, goto, panic, os.Exit, and log.Fatal calls.",
 			"A compound statement that mentions the writer in any branch counts as a use, even when that branch cannot run after the error.",
 			"No fix is offered because whether to return or restructure the handler is a program decision.",
 		},
@@ -79,7 +79,7 @@ func (httpErrorWithoutReturnRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 			path = append(path, statementSite{list: list, index: index, owner: owner})
 			if writer := httpErrorWriter(info, statement); writer != nil {
 				if use := firstWriterUseAfter(info, path, writer); use != nil {
-					errorRange, err := ctx.Range(statement)
+					errorRange, err := ctx.Range(unlabeled(statement))
 					if err != nil {
 						return err
 					}
@@ -171,7 +171,7 @@ func clauseLists(body *ast.BlockStmt) []statementList {
 
 // httpErrorWriter returns the writer variable of an http.Error statement.
 func httpErrorWriter(info *types.Info, statement ast.Stmt) types.Object {
-	expression, _ := statement.(*ast.ExprStmt)
+	expression, _ := unlabeled(statement).(*ast.ExprStmt)
 	if expression == nil {
 		return nil
 	}
@@ -196,37 +196,119 @@ func httpErrorWriter(info *types.Info, statement ast.Stmt) types.Object {
 
 // firstWriterUseAfter follows the statements that run after the innermost
 // site of the path and returns the first mention of the writer, or nil when
-// control leaves first.
+// control leaves first. It follows fallthrough into the next case and break
+// out of the enclosing or labeled statement, and continues after an enclosing
+// if, switch, select, or block when its list ends.
 func firstWriterUseAfter(info *types.Info, path []statementSite, writer types.Object) ast.Node {
-	for level := len(path) - 1; level >= 0; level-- {
-		site := path[level]
-		for _, statement := range site.list[site.index + 1:] {
+	level := len(path) - 1
+	list := path[level].list
+	index := path[level].index + 1
+	for {
+		for index < len(list) {
+			statement := unlabeled(list[index])
 			if use := writerMention(info, statement, writer); use != nil {
 				return use
+			}
+			if branch, ok := statement.(*ast.BranchStmt); ok {
+				switch branch.Tok {
+				case token.FALLTHROUGH:
+					next := nextClauseBody(path, level)
+					if next == nil {
+						return nil
+					}
+					list, index = next, 0
+					continue
+				case token.BREAK:
+					target := breakTarget(path, level, branch.Label)
+					if target < 0 {
+						return nil
+					}
+					level = target
+					list, index = path[level].list, path[level].index + 1
+					continue
+				default:
+					return nil
+				}
 			}
 			if leavesFlow(info, statement) {
 				return nil
 			}
+			index++
 		}
 		// The list ended. Continue after the statement that holds it, unless
 		// that statement is a loop, whose next iteration is unknown here.
 		if level == 0 {
 			return nil
 		}
-		parent := path[level - 1].list[path[level - 1].index]
-		if !fallsOutOf(parent) {
+		if !fallsOutOf(path[level - 1].list[path[level - 1].index]) {
 			return nil
+		}
+		level--
+		list, index = path[level].list, path[level].index + 1
+	}
+}
+
+func unlabeled(statement ast.Stmt) ast.Stmt {
+	for {
+		labeled, ok := statement.(*ast.LabeledStmt)
+		if !ok {
+			return statement
+		}
+		statement = labeled.Stmt
+	}
+}
+
+// nextClauseBody returns the body of the case clause after the one that
+// holds the list at the level, for a fallthrough.
+func nextClauseBody(path []statementSite, level int) []ast.Stmt {
+	clause, _ := path[level].owner.(*ast.CaseClause)
+	if clause == nil || level == 0 {
+		return nil
+	}
+	switch_, _ := unlabeled(path[level - 1].list[path[level - 1].index]).(*ast.SwitchStmt)
+	if switch_ == nil {
+		return nil
+	}
+	for index, candidate := range switch_.Body.List {
+		if candidate == clause && index + 1 < len(switch_.Body.List) {
+			next, _ := switch_.Body.List[index + 1].(*ast.CaseClause)
+			if next != nil {
+				return next.Body
+			}
 		}
 	}
 	return nil
 }
 
+// breakTarget returns the path level of the statement a break leaves: the
+// innermost enclosing loop, switch, or select, or the statement with the
+// break's label. It returns -1 when there is none.
+func breakTarget(path []statementSite, level int, label *ast.Ident) int {
+	for target := level - 1; target >= 0; target-- {
+		statement := path[target].list[path[target].index]
+		if label != nil {
+			labeled, ok := statement.(*ast.LabeledStmt)
+			if ok && labeled.Label.Name == label.Name {
+				return target
+			}
+			continue
+		}
+		switch unlabeled(statement).(type) {
+		case *ast.ForStmt,
+			*ast.RangeStmt,
+			*ast.SwitchStmt,
+			*ast.TypeSwitchStmt,
+			*ast.SelectStmt:
+			return target
+		}
+	}
+	return -1
+}
+
 // fallsOutOf reports whether finishing one of the statement's nested lists
 // continues with the statement after it.
 func fallsOutOf(statement ast.Stmt) bool {
-	switch value := statement.(type) {
-	case *ast.LabeledStmt:
-		return fallsOutOf(value.Stmt)
+	switch unlabeled(statement).(type) {
 	case *ast.IfStmt, *ast.BlockStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
 		return true
 	default:
@@ -234,8 +316,9 @@ func fallsOutOf(statement ast.Stmt) bool {
 	}
 }
 
-// writerMention returns the first identifier in the statement, outside
-// function literals, that refers to the writer.
+// writerMention returns the first identifier in the statement that refers to
+// the writer, including inside function literals, which may run later. Reads
+// of the writer's struct fields, such as a recorded status, do not count.
 func writerMention(info *types.Info, statement ast.Stmt, writer types.Object) ast.Node {
 	var use ast.Node
 	ast.Inspect(
@@ -244,10 +327,21 @@ func writerMention(info *types.Info, statement ast.Stmt, writer types.Object) as
 			if use != nil {
 				return false
 			}
-			if identifier, ok := node.(*ast.Ident);
-				ok && info.Uses[identifier] == writer {
-				use = identifier
-				return false
+			switch value := node.(type) {
+			case *ast.SelectorExpr:
+				identifier, ok := ast.Unparen(value.X).(*ast.Ident)
+				selection := info.Selections[value]
+				if ok &&
+					info.Uses[identifier] == writer &&
+					selection != nil &&
+					selection.Kind() == types.FieldVal {
+					return false
+				}
+			case *ast.Ident:
+				if info.Uses[value] == writer {
+					use = value
+					return false
+				}
 			}
 			return true
 		},
@@ -258,7 +352,7 @@ func writerMention(info *types.Info, statement ast.Stmt, writer types.Object) as
 // leavesFlow reports whether the statement always leaves the straight-line
 // flow: a return, a branch, or a call that does not return.
 func leavesFlow(info *types.Info, statement ast.Stmt) bool {
-	switch value := statement.(type) {
+	switch value := unlabeled(statement).(type) {
 	case *ast.ReturnStmt:
 		return true
 	case *ast.BranchStmt:
