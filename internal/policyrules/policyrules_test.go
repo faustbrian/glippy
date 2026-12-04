@@ -46,6 +46,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"lifecycle/no-global-goroutine",
 		"lifecycle/no-init",
 		"lifecycle/no-process-control",
+		"lifecycle/transaction-rollback",
 		"observability/dynamic-label-name",
 		"observability/high-cardinality-label",
 		"safety/no-mutable-global",
@@ -104,6 +105,22 @@ func callLegacy() { Legacy() }
 func Open() (int, func(), error) { return 0, func() {}, nil }
 
 func useOpen() { _, _, _ = Open() }
+
+type Tx struct{}
+
+func (Tx) Rollback() error { return nil }
+
+func (Tx) Commit() error { return nil }
+
+func Begin() (Tx, error) { return Tx{}, nil }
+
+func commit() error {
+	tx, err := Begin()
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
 type UserID string
 
@@ -205,6 +222,14 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 	base := func() policy.Policy {
 		return policy.Policy{
 			InterfaceProviderPackages: []string{"example.com/service"},
+			Transactions: []policy.TransactionPolicy{
+				{
+					Package: "example.com/service",
+					Symbol: "Begin",
+					Result: 0,
+					RollbackMethod: "Rollback",
+				},
+			},
 			MetricLabelTypes: []policy.NamedTypePolicy{
 				{Package: "example.com/service", Name: "UserID"},
 			},
@@ -381,6 +406,13 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"observability/dynamic-label-name"},
 			},
 			{
+				name: "transactions",
+				exempt: func(p *policy.Policy) {
+					p.Transactions = nil
+				},
+				exempted: []string{"lifecycle/transaction-rollback"},
+			},
+			{
 				name: "sensitive-types",
 				exempt: func(p *policy.Policy) {
 					p.SensitiveTypes = nil
@@ -477,6 +509,14 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 				policy.Policy{
 					MetricLabelNameSinks: []policy.MetricLabelSinkPolicy{
 						{Package: "a", Symbol: "L"},
+					},
+				},
+			},
+			{
+				"lifecycle/transaction-rollback",
+				policy.Policy{
+					Transactions: []policy.TransactionPolicy{
+						{Package: "a", Symbol: "Begin", Result: -1},
 					},
 				},
 			},

@@ -21,6 +21,7 @@ import (
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nostoredcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nounsafe"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/sensitivesink"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/transactionrollback"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -361,6 +362,45 @@ var definitions = []definition{
 			"Only the exact packages in entrypoints are exempt; package trees are not.",
 			"Only direct calls are reported: calls through a function value, log.Panic, " +
 				"runtime.Goexit, and syscall.Exit are not.",
+		},
+	},
+	{
+		rule: transactionrollback.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			var transactions []transactionrollback.Transaction
+			for _, transaction := range configured.Transactions {
+				transactions = append(
+					transactions,
+					transactionrollback.Transaction(transaction),
+				)
+			}
+			return transactionrollback.New(
+				transactionrollback.Options{Transactions: transactions},
+			)
+		},
+		policyKeys: []string{"transactions"},
+		owner: "platform-runtime",
+		overlaps: "golangci-lint sqlclosecheck remains authoritative for rows, statements, named " +
+			"statements, and pgx query results. Glippy's sql-transaction-not-completed proves " +
+			"database/sql completion on every path; this rule owns the configured immediate-defer " +
+			"contract, so enabling both can report one missing rollback twice.",
+		documentation: "After a call to a constructor listed in transactions, the zero-based result " +
+			"must have its rollback-method deferred immediately, either right after the call or after " +
+			"one err != nil (or nil != err) guard whose last statement is return, break, continue, or " +
+			"goto. Returning the transaction at once " +
+			"transfers ownership to the caller.",
+		example: rules.Example{
+			Title: "Defer rollback before transactional work",
+			Incorrect: "tx, err := db.BeginTx(ctx, nil)\nif err != nil { return err }\nreturn tx.Commit()",
+			Correct: "tx, err := db.BeginTx(ctx, nil)\nif err != nil { return err }\ndefer tx.Rollback()",
+		},
+		limitations: []string{
+			"The contract is structural: conditional defers, helper defers, work before the defer, " +
+				"and rollback inside a deferred function literal are reported.",
+			"It does not prove that the rollback runs or succeeds.",
+			"Only assignment statements directly inside a {} block are checked; calls in case bodies, " +
+				"init statements, var declarations, bare calls, field or index targets, function " +
+				"values, and an out-of-range result are not reported.",
 		},
 	},
 	{
