@@ -28,6 +28,7 @@ func (unusedInterfaceOrGenericRule) Metadata() Metadata {
 		Requirement: RequireTypes,
 		RequiresDependencySyntax: true,
 		Categories: []Category{CategoryMaintainability},
+		TargetMatrix: TargetMatrixMerge{Intersect: true},
 		KnownLimitations: []string{
 			"Only exported declarations in internal packages are reported; unexported ones with no use are unused-identifier's, and exported API outside internal packages may have users in other modules.",
 			"Uses are counted across every module package and test in the load, so lint the whole tree; a partial load, or a nested module under the internal directory's parent that the load leaves out, can hide the only use. Modules whose own path has an internal element are skipped.",
@@ -37,7 +38,7 @@ func (unusedInterfaceOrGenericRule) Metadata() Metadata {
 			"In a module with a main package, an exported generic function nothing calls, an unused interface, or a generic type never instantiated is also reported by unreachable-from-main when both rules are enabled.",
 			"A reference inside the declaration itself, or inside the methods of a generic type, is not a use, because it cannot instantiate the declaration with a concrete type.",
 			"An interface counts as implemented when a package-level named type of its module or a module nested below it, or a pointer to one, implements it, even if no value of that type ever reaches the interface; types declared inside functions and instantiations of generic types are not considered.",
-			"Uses in files the current build tags exclude are not seen.",
+			"Uses in files the build selection excludes are not seen unless analysis.targets adds a target that compiles them; a target matrix reports only what every target compiling the file reports.",
 			"No fix is offered because removing an abstraction is a design decision.",
 		},
 		Examples: []Example{
