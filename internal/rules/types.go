@@ -337,8 +337,21 @@ type PackageContext struct {
 	illTyped bool
 	files []PackageFile
 	dependencies []PackageDependency
+	testVariant *PackageDependency
 	options OptionSet
+	tests PackageTests
 	contextID *packageContextID
+}
+
+// PackageTests describes the test files a package load found beside one
+// package's files.
+type PackageTests struct {
+	// Loaded reports whether the load included test variants. Without them,
+	// Files is always empty and says nothing about the directory.
+	Loaded bool
+	// Files lists the absolute paths of the _test.go files, in any build
+	// configuration, in the package's directories.
+	Files []string
 }
 
 // PackageDependency is one immutable dependency package view exposed only to
@@ -381,6 +394,7 @@ func NewPackageContext(
 	files []PackageFile,
 	dependencies []PackageDependency,
 	options OptionSet,
+	tests PackageTests,
 ) *PackageContext {
 	contextID := &packageContextID{}
 	files = slices.Clone(files)
@@ -397,6 +411,7 @@ func NewPackageContext(
 		files: files,
 		dependencies: slices.Clone(dependencies),
 		options: options,
+		tests: PackageTests{Loaded: tests.Loaded, Files: slices.Clone(tests.Files)},
 		contextID: contextID,
 	}
 }
@@ -551,6 +566,15 @@ func (d PackageDependency) Files() []PackageFile {
 	return slices.Clone(d.files)
 }
 
+// Tests returns an independent copy of the test files the load found beside
+// the package.
+func (c *PackageContext) Tests() PackageTests {
+	if c == nil {
+		return PackageTests{}
+	}
+	return PackageTests{Loaded: c.tests.Loaded, Files: slices.Clone(c.tests.Files)}
+}
+
 // OwnsTarget reports whether a descriptor came from this exact callback and is
 // eligible for reporter-visible output.
 func (c *PackageContext) OwnsTarget(file PackageFile) bool {
@@ -599,6 +623,30 @@ func (c *PackageContext) Sizes() types.Sizes {
 		return nil
 	}
 	return c.sizes
+}
+
+// WithTestVariant returns a copy of the context that also exposes the
+// package's in-package test variant. The copy keeps this context's target
+// files, so findings still report only against the package's own files.
+func (c *PackageContext) WithTestVariant(variant PackageDependency) *PackageContext {
+	if c == nil {
+		return nil
+	}
+	copied := *c
+	copied.testVariant = &variant
+	return &copied
+}
+
+// TestVariant returns the in-package test variant, which type-checks the
+// package's files together with its internal _test.go files, when the load
+// included tests. Every view it returns is read-only and has no target files.
+func (c *PackageContext) TestVariant() (PackageDependency, bool) {
+	if c == nil || c.testVariant == nil {
+		return PackageDependency{}, false
+	}
+	variant := *c.testVariant
+	variant.files = slices.Clone(variant.files)
+	return variant, true
 }
 
 // FileSet returns the shared read-only package position mapping.

@@ -307,11 +307,12 @@ post-close behavior.
 
 The restriction catalog includes `blank-error-discard`, `direct-panic`,
 `process-exit`, `context-background`, `context-todo`,
-`exported-api-documentation`, and `undocumented-must-call`. Projects can
-enable these policies only by exact rule ID to require explicit error
-handling, keep process termination at an owned boundary, audit root and
-placeholder contexts, enforce documented exported contracts, or require a
-`// Panic:` justification at runtime `Must` calls. Each rule excludes test files unless its typed
+`exported-api-documentation`, `undocumented-must-call`, and
+`goroutine-without-recover`. Projects can enable these policies only by exact
+rule ID to require explicit error handling, keep process termination at an
+owned boundary, audit root and placeholder contexts, enforce documented
+exported contracts, require a `// Panic:` justification at runtime `Must`
+calls, or contain panics at goroutine boundaries. Each rule excludes test files unless its typed
 `include-tests` option is enabled, and the restriction group cannot be enabled
 wholesale.
 
@@ -329,9 +330,18 @@ alecthomas/go-check-sumtype, and reports markers on declarations that cannot
 be sum types. A default clause counts only with
 `default-signifies-exhaustive`.
 
-The `policy` group holds 27 organization policy rules ported from
+The restriction rule `test-pairing` requires each source file that declares
+a function body to have a test file of the same name, such as
+`parse_test.go` beside `parse.go`, with `exclude-files` patterns for files
+that need none. Editor sessions and any run with an explicit file input,
+including one that mixes `./...` with a file, report nothing, because file
+queries never load external test packages.
+
+The `policy` group holds the 27 organization policy rules ported from
 go-analysis, such as `architecture/import-boundary` and
-`lifecycle/transaction-rollback`. Each is enabled by exact rule ID and
+`lifecycle/transaction-rollback`, and native policy rules such as
+`architecture/forbidden-type-in-package`,
+`architecture/module-dependency-deny` and `architecture/package-layout`. Each is enabled by exact rule ID and
 configured through the typed `[lint.policy]` table; see
 [ADR 0023](docs/decisions/0023-organization-policy-rules.md).
 
@@ -340,12 +350,12 @@ configured through the typed `[lint.policy]` table; see
 Install the stable CLI from source with Go 1.27:
 
 ```sh
-go install github.com/faustbrian/glippy/cmd/glippy@v1.0.0
+go install github.com/faustbrian/glippy/cmd/glippy@v1.2.0
 glippy version
 ```
 
 Prebuilt macOS and Linux archives, manifests, and checksums are published on
-the [v1.0.0 GitHub Release](https://github.com/faustbrian/glippy/releases/tag/v1.0.0).
+the [v1.2.0 GitHub Release](https://github.com/faustbrian/glippy/releases/tag/v1.2.0).
 Verify a downloaded file's GitHub provenance with:
 
 ```sh
@@ -385,6 +395,8 @@ precise scope.
 - [Project semantic contracts](docs/spec/project-contracts.md)
 - [Lint rule catalog](docs/lint-rules.md)
 - [Go vet compatibility](docs/go-vet-compatibility.md)
+- [v1.2.0 release notes](docs/releases/v1.2.0.md)
+- [v1.1.0 release notes](docs/releases/v1.1.0.md)
 - [Rule roadmap](docs/rule-roadmap.md)
 - [v1.0.0 release evidence](docs/research/release-v1.0.0-evidence-2026-08-27.md)
 - [v0.4 exit audit](docs/research/v0.4-exit-audit-2026-08-15.md)

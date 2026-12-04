@@ -1,7 +1,8 @@
 // Package policy holds the typed organization policy that configures the
-// policy rule group (ADR 0023). Its fields mirror the go-analysis v1 YAML
-// schema field for field, with snake_case keys spelled in kebab-case to match
-// the rest of .glippy.toml.
+// policy rule group (ADR 0023). The fields of the ported rules mirror the
+// go-analysis v1 YAML schema field for field, with snake_case keys spelled in
+// kebab-case to match the rest of .glippy.toml; native policy rules add fields
+// of their own.
 package policy
 
 import (
@@ -19,7 +20,8 @@ var semanticVersionPattern = regexp.MustCompile(
 )
 
 // Policy is the [lint.policy] table. Package values are exact import paths or
-// trailing "/..." package trees. Each rule reads only the fields it owns;
+// trailing "/..." package trees, except that the native structural fields take
+// PackagePattern values. Each rule reads only the fields it owns;
 // configuring a field does not enable a rule.
 type Policy struct {
 	Packages []PackagePolicy `toml:"packages" json:"packages,omitempty"`
@@ -34,6 +36,9 @@ type Policy struct {
 	SensitiveTypes []NamedTypePolicy `toml:"sensitive-types" json:"sensitive_types,omitempty"`
 	SensitiveSinks []SensitiveSinkPolicy `toml:"sensitive-sinks" json:"sensitive_sinks,omitempty"`
 	ForbiddenAPIs []ForbiddenAPIPolicy `toml:"forbidden-apis" json:"forbidden_apis,omitempty"`
+	ForbiddenTypes []ForbiddenTypePolicy `toml:"forbidden-types" json:"forbidden_types,omitempty"`
+	PackageLayouts []PackageLayoutPolicy `toml:"package-layouts" json:"package_layouts,omitempty"`
+	DeniedModules []DeniedModulePolicy `toml:"denied-modules" json:"denied_modules,omitempty"`
 	BackendClients []BackendClientPolicy `toml:"backend-clients" json:"backend_clients,omitempty"`
 	MutableGlobals []MutableGlobalPolicy `toml:"mutable-globals" json:"mutable_globals,omitempty"`
 	InterfaceProviderPackages []string `toml:"interface-provider-packages" json:"interface_provider_packages,omitempty"`
@@ -148,6 +153,42 @@ type ForbiddenAPIPolicy struct {
 	Symbol string `toml:"symbol" json:"symbol"`
 	Replacement string `toml:"replacement" json:"replacement"`
 	AllowedPackages []string `toml:"allowed-packages" json:"allowed_packages,omitempty"`
+}
+
+// ForbiddenTypePolicy forbids named types in the packages that match its
+// structural package patterns. Types are written as import/path.Name.
+type ForbiddenTypePolicy struct {
+	Packages []string `toml:"packages" json:"packages"`
+	Types []string `toml:"types" json:"types"`
+	Reason string `toml:"reason" json:"reason"`
+}
+
+// DeniedModulePolicy names a module that packages must not depend on and the
+// reason the report quotes.
+type DeniedModulePolicy struct {
+	Module string `toml:"module" json:"module"`
+	Reason string `toml:"reason" json:"reason"`
+}
+
+// PackageLayoutPolicy declares the files and subpackages of the packages that
+// match a structural package pattern. File and subpackage entries are
+// path.Match patterns in which {package} stands for the segment the pattern
+// captured.
+type PackageLayoutPolicy struct {
+	Pattern string `toml:"pattern" json:"pattern"`
+	RequiredFiles []string `toml:"required-files" json:"required_files,omitempty"`
+	OptionalFiles []string `toml:"optional-files" json:"optional_files,omitempty"`
+	Subpackages []string `toml:"subpackages" json:"subpackages,omitempty"`
+	Closed bool `toml:"closed" json:"closed,omitempty"`
+	Contents []PackageLayoutContentPolicy `toml:"contents" json:"contents,omitempty"`
+}
+
+// PackageLayoutContentPolicy requires or denies text in the files of a
+// package layout that match Files.
+type PackageLayoutContentPolicy struct {
+	Files string `toml:"files" json:"files"`
+	Require []string `toml:"require" json:"require,omitempty"`
+	Deny []string `toml:"deny" json:"deny,omitempty"`
 }
 
 // BackendClientPolicy names a backend package tree and the adapter trees that
