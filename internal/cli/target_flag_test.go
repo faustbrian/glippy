@@ -81,6 +81,16 @@ func TestParseLintAndCheckInvocationsRejectInvalidTargetFlags(t *testing.T) {
 			t.Errorf("parseCheckInvocation(%q) = %#v, true", arguments, invocation)
 		}
 	}
+	if invocation, valid := parseLintInvocation(
+		append([]string{"lint"}, tooMany[:config.MaxAnalysisTargets]...),
+	);
+		!valid || len(invocation.targets) != config.MaxAnalysisTargets {
+		t.Errorf(
+			"parseLintInvocation(32 targets) = %d targets, %t",
+			len(invocation.targets),
+			valid,
+		)
+	}
 	for _, fix := range [][]string{{"--fix"}, {"--fix-suggestions"}, {"--fix-unsafe"}} {
 		arguments := append([]string{"lint", "--target=linux/amd64"}, fix...)
 		if invocation, valid := parseLintInvocation(arguments); valid {

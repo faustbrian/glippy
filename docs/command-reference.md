@@ -353,8 +353,9 @@ written as the target identities reporters print, for example
 `--target=windows/amd64` or `--target=linux/amd64+tags=integration`. Repeat it
 for a matrix of up to 32 targets. Command-line targets replace
 `analysis.targets` from the configuration; without the flag the configured
-matrix applies. Each target is analyzed and cached separately, so adding a
-target reuses the cached results of the others. Fix modes reject the flag.
+matrix applies. Each target is analyzed separately, and when `[cache]` is
+enabled each is cached separately, so adding a target reuses the cached results
+of the others. Fix modes reject the flag.
 
 ## Combined Check
 
