@@ -71,6 +71,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewInvalidStrconvArgumentRule(),
 		rules.NewZeroReplaceCountRule(),
 		rules.NewZeroRegexpMatchLimitRule(),
+		rules.NewLegacyOctalLiteralRule(),
 		rules.NewLockHeldAcrossBlockingCallRule(),
 		rules.NewLockNotReleasedRule(),
 		rules.NewUnlockWithoutLockRule(),
