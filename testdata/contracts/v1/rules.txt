@@ -5,6 +5,7 @@ api/interface-naming	default=warn	presets=policy	tier=types	fixes=none
 api/interface-placement	default=warn	presets=policy	tier=types	fixes=none
 append-no-values	default=warn	presets=correctness	tier=types	fixes=none
 approximate-math-constant	default=warn	presets=style	tier=syntax	fixes=none
+architecture/forbidden-type-in-package	default=warn	presets=policy	tier=types	fixes=none
 architecture/import-boundary	default=warn	presets=policy	tier=types	fixes=none
 atomic-update-assignment	default=warn	presets=correctness	tier=types	fixes=none
 bad-bit-mask	default=warn	presets=correctness	tier=types	fixes=none
@@ -43,6 +44,7 @@ errors-is-arguments	default=warn	presets=suspicious	tier=types	fixes=none
 exact-suffix-as-cutset	default=warn	presets=nursery	tier=types	fixes=unsafe
 excessive-nesting	default=warn	presets=complexity	tier=syntax	fixes=none
 exec-pipe-run	default=warn	presets=correctness	tier=types	fixes=none
+exit-after-defer	default=warn	presets=suspicious	tier=control-flow	fixes=none
 exported-api-documentation	default=warn	presets=restriction	tier=syntax	fixes=none
 failed-type-assertion-value	default=warn	presets=correctness	tier=ssa	fixes=none
 finalizer-captures-object	default=warn	presets=correctness	tier=ssa	fixes=none
@@ -87,6 +89,7 @@ lifecycle/transaction-rollback	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/unbounded-goroutine-fanout	default=warn	presets=policy	tier=types	fixes=none
 lock-held-across-blocking-call	default=warn	presets=suspicious	tier=control-flow	fixes=none
 lock-not-released	default=warn	presets=suspicious	tier=control-flow	fixes=none
+log-and-return-error	default=warn	presets=suspicious	tier=types	fixes=none
 loop-capture	default=warn	presets=correctness	tier=types	fixes=none
 manual-bit-length	default=warn	presets=style	tier=types	fixes=safe
 manual-hypot	default=warn	presets=suspicious	tier=types	fixes=none

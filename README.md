@@ -329,9 +329,10 @@ alecthomas/go-check-sumtype, and reports markers on declarations that cannot
 be sum types. A default clause counts only with
 `default-signifies-exhaustive`.
 
-The `policy` group holds 27 organization policy rules ported from
+The `policy` group holds the 27 organization policy rules ported from
 go-analysis, such as `architecture/import-boundary` and
-`lifecycle/transaction-rollback`. Each is enabled by exact rule ID and
+`lifecycle/transaction-rollback`, and native structural rules such as
+`architecture/forbidden-type-in-package`. Each is enabled by exact rule ID and
 configured through the typed `[lint.policy]` table; see
 [ADR 0023](docs/decisions/0023-organization-policy-rules.md).
 
