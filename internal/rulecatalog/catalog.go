@@ -30,6 +30,7 @@ func NewRegistry() (*rules.Registry, error) {
 	all = append(
 		all,
 		rules.NewApproximateMathConstantRule(),
+		rules.NewAbandonedUnbufferedSendRule(),
 		rules.NewBlankErrorDiscardRule(),
 		rules.NewBadBitMaskRule(),
 		rules.NewBufferStringConversionRule(),
@@ -100,6 +101,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewOverlappingEncoderSlicesRule(),
 		rules.NewPointerToReferenceTypeRule(),
 		rules.NewPooledValueEscapeRule(),
+		rules.NewReadBeforeFinalizeRule(),
 		rules.NewQueryInLoopRule(),
 		rules.NewProcessExitRule(),
 		rules.NewShadowedErrorRule(),
@@ -156,7 +158,9 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewUncheckedCSVWriterErrorRule(),
 		rules.NewUncheckedWriterErrorRule(),
 		rules.NewUnreachableCodeRule(),
+		rules.NewUnreachableFromMainRule(),
 		rules.NewUnusedIdentifierRule(),
+		rules.NewUnusedInterfaceOrGenericRule(),
 		rules.NewWaitGroupNegativeCounterRule(),
 		rules.NewWriterNotFinalizedRule(),
 	)

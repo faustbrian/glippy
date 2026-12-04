@@ -328,6 +328,7 @@ func runNativePackageRules(
 	}
 	diagnostics := make([]rules.Diagnostic, 0)
 	dependencyViews := make(map[*packages.Package][]rules.PackageDependency)
+	var programViews []rules.PackageDependency
 	testVariants := make(map[string]*packages.Package)
 	for _, pkg := range packages_ {
 		if pkg.ForTest != "" && pkg.PkgPath == pkg.ForTest {
@@ -336,6 +337,17 @@ func runNativePackageRules(
 	}
 	testVariantViews := make(map[*packages.Package]rules.PackageDependency)
 	for _, active := range activeRules {
+		var programValues *rules.ProgramValues
+		if active.metadata.RequiresDependencySyntax {
+			programValues = rules.NewProgramValues()
+			if programViews == nil {
+				views, err := packageProgramViews(packages_, sources)
+				if err != nil {
+					return nil, err
+				}
+				programViews = views
+			}
+		}
 		for _, pkg := range packages_ {
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -402,6 +414,9 @@ func runNativePackageRules(
 					Files: testFilesIn(testFiles, directories),
 				},
 			)
+			if programValues != nil {
+				ruleContext = ruleContext.WithProgram(programViews, programValues)
+			}
 			if variant := testVariants[pkg.PkgPath];
 				pkg.ForTest == "" && variant != nil {
 				view, found := testVariantViews[variant]
@@ -453,6 +468,83 @@ func runNativePackageRules(
 		}
 	}
 	return diagnostics, nil
+}
+
+// packageProgramViews returns one view of every loaded package and every
+// dependency, each with its module path, sorted by package ID.
+func packageProgramViews(
+	packages_ []*packages.Package,
+	sources PackageSourceSet,
+) ([]rules.PackageDependency, error) {
+	byID := make(map[string]*packages.Package)
+	var visit func(*packages.Package) error
+	visit = func(pkg *packages.Package) error {
+		if pkg == nil {
+			return fmt.Errorf("typed package graph contains a nil package")
+		}
+		if _, seen := byID[pkg.ID]; seen {
+			return nil
+		}
+		byID[pkg.ID] = pkg
+		for _, imported := range pkg.Imports {
+			if err := visit(imported); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, pkg := range packages_ {
+		if err := visit(pkg); err != nil {
+			return nil, err
+		}
+	}
+	ids := make([]string, 0, len(byID))
+	for id := range byID {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	result := make([]rules.PackageDependency, len(ids))
+	for index, id := range ids {
+		pkg := byID[id]
+		if pkg.Fset == nil ||
+			pkg.Types == nil ||
+			pkg.TypesInfo == nil ||
+			pkg.TypesSizes == nil {
+			return nil, fmt.Errorf(
+				"typed package %q is missing required type information",
+				pkg.ID,
+			)
+		}
+		files, err := packageSyntaxFiles(pkg, sources)
+		if err != nil {
+			return nil, err
+		}
+		packageFiles := make([]rules.PackageFile, len(files))
+		for fileIndex, file := range files {
+			packageFiles[fileIndex] = rules.NewPackageFile(
+				file.source,
+				file.syntax,
+				pkg.Fset,
+				false,
+			)
+		}
+		modulePath := ""
+		if pkg.Module != nil {
+			modulePath = pkg.Module.Path
+		}
+		result[index] = rules.
+			NewPackageDependency(
+				pkg.Fset,
+				pkg.ID,
+				pkg.Types,
+				pkg.TypesInfo,
+				pkg.TypesSizes,
+				pkg.IllTyped,
+				packageFiles,
+			).
+			WithModulePath(modulePath)
+	}
+	return result, nil
 }
 
 // loadedTestFilesByDirectory indexes every _test.go file of every loaded
