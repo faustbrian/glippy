@@ -128,12 +128,13 @@ reports 29 more in `go-openapi`, `go-international`, `go-wire`,
 that the module's public API calls, which this rule roots and `deadcode`
 does not. The rule never reports a position `deadcode` does not.
 
-The hits are dead code, not defects. Sampled cases are superseded
-implementations, such as the location application's original legacy-import
-`Coordinator`, which the online coordinator that `location-online-migrate`
-runs has replaced, and constructors for carrier policies that the runtime
-wiring no longer selects. No follow-up defect was filed and no code was
-removed; cleaning these up is ordinary maintenance for each application.
+The sampled hits are dead code rather than confirmed defects. The location
+application's original legacy-import `Coordinator`, for example, has been
+replaced by the online coordinator that `location-online-migrate` runs. One
+cluster is recorded as a suspicion on the location defect parent,
+DEVELOP-4875: the location candidate cache and its carrier policies are
+reached only from a probe script, so either the cache was never wired into
+the service or it is dead. No code was removed.
 
 Loading the whole program from source and building SSA dominates the cost:
 about eight seconds for the location application against about one second
