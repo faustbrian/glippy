@@ -35,7 +35,7 @@ The [Go 1.27.4 formatting audit](research/go-frontend-audit.md#go-1274-toolchain
 records upstream gofmt changes and their impact on Glippy's independent printer.
 The patch refresh does not change the supported source-language range. The
 corpus audit it records corrected formatter layouts that gofmt rewrote; the
-[unreleased formatter delta](releases/unreleased-formatter-delta.md) lists
+[v1.1.0 formatter delta](releases/v1.1.0-formatter-delta.md) lists
 each change.
 
 Newer Go source is rejected until Glippy is rebuilt with a frontend that

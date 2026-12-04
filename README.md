@@ -6,7 +6,7 @@ deterministic width-aware layout decisions. Its linter keeps correctness-focused
 defaults, pays only for the analysis tiers enabled rules require, and routes
 all source changes through an explicit conflict-safe transaction.
 
-Glippy v1 is the first stable Glippy release line. The catalog contains 132
+Glippy v1 is the first stable Glippy release line. The catalog contains 159
 rules, including 20 rules with safe, suggestion, or unsafe fixes. Official
 artifacts support macOS and Linux on amd64 and arm64; Windows is unsupported.
 The existing v0.1.0 release remains Gox under `github.com/faustbrian/gox`; its module tags,
@@ -327,6 +327,12 @@ sealed interface marked `//sumtype:decl` to name every variant, following
 alecthomas/go-check-sumtype, and reports markers on declarations that cannot
 be sum types. A default clause counts only with
 `default-signifies-exhaustive`.
+
+The `policy` group holds 27 organization policy rules ported from
+go-analysis, such as `architecture/import-boundary` and
+`lifecycle/transaction-rollback`. Each is enabled by exact rule ID and
+configured through the typed `[lint.policy]` table; see
+[ADR 0023](docs/decisions/0023-organization-policy-rules.md).
 
 ## Installation
 

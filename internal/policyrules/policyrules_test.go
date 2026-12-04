@@ -86,6 +86,35 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 	) {
 		t.Fatalf("lifecycle/no-init documentation = %q", initMetadata.Documentation)
 	}
+	// Overlap text is its own paragraph only for rules that declare one.
+	if strings.Contains(initMetadata.Documentation, "\n\n\n") {
+		t.Fatalf("lifecycle/no-init documentation has an empty overlap paragraph")
+	}
+	for id, want := range
+		map[string]string{
+			"domain/typed-identifier": "`typed-identifier-packages` and `typed-identifier-allowed-packages`.",
+			"architecture/import-boundary": "`packages`, `backend-clients`, `layers` and `contexts`.",
+		} {
+		metadata, _ := registry.Metadata(id)
+		if !strings.Contains(
+			metadata.Documentation,
+			"Configured by [lint.policy] " + want,
+		) {
+			t.Fatalf(
+				"%s documentation = %q, want keys %s",
+				id,
+				metadata.Documentation,
+				want,
+			)
+		}
+	}
+	backgroundMetadata, _ := registry.Metadata("context/no-background")
+	if !strings.Contains(backgroundMetadata.Documentation, "\n\nThe restriction rules") {
+		t.Fatalf(
+			"context/no-background documentation = %q",
+			backgroundMetadata.Documentation,
+		)
+	}
 }
 
 const policyFixture = `package service
