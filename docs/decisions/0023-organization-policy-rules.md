@@ -450,6 +450,11 @@ and updated docs.
 25. Monorepo switch (below), then a separate monorepo change for the reusable
     module corpus, then the go-analysis archive.
 
+Slices split further where needed to keep each pull request within the
+800-line review limit, which counts copied upstream fixtures; the order above
+is kept. For example, slice 9 ships as three pull requests, and
+`safety/no-mutable-global` follows slice 11 in its own change.
+
 The golangci-lint overlap mapping is a separate proposal on the tracking
 issue and changes nothing in this plan.
 

@@ -33,10 +33,12 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 
 	registry := registry(t)
 	want := []string{
+		"api/interface-placement",
 		"context/no-background",
 		"context/no-stored-context",
 		"http/client-timeout",
 		"http/no-default-client",
+		"lifecycle/no-constructor-goroutine",
 		"lifecycle/no-global-goroutine",
 		"lifecycle/no-init",
 		"lifecycle/no-process-control",
@@ -81,6 +83,13 @@ import (
 )
 
 type Token string
+
+type Client interface{ Call() }
+
+func New() *holder {
+	go func() {}()
+	return &holder{}
+}
 
 var client = &http.Client{}
 
@@ -165,6 +174,10 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 	variadicFromZero := 0
 	base := func() policy.Policy {
 		return policy.Policy{
+			InterfaceProviderPackages: []string{"example.com/service"},
+			Constructors: []policy.ConstructorPolicy{
+				{Package: "example.com/service", Symbols: []string{"New"}},
+			},
 			SensitiveTypes: []policy.NamedTypePolicy{
 				{Package: "example.com/service", Name: "Token"},
 			},
@@ -228,6 +241,20 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"security/sensitive-sink"},
 			},
 			{
+				name: "interface-provider-packages",
+				exempt: func(p *policy.Policy) {
+					p.InterfaceProviderPackages = nil
+				},
+				exempted: []string{"api/interface-placement"},
+			},
+			{
+				name: "constructors",
+				exempt: func(p *policy.Policy) {
+					p.Constructors = nil
+				},
+				exempted: []string{"lifecycle/no-constructor-goroutine"},
+			},
+			{
 				name: "sensitive-types",
 				exempt: func(p *policy.Policy) {
 					p.SensitiveTypes = nil
@@ -266,6 +293,16 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 			{
 				"http/client-timeout",
 				policy.Policy{HTTPTimeoutExceptions: []string{"a/*"}},
+			},
+			{
+				"api/interface-placement",
+				policy.Policy{InterfaceProviderPackages: []string{"a/...", "a/b"}},
+			},
+			{
+				"lifecycle/no-constructor-goroutine",
+				policy.Policy{
+					Constructors: []policy.ConstructorPolicy{{Package: "a"}},
+				},
 			},
 			{
 				"security/sensitive-sink",
