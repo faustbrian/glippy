@@ -462,7 +462,7 @@ application monorepo and the reusable `go-*` modules.
 | 11 | `string-rune-truncation` | Numeric safety | 11 prod measured; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
 | 12 | `query-in-loop` | Resource lifetimes | 20 prod measured; admitted to nursery, see [record](research/query-in-loop-rule-admission-2026-12-04.md) |
 | 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 121, lower bound |
-| 14 | `sleep-in-test` | Code smell | 258, tests only |
+| 14 | `sleep-in-test` | Code smell | 30 tests measured; admitted to pedantic, see [record](research/sleep-in-test-rule-admission-2026-12-04.md) |
 | 15 | `goroutine-without-recover` | Concurrency | 143 prod measured; admitted to restriction, see [record](research/goroutine-without-recover-rule-admission-2026-12-04.md) |
 
 Each candidate needs its own admission record before implementation.
@@ -530,13 +530,15 @@ needs its own admission record before implementation.
 ## Staticcheck Catch-Up Queue
 
 DEVELOP-6521 compared `staticcheck -list-checks` against the Staticcheck
-IDs Glippy's rules cite. SA2002 is already covered by
-`testing-goroutine-call`. The rest are ported one rule each, in this order,
-with fixtures adapted from Staticcheck's own tests.
+IDs Glippy's rules cite. None is fully covered by an existing rule; for
+SA2002, `testing-goroutine-call` only reports goroutines started in
+functions with a `*testing.T` or `*testing.B` parameter. Each is ported in
+this order, with fixtures adapted from Staticcheck's own tests.
 
 | Check | Candidate | Group | Status |
 | --- | --- | --- | --- |
 | SA4000 | `identical-operands` | suspicious | admitted, see [record](research/identical-operands-rule-admission-2026-12-04.md) |
+| SA2002 | `goroutine-test-termination` | suspicious | queued |
 | SA1001, SA1002, SA1005, SA1007, SA1013, SA1020 | invalid constant arguments | correctness | queued |
 | SA1011, SA1023, SA1025, SA1026 | misused standard APIs | correctness | queued |
 | SA3001 | benchmark `b.N` assignment | correctness | queued |

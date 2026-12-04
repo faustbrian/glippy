@@ -31,6 +31,7 @@ func (unreachableCodeRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		RunDespiteTypeErrors: true,
 		Categories: []Category{CategoryCorrectness},
+		TargetMatrix: TargetMatrixMerge{Intersect: true},
 		Fixes: []FixMetadata{
 			{
 				Name: removeUnreachableCodeFix,

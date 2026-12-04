@@ -29,14 +29,15 @@ func (constantOrUnreadParameterRule) Metadata() Metadata {
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		Categories: []Category{CategoryMaintainability},
+		TargetMatrix: TargetMatrixMerge{Intersect: true},
 		KnownLimitations: []string{
 			"Only unexported package-level functions are checked; methods may need their signature to satisfy an interface.",
 			"A function used as a value, such as a callback or a variable's initializer, keeps its signature and is not checked.",
 			"As in unparam, a constant parameter needs at least four call sites passing the same constant of the same type, an ignored result needs at least two ignoring call sites, and ignored error results are left to error-handling rules.",
-			"Functions in build-constrained files, which may have other implementations, functions named by go:linkname or exported to cgo, stub bodies that only panic, and zero-sized or underscore-named parameters are not checked.",
+			"Functions in build-constrained files, which may have other implementations, functions named by go:linkname or exported to cgo, stub bodies that only panic, and zero-sized or underscore-named parameters are not checked, and packages that use cgo are skipped because calls in cgo files are invisible.",
 			"Callers that Go cannot see, such as assembly or another package's go:linkname pull, are not counted.",
 			"A parameter passed only to the function's own recursive call counts as read.",
-			"Calls in files the current build tags exclude are not seen, so a parameter or result used only there is reported.",
+			"Calls in files the build selection excludes are not seen, so a parameter or result used only there is reported unless analysis.targets adds a target that compiles them; a target matrix reports only what every target compiling the file reports.",
 			"No fix is offered because changing a signature changes every call site and may be part of a larger design.",
 		},
 		Examples: []Example{
@@ -52,6 +53,10 @@ func (constantOrUnreadParameterRule) Metadata() Metadata {
 func (constantOrUnreadParameterRule) RunPackage(ctx *PackageContext) ([]PackageFinding, error) {
 	if ctx == nil || ctx.Info() == nil || ctx.Package() == nil || ctx.FileSet() == nil {
 		return nil, fmt.Errorf("constant-or-unread-parameter requires type information")
+	}
+	// The typed syntax omits cgo files, so their calls are invisible.
+	if cgoPackage(ctx.Package()) {
+		return []PackageFinding{}, nil
 	}
 	fileSet, info, files := ctx.FileSet(), ctx.Info(), ctx.Files()
 	// The in-package test variant also sees the calls made from tests.
@@ -227,13 +232,8 @@ func linknamedNames(files []PackageFile) map[string]bool {
 
 // buildConstrainedFile reports whether a file builds only under some
 // configurations: it has a //go:build or // +build line before its package
-// clause, a GOOS or GOARCH file-name suffix, or a cgo import.
+// clause, or a GOOS or GOARCH file-name suffix.
 func buildConstrainedFile(path string, file *ast.File) bool {
-	for _, imported := range file.Imports {
-		if imported.Path != nil && imported.Path.Value == `"C"` {
-			return true
-		}
-	}
 	for _, group := range file.Comments {
 		if group.Pos() >= file.Package {
 			break

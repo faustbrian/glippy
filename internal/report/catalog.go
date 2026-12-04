@@ -72,6 +72,7 @@ func writeRuleMarkdown(output *strings.Builder, metadata rules.Metadata) {
 	fmt.Fprintf(output, "- Effect facts: %s\n", catalogEffectPolicy(metadata))
 	fmt.Fprintf(output, "- Generated files: %s\n", catalogGeneratedPolicy(metadata))
 	fmt.Fprintf(output, "- Type-error packages: %s\n", catalogTypeErrorPolicy(metadata))
+	fmt.Fprintf(output, "- Target matrix: %s\n", explainTargetMatrix(metadata.TargetMatrix))
 	fmt.Fprintf(output, "- Categories: %s\n", markdownCategoryList(metadata.Categories))
 
 	if metadata.Deprecation != nil {
