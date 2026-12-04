@@ -16,6 +16,7 @@ the documented compatibility policy.
 - [api/interface-placement](#apiinterface-placement)
 - [append-no-values](#append-no-values)
 - [approximate-math-constant](#approximate-math-constant)
+- [architecture/forbidden-type-in-package](#architectureforbidden-type-in-package)
 - [architecture/import-boundary](#architectureimport-boundary)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
@@ -54,6 +55,7 @@ the documented compatibility policy.
 - [exact-suffix-as-cutset](#exact-suffix-as-cutset)
 - [excessive-nesting](#excessive-nesting)
 - [exec-pipe-run](#exec-pipe-run)
+- [exit-after-defer](#exit-after-defer)
 - [exported-api-documentation](#exported-api-documentation)
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [finalizer-captures-object](#finalizer-captures-object)
@@ -99,6 +101,7 @@ the documented compatibility policy.
 - [lifecycle/unbounded-goroutine-fanout](#lifecycleunbounded-goroutine-fanout)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
+- [log-and-return-error](#log-and-return-error)
 - [loop-capture](#loop-capture)
 - [manual-bit-length](#manual-bit-length)
 - [manual-hypot](#manual-hypot)
@@ -152,6 +155,7 @@ the documented compatibility policy.
 - [standard-library-version](#standard-library-version)
 - [standard-method-signature](#standard-method-signature)
 - [string-range-rune-conversion](#string-range-rune-conversion)
+- [string-rune-truncation](#string-rune-truncation)
 - [subsumed-condition](#subsumed-condition)
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
@@ -569,6 +573,75 @@ area := 3.14159 * radius * radius
 
 ```go
 area := math.Pi * radius * radius
+```
+
+## architecture/forbidden-type-in-package
+
+Configured types used in matching packages break the agreed package responsibilities.
+
+Configured types used in matching packages break the agreed package responsibilities. Move the state
+or behavior that needs the type into a package where it is allowed.
+
+Each forbidden-types entry lists package patterns, the types forbidden in matching packages, and the
+reason the report quotes. A pattern is an import path whose segments are literal, * (any one
+segment), or {package} (any one segment), optionally ending in /... for the package and every
+package below it. Types are written as import/path.Name. Every reference to a forbidden type is
+reported, directly or through an alias, including an alias of a composite or instantiated type, as
+is a variable declared without a type whose inferred type uses one through pointers, slices, arrays,
+maps, channels, function signatures, type arguments, or anonymous struct fields. unsafe.Pointer is
+not a named type and cannot be listed; security/no-unsafe covers it.
+
+architecture/import-boundary owns which packages a package may import; this rule owns which types a
+package may use, including types from packages it is allowed to import.
+
+Configured by [lint.policy] `forbidden-types`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Types reached only through the fields of another named type, such as a struct that embeds a
+  forbidden type, are not reported.
+- Variables bound by a type switch guard are not checked for inferred types, and inferred interface
+  types are not searched.
+- A pattern names whole path segments, so * matches exactly one segment; example.com/*/model does
+  not match example.com/app/users/model.
+- Test files and external test packages are never analyzed, like every policy rule.
+- Diagnostics offer no fixes.
+
+### Example: Keep synchronization out of model packages
+
+**Incorrect**
+
+```go
+type User struct {
+	mu sync.Mutex // in example.com/app/users/model
+}
+```
+
+**Correct**
+
+```go
+type User struct {
+	Name string
+}
 ```
 
 ## architecture/import-boundary
@@ -2567,6 +2640,74 @@ stdout, _ := command.StdoutPipe()
 _ = command.Start()
 _, _ = io.ReadAll(stdout)
 _ = command.Wait()
+```
+
+## exit-after-defer
+
+detects os.Exit and log.Fatal calls that skip earlier defers
+
+os.Exit and the log.Fatal family end the process immediately without running deferred calls. When
+such a call is reachable after a defer statement in the same function, the deferred cleanup, such as
+flushing a writer, closing a file, stopping a signal handler, or releasing a lock, silently never
+runs. Return an error or exit code from a helper and call os.Exit from a function that holds no live
+defer.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `suspicious`, `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only exact os.Exit calls and log.Fatal, Fatalf, and Fatalln package or Logger method calls are
+  recognized; helpers that exit on the caller's behalf are not followed.
+- A defer counts when some control-flow path reaches the exit after the defer statement ran,
+  including through loop back edges; a deferred exit registered after another defer is reported too,
+  because deferred calls run last in, first out.
+- Defers and exits inside nested function literals belong to that literal, which is checked as its
+  own function.
+- No fix is offered because restructuring the exit path is a program decision.
+
+### Example: Exit from a function without live defers
+
+**Incorrect**
+
+```go
+func main() {
+	defer stop()
+	if err := serve(); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+**Correct**
+
+```go
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
+	defer stop()
+	return serve()
+}
 ```
 
 ## exported-api-documentation
@@ -5016,6 +5157,67 @@ mu.Unlock()
 mu.Lock()
 defer mu.Unlock()
 if failed { return }
+```
+
+## log-and-return-error
+
+detects errors that are logged and then returned from the same block
+
+An error should be handled once. Logging an error and then returning it, wrapped or not, hands the
+same failure to a caller that will usually log it again, so one fault produces several log entries
+at different layers and the logs no longer say where it was handled. Either handle the error where
+it is logged, or return it with context and let the caller decide. The Uber and Google style guides,
+Dave Cheney, Ardan Labs, and 100 Go Mistakes #52 all give this guidance.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a logging call statement followed by a return statement in the same block is reported; a
+  return after the block, a bare return of named results, or a log call in a helper is not followed.
+- Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and
+  leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or
+  interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain
+  as in logger.With("err", err).Error(...); third-party package-level functions such as
+  logrus.Errorf, interfaces that only embed another logger interface, and builders such as zerolog
+  events are not recognized.
+- Any statement list is checked, not only an if err != nil body, so logging a possibly nil error and
+  then returning it is reported too.
+- Error-typed struct fields are not followed, and an error variable that is reassigned or has its
+  address taken between the logging call and the return is treated as a different error.
+- A returned result counts when it has an error type and mentions the logged error variable, so a
+  return that converts the error into a different error built from it is reported.
+- No fix is offered because whether to keep the log or the return is a design decision.
+
+### Example: Return the error with context instead of logging it
+
+**Incorrect**
+
+```go
+if err != nil { log.Printf("load config: %v", err); return fmt.Errorf("load config: %w", err) }
+```
+
+**Correct**
+
+```go
+if err != nil { return fmt.Errorf("load config: %w", err) }
 ```
 
 ## loop-capture
@@ -8044,6 +8246,79 @@ for _, runeValue := range []rune(text) { use(runeValue) }
 
 ```go
 for _, runeValue := range text { use(runeValue) }
+```
+
+## string-rune-truncation
+
+detects strings truncated to a byte length that can split a UTF-8 character
+
+Slicing a string indexes bytes, not characters. Truncating a string to a maximum length with s[:n]
+after checking len(s) > n cuts at byte n, which can fall inside a multi-byte UTF-8 sequence and
+leave an invalid trailing byte sequence. The broken text then shows as replacement characters, fails
+validation in JSON, protocol, or database layers that require valid UTF-8, or is rejected by a
+carrier or partner API. Truncate at a rune boundary instead, for example by moving the cut back
+while !utf8.RuneStart(s[n]), or count runes when the limit is in characters.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only truncations guarded by a direct len(s) comparison with the same bound are recognized: s[:n]
+  or s[len(s)-n:] inside if len(s) > n, or after an if len(s) <= n that returns or branches, and
+  s[:min(n, len(s))].
+- The bound must be the same constant, variable, field path, or arithmetic over those in the guard
+  and the slice; values that only hold ASCII, such as dates or hexadecimal digests, are still
+  reported and need a reasoned suppression.
+- A truncation whose if body or following statements use the unicode/utf8 package or
+  strings.ToValidUTF8 is not reported, because it may repair the cut, and neither is one guarded by
+  an if whose initializer assigns a strings or bytes index result or whose condition checks that
+  s[n] is an ASCII byte.
+- A truncation that is only compared, as an operand of == or !=, a switch tag with constant cases,
+  or an argument of strings.EqualFold, HasPrefix, or HasSuffix, is not reported, because a split
+  character only makes the comparison false; other uses that validate the cut afterwards are still
+  reported.
+- Package-level initializers are not checked.
+- Scanning stops at the first assignment to the string, the bound, or a variable either is built
+  from; a repair in an enclosing statement list after a nested block is not seen.
+- No fix is offered because whether the limit counts bytes or characters is a program decision.
+
+### Example: Cut at a rune boundary
+
+**Incorrect**
+
+```go
+if len(name) > maxName {
+	name = name[:maxName]
+}
+```
+
+**Correct**
+
+```go
+if len(name) > maxName {
+	cut := maxName
+	for cut > 0 && !utf8.RuneStart(name[cut]) {
+		cut--
+	}
+	name = name[:cut]
+}
 ```
 
 ## subsumed-condition
