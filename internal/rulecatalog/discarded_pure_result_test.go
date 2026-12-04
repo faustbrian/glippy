@@ -347,39 +347,43 @@ func run(layout, value string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
-		context.Background(),
-		registry,
-		analysis.RunOptions{
-			Presets: []rules.Preset{},
-			Overrides: map[string]rules.Severity{
-				"discarded-pure-result": rules.SeverityWarn,
-				"discarded-error": rules.SeverityWarn,
-				"unused-result": rules.SeverityWarn,
+	run := func(enabled ...string) string {
+		overrides := make(map[string]rules.Severity, len(enabled))
+		for _, ruleID := range enabled {
+			overrides[ruleID] = rules.SeverityWarn
+		}
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: overrides,
+				SourceGoVersion: "go1.26",
 			},
-			SourceGoVersion: "go1.26",
-		},
-		analysis.PackageLoadOptions{
-			Dir: root,
-			Patterns: []string{"."},
-			ModuleMode: analysis.ModuleReadonly,
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"."},
+				ModuleMode: analysis.ModuleReadonly,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, 0)
+		for _, diagnostic := range result.Files[0].Diagnostics {
+			line := strings.Count(input[:diagnostic.Range.Start], "\n") + 1
+			got = append(got, fmt.Sprintf("%d:%s", line, diagnostic.RuleID))
+		}
+		return strings.Join(got, ",")
 	}
-	got := make([]string, 0)
-	for _, diagnostic := range result.Files[0].Diagnostics {
-		line := strings.Count(input[:diagnostic.Range.Start], "\n") + 1
-		got = append(got, fmt.Sprintf("%d:%s", line, diagnostic.RuleID))
+	// Alone, the rule proves time.Parse and the local validate pure.
+	alone := "18:discarded-pure-result,19:discarded-pure-result,21:discarded-pure-result"
+	if got := run("discarded-pure-result"); got != alone {
+		t.Fatalf("discarded-pure-result alone = %s, want %s", got, alone)
 	}
-	want := []string{
-		"18:discarded-error",
-		"19:discarded-error",
-		"20:unused-result",
-		"21:discarded-pure-result",
-	}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("diagnostics = %v, want %v", got, want)
+	together := "18:discarded-error,19:discarded-error,20:unused-result,21:discarded-pure-result"
+	if got := run("discarded-pure-result", "discarded-error", "unused-result");
+		got != together {
+		t.Fatalf("diagnostics = %s, want %s", got, together)
 	}
 }
