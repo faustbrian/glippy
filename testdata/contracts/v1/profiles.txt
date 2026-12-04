@@ -200,6 +200,7 @@ fail-on: warn
 path overrides: configured=0 matched=none path=.
 rule almost-swapped: warn (profile strict)
 rule append-no-values: warn (profile strict)
+rule approximate-math-constant: warn (profile strict)
 rule atomic-update-assignment: warn (profile strict)
 rule bad-bit-mask: warn (profile strict)
 rule busy-select-loop: warn (profile strict)
@@ -316,8 +317,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/107
-type errors: enabled rules eligible=5/107
+generated files: readable; writes refused; enabled rules eligible=0/108
+type errors: enabled rules eligible=5/108
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -340,6 +341,7 @@ fail-on: warn
 path overrides: configured=0 matched=none path=.
 rule almost-swapped: warn (profile pedantic)
 rule append-no-values: warn (profile pedantic)
+rule approximate-math-constant: warn (profile pedantic)
 rule atomic-update-assignment: warn (profile pedantic)
 rule bad-bit-mask: warn (profile pedantic)
 rule buffer-string-conversion: warn (profile pedantic)
@@ -475,8 +477,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/126
-type errors: enabled rules eligible=5/126
+generated files: readable; writes refused; enabled rules eligible=0/127
+type errors: enabled rules eligible=5/127
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
