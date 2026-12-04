@@ -45,6 +45,7 @@ the documented compatibility policy.
 - [discarded-error](#discarded-error)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [duplicate-condition](#duplicate-condition)
+- [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-deprecation-notice](#empty-deprecation-notice)
 - [errors-as-target](#errors-as-target)
@@ -141,6 +142,7 @@ the documented compatibility policy.
 - [security/sensitive-sink](#securitysensitive-sink)
 - [self-assignment](#self-assignment)
 - [shadowed-error](#shadowed-error)
+- [shadowed-predeclared](#shadowed-predeclared)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
@@ -2084,6 +2086,63 @@ if ready { use() } else if ready { retry() }
 
 ```go
 if ready { use() } else if retryable { retry() }
+```
+
+## embedded-mutex
+
+detects structs that embed a mutex or hold one by pointer
+
+Embedding sync.Mutex or sync.RWMutex promotes Lock, Unlock, and their relatives into the struct's
+method set, so every caller can take or release the lock and the locking protocol becomes part of
+the type's API. A pointer field to a mutex is rarely needed, because the zero-value mutex is ready
+to use, and it lets copies of the struct share one lock or leaves a nil mutex that panics on first
+use. Keep the mutex in a named, non-pointer field and use the struct by pointer.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `struct-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only sync.Mutex and sync.RWMutex fields, directly or through an alias, are recognized; a struct
+  that embeds another type containing a mutex is not reported.
+- A pointer field that deliberately shares one lock between several values is reported and needs a
+  reasoned suppression.
+- No fix is offered because renaming an embedded field changes every promoted Lock and Unlock call.
+
+### Example: Keep the mutex in a named field
+
+**Incorrect**
+
+```go
+type Cache struct {
+	sync.Mutex
+	entries map[string]string
+}
+```
+
+**Correct**
+
+```go
+type Cache struct {
+	mu sync.Mutex
+	entries map[string]string
+}
 ```
 
 ## empty-branch
@@ -7407,6 +7466,60 @@ return err
 var err error
 for { _, err = reader.Read(buf); if err != nil { break } }
 return err
+```
+
+## shadowed-predeclared
+
+detects declarations that shadow a predeclared identifier
+
+A variable, constant, type, function, parameter, result, or import named after a predeclared
+identifier such as len, copy, max, error, or string hides that identifier for the rest of its scope.
+Later code that needs the builtin either fails to compile far from the declaration or, when the
+shadowing value happens to fit, silently uses the local instead. Renaming the declaration keeps the
+predeclared meaning available to every reader.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Every shadowing declaration is reported, whether or not the predeclared identifier is needed later
+  in its scope.
+- Struct fields, methods, interface methods, labels, and the receivers, type parameters, and
+  parameters of signatures without a body, such as function types and assembly-backed declarations,
+  are not reported, because they do not hide the predeclared identifier from any code.
+- No fix is offered because choosing a replacement name is a program decision.
+
+### Example: Rename a local that hides a builtin
+
+**Incorrect**
+
+```go
+max := limits.Max
+return min(value, max)
+```
+
+**Correct**
+
+```go
+limit := limits.Max
+return min(value, limit)
 ```
 
 ## sql-transaction-not-completed

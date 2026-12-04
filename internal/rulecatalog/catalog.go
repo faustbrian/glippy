@@ -88,6 +88,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewPooledValueEscapeRule(),
 		rules.NewProcessExitRule(),
 		rules.NewShadowedErrorRule(),
+		rules.NewShadowedPredeclaredRule(),
+		rules.NewEmbeddedMutexRule(),
 		rules.NewRedundantClosureRule(),
 		rules.NewResourceNotClosedRule(),
 		rules.NewResourceUsedAfterCloseRule(),
