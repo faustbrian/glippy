@@ -41,20 +41,21 @@ there is a compile error. The range is the `math.Sqrt` call.
 ## Near Misses
 
 These do not report, and each has a fixture: three squares; mixed products,
-differences, and a non-square term; the same field on different receivers and different fields on the same
-receiver; calls and index expressions; entirely constant arguments such as
-`3*3 + 4*4` and `math.Pi*math.Pi + math.E*math.E`; the `math.FMA` form; other exponents and non-constant exponents; products
-of different literals; other functions such as `math.Cbrt`, look-alike
-methods, local functions, and function values; `math.Hypot` itself; and
-`math.Sqrt` of a plain value.
+differences, and a non-square term; the same field on different receivers and
+different fields on the same receiver; calls and index expressions; entirely
+constant arguments such as `3*3 + 4*4` and `math.Pi*math.Pi + math.E*math.E`;
+the `math.FMA` form; other exponents and non-constant exponents; products of
+different literals; other functions such as `math.Cbrt`, look-alike methods,
+local functions, and function values; `math.Hypot` itself; and `math.Sqrt` of
+a plain value.
 
 ## False-Positive Boundary
 
 Every report computes a Euclidean norm from at least one variable operand,
-which `math.Hypot` computes without intermediate overflow or underflow. Code whose operands are provably small, such as bounded screen
-coordinates, loses nothing by switching but may keep the formula with a
-reasoned suppression. `math.Hypot` is somewhat slower, which matters only in
-hot loops.
+which `math.Hypot` computes without intermediate overflow or underflow. Code
+whose operands are provably small, such as bounded screen coordinates, loses
+nothing by switching but may keep the formula with a reasoned suppression.
+`math.Hypot` is somewhat slower, which matters only in hot loops.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
