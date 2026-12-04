@@ -15,6 +15,7 @@ the documented compatibility policy.
 - [api/interface-naming](#apiinterface-naming)
 - [api/interface-placement](#apiinterface-placement)
 - [append-no-values](#append-no-values)
+- [architecture/import-boundary](#architectureimport-boundary)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
 - [blank-error-discard](#blank-error-discard)
@@ -493,6 +494,62 @@ items = append(items)
 
 ```go
 items = append(items, item)
+```
+
+## architecture/import-boundary
+
+Boundary bypasses couple inner packages to forbidden implementation details.
+
+Boundary bypasses couple inner packages to forbidden implementation details. Move the dependency
+behind an approved port or adapter.
+
+Imports are checked, in order, against packages deny-imports and allow-imports, backend-clients
+adapter trees, and acyclic layers and contexts; each import reports at most one violation, and
+overlaps are invalid.
+
+Authoritative over depguard package policy; gomodguard_v2 keeps go.mod policy.
+
+Configured by [lint.policy] `packages`, `backend-clients`, `layers` and `contexts`. Owner:
+platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A direction is enforced only when both packages are classified for that dimension.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Depend inward through ports
+
+**Incorrect**
+
+```go
+import "example.com/service/infrastructure/sql" // in domain
+```
+
+**Correct**
+
+```go
+import "example.com/service/domain/ports"
 ```
 
 ## atomic-update-assignment
