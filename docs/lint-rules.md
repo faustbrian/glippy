@@ -29,6 +29,8 @@ the documented compatibility policy.
 - [busy-select-loop](#busy-select-loop)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [channel-used-after-close](#channel-used-after-close)
+- [commented-out-code](#commented-out-code)
+- [compare-for-equal](#compare-for-equal)
 - [constant-or-unread-parameter](#constant-or-unread-parameter)
 - [context-background](#context-background)
 - [context-cancel-leak](#context-cancel-leak)
@@ -60,6 +62,8 @@ the documented compatibility policy.
 - [error-message-match](#error-message-match)
 - [errors-as-target](#errors-as-target)
 - [errors-is-arguments](#errors-is-arguments)
+- [errors-new-sprintf](#errors-new-sprintf)
+- [escaped-regexp-literal](#escaped-regexp-literal)
 - [exact-suffix-as-cutset](#exact-suffix-as-cutset)
 - [excessive-nesting](#excessive-nesting)
 - [exec-pipe-run](#exec-pipe-run)
@@ -84,6 +88,7 @@ the documented compatibility policy.
 - [impossible-interface-nil-comparison](#impossible-interface-nil-comparison)
 - [impossible-type-assertion](#impossible-type-assertion)
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
+- [index-for-contains](#index-for-contains)
 - [ineffective-assignment](#ineffective-assignment)
 - [ineffective-break](#ineffective-break)
 - [ineffective-recover](#ineffective-recover)
@@ -119,6 +124,7 @@ the documented compatibility policy.
 - [manual-bit-length](#manual-bit-length)
 - [manual-hypot](#manual-hypot)
 - [manual-min-max](#manual-min-max)
+- [manual-trim](#manual-trim)
 - [messaging/outbox-only](#messagingoutbox-only)
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
@@ -129,6 +135,7 @@ the documented compatibility policy.
 - [modernize](#modernize)
 - [money/no-float-amount](#moneyno-float-amount)
 - [must-use-result](#must-use-result)
+- [mutex-as-queue](#mutex-as-queue)
 - [naked-return-in-long-function](#naked-return-in-long-function)
 - [nan-comparison](#nan-comparison)
 - [needless-blank-identifier](#needless-blank-identifier)
@@ -148,8 +155,10 @@ the documented compatibility policy.
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
+- [overwritten-parameter](#overwritten-parameter)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pooled-value-escape](#pooled-value-escape)
+- [print-of-sprintf](#print-of-sprintf)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
 - [query-in-loop](#query-in-loop)
@@ -158,12 +167,15 @@ the documented compatibility policy.
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-canonical-header-key](#redundant-canonical-header-key)
 - [redundant-closure](#redundant-closure)
+- [redundant-delete-guard](#redundant-delete-guard)
 - [redundant-else](#redundant-else)
 - [redundant-full-slice](#redundant-full-slice)
 - [redundant-jump](#redundant-jump)
 - [redundant-loop-variable-copy](#redundant-loop-variable-copy)
 - [redundant-make-argument](#redundant-make-argument)
+- [redundant-map-access-guard](#redundant-map-access-guard)
 - [redundant-nil-check](#redundant-nil-check)
+- [redundant-range-guard](#redundant-range-guard)
 - [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
@@ -832,7 +844,10 @@ Replace the import with the alternative the reason names.
 Each denied-modules entry names a module path and the reason the report quotes. Every import of a
 package that belongs to a denied module is reported: a package belongs to a module when its import
 path equals the module path or continues it after a slash with an element other than a major-version
-suffix, so example.com/m/v2 is a module of its own. Overlapping module paths are rejected.
+suffix, so example.com/m/v2 is a module of its own. With transitive = true, an import whose
+dependencies reach a package of the module is also reported, with the shortest import chain. The
+chain comes from a metadata load of the complete import graph, so imports that only function bodies
+use count. Overlapping module paths are rejected.
 
 architecture/import-boundary denies imports per package tree; this rule denies whole modules for
 every package, with one entry per module.
@@ -861,11 +876,12 @@ None.
 
 ### Known limitations
 
-- Only direct imports are reported. A denied module that arrives through another dependency is not,
-  because policy rules see dependencies through export data, which omits imports used only in
-  function bodies.
-- Modules required in go.mod, and required-module checks, are not covered, because diagnostics
-  anchor in Go source.
+- Without transitive = true, only direct imports are reported.
+- A transitive finding is reported at every import that reaches the module, so one dependency
+  imported from many files is reported in each.
+- A transitive entry adds one metadata load of the package graph to each run.
+- A go.mod requirement that no package imports, and must-require lists, are not covered, because
+  diagnostics anchor in Go source; such a requirement does not enter the build.
 - A nested module under a denied module path, other than a major version, counts as part of the
   denied module.
 - Imports keep their original path under a go.mod replace directive, so denying the replacement
@@ -896,12 +912,14 @@ places. Move or rename the code to fit the configured layout, or change the layo
 
 Each package-layouts entry names a package pattern, as in forbidden-types, and the layout of
 matching packages. required-files lists Go file-name patterns, in path.Match syntax, that must each
-match a Go file of the package. A closed layout also reports every Go file that matches neither
-required-files nor optional-files, and every package below a matching package whose next path
-segment matches no subpackages pattern, even through directories without Go files; that package
-reports itself. Each contents entry selects Go files by pattern and lists text each must contain
-(require) or must not contain (deny). In every file, subpackage, and text value, {package} stands
-for the segment the pattern captured. A /... pattern takes only contents entries.
+match a Go file of the package. required-subpackages lists directory-name patterns that must each
+match a subdirectory of the package, with or without Go files of its own. A closed layout also
+reports every Go file that matches neither required-files nor optional-files, and every package
+below a matching package whose next path segment matches no required-subpackages or subpackages
+pattern, even through directories without Go files; that package reports itself. Each contents entry
+selects Go files by pattern and lists text each must contain (require) or must not contain (deny).
+In every file, subpackage, and text value, {package} stands for the segment the pattern captured. A
+/... pattern takes only contents entries.
 
 architecture/import-boundary owns what a package may import; this rule owns which files and
 subpackages a package has and what its files contain.
@@ -930,8 +948,12 @@ None.
 
 ### Known limitations
 
-- Missing required subpackages are not reported, because a package's analysis does not list its
-  directory; only unexpected subpackages of a closed layout are.
+- A missing required subpackage is reported only when the matching package has a Go file of its own,
+  because the report anchors there.
+- Directories whose names begin with a dot or an underscore, and testdata directories, never satisfy
+  required-subpackages, because the go command ignores them; an empty directory does.
+- In an editor, creating or removing a directory that holds no Go file is noticed at the next
+  analysis, such as the next edit.
 - Only Go files the analysis compiles are checked: test files, files excluded by build constraints,
   non-Go files, and, with cgo enabled, files that import C are neither required nor reported.
 - A pattern names whole path segments, so * and {package} match exactly one segment.
@@ -1390,6 +1412,121 @@ updates <- 1
 updates := make(chan int)
 updates <- 1
 close(updates)
+```
+
+## commented-out-code
+
+detects comment blocks that are commented-out Go code
+
+Code kept in comments is dead: the compiler never checks it, so it drifts from the code around it,
+and readers cannot tell whether it is a reminder, an alternative, or an accident. Version control
+already keeps old code. A comment block whose text parses as Go statements or declarations that do
+something, such as calls, assignments, control flow, or declarations, is reported.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Doc comments of package-level declarations are not inspected, because their indented blocks are
+  deliberate examples; nor are comments preceded by code on their line, directive comments, the cgo
+  preamble, or example output, matched case-insensitively as go/doc does.
+- A statement on a comment line of only words and keywords, such as return early or var x int, is
+  treated as prose and not reported.
+- A block counts as code only when all of it parses as Go and it contains a call, assignment,
+  increment, send, declaration, or control-flow statement; bare identifiers and labeled prose such
+  as TODO: notes do not count.
+- No fix is offered because the block may be a deliberate note that only needs rewording.
+
+### Example: Delete commented-out code
+
+**Incorrect**
+
+```go
+func run() {
+	// legacyCleanup(ctx)
+	cleanup(ctx)
+}
+```
+
+**Correct**
+
+```go
+func run() {
+	cleanup(ctx)
+}
+```
+
+## compare-for-equal
+
+detects bytes.Compare results compared with zero to test equality
+
+bytes.Compare orders two byte slices; comparing its result with zero using == or != only asks
+whether they are equal. bytes.Equal answers that directly, treats nil and empty slices the same way,
+and states the intent. This is Staticcheck's S1004.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `use-bytes-equal` (`safe`): replace the comparison with bytes.Equal, negated for !=
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a bytes.Compare call written as a package-qualified selector on the left of == 0 or != 0 is
+  reported; the reversed form, such as 0 == bytes.Compare(a, b), and dot imports are not.
+- Ordering comparisons such as < 0 and > 0 are not reported.
+- A comparison whose result is converted to a defined boolean type is reported without a fix,
+  because bytes.Equal returns bool.
+- A diagnostic has no automatic fix when replacing the comparison would discard a comment.
+
+### Example: Test byte slices for equality with bytes.Equal
+
+**Incorrect**
+
+```go
+if bytes.Compare(got, want) != 0 {
+	return errMismatch
+}
+```
+
+**Correct**
+
+```go
+if !bytes.Equal(got, want) {
+	return errMismatch
+}
 ```
 
 ## constant-or-unread-parameter
@@ -3087,6 +3224,110 @@ errors.Is(io.EOF, err)
 errors.Is(err, io.EOF)
 ```
 
+## errors-new-sprintf
+
+detects errors.New calls whose message is formatted with fmt.Sprintf
+
+fmt.Errorf formats its message and returns an error in one call. errors.New(fmt.Sprintf(...)) does
+the same in two calls and reads as if it were different. Without a %w verb, fmt.Errorf returns the
+same error, created by errors.New, with the same message. This is Staticcheck's S1028.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-fmt-errorf` (`safe`): replace errors.New(fmt.Sprintf(...)) with fmt.Errorf(...)
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The fix is offered only for a constant format without a %w verb or an explicit argument index.
+  fmt.Errorf wraps the operand of %w and prints its message, while fmt.Sprintf prints %!w(...), so a
+  format with %w, or one that is not constant, would change the error.
+- A diagnostic has no automatic fix when the fix would remove a comment, or when fmt.Sprintf is
+  reached through a dot import. When the fix leaves the errors import unused, the fix coordinator
+  removes it. When unnecessary-sprintf or unnecessary-format also reports the inner fmt.Sprintf
+  call, the two fixes overlap and the fix coordinator applies neither.
+
+### Example: Format the error with fmt.Errorf
+
+**Incorrect**
+
+```go
+return errors.New(fmt.Sprintf("user %d not found", id))
+```
+
+**Correct**
+
+```go
+return fmt.Errorf("user %d not found", id)
+```
+
+## escaped-regexp-literal
+
+detects regexp patterns that escape backslashes in an interpreted string literal
+
+A regular expression pattern written as an interpreted string literal has to escape each backslash
+twice, once for Go and once for the regexp syntax, so "\\." means a literal dot. A raw string
+literal such as `\.` holds the pattern exactly as the regexp package reads it. This is Staticcheck's
+S1007.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-raw-string` (`safe`): rewrite the pattern as a raw string literal with the same value
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a string literal passed directly as the pattern is reported; constants, variables, and
+  concatenations are not.
+- Literals that use any escape other than \\, contain a backquote, or contain a carriage return are
+  not reported, because a raw string literal cannot hold the same value.
+- Staticcheck checks regexp.Compile and regexp.MustCompile; this rule also checks the POSIX variants
+  and regexp.Match, regexp.MatchReader, and regexp.MatchString.
+
+### Example: Write the pattern as a raw string
+
+**Incorrect**
+
+```go
+regexp.MustCompile("\\d+\\.\\d+")
+```
+
+**Correct**
+
+```go
+regexp.MustCompile(`\d+\.\d+`)
+```
+
 ## exact-suffix-as-cutset
 
 detects exact suffixes passed to strings.TrimRight as cutsets
@@ -4497,6 +4738,62 @@ func (c *Client) Close() {}
 ```go
 func (c *Client) Open() {}
 func (c *Client) Close() {}
+```
+
+## index-for-contains
+
+detects Index, IndexAny, and IndexRune results compared only to test for a match
+
+Comparing the result of strings.Index, strings.IndexAny, or strings.IndexRune, or their bytes
+counterparts, with -1 or 0 only asks whether a match exists. Contains, ContainsAny, and ContainsRune
+are defined as exactly that comparison and say so directly. This is Staticcheck's S1003.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `use-contains` (`safe`): replace the comparison with the matching Contains call, negated when the
+  comparison tests for no match
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a call written as a package-qualified selector on the left of the comparison is reported; the
+  reversed form, such as -1 != strings.Index(s, sub), and dot imports are not.
+- Comparisons that are not exact match tests, such as > 0, >= -1, or != 0, are not reported.
+- A comparison whose result is converted to a defined boolean type is reported without a fix,
+  because the Contains call returns bool.
+- A diagnostic has no automatic fix when replacing the comparison would discard a comment.
+
+### Example: Test for a substring with Contains
+
+**Incorrect**
+
+```go
+if strings.Index(line, "#") != -1 {
+	return
+}
+```
+
+**Correct**
+
+```go
+if strings.Contains(line, "#") {
+	return
+}
 ```
 
 ## ineffective-assignment
@@ -5937,8 +6234,9 @@ defer tx.Rollback()
 
 Loop-driven goroutine launches can make concurrency scale with untrusted or unbounded work.
 
-Loop-driven goroutine launches can make concurrency scale with untrusted or unbounded work. Use a
-fixed worker pool, a proven bounded semaphore, or synchronous per-iteration completion.
+Loop-driven goroutine launches can make concurrency scale with untrusted or unbounded work. Start
+one goroutine per item under a bound, with errgroup.Group and SetLimit or a buffered-channel
+semaphore, or complete each iteration synchronously.
 
 goroutine-fanout lists exact packages or /... trees with a max-static from 1 through 1024. Nested
 loop bounds are multiplied; constant integer ranges, arrays, literal slices and maps, constant
@@ -5952,7 +6250,11 @@ is accepted when its bound is within max-static.
 loop-capture remains authoritative for loop-variable capture and waitgroup-misuse for WaitGroup.Add
 inside launched goroutines (go-analysis defers to go vet loopclosure and Staticcheck SA2000);
 waitgroup-misuse does not report launches nested in loops. This rule owns configured fan-out bounds,
-so keep both enabled.
+so keep both enabled. A fixed worker pool started by a loop whose constant bound is within
+max-static is not reported by this rule; the policy prefers a bounded spawn per item, so enable
+static-worker-pool, which reports pools started by integer or counting loops, to keep them from
+counting as compliant. See its limitations for the pool shapes it misses. A pool sized at run time
+or above max-static is reported by both rules.
 
 Configured by [lint.policy] `goroutine-fanout`. Owner: platform-runtime.
 
@@ -5988,7 +6290,7 @@ None.
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
 
-### Example: Use a fixed worker count
+### Example: Bound a spawn per item with errgroup
 
 **Incorrect**
 
@@ -6001,9 +6303,12 @@ for _, item := range request.Items {
 **Correct**
 
 ```go
-for range 8 {
-	go worker(jobs)
+var group errgroup.Group
+group.SetLimit(8)
+for _, item := range request.Items {
+	group.Go(func() error { return process(item) })
 }
+err := group.Wait()
 ```
 
 ## lock-held-across-blocking-call
@@ -6405,6 +6710,77 @@ if current < candidate { current = candidate }
 
 ```go
 current = max(current, candidate)
+```
+
+## manual-trim
+
+detects prefix and suffix trimming written as a check followed by slicing
+
+An if statement that checks strings.HasPrefix and then slices the prefix off by hand, such as if
+strings.HasPrefix(s, p) { s = s[len(p):] }, is exactly s = strings.TrimPrefix(s, p): TrimPrefix
+returns its argument unchanged when the prefix is absent. The same holds for HasSuffix with
+s[:len(s)-len(p)] and TrimSuffix, for the bytes package, and for strings.Contains guarding
+strings.Replace. The unconditional call is shorter and avoids off-by-one slicing mistakes. This is
+Staticcheck's S1017.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `use-unconditional-trim` (`safe`): replace the if statement with an unconditional TrimPrefix,
+  TrimSuffix, or Replace assignment
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only an if statement without an init statement or else branch, that is not itself an else branch,
+  and whose body is exactly one = assignment to the checked operand is reported.
+- Operands must be the same variables, constants, field selections, index expressions, or literals
+  in the check and the body; calls and other expressions are not compared.
+- A slice offset written as an integer literal is accepted only when the strings prefix or suffix is
+  a string literal of that length.
+- A HasPrefix or HasSuffix check guarding a TrimPrefix or TrimSuffix call is not reported; the
+  modernize rule's stringscutprefix analyzer reports that form and suggests strings.CutPrefix or
+  CutSuffix instead, so it is reported only when modernize is enabled.
+- The fixed statement always assigns, so a fix is offered only when the target is a local variable
+  or parameter that no function literal uses from outside and whose address is never taken; fields,
+  slice and map elements, package variables, and shared locals are reported without a fix, because
+  the unconditional write could add a map key or race with a concurrent reader.
+- bytes.Contains guarding bytes.Replace is reported without a fix, because bytes.Replace always
+  returns a copy and the unconditional call would stop the slice from sharing its original backing
+  array.
+- strings.Contains guarding strings.Replace is reported without a fix when the replacement or count
+  argument is not a constant or variable, because the unconditional call would evaluate it when the
+  check fails.
+- A diagnostic has no automatic fix when replacing the if statement would discard a comment.
+
+### Example: Trim a prefix unconditionally
+
+**Incorrect**
+
+```go
+if strings.HasPrefix(name, prefix) {
+	name = name[len(prefix):]
+}
+```
+
+**Correct**
+
+```go
+name = strings.TrimPrefix(name, prefix)
 ```
 
 ## messaging/outbox-only
@@ -7053,6 +7429,96 @@ value, _ := openResource()
 ```go
 value, err := openResource()
 if err != nil { return err }
+```
+
+## mutex-as-queue
+
+detects slices and maps used as queues between goroutines under a mutex
+
+A struct field that one function appends to and another, running on a different goroutine, takes
+items out of, both while holding the same mutex, is a queue built from a lock. The consumer has to
+poll or pair the mutex with a condition variable to learn that items arrived, the producer cannot be
+slowed down when the consumer falls behind, and every access must remember to lock. A channel is
+that queue: a send hands an item to the consumer, a receive blocks until one arrives, a buffer
+bounds the backlog, and close tells the consumer the producer is done. Keep the mutex for guarding
+state that goroutines share, and pass data between them over a channel.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the
+  same struct value path are tracked, not mutexes held as a sync.Locker. A field is filled by field
+  = append(field, ...) on a slice or field[key] = value on a map, and drained by assigning it nil,
+  an empty literal, make, or a slice of itself, or, for a map, by clear, in a function that also
+  reads it, as in batch := field or field[0]. The lock is followed in source order within one
+  function: Lock or RLock marks the mutex held and a call to Unlock or RUnlock that is not deferred
+  releases it, so branches and early unlocks are approximated. When several mutexes of the same path
+  are held, the first one locked is the queue's mutex.
+- The filling and draining functions must differ, and at least one must be started by a go statement
+  in the package, as a function literal or a function or method declared in the package, or be
+  called directly from such a function. The drain must repeat: it sits inside a for or range loop,
+  or its function is called inside a loop of a started goroutine, so a list emptied once, as at
+  shutdown, is not reported. Goroutines started in other packages, through function values, or more
+  than one call deep are not followed, so queues drained by an exported method that callers run on
+  their own goroutines are not reported.
+- No fix is offered because replacing the field with a channel changes the type's API and its
+  blocking behavior.
+
+### Example: Pass items over a channel instead of a locked slice
+
+**Incorrect**
+
+```go
+func (b *batcher) Add(item Item) {
+	b.mu.Lock()
+	b.pending = append(b.pending, item)
+	b.mu.Unlock()
+}
+
+func (b *batcher) run() {
+	for range time.Tick(time.Second) {
+		b.mu.Lock()
+		batch := b.pending
+		b.pending = nil
+		b.mu.Unlock()
+		b.send(batch)
+	}
+}
+
+func (b *batcher) Start() { go b.run() }
+```
+
+**Correct**
+
+```go
+func (b *batcher) Add(item Item) {
+	b.items <- item
+}
+
+func (b *batcher) run() {
+	for item := range b.items {
+		b.send([]Item{item})
+	}
+}
 ```
 
 ## naked-return-in-long-function
@@ -8126,6 +8592,66 @@ if err != nil { return err }
 value, err = second()
 ```
 
+## overwritten-parameter
+
+detects parameters overwritten before their argument is used
+
+A parameter that is assigned a new value before the incoming argument is ever read discards whatever
+the caller passed. Either the assignment was meant for another variable, or the parameter is not
+needed and callers are passing a value that has no effect. The rule uses SSA, so a read on any path,
+including through a closure or a later branch join, keeps the argument alive. This is the Glippy
+counterpart of Staticcheck's SA4009.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only named parameters of functions and function literals with a body are checked; receivers and
+  results are not.
+- A parameter whose address is taken or that a closure captures is treated as used, because SSA
+  keeps it in memory.
+- The related location is the first assignment to the parameter in source order, which may be on a
+  different path from the one that discards the argument.
+- No fix is offered because the assignment may target the wrong variable or the parameter may be
+  unnecessary.
+
+### Example: Read the argument before replacing it
+
+**Incorrect**
+
+```go
+func scale(value int) int {
+	value = 10
+	return value * 2
+}
+```
+
+**Correct**
+
+```go
+func scale(value int) int {
+	return value * 2
+}
+```
+
 ## pointer-to-reference-type
 
 detects parameters that point to an interface, map, channel, or function but only read through the pointer
@@ -8262,6 +8788,78 @@ defer pool.Put(buf)
 buf.Reset()
 buf.WriteString(value)
 return bytes.Clone(buf.Bytes())
+```
+
+## print-of-sprintf
+
+detects print calls that only pass on the result of fmt.Sprintf
+
+fmt.Print, log.Println, t.Error, and similar functions have a variant such as fmt.Printf,
+log.Printf, or t.Errorf that takes a format and its arguments. Formatting the text with fmt.Sprintf
+first and passing the result to the plain function builds an extra string and hides the format from
+tools such as vet's printf check. This is Staticcheck's S1038.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `performance`
+
+### Fixes
+
+- `use-format-variant` (`safe`): call the formatting variant with the format and arguments of
+  fmt.Sprintf
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the functions and methods Staticcheck's S1038 covers are reported: fmt.Print, Sprint, Fprint
+  and their ln forms, the log package and *log.Logger Print, Fatal, Panic and their ln forms, and
+  the Error, Fatal, Log, and Skip methods of the testing types and testing.TB. A method is reported
+  only when its formatting variant comes from the same type, so a type that embeds *testing.T and
+  overrides one of the two is left alone.
+- fmt.Println, Sprintln, and Fprintln are reported only when the format is a string literal, as in
+  Staticcheck, because the caller of an outside format cannot know whether it already ends with a
+  newline.
+- The ln forms add a newline that the formatting variant does not, and log.Println, log.Fatalln, and
+  the testing methods add one only when the text lacks it. The fix keeps the output identical: where
+  the newline matters it appends \n to the format, which needs an interpreted string literal format
+  that uses every argument and has no explicit argument index. For log and testing, the format stays
+  unchanged when its text cannot end with a newline: it ends in literal text other than a newline,
+  or its last directive formats a number or boolean with a verb other than %c, or quotes or
+  hex-encodes a string. In any other case the diagnostic has no fix.
+- The fix replaces calls through testing.TB with the formatting method of the same interface; an
+  implementation that embeds testing.TB and overrides only one of the two methods would see a
+  different method called.
+- Two side effects outside the printed text can change. A logger whose output is io.Discard skips
+  formatting in the variant, so String, Error, or Format methods of the arguments no longer run. A
+  testing method called on *testing.F inside a fuzz target panics with a message that names the
+  method, which then names the formatting variant.
+- A diagnostic has no automatic fix when the fix would remove a comment, or when the function is
+  reached through a dot import. When unnecessary-sprintf or unnecessary-format also reports the
+  inner fmt.Sprintf call, the two fixes overlap and the fix coordinator applies neither.
+
+### Example: Call the formatting variant
+
+**Incorrect**
+
+```go
+t.Error(fmt.Sprintf("got %d, want %d", got, want))
+```
+
+**Correct**
+
+```go
+t.Errorf("got %d, want %d", got, want)
 ```
 
 ## printf-arguments
@@ -8716,6 +9314,63 @@ apply(func(value string) string { return strings.TrimSpace(value) })
 apply(strings.TrimSpace)
 ```
 
+## redundant-delete-guard
+
+detects membership checks around delete of the same key
+
+Deleting a key that a map does not hold, or deleting from a nil map, does nothing, so checking that
+the key is present before deleting it adds a lookup and a branch without changing behavior. This is
+Staticcheck's S1033.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-delete-guard` (`safe`): replace the if statement with the delete call
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only if _, ok := m[key]; ok { delete(m, key) } with no other statements and no else branch or an
+  empty one is reported, where the map and key expressions are the same after removing parentheses
+  and every identifier denotes the same object.
+- A diagnostic has no automatic fix when the map or key expression may have side effects, which
+  follows Staticcheck's test and counts every call, including conversions and len and cap, every
+  receive, and taking an address, because the guard evaluates them twice and the fix once.
+- A delete wrapped in an extra block, such as if _, ok := m[key]; ok { { delete(m, key) } }, is not
+  reported, unlike Staticcheck.
+- A diagnostic has no automatic fix when removing the if statement would discard a comment, or when
+  the if statement is the else branch of another if statement.
+
+### Example: Delete the key directly
+
+**Incorrect**
+
+```go
+if _, ok := cache[key]; ok {
+	delete(cache, key)
+}
+```
+
+**Correct**
+
+```go
+delete(cache, key)
+```
+
 ## redundant-else
 
 detects else blocks after a branch that always terminates
@@ -9025,6 +9680,73 @@ done := make(chan struct{}, 0)
 done := make(chan struct{})
 ```
 
+## redundant-map-access-guard
+
+detects membership checks whose else branch repeats the update on a zero value
+
+Reading a key that a map does not hold gives the zero value. When the present branch appends to,
+adds to, or increments the entry and the absent branch stores the result that the same update gives
+on the zero value, the update alone does both. This is Staticcheck's S1036.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-map-access-guard` (`safe`): replace the if statement with the addition or increment
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only three shapes under if _, ok := m[key]; ok with a one-statement else branch are reported:
+  m[key] = append(m[key], values...) against m[key] = T{values...}, m[key] += value against m[key] =
+  value, and m[key]++ against m[key] = 1.
+- Guards whose map or key expression may have side effects are not reported, as in Staticcheck,
+  whose test counts every call, including conversions and len and cap, every receive, and taking an
+  address.
+- Statements wrapped in an extra block inside either branch are not reported, unlike Staticcheck.
+- An append without values, or one that spreads a slice with ..., is not reported, unlike
+  Staticcheck, because the update then gives a nil slice or different elements on a missing key.
+- A guard whose values use the ok variable is not reported, because ok differs between the branches.
+- A diagnostic has no automatic fix when the added value may have side effects, which could change
+  the entry before it is read, or when += adds a non-constant floating-point or complex value, or a
+  value of type parameter type, because adding negative zero to zero gives positive zero.
+- The append shape has no automatic fix: on a missing key, appending to the nil entry can allocate
+  more capacity than the slice literal did, which changes what later appends to copies of the entry
+  share.
+- A diagnostic has no automatic fix when removing the if statement would discard a comment, or when
+  the if statement is the else branch of another if statement.
+
+### Example: Count with the zero value
+
+**Incorrect**
+
+```go
+if _, ok := counts[key]; ok {
+	counts[key]++
+} else {
+	counts[key] = 1
+}
+```
+
+**Correct**
+
+```go
+counts[key]++
+```
+
 ## redundant-nil-check
 
 detects nil checks already implied by len comparisons
@@ -9070,6 +9792,69 @@ if values != nil && len(values) > 0 {}
 
 ```go
 if len(values) > 0 {}
+```
+
+## redundant-range-guard
+
+detects nil checks around a range over the same slice or map
+
+Ranging over a nil slice or a nil map runs zero iterations, so an if statement whose only statement
+ranges over the variable it compares with nil does nothing the loop would not already do. This is
+Staticcheck's S1031.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-nil-check` (`safe`): replace the if statement with the range statement
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only an if statement without an initializer and with no else branch or an empty one, whose
+  condition is exactly x != nil for a variable x and whose block holds one range statement over x,
+  is reported.
+- Channels, pointers to arrays, functions, and type parameters whose constraint lists any other kind
+  of type are not reported, because their nil values block, panic, or behave differently in a range.
+- A type parameter is reported only when every type term its constraint lists is a slice or a map.
+- A range statement wrapped in an extra block, such as if x != nil { { for range x {} } }, is not
+  reported, unlike Staticcheck.
+- A diagnostic has no automatic fix when removing the if statement would discard a comment, when the
+  if statement is the else branch of another if statement, or when the range names the variable
+  through a package qualifier while the condition reaches it through a dot import, because the
+  import could become unused.
+
+### Example: Range over the slice directly
+
+**Incorrect**
+
+```go
+if values != nil {
+	for _, value := range values {
+		use(value)
+	}
+}
+```
+
+**Correct**
+
+```go
+for _, value := range values {
+	use(value)
+}
 ```
 
 ## redundant-type-assertion

@@ -19,6 +19,7 @@ func TestAnalyzerReportsLayoutViolations(t *testing.T) {
 				Pattern: "example.com/app/{package}",
 				RequiredFiles: []string{"{package}.go"},
 				OptionalFiles: []string{"doc.go"},
+				RequiredSubpackages: []string{"cache"},
 				Subpackages: []string{"model", "stor*", "{package}api"},
 				Closed: true,
 				Contents: []policy.PackageLayoutContentPolicy{
@@ -31,6 +32,15 @@ func TestAnalyzerReportsLayoutViolations(t *testing.T) {
 							"legacy_{package}",
 						},
 					},
+				},
+			},
+			{
+				Pattern: "example.com/app/{package}",
+				RequiredSubpackages: []string{
+					"model",
+					"{package}api",
+					"ext*",
+					"storage",
 				},
 			},
 			{
@@ -159,6 +169,55 @@ func TestNewRejectsInvalidPolicy(t *testing.T) {
 			{
 				policy.PackageLayoutPolicy{Pattern: "a/...", Closed: true},
 				"a /... pattern takes only contents",
+			},
+			{
+				policy.PackageLayoutPolicy{
+					Pattern: "a/...",
+					RequiredSubpackages: []string{"model"},
+				},
+				"required-subpackages, and closed apply to one package level",
+			},
+			{
+				policy.PackageLayoutPolicy{
+					Pattern: "a",
+					RequiredSubpackages: []string{"model/sub"},
+				},
+				`required-subpackages "model/sub": must be a non-empty name without a slash`,
+			},
+			{
+				policy.PackageLayoutPolicy{
+					Pattern: "a",
+					RequiredSubpackages: []string{"{package}"},
+				},
+				`required-subpackages "{package}": names {package}, which the layout pattern does not capture`,
+			},
+			{
+				policy.PackageLayoutPolicy{
+					Pattern: "a",
+					RequiredSubpackages: []string{".cache"},
+				},
+				`required-subpackages ".cache": can never match`,
+			},
+			{
+				policy.PackageLayoutPolicy{
+					Pattern: "a",
+					RequiredSubpackages: []string{"_internal"},
+				},
+				`required-subpackages "_internal": can never match`,
+			},
+			{
+				policy.PackageLayoutPolicy{
+					Pattern: "a",
+					RequiredSubpackages: []string{"testdata"},
+				},
+				`required-subpackages "testdata": can never match`,
+			},
+			{
+				policy.PackageLayoutPolicy{
+					Pattern: "a",
+					RequiredSubpackages: tooMany,
+				},
+				"required-subpackages accepts at most 1024 entries",
 			},
 			{
 				policy.PackageLayoutPolicy{

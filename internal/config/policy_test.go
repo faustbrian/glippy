@@ -110,6 +110,7 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 			{
 				Module: "github.com/pkg/errors",
 				Reason: "use the standard errors package",
+				Transitive: true,
 			},
 		},
 		PackageLayouts: []policy.PackageLayoutPolicy{
@@ -117,7 +118,8 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 				Pattern: "example.com/service/{package}",
 				RequiredFiles: []string{"{package}.go"},
 				OptionalFiles: []string{"doc.go"},
-				Subpackages: []string{"model", "storage"},
+				RequiredSubpackages: []string{"model"},
+				Subpackages: []string{"storage"},
 				Closed: true,
 				Contents: []policy.PackageLayoutContentPolicy{
 					{
