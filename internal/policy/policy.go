@@ -1,7 +1,8 @@
 // Package policy holds the typed organization policy that configures the
-// policy rule group (ADR 0023). Its fields mirror the go-analysis v1 YAML
-// schema field for field, with snake_case keys spelled in kebab-case to match
-// the rest of .glippy.toml.
+// policy rule group (ADR 0023). The fields of the ported rules mirror the
+// go-analysis v1 YAML schema field for field, with snake_case keys spelled in
+// kebab-case to match the rest of .glippy.toml; native policy rules add fields
+// of their own.
 package policy
 
 import (
@@ -34,6 +35,7 @@ type Policy struct {
 	SensitiveTypes []NamedTypePolicy `toml:"sensitive-types" json:"sensitive_types,omitempty"`
 	SensitiveSinks []SensitiveSinkPolicy `toml:"sensitive-sinks" json:"sensitive_sinks,omitempty"`
 	ForbiddenAPIs []ForbiddenAPIPolicy `toml:"forbidden-apis" json:"forbidden_apis,omitempty"`
+	DeniedModules []DeniedModulePolicy `toml:"denied-modules" json:"denied_modules,omitempty"`
 	BackendClients []BackendClientPolicy `toml:"backend-clients" json:"backend_clients,omitempty"`
 	MutableGlobals []MutableGlobalPolicy `toml:"mutable-globals" json:"mutable_globals,omitempty"`
 	InterfaceProviderPackages []string `toml:"interface-provider-packages" json:"interface_provider_packages,omitempty"`
@@ -148,6 +150,13 @@ type ForbiddenAPIPolicy struct {
 	Symbol string `toml:"symbol" json:"symbol"`
 	Replacement string `toml:"replacement" json:"replacement"`
 	AllowedPackages []string `toml:"allowed-packages" json:"allowed_packages,omitempty"`
+}
+
+// DeniedModulePolicy names a module that packages must not depend on and the
+// reason the report quotes.
+type DeniedModulePolicy struct {
+	Module string `toml:"module" json:"module"`
+	Reason string `toml:"reason" json:"reason"`
 }
 
 // BackendClientPolicy names a backend package tree and the adapter trees that

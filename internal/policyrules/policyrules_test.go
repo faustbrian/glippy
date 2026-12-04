@@ -38,6 +38,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"api/interface-naming",
 		"api/interface-placement",
 		"architecture/import-boundary",
+		"architecture/module-dependency-deny",
 		"context/blocking-api-context",
 		"context/no-background",
 		"context/no-stored-context",
@@ -369,6 +370,12 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 			MutableGlobals: []policy.MutableGlobalPolicy{
 				{Package: "example.com/service"},
 			},
+			DeniedModules: []policy.DeniedModulePolicy{
+				{
+					Module: "github.com/faustbrian/go-money/v3",
+					Reason: "use the monetary types",
+				},
+			},
 			Layers: []policy.DirectionPolicy{{Name: "domain"}},
 			Packages: []policy.PackagePolicy{
 				{
@@ -593,6 +600,13 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				},
 				exempted: []string{"security/sensitive-sink"},
 			},
+			{
+				name: "denied-modules module",
+				exempt: func(p *policy.Policy) {
+					p.DeniedModules[0].Module = "github.com/faustbrian/go-money/v4"
+				},
+				exempted: []string{"architecture/module-dependency-deny"},
+			},
 		} {
 		want := slices.DeleteFunc(
 			slices.Clone(everyRule),
@@ -652,6 +666,12 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 					ForbiddenAPIs: []policy.ForbiddenAPIPolicy{
 						{Package: "a", Symbol: "F"},
 					},
+				},
+			},
+			{
+				"architecture/module-dependency-deny",
+				policy.Policy{
+					DeniedModules: []policy.DeniedModulePolicy{{Module: "a"}},
 				},
 			},
 			{

@@ -99,6 +99,12 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 				AllowedPackages: []string{"example.com/service/internal/adapter"},
 			},
 		},
+		DeniedModules: []policy.DeniedModulePolicy{
+			{
+				Module: "github.com/pkg/errors",
+				Reason: "use the standard errors package",
+			},
+		},
 		BackendClients: []policy.BackendClientPolicy{
 			{
 				Package: "database/sql",

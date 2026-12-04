@@ -1,0 +1,126 @@
+package deniedmodule_test
+
+import (
+	"strings"
+	"testing"
+
+	"golang.org/x/tools/go/analysis/analysistest"
+
+	"github.com/faustbrian/glippy/internal/policy"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/deniedmodule"
+)
+
+func TestAnalyzerReportsImportsThatBringInDeniedModules(t *testing.T) {
+	t.Parallel()
+
+	analyzer, err := deniedmodule.New(
+		[]policy.DeniedModulePolicy{
+			{
+				Module: "legacy.example/errors",
+				Reason: " use the standard errors package ",
+			},
+			{Module: "unused.example/module", Reason: "never imported"},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysistest.Run(
+		t,
+		analysistest.TestData(),
+		analyzer,
+		"example.com/app/service",
+		"vendor.example/clean",
+	)
+}
+
+func TestAnalyzerWithoutPolicyReportsNothing(t *testing.T) {
+	t.Parallel()
+
+	analyzer, err := deniedmodule.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	analysistest.Run(t, analysistest.TestData(), analyzer, "vendor.example/client")
+}
+
+func TestNewRejectsInvalidPolicy(t *testing.T) {
+	t.Parallel()
+
+	valid := policy.DeniedModulePolicy{Module: "example.com/a", Reason: "reason"}
+	for _, test := range
+		[]struct {
+			entry policy.DeniedModulePolicy
+			want string
+		}{
+			{
+				policy.DeniedModulePolicy{Reason: "r"},
+				`module "" must be a clean module path`,
+			},
+			{
+				policy.DeniedModulePolicy{Module: "example.com/b/", Reason: "r"},
+				"must be a clean module path",
+			},
+			{
+				policy.DeniedModulePolicy{Module: "/example.com/b", Reason: "r"},
+				"must be a clean module path",
+			},
+			{
+				policy.DeniedModulePolicy{Module: "example.com/b/...", Reason: "r"},
+				"must be a clean module path",
+			},
+			{
+				policy.DeniedModulePolicy{Module: "example.com/*", Reason: "r"},
+				"must be a clean module path",
+			},
+			{
+				policy.DeniedModulePolicy{Module: " example.com/b", Reason: "r"},
+				"must be a clean module path",
+			},
+			{
+				policy.DeniedModulePolicy{Module: `example.com\b`, Reason: "r"},
+				"must be a clean module path",
+			},
+			{
+				policy.DeniedModulePolicy{Module: "example.com/b", Reason: " "},
+				"reason is required",
+			},
+			{
+				policy.DeniedModulePolicy{Module: "example.com/a/sub", Reason: "r"},
+				`module "example.com/a/sub" overlaps denied module "example.com/a"`,
+			},
+			{
+				policy.DeniedModulePolicy{Module: "example.com", Reason: "r"},
+				`module "example.com" overlaps denied module "example.com/a"`,
+			},
+			{
+				policy.DeniedModulePolicy{Module: "example.com/a", Reason: "r"},
+				"overlaps denied module",
+			},
+		} {
+		_, err := deniedmodule.New([]policy.DeniedModulePolicy{valid, test.entry})
+		if err == nil ||
+			!strings.HasPrefix(err.Error(), "denied-modules entry 1: ") ||
+			!strings.Contains(err.Error(), test.want) {
+			t.Fatalf("New(%#v) error = %v, want %q", test.entry, err, test.want)
+		}
+	}
+	if _, err := deniedmodule.New(
+		[]policy.DeniedModulePolicy{valid, {Module: "example.com/ab", Reason: "r"}},
+	);
+		err != nil {
+		t.Fatalf("New(sibling prefix) = %v", err)
+	}
+	if _, err := deniedmodule.New(make([]policy.DeniedModulePolicy, 1025));
+		err == nil || err.Error() != "denied-modules accepts at most 1024 entries" {
+		t.Fatalf("New(1025 entries) error = %v", err)
+	}
+}
+
+func TestRuleMetadataIsValid(t *testing.T) {
+	t.Parallel()
+
+	if err := deniedmodule.Rule.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
