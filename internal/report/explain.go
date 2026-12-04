@@ -51,6 +51,7 @@ func RenderRuleText(registry *rules.Registry, ruleID string) ([]byte, bool) {
 	}
 	fmt.Fprintf(&output, "type-error packages: %s\n", typeErrorPolicy)
 	fmt.Fprintf(&output, "categories: %s\n", joinCategories(metadata.Categories))
+	fmt.Fprintf(&output, "target matrix: %s\n", explainTargetMatrix(metadata.TargetMatrix))
 	if metadata.Deprecation != nil {
 		fmt.Fprintf(
 			&output,
@@ -161,4 +162,12 @@ func writeIndentedLines(output *strings.Builder, prefix, value string) {
 		output.WriteString(line)
 		output.WriteByte('\n')
 	}
+}
+
+func explainTargetMatrix(merge rules.TargetMatrixMerge) string {
+	result := TargetMatrixMergeName(merge)
+	if len(merge.PackageMessageKeys) != 0 {
+		result += " (per package: " + strings.Join(merge.PackageMessageKeys, ", ") + ")"
+	}
+	return result
 }
