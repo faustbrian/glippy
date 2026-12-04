@@ -61,7 +61,11 @@ func instantiated(list List[int]) List[int] { return list[:] }
 		{expression: "(*pointer)[:]", replacement: "(*pointer)", kind: "slice"},
 		{expression: "values()[:]", replacement: "values()", kind: "slice"},
 		{expression: "data[:]", replacement: "data", kind: "slice"},
-		{expression: "(data /* keep */)[:]", replacement: "(data /* keep */)", kind: "slice"},
+		{
+			expression: "(data /* keep */)[:]",
+			replacement: "(data /* keep */)",
+			kind: "slice",
+		},
 		{expression: "s[:]", replacement: "s", kind: "slice"},
 		{expression: "list[:]", replacement: "list", kind: "slice"},
 	}
