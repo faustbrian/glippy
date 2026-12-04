@@ -19,21 +19,28 @@ for IPv6; it does not validate constant addresses.
 
 The rule reports a constant address passed to `net/http.ListenAndServe` or
 `ListenAndServeTLS` that is not empty and that `net.SplitHostPort` rejects,
-or whose port is neither a number from 0 to 65535 nor a service name of 1
-to 15 letters, digits, and inner single hyphens with at least one letter.
+or whose port is not empty and neither a number from 0 to 65535 nor a
+service name of 1 to 15 letters, digits, and inner single hyphens with at
+least one letter.
 
 ## Near Misses
 
 These do not report, and each has a fixture: `"localhost:8080"`, `":8080"`,
 `":http"`, `"localhost:http"`, `"local_host:8080"` (the host is not
-checked), `""`, `":http-alt"`, and non-constant addresses.
+checked), `""`, `":"` and `"localhost:"` (an empty port picks a free port),
+`":http-alt"`, and non-constant addresses.
 
 ## Parity With Staticcheck
 
 On Staticcheck's SA1020 fixture the rule reports exactly Staticcheck's
-positives. Staticcheck rejects every service name with a hyphen, so it
-reports `":http-alt"`, a registered service name that `net` resolves; the
-rule accepts single inner hyphens, as service names allow.
+positives. It differs in two places, both to avoid false positives.
+Staticcheck rejects every service name with a hyphen, so it reports
+`":http-alt"`, a registered service name; the rule accepts single inner
+hyphens, as service names allow. Staticcheck also reports an empty port such
+as `":"`, which Go accepts and resolves to a free port; the rule does not.
+
+Staticcheck follows a constant held in a local variable; the rule checks
+only constants passed directly.
 
 ## Fix
 

@@ -4985,8 +4985,10 @@ None.
 
 ### Known limitations
 
-- Only constant addresses passed to net/http.ListenAndServe and ListenAndServeTLS are checked.
-- An empty address is valid and means :http. The host part is not validated.
+- Only constant addresses passed directly to net/http.ListenAndServe and ListenAndServeTLS are
+  checked; an address held in a local variable is not, while Staticcheck follows local variables.
+- An empty address is valid and means :http, and an empty port such as ":" is valid and picks a free
+  port. The host part is not validated.
 
 ### Example: Include the port
 
@@ -5372,7 +5374,8 @@ None.
 
 ### Known limitations
 
-- Only constant layouts passed to time.Parse are checked; time.ParseInLocation and Format are not.
+- Only constant layouts passed directly to time.Parse are checked; a layout held in a local
+  variable, time.ParseInLocation, and Format are not, while Staticcheck follows local variables.
 - A layout is valid when time.Parse accepts it as its own input, after underscores become spaces and
   Z becomes a minus sign, as in Staticcheck. A layout without any reference element, such as
   "YYYY-MM-DD", matches itself literally and is not reported.
@@ -5468,7 +5471,8 @@ None.
 
 ### Known limitations
 
-- Only constant strings passed to url.Parse are checked; url.ParseRequestURI is not.
+- Only constant strings passed directly to url.Parse are checked; a string held in a local variable
+  and url.ParseRequestURI are not, while Staticcheck follows local variables.
 
 ### Example: Give the URL a scheme before the colon
 

@@ -167,7 +167,7 @@ func (invalidTimeParseLayoutRule) Metadata() Metadata {
 		"detects constant time.Parse layouts that do not describe Go's reference time",
 		"time.Parse needs a layout written in Go's reference time, Mon Jan 2 15:04:05 MST 2006. A constant layout that cannot parse itself, such as \"2006-01-02 13:04\" with 13 where the 24-hour token 15 belongs, makes every call fail. Staticcheck reports the same mistake as SA1002; time-layout covers only the transposed 2006-02-01 date.",
 		[]string{
-			"Only constant layouts passed to time.Parse are checked; time.ParseInLocation and Format are not.",
+			"Only constant layouts passed directly to time.Parse are checked; a layout held in a local variable, time.ParseInLocation, and Format are not, while Staticcheck follows local variables.",
 			"A layout is valid when time.Parse accepts it as its own input, after underscores become spaces and Z becomes a minus sign, as in Staticcheck. A layout without any reference element, such as \"YYYY-MM-DD\", matches itself literally and is not reported.",
 		},
 		Example{
@@ -259,7 +259,7 @@ func (invalidURLRule) Metadata() Metadata {
 		"detects constant URLs that url.Parse rejects",
 		"url.Parse returns an error for a constant string that is not a valid URL, such as \":\" or one with a control character, so every call fails. Staticcheck reports the same mistake as SA1007.",
 		[]string{
-			"Only constant strings passed to url.Parse are checked; url.ParseRequestURI is not.",
+			"Only constant strings passed directly to url.Parse are checked; a string held in a local variable and url.ParseRequestURI are not, while Staticcheck follows local variables.",
 		},
 		Example{
 			Title: "Give the URL a scheme before the colon",
@@ -330,10 +330,7 @@ func (swappedSeekArgumentsRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	}
 	method := methodObject(ctx.Info(), selector)
 	whence := ioWhenceConstant(ctx.Info(), call.Args[0])
-	if method == nil ||
-		method.Name() != "Seek" ||
-		whence == nil ||
-		!seekerSignature(method, whence) {
+	if method == nil || method.Name() != "Seek" || whence == nil || !seekerSignature(method) {
 		return nil, nil
 	}
 	callRange, err := ctx.Range(call)
@@ -392,31 +389,19 @@ func ioWhenceConstant(info *types.Info, expression ast.Expr) *types.Const {
 	return whence
 }
 
-// seekerSignature reports whether the method has the signature of
-// io.Seeker's Seek, looked up through the package of the whence constant.
-func seekerSignature(method *types.Func, whence *types.Const) bool {
-	seeker := whence.Pkg().Scope().Lookup("Seeker").Type()
-	object, _, _ := types.LookupFieldOrMethod(seeker, false, whence.Pkg(), "Seek")
-	have := method.Type().(*types.Signature)
-	want := object.Type().(*types.Signature)
-	return types.Identical(
-		types.NewSignatureType(
-			nil,
-			nil,
-			nil,
-			have.Params(),
-			have.Results(),
-			have.Variadic(),
-		),
-		types.NewSignatureType(
-			nil,
-			nil,
-			nil,
-			want.Params(),
-			want.Results(),
-			want.Variadic(),
-		),
-	)
+// seekerSignature reports whether the method has io.Seeker's signature,
+// func(offset int64, whence int) (int64, error).
+func seekerSignature(method *types.Func) bool {
+	signature := method.Type().(*types.Signature)
+	parameters := signature.Params()
+	results := signature.Results()
+	return !signature.Variadic() &&
+		parameters.Len() == 2 &&
+		results.Len() == 2 &&
+		types.Identical(parameters.At(0).Type(), types.Typ[types.Int64]) &&
+		types.Identical(parameters.At(1).Type(), types.Typ[types.Int]) &&
+		types.Identical(results.At(0).Type(), types.Typ[types.Int64]) &&
+		types.Identical(results.At(1).Type(), types.Universe.Lookup("error").Type())
 }
 
 func (invalidListenAddressRule) Metadata() Metadata {
@@ -425,8 +410,8 @@ func (invalidListenAddressRule) Metadata() Metadata {
 		"detects constant listen addresses without a valid port or service name",
 		"http.ListenAndServe and ListenAndServeTLS need a host:port address. A constant such as \"localhost\" or \"localhost:8080/\" has no valid port, so the server fails to start. Staticcheck reports the same mistake as SA1020.",
 		[]string{
-			"Only constant addresses passed to net/http.ListenAndServe and ListenAndServeTLS are checked.",
-			"An empty address is valid and means :http. The host part is not validated.",
+			"Only constant addresses passed directly to net/http.ListenAndServe and ListenAndServeTLS are checked; an address held in a local variable is not, while Staticcheck follows local variables.",
+			"An empty address is valid and means :http, and an empty port such as \":\" is valid and picks a free port. The host part is not validated.",
 		},
 		Example{
 			Title: "Include the port",
@@ -467,6 +452,9 @@ func validListenAddress(address string) bool {
 	_, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return false
+	}
+	if port == "" {
+		return true
 	}
 	if number, err := strconv.ParseInt(port, 10, 64); err == nil {
 		return number >= 0 && number <= 65535

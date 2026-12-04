@@ -341,6 +341,7 @@ func fn(dynamic string) {
 	http.ListenAndServe(":http-", nil)
 	http.ListenAndServe(":ht--tp", nil)
 	http.ListenAndServe(":", nil)
+	http.ListenAndServe("localhost:", nil)
 	http.ListenAndServe(":abcdefghijklmnop", nil)
 	http.ListenAndServe(":12a_", nil)
 	http.ListenAndServe(":123-4", nil)
@@ -360,7 +361,6 @@ func fn(dynamic string) {
 			{`":-http"`, message, help},
 			{`":http-"`, message, help},
 			{`":ht--tp"`, message, help},
-			{`":"`, message, help},
 			{`":abcdefghijklmnop"`, message, help},
 			{`":12a_"`, message, help},
 			{`":123-4"`, message, help},
