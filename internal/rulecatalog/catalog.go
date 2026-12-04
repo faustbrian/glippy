@@ -83,6 +83,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewMissingEnumSwitchCaseRule(),
 		rules.NewMixedReceiverTypeRule(),
 		rules.NewMustUseResultRule(),
+		rules.NewNakedReturnInLongFunctionRule(),
 		rules.NewNeedlessBlankIdentifierRule(),
 		rules.NewNilContextRule(),
 		rules.NewNilErrorWrapRule(),

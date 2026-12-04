@@ -488,7 +488,7 @@ production code unless noted.
 | 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21 |
 | 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77; admitted to style, see [record](research/context-not-first-parameter-rule-admission-2026-12-04.md) |
 | 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound; admitted to pedantic, see [record](research/pointer-to-reference-type-rule-admission-2026-12-04.md) |
-| 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49 |
+| 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49; admitted to style, see [record](research/naked-return-in-long-function-rule-admission-2026-12-04.md) |
 | 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests |
 | 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only |
 | 10 | `error-message-match` in tests | Google, Cheney | pedantic | 2,277, tests only |
