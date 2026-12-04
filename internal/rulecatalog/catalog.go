@@ -88,6 +88,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewResourceNotClosedRule(),
 		rules.NewResourceUsedAfterCloseRule(),
 		rules.NewRedundantElseRule(),
+		rules.NewRedundantFullSliceRule(),
 		rules.NewRedundantNilCheckRule(),
 		rules.NewRedundantTypeDeclarationRule(),
 		rules.NewSubsumedConditionRule(),

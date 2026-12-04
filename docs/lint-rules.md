@@ -125,6 +125,7 @@ the documented compatibility policy.
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
+- [redundant-full-slice](#redundant-full-slice)
 - [redundant-nil-check](#redundant-nil-check)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
@@ -6428,6 +6429,56 @@ if err != nil { return err } else { use(value) }
 ```go
 if err != nil { return err }
 use(value)
+```
+
+## redundant-full-slice
+
+detects s[:] on a value that is already a slice or string
+
+Slicing an array with a[:] produces a slice, but slicing a slice with s[:] returns the same slice,
+with the same type, pointer, length, and capacity, and slicing a string with s[:] returns the same
+string. The expression changes nothing and suggests to readers that a copy or a conversion happens.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `slice-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-full-slice` (`safe`): replace s[:] with s
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Operands whose type is a type parameter are not reported, even when every type in its type set is
+  a slice.
+- Constant strings are not reported because slicing makes the expression non-constant.
+- A diagnostic has no automatic fix when removing the slice brackets would discard a comment.
+- In a chain such as s[:][:], only the innermost redundant slice is reported, so each fix applies
+  without overlapping another; the next run reports the rest.
+
+### Example: Use the slice directly
+
+**Incorrect**
+
+```go
+process(values[:])
+```
+
+**Correct**
+
+```go
+process(values)
 ```
 
 ## redundant-nil-check
