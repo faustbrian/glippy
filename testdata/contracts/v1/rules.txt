@@ -49,6 +49,7 @@ http-response-body-used-after-close	default=warn	presets=suspicious	tier=control
 http/client-timeout	default=warn	presets=policy	tier=types	fixes=none
 http/no-default-client	default=warn	presets=policy	tier=types	fixes=none
 identical-branches	default=warn	presets=suspicious,pedantic	tier=syntax	fixes=none
+if-as-logical-operator	default=warn	presets=pedantic	tier=types	fixes=none
 ignored-append-result	default=warn	presets=suspicious	tier=types	fixes=none
 impossible-comparison	default=warn	presets=correctness	tier=types	fixes=none
 impossible-interface-nil-comparison	default=warn	presets=correctness	tier=types	fixes=none
@@ -83,8 +84,10 @@ lifecycle/unbounded-goroutine-fanout	default=warn	presets=policy	tier=types	fixe
 lock-held-across-blocking-call	default=warn	presets=suspicious	tier=control-flow	fixes=none
 lock-not-released	default=warn	presets=suspicious	tier=control-flow	fixes=none
 loop-capture	default=warn	presets=correctness	tier=types	fixes=none
+manual-hypot	default=warn	presets=suspicious	tier=types	fixes=none
 manual-min-max	default=warn	presets=pedantic	tier=types	fixes=none
 messaging/outbox-only	default=warn	presets=policy	tier=types	fixes=none
+mismatched-bit-width	default=warn	presets=suspicious	tier=types	fixes=none
 missing-enum-map-key	default=warn	presets=restriction	tier=types	fixes=none
 missing-enum-switch-case	default=warn	presets=restriction	tier=types	fixes=none
 missing-sum-type-case	default=warn	presets=restriction	tier=types	fixes=none
@@ -132,6 +135,7 @@ subsumed-condition	default=warn	presets=suspicious	tier=types	fixes=none
 suspicious-range	default=warn	presets=suspicious	tier=types	fixes=none
 suspicious-string-conversion	default=warn	presets=suspicious	tier=types	fixes=suggestion
 sync-pool-non-pointer	default=warn	presets=performance	tier=types	fixes=none
+test-failure-omits-value	default=warn	presets=pedantic	tier=types	fixes=none
 testing-goroutine-call	default=warn	presets=correctness	tier=types	fixes=none
 time-duration-unit	default=warn	presets=suspicious	tier=types	fixes=none
 time-layout	default=warn	presets=correctness	tier=types	fixes=suggestion
