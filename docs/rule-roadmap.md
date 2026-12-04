@@ -471,9 +471,10 @@ Each candidate needs its own admission record before implementation.
 The [expert guidance survey](research/go-expert-guidance-2026-12-04.md) maps
 written Go guidance onto lint checks: the Go Proverbs, Effective Go, Code
 Review Comments, Common Mistakes, Go team blog posts, the Uber and Google
-style guides, Dave Cheney, Peter Bourgon, Mat Ryer, spf13, 100 Go Mistakes,
-and Ardan Labs. It records existing coverage, the conflicts between sources
-and the position Glippy takes on each, and ranks the remaining gaps. Names
+style guides, Dave Cheney, Peter Bourgon, Mat Ryer, spf13's talks and
+go-skills playbook, 100 Go Mistakes, and Ardan Labs. It records existing
+coverage, the conflicts between sources and the position Glippy takes on
+each, and ranks the remaining gaps. Names
 are working labels, not reserved rule IDs, and hits are syntactic estimates
 over the private application monorepo and the reusable `go-*` modules,
 production code unless noted.
@@ -494,9 +495,29 @@ production code unless noted.
 | 12 | `embedded-mutex` | Uber, 100 Go Mistakes | pedantic | 8 |
 | 13 | `blank-import-in-library` | Code Review Comments, Google | restriction | 16 |
 
+The survey also mines spf13's
+[go-skills](https://github.com/spf13/go-skills) playbook, the source of the
+"channels before mutexes, no static worker pools" rule that DEVELOP-6422
+adopts. These candidates rank after the shortlist above:
+
+| Rank | Candidate | go-skills source | Group | Estimated hits |
+| ---: | --- | --- | --- | --- |
+| 14 | `timer-stop-drain-receive` | `go/references/concurrency.md` | correctness | 2, both latent hangs |
+| 15 | `shutdown-with-done-context` | `go/references/http.md` | correctness | 0 |
+| 16 | `timer-channel-len` | `go/references/concurrency.md` | correctness | 0 |
+| 17 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main` |
+| 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3 |
+| 19 | `modernize` adapter | `go/SKILL.md`, `go/references/*.md` | migration | 1,368, upper bound |
+
+go-skills also rejects `internal/` in applications, `pkg/`, layer-named
+packages, and `cmd/<name>/` for a single binary. Our applications use all of
+these deliberately, and `architecture/import-boundary` enforces the layering,
+so Glippy adds no restriction or judgment item for layout.
+
 The survey recommends that DEVELOP-6422's `static-worker-pool` stay a
 restriction rather than join a curated preset, because the Go team's own
-pipelines and Effective Go examples use fixed worker pools. Each candidate
+pipelines and Effective Go examples use fixed worker pools, and that its
+message suggest `errgroup` with `SetLimit` as go-skills does. Each candidate
 needs its own admission record before implementation.
 
 ## Admission Evidence

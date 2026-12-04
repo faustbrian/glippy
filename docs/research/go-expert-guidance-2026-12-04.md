@@ -49,8 +49,10 @@ anchors were checked against the page markup where the page has them.
   Mat Ryer's
   [How I write HTTP services in Go after 13 years](https://grafana.com/blog/2024/02/09/how-i-write-http-services-in-go-after-13-years/);
   Steve Francia's (spf13)
-  [7 common mistakes in Go](https://spf13.com/presentation/7-common-mistakes-in-go-2015)
-  and [7 biggest mistakes in Go](https://spf13.com/presentation/7-biggest-mistakes-in-go);
+  [7 common mistakes in Go](https://spf13.com/presentation/7-common-mistakes-in-go-2015),
+  [7 biggest mistakes in Go](https://spf13.com/presentation/7-biggest-mistakes-in-go),
+  and his playbook [spf13/go-skills](https://github.com/spf13/go-skills) at
+  commit `383c2f8` (see [spf13 go-skills](#spf13-go-skills));
   Teiva Harsanyi's [100 Go Mistakes](https://100go.co/) summary site; and
   Ardan Labs, through the
   [gotraining guidelines](https://github.com/ardanlabs/gotraining/blob/master/topics/go/README.md)
@@ -66,12 +68,22 @@ the 2024 Grafana post replaces it) and Bryan Mills's GopherCon 2018 talk
 Neither is cited.
 
 The ticket attributes "channels before mutexes, no static worker pools" to
-spf13. Neither spf13 talk says it, and no spf13 writing on worker pools turned
-up. His talks are neutral: "Consumers can use channels or mutexes". DEVELOP-6422
-states the rule as our own concurrency policy, which is how this survey treats
-it. The nearest written Go team source is the
-[`x/sync/semaphore` worker pool example](https://pkg.go.dev/golang.org/x/sync/semaphore),
-which "mimics a typical “worker pool” pattern, but without the need to
+spf13, and that attribution is correct. The first version of this survey
+missed it: the source is his
+[go-skills](https://github.com/spf13/go-skills) playbook, not his talks. The
+[README](https://github.com/spf13/go-skills/blob/383c2f8/README.md)'s "A
+course correction" says "Channels before mutexes. Pass data over a channel
+where you can; keep the mutex for guarding state. No static worker pools."
+[`go/SKILL.md`](https://github.com/spf13/go-skills/blob/383c2f8/go/SKILL.md)
+("Concurrency Patterns") names "Heavy, static Worker Pools" as the
+anti-pattern and bounds concurrency with `errgroup` and `SetLimit`: "Don't
+hand-roll a semaphore channel or a rigid worker pool when this exists".
+DEVELOP-6422 adopts
+the rule as our concurrency policy. His 2015 talks are neutral ("Consumers
+can use channels or mutexes"); the playbook is the later and more specific
+position. The Go team's
+[`x/sync/semaphore` worker pool example](https://pkg.go.dev/golang.org/x/sync/semaphore)
+agrees: it "mimics a typical “worker pool” pattern, but without the need to
 explicitly shut down idle workers".
 
 ## Coverage Baseline
@@ -100,8 +112,9 @@ repository has migrated.
 Planned work counts as coverage: DEVELOP-6422 (the strict rule shortlist plus
 `static-worker-pool`, `mutex-as-queue`, and the
 `lifecycle/unbounded-goroutine-fanout` change), DEVELOP-6386 (the
-[clippy catch-up](clippy-catch-up-2026-12-03.md)), and DEVELOP-6365 through
-6367.
+[clippy catch-up](clippy-catch-up-2026-12-03.md)), DEVELOP-6365 through
+6367, and, for the [spf13 go-skills](#spf13-go-skills) section, DEVELOP-6489
+(this survey's own ranked shortlist).
 
 ## Method
 
@@ -144,7 +157,7 @@ correct code.
 | Raw `sync/atomic` on plain integers is easy to misuse | [Uber](https://github.com/uber-go/guide/blob/master/style.md#use-gouberorgatomic) | types | Strict survey `mixed-atomic-access`; `modernize` `atomictypes` in four applications | Planned |
 | Use `chan struct{}` and `close` for signals; set a closed channel to nil in a `select` so the loop does not spin | [Cheney](https://dave.cheney.net/2013/04/30/curious-channels); [100 Go Mistakes #65, #66](https://100go.co/#not-using-nil-channels-66) | SSA | None. Glippy `busy-select-loop` reports a nearby shape, a conditionless `for` around a `select` with `default` | Not prototyped |
 | Data shared by handler closures is read-only or locked | [Ryer](https://grafana.com/blog/2024/02/09/how-i-write-http-services-in-go-after-13-years/) | SSA, facts | None | Judgment; the race detector is the better tool, as the strict survey found for captured writes |
-| Avoid static worker pools; pass data over channels before reaching for a mutex | DEVELOP-6422 team policy; see Conflicts | syntax, SSA | DEVELOP-6422 `static-worker-pool`, `mutex-as-queue` | Planned |
+| Avoid static worker pools; pass data over channels before reaching for a mutex | spf13 go-skills [README](https://github.com/spf13/go-skills/blob/383c2f8/README.md) and [`go/SKILL.md`](https://github.com/spf13/go-skills/blob/383c2f8/go/SKILL.md) ("Concurrency Patterns"), adopted as team policy in DEVELOP-6422; see Conflicts | syntax, SSA | DEVELOP-6422 `static-worker-pool`, `mutex-as-queue` | Planned |
 
 ### Context
 
@@ -253,10 +266,13 @@ parameters, and package layout.
 
 Each conflict names the position this survey recommends Glippy take.
 
-- **Static worker pools against bounded spawn-per-item.** DEVELOP-6422 bans
-  static pools in favor of a semaphore-bounded spawn per item, which the
+- **Static worker pools against bounded spawn-per-item.** spf13's
+  [go-skills](https://github.com/spf13/go-skills/blob/383c2f8/go/SKILL.md)
+  and DEVELOP-6422 ban static pools in favor of a bounded spawn per item,
+  which the
   [`x/sync/semaphore` example](https://pkg.go.dev/golang.org/x/sync/semaphore)
-  supports. Go team sources also endorse fixed pools: the
+  supports. go-skills names `errgroup` with `SetLimit` as the bound, so
+  `static-worker-pool`'s message should suggest it first. Go team sources also endorse fixed pools: the
   [pipelines post](https://go.dev/blog/pipelines#bounded-parallelism) starts
   `const numDigesters = 20` goroutines, which is exactly the shape
   `static-worker-pool` would report, and
@@ -268,11 +284,12 @@ Each conflict names the position this survey recommends Glippy take.
   policy message change, because our own policy prefers spawn-per-item. Do not
   put it in a curated preset, where it would contradict the Go team's own
   examples.
-- **Channels against mutexes.** The team rule says channels first.
+- **Channels against mutexes.** spf13's go-skills and the team rule say
+  channels first, keeping the mutex for guarding state.
   [Go Wiki: Use a sync.Mutex or a channel?](https://go.dev/wiki/MutexOrChannel)
   says "Use whichever is most expressive and/or most simple", gotraining
-  questions channels used to guard shared state, and spf13 leaves the choice
-  to the consumer. Recommendation: enforce only the queue-built-from-a-lock
+  questions channels used to guard shared state, and spf13's own 2015 talks
+  left the choice to the consumer. Recommendation: enforce only the queue-built-from-a-lock
   shape (`mutex-as-queue`, nursery), never a general preference.
 - **Channel buffer size.** Uber allows zero or one. Google sets no limit, and
   the pipelines post and Cheney size result channels so senders never block.
@@ -348,8 +365,8 @@ and `mutex-as-queue` stay with DEVELOP-6422.
 
 ## Findings in Our Code
 
-No confirmed defect. One likely performance problem, not yet confirmed in
-production, belongs with the `numcpu-parallelism` admission:
+The catalog pass found no confirmed defect. One likely performance problem,
+not yet confirmed in production, belongs with the `numcpu-parallelism` admission:
 `go-queue` (`options.go`, `defaultWorkerCount = int64(runtime.NumCPU())`) and
 `go-transactional-outbox` (`relay/relay.go`, `config.Workers = runtime.NumCPU()`)
 size their default worker counts from the node's CPU count. Since Go 1.25 the
@@ -357,3 +374,167 @@ runtime caps GOMAXPROCS at the container's CPU limit and NumCPU ignores it, so
 a pod limited to two CPUs on a 32-core node starts 32 workers on two
 processors. Whether any application uses these defaults rather than an
 explicit count was not checked.
+
+The [spf13 go-skills](#spf13-go-skills) pass found a latent hang, read
+against the documented contract but not reproduced. mono's `testpostgres`
+integration helpers in postal
+(`apps/postal/internal/testpostgres/database_integration.go:168`) and ship
+(`apps/ship/internal/testpostgres/database_integration.go:92`) run
+`if !timer.Stop() { <-timer.C }` under `case <-ctx.Done()`. Since Go 1.23
+"any receive from t.C after Stop has returned is guaranteed to block"
+(`time.Timer.Stop`), so a cancellation that races the timer's expiry blocks
+the helper forever. It affects integration test setup only.
+
+## spf13 go-skills
+
+[spf13/go-skills](https://github.com/spf13/go-skills) at commit `383c2f8` is
+Steve Francia's written Go playbook, published as agent skills. These files
+were read in full: `README.md`, `go/SKILL.md`, every `go/references/*.md`
+(concurrency, experimental, generics, http, language, logging, stdlib,
+testing, version-index), `cobra-viper/SKILL.md` and its two references,
+`go-release/SKILL.md`, `go-spec-reviewer/SKILL.md`, `afero/SKILL.md`, and
+`fileflow-pathologize/SKILL.md`. Paths below are relative to the repository
+root at that commit. The `wails` skill was skipped; we do not use Wails.
+
+The README's "A course correction" states four positions:
+
+- **Domains over layers.** "Delete the `internal/` junk drawer and the
+  `pkg/` anti-pattern", detailed in `go/SKILL.md` ("Package Organization:
+  Flat by Default").
+- **Standard library over frameworks.** `testing`, table-driven tests, and
+  stubs, detailed in `go/references/testing.md`.
+- **Channels before mutexes**, with the mutex kept for guarding state and no
+  static worker pools, detailed in `go/SKILL.md` ("Concurrency Patterns").
+- **Command-first architecture.** "The binary routes commands; logic stays
+  out", detailed in `cobra-viper/SKILL.md` ("The Command-First
+  Architecture").
+
+### Guidance Already Covered
+
+Most go-skills guidance repeats rows above or existing rules:
+
+- Context first, named and threaded, never stored, never carrying a logger
+  or handle (`go/references/concurrency.md`): the context rows.
+- Never log and return an error (`go/references/logging.md`):
+  `log-and-return-error`.
+- Sentinels with `errors.Is` and `errors.As`, wrapping for context
+  (`go/SKILL.md`, "Error Handling"): the errors rows.
+- Consumer-side interfaces; accept interfaces, return structs
+  (`go/SKILL.md`, "Interface Design"): the interfaces rows and
+  `api/interface-placement`.
+- No `utils`, `helpers`, or `common` packages, no stutter, no `Get` prefix
+  (`go/SKILL.md`, `go-spec-reviewer/SKILL.md`): the package and naming rows.
+- Every goroutine has a known exit (`go/SKILL.md`): the goroutine rows.
+- No `url := url` copies on Go 1.22 and later (`go/SKILL.md`):
+  `redundant-loop-variable-copy`.
+- `t.Context()` and no `time.Sleep` in tests (`go/references/testing.md`):
+  `test-context-not-t-context` and `sleep-in-test`.
+- `any`, typed atomics, and `omitzero` (`go/references/language.md`,
+  `concurrency.md`, `stdlib.md`): the `any` row, `mixed-atomic-access`, and
+  the strict survey's `ineffective-omitempty`.
+- No package-level state in libraries or Cobra command trees
+  (`go/SKILL.md`, "Library API Design"; `cobra-viper/SKILL.md`, "Commands
+  Are Built, Not Declared"): `safety/no-mutable-global`.
+- `os.Exit` only in `main`, and no Viper binding in `init`
+  (`cobra-viper/SKILL.md`): `process-exit`, `lifecycle/no-process-control`,
+  and `lifecycle/no-init`.
+- Outbound clients need timeouts (`go/references/http.md`):
+  `http/client-timeout` and `http/no-default-client`.
+- Version gating (`go/SKILL.md`, "Version Gating"):
+  `standard-library-version` and `go vet` `stdversion`.
+- Adding a method to an exported interface breaks callers
+  (`go-release/SKILL.md`): the `apidiff` row.
+- Match decode errors by type, never text (`go/references/stdlib.md`,
+  `cobra-viper/references/viper-config.md`): `error-message-match`.
+- No static worker pools: DEVELOP-6422's `static-worker-pool`.
+
+### New Guidelines
+
+Hits use the [method](#method) above on the same corpora: mono
+`origin/main` `34d19cd7f0` and the local golib checkouts, production code
+unless noted, read "mono / golib".
+
+| Guideline | go-skills source | Tier | Coverage | Hits and false positives |
+| --- | --- | --- | --- | --- |
+| After `Stop` returns false, a bare `<-t.C` blocks forever on Go 1.23 and later; the drain idiom is obsolete | `go/references/concurrency.md` ("`time` Channels Are Always Unbuffered"); the `time.Timer.Stop` documentation | types, with the file's Go version | None | Bare receive: 2 / 0, both the latent hang in [Findings in Our Code](#findings-in-our-code). Select-with-`default` drains, harmless but dead: 0 / 2, plus 0 / 2 in tests. Zero false positives for the bare form at Go 1.23 and later |
+| Never poll `len` or `cap` of a timer or ticker channel | `go/references/concurrency.md` | types | None | 0 / 0 `len(x.C)` or `cap(x.C)`. Preventive; the value is always zero since Go 1.23 |
+| `Shutdown` needs a fresh context, because the signal context is already canceled | `go/references/http.md` ("Graceful Shutdown") | types, CFG | None | 0 / 0 `Shutdown(ctx)` inside `case <-ctx.Done()` or after a `<-ctx.Done()` statement on the same variable, of 89 / 64 `Shutdown` calls. Preventive: a canceled context makes `Shutdown` return before draining |
+| No `os.Exit` or `log.Fatal` after a `defer` in the same function | `cobra-viper/SKILL.md` ("CLI Package Organization": `os.Exit` is never called from "any function that holds a live `defer`") | CFG | `process-exit` (restriction) reports every exit; `gocritic` `exitAfterDefer` is not on the floor | 1 / 31, plus 0 / 38 in tests; every production hit is in a `main`. The skipped calls are a signal `stop` or `cancel` in 25, `Close` in 6, and `Release` in 1; none drops a flush. Real instances with low harm today |
+| Return the declared sentinel, never a fresh `errors.New` with the same text | `go/SKILL.md` ("Sentinel Errors": "Returning `errors.New("not found")` at the call site destroys identity") | types | None | 0 / 3, all in go-authentication `oidc/remote.go` beside the unexported sentinel with that text. Nothing matches that sentinel, so no defect today. Low false positives |
+| Modern forms the module floor allows: `sync.WaitGroup.Go`, `errors.AsType`, range over int, `slices.Sort`, `b.Loop`, `new(expr)`, `//go:build` | `go/SKILL.md`, `go/references/language.md`, `stdlib.md`, `testing.md`, `version-index.md` | syntax, types | `modernize` `waitgroupgo`, `errorsastype`, `rangeint`, `sortslice`, `bloop`, `newexpr`, and `plusbuild`, in four applications; Glippy `invalid-build-constraint` for malformed lines | Every module floor is Go 1.26.6 or later. `Add(1)` before `go func` with `defer Done()`: 3 / 12, plus 45 / 300 in tests. `errors.As`: 126 / 574. Counting loops: 23 / 141, an upper bound. `sort.Slice`, `Strings`, and `Ints`: 105 / 384. `b.N` loops: 0 / 19 in tests. `// +build`: 0 / 0. Real instances; the fixes are modernize's |
+| Bound fan-out with `errgroup` and `SetLimit`, not a hand-rolled semaphore channel | `go/SKILL.md` ("Bounded Concurrency") | SSA | None | 8 / 36 `make(chan struct{}, n)` with `n` other than 0 or 1. Nearly all are admission limiters in struct fields with try-acquire or waiter caps that `errgroup` cannot express. The one loop fan-out, checkout's quote `ready_generator.go`, acquires under a `select` on its context, which `SetLimit` cannot. High false positives. Not shortlisted |
+| Name the context parameter `ctx` | `go/references/concurrency.md` | syntax | None | 29 / 61 other names, all derivation names such as `parent`, `parentContext`, `callContext`, and `runCtx`; the standard library itself writes `WithCancel(parent Context)`. None is named `context`, the shadowing case. Not shortlisted |
+| Test helpers call `t.Helper()` | `go/references/testing.md` ("Meaningful Helpers") | types | `thelper` is not on the floor | 7 / 151 test functions that take a `testing.T`, `TB`, or `B`, report failures, and never call `Helper`. Sampled: delegated test bodies and benchmark bodies, where `Helper` would hide the failing line. Limited to `assert`, `require`, `must`, `check`, `expect`, and `verify` names: 1 / 0. Not shortlisted |
+| `errors.Join`, not `fmt.Errorf("%w; %w")` | `go/references/stdlib.md` | syntax | None | 0 / 0 separator-only formats. The 511 / 173 calls with two or more `%w` classify with a sentinel first, such as `"%w: %w"`, which Google's `%w` placement guidance endorses; `errors.Join` would change their text. Nothing to enforce |
+| No generic repositories or services | `go/references/generics.md` | judgment | None | 7 / 26 generic interfaces with methods, including go-event-sourcing's `Repository[T]`; codec-style interfaces among them are legitimate. Judgment |
+| `go-cmp` over `reflect.DeepEqual` | `go/references/testing.md` | types | None | 1,088 / 2,438 test calls and no `cmp.Diff`. Agrees with Google; Uber uses testify. Switching adds a dependency. Judgment, as in the assertion row above |
+| `math/rand/v2` over `math/rand` | `go/references/stdlib.md` | syntax | `gosec` G404 concerns cryptographic strength, not v2 | 0 / 1, plus 0 / 10 in tests. Low value |
+| `t.Setenv`, `t.Chdir`, and `t.TempDir` or `t.ArtifactDir` over `os.Setenv`, `os.Chdir`, and `os.MkdirTemp` in tests | `cobra-viper/SKILL.md` ("Testing CLI Commands"); `go/references/testing.md` | types | `usetesting` is not on the floor | 1 / 27 test calls; the sampled sites restore state by hand in `t.Cleanup` or `TestMain`. Low value |
+| Production HTTP servers set timeouts | `go/references/http.md` ("Production Servers: Always Set Timeouts") | types | `gosec` G112 and G114 on the floor | 0 / 0 `http.Server` literals without `ReadHeaderTimeout` or `ReadTimeout`, and 0 / 0 package-level `ListenAndServe`. Covered |
+| `slog.Default()` only in `main`; libraries take a `*slog.Logger` | `go/references/logging.md` | types | Configurable through `api/forbidden-call` | 4 / 1 outside package `main`: postal and location bootstrap runtimes and go-postgres. Configuration, not a new rule |
+| No BDD or mock-generation frameworks, no router frameworks, and the standard `uuid` package at Go 1.27 | `go/references/testing.md`, `http.md`, `stdlib.md` | syntax | Configurable through `architecture/import-boundary` `deny-imports` | Mock frameworks: 0 / 9 test files, testify `mock` or gomock in Valkey adapter tests. Routers: 0 / 8, all in go-service's framework benchmark. Ginkgo: 0 / 0. Third-party UUID: 0 / 3 test files. Configuration |
+| Cobra and Viper: factory-built commands, `RunE`, `Args` validators, `cmd.OutOrStdout()`, no Viper singleton, no Cobra or Viper import in domain packages | `cobra-viper/SKILL.md` | syntax, types | `safety/no-mutable-global` and `architecture/import-boundary` where configured | 0 / 0 production imports of Cobra or Viper; two golib test files. Our CLIs use go-cli. Nothing to enforce |
+| No interface with one implementation, factory for one product, or config field that never changes | `go/SKILL.md` ("The Necessity Ladder", rung 7) | facts, judgment | None | Not prototyped; needs whole-program facts and exported API exemptions |
+| No `internal/` in applications, at most one level in libraries, no `pkg/`, no layer-named packages, and `cmd/<name>/` only for several binaries, holding only `main.go` | README; `go/SKILL.md` ("Package Organization") | syntax | `architecture/import-boundary` `layers` encodes the opposite position | See the next section |
+
+### Conflicts With Our Layout
+
+Our code is organized the way go-skills argues against. Recommendation for
+all of these: Glippy adds neither a restriction rule nor a judgment item.
+The conflict is recorded here and nowhere else.
+
+- **`internal/` in applications.** `go/SKILL.md`: "Applications: no
+  `internal/`". In mono, 481 of the 526 Go package directories under `apps`
+  sit below `internal/`, and 455 of them two to six levels deep. Every Go
+  application uses it. No application imports another application's
+  packages today, so the premise holds: `internal/` enforces nothing a
+  reader can see. It still stops future imports between sibling modules in
+  one repository, which a single-module application never faces. Moving 481
+  packages fixes no defect, so a rule would only produce churn.
+- **`internal/` depth in libraries.** "At most one level." In golib, 115 of
+  1,010 package directories are under `internal/`, and 13 are deeper: tool
+  generators under `internal/cmd/<tool>` and fixtures under
+  `internal/testutil/<name>`. Nothing worth enforcing.
+- **Layer packages.** go-skills rejects `service`, `repository`,
+  `controller`, and `domain` layers. In mono, 296 of 526 packages sit under
+  `adapter` (120), `application` (102), `infrastructure` (51), or `domain`
+  (23): per-context hexagonal layering, which the policy rule
+  `architecture/import-boundary` enforces as acyclic layers. golib has 147
+  packages under `adapters/<backend>`, plus `service`, `services`,
+  `repository`, and `model` packages. A Glippy restriction would contradict
+  our own policy rule. The disagreement belongs in an architecture decision,
+  not a linter.
+- **`cmd/` layout.** "One binary means `main.go` at the module root", and
+  `cmd/<name>/` holds nothing but `main.go`. Five mono modules and 15 golib
+  modules ship one binary from `cmd/<name>/`, and 12 of 31 mono and 9 of 46
+  golib `cmd/<name>/` packages hold other files. go-skills is not consistent
+  here: `go-release/SKILL.md` accepts `main` "at the repo root or under
+  `cmd/app`". Nothing.
+- **`pkg/`.** 0 / 0. Nothing.
+- **Static worker pools.** go-validation `async.go:59` starts `workerCount`
+  goroutines that drain a shared jobs channel, the production shape
+  DEVELOP-6422's `static-worker-pool` reports. It is that rule's first real
+  production occurrence. track's RPC benchmark command has the same shape.
+- **In-house libraries over the standard library.** golib ships go-router,
+  go-cli, go-config, go-filesystem, go-semaphore, and go-concurrency-limit
+  where go-skills names `net/http` `ServeMux`, Cobra and Viper, afero, and
+  `errgroup` with `SetLimit`. That is a library choice outside a linter.
+
+### Ranked Additions
+
+These rank after the 13 shortlisted above, with the same ordering rule. None
+overlaps DEVELOP-6422, 6386, or 6489.
+
+| Rank | Candidate | go-skills source | Tier | Group | Estimated hits (mono / golib prod) | Cheaper route |
+| ---: | --- | --- | --- | --- | --- | --- |
+| 14 | `timer-stop-drain-receive` | `go/references/concurrency.md` | types | correctness, with a fix that deletes the drain | 2 / 0, both latent hangs | None |
+| 15 | `shutdown-with-done-context` | `go/references/http.md` | types, CFG | correctness | 0 / 0 | None |
+| 16 | `timer-channel-len` | `go/references/concurrency.md` | types | correctness | 0 / 0 | None |
+| 17 | `exit-after-defer` | `cobra-viper/SKILL.md` | CFG | suspicious | 1 / 31, all in `main` | `gocritic` `exitAfterDefer` |
+| 18 | `duplicated-sentinel-error` | `go/SKILL.md` | types | pedantic | 0 / 3 | None |
+| 19 | `modernize` adapter | `go/SKILL.md`, `go/references/language.md`, `stdlib.md`, `testing.md` | syntax, types | migration | 257 / 1,111, upper bound | `modernize` on the floor |
+
+The `modernize` adapter would wrap the upstream analyzers the way Glippy
+already wraps `buildtag` and `stdversion`, instead of porting each
+modernization as its own rule. It belongs in the migration group with an
+explicit target version.
