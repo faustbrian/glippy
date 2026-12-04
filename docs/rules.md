@@ -80,8 +80,8 @@ Code that is almost certainly wrong. Every profile enables this group.
 
 ## suspicious
 
-Code that is probably wrong. The `recommended` profile enables a reviewed
-low-noise subset; `strict` and `pedantic` enable all of it.
+Code that is probably wrong. The `strict` and `pedantic` profiles enable the
+whole group. The `recommended` profile enables some of its rules.
 
 | Rule | Profiles | Fix | Summary |
 | --- | --- | --- | --- |
@@ -130,7 +130,8 @@ low-noise subset; `strict` and `pedantic` enable all of it.
 
 ## performance
 
-Code with a cheaper equivalent. Enabled by the `strict` and `pedantic` profiles.
+Code with a cheaper equivalent. The `strict` and `pedantic` profiles enable the
+whole group.
 
 | Rule | Profiles | Fix | Summary |
 | --- | --- | --- | --- |
@@ -142,8 +143,8 @@ Code with a cheaper equivalent. Enabled by the `strict` and `pedantic` profiles.
 
 ## complexity
 
-Functions that are hard to read or change. Enabled by the `strict` and
-`pedantic` profiles.
+Functions that are hard to read or change. The `strict` and `pedantic` profiles
+enable the whole group.
 
 | Rule | Profiles | Fix | Summary |
 | --- | --- | --- | --- |
@@ -154,7 +155,7 @@ Functions that are hard to read or change. Enabled by the `strict` and
 
 ## style
 
-Idiomatic Go style. Enabled by the `strict` and `pedantic` profiles.
+Idiomatic Go style. The `strict` and `pedantic` profiles enable the whole group.
 
 | Rule | Profiles | Fix | Summary |
 | --- | --- | --- | --- |
@@ -168,7 +169,8 @@ Idiomatic Go style. Enabled by the `strict` and `pedantic` profiles.
 
 ## pedantic
 
-Stricter simplifications and conventions. Enabled by the `pedantic` profile.
+Stricter simplifications and conventions. The `pedantic` profile enables the
+whole group. The `recommended` profile enables some of its rules.
 
 | Rule | Profiles | Fix | Summary |
 | --- | --- | --- | --- |
@@ -200,8 +202,9 @@ Stricter simplifications and conventions. Enabled by the `pedantic` profile.
 
 ## nursery
 
-Rules still under broad validation. No profile enables them; select the group
-with `lint.presets` or enable rules by ID.
+Rules still under broad validation. No profile enables them. Select the whole
+group with `lint.presets` or `-Wnursery`, or enable single rules by ID in
+`[lint.rules]`.
 
 | Rule | Profiles | Fix | Summary |
 | --- | --- | --- | --- |
@@ -212,8 +215,9 @@ with `lint.presets` or enable rules by ID.
 
 ## restriction
 
-Project policies that are right for some codebases and wrong for others. Enable
-each rule by its ID in `[lint.rules]`.
+Project policies that are right for some codebases and wrong for others. No
+profile enables them, and the group cannot be selected as a whole. Enable each
+rule by its ID in `[lint.rules]`.
 
 | Rule | Profiles | Fix | Summary |
 | --- | --- | --- | --- |
@@ -234,8 +238,9 @@ each rule by its ID in `[lint.rules]`.
 
 ## migration
 
-Rules for a specific migration. They stay unavailable until configuration names
-a migration target.
+Rules that help move code to newer APIs. No profile selects this group, and it
+cannot be selected as a whole. Enable each rule by its ID in `[lint.rules]`; a
+rule that also belongs to another group is enabled wherever that group is.
 
 | Rule | Profiles | Fix | Summary |
 | --- | --- | --- | --- |
@@ -244,8 +249,9 @@ a migration target.
 
 ## policy
 
-Organization policy rules configured through `[lint.policy]`. Enable each rule
-by its quoted ID in `[lint.rules]`.
+Organization policy rules configured through `[lint.policy]`. No profile enables
+them, and the group cannot be selected as a whole. Enable each rule by its
+quoted ID in `[lint.rules]`.
 
 | Rule | Profiles | Fix | Summary |
 | --- | --- | --- | --- |

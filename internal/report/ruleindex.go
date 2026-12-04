@@ -10,53 +10,44 @@ import (
 )
 
 // ruleIndexGroups lists every rule group in the order the index presents
-// them, with the sentence that tells a reader how the group is enabled.
+// them. The description says what the group holds. The profile sentence is
+// derived from the built-in profiles; unselected explains how to enable the
+// group's rules when no profile enables any of them.
 var ruleIndexGroups = []struct {
 	preset rules.Preset
-	enablement string
+	description string
+	unselected string
 }{
+	{preset: rules.PresetCorrectness, description: "Code that is almost certainly wrong."},
+	{preset: rules.PresetSuspicious, description: "Code that is probably wrong."},
+	{preset: rules.PresetPerformance, description: "Code with a cheaper equivalent."},
+	{preset: rules.PresetComplexity, description: "Functions that are hard to read or change."},
+	{preset: rules.PresetStyle, description: "Idiomatic Go style."},
+	{preset: rules.PresetPedantic, description: "Stricter simplifications and conventions."},
 	{
-		rules.PresetCorrectness,
-		"Code that is almost certainly wrong. Every profile enables this group.",
+		preset: rules.PresetNursery,
+		description: "Rules still under broad validation.",
+		unselected: "No profile enables them. Select the whole group with " +
+			"`lint.presets` or `-Wnursery`, or enable single rules by ID in `[lint.rules]`.",
 	},
 	{
-		rules.PresetSuspicious,
-		"Code that is probably wrong. The `recommended` profile enables a reviewed low-noise " +
-			"subset; `strict` and `pedantic` enable all of it.",
+		preset: rules.PresetRestriction,
+		description: "Project policies that are right for some codebases and wrong for others.",
+		unselected: "No profile enables them, and the group cannot be selected as a whole. " +
+			"Enable each rule by its ID in `[lint.rules]`.",
 	},
 	{
-		rules.PresetPerformance,
-		"Code with a cheaper equivalent. Enabled by the `strict` and `pedantic` profiles.",
+		preset: rules.PresetMigration,
+		description: "Rules that help move code to newer APIs.",
+		unselected: "No profile selects this group, and it cannot be selected as a whole. " +
+			"Enable each rule by its ID in `[lint.rules]`; a rule that also belongs to " +
+			"another group is enabled wherever that group is.",
 	},
 	{
-		rules.PresetComplexity,
-		"Functions that are hard to read or change. Enabled by the `strict` and `pedantic` " +
-			"profiles.",
-	},
-	{rules.PresetStyle, "Idiomatic Go style. Enabled by the `strict` and `pedantic` profiles."},
-	{
-		rules.PresetPedantic,
-		"Stricter simplifications and conventions. Enabled by the `pedantic` profile.",
-	},
-	{
-		rules.PresetNursery,
-		"Rules still under broad validation. No profile enables them; select the group " +
-			"with `lint.presets` or enable rules by ID.",
-	},
-	{
-		rules.PresetRestriction,
-		"Project policies that are right for some codebases and wrong for others. Enable " +
-			"each rule by its ID in `[lint.rules]`.",
-	},
-	{
-		rules.PresetMigration,
-		"Rules for a specific migration. They stay unavailable until configuration names a " +
-			"migration target.",
-	},
-	{
-		rules.PresetPolicy,
-		"Organization policy rules configured through `[lint.policy]`. Enable each rule by " +
-			"its quoted ID in `[lint.rules]`.",
+		preset: rules.PresetPolicy,
+		description: "Organization policy rules configured through `[lint.policy]`.",
+		unselected: "No profile enables them, and the group cannot be selected as a whole. " +
+			"Enable each rule by its quoted ID in `[lint.rules]`.",
 	},
 }
 
@@ -119,7 +110,10 @@ func RenderRuleIndexMarkdown(registry *rules.Registry) ([]byte, error) {
 			continue
 		}
 		fmt.Fprintf(&output, "## %s\n\n", group.preset)
-		writeWrappedMarkdown(&output, "", "", group.enablement, 80)
+		note := group.description +
+			" " +
+			ruleIndexGroupSelection(group.preset, metadata, profiles, group.unselected)
+		writeWrappedMarkdown(&output, "", "", note, 80)
 		output.WriteString("\n| Rule | Profiles | Fix | Summary |\n")
 		output.WriteString("| --- | --- | --- | --- |\n")
 		for _, rule := range metadata {
@@ -155,6 +149,60 @@ func ruleIndexProfiles() ([]ruleIndexProfile, error) {
 		result[index] = ruleIndexProfile{name: name, presets: presets, ruleIDs: ruleIDs}
 	}
 	return result, nil
+}
+
+// ruleIndexGroupSelection says which profiles enable the whole group and
+// which enable only some of its rules.
+func ruleIndexGroupSelection(
+	preset rules.Preset,
+	members []rules.Metadata,
+	profiles []ruleIndexProfile,
+	unselected string,
+) string {
+	var whole, subset []string
+	for _, profile := range profiles {
+		name := "`" + string(profile.name) + "`"
+		if slices.Contains(profile.presets, preset) {
+			whole = append(whole, name)
+			continue
+		}
+		for _, member := range members {
+			if slices.Contains(profile.ruleIDs, member.ID) {
+				subset = append(subset, name)
+				break
+			}
+		}
+	}
+	var sentences []string
+	switch {
+	case len(whole) == len(profiles):
+		sentences = append(sentences, "Every profile enables this group.")
+	case len(whole) > 0:
+		sentences = append(sentences, profileSubject(whole) + " the whole group.")
+	}
+	if len(subset) > 0 {
+		sentences = append(sentences, profileSubject(subset) + " some of its rules.")
+	}
+	if len(sentences) == 0 {
+		if unselected == "" {
+			return "No profile enables this group; enable its rules by ID in `[lint.rules]`."
+		}
+		return unselected
+	}
+	return strings.Join(sentences, " ")
+}
+
+// profileSubject renders "The `a` profile enables" or "The `a` and `b`
+// profiles enable".
+func profileSubject(names []string) string {
+	if len(names) == 1 {
+		return "The " + names[0] + " profile enables"
+	}
+	return "The " +
+		strings.Join(names[:len(names) - 1], ", ") +
+		" and " +
+		names[len(names) - 1] +
+		" profiles enable"
 }
 
 func ruleIndexKnowsGroup(preset rules.Preset) bool {

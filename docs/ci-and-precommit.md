@@ -72,13 +72,18 @@ jobs:
           trap 'exit 143' TERM
           GOCACHE="$task_root/cache" GOMODCACHE="$task_root/modcache" \
             GOENV=off GOWORK=off go build -o "$RUNNER_TEMP/glippy" ./cmd/glippy
+      - name: Download project modules
+        working-directory: project
+        run: go mod download
       - name: Check formatting and lint
         working-directory: project
         run: "$RUNNER_TEMP/glippy check ./..."
 ```
 
-The workflow intentionally pins action commits, the Go toolchain, and the
-stable Glippy tag. It grants no write permission and invokes no fix mode. If a
+Glippy loads packages offline and never downloads a missing module, so the
+job downloads the project's modules before the check; drop that step for a
+vendored project. The workflow intentionally pins action commits, the Go
+toolchain, and the stable Glippy tag. It grants no write permission and invokes no fix mode. If a
 repository
 needs machine diagnostics, replace the final command with:
 
@@ -143,6 +148,8 @@ steps:
           GOENV=off GOTOOLCHAIN=local GOWORK=off \
           go build -C "$task_root/source" \
             -o "$task_root/glippy" ./cmd/glippy
+        GOCACHE="$task_root/cache" GOMODCACHE="$task_root/modcache" \
+          GOTOOLCHAIN=local go mod download
         GOCACHE="$task_root/cache" GOMODCACHE="$task_root/modcache" \
           GLIPPY_CACHE_DIR="$task_root/glippy-cache" GOENV=off \
           GOTOOLCHAIN=local "$task_root/glippy" check ./...

@@ -94,8 +94,12 @@ Run `glippy config show` to see the resolved rule set, and
   with:
     go-version: "1.27"
 - run: go install github.com/faustbrian/glippy/cmd/glippy@v1.2.0
+- run: go mod download
 - run: glippy check ./...
 ```
+
+Glippy never downloads modules itself, so download the project's
+dependencies first unless they are vendored.
 
 For a repository with existing findings, record them in a baseline with
 `glippy lint --generate-baseline=.glippy-baseline.json ./...`, or gate only

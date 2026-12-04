@@ -38,8 +38,8 @@ profile = "recommended"
 warnings-as-errors = false
 ```
 
-`glippy config check .` prints `configuration valid: <path>` when the file
-loads. Unknown keys, unknown rule IDs and invalid values fail with the line and
+`glippy config check .` prints `configuration valid: <path> (discovered)` when
+the file loads. Unknown keys, unknown rule IDs and invalid values fail with the line and
 column of the problem.
 
 ## 3. Choose A Profile
@@ -76,7 +76,9 @@ presets = ["correctness", "suspicious", "performance"]
 ## 4. Adjust Individual Rules
 
 `[lint.rules]` sets one rule's severity to `off`, `warn` or `error`. It applies
-after the profile, so it can both add and remove rules:
+after the profile, so it can both add and remove rules. A configuration has a
+single `[lint.rules]` table: when a later step shows more `[lint.rules]` keys,
+add them to that table instead of repeating the header.
 
 ```toml
 [lint.rules]
@@ -261,8 +263,13 @@ jobs:
         with:
           go-version: "1.27"
       - run: go install github.com/faustbrian/glippy/cmd/glippy@v1.2.0
+      - run: go mod download
       - run: glippy check --reporter=github ./...
 ```
+
+Glippy loads packages offline and never downloads a missing module, so the
+job runs `go mod download` first. Skip that step when dependencies are
+vendored.
 
 `--reporter=github` turns findings into pull request annotations. Other
 reporters are `text` (the default), `short`, `json` and `sarif`. A pre-commit
