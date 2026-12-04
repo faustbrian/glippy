@@ -51,7 +51,7 @@ func (invalidUTF8CutsetRule) Metadata() Metadata {
 		},
 		Examples: []Example{
 			{
-				Title: "Trim bytes with bytes functions",
+				Title: "Compare bytes directly",
 				Incorrect: "value = strings.TrimRight(value, \"\\xff\")",
 				Correct: "for len(value) > 0 && value[len(value)-1] == 0xff {\n\tvalue = value[:len(value)-1]\n}",
 			},
@@ -230,9 +230,9 @@ func (timerResetResultRule) Metadata() Metadata {
 		},
 		Examples: []Example{
 			{
-				Title: "Stop before resetting",
+				Title: "Reset without draining",
 				Incorrect: "if !timer.Reset(delay) {\n\t<-timer.C\n}",
-				Correct: "timer.Stop()\ntimer.Reset(delay)",
+				Correct: "timer.Reset(delay)",
 			},
 		},
 	}

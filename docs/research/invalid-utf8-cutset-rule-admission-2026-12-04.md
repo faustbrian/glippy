@@ -56,7 +56,8 @@ The rule needs types to resolve the callee and the constant. It visits call expr
 
 ## Fix
 
-No fix is offered. Whether to use the bytes package or a different set is a program decision.
+No fix is offered. Whether to compare bytes directly or write a valid set
+is a program decision.
 
 ## Frequency, Cost, And Dogfood
 
