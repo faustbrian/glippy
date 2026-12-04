@@ -12,6 +12,7 @@ import (
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/httpclienttimeout"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/interfacenaming"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/interfaceplacement"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/lockacrosscall"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/metriccardinality"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/mutableglobal"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nobackground"
@@ -283,6 +284,42 @@ var definitions = []definition{
 				"count, so an out-of-range position reports only wholly discarded calls.",
 			"package and allowed-packages are exact import paths; a trailing /... is accepted but " +
 				"matches nothing.",
+		},
+	},
+	{
+		rule: lockacrosscall.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			var calls []lockacrosscall.Call
+			for _, call := range configured.LockSensitiveCalls {
+				calls = append(calls, lockacrosscall.Call(call))
+			}
+			return lockacrosscall.New(lockacrosscall.Options{Calls: calls})
+		},
+		policyKeys: []string{"lock-sensitive-calls"},
+		owner: "platform-runtime",
+		overlaps: "go vet copylocks remains authoritative for lock copying and Staticcheck SA2001 " +
+			"for empty critical sections. Glippy's lock-held-across-blocking-call reports time.Sleep, " +
+			"sync.WaitGroup.Wait, os/exec.Cmd.Wait, and callables with a blocking contract; listing " +
+			"the same callable here, or giving it a blocking contract, reports one call twice.",
+		documentation: "Calls to the exact package functions or Type.Method symbols listed in " +
+			"lock-sensitive-calls are reported when the same sync.Mutex or sync.RWMutex is held on " +
+			"every path reaching the call, outside the reviewed allowed-packages. Deferred unlocks " +
+			"keep the lock held through the function.",
+		example: rules.Example{
+			Title: "Release the lock before external calls",
+			Incorrect: "mutex.Lock()\nbackend.Call()\nmutex.Unlock()",
+			Correct: "state := copyState()\nmutex.Unlock()\nbackend.Call(state)",
+		},
+		limitations: []string{
+			"Locks held on only some paths, deferred and goroutine calls, and lock expressions " +
+				"without a stable identity are not reported.",
+			"A lock held by the enclosing function is not carried into nested function literals; " +
+				"each literal is analyzed with its own locks.",
+			"Locks released through helpers, aliases, or method values are treated as still held, " +
+				"so following calls can be reported.",
+			"package and allowed-packages are exact import paths; a trailing /... is accepted but " +
+				"matches nothing, and unknown symbols are ignored.",
+			"Analysis fails for a function above 4096 control-flow blocks or 256 lock identities.",
 		},
 	},
 	{
