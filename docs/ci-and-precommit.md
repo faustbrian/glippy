@@ -6,7 +6,7 @@ does not rewrite source. Exit code 1 means actionable findings; exit codes 2
 through 6 and 130 are tool, source, configuration, filesystem, conflict, or
 cancellation outcomes rather than ordinary findings.
 
-Pin the stable `v1.0.0` release for reproducible automation. Untagged commits
+Pin the stable `v1.2.0` release for reproducible automation. Untagged commits
 and branch heads remain development artifacts rather than supported
 installation contracts.
 
@@ -37,11 +37,11 @@ jobs:
         with:
           path: project
           persist-credentials: false
-      - name: Check out Glippy v1
+      - name: Check out Glippy v1.2.0
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: faustbrian/glippy
-          ref: v1.0.0
+          ref: v1.2.0
           path: glippy-tool
           persist-credentials: false
       - name: Install the recorded Go toolchain
@@ -72,13 +72,18 @@ jobs:
           trap 'exit 143' TERM
           GOCACHE="$task_root/cache" GOMODCACHE="$task_root/modcache" \
             GOENV=off GOWORK=off go build -o "$RUNNER_TEMP/glippy" ./cmd/glippy
+      - name: Download project modules
+        working-directory: project
+        run: go mod download
       - name: Check formatting and lint
         working-directory: project
         run: "$RUNNER_TEMP/glippy check ./..."
 ```
 
-The workflow intentionally pins action commits, the Go toolchain, and the
-stable Glippy tag. It grants no write permission and invokes no fix mode. If a
+Glippy loads packages offline and never downloads a missing module, so the
+job downloads the project's modules before the check; drop that step for a
+vendored project. The workflow intentionally pins action commits, the Go
+toolchain, and the stable Glippy tag. It grants no write permission and invokes no fix mode. If a
 repository
 needs machine diagnostics, replace the final command with:
 
@@ -138,11 +143,13 @@ steps:
         trap 'exit 130' INT
         trap 'exit 143' TERM
         git clone --filter=blob:none https://github.com/faustbrian/glippy.git "$task_root/source"
-        git -C "$task_root/source" checkout --detach v1.0.0
+        git -C "$task_root/source" checkout --detach v1.2.0
         GOCACHE="$task_root/cache" GOMODCACHE="$task_root/modcache" \
           GOENV=off GOTOOLCHAIN=local GOWORK=off \
           go build -C "$task_root/source" \
             -o "$task_root/glippy" ./cmd/glippy
+        GOCACHE="$task_root/cache" GOMODCACHE="$task_root/modcache" \
+          GOTOOLCHAIN=local go mod download
         GOCACHE="$task_root/cache" GOMODCACHE="$task_root/modcache" \
           GLIPPY_CACHE_DIR="$task_root/glippy-cache" GOENV=off \
           GOTOOLCHAIN=local "$task_root/glippy" check ./...
@@ -161,7 +168,7 @@ same on every supported runner:
 ```sh
 set -eu
 glippy_version=$(glippy version)
-test "$glippy_version" = "glippy v1.0.0"
+test "$glippy_version" = "glippy v1.2.0"
 exec glippy check ./...
 ```
 

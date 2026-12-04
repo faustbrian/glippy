@@ -147,9 +147,10 @@ glippy lint --reporter=sarif ./...
 ```
 
 Ordinary lint is non-writing. Fix-class flags may write source, while
-`--generate-baseline` writes only its named baseline document. The default
-`correctness` preset group enables the current high-signal default rules.
-Projects compose additional groups with `lint.presets`, escalate every
+`--generate-baseline` writes only its named baseline document. The `default`
+profile enables the `correctness` group; `lint.profile` selects a stronger
+curated profile, and projects that want their own composition list groups in
+`lint.presets` instead. Projects escalate every
 resolved warning with `lint.warnings-as-errors`, and retain final per-rule
 control through `lint.rules`. `lint.fail-on = "error"` keeps warnings visible
 but lets only `error` diagnostics fail the run, the advisory model used by the
@@ -528,6 +529,7 @@ nonzero result as the same outcome.
 - [CLI specification](spec/cli.md)
 - [Configuration specification](spec/configuration.md)
 - [Formatter rules](formatter-rules.md)
+- [Rule index](rules.md)
 - [Lint rule catalog](lint-rules.md)
 - [Suppression reference](suppressions.md)
 - [Fix safety](spec/fix-safety.md)
