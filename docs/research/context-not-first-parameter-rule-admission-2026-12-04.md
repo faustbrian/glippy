@@ -23,13 +23,20 @@ the [expert guidance survey](go-expert-guidance-2026-12-04.md).
 The compiler, `go vet`, and Staticcheck's default set do not check parameter
 order. Glippy's policy rule `context/blocking-api-context` checks only that
 configured symbols take a context. No Glippy rule checks the position.
+revive's `context-as-argument`, ported from golint, does, but it is not on
+our lint floor; it reports a second context after a first one, which this
+rule exempts as the survey recommends, and it allows configured types before
+the context, where this rule exempts only testing types.
 
 ## Contract
 
 The rule reports the first `context.Context` parameter that is not the first
 parameter of a function type, at the parameter's name or, when unnamed, its
 type. Function types include declarations, methods, function literals,
-interface methods, and named function types. Aliases and renamed imports of
+interface methods, named function types, and function types nested in a
+parameter, result, or field, which are checked on their own: a callback
+parameter `func(string, context.Context)` is reported even when the function
+that declares it is not. Aliases and renamed imports of
 `context` count, because the rule resolves the type.
 
 It does not report when the first parameter is itself a `context.Context`,
@@ -41,7 +48,8 @@ the testing value first.
 
 These do not report, and each has a fixture: a context first, a lone
 context, no parameters, a second context after a first one, contexts after
-`*testing.T`, `testing.TB`, and `*testing.B`, a look-alike interface with a
+`*testing.T`, `testing.TB`, and `*testing.B` and an alias of `*testing.T`, a
+look-alike interface with a
 `Done` method, a variadic `...context.Context`, an unnamed context first, a
 context result, and a method whose receiver precedes the context.
 
@@ -82,8 +90,8 @@ A read-only run over the private application monorepo's Go applications at
   instrumentation helpers with a tracer or client first, as the survey found.
 
 Every sampled hit is a real instance of the convention break and none is a
-defect. The survey estimated 3 and 74 production hits with a syntactic
-matcher; type resolution adds aliased contexts and interface methods.
+defect. The survey estimated 3 and 74 production hits with a different
+syntactic matcher; the counts were not reconciled line by line.
 Eight local library checkouts had type errors from work in progress and were
 skipped.
 
@@ -92,5 +100,6 @@ benchmark is `BenchmarkContextNotFirstParameterPackageAnalysis`.
 
 ## Compatibility
 
-This is a new rule in the opt-in style preset and does not change the
-default preset or any existing rule, so it is a minor change.
+This is a new rule in the style preset and does not change the default
+preset or any existing rule, so it is a minor change. The curated strict and
+pedantic profiles, which enable `style`, now include it.

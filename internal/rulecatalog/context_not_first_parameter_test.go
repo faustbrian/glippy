@@ -40,9 +40,23 @@ type Store interface {
 }
 
 var callback = func(id string, ctx context.Context) {}
+
+func Register(name string, handler func(string, stdcontext.Context)) {}
+
+func Generic[T any](value T, ctx context.Context) {}
 `
 	result := runOnePedanticRule(t, "context-not-first-parameter", input)
-	want := []string{"ctx", "requestCtx", "ctx", "ctx", "context.Context", "ctx", "ctx"}
+	want := []string{
+		"ctx",
+		"requestCtx",
+		"ctx",
+		"ctx",
+		"context.Context",
+		"ctx",
+		"ctx",
+		"stdcontext.Context",
+		"ctx",
+	}
 	assertRuleRanges(
 		t,
 		input,
@@ -51,11 +65,15 @@ var callback = func(id string, ctx context.Context) {}
 		"context-not-first-parameter",
 		want,
 	)
-	wantPositions := []string{"2", "3", "2", "2", "2", "2", "2"}
+	wantPositions := []string{"2", "3", "2", "2", "2", "2", "2", "2", "2"}
 	for index, diagnostic := range result.Files[0].Diagnostics {
+		name := want[index]
+		if name == "stdcontext.Context" {
+			name = "context.Context"
+		}
 		if diagnostic.Message !=
 			"context parameter " +
-				want[index] +
+				name +
 				" is parameter " +
 				wantPositions[index] +
 				"; context.Context should come first" ||
@@ -96,6 +114,10 @@ func helper(t *testing.T, ctx context.Context) {}
 func helperTB(tb testing.TB, ctx context.Context) {}
 
 func bench(b *testing.B, ctx context.Context) {}
+
+type T = *testing.T
+
+func aliasedTesting(t T, ctx context.Context) {}
 
 func lookalike(id string, ctx fakeContext) {}
 
