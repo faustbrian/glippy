@@ -50,6 +50,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDuplicatedSentinelErrorRule(),
 		rules.NewEmptyBranchRule(),
 		rules.NewEmptyDeprecationNoticeRule(),
+		rules.NewErrorMessageMatchRule(),
 		rules.NewExecPipeRunRule(),
 		rules.NewExitAfterDeferRule(),
 		rules.NewExactSuffixAsCutsetRule(),
