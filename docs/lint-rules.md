@@ -6360,8 +6360,12 @@ None.
   initialization before the value is shared, which needs the atomic functions too or a reasoned
   suppression. Not reported: the operand of an address-of expression, struct literal keys,
   unsafe.Offsetof, Sizeof, and Alignof arguments, and field reads through struct values only from a
-  local variable, parameter, or receiver that is not a pointer, which read a private copy; the copy
-  itself, made by assignment or a by-value call, is not reported either.
+  call result, composite literal, map element, or a local variable, parameter, or receiver that is
+  not a pointer, which read a private copy; the copy itself, made by assignment or a by-value call,
+  is not reported either.
+- Reads rooted at a local variable, value parameter, or value receiver are not checked even when
+  that local's address is shared with another goroutine, so a plain read of a field of a local that
+  is also updated atomically through its address is missed.
 - No fix is offered; converting the field to a sync/atomic type changes its API.
 
 ### Example: Read an atomically updated counter atomically

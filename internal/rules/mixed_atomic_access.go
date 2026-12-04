@@ -29,7 +29,8 @@ func (mixedAtomicAccessRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only struct fields and package-level variables whose address is passed directly, as &x.f or &v, to a sync/atomic function in the same package variant are tracked; values reached through pointers stored elsewhere or helpers are not, and an atomic use that only a _test.go file makes does not mark production accesses.",
-			"Every other read or write of the same field or variable in the package is reported, including initialization before the value is shared, which needs the atomic functions too or a reasoned suppression. Not reported: the operand of an address-of expression, struct literal keys, unsafe.Offsetof, Sizeof, and Alignof arguments, and field reads through struct values only from a local variable, parameter, or receiver that is not a pointer, which read a private copy; the copy itself, made by assignment or a by-value call, is not reported either.",
+			"Every other read or write of the same field or variable in the package is reported, including initialization before the value is shared, which needs the atomic functions too or a reasoned suppression. Not reported: the operand of an address-of expression, struct literal keys, unsafe.Offsetof, Sizeof, and Alignof arguments, and field reads through struct values only from a call result, composite literal, map element, or a local variable, parameter, or receiver that is not a pointer, which read a private copy; the copy itself, made by assignment or a by-value call, is not reported either.",
+			"Reads rooted at a local variable, value parameter, or value receiver are not checked even when that local's address is shared with another goroutine, so a plain read of a field of a local that is also updated atomically through its address is missed.",
 			"No fix is offered; converting the field to a sync/atomic type changes its API.",
 		},
 		Examples: []Example{
@@ -169,8 +170,10 @@ func atomicTrackedObject(info *types.Info, expression ast.Expr) types.Object {
 
 // unsharedCopy reports whether a field selector reaches its field through
 // struct values only, starting at a local variable, parameter, or receiver
-// that is not a pointer, so it reads a private copy rather than memory the
-// atomic operations touch.
+// that is not a pointer, or at a call result, composite literal, or map
+// element, so it reads a private copy rather than memory the atomic
+// operations touch. A local whose address is shared is still treated as a
+// private copy.
 func unsharedCopy(info *types.Info, expression ast.Expr) bool {
 	selector, ok := expression.(*ast.SelectorExpr)
 	if !ok {
@@ -191,6 +194,11 @@ func unsharedCopy(info *types.Info, expression ast.Expr) bool {
 			}
 			_, pointer := variable.Type().Underlying().(*types.Pointer)
 			return !pointer
+		case *ast.CallExpr, *ast.CompositeLit:
+			return true
+		case *ast.IndexExpr:
+			_, isMap := info.TypeOf(operand.X).Underlying().(*types.Map)
+			return isMap
 		default:
 			return false
 		}

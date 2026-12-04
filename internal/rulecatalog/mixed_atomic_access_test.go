@@ -185,6 +185,22 @@ func local() int64 {
 	atomic.AddInt64(&count, 1)
 	return count
 }
+
+func (s *stats) snapshot() stats {
+	return stats{hits: atomic.LoadInt64(&s.hits)}
+}
+
+func copies(s *stats, byName map[string]stats) int64 {
+	return s.snapshot().hits + (stats{}).hits + byName["a"].hits
+}
+
+// sharedLocal pins a known limitation: the local's address reaches another
+// goroutine, but the plain read rooted at the local is not reported.
+func sharedLocal() int64 {
+	var s stats
+	go func(p *stats) { atomic.AddInt64(&p.hits, 1) }(&s)
+	return s.hits
+}
 `
 	result := runOnePedanticRule(t, "mixed-atomic-access", input)
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {

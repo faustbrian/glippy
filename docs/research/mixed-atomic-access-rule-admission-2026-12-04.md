@@ -39,9 +39,13 @@ writes the same field or variable, except:
 - arguments of `unsafe.Offsetof`, `unsafe.Sizeof`, and `unsafe.Alignof`;
 - struct literal keys, which name a field without reading it; and
 - field reads that reach the field through struct values only, starting at a
-  local variable, parameter, or receiver that is not a pointer. Those read a
-  private copy, such as a snapshot filled with an atomic load. The copy
-  itself, made by assignment or a by-value call, is not reported either.
+  call result, a composite literal, a map element, or a local variable,
+  parameter, or receiver that is not a pointer. Those read a private copy,
+  such as a snapshot filled with an atomic load. The copy itself, made by
+  assignment or a by-value call, is not reported either. Reads rooted at a
+  local, value parameter, or value receiver are not checked even when that
+  local's address is shared with another goroutine; a fixture pins this
+  limitation.
 
 The package's test variant reports only its `_test.go` files, so an atomic use
 that only a test makes does not mark production accesses.
@@ -56,8 +60,9 @@ These do not report, and each has a fixture: atomic loads of the same field;
 `sync/atomic` typed fields; plain access to fields that are never used
 atomically, including a same-named field of another type; struct literal
 keys; returning the field's address; `unsafe.Offsetof`, `Sizeof`, and
-`Alignof`; value receivers, value parameters, and local snapshots; and local
-variables. Positive fixtures also cover reads inside an addressed composite
+`Alignof`; value receivers, value parameters, and local snapshots; reads
+through a call result such as `s.snapshot().hits`, a composite literal, and a
+map element; a local whose address is shared; and local variables. Positive fixtures also cover reads inside an addressed composite
 literal and an addressed index, promoted embedded fields, fields of an
 instantiated generic type, a dot-imported `sync/atomic`, a plain read in
 another file, and a plain read in a `_test.go` file reported once.
