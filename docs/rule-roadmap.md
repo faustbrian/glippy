@@ -425,7 +425,7 @@ reusable `go-*` modules.
 | 2 | `case-folded-literal-mismatch` | `match_str_case` | correctness | 0 of 86 case-folded comparisons |
 | 3 | `mismatched-bit-width` | `mismatched_bit_width_type` | suspicious | 0 |
 | 4 | `manual-hypot` | `imprecise_flops` | suspicious | 0 |
-| 5 | `test-failure-omits-value` | `assert_is_empty` | pedantic | 68 |
+| 5 | `test-failure-omits-value` | `assert_is_empty` | pedantic | 68; admitted, see [record](research/test-failure-omits-value-rule-admission-2026-12-04.md) |
 | 6 | `if-as-logical-operator` | `ifs_as_logical_ops`, `needless_bool` | pedantic | 18 |
 | 7 | `manual-bit-length` | `manual_bit_width` | style | 1 |
 | 8 | `approximate-math-constant` | `approx_constant` | style | 1 |

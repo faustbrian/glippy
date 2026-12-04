@@ -141,6 +141,7 @@ the documented compatibility policy.
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
+- [test-failure-omits-value](#test-failure-omits-value)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [time-duration-unit](#time-duration-unit)
 - [time-layout](#time-layout)
@@ -7342,6 +7343,61 @@ pool.Put(bytes.Buffer{})
 
 ```go
 pool.Put(&bytes.Buffer{})
+```
+
+## test-failure-omits-value
+
+detects test failures for unexpected non-empty values that do not show the value
+
+A test that fails because a slice, map, string, or channel is unexpectedly non-empty usually needs
+the unexpected contents to diagnose the failure. Reporting only a fixed message forces a rerun with
+extra logging. Including the value in the failure message, for example with %v, shows what was left
+over.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a direct len comparison that proves the value non-empty, such as len(value) != 0, len(value)
+  > 0, or len(value) >= 1, guards the failure.
+- The checked value must be built from identifiers, field selections, dereferences, and index
+  expressions without calls; any use of its root variable anywhere in the branch counts as showing
+  the value.
+- Only direct Error, Errorf, Fatal, and Fatalf calls from the standard testing package are
+  recognized; assertion libraries and custom helpers are not.
+- A value that must stay out of test output, such as a secret, is a deliberate exception and should
+  carry a reasoned suppression.
+- No fix is offered because choosing the message and the formatting verb is a readability decision.
+
+### Example: Show the leftover items
+
+**Incorrect**
+
+```go
+if len(items) != 0 { t.Fatal("unexpected items") }
+```
+
+**Correct**
+
+```go
+if len(items) != 0 { t.Fatalf("unexpected items: %v", items) }
 ```
 
 ## testing-goroutine-call
