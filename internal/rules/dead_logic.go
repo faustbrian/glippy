@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
+	"math"
 	"strings"
 
 	"github.com/faustbrian/glippy/internal/source"
@@ -23,7 +25,6 @@ type partiallyTypedConstGroupRule struct{}
 
 const (
 	useSingleNegationFix = "use-single-negation"
-	removeDoubleNegationFix = "remove-double-negation"
 	typeEveryConstantFix = "type-every-constant"
 )
 
@@ -144,14 +145,10 @@ func (doubleNegationRule) Metadata() Metadata {
 				Description: "keep one negation",
 				Safety: FixSuggestion,
 			},
-			{
-				Name: removeDoubleNegationFix,
-				Description: "remove both negations",
-				Safety: FixSuggestion,
-			},
 		},
 		KnownLimitations: []string{
 			"Only two directly nested ! operators are reported, with or without parentheses between them.",
+			"The fix keeps one negation; removing both may be what was meant, so it is a suggestion. No fix is offered when a comment sits between the two operators.",
 		},
 		Examples: []Example{
 			{Title: "Negate once", Incorrect: "if !!ready {", Correct: "if !ready {"},
@@ -178,45 +175,30 @@ func (doubleNegationRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, err
 	if err != nil {
 		return nil, err
 	}
-	operandRange, err := ctx.Range(inner.X)
-	if err != nil {
-		return nil, err
+	finding := Finding{
+		MessageKey: "double-negation",
+		Message: "negating a boolean twice has no effect",
+		Range: outerRange,
+		Help: "keep one negation, or remove both",
 	}
-	content := ctx.File().Bytes()
-	return []Finding{
+	if commentsOutsideRetainedRange(ctx.File().Comments(), outerRange, innerRange) {
+		return []Finding{finding}, nil
+	}
+	finding.Fixes = []Fix{
 		{
-			MessageKey: "double-negation",
-			Message: "negating a boolean twice has no effect",
-			Range: outerRange,
-			Help: "keep one negation, or remove both",
-			Fixes: []Fix{
+			Name: useSingleNegationFix,
+			Safety: FixSuggestion,
+			Edits: []Edit{
 				{
-					Name: useSingleNegationFix,
-					Safety: FixSuggestion,
-					Edits: []Edit{
-						{
-							Range: outerRange,
-							NewText: string(
-								content[innerRange.Start:innerRange.End],
-							),
-						},
-					},
-				},
-				{
-					Name: removeDoubleNegationFix,
-					Safety: FixSuggestion,
-					Edits: []Edit{
-						{
-							Range: outerRange,
-							NewText: string(
-								content[operandRange.Start:operandRange.End],
-							),
-						},
-					},
+					Range: outerRange,
+					NewText: string(
+						ctx.File().Bytes()[innerRange.Start:innerRange.End],
+					),
 				},
 			},
 		},
-	}, nil
+	}
+	return []Finding{finding}, nil
 }
 
 func (pointlessIntegerRoundingRule) Metadata() Metadata {
@@ -267,7 +249,7 @@ func (pointlessIntegerRoundingRule) RunTypes(ctx *TypesContext, node ast.Node) (
 		len(conversion.Args) != 1 ||
 		!ctx.Info().Types[conversion.Fun].IsType() ||
 		ctx.Info().Types[conversion].Value != nil ||
-		integerDivision(conversion.Args[0]) ||
+		integerDivision(ctx.Info(), conversion.Args[0]) ||
 		!integerTypeSet(ctx.Info().TypeOf(conversion.Args[0])) {
 		return nil, nil
 	}
@@ -288,11 +270,16 @@ func (pointlessIntegerRoundingRule) RunTypes(ctx *TypesContext, node ast.Node) (
 	}, nil
 }
 
-// integerDivision reports whether the expression is a division, which
-// integer-division-before-conversion reports when it is converted.
-func integerDivision(expression ast.Expr) bool {
+// integerDivision reports whether the expression is a division that
+// integer-division-before-conversion reports when it is converted: both
+// operands are basic integer types and the quotient is not an exact constant.
+func integerDivision(info *types.Info, expression ast.Expr) bool {
 	division, ok := ast.Unparen(expression).(*ast.BinaryExpr)
-	return ok && division.Op == token.QUO
+	return ok &&
+		division.Op == token.QUO &&
+		isIntegerBasicType(info.TypeOf(division.X)) &&
+		isIntegerBasicType(info.TypeOf(division.Y)) &&
+		!exactConstantIntegerDivision(info, division)
 }
 
 // integerTypeSet reports whether every type in the type's type set is an
@@ -369,7 +356,7 @@ func (benchmarkNAssignmentRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	if assignment.Tok != token.ASSIGN || len(assignment.Lhs) != 1 || len(assignment.Rhs) != 1 {
 		return nil, nil
 	}
-	selector, ok := assignment.Lhs[0].(*ast.SelectorExpr)
+	selector, ok := ast.Unparen(assignment.Lhs[0]).(*ast.SelectorExpr)
 	if !ok || selector.Sel.Name != "N" || !pointerToTestingB(ctx.Info().TypeOf(selector.X)) {
 		return nil, nil
 	}
@@ -394,11 +381,11 @@ func (benchmarkNAssignmentRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 }
 
 func pointerToTestingB(value types.Type) bool {
-	pointer, ok := value.(*types.Pointer)
+	pointer, ok := types.Unalias(value).(*types.Pointer)
 	if !ok {
 		return false
 	}
-	named, ok := pointer.Elem().(*types.Named)
+	named, ok := types.Unalias(pointer.Elem()).(*types.Named)
 	return ok &&
 		named.Obj().Pkg() != nil &&
 		named.Obj().Pkg().Path() == "testing" &&
@@ -411,7 +398,7 @@ func (partiallyTypedConstGroupRule) Metadata() Metadata {
 		Summary: "detects constant groups in which only the first constant has an explicit type",
 		Documentation: "In a constant group, a type written on the first constant does not carry over to later constants that have their own values; they stay untyped. A group such as const ( A Kind = 1; B = 2 ) usually means every constant to have type Kind, and B silently does not. Staticcheck reports the same mistake as SA9004.",
 		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetPedantic},
+		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		NodeInterests: []NodeKind{NodeGenDecl},
@@ -425,7 +412,8 @@ func (partiallyTypedConstGroupRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"Constants separated by a blank line or a comment line form separate groups, as in Staticcheck.",
-			"A group is reported only when every later constant is a single name with a literal value, optionally negated, that converts to the first constant's type; a computed value such as 1000 * Nanosecond may be typed already.",
+			"A group is reported only when every constant, the first included, is a single name with a literal value, optionally behind a unary operator, that converts to the first constant's type; a computed value such as 1000 * Nanosecond or iota may be typed already or deliberate.",
+			"The fix is offered only when every later value fits the first constant's type, using the 32-bit range for int, uint, and uintptr.",
 		},
 		Examples: []Example{
 			{
@@ -492,8 +480,8 @@ func partiallyTypedGroup(ctx *TypesContext, group []*ast.ValueSpec) (Finding, bo
 	}
 	info := ctx.Info()
 	firstType := info.TypeOf(group[0].Values[0])
-	for _, specification := range group[1:] {
-		if specification.Type != nil ||
+	for index, specification := range group {
+		if index > 0 && specification.Type != nil ||
 			len(specification.Names) != 1 ||
 			len(specification.Values) != 1 ||
 			!literalConstantValue(specification.Values[0]) ||
@@ -504,6 +492,18 @@ func partiallyTypedGroup(ctx *TypesContext, group []*ast.ValueSpec) (Finding, bo
 	firstRange, err := ctx.Range(group[0])
 	if err != nil {
 		return Finding{}, false, err
+	}
+	finding := Finding{
+		MessageKey: "partially-typed-const-group",
+		Message: "only the first constant in this group has an explicit type",
+		Range: firstRange,
+		Help: "write the type on every constant, or separate the constants that should stay untyped",
+	}
+	target, ok := firstType.Underlying().(*types.Basic)
+	for _, specification := range group[1:] {
+		if !ok || !constantFitsBasic(info.Types[specification.Values[0]].Value, target) {
+			return finding, true, nil
+		}
 	}
 	typeRange, err := ctx.Range(group[0].Type)
 	if err != nil {
@@ -524,13 +524,40 @@ func partiallyTypedGroup(ctx *TypesContext, group []*ast.ValueSpec) (Finding, bo
 			},
 		)
 	}
-	return Finding{
-		MessageKey: "partially-typed-const-group",
-		Message: "only the first constant in this group has an explicit type",
-		Range: firstRange,
-		Help: "write the type on every constant, or separate the constants that should stay untyped",
-		Fixes: []Fix{{Name: typeEveryConstantFix, Safety: FixSuggestion, Edits: edits}},
-	}, true, nil
+	finding.Fixes = []Fix{{Name: typeEveryConstantFix, Safety: FixSuggestion, Edits: edits}}
+	return finding, true, nil
+}
+
+// constantFitsBasic reports whether an untyped constant can be declared with
+// the basic type, so that writing the type on its declaration compiles.
+// Platform-sized integers use the 32-bit range, which fits every target.
+func constantFitsBasic(value constant.Value, target *types.Basic) bool {
+	flags := target.Info()
+	switch {
+	case flags & types.IsString != 0:
+		return value.Kind() == constant.String
+	case flags & types.IsInteger != 0:
+		integer := constant.ToInt(value)
+		minimum, maximum := portableIntegerRange(target)
+		return integer.Kind() == constant.Int &&
+			!constant.Compare(integer, token.LSS, minimum) &&
+			!constant.Compare(integer, token.GTR, maximum)
+	case flags & types.IsFloat != 0:
+		return value.Kind() == constant.Int || value.Kind() == constant.Float
+	default:
+		return flags & types.IsComplex != 0 && value.Kind() != constant.String
+	}
+}
+
+func portableIntegerRange(target *types.Basic) (constant.Value, constant.Value) {
+	switch target.Kind() {
+	case types.Int:
+		return constant.MakeInt64(math.MinInt32), constant.MakeInt64(math.MaxInt32)
+	case types.Uint, types.Uintptr:
+		return constant.MakeUint64(0), constant.MakeUint64(math.MaxUint32)
+	}
+	minimum, maximum, _ := integerTypeExtremes(target)
+	return minimum, maximum
 }
 
 // literalConstantValue reports whether the value is a basic literal, possibly

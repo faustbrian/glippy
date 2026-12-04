@@ -24,9 +24,10 @@ No Glippy rule checks constant groups, and `go vet` accepts them.
 
 Within a parenthesized `const` declaration, the rule splits specifications
 into groups on consecutive lines. It reports the first specification of a
-group of two or more when the first has an explicit type and every later one
-has no type, one name, and one literal value, optionally behind a unary
-operator, convertible to the first constant's type.
+group of two or more when the first has an explicit type, every later one
+has no type, and every one, the first included, has one name and one
+literal value, optionally behind a unary operator, convertible to the first
+constant's type.
 
 ## Near Misses
 
@@ -34,7 +35,9 @@ These do not report, and each has a fixture from Staticcheck's tests:
 `iota` continuations, groups where a later constant has its own type,
 groups split by a blank line, a later value of another kind such as a string
 after an int, multi-name specifications, values computed from other
-constants, and `var` groups.
+constants, and `var` groups. Groups whose first value is not a literal, such
+as `4 << 20` or `iota`, or whose first specification has several names, do
+not report either.
 
 ## Parity With Staticcheck
 
@@ -42,11 +45,11 @@ On Staticcheck's SA9004 fixture the rule reports exactly Staticcheck's positives
 
 ## Preset
 
-The rule joins the `pedantic` preset with the suspicious category. Every hit
-in the dogfood run below was deliberate, so in our code the pattern is a
-convention to make explicit rather than a probable bug. Writing the type on
-each constant, or splitting the group with a blank line, states the intent.
-Only the `pedantic` profile enables the whole group.
+The rule joins the `suspicious` preset with the suspicious category. A group
+like this is usually a mistake, but it is a dubious construct rather than a
+certain bug, and adding a rule to the default preset is an adoption-affecting
+change under the compatibility policy. The `strict` and `pedantic` profiles
+enable `suspicious`.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
@@ -57,23 +60,25 @@ honors ordinary suppressions.
 
 The suggestion fix `type-every-constant` writes the first constant's type
 after every later name, as Staticcheck's fix does. It is a suggestion,
-because the author may have meant the later constants to stay untyped.
+because the author may have meant the later constants to stay untyped. It is
+offered only when every later value fits the type, such as no `-1` for a
+`uint`, using the 32-bit range for `int`, `uint`, and `uintptr`.
 
 ## Frequency, Cost, And Dogfood
 
 A read-only run over the private application monorepo's Go modules at
 `ae64a43e27`, every module under the local `go-*` checkouts, and Glippy itself
-reported seven groups: `go-jsonrpc/client.go`, `go-queue/managementhttp/status.go`,
-`go-tabular/spreadsheet.go`, two in `go-xsd`, and two in the location
-application. Every one is deliberate: an `int64` byte limit followed by
-untyped count limits, such as `defaultMaxBytes int64 = 4 << 20` and
-`defaultMaxItems = 1024`. None is a defect. Six `go-*` modules did not load
-because their local dependencies are out of step, so they were not checked.
-Each group costs a pass over its specifications. The focused benchmark for this batch is
-`BenchmarkDeadLogicRulesPackageAnalysis`.
+reported nothing. An earlier draft that skipped the checks on the first
+constant reported seven groups whose first value was an expression such as
+`4 << 20`, all deliberate `int64` byte limits beside untyped counts, which
+Staticcheck does not report either. Six `go-*` modules did not load because
+their local dependencies are out of step (`go-identity/oauth`,
+`go-identity/reference`, `go-passkey`, and the three `go-scim` modules), so
+they were not checked. Each group costs a pass over its specifications. The
+focused benchmark for this batch is `BenchmarkDeadLogicRulesPackageAnalysis`.
 
 ## Compatibility
 
-This is a new rule in the `pedantic` preset. It does not change the
-`default` preset or the `default`, `recommended`, or `strict` profiles, so it
-is a minor change. The `pedantic` profile now includes it.
+This is a new rule in the `suspicious` preset. It does not change the
+`default` preset or the `default` or `recommended` profiles, so it is a minor
+change. The `strict` and `pedantic` profiles now include it.

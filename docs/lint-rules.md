@@ -2726,7 +2726,6 @@ leftover from editing a condition. Staticcheck reports the same mistake as SA401
 ### Fixes
 
 - `use-single-negation` (`suggestion`): keep one negation
-- `remove-double-negation` (`suggestion`): remove both negations
 
 ### Configuration
 
@@ -2735,6 +2734,8 @@ None.
 ### Known limitations
 
 - Only two directly nested ! operators are reported, with or without parentheses between them.
+- The fix keeps one negation; removing both may be what was meant, so it is a suggestion. No fix is
+  offered when a comment sits between the two operators.
 
 ### Example: Negate once
 
@@ -8577,7 +8578,7 @@ means every constant to have type Kind, and B silently does not. Staticcheck rep
 mistake as SA9004.
 
 - Default severity: `warn`
-- Presets: `pedantic`
+- Presets: `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `gen-decl`
@@ -8600,9 +8601,11 @@ None.
 ### Known limitations
 
 - Constants separated by a blank line or a comment line form separate groups, as in Staticcheck.
-- A group is reported only when every later constant is a single name with a literal value,
-  optionally negated, that converts to the first constant's type; a computed value such as 1000 *
-  Nanosecond may be typed already.
+- A group is reported only when every constant, the first included, is a single name with a literal
+  value, optionally behind a unary operator, that converts to the first constant's type; a computed
+  value such as 1000 * Nanosecond or iota may be typed already or deliberate.
+- The fix is offered only when every later value fits the first constant's type, using the 32-bit
+  range for int, uint, and uintptr.
 
 ### Example: Type every constant
 

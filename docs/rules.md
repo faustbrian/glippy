@@ -122,6 +122,7 @@ whole group. The `recommended` profile enables some of its rules.
 | [`non-strict-sort-comparator`](lint-rules.md#non-strict-sort-comparator) | `strict`, `pedantic` | none | detects sort less functions that compare with <= or >= |
 | [`numcpu-parallelism`](lint-rules.md#numcpu-parallelism) | `strict`, `pedantic` | none | detects runtime.NumCPU results that size worker pools, buffers, loops, or GOMAXPROCS |
 | [`overwritten-error`](lint-rules.md#overwritten-error) | `recommended`, `strict`, `pedantic` | none | detects error values overwritten before they are observed |
+| [`partially-typed-const-group`](lint-rules.md#partially-typed-const-group) | `strict`, `pedantic` | suggestion | detects constant groups in which only the first constant has an explicit type |
 | [`pointless-integer-rounding`](lint-rules.md#pointless-integer-rounding) | `strict`, `pedantic` | none | detects math rounding and NaN or infinity checks on a converted integer |
 | [`pooled-value-escape`](lint-rules.md#pooled-value-escape) | `strict`, `pedantic` | none | detects values used or returned after they are put back into a sync.Pool |
 | [`read-before-finalize`](lint-rules.md#read-before-finalize) | `strict`, `pedantic` | none | detects buffer reads evaluated before the writer filling the buffer is closed or flushed |
@@ -215,7 +216,6 @@ whole group. The `recommended` and `strict` profiles enable some of its rules.
 | [`manual-min-max`](lint-rules.md#manual-min-max) | `pedantic` | none | detects integer assignments that manually implement min or max |
 | [`mixed-receiver-type`](lint-rules.md#mixed-receiver-type) | `pedantic` | none | detects mixed pointer and value receivers on one type |
 | [`needless-blank-identifier`](lint-rules.md#needless-blank-identifier) | `pedantic` | suggestion | detects blank identifiers that discard values implicitly discarded by Go |
-| [`partially-typed-const-group`](lint-rules.md#partially-typed-const-group) | `pedantic` | suggestion | detects constant groups in which only the first constant has an explicit type |
 | [`pointer-to-reference-type`](lint-rules.md#pointer-to-reference-type) | `pedantic` | none | detects parameters that point to an interface, map, channel, or function but only read through the pointer |
 | [`redundant-closure`](lint-rules.md#redundant-closure) | `pedantic` | none | detects function literals that only delegate their parameters |
 | [`redundant-else`](lint-rules.md#redundant-else) | `pedantic` | none | detects else blocks after a branch that always terminates |

@@ -15,8 +15,9 @@ for DEVELOP-6521.
 
 ## Existing Coverage
 
-`integer-division-before-conversion` reports a converted integer division,
-such as `float64(a / b)`, wherever it appears. No rule reports rounding a
+`integer-division-before-conversion` reports a converted division of two
+basic integer types, such as `float64(a / b)`, unless the quotient is an
+exact constant. No rule reports rounding a
 converted integer otherwise.
 
 ## Contract
@@ -31,16 +32,17 @@ every constraint term, following embedded constraints, is an integer.
 These do not report, and each has a fixture: conversions from floats,
 constant conversions, other math functions, arithmetic on the converted
 value, a converted value stored in a variable first, type parameters whose
-constraint includes a float, and a converted division, which
+constraint includes a float, and a converted division that
 `integer-division-before-conversion` already reports, so one mistake gets one
-diagnostic.
+diagnostic. A division of type parameters, which that rule does not report,
+is reported here.
 
 ## Parity With Staticcheck
 
 On Staticcheck's SA4015 fixtures the rule reports exactly Staticcheck's
 positives. Staticcheck follows a converted value through a local variable;
 the rule checks only conversions written as the argument. Staticcheck also
-reports a converted division; the rule leaves it to
+reports a converted division of basic integers; the rule leaves it to
 `integer-division-before-conversion`.
 
 ## Preset

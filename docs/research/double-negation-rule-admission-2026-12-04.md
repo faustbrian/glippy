@@ -21,7 +21,9 @@ another `!`, at the range of the outer expression.
 ## Near Misses
 
 These do not report, and each has a fixture: single negations, two
-separate negations joined by `&&`, and a doubled arithmetic minus.
+separate negations joined by `&&`, and a doubled arithmetic minus. A
+double negation with a comment between the operators is reported without a
+fix.
 
 ## Parity With Staticcheck
 
@@ -43,9 +45,12 @@ honors ordinary suppressions.
 
 ## Fix
 
-Two suggestion fixes match Staticcheck's: `use-single-negation` keeps
-one `!`, and `remove-double-negation` removes both. Both are suggestions,
-because which one was meant is a program decision.
+The suggestion fix `use-single-negation` keeps one `!`. Staticcheck also
+offers removing both, but Glippy's fix engine allows one fix per safety class
+per diagnostic, and a typo for a single negation is the more common mistake.
+It is a suggestion because removing both may be what was meant. No fix is
+offered when a comment sits between the two operators, because the fix would
+drop it.
 
 ## Frequency, Cost, And Dogfood
 

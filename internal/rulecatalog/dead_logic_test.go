@@ -21,15 +21,6 @@ var deadLogicRuleIDs = []string{
 	"partially-typed-const-group",
 }
 
-func deadLogicMessages(t *testing.T, result analysis.PackageResult) []string {
-	t.Helper()
-	messages := make([]string, 0, len(result.Files[0].Diagnostics))
-	for _, diagnostic := range result.Files[0].Diagnostics {
-		messages = append(messages, diagnostic.Message)
-	}
-	return messages
-}
-
 func TestIneffectiveCopyReportsStaticcheckPositives(t *testing.T) {
 	t.Parallel()
 
@@ -106,12 +97,13 @@ func fn(b1, b2 bool) {
 		println()
 	}
 	_ = -(-1)
+	_ = !/* why */ !b2
 }
 `
 	result := runAdoptionSyntaxRule(t, "double-negation", input)
 	want := []struct {
-		text, single, operand string
-	}{{"!!b1", "!b1", "b1"}, {"!!b2", "!b2", "b2"}, {"!(!b1)", "!b1", "b1"}}
+		text, single string
+	}{{"!!b1", "!b1"}, {"!!b2", "!b2"}, {"!(!b1)", "!b1"}, {"!/* why */ !b2", ""}}
 	if len(result.Diagnostics) != len(want) {
 		t.Fatalf("double-negation result = %#v", result)
 	}
@@ -123,21 +115,21 @@ func fn(b1, b2 bool) {
 		if diagnostic.Message != "negating a boolean twice has no effect" ||
 			diagnostic.Help != "keep one negation, or remove both" ||
 			diagnostic.Range.Start != start ||
-			diagnostic.Range.End != end ||
-			len(fixes) != 2 ||
-			fixes[0].Name != "remove-double-negation" ||
+			diagnostic.Range.End != end {
+			t.Fatalf("double-negation diagnostic[%d] = %#v", index, diagnostic)
+		}
+		if want[index].single == "" {
+			if len(fixes) != 0 {
+				t.Fatalf("double-negation diagnostic[%d] fixes = %#v", index, fixes)
+			}
+		} else if len(fixes) != 1 ||
+			fixes[0].Name != "use-single-negation" ||
 			fixes[0].Safety != rules.FixSuggestion ||
 			len(fixes[0].Edits) != 1 ||
 			fixes[0].Edits[0].Range.Start != start ||
 			fixes[0].Edits[0].Range.End != end ||
-			fixes[0].Edits[0].NewText != want[index].operand ||
-			fixes[1].Name != "use-single-negation" ||
-			fixes[1].Safety != rules.FixSuggestion ||
-			len(fixes[1].Edits) != 1 ||
-			fixes[1].Edits[0].Range.Start != start ||
-			fixes[1].Edits[0].Range.End != end ||
-			fixes[1].Edits[0].NewText != want[index].single {
-			t.Fatalf("double-negation diagnostic[%d] = %#v", index, diagnostic)
+			fixes[0].Edits[0].NewText != want[index].single {
+			t.Fatalf("double-negation diagnostic[%d] fixes = %#v", index, fixes)
 		}
 		searchFrom = end
 	}
@@ -184,6 +176,15 @@ func exact[S interface{ int }](x S) {
 
 type Integer interface{ ~int | ~int8 }
 
+func div[S int8 | int16](a, b S) {
+	math.Ceil(float64(a / b))
+}
+
+func constantDivision() {
+	const six, three = 6, 3
+	math.Ceil(float64(six / three))
+}
+
 func named[S Integer](x S) {
 	math.Trunc(float64(x))
 }
@@ -208,6 +209,7 @@ func mixed[S interface{ Integer | ~float32 }](x S) {
 			"math.Ceil((float64(x)))",
 			"math.Ceil(float64(x))",
 			"math.Floor(float64(x))",
+			"math.Ceil(float64(a / b))",
 			"math.Trunc(float64(x))",
 		},
 	)
@@ -222,8 +224,15 @@ import "testing"
 
 type fake struct{ N int }
 
-func foo(b *testing.B, f *fake, value testing.B) {
+type B = testing.B
+
+type PB = *testing.B
+
+func foo(b *testing.B, f *fake, value testing.B, aliased *B, pointer PB) {
 	b.N = 1
+	(b.N) = 2
+	aliased.N = 3
+	pointer.N = 4
 	b.N += 1
 	b.N++
 	f.N = 1
@@ -240,13 +249,15 @@ func foo(b *testing.B, f *fake, value testing.B) {
 		result,
 		"benchmark-n-assignment",
 		"benchmark-n-assignment",
-		[]string{"b.N = 1"},
+		[]string{"b.N = 1", "(b.N) = 2", "aliased.N = 3", "pointer.N = 4"},
 	)
-	if diagnostic := result.Files[0].Diagnostics[0];
-		diagnostic.Message != "should not assign to b.N" ||
+	for index, name := range []string{"b.N", "b.N", "aliased.N", "pointer.N"} {
+		diagnostic := result.Files[0].Diagnostics[index]
+		if diagnostic.Message != "should not assign to " + name ||
 			diagnostic.Help !=
 				"let the testing package set b.N, and use b.Loop or a loop up to b.N" {
-		t.Fatalf("benchmark-n-assignment diagnostic = %#v", diagnostic)
+			t.Fatalf("benchmark-n-assignment diagnostic[%d] = %#v", index, diagnostic)
+		}
 	}
 }
 
@@ -355,6 +366,46 @@ const (
 	c50     = -2
 )
 
+const (
+	c51 int64 = 4 << 20
+	c52       = 1024
+)
+
+const (
+	c53 int = iota
+	c54     = 5
+)
+
+const (
+	c55, c56 int = 1, 2
+	c57          = 3
+)
+
+const (
+	c58 uint = 1
+	c59      = -1
+)
+
+const (
+	c60 string = ""
+	c61        = 65
+)
+
+const (
+	c62 float64 = 1.5
+	c63         = 2
+)
+
+const (
+	c64 complex128 = 1
+	c65            = 2i
+)
+
+const (
+	c66 int8 = 1
+	c67      = 300
+)
+
 var (
 	v1 int = 1
 	v2     = 2
@@ -369,6 +420,11 @@ var (
 		"c39 int8 = 1.0",
 		"c42 String = \"\"",
 		"c49 int = 1",
+		"c58 uint = 1",
+		"c60 string = \"\"",
+		"c62 float64 = 1.5",
+		"c64 complex128 = 1",
+		"c66 int8 = 1",
 	}
 	assertRuleRanges(
 		t,
@@ -386,10 +442,38 @@ var (
 		{"c40", "c41"},
 		{"c43"},
 		{"c50"},
+		nil,
+		nil,
+		{"c63"},
+		{"c65"},
+		nil,
 	}
-	types := []string{" int", " string", " string", " int", " int8", " String", " int"}
+	types := []string{
+		" int",
+		" string",
+		" string",
+		" int",
+		" int8",
+		" String",
+		" int",
+		"",
+		"",
+		" float64",
+		" complex128",
+		"",
+	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		fixes := diagnostic.Fixes
+		if inserted[index] == nil {
+			if len(fixes) != 0 {
+				t.Fatalf(
+					"partially-typed-const-group diagnostic[%d] fixes = %#v",
+					index,
+					fixes,
+				)
+			}
+			continue
+		}
 		if diagnostic.Message !=
 			"only the first constant in this group has an explicit type" ||
 			len(fixes) != 1 ||
@@ -573,7 +657,7 @@ func TestDeadLogicRulesMetadata(t *testing.T) {
 		"double-negation": {
 			rules.RequireSyntax,
 			[]rules.NodeKind{rules.NodeUnaryExpr},
-			[]string{"use-single-negation", "remove-double-negation"},
+			[]string{"use-single-negation"},
 		},
 		"pointless-integer-rounding": {
 			rules.RequireTypes,
@@ -617,7 +701,6 @@ func TestDeadLogicRulesMetadata(t *testing.T) {
 		presets := []rules.Preset{rules.PresetSuspicious}
 		categories := []rules.Category{rules.CategoryCorrectness, rules.CategorySuspicious}
 		if ruleID == "partially-typed-const-group" {
-			presets = []rules.Preset{rules.PresetPedantic}
 			categories = []rules.Category{rules.CategorySuspicious}
 		}
 		if !found ||

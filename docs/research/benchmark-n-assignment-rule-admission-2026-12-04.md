@@ -17,7 +17,8 @@ No Glippy rule reports assignments to `b.N`, and `go vet` accepts them.
 ## Contract
 
 The rule reports a plain assignment with one operand on each side whose
-target is the `N` field selected from a `*testing.B` value.
+target, looking through parentheses, is the `N` field selected from a
+`*testing.B` value, including through type aliases.
 
 ## Near Misses
 
