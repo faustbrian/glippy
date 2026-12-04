@@ -289,10 +289,12 @@ rule overwritten-error: warn (profile strict)
 rule pooled-value-escape: warn (profile strict)
 rule printf-arguments: warn (profile strict)
 rule read-before-finalize: warn (profile strict)
+rule redundant-assertion-nil-check: warn (profile strict)
 rule redundant-bool-comparison: warn (profile strict)
 rule redundant-canonical-header-key: warn (profile strict)
 rule redundant-full-slice: warn (profile strict)
 rule redundant-loop-variable-copy: warn (profile strict)
+rule redundant-type-assertion: warn (profile strict)
 rule regexp-compile-in-loop: warn (profile strict)
 rule resource-not-closed: warn (profile strict)
 rule self-assignment: warn (profile strict)
@@ -321,6 +323,7 @@ rule too-many-parameters: warn (profile strict)
 rule too-many-results: warn (profile strict)
   option maximum=3
   option include-tests=false
+rule type-switch-reassertion: warn (profile strict)
 rule typed-nil-error-return: warn (profile strict)
 rule unbuffered-signal-channel: warn (profile strict)
 rule uncatchable-signal: warn (profile strict)
@@ -338,8 +341,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/128
-type errors: enabled rules eligible=5/128
+generated files: readable; writes refused; enabled rules eligible=0/131
+type errors: enabled rules eligible=5/131
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -464,6 +467,7 @@ rule pointer-to-reference-type: warn (profile pedantic)
 rule pooled-value-escape: warn (profile pedantic)
 rule printf-arguments: warn (profile pedantic)
 rule read-before-finalize: warn (profile pedantic)
+rule redundant-assertion-nil-check: warn (profile pedantic)
 rule redundant-bool-comparison: warn (profile pedantic)
 rule redundant-canonical-header-key: warn (profile pedantic)
 rule redundant-closure: warn (profile pedantic)
@@ -471,6 +475,7 @@ rule redundant-else: warn (profile pedantic)
 rule redundant-full-slice: warn (profile pedantic)
 rule redundant-loop-variable-copy: warn (profile pedantic)
 rule redundant-nil-check: warn (profile pedantic)
+rule redundant-type-assertion: warn (profile pedantic)
 rule redundant-type-declaration: warn (profile pedantic)
 rule regexp-compile-in-loop: warn (profile pedantic)
 rule resource-not-closed: warn (profile pedantic)
@@ -507,6 +512,7 @@ rule too-many-parameters: warn (profile pedantic)
 rule too-many-results: warn (profile pedantic)
   option maximum=3
   option include-tests=false
+rule type-switch-reassertion: warn (profile pedantic)
 rule typed-nil-error-return: warn (profile pedantic)
 rule unbuffered-signal-channel: warn (profile pedantic)
 rule uncatchable-signal: warn (profile pedantic)
@@ -527,8 +533,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/155
-type errors: enabled rules eligible=5/155
+generated files: readable; writes refused; enabled rules eligible=0/158
+type errors: enabled rules eligible=5/158
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
