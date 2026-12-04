@@ -119,6 +119,7 @@ the documented compatibility policy.
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-sum-type-case](#missing-sum-type-case)
 - [mixed-receiver-type](#mixed-receiver-type)
+- [modernize](#modernize)
 - [money/no-float-amount](#moneyno-float-amount)
 - [must-use-result](#must-use-result)
 - [naked-return-in-long-function](#naked-return-in-long-function)
@@ -6229,6 +6230,97 @@ func (v *Value) Write() {}
 ```go
 func (v *Value) Read() {}
 func (v *Value) Write() {}
+```
+
+## modernize
+
+suggests modern Go forms that the source Go version allows
+
+Newer Go releases add simpler forms for common code: range over an integer, sync.WaitGroup.Go,
+errors.AsType, slices.Sort, min and max, new(expr), any, strings.Cut, maps and slices helpers, and
+the removal of // +build lines and per-iteration loop variable copies. Glippy adapts the upstream
+golang.org/x/tools modernize suite as one migration rule. Each upstream analyzer reports only forms
+that the file's Go version supports, and its name is the diagnostic's message key: any, atomictypes,
+embedlit, errorsastype, forvar, importcomment, mapsloop, minmax, newexpr, omitzero, plusbuild,
+rangeint, reflecttypeassert, reflecttypefor, slicesbackward, slicesclip, slicescontains, slicessort,
+stditerators, stringscut, stringscutprefix, stringsseq, stringsbuilder, testingcontext, unsafefuncs,
+waitgroupgo.
+
+- Default severity: `warn`
+- Presets: `migration`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `migration`, `style`
+
+### Fixes
+
+- `modernize-any` (`suggestion`): apply the upstream any modernization
+- `modernize-atomictypes` (`suggestion`): apply the upstream atomictypes modernization
+- `modernize-embedlit` (`suggestion`): apply the upstream embedlit modernization
+- `modernize-errorsastype` (`suggestion`): apply the upstream errorsastype modernization
+- `modernize-forvar` (`suggestion`): apply the upstream forvar modernization
+- `modernize-importcomment` (`suggestion`): apply the upstream importcomment modernization
+- `modernize-mapsloop` (`suggestion`): apply the upstream mapsloop modernization
+- `modernize-minmax` (`suggestion`): apply the upstream minmax modernization
+- `modernize-newexpr` (`suggestion`): apply the upstream newexpr modernization
+- `modernize-omitzero` (`suggestion`): apply the upstream omitzero modernization
+- `modernize-omitzero-alternative` (`unsafe`): replace omitempty with omitzero, which changes JSON
+  encoding of zero struct values
+- `modernize-plusbuild` (`suggestion`): apply the upstream plusbuild modernization
+- `modernize-rangeint` (`suggestion`): apply the upstream rangeint modernization
+- `modernize-reflecttypeassert` (`suggestion`): apply the upstream reflecttypeassert modernization
+- `modernize-reflecttypefor` (`suggestion`): apply the upstream reflecttypefor modernization
+- `modernize-slicesbackward` (`suggestion`): apply the upstream slicesbackward modernization
+- `modernize-slicesclip` (`suggestion`): apply the upstream slicesclip modernization
+- `modernize-slicescontains` (`suggestion`): apply the upstream slicescontains modernization
+- `modernize-slicessort` (`suggestion`): apply the upstream slicessort modernization
+- `modernize-stditerators` (`suggestion`): apply the upstream stditerators modernization
+- `modernize-stringscut` (`suggestion`): apply the upstream stringscut modernization
+- `modernize-stringscutprefix` (`suggestion`): apply the upstream stringscutprefix modernization
+- `modernize-stringsseq` (`suggestion`): apply the upstream stringsseq modernization
+- `modernize-stringsbuilder` (`suggestion`): apply the upstream stringsbuilder modernization
+- `modernize-testingcontext` (`suggestion`): apply the upstream testingcontext modernization
+- `modernize-unsafefuncs` (`suggestion`): apply the upstream unsafefuncs modernization
+- `modernize-waitgroupgo` (`suggestion`): apply the upstream waitgroupgo modernization
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule runs the upstream modernize suite pinned by Glippy's golang.org/x/tools version, which
+  leaves out bloop, fmtappendf, appendclipped, and slicesdelete because they can change behavior or
+  results.
+- Each fix is the upstream suggested edit, offered as a suggestion; the omitzero alternative that
+  replaces omitempty with omitzero changes JSON encoding and is offered as an unsafe fix.
+- A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files,
+  is dropped and the diagnostic is kept; a diagnostic with more fixes than the adapter declares
+  keeps only the declared ones.
+- Dependency packages run the suite only when their source may declare a new-like function, the one
+  shape whose facts the newexpr analyzer exports.
+
+### Example: Range over an integer
+
+**Incorrect**
+
+```go
+for i := 0; i < n; i++ {
+	use(i)
+}
+```
+
+**Correct**
+
+```go
+for i := range n {
+	use(i)
+}
 ```
 
 ## money/no-float-amount
