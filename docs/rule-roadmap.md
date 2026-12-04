@@ -422,7 +422,7 @@ reusable `go-*` modules.
 | Rank | Candidate | Clippy source | Group | Estimated hits |
 | ---: | --- | --- | --- | --- |
 | 1 | `regexp-compile-in-loop` exit-path precision | `regex_creation_in_loops` | performance | 0 |
-| 2 | `case-folded-literal-mismatch` | `match_str_case` | correctness | 0 of 86 case-folded comparisons |
+| 2 | `case-folded-literal-mismatch` | `match_str_case_mismatch` | correctness | 0 of 86 case-folded comparisons; admitted to suspicious, see [record](research/case-folded-literal-mismatch-rule-admission-2026-12-04.md) |
 | 3 | `mismatched-bit-width` | `mismatched_bit_width_type` | suspicious | 0 |
 | 4 | `manual-hypot` | `imprecise_flops` | suspicious | 0 |
 | 5 | `test-failure-omits-value` | `assert_is_empty` | pedantic | 68; admitted, see [record](research/test-failure-omits-value-rule-admission-2026-12-04.md) |
@@ -465,6 +465,59 @@ application monorepo and the reusable `go-*` modules.
 | 15 | `goroutine-without-recover` | Concurrency | 58 |
 
 Each candidate needs its own admission record before implementation.
+
+## Expert Guidance Queue
+
+The [expert guidance survey](research/go-expert-guidance-2026-12-04.md) maps
+written Go guidance onto lint checks: the Go Proverbs, Effective Go, Code
+Review Comments, Common Mistakes, Go team blog posts, the Uber and Google
+style guides, Dave Cheney, Peter Bourgon, Mat Ryer, spf13's talks and
+go-skills playbook, 100 Go Mistakes, and Ardan Labs. It records existing
+coverage, the conflicts between sources and the position Glippy takes on
+each, and ranks the remaining gaps. Names
+are working labels, not reserved rule IDs, and hits are syntactic estimates
+over the private application monorepo and the reusable `go-*` modules,
+production code unless noted.
+
+| Rank | Candidate | Source | Group | Estimated hits |
+| ---: | --- | --- | --- | --- |
+| 1 | `numcpu-parallelism` | Effective Go, Go 1.25 GOMAXPROCS | suspicious | 2 of 5 calls |
+| 2 | `log-and-return-error` | Uber, Google, Cheney | suspicious | 0 |
+| 3 | `ineffective-recover` | Effective Go | correctness | 0 |
+| 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21 |
+| 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77 |
+| 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound |
+| 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49 |
+| 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests |
+| 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only |
+| 10 | `error-message-match` in tests | Google, Cheney | pedantic | 2,277, tests only |
+| 11 | `shadowed-predeclared` | Uber | pedantic | 221 |
+| 12 | `embedded-mutex` | Uber, 100 Go Mistakes | pedantic | 8 |
+| 13 | `blank-import-in-library` | Code Review Comments, Google | restriction | 16 |
+
+The survey also mines spf13's
+[go-skills](https://github.com/spf13/go-skills) playbook, the source of the
+"channels before mutexes, no static worker pools" rule that DEVELOP-6422
+adopts. These candidates rank after the shortlist above:
+
+| Rank | Candidate | go-skills source | Group | Estimated hits |
+| ---: | --- | --- | --- | --- |
+| 14 | `shutdown-with-done-context` | `go/references/http.md` | correctness | 0, lower bound |
+| 15 | `timer-channel-len` | `go/references/concurrency.md` | correctness | 0 |
+| 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main` |
+| 17 | `obsolete-timer-drain` | `go/references/concurrency.md` | style | 4, plus 2 test |
+| 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3 |
+| 19 | `modernize` adapter | `go/SKILL.md`, `go/references/*.md` | migration | 1,368, upper bound |
+
+go-skills also rejects `internal/` in applications, layer-named packages,
+and `cmd/<name>/` for a single binary. Our applications use all three
+deliberately, so Glippy adds no restriction or judgment item for layout.
+
+The survey recommends that DEVELOP-6422's `static-worker-pool` stay a
+restriction rather than join a curated preset, because the Go team's own
+pipelines and Effective Go examples use fixed worker pools, and that its
+message suggest `errgroup` with `SetLimit` as go-skills does. Each candidate
+needs its own admission record before implementation.
 
 ## Admission Evidence
 
