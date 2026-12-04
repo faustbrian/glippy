@@ -1,0 +1,339 @@
+package rulecatalog_test
+
+import (
+	"context"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+func TestPointerToReferenceTypeReportsReadOnlyPointers(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "io"
+
+type Handler func(int)
+
+type Index map[string]int
+
+func lookup(seen *map[string]int, key string) int {
+	if seen == nil {
+		return 0
+	}
+	(*seen)[key]++
+	return (*seen)[key]
+}
+
+func copyTo(writer *io.Writer, data []byte) {
+	_, _ = (*writer).Write(data)
+}
+
+func drain(values *chan int, handle *Handler, index *Index, unused *any) {
+	for value := range *values {
+		(*handle)(value + (*index)["x"])
+	}
+}
+
+var reader = func(source *io.Reader) {
+	_ = func() { _, _ = (*source).Read(nil) }
+}
+`
+	result := runOnePedanticRule(t, "pointer-to-reference-type", input)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"pointer-to-reference-type",
+		"pointer-to-reference-type",
+		[]string{
+			"*map[string]int",
+			"*io.Writer",
+			"*chan int",
+			"*Handler",
+			"*Index",
+			"*any",
+			"*io.Reader",
+		},
+	)
+	wantMessages := []string{
+		"parameter seen is a pointer to a map, which is already a reference",
+		"parameter writer is a pointer to an interface, which is already a reference",
+		"parameter values is a pointer to a channel, which is already a reference",
+		"parameter handle is a pointer to a function, which is already a reference",
+		"parameter index is a pointer to a map, which is already a reference",
+		"parameter unused is a pointer to an interface, which is already a reference",
+		"parameter source is a pointer to an interface, which is already a reference",
+	}
+	wantHelps := []string{
+		"map",
+		"interface",
+		"channel",
+		"function",
+		"map",
+		"interface",
+		"interface",
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message != wantMessages[index] ||
+			diagnostic.Help != "pass the " + wantHelps[index] + " by value" ||
+			len(diagnostic.Fixes) != 0 {
+			t.Fatalf(
+				"pointer-to-reference-type diagnostic[%d] = %#v",
+				index,
+				diagnostic,
+			)
+		}
+	}
+}
+
+func TestPointerToReferenceTypeIgnoresWritesAndOtherShapes(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"encoding/json"
+	"errors"
+)
+
+type Store interface {
+	Load(target *map[string]int)
+}
+
+type Loader func(target *map[string]int)
+
+type box struct{ values map[string]int }
+
+type Set map[string]bool
+
+func (s *Set) Add(key string) { (*s)[key] = true }
+
+func assign(target *map[string]int) {
+	*target = map[string]int{}
+}
+
+func decode(data []byte, target *map[string]any) error {
+	return json.Unmarshal(data, target)
+}
+
+func capture(errp *error) {
+	defer func() {
+		if *errp == nil {
+			*errp = errors.New("x")
+		}
+	}()
+}
+
+func reassign(values *chan int, other *chan int) {
+	values = other
+	_ = *values
+}
+
+func address(handler *func()) *func() {
+	_ = &*handler
+	return handler
+}
+
+func ranged(target *error, values []error) {
+	for _, *target = range values {
+	}
+}
+
+func increment(counter *int, boxed *box, items *[]int) {
+	*counter++
+	_ = (*boxed).values
+	_ = (*items)[0]
+}
+
+func generic[T any](value *T) T { return *value }
+
+func finish(operationErr *error) {
+	if *operationErr != nil {
+		_ = (*operationErr).Error()
+	}
+}
+
+func trace(errp *error) func() { return func() { _ = *errp } }
+
+func traced() (err error) {
+	defer trace(&err)()
+	return nil
+}
+
+func background(values *chan int) { _ = *values }
+
+func started(values chan int) { go background(&values) }
+
+func finishGeneric[T any](result *error, _ T) { _ = *result }
+
+func instantiated() (err error) {
+	defer finishGeneric[int](&err, 1)
+	return nil
+}
+
+type resettable map[string]bool
+
+func (r *resettable) Reset() { *r = resettable{} }
+
+func reset(target *resettable) { (*target).Reset() }
+
+func run() (err error) {
+	defer finish(&err)
+	defer func(result *error) { _ = *result }(&err)
+	return nil
+}
+
+func blank(_ *map[string]int) {}
+
+func compared(a, b *map[string]int) bool { return a == b }
+`
+	result := runOnePedanticRule(t, "pointer-to-reference-type", input)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
+		t.Fatalf("pointer-to-reference-type negative result = %#v", result)
+	}
+}
+
+func TestPointerToReferenceTypeHonorsSuppressionsGeneratedFilesAndTypeErrors(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/pointerreference\n\ngo 1.25.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "suppressed.go"),
+		`package sample
+
+//glippy:ignore pointer-to-reference-type -- signature mirrors the plugin ABI
+func suppressed(values *map[string]int) int { return len(*values) }
+`,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "generated.go"),
+		`// Code generated by fixture. DO NOT EDIT.
+package sample
+
+func generated(values *map[string]int) int { return len(*values) }
+`,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "invalid", "invalid.go"),
+		`package invalid
+
+func invalid(values *map[string]int) int {
+	var broken string = 1
+	_ = broken
+	return len(*values)
+}
+`,
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"pointer-to-reference-type": rules.SeverityError,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 3 || len(result.LoadDiagnostics) == 0 {
+		t.Fatalf("pointer-to-reference-type policy result = %#v", result)
+	}
+	for _, file := range result.Files {
+		switch filepath.Base(file.Path) {
+		case "suppressed.go":
+			if len(file.Diagnostics) != 0 ||
+				len(file.Suppressed) != 1 ||
+				file.Suppressed[0].Diagnostic.RuleID !=
+					"pointer-to-reference-type" ||
+				file.Suppressed[0].Diagnostic.Severity != rules.SeverityError {
+				t.Fatalf("suppressed pointer-to-reference-type result = %#v", file)
+			}
+		case "generated.go", "invalid.go":
+			if len(file.Diagnostics) != 0 || len(file.Suppressed) != 0 {
+				t.Fatalf("excluded pointer-to-reference-type result = %#v", file)
+			}
+		default:
+			t.Fatalf("unexpected policy file %q", file.Path)
+		}
+	}
+}
+
+func TestPointerToReferenceTypeMetadata(t *testing.T) {
+	t.Parallel()
+
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	older, err := registry.ResolveOptions(
+		rules.ResolveOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"pointer-to-reference-type": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.24",
+		},
+	)
+	if err != nil || len(older) != 0 {
+		t.Fatalf("go1.24 pointer-to-reference-type selection = %#v, %v", older, err)
+	}
+	metadata, found := registry.Metadata("pointer-to-reference-type")
+	if !found ||
+		metadata.DefaultSeverity != rules.SeverityWarn ||
+		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetPedantic}) ||
+		metadata.MinimumGoVersion != "1.25" ||
+		metadata.Requirement != rules.RequireTypes ||
+		!reflect.DeepEqual(
+			metadata.NodeInterests,
+			[]rules.NodeKind{rules.NodeFuncDecl, rules.NodeFuncLit},
+		) ||
+		!reflect.DeepEqual(metadata.Categories, []rules.Category{rules.CategoryStyle}) ||
+		metadata.RunOnGenerated ||
+		metadata.RunDespiteTypeErrors ||
+		len(metadata.Fixes) != 0 {
+		t.Fatalf("pointer-to-reference-type metadata = %#v, found = %v", metadata, found)
+	}
+}
+
+func TestPointerToReferenceTypeRejectsMissingTypeInformation(t *testing.T) {
+	t.Parallel()
+
+	rule := rules.NewPointerToReferenceTypeRule().(rules.TypesRule)
+	if findings, err := rule.RunTypes(nil, nil); err == nil || findings != nil {
+		t.Fatalf("RunTypes(nil, nil) = %#v, %v", findings, err)
+	}
+}
+
+func BenchmarkPointerToReferenceTypePackageAnalysis(b *testing.B) {
+	benchmarkPedanticExpressionRule(
+		b,
+		"pointer-to-reference-type",
+		"package sample\nfunc run(values *map[string]int) int { return len(*values) }\n",
+	)
+}

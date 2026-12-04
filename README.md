@@ -307,11 +307,12 @@ post-close behavior.
 
 The restriction catalog includes `blank-error-discard`, `direct-panic`,
 `process-exit`, `context-background`, `context-todo`,
-`exported-api-documentation`, and `undocumented-must-call`. Projects can
-enable these policies only by exact rule ID to require explicit error
-handling, keep process termination at an owned boundary, audit root and
-placeholder contexts, enforce documented exported contracts, or require a
-`// Panic:` justification at runtime `Must` calls. Each rule excludes test files unless its typed
+`exported-api-documentation`, `undocumented-must-call`, and
+`goroutine-without-recover`. Projects can enable these policies only by exact
+rule ID to require explicit error handling, keep process termination at an
+owned boundary, audit root and placeholder contexts, enforce documented
+exported contracts, require a `// Panic:` justification at runtime `Must`
+calls, or contain panics at goroutine boundaries. Each rule excludes test files unless its typed
 `include-tests` option is enabled, and the restriction group cannot be enabled
 wholesale.
 
@@ -329,10 +330,18 @@ alecthomas/go-check-sumtype, and reports markers on declarations that cannot
 be sum types. A default clause counts only with
 `default-signifies-exhaustive`.
 
+The restriction rule `test-pairing` requires each source file that declares
+a function body to have a test file of the same name, such as
+`parse_test.go` beside `parse.go`, with `exclude-files` patterns for files
+that need none. Editor sessions and any run with an explicit file input,
+including one that mixes `./...` with a file, report nothing, because file
+queries never load external test packages.
+
 The `policy` group holds the 27 organization policy rules ported from
 go-analysis, such as `architecture/import-boundary` and
-`lifecycle/transaction-rollback`, and native structural rules such as
-`architecture/forbidden-type-in-package`. Each is enabled by exact rule ID and
+`lifecycle/transaction-rollback`, and native policy rules such as
+`architecture/forbidden-type-in-package`,
+`architecture/module-dependency-deny` and `architecture/package-layout`. Each is enabled by exact rule ID and
 configured through the typed `[lint.policy]` table; see
 [ADR 0023](docs/decisions/0023-organization-policy-rules.md).
 

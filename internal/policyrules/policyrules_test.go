@@ -39,6 +39,8 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"api/interface-placement",
 		"architecture/forbidden-type-in-package",
 		"architecture/import-boundary",
+		"architecture/module-dependency-deny",
+		"architecture/package-layout",
 		"context/blocking-api-context",
 		"context/no-background",
 		"context/no-stored-context",
@@ -370,6 +372,18 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 			MutableGlobals: []policy.MutableGlobalPolicy{
 				{Package: "example.com/service"},
 			},
+			DeniedModules: []policy.DeniedModulePolicy{
+				{
+					Module: "github.com/faustbrian/go-money/v3",
+					Reason: "use the monetary types",
+				},
+			},
+			PackageLayouts: []policy.PackageLayoutPolicy{
+				{
+					Pattern: "example.com/{package}",
+					RequiredFiles: []string{"{package}_layout.go"},
+				},
+			},
 			ForbiddenTypes: []policy.ForbiddenTypePolicy{
 				{
 					Packages: []string{"example.com/*"},
@@ -602,6 +616,20 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"security/sensitive-sink"},
 			},
 			{
+				name: "denied-modules module",
+				exempt: func(p *policy.Policy) {
+					p.DeniedModules[0].Module = "github.com/faustbrian/go-money/v4"
+				},
+				exempted: []string{"architecture/module-dependency-deny"},
+			},
+			{
+				name: "package-layouts required-files",
+				exempt: func(p *policy.Policy) {
+					p.PackageLayouts[0].RequiredFiles = []string{"*.go"}
+				},
+				exempted: []string{"architecture/package-layout"},
+			},
+			{
 				name: "forbidden-types packages",
 				exempt: func(p *policy.Policy) {
 					p.ForbiddenTypes[0].Packages = []string{
@@ -679,6 +707,20 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 							Packages: []string{"a"},
 							Types: []string{"sync.Mutex"},
 						},
+					},
+				},
+			},
+			{
+				"architecture/module-dependency-deny",
+				policy.Policy{
+					DeniedModules: []policy.DeniedModulePolicy{{Module: "a"}},
+				},
+			},
+			{
+				"architecture/package-layout",
+				policy.Policy{
+					PackageLayouts: []policy.PackageLayoutPolicy{
+						{Pattern: "a"},
 					},
 				},
 			},

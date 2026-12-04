@@ -208,6 +208,7 @@ rule case-folded-literal-mismatch: warn (profile strict)
 rule channel-used-after-close: warn (profile strict)
 rule context-cancel-leak: warn (profile strict)
 rule context-key: warn (profile strict)
+rule context-not-first-parameter: warn (profile strict)
 rule contradictory-condition: warn (profile strict)
 rule copied-lock: warn (profile strict)
 rule dangerous-remove-all: warn (profile strict)
@@ -263,6 +264,8 @@ rule manual-bit-length: warn (profile strict)
 rule manual-hypot: warn (profile strict)
 rule mismatched-bit-width: warn (profile strict)
 rule must-use-result: warn (profile strict)
+rule naked-return-in-long-function: warn (profile strict)
+  option maximum=30
 rule nan-comparison: warn (profile strict)
 rule net-ip-bytes-equal: warn (profile strict)
 rule nil-context: warn (profile strict)
@@ -274,6 +277,7 @@ rule nilness: warn (profile strict)
 rule non-octal-file-mode: warn (profile strict)
 rule non-slice-sort: warn (profile strict)
 rule numcpu-parallelism: warn (profile strict)
+rule obsolete-timer-drain: warn (profile strict)
 rule overlapping-encoder-slices: warn (profile strict)
 rule oversized-shift: warn (profile strict)
 rule overwritten-error: warn (profile strict)
@@ -324,8 +328,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/115
-type errors: enabled rules eligible=5/115
+generated files: readable; writes refused; enabled rules eligible=0/118
+type errors: enabled rules eligible=5/118
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -357,6 +361,7 @@ rule case-folded-literal-mismatch: warn (profile pedantic)
 rule channel-used-after-close: warn (profile pedantic)
 rule context-cancel-leak: warn (profile pedantic)
 rule context-key: warn (profile pedantic)
+rule context-not-first-parameter: warn (profile pedantic)
 rule contradictory-condition: warn (profile pedantic)
 rule copied-lock: warn (profile pedantic)
 rule dangerous-remove-all: warn (profile pedantic)
@@ -369,6 +374,7 @@ rule deferred-time-since: warn (profile pedantic)
 rule discarded-error: warn (profile pedantic)
   option include-tests=false
 rule duplicate-condition: warn (profile pedantic)
+rule duplicated-sentinel-error: warn (profile pedantic)
 rule embedded-mutex: warn (profile pedantic)
 rule empty-branch: warn (profile pedantic)
 rule empty-deprecation-notice: warn (profile pedantic)
@@ -420,6 +426,8 @@ rule manual-min-max: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
 rule mixed-receiver-type: warn (profile pedantic)
 rule must-use-result: warn (profile pedantic)
+rule naked-return-in-long-function: warn (profile pedantic)
+  option maximum=30
 rule nan-comparison: warn (profile pedantic)
 rule needless-blank-identifier: warn (profile pedantic)
 rule net-ip-bytes-equal: warn (profile pedantic)
@@ -432,9 +440,11 @@ rule nilness: warn (profile pedantic)
 rule non-octal-file-mode: warn (profile pedantic)
 rule non-slice-sort: warn (profile pedantic)
 rule numcpu-parallelism: warn (profile pedantic)
+rule obsolete-timer-drain: warn (profile pedantic)
 rule overlapping-encoder-slices: warn (profile pedantic)
 rule oversized-shift: warn (profile pedantic)
 rule overwritten-error: warn (profile pedantic)
+rule pointer-to-reference-type: warn (profile pedantic)
 rule pooled-value-escape: warn (profile pedantic)
 rule printf-arguments: warn (profile pedantic)
 rule redundant-bool-comparison: warn (profile pedantic)
@@ -494,8 +504,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/137
-type errors: enabled rules eligible=5/137
+generated files: readable; writes refused; enabled rules eligible=0/142
+type errors: enabled rules eligible=5/142
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
