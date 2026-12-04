@@ -11173,14 +11173,16 @@ return
 
 ## unreachable-from-main
 
-detects exported functions and methods in internal packages that no main package reaches
+detects exported functions, methods, types, fields, constants, and variables in internal packages that no main package reaches or uses
 
 Code under an internal directory can only be imported from below its parent directory, so in an
 application module an exported function or method there that no main package can reach is dead, even
 though unused-identifier and Staticcheck treat every exported identifier as used. The rule builds
 the whole program and runs rapid type analysis (RTA) from the init and main functions of every main
 package in the load, the analysis golang.org/x/tools/cmd/deadcode uses, and reports exported
-functions and methods in internal packages that it never reaches.
+functions and methods in internal packages that it never reaches. It also reports exported types,
+constants, package variables, and fields of used struct types there that no reachable code refers
+to, directly or through another used declaration.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -11221,12 +11223,20 @@ None.
 - A module nested below the application's path can import its internal packages; its public API
   counts as an entry point only when the load includes it, for example through a go.work workspace.
 - Only modules that contain a main package are judged, and the exported functions and methods of
-  their public, non-main packages count as entry points, so internal code used only by that API is
-  not reported.
+  their public, non-main packages, and the exported methods of every named type that API accepts or
+  returns or that implements an interface it exposes, count as entry points, so internal code used
+  only by that API is not reported.
 - Packages with type errors anywhere in the program disable the rule for the load rather than risk
   reporting live code.
 - The whole program, including the standard library, is loaded from source and converted to SSA,
   which costs seconds on a large application.
+- A value converted to an interface counts as using every exported field of its struct type, because
+  encoders and other reflection may read them; a compile-time assertion such as var _ I = (*T)(nil)
+  counts as a use of I and T.
+- Constants count as used together with the rest of their const block.
+- An exported package variable whose initializer calls anything other than a conversion, a builtin,
+  errors.New, or fmt.Errorf is never reported, because it may be kept for a side effect such as a
+  registration.
 - No fix is offered because removing an unreachable function may leave other code unused and is a
   program decision.
 
@@ -11407,8 +11417,9 @@ None.
   have lost the only use.
 - A reference from another dead declaration still counts as a use, so only the outermost of two dead
   abstractions that mention each other is reported.
-- In a module with a main package, an exported generic function nothing calls is also reported by
-  unreachable-from-main when both rules are enabled.
+- In a module with a main package, an exported generic function nothing calls, an unused interface,
+  or a generic type never instantiated is also reported by unreachable-from-main when both rules are
+  enabled.
 - A reference inside the declaration itself, or inside the methods of a generic type, is not a use,
   because it cannot instantiate the declaration with a concrete type.
 - An interface counts as implemented when a package-level named type of its module or a module
