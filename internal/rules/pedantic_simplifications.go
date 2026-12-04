@@ -79,7 +79,7 @@ func (needlessBlankIdentifierRule) Metadata() Metadata {
 	return Metadata{
 		ID: "needless-blank-identifier",
 		Summary: "detects blank identifiers that discard values implicitly discarded by Go",
-		Documentation: "Range clauses and channel receives can discard values without assigning them to the blank identifier. Removing the redundant assignment makes the operation's intent direct without changing which iteration or receive occurs. This is Staticcheck's S1005.",
+		Documentation: "Range clauses and channel receives can discard values without assigning them to the blank identifier. Removing the redundant assignment makes the operation's intent direct without changing which iteration or receive occurs. It covers Staticcheck's S1005, except that v, _ := <-ch is not reported.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",
@@ -385,7 +385,7 @@ func (redundantNilCheckRule) Metadata() Metadata {
 	return Metadata{
 		ID: "redundant-nil-check",
 		Summary: "detects nil checks already implied by len comparisons",
-		Documentation: "The built-in len function returns zero for nil slices, maps, and channels. In supported comparisons, a preceding nil check therefore cannot change the condition and only duplicates the length test. This is Staticcheck's S1009.",
+		Documentation: "The built-in len function returns zero for nil slices, maps, and channels. In supported comparisons, a preceding nil check therefore cannot change the condition and only duplicates the length test. It covers Staticcheck's S1009 for identifiers and selectors; Staticcheck also reports other side-effect-free operands.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",
@@ -570,7 +570,7 @@ func (timeSinceRule) Metadata() Metadata {
 	return timeConvenienceMetadata(
 		"time-since",
 		"detects time.Now().Sub calls that can use time.Since",
-		"time.Since expresses elapsed time directly and has the same monotonic-clock behavior as time.Now().Sub for a time.Time argument. This is Staticcheck's S1012.",
+		"time.Since expresses elapsed time directly and has the same monotonic-clock behavior as time.Now().Sub for a time.Time argument. It covers Staticcheck's S1012.",
 		useTimeSinceFix,
 		"replace time.Now().Sub with time.Since",
 		"time.Now().Sub(start)",
@@ -582,7 +582,7 @@ func (timeUntilRule) Metadata() Metadata {
 	return timeConvenienceMetadata(
 		"time-until",
 		"detects Time.Sub(time.Now()) calls that can use time.Until",
-		"time.Until expresses duration until a deadline directly and has the same monotonic-clock behavior as deadline.Sub(time.Now()). This is Staticcheck's S1024.",
+		"time.Until expresses duration until a deadline directly and has the same monotonic-clock behavior as deadline.Sub(time.Now()). It covers Staticcheck's S1024.",
 		useTimeUntilFix,
 		"replace Time.Sub(time.Now()) with time.Until",
 		"deadline.Sub(time.Now())",
@@ -790,7 +790,7 @@ func (bufferStringConversionRule) Metadata() Metadata {
 	return Metadata{
 		ID: "buffer-string-conversion",
 		Summary: "detects conversions that duplicate bytes.Buffer accessors",
-		Documentation: "bytes.Buffer already exposes both String and Bytes. Converting the result of one accessor to the other representation adds an allocation or conversion that the matching accessor avoids. This is Staticcheck's S1030.",
+		Documentation: "bytes.Buffer already exposes both String and Bytes. Converting the result of one accessor to the other representation adds an allocation or conversion that the matching accessor avoids. It covers Staticcheck's S1030.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",
@@ -934,7 +934,7 @@ func (unnecessaryFormatRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unnecessary-format",
 		Summary: "detects formatting calls whose constant format contains no directives",
-		Documentation: "fmt.Sprintf adds parsing and formatting machinery only when its format contains directives. A compile-time constant format with no percent sign and no formatting arguments is already the complete result string. This is Staticcheck's S1039.",
+		Documentation: "fmt.Sprintf adds parsing and formatting machinery only when its format contains directives. A compile-time constant format with no percent sign and no formatting arguments is already the complete result string. It covers the fmt.Sprintf form of Staticcheck's S1039; fmt.Sprint with a single string literal is not reported.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",

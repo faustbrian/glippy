@@ -205,7 +205,7 @@ func (unnecessarySprintfRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unnecessary-sprintf",
 		Summary: "detects fmt.Sprintf calls that only reproduce a string value",
-		Documentation: "fmt.Sprintf with the exact format %s is unnecessary when its only argument is already a string, has a string underlying type, or is a byte slice. Direct use or conversion is clearer and avoids the formatting machinery. This is Staticcheck's S1025.",
+		Documentation: "fmt.Sprintf with the exact format %s is unnecessary when its only argument is already a string, has a string underlying type, or is a byte slice. Direct use or conversion is clearer and avoids the formatting machinery. It covers Staticcheck's S1025, except for fmt.Stringer values, which Staticcheck rewrites to x.String().",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",
