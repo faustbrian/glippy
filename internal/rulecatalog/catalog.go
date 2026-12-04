@@ -30,6 +30,7 @@ func NewRegistry() (*rules.Registry, error) {
 	all = append(
 		all,
 		rules.NewApproximateMathConstantRule(),
+		rules.NewAbandonedUnbufferedSendRule(),
 		rules.NewBlankErrorDiscardRule(),
 		rules.NewBadBitMaskRule(),
 		rules.NewBufferStringConversionRule(),
