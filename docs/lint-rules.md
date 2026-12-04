@@ -85,6 +85,8 @@ the documented compatibility policy.
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
 - [manual-min-max](#manual-min-max)
+- [missing-enum-switch-case](#missing-enum-switch-case)
+- [missing-sum-type-case](#missing-sum-type-case)
 - [mixed-receiver-type](#mixed-receiver-type)
 - [must-use-result](#must-use-result)
 - [nan-comparison](#nan-comparison)
@@ -4088,6 +4090,140 @@ if current < candidate { current = candidate }
 
 ```go
 current = max(current, candidate)
+```
+
+## missing-enum-switch-case
+
+detects switch statements that do not name every member of an enum
+
+Go has no enum declaration, so a new constant of a defined type silently falls through every switch
+that predates it. This restriction rule treats a defined integer, float, or string type with
+constants declared in its own scope as an enum and requires a switch on it to name every member, so
+adding a member fails each switch that does not handle it. A default clause does not count unless
+default-signifies-exhaustive is enabled. It follows nishanths/exhaustive v0.13.0 and honors its
+//exhaustive:ignore and //exhaustive:enforce-default-case-required directives.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `default-signifies-exhaustive` (`boolean`; optional, default `false`): treat a switch with a
+  default clause as exhaustive
+- `ignore-enum-members` (`string`; optional, default `""`): Go regular expression of
+  import/path.Member names that are never required
+- `ignore-enum-types` (`string`; optional, default `""`): Go regular expression of import/path.Type
+  enum types that are never checked
+
+### Known limitations
+
+- Only constant identifiers and package-qualified constants in case clauses count; literals and
+  calls do not, as upstream.
+- Members of an enum declared in another package come from its type information, so an
+  //exhaustive:ignore on that package's declarations is not visible; use ignore-enum-types or
+  ignore-enum-members instead.
+- Unexported members are required only for enums declared in the switch's own package.
+- The explicit-exhaustive, default-case-required, and package-scope-only modes of the upstream
+  analyzer are not provided.
+- Generated files and packages with type errors are excluded.
+
+### Example: Name every member instead of relying on default
+
+**Incorrect**
+
+```go
+switch direction {
+case North, South:
+default:
+}
+```
+
+**Correct**
+
+```go
+switch direction {
+case North, South:
+case East, West:
+}
+```
+
+## missing-sum-type-case
+
+detects type switches that do not name every variant of a sealed sum type
+
+Go has no closed sum type, but an interface with an unexported method can only be implemented in its
+own package. A //sumtype:decl comment on such a sealed interface declares its variants to be every
+named type in that package implementing it. This restriction rule requires a type switch on the
+interface to name every variant, so adding one fails each switch that does not handle it. A default
+clause does not count unless default-signifies-exhaustive is enabled, and then not when its only
+statement is a panic call. It follows alecthomas/go-check-sumtype and also reports //sumtype:decl
+comments on declarations that cannot be sum types.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `default-signifies-exhaustive` (`boolean`; optional, default `false`): treat a type switch with a
+  non-panicking default clause as exhaustive
+- `include-shared-interfaces` (`boolean`; optional, default `false`): let a case on an interface
+  cover every variant that implements it
+
+### Known limitations
+
+- A sum type declared in another package is known only through a direct import of that package, as
+  upstream.
+- Variants are the non-generic named types of the declaring package; interface variants are never
+  required.
+- Findings in generated files and packages with type errors are excluded. Declarations in generated
+  files still count, but a package made only of generated files exports no declarations while it is
+  itself selected for linting, so its sum types are checked only when it is analyzed as a
+  dependency.
+
+### Example: Name every variant of a sealed interface
+
+**Incorrect**
+
+```go
+//sumtype:decl
+type Shape interface{ isShape() }
+
+switch shape.(type) {
+case Circle:
+}
+```
+
+**Correct**
+
+```go
+switch shape.(type) {
+case Circle:
+case Square:
+}
 ```
 
 ## mixed-receiver-type

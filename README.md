@@ -6,7 +6,7 @@ deterministic width-aware layout decisions. Its linter keeps correctness-focused
 defaults, pays only for the analysis tiers enabled rules require, and routes
 all source changes through an explicit conflict-safe transaction.
 
-Glippy v1 is the first stable Glippy release line. The catalog contains 129
+Glippy v1 is the first stable Glippy release line. The catalog contains 131
 rules, including 20 rules with safe, suggestion, or unsafe fixes. Official
 artifacts support macOS and Linux on amd64 and arm64; Windows is unsupported.
 The existing v0.1.0 release remains Gox under `github.com/faustbrian/gox`; its module tags,
@@ -313,6 +313,19 @@ owned boundary, audit root and placeholder contexts, or enforce documented
 exported contracts. Each rule excludes test files unless its typed
 `include-tests` option is enabled, and the restriction group cannot be enabled
 wholesale.
+
+The restriction rule `missing-enum-switch-case` requires a switch on an
+enum-like defined type to name every member, following nishanths/exhaustive
+v0.13.0, so adding a member fails each switch that does not handle it. A
+default clause does not count unless `default-signifies-exhaustive` is
+enabled, and `ignore-enum-types` and `ignore-enum-members` exclude types or
+members by regular expression.
+
+The restriction rule `missing-sum-type-case` requires a type switch on a
+sealed interface marked `//sumtype:decl` to name every variant, following
+alecthomas/go-check-sumtype, and reports markers on declarations that cannot
+be sum types. A default clause counts only with
+`default-signifies-exhaustive`.
 
 ## Installation
 

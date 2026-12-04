@@ -66,6 +66,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewUnlockWithoutLockRule(),
 		rules.NewLoopCaptureRule(),
 		rules.NewManualMinMaxRule(),
+		rules.NewMissingEnumSwitchCaseRule(),
 		rules.NewMixedReceiverTypeRule(),
 		rules.NewMustUseResultRule(),
 		rules.NewNeedlessBlankIdentifierRule(),
@@ -168,6 +169,7 @@ func standardAnalyzerRules() ([]rules.Rule, error) {
 		invalidTestSignatureRule,
 		unbufferedSignalChannelRule,
 		standardLibraryVersionRule,
+		missingSumTypeCaseRule,
 	}
 	result := make([]rules.Rule, 0, len(constructors))
 	for _, construct := range constructors {
