@@ -40,7 +40,7 @@ func (splitDeclarationAssignmentRule) Metadata() Metadata {
 			"The pair is not reported when the assigned value refers to the variable, or when the block assigns the variable more than once, including inside closures.",
 			"Statements in switch and select case clauses are not reported, matching Staticcheck, which inspects only blocks.",
 			"A diagnostic has no automatic fix when merging the statements would discard a comment.",
-			"When the assigned value is a closure whose body holds a reportable pair, only the inner pair is reported, so the fixes never overlap; the next run reports the outer pair.",
+			"When the assigned value is a closure whose body holds a reportable pair, the outer pair is reported without a fix until the inner pair is merged, so the two fixes never overlap.",
 		},
 		Examples: []Example{
 			{
@@ -123,16 +123,15 @@ func splitDeclarationAssignment(
 		object == nil ||
 		info.ObjectOf(target) != object ||
 		expressionUsesObject(info, assignment.Rhs[0], object) ||
-		splitDeclarationAssignmentCount(info, block, object) > 1 ||
-		splitDeclarationAssignmentNested(info, assignment.Rhs[0]) {
+		splitDeclarationAssignmentCount(info, block, object) > 1 {
 		return nil, nil, nil, false
 	}
 	return declaration, specification, assignment, true
 }
 
 // splitDeclarationAssignmentNested reports whether a value, such as a
-// closure, holds a block with a reportable pair. The outer pair is then left
-// for a later run, so the two fixes never overlap.
+// closure, holds a block with a reportable pair. The outer pair then has no
+// fix in this run, so the two fixes never overlap.
 func splitDeclarationAssignmentNested(info *types.Info, value ast.Expr) bool {
 	found := false
 	ast.Inspect(
@@ -208,6 +207,12 @@ func splitDeclarationAssignmentFinding(
 			splitDeclarationAssignmentFix,
 			"merging the declaration and the assignment would remove comments",
 		)
+		return finding, nil
+	}
+	if splitDeclarationAssignmentNested(ctx.Info(), assignment.Rhs[0]) {
+		finding.Notes = []string{
+			"the fix is offered once the declaration inside the assigned value is merged",
+		}
 		return finding, nil
 	}
 	typeSource, _ := ctx.File().Slice(typeRange)

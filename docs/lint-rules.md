@@ -9883,8 +9883,8 @@ None.
 - Statements in switch and select case clauses are not reported, matching Staticcheck, which
   inspects only blocks.
 - A diagnostic has no automatic fix when merging the statements would discard a comment.
-- When the assigned value is a closure whose body holds a reportable pair, only the inner pair is
-  reported, so the fixes never overlap; the next run reports the outer pair.
+- When the assigned value is a closure whose body holds a reportable pair, the outer pair is
+  reported without a fix until the inner pair is merged, so the two fixes never overlap.
 
 ### Example: Declare the variable with its value
 

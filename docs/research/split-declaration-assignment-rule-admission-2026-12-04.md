@@ -91,9 +91,11 @@ The safe fix `merge-declaration-assignment` replaces both statements with
 `var name Type = value`, using the written type and value text, so comments
 inside them stay. The fix is withheld when a comment elsewhere between the
 start of the declaration and the end of the assignment would be lost. When the
-value is a closure whose body holds a reportable pair, only the inner pair
-is reported, so the two fixes never overlap; the next run reports the outer
-pair, as a fixture shows.
+value is a closure whose body holds a reportable pair, both pairs are
+reported but only the inner one has a fix, so the two fixes never overlap;
+the outer pair gets its fix on the next run, as a fixture shows. If the inner
+pair is suppressed or its fix is withheld, the outer pair stays reported
+without a fix.
 
 ## Frequency, Cost, And Dogfood
 

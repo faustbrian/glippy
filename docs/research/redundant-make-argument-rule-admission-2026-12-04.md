@@ -49,9 +49,11 @@ These do not report, and each has a fixture: a zero length for a slice,
 including a type parameter whose core type is a slice, a named constant of
 zero, a nonzero buffer, zero written as `0*1`, `^-1` or `0.0`, a zero size
 hint for a map, a constraint with a slice term in an embedded interface,
-different length and capacity in every expression form the rule compares, the same value spelled differently such as `1` and `0x1`,
-function and method calls, channel receives, the `copy` builtin, type
-assertions, a local variable named `make`, and other builtins and calls.
+different length and capacity in every expression form the rule compares,
+the same value spelled differently such as `1` and `0x1`, function and
+method calls, channel receives, the `copy` builtin, type assertions to
+different types, composite literals, a local variable named `make`, and
+other builtins and calls.
 
 ## False-Positive Boundary
 

@@ -111,7 +111,12 @@ func redundantMakeArgumentFinding(
 	removedRange.Start = callRange.Start + int(call.Args[last - 1].End() - call.Pos())
 	kept := make([]string, 0, last)
 	for _, argument := range call.Args[:last] {
-		kept = append(kept, types.ExprString(argument))
+		text, _ := ctx.File().Slice(nestedSourceRange(callRange, call.Pos(), argument))
+		lines := strings.Split(text, "\n")
+		for index, line := range lines {
+			lines[index] = strings.TrimSpace(line)
+		}
+		kept = append(kept, strings.Join(lines, " "))
 	}
 	finding := Finding{
 		MessageKey: "redundant-make-argument",

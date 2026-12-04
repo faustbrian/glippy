@@ -4,6 +4,7 @@ import (
 	"context"
 	"go/ast"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -80,6 +81,7 @@ func TestSplitDeclarationAssignmentReportsMergeablePairsWithSafeFixes(t *testing
 		{"z", "var z int64 = 2"},
 		{"counter", "var counter int = value(/* seed */ 3)"},
 		{"callback", "var callback func() int = func() int {\n\t\treturn 4\n\t}"},
+		{"outer", ""},
 		{"inner", "var inner int = 5"},
 		{"copied", "var copied []T = append(items[:0:0], items...)"},
 	}
@@ -95,12 +97,6 @@ func TestSplitDeclarationAssignmentReportsMergeablePairsWithSafeFixes(t *testing
 					" is directly followed by its only assignment" ||
 			diagnostic.Help !=
 				"declare " + expected.name + " with the assigned value" ||
-			len(diagnostic.Fixes) != 1 ||
-			diagnostic.Fixes[0].Name != "merge-declaration-assignment" ||
-			diagnostic.Fixes[0].Safety != rules.FixSafe ||
-			len(diagnostic.Fixes[0].Edits) != 1 ||
-			diagnostic.Fixes[0].Edits[0].Range != diagnostic.Range ||
-			diagnostic.Fixes[0].Edits[0].NewText != expected.merged ||
 			!strings.HasPrefix(input[diagnostic.Range.Start:], "var ") {
 			t.Fatalf(
 				"split-declaration-assignment diagnostic[%d] = %#v",
@@ -108,8 +104,42 @@ func TestSplitDeclarationAssignmentReportsMergeablePairsWithSafeFixes(t *testing
 				diagnostic,
 			)
 		}
+		if expected.merged == "" {
+			if len(diagnostic.Fixes) != 0 ||
+				len(diagnostic.WithheldFixes) != 0 ||
+				!reflect.DeepEqual(
+					diagnostic.Notes,
+					[]string{
+						"the fix is offered once the declaration inside the assigned value is merged",
+					},
+				) {
+				t.Fatalf(
+					"split-declaration-assignment nested diagnostic = %#v",
+					diagnostic,
+				)
+			}
+			continue
+		}
+		if len(diagnostic.Fixes) != 1 ||
+			diagnostic.Fixes[0].Name != "merge-declaration-assignment" ||
+			diagnostic.Fixes[0].Safety != rules.FixSafe ||
+			len(diagnostic.Fixes[0].Edits) != 1 ||
+			diagnostic.Fixes[0].Edits[0].Range != diagnostic.Range ||
+			diagnostic.Fixes[0].Edits[0].NewText != expected.merged {
+			t.Fatalf(
+				"split-declaration-assignment diagnostic[%d] = %#v",
+				index,
+				diagnostic,
+			)
+		}
 	}
-	fixed := applyFirstFixes(t, input, diagnostics)
+	var fixable []rules.Diagnostic
+	for _, diagnostic := range diagnostics {
+		if len(diagnostic.Fixes) != 0 {
+			fixable = append(fixable, diagnostic)
+		}
+	}
+	fixed := applyFirstFixes(t, input, fixable)
 	second := runOnePedanticRule(t, "split-declaration-assignment", fixed).Files[0].Diagnostics
 	if len(second) != 1 ||
 		second[0].Fixes[0].Edits[0].NewText !=
@@ -219,6 +249,43 @@ func last() int {
 	result := runOnePedanticRule(t, "split-declaration-assignment", input)
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
 		t.Fatalf("split-declaration-assignment negative result = %#v", result.Files)
+	}
+}
+
+func TestSplitDeclarationAssignmentKeepsOuterPairWhenInnerPairCannotBeFixed(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+func run() (int, int) {
+	var commented func() int
+	commented = func() int {
+		var inner int // seed
+		inner = 5
+		return inner
+	}
+	var suppressed func() int
+	suppressed = func() int {
+		//glippy:ignore split-declaration-assignment -- kept apart on purpose
+		var inner int
+		inner = 6
+		return inner
+	}
+	return commented(), suppressed()
+}
+`
+	result := runOnePedanticRule(t, "split-declaration-assignment", input)
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != 3 ||
+		!strings.HasPrefix(input[diagnostics[0].Range.Start:], "var commented") ||
+		len(diagnostics[0].Fixes) != 0 ||
+		len(diagnostics[0].Notes) != 1 ||
+		len(diagnostics[1].WithheldFixes) != 1 ||
+		!strings.HasPrefix(input[diagnostics[2].Range.Start:], "var suppressed") ||
+		len(diagnostics[2].Fixes) != 0 ||
+		len(diagnostics[2].Notes) != 1 ||
+		len(result.Files[0].Suppressed) != 1 {
+		t.Fatalf("split-declaration-assignment nested result = %#v", result.Files[0])
 	}
 }
 

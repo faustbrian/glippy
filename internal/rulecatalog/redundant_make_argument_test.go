@@ -42,6 +42,7 @@ func run(x int, u uint, a []int, m map[string][]int, w holder, p *int, boxed any
 	_ = make(chan int, 0x0)
 	_ = make(chan int, -0)
 	_ = make(chan int, +(0))
+	_ = make(chan struct{ A int "x" }, 0)
 	_ = (make)(chan int, 0)
 	_ = make(/* kind */ chan int, 0,)
 	_ = make([]int, 1, 1)
@@ -102,6 +103,7 @@ func nested[P interface {
 		{channel, "use make(chan int)"},
 		{channel, "use make(chan int)"},
 		{channel, "use make(chan int)"},
+		{channel, "use make(chan struct{ A int \"x\" })"},
 		{channel, "use make(chan int)"},
 		{channel, "use make(chan int)"},
 		{slice, "use make([]int, 1)"},
@@ -109,7 +111,7 @@ func nested[P interface {
 		{slice, "use make(values, (x))"},
 		{slice, "use make([]int, len(a))"},
 		{slice, "use make([]int, cap(a))"},
-		{slice, "use make([]int, x + 1)"},
+		{slice, "use make([]int, x+1)"},
 		{slice, "use make([]int, -x)"},
 		{slice, "use make([]int, int(u))"},
 		{slice, "use make([]int, min(x, 4))"},
