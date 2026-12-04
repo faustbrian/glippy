@@ -123,6 +123,7 @@ nil-map-write	default=warn	presets=correctness	tier=types	fixes=none
 nilness	default=warn	presets=suspicious	tier=ssa	fixes=none
 non-octal-file-mode	default=warn	presets=suspicious	tier=types	fixes=suggestion
 non-slice-sort	default=warn	presets=correctness	tier=types	fixes=none
+non-strict-sort-comparator	default=warn	presets=suspicious	tier=types	fixes=none
 numcpu-parallelism	default=warn	presets=suspicious	tier=types	fixes=none
 observability/dynamic-label-name	default=warn	presets=policy	tier=types	fixes=none
 observability/high-cardinality-label	default=warn	presets=policy	tier=types	fixes=none
