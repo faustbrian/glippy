@@ -66,6 +66,7 @@ the documented compatibility policy.
 - [exported-api-documentation](#exported-api-documentation)
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [finalizer-captures-object](#finalizer-captures-object)
+- [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-error-without-return](#http-error-without-return)
@@ -3360,6 +3361,73 @@ runtime.SetFinalizer(value, func(*resource) { value.Close() })
 ```go
 value := &resource{}
 runtime.SetFinalizer(value, func(current *resource) { current.Close() })
+```
+
+## goroutine-test-termination
+
+detects FailNow, Fatal, and Skip calls in goroutines started by any function
+
+FailNow, Fatal, Fatalf, SkipNow, Skip, and Skipf on testing.T, testing.B, and testing.F stop only
+the goroutine that calls them, so calling them from a goroutine lets the test run on with invalid
+state. The go vet analyzer behind testing-goroutine-call only looks at goroutines started in
+functions that declare a *testing.T or *testing.B parameter. This rule reports the rest, as
+Staticcheck SA2002 does: goroutines started in helpers, methods, and fuzz targets, and calls through
+a receiver such as s.t.Fatal().
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a goroutine whose function is a function literal, a local function value, or a function or
+  method declared in the same package is followed, and only calls directly in that function's body
+  count; calls in nested function literals or further callees are not followed.
+- A call that testing-goroutine-call already reports is left to it: one whose receiver is a plain
+  variable, in a goroutine started inside a function declaring a *testing.T or *testing.B parameter
+  or outside any function declaration.
+- Calls through the testing.TB interface are not reported, because the callee is not static.
+- Each goroutine is reported once per method name, at the go statement.
+
+### Example: Report failures back to the test goroutine
+
+**Incorrect**
+
+```go
+func (s *suite) run() {
+	go func() {
+		if err := work(); err != nil {
+			s.t.Fatal(err)
+		}
+	}()
+}
+```
+
+**Correct**
+
+```go
+func (s *suite) run() {
+	errs := make(chan error, 1)
+	go func() { errs <- work() }()
+	if err := <-errs; err != nil {
+		s.t.Fatal(err)
+	}
+}
 ```
 
 ## goroutine-without-recover

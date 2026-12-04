@@ -60,6 +60,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewFailedTypeAssertionValueRule(),
 		rules.NewFinalizerCapturesObjectRule(),
 		rules.NewGoroutineWithoutRecoverRule(),
+		rules.NewGoroutineTestTerminationRule(),
 		rules.NewHTTPCanonicalHeaderKeyRule(),
 		rules.NewHTTPErrorWithoutReturnRule(),
 		rules.NewHTTPResponseBodyNotClosedRule(),

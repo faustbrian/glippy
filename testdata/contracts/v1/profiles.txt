@@ -231,6 +231,7 @@ rule exec-pipe-run: warn (profile strict)
 rule exit-after-defer: warn (profile strict)
 rule failed-type-assertion-value: warn (profile strict)
 rule finalizer-captures-object: warn (profile strict)
+rule goroutine-test-termination: warn (profile strict)
 rule http-canonical-header-key: warn (profile strict)
 rule http-error-without-return: warn (profile strict)
 rule http-response-before-error: warn (profile strict)
@@ -335,8 +336,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/125
-type errors: enabled rules eligible=5/125
+generated files: readable; writes refused; enabled rules eligible=0/126
+type errors: enabled rules eligible=5/126
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -396,6 +397,7 @@ rule exec-pipe-run: warn (profile pedantic)
 rule exit-after-defer: warn (profile pedantic)
 rule failed-type-assertion-value: warn (profile pedantic)
 rule finalizer-captures-object: warn (profile pedantic)
+rule goroutine-test-termination: warn (profile pedantic)
 rule http-canonical-header-key: warn (profile pedantic)
 rule http-error-without-return: warn (profile pedantic)
 rule http-response-before-error: warn (profile pedantic)
@@ -520,8 +522,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/151
-type errors: enabled rules eligible=5/151
+generated files: readable; writes refused; enabled rules eligible=0/152
+type errors: enabled rules eligible=5/152
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
