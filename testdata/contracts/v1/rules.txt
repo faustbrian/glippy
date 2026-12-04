@@ -11,6 +11,7 @@ context-background	default=warn	presets=restriction	tier=types	fixes=none
 context-cancel-leak	default=warn	presets=correctness	tier=control-flow	fixes=none
 context-key	default=warn	presets=suspicious	tier=types	fixes=none
 context-todo	default=warn	presets=restriction	tier=types	fixes=none
+context/blocking-api-context	default=warn	presets=policy	tier=types	fixes=none
 context/no-background	default=warn	presets=policy	tier=types	fixes=none
 context/no-stored-context	default=warn	presets=policy	tier=types	fixes=none
 contradictory-condition	default=warn	presets=correctness	tier=types	fixes=none
@@ -100,6 +101,7 @@ redundant-type-declaration	default=warn	presets=pedantic	tier=types	fixes=safe
 regexp-compile-in-loop	default=warn	presets=performance	tier=types	fixes=none
 resource-not-closed	default=warn	presets=suspicious	tier=control-flow	fixes=none
 resource-used-after-close	default=warn	presets=nursery	tier=control-flow	fixes=none
+safety/no-mutable-global	default=warn	presets=policy	tier=types	fixes=none
 security/no-unsafe	default=warn	presets=policy	tier=types	fixes=none
 security/sensitive-sink	default=warn	presets=policy	tier=types	fixes=none
 self-assignment	default=warn	presets=correctness	tier=types	fixes=suggestion
