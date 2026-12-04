@@ -79,6 +79,7 @@ the documented compatibility policy.
 - [invalid-struct-tag](#invalid-struct-tag)
 - [invalid-test-signature](#invalid-test-signature)
 - [invalid-unmarshal-target](#invalid-unmarshal-target)
+- [lifecycle/cleanup-ownership](#lifecyclecleanup-ownership)
 - [lifecycle/no-constructor-goroutine](#lifecycleno-constructor-goroutine)
 - [lifecycle/no-global-goroutine](#lifecycleno-global-goroutine)
 - [lifecycle/no-init](#lifecycleno-init)
@@ -3769,6 +3770,67 @@ json.Unmarshal(data, value)
 
 ```go
 json.Unmarshal(data, &value)
+```
+
+## lifecycle/cleanup-ownership
+
+Discarding an explicit cleanup result loses resource lifetime ownership.
+
+Discarding an explicit cleanup result loses resource lifetime ownership. Bind the cleanup result and
+call it, defer it, or transfer it to the resource owner.
+
+Calls to the exact package functions or Type.Method symbols listed in resource-constructors are
+reported when their zero-based cleanup-result position is blank or all results are discarded,
+outside the reviewed allowed-packages. Messages number results from 1.
+
+golangci-lint bodyclose remains authoritative for HTTP response bodies and sqlclosecheck for
+database/sql resources; do not configure those contracts here.
+
+Configured by [lint.policy] `resource-constructors`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A named binding is accepted without proving that the cleanup is later called.
+- Only direct calls are matched; function and method values are not.
+- Unknown symbols are ignored and cleanup-result is not checked against the result count, so an
+  out-of-range position reports only wholly discarded calls.
+- package and allowed-packages are exact import paths; a trailing /... is accepted but matches
+  nothing.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Keep the cleanup result
+
+**Incorrect**
+
+```go
+resource, _, err := resourceapi.Open()
+```
+
+**Correct**
+
+```go
+resource, cleanup, err := resourceapi.Open()
 ```
 
 ## lifecycle/no-constructor-goroutine

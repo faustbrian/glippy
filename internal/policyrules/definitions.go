@@ -5,6 +5,7 @@ import (
 
 	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/blockingcontext"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/cleanupownership"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/constructorgoroutine"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/forbiddenapi"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/globalgoroutine"
@@ -244,6 +245,42 @@ var definitions = []definition{
 		},
 		limitations: []string{
 			"Stored callbacks and calls through named helpers are not followed.",
+		},
+	},
+	{
+		rule: cleanupownership.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			var constructors []cleanupownership.Constructor
+			for _, constructor := range configured.ResourceConstructors {
+				constructors = append(
+					constructors,
+					cleanupownership.Constructor(constructor),
+				)
+			}
+			return cleanupownership.New(
+				cleanupownership.Options{Constructors: constructors},
+			)
+		},
+		policyKeys: []string{"resource-constructors"},
+		owner: "platform-runtime",
+		overlaps: "golangci-lint bodyclose remains authoritative for HTTP response bodies and " +
+			"sqlclosecheck for database/sql resources; do not configure those contracts here.",
+		documentation: "Calls to the exact package functions or Type.Method symbols listed in " +
+			"resource-constructors are reported when their zero-based cleanup-result position is " +
+			"blank or all results are discarded, outside the reviewed allowed-packages. Messages " +
+			"number results from 1.",
+		example: rules.Example{
+			Title: "Keep the cleanup result",
+			Incorrect: "resource, _, err := resourceapi.Open()",
+			Correct: "resource, cleanup, err := resourceapi.Open()",
+		},
+		limitations: []string{
+			"A named binding is accepted without proving that the cleanup is later called.",
+			"Only direct calls are matched; function and method values are not.",
+			"Unknown symbols are ignored and cleanup-result is not checked against the result " +
+				"count, so an out-of-range position reports only wholly discarded calls.",
+			"package and allowed-packages are exact import paths; a trailing /... is accepted but " +
+				"matches nothing.",
 		},
 	},
 	{
