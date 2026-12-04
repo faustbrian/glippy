@@ -350,12 +350,12 @@ configured through the typed `[lint.policy]` table; see
 Install the stable CLI from source with Go 1.27:
 
 ```sh
-go install github.com/faustbrian/glippy/cmd/glippy@v1.0.0
+go install github.com/faustbrian/glippy/cmd/glippy@v1.2.0
 glippy version
 ```
 
 Prebuilt macOS and Linux archives, manifests, and checksums are published on
-the [v1.0.0 GitHub Release](https://github.com/faustbrian/glippy/releases/tag/v1.0.0).
+the [v1.2.0 GitHub Release](https://github.com/faustbrian/glippy/releases/tag/v1.2.0).
 Verify a downloaded file's GitHub provenance with:
 
 ```sh
@@ -395,6 +395,8 @@ precise scope.
 - [Project semantic contracts](docs/spec/project-contracts.md)
 - [Lint rule catalog](docs/lint-rules.md)
 - [Go vet compatibility](docs/go-vet-compatibility.md)
+- [v1.2.0 release notes](docs/releases/v1.2.0.md)
+- [v1.1.0 release notes](docs/releases/v1.1.0.md)
 - [Rule roadmap](docs/rule-roadmap.md)
 - [v1.0.0 release evidence](docs/research/release-v1.0.0-evidence-2026-08-27.md)
 - [v0.4 exit audit](docs/research/v0.4-exit-audit-2026-08-15.md)
