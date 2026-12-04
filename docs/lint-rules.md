@@ -113,9 +113,12 @@ the documented compatibility policy.
 - [lock-not-released](#lock-not-released)
 - [log-and-return-error](#log-and-return-error)
 - [loop-capture](#loop-capture)
+- [manual-append-loop](#manual-append-loop)
 - [manual-bit-length](#manual-bit-length)
+- [manual-copy-loop](#manual-copy-loop)
 - [manual-hypot](#manual-hypot)
 - [manual-min-max](#manual-min-max)
+- [manual-slide-loop](#manual-slide-loop)
 - [messaging/outbox-only](#messagingoutbox-only)
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
@@ -5918,6 +5921,74 @@ for _, value = range values { go func() { use(value) }() }
 for _, value := range values { go func() { use(value) }() }
 ```
 
+## manual-append-loop
+
+detects loops that append a slice one element at a time
+
+A loop whose only work is x = append(x, e) for every element e of a slice y of the same type, such
+as for _, e := range y { x = append(x, e) }, concatenates the two slices. A single x = append(x,
+y...) says so directly and grows x at most once. The two forms differ only in rare cases: when y
+shares a backing array with x and reaches past len(x), the loop reads elements it has already
+overwritten while the single append copies y as a block, and the capacity of the result may differ,
+which the language leaves unspecified. This is Staticcheck's S1011.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `replace-append-loop` (`suggestion`): replace the loop with one append of the whole slice after
+  checking that the slices do not share storage
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule reports the loop shapes Staticcheck S1011 reports: for _, v := range y { x = append(x, v)
+  }, for i := range y { x = append(x, y[i]) }, and for i := range y { v := y[i]; x = append(x, v) },
+  where x and y have identical types. The appended-to operand may not mention the loop variables or
+  have side effects, and in the index forms the ranged slice may not have side effects either.
+- The source is recognized as the same operand in the loop header and body when it is written as an
+  identifier, literal, field selection, index expression or dereference; other forms, such as a
+  sliced source, are not reported, where Staticcheck compares any syntax.
+- Any call counts as a side effect, including calls to functions Staticcheck's purity analysis
+  proves pure, so index loops over such calls are not reported.
+- The fix is a suggestion: it keeps behavior only when the ranged slice does not share a backing
+  array with x beyond len(x), which the rule cannot prove. The capacity of the result may differ
+  from the loop's, which the language leaves unspecified.
+- No fix is offered when the loop assigns existing variables with =, since they keep the last
+  element after the loop; when the appended-to operand is not a variable or a field reached without
+  a pointer, since a map entry, slice element or pointer target would then be written or
+  dereferenced even for an empty slice; when the ranged expression calls a function or receives,
+  since the single append may evaluate it in a different order; when the loop has a label; or when
+  replacing the loop would discard a comment.
+
+### Example: Append the whole slice
+
+**Incorrect**
+
+```go
+for _, name := range extra {
+	names = append(names, name)
+}
+```
+
+**Correct**
+
+```go
+names = append(names, extra...)
+```
+
 ## manual-bit-length
 
 detects bit lengths computed from a leading-zero count
@@ -5974,6 +6045,96 @@ width := 8 - bits.LeadingZeros8(value)
 
 ```go
 width := bits.Len8(value)
+```
+
+## manual-copy-loop
+
+detects loops that copy elements one at a time
+
+A loop that assigns every element of one slice or array to the same index of another, such as for i,
+v := range src { dst[i] = v }, does what the copy builtin does, and for two arrays of the same type,
+what a plain assignment does. The builtin states the intent in one call. copy differs from the loop
+in two ways: it copies only as many elements as the shorter operand holds, where the loop panics on
+a destination shorter than the source, and it copies overlapping slices as if through a temporary
+buffer, where the loop reads elements it has already overwritten when the destination starts inside
+the source. This is Staticcheck's S1001.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `range-stmt`, `for-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `replace-copy-loop` (`safe`): replace a loop between two array variables with copy or an
+  assignment
+- `replace-copy-loop-reviewed` (`suggestion`): replace the loop with copy or an assignment after
+  checking lengths and overlap
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule reports the loop shapes Staticcheck S1001 reports: a range loop over the source with a
+  key and value or a key only, and a counting loop from 0 while the index is below len of the
+  source, whose only statement assigns the source element to the destination at the same index.
+  Loops whose source or destination calls a function, receives, takes an address, or mentions the
+  loop variables are not reported, nor are loops whose element types differ, or loops that need copy
+  where copy is shadowed.
+- The source is recognized as the same operand in the loop header and body when it is written as an
+  identifier, literal, field selection, index expression or dereference; other forms, such as a
+  sliced source, are not reported, where Staticcheck compares any syntax.
+- The safe fix is offered only when both operands are arrays held in variables or in fields reached
+  without a pointer, and the destination is at least as long as the source. Such arrays never partly
+  overlap, and the loop never runs past the destination.
+- For slices and pointers to arrays, the fix is a suggestion: it keeps behavior only when the
+  destination is at least as long as the source and does not start inside it, which the rule cannot
+  prove.
+- No fix is offered when the destination array is shorter than the source array, because the loop
+  always panics there and copy would not; when a source array cannot be sliced because it is not
+  addressable, such as an array read from a map; when the loop has a label; or when replacing the
+  loop would discard a comment.
+
+### Example: Copy with the builtin
+
+**Incorrect**
+
+```go
+for i, v := range src {
+	dst[i] = v
+}
+```
+
+**Correct**
+
+```go
+copy(dst, src)
+```
+
+### Example: Assign arrays of the same type
+
+**Incorrect**
+
+```go
+var a, b [4]int
+for i := range a {
+	b[i] = a[i]
+}
+```
+
+**Correct**
+
+```go
+var a, b [4]int
+b = a
 ```
 
 ## manual-hypot
@@ -6079,6 +6240,68 @@ if current < candidate { current = candidate }
 
 ```go
 current = max(current, candidate)
+```
+
+## manual-slide-loop
+
+detects loops that slide slice elements toward the start
+
+A loop such as for i := 0; i < n; i++ { bs[i] = bs[offset+i] } moves n elements of a slice from
+offset to its start. copy(bs[:n], bs[offset:]) does the same in one call, and copy is defined for
+overlapping source and destination ranges, so it suits sliding. The two differ when the bounds are
+wrong: the loop panics once offset+i reaches len(bs), and does nothing for a negative n, while copy
+stops at the end of the shorter operand, writes past len(bs) up to cap(bs) when n allows it, and
+panics on a negative n. This is Staticcheck's S1018.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `replace-slide-loop` (`suggestion`): replace the loop with copy(bs[:n], bs[offset:]) after
+  checking the bounds
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule reports the loop shape Staticcheck S1018 reports: a counting loop from 0 while the index
+  is below a named limit, whose only statement assigns bs[offset+i] to bs[i], where bs, the limit
+  and the offset are identifiers and bs is a slice or a type parameter whose types are all slices.
+  bs[i+offset], other start values, and other destinations are not reported, as in Staticcheck.
+- Loops whose offset or limit is the loop index itself are not reported, because they do not slide
+  elements; Staticcheck reports them with a fix that does not compile or changes meaning.
+- The fix is a suggestion: it keeps behavior only when 0 <= offset, 0 <= n and offset+n <= len(bs),
+  which the rule cannot prove.
+- No fix is offered when the loop's first statement assigns an existing index variable instead of
+  declaring one, since the variable keeps its final value after the loop; when the limit or offset
+  is a negative constant, since the slice expressions would not compile; when copy is shadowed; when
+  the loop has a label; or when replacing the loop would discard a comment.
+
+### Example: Slide with copy
+
+**Incorrect**
+
+```go
+for i := 0; i < n; i++ {
+	bs[i] = bs[offset+i]
+}
+```
+
+**Correct**
+
+```go
+copy(bs[:n], bs[offset:])
 ```
 
 ## messaging/outbox-only
