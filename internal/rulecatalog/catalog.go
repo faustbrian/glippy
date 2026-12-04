@@ -29,6 +29,7 @@ func NewRegistry() (*rules.Registry, error) {
 	all := append(rules.DefaultRules(), standard...)
 	all = append(
 		all,
+		rules.NewApproximateMathConstantRule(),
 		rules.NewBlankErrorDiscardRule(),
 		rules.NewBadBitMaskRule(),
 		rules.NewBufferStringConversionRule(),
@@ -68,6 +69,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewLockNotReleasedRule(),
 		rules.NewUnlockWithoutLockRule(),
 		rules.NewLoopCaptureRule(),
+		rules.NewManualBitLengthRule(),
 		rules.NewManualHypotRule(),
 		rules.NewManualMinMaxRule(),
 		rules.NewMismatchedBitWidthRule(),
@@ -89,6 +91,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewResourceNotClosedRule(),
 		rules.NewResourceUsedAfterCloseRule(),
 		rules.NewRedundantElseRule(),
+		rules.NewRedundantFullSliceRule(),
 		rules.NewRedundantNilCheckRule(),
 		rules.NewRedundantTypeDeclarationRule(),
 		rules.NewSubsumedConditionRule(),

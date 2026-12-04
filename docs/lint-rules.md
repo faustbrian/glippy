@@ -15,6 +15,7 @@ the documented compatibility policy.
 - [api/interface-naming](#apiinterface-naming)
 - [api/interface-placement](#apiinterface-placement)
 - [append-no-values](#append-no-values)
+- [approximate-math-constant](#approximate-math-constant)
 - [architecture/import-boundary](#architectureimport-boundary)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
@@ -96,6 +97,7 @@ the documented compatibility policy.
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
+- [manual-bit-length](#manual-bit-length)
 - [manual-hypot](#manual-hypot)
 - [manual-min-max](#manual-min-max)
 - [messaging/outbox-only](#messagingoutbox-only)
@@ -126,6 +128,7 @@ the documented compatibility policy.
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
+- [redundant-full-slice](#redundant-full-slice)
 - [redundant-nil-check](#redundant-nil-check)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
@@ -506,6 +509,58 @@ items = append(items)
 
 ```go
 items = append(items, item)
+```
+
+## approximate-math-constant
+
+detects float literals that approximate a math package constant
+
+A float literal such as 3.14159 or 2.718 that truncates or rounds a constant from the math package,
+such as math.Pi or math.E, loses precision the named constant keeps and hides which value was meant.
+The math constants are untyped and exact, so they can replace the literal in any float expression.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `basic-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only decimal float literals are compared; hexadecimal floats, imaginary literals, and constant
+  expressions such as 22.0 / 7 are not.
+- Only the constants the math package declares are recognized: E, Pi, Phi, Sqrt2, SqrtE, SqrtPi,
+  SqrtPhi, Ln2, Log2E, Ln10, and Log10E. Derived values such as Pi / 2 or 2 * Pi are not.
+- A literal must be longer than a per-constant minimum, so short values such as 3.1 or 2.72 are not
+  reported.
+- No fix is offered because the named constant changes the value, which a test expectation or
+  external format may depend on.
+
+### Example: Use the named constant
+
+**Incorrect**
+
+```go
+area := 3.14159 * radius * radius
+```
+
+**Correct**
+
+```go
+area := math.Pi * radius * radius
 ```
 
 ## architecture/import-boundary
@@ -4825,6 +4880,64 @@ for _, value = range values { go func() { use(value) }() }
 for _, value := range values { go func() { use(value) }() }
 ```
 
+## manual-bit-length
+
+detects bit lengths computed from a leading-zero count
+
+Subtracting bits.LeadingZeros8, LeadingZeros16, LeadingZeros32, or LeadingZeros64 from its operand
+width computes the minimum number of bits needed to represent the value, which bits.Len8, Len16,
+Len32, or Len64 returns directly. The math/bits package defines each leading-zero count as the width
+minus the bit length, so the replacement is exact for every input and names the intent. A fixed
+width must be written with literals, because a named constant such as bits.UintSize or
+strconv.IntSize can hold a different value on another platform.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+- `use-bits-len` (`safe`): replace the subtraction with the matching bits.Len function
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a constant minus a direct math/bits LeadingZeros call written through a package qualifier is
+  recognized; dot imports and counts stored in variables first are not followed.
+- bits.LeadingZeros on uint is reported only when the width is written as bits.UintSize, because a
+  literal 32 or 64 matches uint only on some platforms.
+- For the fixed-width functions, a width written with a named constant, such as a local byteWidth
+  constant, is not reported, because named constants can be platform-dependent or declared
+  differently under build tags.
+- A width that differs from the operand width is a different computation and is left to
+  mismatched-width checks.
+- A diagnostic has no automatic fix when the replacement would discard a comment outside the counted
+  operand.
+
+### Example: Use the bit length function
+
+**Incorrect**
+
+```go
+width := 8 - bits.LeadingZeros8(value)
+```
+
+**Correct**
+
+```go
+width := bits.Len8(value)
+```
+
 ## manual-hypot
 
 detects square roots of two squares that math.Hypot computes without overflow
@@ -6487,6 +6600,56 @@ if err != nil { return err } else { use(value) }
 ```go
 if err != nil { return err }
 use(value)
+```
+
+## redundant-full-slice
+
+detects s[:] on a value that is already a slice or string
+
+Slicing an array with a[:] produces a slice, but slicing a slice with s[:] returns the same slice,
+with the same type, pointer, length, and capacity, and slicing a string with s[:] returns the same
+string. The expression changes nothing and suggests to readers that a copy or a conversion happens.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `slice-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-full-slice` (`safe`): replace s[:] with s
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Operands whose type is a type parameter are not reported, even when every type in its type set is
+  a slice.
+- Constant strings are not reported because slicing makes the expression non-constant.
+- A diagnostic has no automatic fix when removing the slice brackets would discard a comment.
+- In a chain such as s[:][:], only the innermost redundant slice is reported, so each fix applies
+  without overlapping another; the next run reports the rest.
+
+### Example: Use the slice directly
+
+**Incorrect**
+
+```go
+process(values[:])
+```
+
+**Correct**
+
+```go
+process(values)
 ```
 
 ## redundant-nil-check
