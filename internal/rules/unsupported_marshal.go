@@ -37,7 +37,7 @@ func (unsupportedMarshalRule) Metadata() Metadata {
 			"Only direct calls to json.Marshal, json.MarshalIndent, xml.Marshal, xml.MarshalIndent, and the Encode methods of json.Encoder and xml.Encoder are checked, on the static type of the argument.",
 			"An argument of interface type is not checked, because its dynamic type is unknown; Staticcheck also follows an explicit conversion to an interface, such as json.Marshal(any(ch)), and a local variable back to its concrete value.",
 			"Complex numbers are not reported, as in Staticcheck, although encoding/json rejects them.",
-			"A self-referential pointer type in an xml inner-XML or comment field, or a struct that embeds itself through a pointer, stops the check, where Staticcheck does not terminate.",
+			"Where Staticcheck does not terminate, an xml inner-XML field of a self-referential pointer type is reported as a cyclic type, and a comment field of such a type or a struct that embeds itself through a pointer stops the check without a report.",
 			"For xml, a struct tag error, or a comment field that is not a byte slice or array, stops the check without a report, as in Staticcheck; go vet's structtag check covers the tags.",
 		},
 		Examples: []Example{

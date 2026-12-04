@@ -62,9 +62,10 @@ The rule differs in three documented ways. It does not follow an explicit
 conversion to an interface, such as `json.Marshal(any(ch))`, or a local
 variable back to its concrete value; Staticcheck does. It does not report
 complex numbers, like Staticcheck, although encoding/json rejects them. And
-on a self-referential pointer type in an inner-XML or comment field, or a
-struct that embeds itself through a pointer, it stops, where Staticcheck does
-not terminate; a separate fixture pins that.
+where Staticcheck does not terminate, it reports an inner-XML field of a
+self-referential pointer type as a cyclic type, and stops without a report
+on a comment field of such a type or a struct that embeds itself through a
+pointer; a separate fixture pins both.
 
 ## False-Positive Boundary
 
