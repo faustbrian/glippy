@@ -42,7 +42,7 @@ Staticcheck's selection.
 These do not report, and each has a fixture adapted from Staticcheck's
 testdata or added for the port: a switch that already binds its value, a
 case that also asserts another value, a case that asserts to another type, a
-case that asserts only another value, a call or parenthesized operand, a
+case that asserts only another value, a parenthesized call operand, a
 selector operand, a switch with an initializer, a case that uses the value
 without asserting it, assertions only in cases that list several types or
 in the default case, and a nested type switch on the same value.
