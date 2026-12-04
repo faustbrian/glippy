@@ -159,6 +159,7 @@ the documented compatibility policy.
 - [read-before-finalize](#read-before-finalize)
 - [redundant-assertion-nil-check](#redundant-assertion-nil-check)
 - [redundant-bool-comparison](#redundant-bool-comparison)
+- [redundant-canonical-header-key](#redundant-canonical-header-key)
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
 - [redundant-full-slice](#redundant-full-slice)
@@ -180,6 +181,7 @@ the documented compatibility policy.
 - [shutdown-with-done-context](#shutdown-with-done-context)
 - [single-case-select](#single-case-select)
 - [sleep-in-test](#sleep-in-test)
+- [sort-wrapper-call](#sort-wrapper-call)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
@@ -8786,6 +8788,60 @@ if ready {
 }
 ```
 
+## redundant-canonical-header-key
+
+detects http.CanonicalHeaderKey on the key passed to http.Header Add, Del, Get or Set
+
+The Add, Del, Get and Set methods of http.Header already canonicalize the header name, and
+canonicalizing a canonical name returns it unchanged, so wrapping the key in http.CanonicalHeaderKey
+changes nothing. This is Staticcheck's S1035. Direct map access does not canonicalize keys; the
+http-canonical-header-key rule covers that case.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-canonical-header-key` (`safe`): replace http.CanonicalHeaderKey(key) with key
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only method calls on a value of type http.Header, including through embedding, are reported;
+  method expressions such as http.Header.Get(h, key) and Header methods called through function
+  values are not.
+- No fix is offered when the key is not a constant and the receiver or a later argument contains a
+  call or a channel receive, because the key would then no longer be read before that call.
+- No fix is offered when http.CanonicalHeaderKey is called through a dot import, because removing
+  the call could leave that import unused.
+- A diagnostic has no automatic fix when removing the call would discard a comment.
+
+### Example: Pass the key directly
+
+**Incorrect**
+
+```go
+request.Header.Set(http.CanonicalHeaderKey("x-request-id"), id)
+```
+
+**Correct**
+
+```go
+request.Header.Set("x-request-id", id)
+```
+
 ## redundant-closure
 
 detects function literals that only delegate their parameters
@@ -10101,6 +10157,61 @@ case <-worker.ReadyChan():
 case <-time.After(5 * time.Second):
 	t.Fatal("worker not ready")
 }
+```
+
+## sort-wrapper-call
+
+detects sort.Sort(sort.IntSlice(x)) and its float and string forms
+
+sort.Ints, sort.Float64s and sort.Strings sort a slice of ints, float64s or strings in increasing
+order. Converting the slice to sort.IntSlice, sort.Float64Slice or sort.StringSlice only to pass it
+to sort.Sort does the same with more ceremony, so the direct helper is easier to read. This is
+Staticcheck's S1032.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `use-sort-helper` (`safe`): replace sort.Sort(sort.IntSlice(x)) with sort.Ints(x), and likewise
+  for float64s and strings
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- As in Staticcheck, no call is reported in a function whose body, including nested function
+  literals, also calls sort.Sort with any other argument, so a function that sorts several kinds of
+  data keeps one consistent form.
+- Only a conversion written as a qualified sort.IntSlice, sort.Float64Slice or sort.StringSlice
+  directly as the argument is recognized; dot imports and parenthesized arguments are not reported.
+- No fix is offered when sort.Sort is called through a dot import, because there is no package
+  qualifier to call the helper through.
+- A diagnostic has no automatic fix when replacing the call would discard a comment.
+
+### Example: Call the sort helper directly
+
+**Incorrect**
+
+```go
+sort.Sort(sort.StringSlice(names))
+```
+
+**Correct**
+
+```go
+sort.Strings(names)
 ```
 
 ## sql-transaction-not-completed
