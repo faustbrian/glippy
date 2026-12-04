@@ -208,6 +208,7 @@ rule case-folded-literal-mismatch: warn (profile strict)
 rule channel-used-after-close: warn (profile strict)
 rule context-cancel-leak: warn (profile strict)
 rule context-key: warn (profile strict)
+rule context-not-first-parameter: warn (profile strict)
 rule contradictory-condition: warn (profile strict)
 rule copied-lock: warn (profile strict)
 rule dangerous-remove-all: warn (profile strict)
@@ -317,8 +318,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/108
-type errors: enabled rules eligible=5/108
+generated files: readable; writes refused; enabled rules eligible=0/109
+type errors: enabled rules eligible=5/109
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -350,6 +351,7 @@ rule case-folded-literal-mismatch: warn (profile pedantic)
 rule channel-used-after-close: warn (profile pedantic)
 rule context-cancel-leak: warn (profile pedantic)
 rule context-key: warn (profile pedantic)
+rule context-not-first-parameter: warn (profile pedantic)
 rule contradictory-condition: warn (profile pedantic)
 rule copied-lock: warn (profile pedantic)
 rule dangerous-remove-all: warn (profile pedantic)
@@ -478,8 +480,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/128
-type errors: enabled rules eligible=5/128
+generated files: readable; writes refused; enabled rules eligible=0/129
+type errors: enabled rules eligible=5/129
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

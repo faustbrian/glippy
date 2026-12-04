@@ -39,6 +39,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewContextCancelLeakRule(),
 		rules.NewContextBackgroundRule(),
 		rules.NewContextTODORule(),
+		rules.NewContextNotFirstParameterRule(),
 		rules.NewDangerousRemoveAllRule(),
 		rules.NewDeferredFunctionNotCalledRule(),
 		rules.NewDeferInLoopRule(),
