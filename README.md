@@ -340,8 +340,8 @@ queries never load external test packages.
 The `policy` group holds the 27 organization policy rules ported from
 go-analysis, such as `architecture/import-boundary` and
 `lifecycle/transaction-rollback`, and native policy rules such as
-`architecture/forbidden-type-in-package` and
-`architecture/module-dependency-deny`. Each is enabled by exact rule ID and
+`architecture/forbidden-type-in-package`,
+`architecture/module-dependency-deny` and `architecture/package-layout`. Each is enabled by exact rule ID and
 configured through the typed `[lint.policy]` table; see
 [ADR 0023](docs/decisions/0023-organization-policy-rules.md).
 

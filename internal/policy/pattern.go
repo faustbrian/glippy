@@ -68,6 +68,12 @@ func (p PackagePattern) String() string {
 	return p.raw
 }
 
+// Tree reports whether the pattern ends in "/..." and so also matches every
+// package below its base.
+func (p PackagePattern) Tree() bool {
+	return p.tree
+}
+
 // Captures reports whether the pattern names PackagePlaceholder.
 func (p PackagePattern) Captures() bool {
 	return p.capture >= 0

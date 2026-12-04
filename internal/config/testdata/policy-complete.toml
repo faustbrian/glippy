@@ -86,6 +86,18 @@ reason = "models are plain values"
 module = "github.com/pkg/errors"
 reason = "use the standard errors package"
 
+[[lint.policy.package-layouts]]
+pattern = "example.com/service/{package}"
+required-files = ["{package}.go"]
+optional-files = ["doc.go"]
+subpackages = ["model", "storage"]
+closed = true
+
+[[lint.policy.package-layouts.contents]]
+files = "{package}.go"
+require = ["// Package {package}"]
+deny = ["database/sql"]
+
 [[lint.policy.backend-clients]]
 package = "database/sql"
 allowed-packages = ["example.com/service/internal/adapter/sql/..."]

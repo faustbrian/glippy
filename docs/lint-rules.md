@@ -19,6 +19,7 @@ the documented compatibility policy.
 - [architecture/forbidden-type-in-package](#architectureforbidden-type-in-package)
 - [architecture/import-boundary](#architectureimport-boundary)
 - [architecture/module-dependency-deny](#architecturemodule-dependency-deny)
+- [architecture/package-layout](#architecturepackage-layout)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
 - [blank-error-discard](#blank-error-discard)
@@ -769,6 +770,72 @@ import "github.com/pkg/errors" // denied: use the standard errors package
 
 ```go
 import "errors"
+```
+
+## architecture/package-layout
+
+Code outside the agreed package layout scatters responsibilities that the layout keeps in known places.
+
+Code outside the agreed package layout scatters responsibilities that the layout keeps in known
+places. Move or rename the code to fit the configured layout, or change the layout deliberately.
+
+Each package-layouts entry names a package pattern, as in forbidden-types, and the layout of
+matching packages. required-files lists Go file-name patterns, in path.Match syntax, that must each
+match a Go file of the package. A closed layout also reports every Go file that matches neither
+required-files nor optional-files, and every package below a matching package whose next path
+segment matches no subpackages pattern, even through directories without Go files; that package
+reports itself. Each contents entry selects Go files by pattern and lists text each must contain
+(require) or must not contain (deny). In every file, subpackage, and text value, {package} stands
+for the segment the pattern captured. A /... pattern takes only contents entries.
+
+architecture/import-boundary owns what a package may import; this rule owns which files and
+subpackages a package has and what its files contain.
+
+Configured by [lint.policy] `package-layouts`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Missing required subpackages are not reported, because a package's analysis does not list its
+  directory; only unexpected subpackages of a closed layout are.
+- Only Go files the analysis compiles are checked: test files, files excluded by build constraints,
+  non-Go files, and, with cgo enabled, files that import C are neither required nor reported.
+- A pattern names whole path segments, so * and {package} match exactly one segment.
+- Test files and external test packages are never analyzed, like every policy rule.
+- Diagnostics offer no fixes.
+
+### Example: Keep domain packages to their agreed files
+
+**Incorrect**
+
+```go
+// example.com/app/users holds users.go and helpers.go
+// under pattern example.com/app/{package},
+// required-files ["{package}.go"], closed = true
+```
+
+**Correct**
+
+```go
+// example.com/app/users holds users.go only
 ```
 
 ## atomic-update-assignment
