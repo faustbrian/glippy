@@ -128,7 +128,7 @@ func (unreachableFromMainRule) RunPackage(ctx *PackageContext) ([]PackageFinding
 			}
 			kind, name := "function", function.Name.Name
 			if object, ok := ctx.Info().Defs[function.Name].(*types.Func); ok {
-				kind, name = unreachableFunctionDescription(object)
+				kind, name = unusedObjectDescription(object)
 			}
 			findings = append(
 				findings,
@@ -192,23 +192,6 @@ func unmatchedRootFindings(ctx *PackageContext, roots []string) ([]PackageFindin
 		return findings, nil
 	}
 	return findings, nil
-}
-
-func unreachableFunctionDescription(function *types.Func) (string, string) {
-	signature, _ := function.Type().(*types.Signature)
-	if signature == nil || signature.Recv() == nil {
-		return "function", function.Name()
-	}
-	receiver := types.TypeString(
-		signature.Recv().Type(),
-		func(*types.Package) string {
-			return ""
-		},
-	)
-	if strings.HasPrefix(receiver, "*") {
-		return "method", "(" + receiver + ")." + function.Name()
-	}
-	return "method", receiver + "." + function.Name()
 }
 
 // internalPackagePath reports whether an import path has an internal element,
