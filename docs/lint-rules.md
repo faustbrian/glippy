@@ -162,6 +162,7 @@ the documented compatibility policy.
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
 - [test-failure-omits-value](#test-failure-omits-value)
+- [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [time-duration-unit](#time-duration-unit)
 - [time-layout](#time-layout)
@@ -8636,6 +8637,71 @@ if len(items) != 0 { t.Fatal("unexpected items") }
 
 ```go
 if len(items) != 0 { t.Fatalf("unexpected items: %v", items) }
+```
+
+## test-pairing
+
+requires each source file with functions to have a test file of the same name
+
+A project that keeps each source file's tests in a file of the same name can see untested code by
+its missing pair. The rule reports a non-test file foo.go that declares a function or method with a
+body, at the first such function, when the package directory has no foo_test.go in any build
+configuration. The test file may belong to the package or to its external test package. Files that
+only declare types, constants, or variables are not reported, and exclude-files lists base-name
+patterns, in path.Match syntax, of files that need no pair, such as doc.go or *_string.go.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `exclude-files` (`strings`; optional, default `[]`): base-name patterns, in path.Match syntax, of
+  source files that need no test file
+
+### Known limitations
+
+- The rule reports nothing when the analysis did not load every test variant, which includes editor
+  sessions and any run with an explicit file input, because a file query never loads the external
+  test package. A run that mixes package patterns with a file, such as ./... cmd/main.go, therefore
+  reports nothing for every package; run the package patterns alone to check pairing.
+- The report sits on the first function with a body, so a changed-code run does not report an
+  unchanged file whose test file was deleted.
+- Pairing is by file name only; a test file that exists but does not exercise its pair is accepted.
+- Directories are excluded with a [[lint.overrides]] entry that turns the rule off, not with
+  exclude-files.
+- An invalid exclude-files pattern fails the analysis when the rule runs, not when configuration
+  loads.
+- Generated files and packages with type errors are excluded.
+
+### Example: Add the test file of the same name
+
+**Incorrect**
+
+```go
+// parse.go
+func Parse(input string) (Value, error) { ... }
+// no parse_test.go
+```
+
+**Correct**
+
+```go
+// parse.go
+func Parse(input string) (Value, error) { ... }
+// parse_test.go
+func TestParse(t *testing.T) { ... }
 ```
 
 ## testing-goroutine-call

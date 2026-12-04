@@ -329,6 +329,13 @@ alecthomas/go-check-sumtype, and reports markers on declarations that cannot
 be sum types. A default clause counts only with
 `default-signifies-exhaustive`.
 
+The restriction rule `test-pairing` requires each source file that declares
+a function body to have a test file of the same name, such as
+`parse_test.go` beside `parse.go`, with `exclude-files` patterns for files
+that need none. Editor sessions and any run with an explicit file input,
+including one that mixes `./...` with a file, report nothing, because file
+queries never load external test packages.
+
 The `policy` group holds the 27 organization policy rules ported from
 go-analysis, such as `architecture/import-boundary` and
 `lifecycle/transaction-rollback`, and native policy rules such as
