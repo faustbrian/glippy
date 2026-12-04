@@ -13,17 +13,47 @@ import (
 	"github.com/faustbrian/glippy/internal/policy"
 )
 
+func runOnSource(
+	t *testing.T,
+	filename string,
+	source string,
+	layouts []policy.PackageLayoutPolicy,
+	readFile func(string) ([]byte, error),
+) ([]analysis.Diagnostic, *token.FileSet, error) {
+	t.Helper()
+	fileSet := token.NewFileSet()
+	file, err := parser.ParseFile(fileSet, filename, source, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	analyzer, err := New(layouts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var diagnostics []analysis.Diagnostic
+	pass := &analysis.Pass{
+		Fset: fileSet,
+		Files: []*ast.File{file},
+		Pkg: types.NewPackage("example.com/a", "a"),
+		ReadFile: readFile,
+		Report: func(diagnostic analysis.Diagnostic) {
+			diagnostics = append(diagnostics, diagnostic)
+		},
+	}
+	_, err = analyzer.Run(pass)
+	return diagnostics, fileSet, err
+}
+
 // TestRunReturnsReadErrors covers a source the pass cannot read, which fails
 // the analysis instead of skipping the content check.
 func TestRunReturnsReadErrors(t *testing.T) {
 	t.Parallel()
 
-	fileSet := token.NewFileSet()
-	file, err := parser.ParseFile(fileSet, "/module/a/a.go", "package a\n", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	analyzer, err := New(
+	unreadable := errors.New("unreadable")
+	_, _, err := runOnSource(
+		t,
+		"/module/a/a.go",
+		"package a\n",
 		[]policy.PackageLayoutPolicy{
 			{
 				Pattern: "example.com/a",
@@ -32,23 +62,63 @@ func TestRunReturnsReadErrors(t *testing.T) {
 				},
 			},
 		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	unreadable := errors.New("unreadable")
-	pass := &analysis.Pass{
-		Fset: fileSet,
-		Files: []*ast.File{file},
-		Pkg: types.NewPackage("example.com/a", "a"),
-		ReadFile: func(string) ([]byte, error) {
+		func(string) ([]byte, error) {
 			return nil, unreadable
 		},
-		Report: func(analysis.Diagnostic) {
-			t.Fatal("unexpected report")
-		},
-	}
-	if _, err := analyzer.Run(pass); !errors.Is(err, unreadable) {
+	)
+	if !errors.Is(err, unreadable) {
 		t.Fatalf("Run() = %v", err)
+	}
+}
+
+func TestDenyRangeCoversTheDeniedText(t *testing.T) {
+	t.Parallel()
+
+	source := "package a\n\nvar text = \"needle\"\n"
+	diagnostics, fileSet, err := runOnSource(
+		t,
+		"/module/a/a.go",
+		source,
+		[]policy.PackageLayoutPolicy{
+			{
+				Pattern: "example.com/a",
+				Contents: []policy.PackageLayoutContentPolicy{
+					{Files: "*.go", Deny: []string{"needle"}},
+				},
+			},
+		},
+		func(string) ([]byte, error) {
+			return []byte(source), nil
+		},
+	)
+	if err != nil || len(diagnostics) != 1 {
+		t.Fatalf("diagnostics = %#v, %v", diagnostics, err)
+	}
+	start := fileSet.Position(diagnostics[0].Pos).Offset
+	end := fileSet.Position(diagnostics[0].End).Offset
+	if source[start:end] != "needle" {
+		t.Fatalf("deny range = %q", source[start:end])
+	}
+}
+
+// TestTestFilesAreNotPartOfTheLayout covers an augmented test variant that
+// stands in for its package: its test files neither satisfy nor break the
+// layout.
+func TestTestFilesAreNotPartOfTheLayout(t *testing.T) {
+	t.Parallel()
+
+	diagnostics, _, err := runOnSource(
+		t,
+		"/module/a/a_test.go",
+		"package a\n",
+		[]policy.PackageLayoutPolicy{
+			{Pattern: "example.com/a", RequiredFiles: []string{"*.go"}, Closed: true},
+		},
+		func(string) ([]byte, error) {
+			return nil, errors.New("unexpected read")
+		},
+	)
+	if err != nil || len(diagnostics) != 0 {
+		t.Fatalf("diagnostics = %#v, %v", diagnostics, err)
 	}
 }

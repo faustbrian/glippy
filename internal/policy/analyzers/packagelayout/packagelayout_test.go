@@ -19,14 +19,24 @@ func TestAnalyzerReportsLayoutViolations(t *testing.T) {
 				Pattern: "example.com/app/{package}",
 				RequiredFiles: []string{"{package}.go"},
 				OptionalFiles: []string{"doc.go"},
-				Subpackages: []string{"model", "stor*"},
+				Subpackages: []string{"model", "stor*", "{package}api"},
 				Closed: true,
 				Contents: []policy.PackageLayoutContentPolicy{
 					{
 						Files: "{package}.go",
 						Require: []string{"// Package {package}"},
-						Deny: []string{"fmt.Println", "panic("},
+						Deny: []string{
+							"fmt.Println",
+							"panic(",
+							"legacy_{package}",
+						},
 					},
+				},
+			},
+			{
+				Pattern: "example.com/tree/...",
+				Contents: []policy.PackageLayoutContentPolicy{
+					{Files: "*.go", Deny: []string{"TODO" + "-tree"}},
 				},
 			},
 			{
@@ -51,6 +61,10 @@ func TestAnalyzerReportsLayoutViolations(t *testing.T) {
 		"example.com/plain",
 		"example.com/open/billing",
 		"toplevel",
+		"example.com/app/users/extra/helpers",
+		"example.com/app/users/model/sub",
+		"example.com/app/users/usersapi",
+		"example.com/tree/a/b",
 	)
 }
 
@@ -114,6 +128,50 @@ func TestNewRejectsInvalidPolicy(t *testing.T) {
 			{
 				policy.PackageLayoutPolicy{
 					Pattern: "a",
+					RequiredFiles: []string{"README.md"},
+				},
+				`required-files "README.md": must end in .go`,
+			},
+			{
+				policy.PackageLayoutPolicy{
+					Pattern: "a",
+					Closed: true,
+					OptionalFiles: []string{"*"},
+				},
+				`optional-files "*": must end in .go`,
+			},
+			{
+				policy.PackageLayoutPolicy{
+					Pattern: "a",
+					Contents: []policy.PackageLayoutContentPolicy{
+						{Files: "*.md", Deny: []string{"x"}},
+					},
+				},
+				`files "*.md": must end in .go`,
+			},
+			{
+				policy.PackageLayoutPolicy{
+					Pattern: "a/...",
+					RequiredFiles: []string{"a.go"},
+				},
+				"a /... pattern takes only contents",
+			},
+			{
+				policy.PackageLayoutPolicy{Pattern: "a/...", Closed: true},
+				"a /... pattern takes only contents",
+			},
+			{
+				policy.PackageLayoutPolicy{
+					Pattern: "a",
+					Contents: []policy.PackageLayoutContentPolicy{
+						{Files: "*.go", Deny: []string{"x{package}"}},
+					},
+				},
+				`text "x{package}" names {package}, which the layout pattern does not capture`,
+			},
+			{
+				policy.PackageLayoutPolicy{
+					Pattern: "a",
 					RequiredFiles: []string{"b/c.go"},
 				},
 				"without a slash",
@@ -128,9 +186,9 @@ func TestNewRejectsInvalidPolicy(t *testing.T) {
 			{
 				policy.PackageLayoutPolicy{
 					Pattern: "a",
-					RequiredFiles: []string{"["},
+					RequiredFiles: []string{"[.go"},
 				},
-				`required-files "[": is not a valid path.Match pattern`,
+				`required-files "[.go": is not a valid path.Match pattern`,
 			},
 			{
 				policy.PackageLayoutPolicy{

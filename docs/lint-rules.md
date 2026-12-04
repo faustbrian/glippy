@@ -775,12 +775,13 @@ Code outside the agreed package layout scatters responsibilities that the layout
 places. Move or rename the code to fit the configured layout, or change the layout deliberately.
 
 Each package-layouts entry names a package pattern, as in forbidden-types, and the layout of
-matching packages. required-files lists file-name patterns, in path.Match syntax, that must each
+matching packages. required-files lists Go file-name patterns, in path.Match syntax, that must each
 match a Go file of the package. A closed layout also reports every Go file that matches neither
-required-files nor optional-files, and every direct subpackage whose name matches no subpackages
-pattern; the unexpected subpackage reports itself. Each contents entry selects files by pattern and
-lists text each must contain (require) or must not contain (deny). In every file, subpackage, and
-text value, {package} stands for the segment the pattern captured.
+required-files nor optional-files, and every package below a matching package whose next path
+segment matches no subpackages pattern, even through directories without Go files; that package
+reports itself. Each contents entry selects Go files by pattern and lists text each must contain
+(require) or must not contain (deny). In every file, subpackage, and text value, {package} stands
+for the segment the pattern captured. A /... pattern takes only contents entries.
 
 architecture/import-boundary owns what a package may import; this rule owns which files and
 subpackages a package has and what its files contain.
@@ -811,7 +812,7 @@ None.
 - Missing required subpackages are not reported, because a package's analysis does not list its
   directory; only unexpected subpackages of a closed layout are.
 - Only Go files the analysis compiles are checked: test files, files excluded by build constraints,
-  and non-Go files are neither required nor reported.
+  non-Go files, and, with cgo enabled, files that import C are neither required nor reported.
 - A pattern names whole path segments, so * and {package} match exactly one segment.
 - Test files and external test packages are never analyzed, like every policy rule.
 - Diagnostics offer no fixes.

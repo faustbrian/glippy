@@ -36,7 +36,9 @@ deny = ["database/sql"]
 The pattern uses the structural grammar of `forbidden-types`. In every file,
 subpackage, and text value, `{package}` stands for the segment the pattern
 captured; naming it under a pattern that captures nothing is rejected. File
-and subpackage values are `path.Match` patterns without slashes.
+and subpackage values are `path.Match` patterns without slashes, and file
+patterns must end in `.go`. A `/...` pattern takes only contents entries,
+because required files and a closed child set describe one package level.
 
 For a matching package, the rule reports:
 
@@ -44,9 +46,10 @@ For a matching package, the rule reports:
   the package name of its first file;
 - in a closed layout, each Go file that matches neither `required-files` nor
   `optional-files`, at its package name;
-- in a closed layout, each direct subpackage whose name matches no
-  `subpackages` pattern; the subpackage reports itself at the package name of
-  its first file, because a package's analysis cannot list its directory;
+- in a closed layout, each package below a matching package whose next path
+  segment matches no `subpackages` pattern, even through directories without
+  Go files; that package reports itself at the package name of its first
+  file, because a package's analysis cannot list its directory;
 - each `contents` file that lacks a `require` text, at its package name, and
   the first occurrence of each `deny` text, at the text.
 
@@ -66,17 +69,19 @@ entries in any list.
   reported from the subpackage itself. Required subpackages are tracked in
   DEVELOP-6520.
 - **Only compiled Go files count.** Test files, files excluded by build
-  constraints, and non-Go files are neither required nor reported, matching
-  what policy rules analyze.
+  constraints, non-Go files, and, with cgo enabled, files that import `C` are
+  neither required nor reported, matching what policy rules analyze.
 - **Nothing is configured in the monorepo.** Its configuration follows in
   monorepo changes once the rule is released.
 
 ## Near Misses
 
-Each has a fixture: a non-matching package, an allowed subpackage, an
-optional file, a required file that exists, a deny text that does not occur,
-an open layout with only content checks, and a top-level package with no
-parent.
+Each has a fixture or unit test: a non-matching package, an allowed
+subpackage and a package below it, a subpackage allowed through
+`{package}`, an optional file, a required file that exists, a deny text that
+does not occur, an open layout with only content checks, a `/...` contents
+layout, a top-level package with no parent, and a test file standing in for
+its package.
 
 ## False-Positive Boundary
 
