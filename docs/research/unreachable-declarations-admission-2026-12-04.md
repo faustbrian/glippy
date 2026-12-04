@@ -27,17 +27,18 @@ exported type, constant, variable, or field.
 
 After the existing RTA run, the rule computes the declarations reachable
 code uses. The roots are the syntax of every reachable function, including
-the generic entry points the rule already walks, the initializers of blank
-package variables, and the exported declarations of public packages in main
+the generic entry points the rule already walks, the initializer of every
+package variable, and the exported declarations of public packages in main
 modules. A used declaration then uses what its own syntax refers to: a type
 its underlying type, a variable or constant its type and initializer, a field
 its type. A method that runs uses its receiver type, an unkeyed struct
 literal uses every field, a conversion between struct types uses every field
-of both, since the conversion needs them identical, an implicit selection uses the embedded fields it
-passes through, and one used constant keeps its whole `const` block. A value
+of both, since the conversion needs them identical, a promoted selection uses
+the field it names, and one used constant keeps its whole `const` block. A value
 converted to an interface anywhere in reachable code uses every exported and
 embedded field of its struct type, through pointers, slices, arrays, maps,
-and nested structs, because encoders and other reflection may read them; the
+channels, function signatures, interface methods, and nested structs,
+because encoders and other reflection may read them; the
 same holds for every type a public API accepts or returns.
 
 The rule then reports, in non-test files of internal packages in main
@@ -76,12 +77,15 @@ documentation under the [compatibility policy](../compatibility-policy.md).
 ## Frequency, Cost, And Dogfood
 
 A read-only run over the ten applications under the monorepo's `apps`
-directory and the ten `golib` modules with a main package found 357
-declaration reports: 167 types, 129 variables, 59 constants, and 2 fields.
-The applications hold 351 of them: track 131, postal 70, rate 57, ship 50,
-location 30, document 11, and forex 2. In `golib`, `go-openrpc` has 3 and
-`glippy`, `go-library-tools`, and `go-queue` one each. The function reports
-are unchanged by this extension: 453 in the applications and 25 in `golib`.
+directory and the ten `golib` modules with a main package found 330
+declaration reports: 154 types, 124 variables, 45 constants, and 7 fields.
+The applications hold 324 of them: track 130, postal 72, ship 50, location
+30, rate 29, document 11, and forex 2. In `golib`, `go-openrpc` has 3 and
+`glippy`, `go-library-tools`, and `go-queue` one each. Rooting the methods of
+types a public API exposes, including implementations of exposed interfaces,
+also lowers the function reports from 453 to 414 in the applications and from
+25 to 24 in `golib`; the removed reports were methods reached through those
+APIs.
 
 Sampled reports are dead code: exported sentinel errors that nothing returns
 or compares, such as location's `ErrDiscoveryIdentityRetired` in each

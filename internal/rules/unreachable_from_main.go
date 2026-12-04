@@ -56,11 +56,12 @@ func (unreachableFromMainRule) Metadata() Metadata {
 			"Methods promoted into a generic exported type from an embedded internal type are not entry points, so they are reported when only that type's users could call them.",
 			"Configured roots declared only in test files are reported as unmatched while include-tests is off, because test files are then not loaded into the analysis.",
 			"A module nested below the application's path can import its internal packages; its public API counts as an entry point only when the load includes it, for example through a go.work workspace.",
-			"Only modules that contain a main package are judged, and the exported functions and methods of their public, non-main packages, and the exported methods of every named type that API accepts or returns, count as entry points, so internal code used only by that API is not reported.",
+			"Only modules that contain a main package are judged, and the exported functions and methods of their public, non-main packages, and the exported methods of every named type that API accepts or returns or that implements an interface it exposes, count as entry points, so internal code used only by that API is not reported.",
 			"Packages with type errors anywhere in the program disable the rule for the load rather than risk reporting live code.",
 			"The whole program, including the standard library, is loaded from source and converted to SSA, which costs seconds on a large application.",
 			"A value converted to an interface counts as using every exported field of its struct type, because encoders and other reflection may read them; a compile-time assertion such as var _ I = (*T)(nil) counts as a use of I and T.",
 			"Constants count as used together with the rest of their const block.",
+			"An exported package variable whose initializer calls anything other than a conversion, a builtin, errors.New, or fmt.Errorf is never reported, because it may be kept for a side effect such as a registration.",
 			"No fix is offered because removing an unreachable function may leave other code unused and is a program decision.",
 		},
 		Examples: []Example{
@@ -331,6 +332,7 @@ func analyzeMainReachability(
 	}
 	roots := make([]*ssa.Function, 0)
 	rootPositions := make([]token.Pos, 0)
+	concrete := concreteTypes(selected)
 	loadedPaths := make(map[string]bool, len(selected))
 	for _, view := range selected {
 		ssaPackage := created[view.Package()]
@@ -359,7 +361,10 @@ func analyzeMainReachability(
 			roots = append(roots, ssaPackage.Func("init"))
 		}
 		if library {
-			roots = append(roots, exportedMethodRoots(program, view.Package())...)
+			roots = append(
+				roots,
+				exportedMethodRoots(program, view.Package(), concrete)...,
+			)
 		}
 		for _, syntax := range viewSyntax(view) {
 			testFile := strings.HasSuffix(
@@ -492,12 +497,40 @@ func concreteRoots(function *ssa.Function) ([]*ssa.Function, []token.Pos) {
 	return roots, positions
 }
 
+// concreteTypes returns the non-generic, non-interface package-level named
+// types of the non-test packages in the analysis.
+func concreteTypes(selected []PackageDependency) []types.Type {
+	result := make([]types.Type, 0)
+	for _, view := range selected {
+		if testPackageID(view.PackageID()) {
+			continue
+		}
+		scope := view.Package().Scope()
+		for _, name := range scope.Names() {
+			typeName, ok := scope.Lookup(name).(*types.TypeName)
+			if !ok || typeName.IsAlias() {
+				continue
+			}
+			named, ok := typeName.Type().(*types.Named)
+			if ok && named.TypeParams().Len() == 0 && !types.IsInterface(named) {
+				result = append(result, named)
+			}
+		}
+	}
+	return result
+}
+
 // exportedMethodRoots returns the concrete exported methods, including
 // promoted ones, of every named type a public package exposes: its exported
 // types and aliases and, transitively, the named types its exported
-// functions, variables, fields, and methods accept or return, since callers
-// in other modules can call methods on any of them.
-func exportedMethodRoots(program *ssa.Program, package_ *types.Package) []*ssa.Function {
+// functions, variables, fields, and methods accept or return, and the types
+// that implement an exposed interface, since callers in other modules can
+// call methods on any of them.
+func exportedMethodRoots(
+	program *ssa.Program,
+	package_ *types.Package,
+	concrete []types.Type,
+) []*ssa.Function {
 	roots := make([]*ssa.Function, 0)
 	seen := make(map[types.Type]bool)
 	var expose func(types.Type)
@@ -506,8 +539,10 @@ func exportedMethodRoots(program *ssa.Program, package_ *types.Package) []*ssa.F
 			return
 		}
 		seen[type_] = true
+		// MethodValue returns nil for the methods of an uninstantiated generic
+		// type, so instantiations such as Cache[string] keep their methods.
 		if named, ok := types.Unalias(type_).(*types.Named);
-			ok && named.TypeParams().Len() == 0 && !types.IsInterface(named) {
+			ok && !types.IsInterface(named) {
 			for _, receiver := range []types.Type{named, types.NewPointer(named)} {
 				for selection := range
 					program.MethodSets.MethodSet(receiver).Methods() {
@@ -544,6 +579,23 @@ func exportedMethodRoots(program *ssa.Program, package_ *types.Package) []*ssa.F
 			for field := range value.Fields() {
 				if field.Exported() || field.Embedded() {
 					expose(field.Type())
+				}
+			}
+		case *types.Interface:
+			// Callers reach an exposed interface's methods on whatever
+			// implements it, so the implementing types are exposed too.
+			for method := range value.Methods() {
+				expose(method.Type())
+			}
+			if value.NumMethods() != 0 {
+				for _, candidate := range concrete {
+					if types.Implements(candidate, value) ||
+						types.Implements(
+							types.NewPointer(candidate),
+							value,
+						) {
+						expose(candidate)
+					}
 				}
 			}
 		}

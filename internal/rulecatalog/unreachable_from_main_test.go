@@ -443,6 +443,25 @@ func TestUnreachableFromMainRootsMethodsOfTypesThePublicAPIReturns(t *testing.T)
 	}
 }
 
+func TestUnreachableFromMainRootsGenericInstancesAndInterfaceImplementations(t *testing.T) {
+	t.Parallel()
+
+	module := map[string]string{
+		"cmd/tool/main.go": "package main\n\nfunc main() {}\n",
+		"api/api.go": "package api\n\nimport \"example.com/app/internal/store\"\n\nfunc Open() *store.Cache[string] { return &store.Cache[string]{} }\n\nfunc New() store.Repo { return store.NewRepo() }\n",
+		"internal/store/store.go": "package store\n\ntype Cache[T any] struct{ value T }\n\nfunc (c *Cache[T]) Get() T { touch(); return c.value }\n\nfunc touch() {}\n\ntype Repo interface{ Find() Item }\n\ntype Item struct{}\n\ntype repo struct{}\n\nfunc NewRepo() Repo { return repo{} }\n\nfunc (repo) Find() Item { return lookup() }\n\nfunc lookup() Item { return Item{} }\n\nfunc Dead() {}\n",
+	}
+	got := unreachableFromMainMessages(t, module, false, nil)
+	want := []string{"store.go: function Dead is not reachable from any main package"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf(
+			"unreachable-from-main generic and interface diagnostics = %q, want %q",
+			got,
+			want,
+		)
+	}
+}
+
 func TestUnreachableFromMainIgnoresLibraries(t *testing.T) {
 	t.Parallel()
 

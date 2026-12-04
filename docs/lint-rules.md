@@ -11147,7 +11147,8 @@ None.
   counts as an entry point only when the load includes it, for example through a go.work workspace.
 - Only modules that contain a main package are judged, and the exported functions and methods of
   their public, non-main packages, and the exported methods of every named type that API accepts or
-  returns, count as entry points, so internal code used only by that API is not reported.
+  returns or that implements an interface it exposes, count as entry points, so internal code used
+  only by that API is not reported.
 - Packages with type errors anywhere in the program disable the rule for the load rather than risk
   reporting live code.
 - The whole program, including the standard library, is loaded from source and converted to SSA,
@@ -11156,6 +11157,9 @@ None.
   encoders and other reflection may read them; a compile-time assertion such as var _ I = (*T)(nil)
   counts as a use of I and T.
 - Constants count as used together with the rest of their const block.
+- An exported package variable whose initializer calls anything other than a conversion, a builtin,
+  errors.New, or fmt.Errorf is never reported, because it may be kept for a side effect such as a
+  registration.
 - No fix is offered because removing an unreachable function may leave other code unused and is a
   program decision.
 

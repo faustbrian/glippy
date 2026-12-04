@@ -34,9 +34,9 @@ type declarationNode struct {
 // usedDeclarations returns the declaration positions of the package-level
 // types, constants, variables, and struct fields that reachable code uses,
 // directly or through other used declarations. Reachable function bodies,
-// the exported declarations of public packages in main modules, and the
-// initializers of blank package variables are the roots, and a value
-// converted to an interface uses every exported field reflection can read.
+// the exported declarations of public packages in main modules, and every
+// package variable initializer are the roots, and a value converted to an
+// interface uses every exported field reflection can read.
 func usedDeclarations(
 	selected []PackageDependency,
 	fileSet *token.FileSet,
@@ -257,9 +257,10 @@ func (d *declarationIndex) mark(object types.Object) {
 	}
 }
 
-// markReflectedFields marks every exported field of a struct, through
-// pointers, arrays, slices, maps, and embedding, because a value converted to
-// an interface may be read by reflection, as encoders do, and a value that
+// markReflectedFields marks every exported and embedded field of a struct,
+// through pointers, slices, arrays, channels, map keys and values, function
+// signatures, and interface methods, because a value converted to an
+// interface may be read by reflection, as encoders do, and a value that
 // crosses a public API may be read by its callers.
 func (d *declarationIndex) markReflectedFields(type_ types.Type) {
 	if type_ == nil || d.reflected[type_] {
