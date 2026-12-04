@@ -165,11 +165,14 @@ the documented compatibility policy.
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-canonical-header-key](#redundant-canonical-header-key)
 - [redundant-closure](#redundant-closure)
+- [redundant-delete-guard](#redundant-delete-guard)
 - [redundant-else](#redundant-else)
 - [redundant-full-slice](#redundant-full-slice)
 - [redundant-jump](#redundant-jump)
 - [redundant-loop-variable-copy](#redundant-loop-variable-copy)
+- [redundant-map-access-guard](#redundant-map-access-guard)
 - [redundant-nil-check](#redundant-nil-check)
+- [redundant-range-guard](#redundant-range-guard)
 - [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
@@ -9144,6 +9147,63 @@ apply(func(value string) string { return strings.TrimSpace(value) })
 apply(strings.TrimSpace)
 ```
 
+## redundant-delete-guard
+
+detects membership checks around delete of the same key
+
+Deleting a key that a map does not hold, or deleting from a nil map, does nothing, so checking that
+the key is present before deleting it adds a lookup and a branch without changing behavior. This is
+Staticcheck's S1033.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-delete-guard` (`safe`): replace the if statement with the delete call
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only if _, ok := m[key]; ok { delete(m, key) } with no other statements and no else branch or an
+  empty one is reported, where the map and key expressions are the same after removing parentheses
+  and every identifier denotes the same object.
+- A diagnostic has no automatic fix when the map or key expression may have side effects, which
+  follows Staticcheck's test and counts every call, including conversions and len and cap, every
+  receive, and taking an address, because the guard evaluates them twice and the fix once.
+- A delete wrapped in an extra block, such as if _, ok := m[key]; ok { { delete(m, key) } }, is not
+  reported, unlike Staticcheck.
+- A diagnostic has no automatic fix when removing the if statement would discard a comment, or when
+  the if statement is the else branch of another if statement.
+
+### Example: Delete the key directly
+
+**Incorrect**
+
+```go
+if _, ok := cache[key]; ok {
+	delete(cache, key)
+}
+```
+
+**Correct**
+
+```go
+delete(cache, key)
+```
+
 ## redundant-else
 
 detects else blocks after a branch that always terminates
@@ -9383,6 +9443,73 @@ for _, item := range items { item := item; go handle(item) }
 for _, item := range items { go handle(item) }
 ```
 
+## redundant-map-access-guard
+
+detects membership checks whose else branch repeats the update on a zero value
+
+Reading a key that a map does not hold gives the zero value. When the present branch appends to,
+adds to, or increments the entry and the absent branch stores the result that the same update gives
+on the zero value, the update alone does both. This is Staticcheck's S1036.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-map-access-guard` (`safe`): replace the if statement with the addition or increment
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only three shapes under if _, ok := m[key]; ok with a one-statement else branch are reported:
+  m[key] = append(m[key], values...) against m[key] = T{values...}, m[key] += value against m[key] =
+  value, and m[key]++ against m[key] = 1.
+- Guards whose map or key expression may have side effects are not reported, as in Staticcheck,
+  whose test counts every call, including conversions and len and cap, every receive, and taking an
+  address.
+- Statements wrapped in an extra block inside either branch are not reported, unlike Staticcheck.
+- An append without values, or one that spreads a slice with ..., is not reported, unlike
+  Staticcheck, because the update then gives a nil slice or different elements on a missing key.
+- A guard whose values use the ok variable is not reported, because ok differs between the branches.
+- A diagnostic has no automatic fix when the added value may have side effects, which could change
+  the entry before it is read, or when += adds a non-constant floating-point or complex value, or a
+  value of type parameter type, because adding negative zero to zero gives positive zero.
+- The append shape has no automatic fix: on a missing key, appending to the nil entry can allocate
+  more capacity than the slice literal did, which changes what later appends to copies of the entry
+  share.
+- A diagnostic has no automatic fix when removing the if statement would discard a comment, or when
+  the if statement is the else branch of another if statement.
+
+### Example: Count with the zero value
+
+**Incorrect**
+
+```go
+if _, ok := counts[key]; ok {
+	counts[key]++
+} else {
+	counts[key] = 1
+}
+```
+
+**Correct**
+
+```go
+counts[key]++
+```
+
 ## redundant-nil-check
 
 detects nil checks already implied by len comparisons
@@ -9428,6 +9555,69 @@ if values != nil && len(values) > 0 {}
 
 ```go
 if len(values) > 0 {}
+```
+
+## redundant-range-guard
+
+detects nil checks around a range over the same slice or map
+
+Ranging over a nil slice or a nil map runs zero iterations, so an if statement whose only statement
+ranges over the variable it compares with nil does nothing the loop would not already do. This is
+Staticcheck's S1031.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-nil-check` (`safe`): replace the if statement with the range statement
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only an if statement without an initializer and with no else branch or an empty one, whose
+  condition is exactly x != nil for a variable x and whose block holds one range statement over x,
+  is reported.
+- Channels, pointers to arrays, functions, and type parameters whose constraint lists any other kind
+  of type are not reported, because their nil values block, panic, or behave differently in a range.
+- A type parameter is reported only when every type term its constraint lists is a slice or a map.
+- A range statement wrapped in an extra block, such as if x != nil { { for range x {} } }, is not
+  reported, unlike Staticcheck.
+- A diagnostic has no automatic fix when removing the if statement would discard a comment, when the
+  if statement is the else branch of another if statement, or when the range names the variable
+  through a package qualifier while the condition reaches it through a dot import, because the
+  import could become unused.
+
+### Example: Range over the slice directly
+
+**Incorrect**
+
+```go
+if values != nil {
+	for _, value := range values {
+		use(value)
+	}
+}
+```
+
+**Correct**
+
+```go
+for _, value := range values {
+	use(value)
+}
 ```
 
 ## redundant-type-assertion
