@@ -98,6 +98,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewOverlappingEncoderSlicesRule(),
 		rules.NewPointerToReferenceTypeRule(),
 		rules.NewPooledValueEscapeRule(),
+		rules.NewQueryInLoopRule(),
 		rules.NewProcessExitRule(),
 		rules.NewShadowedErrorRule(),
 		rules.NewShadowedPredeclaredRule(),
