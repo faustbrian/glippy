@@ -502,17 +502,16 @@ adopts. These candidates rank after the shortlist above:
 
 | Rank | Candidate | go-skills source | Group | Estimated hits |
 | ---: | --- | --- | --- | --- |
-| 14 | `timer-stop-drain-receive` | `go/references/concurrency.md` | correctness | 2, both latent hangs |
-| 15 | `shutdown-with-done-context` | `go/references/http.md` | correctness | 0 |
-| 16 | `timer-channel-len` | `go/references/concurrency.md` | correctness | 0 |
-| 17 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main` |
+| 14 | `shutdown-with-done-context` | `go/references/http.md` | correctness | 0, lower bound |
+| 15 | `timer-channel-len` | `go/references/concurrency.md` | correctness | 0 |
+| 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main` |
+| 17 | `obsolete-timer-drain` | `go/references/concurrency.md` | style | 4, plus 2 test |
 | 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3 |
 | 19 | `modernize` adapter | `go/SKILL.md`, `go/references/*.md` | migration | 1,368, upper bound |
 
-go-skills also rejects `internal/` in applications, `pkg/`, layer-named
-packages, and `cmd/<name>/` for a single binary. Our applications use all of
-these deliberately, and `architecture/import-boundary` enforces the layering,
-so Glippy adds no restriction or judgment item for layout.
+go-skills also rejects `internal/` in applications, layer-named packages,
+and `cmd/<name>/` for a single binary. Our applications use all three
+deliberately, so Glippy adds no restriction or judgment item for layout.
 
 The survey recommends that DEVELOP-6422's `static-worker-pool` stay a
 restriction rather than join a curated preset, because the Go team's own
