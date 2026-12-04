@@ -124,6 +124,7 @@ the documented compatibility policy.
 - [redundant-nil-check](#redundant-nil-check)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
+- [resilience/idempotent-mutation](#resilienceidempotent-mutation)
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
 - [safety/no-mutable-global](#safetyno-mutable-global)
@@ -6332,6 +6333,79 @@ for _, value := range values { regexp.MatchString(`^[a-z]+$`, value) }
 ```go
 pattern := regexp.MustCompile(`^[a-z]+$`)
 for _, value := range values { pattern.MatchString(value) }
+```
+
+## resilience/idempotent-mutation
+
+Callers retry mutating requests after timeouts; without an idempotency key checked through go-idempotency a retry can apply the mutation twice.
+
+Callers retry mutating requests after timeouts; without an idempotency key checked through
+go-idempotency a retry can apply the mutation twice. Route the handler through go-idempotency, or
+mark a naturally idempotent registration with //analysis:idempotent and a reason.
+
+Inactive until idempotent-mutation-packages lists governed packages or /... trees. There the rule
+inspects go-jsonrpc Registry.Register calls (every method is presumed to mutate; RegisterSystem is
+not inspected), net/http ServeMux.Handle and HandleFunc and the package-level http.Handle and
+HandleFunc whose constant pattern starts with POST, PUT, PATCH, or DELETE, and go-router
+Builder.Register calls whose router.Route literal lists one of those methods as a constant. A
+registration passes when its handler expression refers to a go-idempotency entry point
+(Middleware.Handler, Middleware.Call, Middleware.Handle, Runner.Run, Processor.Handle, or
+Service.Begin) directly, through a wrapping call, a method value, a function literal, or one hop
+into a same-package function, method, or ServeHTTP body, or when the registry, builder, or mux
+variable or field is passed directly to an entry point, to jsonrpc.NewDispatcher with a routing
+WithMiddleware option, or assigned from router.New with one; the wrapped result need not be the
+handler that is served. Mark a naturally idempotent operation with //analysis:idempotent and a
+reason on its own line directly above the registration; a marker without a reason is reported.
+
+Configured by [lint.policy] `idempotent-mutation-packages`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Other routers, go-router Mount, routes built outside the Register argument, non-constant methods,
+  net/http patterns without a method (which accept every method), go-router routes whose constant
+  Methods list no mutating method, and registrations whose arguments come from one multi-value call
+  are not inspected.
+- Idempotency behind an application interface, in another package, more than one hop away, in a
+  go-router group's middleware, or without go-idempotency is not recognized; registration through an
+  application-declared registrar interface is not reported.
+- Referring to go-idempotency keys, constants, or errors without beginning the operation does not
+  count as routing.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Route mutations through go-idempotency
+
+**Incorrect**
+
+```go
+return registry.Register("orders.create", createHandler(service))
+```
+
+**Correct**
+
+```go
+// createHandler calls middleware.Call
+return registry.Register("orders.create", createHandler(middleware))
 ```
 
 ## resource-not-closed
