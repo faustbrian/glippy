@@ -84,6 +84,7 @@ lifecycle/unbounded-goroutine-fanout	default=warn	presets=policy	tier=types	fixe
 lock-held-across-blocking-call	default=warn	presets=suspicious	tier=control-flow	fixes=none
 lock-not-released	default=warn	presets=suspicious	tier=control-flow	fixes=none
 loop-capture	default=warn	presets=correctness	tier=types	fixes=none
+manual-hypot	default=warn	presets=suspicious	tier=types	fixes=none
 manual-min-max	default=warn	presets=pedantic	tier=types	fixes=none
 messaging/outbox-only	default=warn	presets=policy	tier=types	fixes=none
 missing-enum-map-key	default=warn	presets=restriction	tier=types	fixes=none

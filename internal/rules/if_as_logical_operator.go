@@ -6,6 +6,8 @@ import (
 	"go/token"
 	"go/types"
 	"strings"
+
+	"github.com/faustbrian/glippy/internal/source"
 )
 
 type ifAsLogicalOperatorRule struct{}
@@ -32,7 +34,7 @@ func (ifAsLogicalOperatorRule) Metadata() Metadata {
 			"A single-result form reports only when the branch returns a non-literal boolean and the other path returns false; returning true and false alone is left to Staticcheck S1008.",
 			"A multi-result form reports only when the first results are the literals true and false and every other result is the same identifier, package-qualified identifier, or basic literal on both paths; when the condition calls a function or receives from a channel, only constants, nil, and basic literals qualify, because Go leaves their order against the call unspecified.",
 			"The condition and a single result must be untyped booleans or have exactly the type of the result slot, so the suggested expression compiles and keeps its dynamic type.",
-			"The help text joins a condition that spans lines into one line; a multi-line raw string literal inside the condition is joined the same way.",
+			"The help text joins a condition that spans lines into one line and leaves out comments inside it; a multi-line raw string literal inside the condition is joined the same way.",
 			"No fix is offered because rewriting long conditions into one expression is a readability decision.",
 		},
 		Examples: []Example{
@@ -220,11 +222,41 @@ func expressionSource(ctx *TypesContext, expression ast.Expr) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("if-as-logical-operator could not read expression source")
 	}
-	lines := strings.Split(text, "\n")
-	for index := 1; index < len(lines); index++ {
-		lines[index] = strings.TrimLeft(lines[index], " \t")
+	// Remove comments inside the expression, from the end so earlier offsets
+	// stay valid, before joining its lines.
+	comments := commentRangesWithin(ctx, range_)
+	for index := len(comments) - 1; index >= 0; index-- {
+		comment := comments[index]
+		text = text[:comment.Start - range_.Start] + text[comment.End - range_.Start:]
 	}
-	return strings.Join(lines, " "), nil
+	lines := strings.Split(text, "\n")
+	parts := make([]string, 0, len(lines))
+	for index, line := range lines {
+		line = strings.TrimRight(line, " \t\r")
+		if index > 0 {
+			line = strings.TrimLeft(line, " \t")
+		}
+		if line != "" {
+			parts = append(parts, line)
+		}
+	}
+	return strings.Join(parts, " "), nil
+}
+
+// commentRangesWithin returns the source ranges of comments inside the given
+// range, in source order.
+func commentRangesWithin(ctx *TypesContext, outer source.Range) []source.Range {
+	var ranges []source.Range
+	for _, group := range ctx.Syntax().Comments {
+		for _, comment := range group.List {
+			range_, err := ctx.Range(comment)
+			if err != nil || range_.Start < outer.Start || range_.End > outer.End {
+				continue
+			}
+			ranges = append(ranges, range_)
+		}
+	}
+	return ranges
 }
 
 // andOperand parenthesizes an unparenthesized or, which binds looser than the
@@ -240,7 +272,7 @@ func andOperand(expression ast.Expr, text string) string {
 // removed instead of doubled, and an unparenthesized binary expression is
 // parenthesized.
 func negatedSource(ctx *TypesContext, expression ast.Expr) (string, error) {
-	if unary, ok := expression.(*ast.UnaryExpr); ok && unary.Op == token.NOT {
+	if unary, ok := ast.Unparen(expression).(*ast.UnaryExpr); ok && unary.Op == token.NOT {
 		return expressionSource(ctx, unary.X)
 	}
 	text, err := expressionSource(ctx, expression)

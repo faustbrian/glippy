@@ -95,6 +95,7 @@ the documented compatibility policy.
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
+- [manual-hypot](#manual-hypot)
 - [manual-min-max](#manual-min-max)
 - [messaging/outbox-only](#messagingoutbox-only)
 - [missing-enum-map-key](#missing-enum-map-key)
@@ -2939,8 +2940,8 @@ None.
   literals qualify, because Go leaves their order against the call unspecified.
 - The condition and a single result must be untyped booleans or have exactly the type of the result
   slot, so the suggested expression compiles and keeps its dynamic type.
-- The help text joins a condition that spans lines into one line; a multi-line raw string literal
-  inside the condition is joined the same way.
+- The help text joins a condition that spans lines into one line and leaves out comments inside it;
+  a multi-line raw string literal inside the condition is joined the same way.
 - No fix is offered because rewriting long conditions into one expression is a readability decision.
 
 ### Example: Return the logical and
@@ -4760,6 +4761,61 @@ for _, value = range values { go func() { use(value) }() }
 
 ```go
 for _, value := range values { go func() { use(value) }() }
+```
+
+## manual-hypot
+
+detects square roots of two squares that math.Hypot computes without overflow
+
+math.Sqrt(x*x + y*y) squares its operands first, so the sum overflows to +Inf once either operand
+exceeds about 1.3e154, and the squares lose precision below about 1.5e-154 and reach zero below
+about 1.6e-162, even when the true distance is an ordinary float64. math.Hypot(x, y) scales its
+operands to avoid that intermediate overflow and underflow.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a direct math.Sqrt call whose argument is the sum of exactly two squares is checked; a square
+  is x*x with the same identifier, field selection, or literal on both sides, or math.Pow(x, 2). The
+  math.FMA form math.Sqrt(math.FMA(x, x, y*y)) is not recognized.
+- Operands other than identifiers, field selections, and literals, such as calls, index expressions,
+  dereferences, and conversions, are skipped conservatively; writing a call twice in a product also
+  evaluates it twice.
+- An argument that is entirely constant is skipped, because the compiler evaluates it exactly.
+- No fix is offered because math.Hypot changes results near the overflow and underflow limits, which
+  is its purpose, and can also differ in low-order bits and for infinite and NaN operands; for
+  example math.Hypot(+Inf, NaN) is +Inf where the formula gives NaN.
+
+### Example: Use math.Hypot
+
+**Incorrect**
+
+```go
+distance := math.Sqrt(dx*dx + dy*dy)
+```
+
+**Correct**
+
+```go
+distance := math.Hypot(dx, dy)
 ```
 
 ## manual-min-max

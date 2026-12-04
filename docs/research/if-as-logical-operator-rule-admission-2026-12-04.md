@@ -68,7 +68,9 @@ type parameter, or an interface result, where the rewrite would not compile or
 would change the dynamic type of the returned value.
 
 The help text is the replacement built from the source of the condition and
-results, with any line breaks inside them joined into single spaces.
+results, with any line breaks inside them joined into single spaces,
+carriage returns trimmed, and comments inside them left out. A parenthesized
+negation such as `(!x)` is negated to `x`.
 
 `true` and `false` must be the predeclared constants, so shadowed names never
 match. The diagnostic range is the condition.

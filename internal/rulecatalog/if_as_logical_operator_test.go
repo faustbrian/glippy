@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
@@ -92,6 +93,19 @@ func calledCondition(input string) (bool, int) {
 	return false, limit
 }
 
+func commented(ready bool, input string) bool {
+	if ready && // cache warm
+		/* checked */ valid(input) {
+		return valid(input + "!")
+	}
+	return false
+}
+
+func parenthesizedNot(x bool) (bool, error) {
+	if (!x) { return false, nil }
+	return true, nil
+}
+
 func received(signal chan int) (bool, string) {
 	if <-signal > 0 { return true, "got" }
 	return false, "got"
@@ -147,6 +161,12 @@ func inSelect(signal chan int, ok bool) bool {
 		},
 		{"first &&\n\t\tsecond", "boolean-result", "return first && second, nil directly"},
 		{"valid(input)", "boolean-result", "return valid(input), limit directly"},
+		{
+			"ready && // cache warm\n\t\t/* checked */ valid(input)",
+			"logical-and",
+			"return ready && valid(input) && valid(input + \"!\") directly",
+		},
+		{"(!x)", "boolean-result", "return x, nil directly"},
 		{"<-signal > 0", "boolean-result", "return <-signal > 0, \"got\" directly"},
 		{"ok", "boolean-result", "return ok, \"one\" directly"},
 		{"ok", "logical-and", "return ok && valid(\"signal\") directly"},
@@ -170,6 +190,22 @@ func inSelect(signal chan int, ok bool) bool {
 			t.Fatalf("if-as-logical-operator diagnostic[%d] = %#v", index, diagnostic)
 		}
 		searchFrom = start
+	}
+}
+
+func TestIfAsLogicalOperatorJoinsCRLFConditions(t *testing.T) {
+	t.Parallel()
+
+	input := strings.ReplaceAll(
+		"package sample\n\nfunc run(first, second bool) (bool, error) {\n\tif first &&\n\t\tsecond {\n\t\treturn true, nil\n\t}\n\treturn false, nil\n}\n",
+		"\n",
+		"\r\n",
+	)
+	result := runOnePedanticRule(t, "if-as-logical-operator", input)
+	if len(result.Files) != 1 ||
+		len(result.Files[0].Diagnostics) != 1 ||
+		result.Files[0].Diagnostics[0].Help != "return first && second, nil directly" {
+		t.Fatalf("CRLF if-as-logical-operator result = %#v", result)
 	}
 }
 
