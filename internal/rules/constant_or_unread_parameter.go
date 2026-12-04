@@ -227,8 +227,13 @@ func linknamedNames(files []PackageFile) map[string]bool {
 
 // buildConstrainedFile reports whether a file builds only under some
 // configurations: it has a //go:build or // +build line before its package
-// clause, or a GOOS or GOARCH file-name suffix.
+// clause, a GOOS or GOARCH file-name suffix, or a cgo import.
 func buildConstrainedFile(path string, file *ast.File) bool {
+	for _, imported := range file.Imports {
+		if imported.Path != nil && imported.Path.Value == `"C"` {
+			return true
+		}
+	}
 	for _, group := range file.Comments {
 		if group.Pos() >= file.Package {
 			break
@@ -240,14 +245,16 @@ func buildConstrainedFile(path string, file *ast.File) bool {
 			}
 		}
 	}
+	// Like go/build, only the last underscore-separated part of the name,
+	// after its first part, constrains GOOS or GOARCH; a GOOS before a final
+	// GOARCH changes nothing here, since the GOARCH already constrains.
 	name := strings.TrimSuffix(strings.TrimSuffix(filepath.Base(path), ".go"), "_test")
 	parts := strings.Split(name, "_")
-	for _, part := range parts[min(1, len(parts)):] {
-		if knownOperatingSystems[part] || knownArchitectures[part] {
-			return true
-		}
+	if len(parts) < 2 {
+		return false
 	}
-	return false
+	last := parts[len(parts) - 1]
+	return knownOperatingSystems[last] || knownArchitectures[last]
 }
 
 var knownOperatingSystems = map[string]bool{
@@ -517,7 +524,11 @@ func (a *parameterAnalysis) reportParameters(
 				}
 				continue
 			}
-			if signature.Variadic() && parameterIndex == signature.Params().Len() - 1 {
+			// A variadic parameter, or one whose type depends on a type
+			// parameter, cannot be replaced by one constant.
+			if (signature.Variadic() &&
+				parameterIndex == signature.Params().Len() - 1) ||
+				unusedMentionsTypeParameter(object.Type(), 0) {
 				continue
 			}
 			if value, constant_ := a.constantArgument(usage, parameterIndex);
