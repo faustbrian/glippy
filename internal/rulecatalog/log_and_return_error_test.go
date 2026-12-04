@@ -1,0 +1,407 @@
+package rulecatalog_test
+
+import (
+	"context"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+func TestLogAndReturnErrorReportsLoggedAndReturnedErrors(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"log/slog"
+)
+
+type Logger interface {
+	Errorf(format string, args ...any)
+}
+
+func load() error { return errors.New("load") }
+
+func plain() error {
+	if err := load(); err != nil {
+		log.Printf("load: %v", err)
+		return err
+	}
+	return nil
+}
+
+func wrapped(ctx context.Context, logger *slog.Logger) (int, error) {
+	err := load()
+	if err != nil {
+		logger.ErrorContext(ctx, "load failed", slog.Any("error", err))
+		return 0, fmt.Errorf("load: %w", err)
+	}
+	return 1, nil
+}
+
+func structured(std *log.Logger) error {
+	err := load()
+	switch {
+	case err != nil:
+		slog.Error("load failed", "error", err.Error())
+		return errors.Join(errors.New("context"), err)
+	}
+	select {
+	default:
+		std.Println(err)
+		return err
+	}
+}
+
+func chained(logger *slog.Logger) error {
+	if err := load(); err != nil {
+		logger.With("error", err).Error("load failed")
+		return err
+	}
+	return nil
+}
+
+func custom(logger Logger) error {
+	if err := load(); err != nil {
+		logger.Errorf("load: %v", err)
+		return fmt.Errorf("load: %v", err)
+	}
+	return nil
+}
+`
+	result := runOnePedanticRule(t, "log-and-return-error", input)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"log-and-return-error",
+		"log-and-return-error",
+		[]string{
+			`log.Printf("load: %v", err)`,
+			`logger.ErrorContext(ctx, "load failed", slog.Any("error", err))`,
+			`slog.Error("load failed", "error", err.Error())`,
+			`std.Println(err)`,
+			`logger.With("error", err).Error("load failed")`,
+			`logger.Errorf("load: %v", err)`,
+		},
+	)
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message != "error err is logged and then returned" ||
+			diagnostic.Help !=
+				"handle the error once: either log it and stop, or return it with context and let the caller log it" ||
+			len(diagnostic.Fixes) != 0 {
+			t.Fatalf("log-and-return-error diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+}
+
+func TestLogAndReturnErrorIgnoresSingleHandlingAndOtherShapes(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"errors"
+	"fmt"
+	"log"
+)
+
+var errInvalid = errors.New("invalid")
+
+type recorder struct{}
+
+func (recorder) Printf(format string, args ...any) {}
+
+type Logger struct{}
+
+func (Logger) Record(err error) {}
+
+type wrapper struct{ err error }
+
+func load() error { return errors.New("load") }
+
+func logOnly() {
+	if err := load(); err != nil {
+		log.Printf("load: %v", err)
+		return
+	}
+}
+
+func returnOnly() error {
+	if err := load(); err != nil {
+		return fmt.Errorf("load: %w", err)
+	}
+	return nil
+}
+
+func translated() error {
+	if err := load(); err != nil {
+		log.Printf("load: %v", err)
+		return errInvalid
+	}
+	return nil
+}
+
+func otherError() error {
+	first, second := load(), load()
+	if first != nil {
+		log.Printf("first: %v", first)
+		return second
+	}
+	return nil
+}
+
+func notLogging(local recorder, logger Logger, w wrapper) error {
+	if err := load(); err != nil {
+		local.Printf("load: %v", err)
+		logger.Record(err)
+		fmt.Println(err)
+		_ = fmt.Sprintf("%v", w.err)
+		return err
+	}
+	return nil
+}
+
+func returnFirst() error {
+	if err := load(); err != nil {
+		if true {
+			return err
+		}
+		log.Printf("load: %v", err)
+	}
+	return nil
+}
+
+func nested() error {
+	err := load()
+	if err != nil {
+		log.Printf("load: %v", err)
+	}
+	return err
+}
+
+func closure() (func() error, error) {
+	err := load()
+	log.Print(err)
+	return func() error { return err }, nil
+}
+
+func fatal() error {
+	err := load()
+	if err != nil {
+		log.Fatalf("load: %v", err)
+		return err
+	}
+	return nil
+}
+
+func reassigned() (int, error) {
+	value := 0
+	if err := load(); err != nil {
+		log.Printf("primary: %v", err)
+		value, err = 1, load()
+		return value, err
+	}
+	return value, nil
+}
+
+func addressed(fill func(*error)) error {
+	err := load()
+	if err != nil {
+		log.Print(err)
+		fill(&err)
+		return err
+	}
+	return nil
+}
+
+type pair struct{ err error }
+
+func fields(a, b pair) error {
+	log.Print(a.err)
+	return b.err
+}
+
+func message() (string, error) {
+	err := load()
+	if err != nil {
+		log.Print(err)
+		return err.Error(), nil
+	}
+	return "", nil
+}
+`
+	result := runOnePedanticRule(t, "log-and-return-error", input)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
+		t.Fatalf("log-and-return-error negative result = %#v", result)
+	}
+}
+
+func TestLogAndReturnErrorHonorsSuppressionsGeneratedFilesAndTypeErrors(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/logandreturn\n\ngo 1.25.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "suppressed.go"),
+		`package sample
+
+import "log"
+
+func suppressed(err error) error {
+	if err != nil {
+		//glippy:ignore log-and-return-error -- audit trail must record the rejection here
+		log.Print(err)
+		return err
+	}
+	return nil
+}
+`,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "generated.go"),
+		`// Code generated by fixture. DO NOT EDIT.
+package sample
+
+import "log"
+
+func generated(err error) error {
+	log.Print(err)
+	return err
+}
+`,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "invalid", "invalid.go"),
+		`package invalid
+
+import "log"
+
+func invalid(err error) error {
+	var broken string = 1
+	_ = broken
+	log.Print(err)
+	return err
+}
+`,
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"log-and-return-error": rules.SeverityError,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 3 || len(result.LoadDiagnostics) == 0 {
+		t.Fatalf("log-and-return-error policy result = %#v", result)
+	}
+	for _, file := range result.Files {
+		switch filepath.Base(file.Path) {
+		case "suppressed.go":
+			if len(file.Diagnostics) != 0 ||
+				len(file.Suppressed) != 1 ||
+				file.Suppressed[0].Diagnostic.RuleID != "log-and-return-error" ||
+				file.Suppressed[0].Diagnostic.Severity != rules.SeverityError {
+				t.Fatalf("suppressed log-and-return-error result = %#v", file)
+			}
+		case "generated.go", "invalid.go":
+			if len(file.Diagnostics) != 0 || len(file.Suppressed) != 0 {
+				t.Fatalf("excluded log-and-return-error result = %#v", file)
+			}
+		default:
+			t.Fatalf("unexpected policy file %q", file.Path)
+		}
+	}
+}
+
+func TestLogAndReturnErrorMetadata(t *testing.T) {
+	t.Parallel()
+
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	older, err := registry.ResolveOptions(
+		rules.ResolveOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"log-and-return-error": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.24",
+		},
+	)
+	if err != nil || len(older) != 0 {
+		t.Fatalf("go1.24 log-and-return-error selection = %#v, %v", older, err)
+	}
+	metadata, found := registry.Metadata("log-and-return-error")
+	if !found ||
+		metadata.DefaultSeverity != rules.SeverityWarn ||
+		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetSuspicious}) ||
+		metadata.MinimumGoVersion != "1.25" ||
+		metadata.Requirement != rules.RequireTypes ||
+		!reflect.DeepEqual(
+			metadata.NodeInterests,
+			[]rules.NodeKind{
+				rules.NodeBlockStmt,
+				rules.NodeCaseClause,
+				rules.NodeCommClause,
+			},
+		) ||
+		!reflect.DeepEqual(
+			metadata.Categories,
+			[]rules.Category{rules.CategorySuspicious, rules.CategoryMaintainability},
+		) ||
+		metadata.RunOnGenerated ||
+		metadata.RunDespiteTypeErrors ||
+		len(metadata.Fixes) != 0 {
+		t.Fatalf("log-and-return-error metadata = %#v, found = %v", metadata, found)
+	}
+}
+
+func TestLogAndReturnErrorRejectsMissingTypeInformation(t *testing.T) {
+	t.Parallel()
+
+	rule := rules.NewLogAndReturnErrorRule().(rules.TypesRule)
+	if findings, err := rule.RunTypes(nil, nil); err == nil || findings != nil {
+		t.Fatalf("RunTypes(nil, nil) = %#v, %v", findings, err)
+	}
+}
+
+func BenchmarkLogAndReturnErrorPackageAnalysis(b *testing.B) {
+	benchmarkPedanticExpressionRule(
+		b,
+		"log-and-return-error",
+		"package sample\nimport \"log\"\nfunc run(err error) error { if err != nil { log.Print(err); return err }; return nil }\n",
+	)
+}
