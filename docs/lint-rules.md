@@ -73,6 +73,7 @@ the documented compatibility policy.
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [finalizer-captures-object](#finalizer-captures-object)
 - [for-true-loop](#for-true-loop)
+- [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-error-without-return](#http-error-without-return)
@@ -3848,6 +3849,82 @@ for true {
 ```go
 for {
 	serve()
+}
+```
+
+## goroutine-test-termination
+
+detects FailNow, Fatal, and Skip calls in goroutines started by any function
+
+FailNow, Fatal, Fatalf, SkipNow, Skip, and Skipf on testing.T, testing.B, and testing.F stop only
+the goroutine that calls them, so calling them from a goroutine lets the test run on with invalid
+state. The go vet analyzer behind testing-goroutine-call only looks at goroutines started in
+functions that declare a *testing.T or *testing.B parameter. This rule reports the rest, as
+Staticcheck SA2002 does: goroutines started in helpers, methods, and fuzz targets, and calls through
+a receiver such as s.t.Fatal().
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a goroutine whose function is a function literal, a local function value, a function or
+  method declared in the same package, or a bound method value is followed, and only calls directly
+  in that function's body count; calls in nested function literals, further callees, and functions
+  of other packages are not followed.
+- A call testing-goroutine-call reports is left to it, so the two rules report each mistake once: a
+  call x.Method() with x a variable, in a package that imports testing, in a goroutine started
+  inside a function declaring a *testing.T or *testing.B parameter or outside any function
+  declaration, whose function the go vet analyzer resolves from syntax. With testing-goroutine-call
+  turned off, those calls are not reported.
+- A go statement inside a function that a test starts with go, such as go s.run() where run starts
+  its own goroutine, can be reported by both rules, because the go vet analyzer also reads nested
+  goroutines of the function it follows.
+- Goroutines started in the body of a range-over-func loop are not checked, because the loop body
+  becomes a synthetic function that SSA rules do not visit.
+- Calls through the testing.TB interface are not reported, because the callee is not static.
+- Each goroutine is reported once per method name, at the go statement.
+
+### Example: Report failures back to the test goroutine
+
+**Incorrect**
+
+```go
+func (s *suite) run() {
+	go func() {
+		if err := work(); err != nil {
+			s.t.Fatal(err)
+		}
+	}()
+}
+```
+
+**Correct**
+
+```go
+func (s *suite) run() {
+	errs := make(chan error, 1)
+	go func() { errs <- work() }()
+	if err := <-errs; err != nil {
+		s.t.Fatal(err)
+	}
 }
 ```
 

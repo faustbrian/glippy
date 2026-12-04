@@ -62,6 +62,7 @@ exported-api-documentation	default=warn	presets=restriction	tier=syntax	fixes=no
 failed-type-assertion-value	default=warn	presets=correctness	tier=ssa	fixes=none
 finalizer-captures-object	default=warn	presets=correctness	tier=ssa	fixes=none
 for-true-loop	default=warn	presets=style	tier=types	fixes=safe
+goroutine-test-termination	default=warn	presets=suspicious	tier=ssa	fixes=none
 goroutine-without-recover	default=warn	presets=restriction	tier=types	fixes=none
 http-canonical-header-key	default=warn	presets=suspicious	tier=types	fixes=none
 http-error-without-return	default=warn	presets=suspicious	tier=types	fixes=none

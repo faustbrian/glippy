@@ -542,7 +542,7 @@ this order, with fixtures adapted from Staticcheck's own tests.
 | Check | Candidate | Group | Status |
 | --- | --- | --- | --- |
 | SA4000 | `identical-operands` | suspicious | admitted, see [record](research/identical-operands-rule-admission-2026-12-04.md) |
-| SA2002 | `goroutine-test-termination` | suspicious | queued |
+| SA2002 | `goroutine-test-termination` | suspicious | admitted, see [record](research/goroutine-test-termination-rule-admission-2026-12-04.md) |
 | SA1001 | `invalid-template` | suspicious | admitted, see [record](research/invalid-template-rule-admission-2026-12-04.md) |
 | SA1002 | `invalid-time-parse-layout` | suspicious | admitted, see [record](research/invalid-time-parse-layout-rule-admission-2026-12-04.md) |
 | SA1005 | `exec-command-shell-string` | suspicious | admitted, see [record](research/exec-command-shell-string-rule-admission-2026-12-04.md) |
