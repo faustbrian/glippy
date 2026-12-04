@@ -82,6 +82,10 @@ packages = ["example.com/service/{package}/model"]
 types = ["sync.Mutex", "sync.RWMutex"]
 reason = "models are plain values"
 
+[[lint.policy.denied-modules]]
+module = "github.com/pkg/errors"
+reason = "use the standard errors package"
+
 [[lint.policy.backend-clients]]
 package = "database/sql"
 allowed-packages = ["example.com/service/internal/adapter/sql/..."]

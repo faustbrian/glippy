@@ -37,6 +37,7 @@ type Policy struct {
 	SensitiveSinks []SensitiveSinkPolicy `toml:"sensitive-sinks" json:"sensitive_sinks,omitempty"`
 	ForbiddenAPIs []ForbiddenAPIPolicy `toml:"forbidden-apis" json:"forbidden_apis,omitempty"`
 	ForbiddenTypes []ForbiddenTypePolicy `toml:"forbidden-types" json:"forbidden_types,omitempty"`
+	DeniedModules []DeniedModulePolicy `toml:"denied-modules" json:"denied_modules,omitempty"`
 	BackendClients []BackendClientPolicy `toml:"backend-clients" json:"backend_clients,omitempty"`
 	MutableGlobals []MutableGlobalPolicy `toml:"mutable-globals" json:"mutable_globals,omitempty"`
 	InterfaceProviderPackages []string `toml:"interface-provider-packages" json:"interface_provider_packages,omitempty"`
@@ -158,6 +159,13 @@ type ForbiddenAPIPolicy struct {
 type ForbiddenTypePolicy struct {
 	Packages []string `toml:"packages" json:"packages"`
 	Types []string `toml:"types" json:"types"`
+	Reason string `toml:"reason" json:"reason"`
+}
+
+// DeniedModulePolicy names a module that packages must not depend on and the
+// reason the report quotes.
+type DeniedModulePolicy struct {
+	Module string `toml:"module" json:"module"`
 	Reason string `toml:"reason" json:"reason"`
 }
 
