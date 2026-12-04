@@ -122,6 +122,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewRedundantTypeDeclarationRule(),
 		rules.NewStaticWorkerPoolRule(),
 		rules.NewStringRuneTruncationRule(),
+		rules.NewSleepInTestRule(),
 		rules.NewSubsumedConditionRule(),
 		rules.NewTautologicalComparisonRule(),
 		rules.NewSuspiciousRangeRule(),
