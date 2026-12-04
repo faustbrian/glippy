@@ -428,7 +428,7 @@ reusable `go-*` modules.
 | 5 | `test-failure-omits-value` | `assert_is_empty` | pedantic | 68 |
 | 6 | `if-as-logical-operator` | `ifs_as_logical_ops`, `needless_bool` | pedantic | 18 |
 | 7 | `manual-bit-length` | `manual_bit_width` | style | 1 |
-| 8 | `approximate-math-constant` | `approx_constant` | style | 1 |
+| 8 | `approximate-math-constant` | `approx_constant` | style | 1, a true positive in a test; admitted to style, see [record](research/approximate-math-constant-rule-admission-2026-12-04.md) |
 | 9 | `undocumented-must-call` | `undocumented_may_panic_call` | restriction | 1 production site |
 | 10 | `redundant-full-slice` | `unnecessary_as_slice` | style | near 0 once typed |
 | 11 | `empty-deprecation-notice` | `deprecated_attributes_without_note` | pedantic | 0 |
