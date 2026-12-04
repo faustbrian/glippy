@@ -9,7 +9,8 @@ completion", and its example replaced a spawn per item with
 preference from spf13's
 [go-skills](https://github.com/spf13/go-skills/blob/383c2f8/go/SKILL.md):
 start one goroutine per item under a bound, and don't use static worker
-pools. The [static-worker-pool record](static-worker-pool-rule-admission-2026-12-04.md)
+pools. The
+[static-worker-pool record](static-worker-pool-rule-admission-2026-12-04.md)
 admits the rule that reports such pools.
 
 The policy rule now recommends starting one goroutine per item under a
@@ -38,9 +39,9 @@ already get both diagnostics, as the overlap note says.
 
 A test runs the documented incorrect example through the analyzer with
 `max-static` 8 and checks that it is reported, and checks that the correct
-example starts no goroutine with a `go` statement and uses `SetLimit`. It also pins the new remediation, the
-`static-worker-pool` reference, and the absence of the old fixed-pool
-advice. Diagnostics do not change, so a hit run would match the one before
+example starts no goroutine with a `go` statement and uses `SetLimit`. It
+also pins the new remediation, the `static-worker-pool` reference, and the
+absence of the old fixed-pool advice. Diagnostics do not change, so a hit run would match the one before
 the change.
 
 ## Compatibility
