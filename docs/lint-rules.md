@@ -10,6 +10,7 @@ the documented compatibility policy.
 ## Rules
 
 - [almost-swapped](#almost-swapped)
+- [api/interface-placement](#apiinterface-placement)
 - [append-no-values](#append-no-values)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
@@ -21,6 +22,9 @@ the documented compatibility policy.
 - [context-cancel-leak](#context-cancel-leak)
 - [context-key](#context-key)
 - [context-todo](#context-todo)
+- [context/blocking-api-context](#contextblocking-api-context)
+- [context/no-background](#contextno-background)
+- [context/no-stored-context](#contextno-stored-context)
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
@@ -47,6 +51,8 @@ the documented compatibility policy.
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
 - [http-response-body-used-after-close](#http-response-body-used-after-close)
+- [http/client-timeout](#httpclient-timeout)
+- [http/no-default-client](#httpno-default-client)
 - [identical-branches](#identical-branches)
 - [ignored-append-result](#ignored-append-result)
 - [impossible-comparison](#impossible-comparison)
@@ -71,12 +77,17 @@ the documented compatibility policy.
 - [invalid-struct-tag](#invalid-struct-tag)
 - [invalid-test-signature](#invalid-test-signature)
 - [invalid-unmarshal-target](#invalid-unmarshal-target)
+- [lifecycle/no-constructor-goroutine](#lifecycleno-constructor-goroutine)
+- [lifecycle/no-global-goroutine](#lifecycleno-global-goroutine)
+- [lifecycle/no-init](#lifecycleno-init)
+- [lifecycle/no-process-control](#lifecycleno-process-control)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
 - [manual-min-max](#manual-min-max)
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
+- [missing-sum-type-case](#missing-sum-type-case)
 - [mixed-receiver-type](#mixed-receiver-type)
 - [must-use-result](#must-use-result)
 - [nan-comparison](#nan-comparison)
@@ -102,6 +113,9 @@ the documented compatibility policy.
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
+- [safety/no-mutable-global](#safetyno-mutable-global)
+- [security/no-unsafe](#securityno-unsafe)
+- [security/sensitive-sink](#securitysensitive-sink)
 - [self-assignment](#self-assignment)
 - [shadowed-error](#shadowed-error)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
@@ -188,6 +202,62 @@ right = left
 
 ```go
 left, right = right, left
+```
+
+## api/interface-placement
+
+Provider-owned interfaces couple consumers to abstractions they do not require.
+
+Provider-owned interfaces couple consumers to abstractions they do not require. Declare the smallest
+interface in the consuming package and accept it at the use site.
+
+Exported package-scope interfaces usable as runtime values are reported in the exact packages or
+trailing /... trees listed in interface-provider-packages. Overlapping entries are rejected. Move
+the smallest required interface to its consumer.
+
+golangci-lint ireturn keeps return-site interface policy and interfacebloat method-count thresholds;
+this rule owns configured declaration placement.
+
+Configured by [lint.policy] `interface-provider-packages`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Constraint-only interfaces, unexported interfaces, and local declarations are accepted.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Declare the interface where it is consumed
+
+**Incorrect**
+
+```go
+type Client interface { Call() } // in a provider package
+```
+
+**Correct**
+
+```go
+type client interface { Call() } // in the consumer
 ```
 
 ## append-no-values
@@ -765,6 +835,173 @@ result, err := load(context.TODO())
 
 ```go
 result, err := load(ctx)
+```
+
+## context/blocking-api-context
+
+Blocking APIs without context cannot propagate cancellation or deadlines.
+
+Blocking APIs without context cannot propagate cancellation or deadlines. Accept context.Context and
+propagate it through blocking operations.
+
+The exported functions or Type.Method symbols listed in blocking-functions on an exact
+[[lint.policy.packages]] entry must accept a context.
+
+Configured by [lint.policy] `packages`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the listed symbols are checked; other blocking functions are not inferred.
+- A trailing /... in a packages pattern is accepted but matches nothing for blocking-functions, and
+  unknown symbols are ignored.
+- A package that does not import context directly is reported even when a parameter uses another
+  package's alias of context.Context.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Accept the caller's context
+
+**Incorrect**
+
+```go
+func Load(id string) error
+```
+
+**Correct**
+
+```go
+func Load(ctx context.Context, id string) error
+```
+
+## context/no-background
+
+Replacing an available lifecycle with a root context loses cancellation and deadlines.
+
+Replacing an available lifecycle with a root context loses cancellation and deadlines. Propagate the
+caller context or create roots only in approved composition packages.
+
+context.Background, context.TODO, and context.WithoutCancel are resolved through type information,
+including aliases and dot imports. The exact composition-root packages listed in entrypoints may
+create root or detached contexts.
+
+The restriction rules context-background and context-todo report the same calls without package
+exemptions; enable either set, not both. go vet lostcancel remains authoritative for dropped
+cancellation functions.
+
+Configured by [lint.policy] `entrypoints`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the exact packages in entrypoints are exempt; package trees are not.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Propagate the caller's context
+
+**Incorrect**
+
+```go
+result, err := load(context.Background())
+```
+
+**Correct**
+
+```go
+result, err := load(ctx)
+```
+
+## context/no-stored-context
+
+Struct storage obscures who owns context cancellation and lifetime.
+
+Struct storage obscures who owns context cancellation and lifetime. Pass context through each
+operation instead of retaining it.
+
+Embedded, aliased, and context-compatible struct field types are checked. The exact reviewed
+packages listed in context-owners may retain a context.
+
+Configured by [lint.policy] `context-owners`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the exact packages in context-owners are exempt; package trees are not.
+- A package that does not import context directly is not checked, even when a field uses another
+  package's alias of context.Context.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Pass context per operation
+
+**Incorrect**
+
+```go
+type Service struct { ctx context.Context }
+```
+
+**Correct**
+
+```go
+func (Service) Load(ctx context.Context) error
 ```
 
 ## contradictory-condition
@@ -2128,6 +2365,120 @@ _, err = io.ReadAll(response.Body)
 response.Body.Close()
 ```
 
+## http/client-timeout
+
+HTTP clients without explicit positive timeouts can retain blocked operations and resources indefinitely.
+
+HTTP clients without explicit positive timeouts can retain blocked operations and resources
+indefinitely. Set Client.Timeout to a positive reviewed duration, or isolate an intentional
+streaming client in an approved package.
+
+Keyed http.Client literals with a missing or non-positive constant Timeout, new(http.Client), and
+zero-value client declarations are reported. Construct the client with its timeout; list reviewed
+streaming packages in http-timeout-exceptions.
+
+golangci-lint noctx remains authoritative for outbound request context and gosec G114 for HTTP
+server timeouts; this rule owns explicit http.Client timeout construction.
+
+Configured by [lint.policy] `http-timeout-exceptions`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Unkeyed literals are left to go vet; later assignments to Timeout are not modeled.
+- Only the exact packages in http-timeout-exceptions are exempt; package trees are not.
+- An element literal that omits its http.Client type makes the analyzer fail, as upstream.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Bound the client
+
+**Incorrect**
+
+```go
+client := &http.Client{}
+```
+
+**Correct**
+
+```go
+client := &http.Client{Timeout: 10 * time.Second}
+```
+
+## http/no-default-client
+
+Process-global HTTP defaults hide connection, timeout, and shutdown ownership.
+
+Process-global HTTP defaults hide connection, timeout, and shutdown ownership. Construct and inject
+an explicit http.Client and cloned transport with reviewed timeouts.
+
+http.DefaultClient and http.DefaultTransport are resolved as typed package variables. The exact
+ownership transfer http.DefaultTransport.(*http.Transport).Clone() is accepted.
+
+golangci-lint noctx remains authoritative for contextless HTTP convenience calls; this rule owns
+direct use of the shared globals.
+
+The rule has no [lint.policy] configuration. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Convenience functions such as http.Get are left to golangci-lint noctx.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Inject an owned client
+
+**Incorrect**
+
+```go
+response, err := http.DefaultClient.Do(request)
+```
+
+**Correct**
+
+```go
+response, err := client.Do(request)
+```
+
 ## identical-branches
 
 detects identical if and else branches
@@ -3302,6 +3653,226 @@ json.Unmarshal(data, value)
 json.Unmarshal(data, &value)
 ```
 
+## lifecycle/no-constructor-goroutine
+
+Constructors that start goroutines hide lifetime, shutdown, and error ownership from callers.
+
+Constructors that start goroutines hide lifetime, shutdown, and error ownership from callers. Start
+work explicitly after construction and expose cancellation, waiting, and error contracts.
+
+The constructor functions or Type.Method symbols listed for an exact package in constructors must
+not start goroutines. Directly executed flow is followed, including immediate and deferred function
+literals.
+
+Configured by [lint.policy] `constructors`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Stored or returned callbacks are ignored because their execution is not established.
+- Calls through named helpers and function literals passed to other calls are not followed.
+- A trailing /... in a constructors package is accepted but matches nothing, and unknown symbols are
+  ignored.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Start work explicitly after construction
+
+**Incorrect**
+
+```go
+func New() *Worker { go run(); return &Worker{} }
+```
+
+**Correct**
+
+```go
+func New() *Worker { return &Worker{} }
+```
+
+## lifecycle/no-global-goroutine
+
+Goroutines started during package initialization have no caller-visible lifetime, shutdown, or error owner.
+
+Goroutines started during package initialization have no caller-visible lifetime, shutdown, or error
+owner. Move startup behind explicit construction or Start and expose cancellation, waiting, and
+error contracts.
+
+The analyzer follows only code proven to execute directly from package-level variable initializers,
+including immediately invoked and deferred function literals.
+
+The rule has no [lint.policy] configuration. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Stored callbacks and calls through named helpers are not followed.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Start work explicitly
+
+**Incorrect**
+
+```go
+var ready = func() bool { go serve(); return true }()
+```
+
+**Correct**
+
+```go
+var callback = func() { go serve() }
+```
+
+## lifecycle/no-init
+
+Package init hides ordering, failure, and lifecycle ownership.
+
+Package init hides ordering, failure, and lifecycle ownership. Expose an explicit constructor called
+by the composition root.
+
+Every package init function is reported outside the exact reviewed packages listed in init-packages.
+Move the work into an explicit constructor invoked by the composition root.
+
+Configured by [lint.policy] `init-packages`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the exact packages in init-packages are exempt; package trees are not.
+- Any function named init is reported, including a method named init.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Construct explicitly
+
+**Incorrect**
+
+```go
+func init() { register() }
+```
+
+**Correct**
+
+```go
+func NewRegistry() *Registry { return register() }
+```
+
+## lifecycle/no-process-control
+
+Library process termination bypasses caller-owned error handling and cleanup.
+
+Library process termination bypasses caller-owned error handling and cleanup. Return a classified
+error and let an approved entrypoint terminate the process.
+
+panic, the log.Fatal variants, and os.Exit are detected semantically outside the exact packages
+listed in entrypoints. Return a classified error and let the approved process entrypoint choose the
+exit code after cleanup.
+
+The restriction rules direct-panic and process-exit report the same calls without package
+exemptions; enable either set, not both.
+
+Configured by [lint.policy] `entrypoints`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the exact packages in entrypoints are exempt; package trees are not.
+- Only direct calls are reported: calls through a function value, log.Panic, runtime.Goexit, and
+  syscall.Exit are not.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Return the failure to the caller
+
+**Incorrect**
+
+```go
+log.Fatal(err)
+```
+
+**Correct**
+
+```go
+return fmt.Errorf("load: %w", err)
+```
+
 ## lock-held-across-blocking-call
 
 detects known blocking calls made while a sync lock is held
@@ -3644,6 +4215,73 @@ default:
 switch direction {
 case North, South:
 case East, West:
+}
+```
+
+## missing-sum-type-case
+
+detects type switches that do not name every variant of a sealed sum type
+
+Go has no closed sum type, but an interface with an unexported method can only be implemented in its
+own package. A //sumtype:decl comment on such a sealed interface declares its variants to be every
+named type in that package implementing it. This restriction rule requires a type switch on the
+interface to name every variant, so adding one fails each switch that does not handle it. A default
+clause does not count unless default-signifies-exhaustive is enabled, and then not when its only
+statement is a panic call. It follows alecthomas/go-check-sumtype and also reports //sumtype:decl
+comments on declarations that cannot be sum types.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `default-signifies-exhaustive` (`boolean`; optional, default `false`): treat a type switch with a
+  non-panicking default clause as exhaustive
+- `include-shared-interfaces` (`boolean`; optional, default `false`): let a case on an interface
+  cover every variant that implements it
+
+### Known limitations
+
+- A sum type declared in another package is known only through a direct import of that package, as
+  upstream.
+- Variants are the non-generic named types of the declaring package; interface variants are never
+  required.
+- Findings in generated files and packages with type errors are excluded. Declarations in generated
+  files still count, but a package made only of generated files exports no declarations while it is
+  itself selected for linting, so its sum types are checked only when it is analyzed as a
+  dependency.
+
+### Example: Name every variant of a sealed interface
+
+**Incorrect**
+
+```go
+//sumtype:decl
+type Shape interface{ isShape() }
+
+switch shape.(type) {
+case Circle:
+}
+```
+
+**Correct**
+
+```go
+switch shape.(type) {
+case Circle:
+case Square:
 }
 ```
 
@@ -5026,6 +5664,178 @@ file, err := os.Open(path)
 if err != nil { return err }
 _, err = file.Read(buffer)
 file.Close()
+```
+
+## safety/no-mutable-global
+
+Composite package variables hide shared ownership and mutable process state.
+
+Composite package variables hide shared ownership and mutable process state. Construct the state
+explicitly and inject its owner into dependent components.
+
+Package variables whose effective type is a pointer, slice, map, channel, function, non-error
+interface, struct, array, or unsafe.Pointer are reported in the exact packages or trailing /...
+trees listed in mutable-globals; overlapping entries are rejected. Scalars, constants, and variables
+of the predeclared error type are accepted; sentinels of other error types are reported.
+
+golangci-lint gochecknoglobals owns a blanket style prohibition; disable it for packages governed by
+this rule to avoid duplicate diagnostics.
+
+Configured by [lint.policy] `mutable-globals`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule is inactive until mutable-globals lists a package.
+- It does not decide whether a composite value is actually mutated at runtime.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Inject shared state
+
+**Incorrect**
+
+```go
+var clients = map[string]*Client{}
+```
+
+**Correct**
+
+```go
+var defaultPort = 443
+```
+
+## security/no-unsafe
+
+Unsafe, cgo, and linkname bypass Go safety boundaries.
+
+Unsafe, cgo, and linkname bypass Go safety boundaries. Use a safe Go API or isolate the operation in
+an approved package.
+
+Imports of unsafe and cgo and go:linkname directives are reported. Isolate a required bridge behind
+a narrow, reviewed suppression.
+
+gosec G103 may remain enabled as advisory detail on individual unsafe calls; this rule owns the
+policy prohibition.
+
+The rule has no [lint.policy] configuration. Owner: platform-security.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule reports the import or directive, not each unsafe operation.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Use a safe representation API
+
+**Incorrect**
+
+```go
+import "unsafe"
+```
+
+**Correct**
+
+```go
+import "encoding/binary"
+```
+
+## security/sensitive-sink
+
+Sensitive typed values can leak through logs, telemetry, errors, formatting, and URLs.
+
+Sensitive typed values can leak through logs, telemetry, errors, formatting, and URLs. Pass an
+explicitly redacted representation or remove the value from the configured sink.
+
+Configure exact sensitive-types and sink callables with zero-based arguments or variadic-from; the
+rule reports nothing until both are set. Pointers, arrays, slices, and maps of configured types keep
+the evidence; messages number arguments from 1.
+
+gosec G101 remains authoritative for hardcoded credentials; this rule owns typed values flowing into
+configured sinks.
+
+Configured by [lint.policy] `sensitive-types` and `sensitive-sinks`. Owner: platform-security.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An explicit conversion to an unannotated type removes the evidence; expose reviewed redaction APIs
+  instead.
+- Structs that only reference a configured type are not themselves sensitive.
+- Values held in interfaces and calls through function values are not tracked.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Log an explicit representation
+
+**Incorrect**
+
+```go
+slog.Any("token", token) // with Token and slog.Any configured
+```
+
+**Correct**
+
+```go
+slog.String("token", token.Redacted())
 ```
 
 ## self-assignment

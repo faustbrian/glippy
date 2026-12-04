@@ -1,4 +1,5 @@
 almost-swapped	default=warn	presets=suspicious	tier=types	fixes=none
+api/interface-placement	default=warn	presets=policy	tier=types	fixes=none
 append-no-values	default=warn	presets=correctness	tier=types	fixes=none
 atomic-update-assignment	default=warn	presets=correctness	tier=types	fixes=none
 bad-bit-mask	default=warn	presets=correctness	tier=types	fixes=none
@@ -10,6 +11,9 @@ context-background	default=warn	presets=restriction	tier=types	fixes=none
 context-cancel-leak	default=warn	presets=correctness	tier=control-flow	fixes=none
 context-key	default=warn	presets=suspicious	tier=types	fixes=none
 context-todo	default=warn	presets=restriction	tier=types	fixes=none
+context/blocking-api-context	default=warn	presets=policy	tier=types	fixes=none
+context/no-background	default=warn	presets=policy	tier=types	fixes=none
+context/no-stored-context	default=warn	presets=policy	tier=types	fixes=none
 contradictory-condition	default=warn	presets=correctness	tier=types	fixes=none
 copied-lock	default=warn	presets=correctness	tier=types	fixes=none
 dangerous-remove-all	default=warn	presets=suspicious	tier=ssa	fixes=none
@@ -36,6 +40,8 @@ http-canonical-header-key	default=warn	presets=suspicious	tier=types	fixes=none
 http-response-before-error	default=warn	presets=correctness	tier=types	fixes=none
 http-response-body-not-closed	default=warn	presets=suspicious	tier=control-flow	fixes=none
 http-response-body-used-after-close	default=warn	presets=suspicious	tier=control-flow	fixes=none
+http/client-timeout	default=warn	presets=policy	tier=types	fixes=none
+http/no-default-client	default=warn	presets=policy	tier=types	fixes=none
 identical-branches	default=warn	presets=suspicious,pedantic	tier=syntax	fixes=none
 ignored-append-result	default=warn	presets=suspicious	tier=types	fixes=none
 impossible-comparison	default=warn	presets=correctness	tier=types	fixes=none
@@ -60,12 +66,17 @@ invalid-strconv-argument	default=warn	presets=correctness	tier=types	fixes=none
 invalid-struct-tag	default=warn	presets=correctness	tier=types	fixes=none
 invalid-test-signature	default=warn	presets=correctness	tier=types	fixes=none
 invalid-unmarshal-target	default=warn	presets=correctness	tier=types	fixes=none
+lifecycle/no-constructor-goroutine	default=warn	presets=policy	tier=types	fixes=none
+lifecycle/no-global-goroutine	default=warn	presets=policy	tier=types	fixes=none
+lifecycle/no-init	default=warn	presets=policy	tier=types	fixes=none
+lifecycle/no-process-control	default=warn	presets=policy	tier=types	fixes=none
 lock-held-across-blocking-call	default=warn	presets=suspicious	tier=control-flow	fixes=none
 lock-not-released	default=warn	presets=suspicious	tier=control-flow	fixes=none
 loop-capture	default=warn	presets=correctness	tier=types	fixes=none
 manual-min-max	default=warn	presets=pedantic	tier=types	fixes=none
 missing-enum-map-key	default=warn	presets=restriction	tier=types	fixes=none
 missing-enum-switch-case	default=warn	presets=restriction	tier=types	fixes=none
+missing-sum-type-case	default=warn	presets=restriction	tier=types	fixes=none
 mixed-receiver-type	default=warn	presets=pedantic	tier=types	fixes=none
 must-use-result	default=warn	presets=correctness	tier=control-flow	fixes=none
 nan-comparison	default=warn	presets=correctness	tier=types	fixes=none
@@ -91,6 +102,9 @@ redundant-type-declaration	default=warn	presets=pedantic	tier=types	fixes=safe
 regexp-compile-in-loop	default=warn	presets=performance	tier=types	fixes=none
 resource-not-closed	default=warn	presets=suspicious	tier=control-flow	fixes=none
 resource-used-after-close	default=warn	presets=nursery	tier=control-flow	fixes=none
+safety/no-mutable-global	default=warn	presets=policy	tier=types	fixes=none
+security/no-unsafe	default=warn	presets=policy	tier=types	fixes=none
+security/sensitive-sink	default=warn	presets=policy	tier=types	fixes=none
 self-assignment	default=warn	presets=correctness	tier=types	fixes=suggestion
 shadowed-error	default=warn	presets=suspicious	tier=types	fixes=none
 sql-transaction-not-completed	default=warn	presets=correctness	tier=control-flow	fixes=none
