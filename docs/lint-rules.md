@@ -79,6 +79,7 @@ the documented compatibility policy.
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
 - [ineffective-assignment](#ineffective-assignment)
 - [ineffective-break](#ineffective-break)
+- [ineffective-recover](#ineffective-recover)
 - [ineffective-url-query-mutation](#ineffective-url-query-mutation)
 - [ineffective-value-receiver-assignment](#ineffective-value-receiver-assignment)
 - [inefficient-io-string-write](#inefficient-io-string-write)
@@ -140,6 +141,7 @@ the documented compatibility policy.
 - [pooled-value-escape](#pooled-value-escape)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
+- [query-in-loop](#query-in-loop)
 - [read-before-finalize](#read-before-finalize)
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-closure](#redundant-closure)
@@ -168,6 +170,7 @@ the documented compatibility policy.
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
+- [test-context-not-t-context](#test-context-not-t-context)
 - [test-failure-omits-value](#test-failure-omits-value)
 - [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
@@ -193,6 +196,7 @@ the documented compatibility policy.
 - [unnecessary-sprintf](#unnecessary-sprintf)
 - [unreachable-code](#unreachable-code)
 - [unsafe-host-port](#unsafe-host-port)
+- [unused-identifier](#unused-identifier)
 - [unused-result](#unused-result)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
@@ -4036,6 +4040,61 @@ for {
 }
 ```
 
+## ineffective-recover
+
+detects recover calls in function literals that run in place or in a new goroutine
+
+recover stops a panic only when a deferred function calls it directly. In a function literal that is
+invoked in place or started with go, recover always returns nil, whether it is called directly or
+deferred as defer recover(), because the literal is not deferred: called directly, recover is not
+called by a deferred function, and deferred, it runs before the panic is visible to it. go recover()
+runs in a new goroutine and never sees the panic. The panic keeps unwinding and crashes the program
+even though the code looks like it handles it. Effective Go states that recover is only useful
+inside deferred functions, and the specification makes the return value nil whenever recover was not
+called directly by a deferred function.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A recover call or defer recover() in a named function or method is not reported, because the
+  function may be deferred by name elsewhere, so defer recover() directly in main is not reported.
+- A recover call in a function literal that is stored, passed as an argument, or returned is not
+  reported, because the literal may be deferred later.
+- No fix is offered because moving the recover call into the deferred function can change which
+  panics are stopped.
+
+### Example: Call recover directly in the deferred function
+
+**Incorrect**
+
+```go
+defer func() { handle := func() { if r := recover(); r != nil { log.Print(r) } }; handle() }()
+```
+
+**Correct**
+
+```go
+defer func() { if r := recover(); r != nil { log.Print(r) } }()
+```
+
 ## ineffective-url-query-mutation
 
 detects mutations of temporary URL query values
@@ -7409,6 +7468,68 @@ log.Fatalf("serve: %v", err)
 return fmt.Errorf("serve: %w", err)
 ```
 
+## query-in-loop
+
+detects database queries issued once per loop iteration
+
+A database query inside a loop costs one network round trip per iteration: the N+1 query pattern.
+Latency and database load then grow with the size of the input, and a list that is small in tests
+can be large in production. One query that handles the whole set, such as WHERE id = ANY($1), a
+multi-row INSERT, COPY, or a pgx.Batch, does the same work in one round trip.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct calls of Query, QueryContext, QueryRow, QueryRowContext, Exec, and ExecContext on
+  database/sql DB, Tx, and Stmt, the Context variants on database/sql Conn, and Query, QueryRow, and
+  Exec on pgx v5 Conn and Tx and pgxpool Pool, Conn, and Tx are recognized; queries made through
+  wrappers, interfaces declared elsewhere, method expressions, or other libraries are not.
+- Loops with a statically small bound are not reported: ranges over composite literals, arrays,
+  integer constants, and package-level variables, and counter loops that start at an integer
+  constant and compare the counter with another integer constant at most 100 away. Retry loops with
+  a run-time bound, migrations over a dynamic statement list, and other loops whose size is known
+  only at run time are still reported.
+- Worker loops are not reported when they range over a channel or have no condition; polling loops
+  with a condition, such as for ctx.Err() == nil, are still reported.
+- A query inside a function literal is reported only when the literal is called where it appears,
+  outside go and defer statements; other literals may run elsewhere.
+- No fix is offered because batching changes the query and its error handling.
+
+### Example: Load the whole set in one query
+
+**Incorrect**
+
+```go
+for _, id := range ids {
+	row := db.QueryRowContext(ctx, "SELECT name FROM users WHERE id = $1", id)
+	// scan row
+}
+```
+
+**Correct**
+
+```go
+rows, err := db.QueryContext(ctx, "SELECT id, name FROM users WHERE id = ANY($1)", ids)
+```
+
 ## read-before-finalize
 
 detects buffer reads evaluated before the writer filling the buffer is closed or flushed
@@ -9021,6 +9142,66 @@ pool.Put(bytes.Buffer{})
 pool.Put(&bytes.Buffer{})
 ```
 
+## test-context-not-t-context
+
+detects context.Background and context.TODO in tests that can use t.Context
+
+Since Go 1.24, testing.T, testing.B, testing.F, and testing.TB provide a Context method whose
+context is canceled just before the test's cleanup functions run. A test that starts work with
+context.Background or context.TODO instead gives that work no cancellation tied to the test, so
+goroutines and requests it starts can outlive the test and leak into the next one. The Google style
+guide asks tests to use the test's context.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked, and only calls inside a function or function literal that can see
+  a named *testing.T, *testing.B, *testing.F, or testing.TB parameter.
+- Calls inside a cleanup callback, a function literal passed to a testing Cleanup method directly or
+  through a local variable, are not reported, nor are calls whose result is stored in a context
+  variable, or a context derived from it, that such a callback in the same test uses, because the
+  test's context is canceled before cleanup runs.
+- Code that runs during cleanup but is not recognized as such is still reported: a helper called
+  from a cleanup callback, a teardown closure returned by another function, and a context stored in
+  a struct field or passed into a client that cleanup uses. The help says to use the test's context
+  unless the code runs during cleanup.
+- Past a function whose testing parameter is blank or unnamed, and for a *testing.F seen from inside
+  a function literal, where F.Context panics in the fuzz target, nothing is reported.
+- No fix is offered because the test's context is canceled when the test ends, which changes
+  behavior for work that must outlive it.
+
+### Example: Use the test's context
+
+**Incorrect**
+
+```go
+func TestFetch(t *testing.T) { item, err := client.Fetch(context.Background(), "id") }
+```
+
+**Correct**
+
+```go
+func TestFetch(t *testing.T) { item, err := client.Fetch(t.Context(), "id") }
+```
+
 ## test-failure-omits-value
 
 detects test failures for unexpected non-empty values that do not show the value
@@ -10376,6 +10557,74 @@ net.Dial("tcp", fmt.Sprintf("%s:%d", host, port))
 
 ```go
 net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+```
+
+## unused-identifier
+
+detects unexported functions, methods, types, fields, constants, and variables that nothing uses
+
+An unexported function, method, type, struct field, constant, or package variable that nothing in
+its package or the package's tests uses is dead code. It still has to be read, compiled, and
+maintained, and it often hides a missing call or an unfinished refactor. The rule follows
+Staticcheck's U1000 semantics: exported identifiers are used, methods that implement an interface
+seen in the package are used by their type, reading or writing a field uses it, one used constant
+keeps its whole constant group, and code in generated files counts as used.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only uses inside the package and its in-package and external tests count; code reached only
+  through reflection, assembly, or a go:linkname directive in another package is reported.
+- Uses in files the current build tags exclude, such as integration tests behind a tag, are not
+  seen, so code used only there is reported.
+- Package variables are used only when read, or when written while declared in a test file; a
+  variable that is only ever assigned, such as a non-test benchmark sink, is reported.
+- Type parameters are treated as used, as Staticcheck does, because a generic declaration may need a
+  parameter only to constrain its callers.
+- A method whose signature, or the interface method's, mentions a type parameter counts as
+  implementing that interface method by name, so some unused methods of generic types or behind
+  generic interfaces are not reported.
+- Functions whose doc comment has a cgo //export directive count as used even outside cgo files, and
+  any function or method named init, or named main in a main package, counts as used, as in
+  Staticcheck.
+- No fix is offered because removing a declaration can change behavior through initializers and may
+  be only part of the intended cleanup.
+
+### Example: Remove an unused helper
+
+**Incorrect**
+
+```go
+func parse(raw string) int { return len(raw) }
+func legacyParse(raw string) int { return 0 }
+
+func Run(raw string) int { return parse(raw) }
+```
+
+**Correct**
+
+```go
+func parse(raw string) int { return len(raw) }
+
+func Run(raw string) int { return parse(raw) }
 ```
 
 ## unused-result

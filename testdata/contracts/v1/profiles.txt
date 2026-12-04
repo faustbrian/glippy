@@ -240,6 +240,7 @@ rule impossible-comparison: warn (profile strict)
 rule impossible-interface-nil-comparison: warn (profile strict)
 rule impossible-type-assertion: warn (profile strict)
 rule ineffective-break: warn (profile strict)
+rule ineffective-recover: warn (profile strict)
 rule ineffective-url-query-mutation: warn (profile strict)
 rule ineffective-value-receiver-assignment: warn (profile strict)
 rule inefficient-io-string-write: warn (profile strict)
@@ -328,8 +329,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/118
-type errors: enabled rules eligible=5/118
+generated files: readable; writes refused; enabled rules eligible=0/119
+type errors: enabled rules eligible=5/119
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -399,6 +400,7 @@ rule impossible-interface-nil-comparison: warn (profile pedantic)
 rule impossible-type-assertion: warn (profile pedantic)
 rule inconsistent-receiver-name: warn (profile pedantic)
 rule ineffective-break: warn (profile pedantic)
+rule ineffective-recover: warn (profile pedantic)
 rule ineffective-url-query-mutation: warn (profile pedantic)
 rule ineffective-value-receiver-assignment: warn (profile pedantic)
 rule inefficient-io-string-write: warn (profile pedantic)
@@ -468,6 +470,7 @@ rule subsumed-condition: warn (profile pedantic)
 rule suspicious-range: warn (profile pedantic)
 rule suspicious-string-conversion: warn (profile pedantic)
 rule sync-pool-non-pointer: warn (profile pedantic)
+rule test-context-not-t-context: warn (profile pedantic)
 rule test-failure-omits-value: warn (profile pedantic)
 rule testing-goroutine-call: warn (profile pedantic)
 rule time-duration-unit: warn (profile pedantic)
@@ -504,8 +507,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/142
-type errors: enabled rules eligible=5/142
+generated files: readable; writes refused; enabled rules eligible=0/144
+type errors: enabled rules eligible=5/144
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
