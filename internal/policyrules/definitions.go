@@ -5,6 +5,7 @@ import (
 
 	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/forbiddentype"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/backenderror"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/blockingcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/cleanupownership"
@@ -218,6 +219,40 @@ var definitions = []definition{
 		limitations: []string{
 			"A direction is enforced only when both packages are classified for that dimension.",
 		},
+	},
+	{
+		rule: packagelayout.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return packagelayout.New(configured.PackageLayouts)
+		},
+		policyKeys: []string{"package-layouts"},
+		owner: "platform-architecture",
+		overlaps: "architecture/import-boundary owns what a package may import; this rule owns " +
+			"which files and subpackages a package has and what its files contain.",
+		documentation: "Each package-layouts entry names a package pattern, as in forbidden-types, " +
+			"and the layout of matching packages. required-files lists file-name patterns, in " +
+			"path.Match syntax, that must each match a Go file of the package. A closed layout " +
+			"also reports every Go file that matches neither required-files nor optional-files, " +
+			"and every direct subpackage whose name matches no subpackages pattern; the " +
+			"unexpected subpackage reports itself. Each contents entry selects files by pattern " +
+			"and lists text each must contain (require) or must not contain (deny). In every " +
+			"file, subpackage, and text value, {package} stands for the segment the pattern " +
+			"captured.",
+		example: rules.Example{
+			Title: "Keep domain packages to their agreed files",
+			Incorrect: "// example.com/app/users holds users.go and helpers.go\n" +
+				"// under pattern example.com/app/{package},\n" +
+				"// required-files [\"{package}.go\"], closed = true",
+			Correct: "// example.com/app/users holds users.go only",
+		},
+		limitations: []string{
+			"Missing required subpackages are not reported, because a package's analysis does not " +
+				"list its directory; only unexpected subpackages of a closed layout are.",
+			"Only Go files the analysis compiles are checked: test files, files excluded by build " +
+				"constraints, and non-Go files are neither required nor reported.",
+			"A pattern names whole path segments, so * and {package} match exactly one segment.",
+		},
+		native: true,
 	},
 	{
 		rule: blockingcontext.Rule,

@@ -106,6 +106,22 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 				Reason: "models are plain values",
 			},
 		},
+		PackageLayouts: []policy.PackageLayoutPolicy{
+			{
+				Pattern: "example.com/service/{package}",
+				RequiredFiles: []string{"{package}.go"},
+				OptionalFiles: []string{"doc.go"},
+				Subpackages: []string{"model", "storage"},
+				Closed: true,
+				Contents: []policy.PackageLayoutContentPolicy{
+					{
+						Files: "{package}.go",
+						Require: []string{"// Package {package}"},
+						Deny: []string{"database/sql"},
+					},
+				},
+			},
+		},
 		BackendClients: []policy.BackendClientPolicy{
 			{
 				Package: "database/sql",
