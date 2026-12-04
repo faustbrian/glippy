@@ -42,8 +42,8 @@ func (manualTrimRule) Metadata() Metadata {
 			"Only an if statement without an init statement or else branch, that is not itself an else branch, and whose body is exactly one = assignment to the checked operand is reported.",
 			"Operands must be the same variables, constants, field selections, index expressions, or literals in the check and the body; calls and other expressions are not compared.",
 			"A slice offset written as an integer literal is accepted only when the strings prefix or suffix is a string literal of that length.",
-			"A HasPrefix or HasSuffix check guarding a TrimPrefix or TrimSuffix call is not reported, because the modernize rule's stringscutprefix analyzer reports that form and suggests strings.CutPrefix or CutSuffix instead.",
-			"An assignment to a map element is reported without a fix, because the unconditional assignment would add the key when the check fails.",
+			"A HasPrefix or HasSuffix check guarding a TrimPrefix or TrimSuffix call is not reported; the modernize rule's stringscutprefix analyzer reports that form and suggests strings.CutPrefix or CutSuffix instead, so it is reported only when modernize is enabled.",
+			"The fixed statement always assigns, so a fix is offered only when the target is a local variable or parameter that no function literal uses from outside and whose address is never taken; fields, slice and map elements, package variables, and shared locals are reported without a fix, because the unconditional write could add a map key or race with a concurrent reader.",
 			"bytes.Contains guarding bytes.Replace is reported without a fix, because bytes.Replace always returns a copy and the unconditional call would stop the slice from sharing its original backing array.",
 			"strings.Contains guarding strings.Replace is reported without a fix when the replacement or count argument is not a constant or variable, because the unconditional call would evaluate it when the check fails.",
 			"A diagnostic has no automatic fix when replacing the if statement would discard a comment.",
@@ -102,7 +102,7 @@ func (manualTrimRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, err
 		Range: conditionRange,
 		Help: match.function + " returns its argument unchanged when the check fails",
 	}
-	if !match.fixable || manualTrimMapElement(info, assignment.Lhs[0]) {
+	if !match.fixable || !manualTrimUnsharedLocal(ctx, assignment.Lhs[0]) {
 		return []Finding{finding}, nil
 	}
 	return manualTrimFix(ctx, statement, statementRange, assignment, guard, match, finding), nil
@@ -283,15 +283,81 @@ func manualTrimEvaluationFree(info *types.Info, expression ast.Expr) bool {
 	}
 }
 
-// manualTrimMapElement reports whether the assignment target is a map
-// element, which an unconditional assignment would create.
-func manualTrimMapElement(info *types.Info, target ast.Expr) bool {
-	index, _ := ast.Unparen(target).(*ast.IndexExpr)
-	if index == nil {
+// manualTrimUnsharedLocal reports whether the assignment target is a
+// local variable or parameter that only its own function reads, so writing
+// its unchanged value back cannot be observed.
+func manualTrimUnsharedLocal(ctx *TypesContext, target ast.Expr) bool {
+	identifier, _ := ast.Unparen(target).(*ast.Ident)
+	if identifier == nil {
 		return false
 	}
-	_, isMap := types.Unalias(info.TypeOf(index.X)).Underlying().(*types.Map)
-	return isMap
+	variable, _ := ctx.Info().Uses[identifier].(*types.Var)
+	return variable != nil &&
+		variable.Parent() != variable.Pkg().Scope() &&
+		!manualTrimSharedVariables(ctx)[variable]
+}
+
+// manualTrimSharedVariables returns the variables of the file that a
+// function literal uses from outside, whose address is taken, or whose
+// method is selected, since another goroutine may then read them.
+func manualTrimSharedVariables(ctx *TypesContext) map[*types.Var]bool {
+	return ctx.memoized(
+		"manual-trim-shared-variables",
+		func() any {
+			return collectManualTrimSharedVariables(ctx.Info(), ctx.Syntax())
+		},
+	).(map[*types.Var]bool)
+}
+
+func collectManualTrimSharedVariables(info *types.Info, file *ast.File) map[*types.Var]bool {
+	shared := make(map[*types.Var]bool)
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			var operand ast.Expr
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				markManualTrimCapturedVariables(info, node, shared)
+			case *ast.UnaryExpr:
+				if node.Op == token.AND {
+					operand = node.X
+				}
+			case *ast.SelectorExpr:
+				if selection := info.Selections[node];
+					selection != nil && selection.Kind() != types.FieldVal {
+					operand = node.X
+				}
+			}
+			identifier, _ := ast.Unparen(operand).(*ast.Ident)
+			if variable, ok := info.Uses[identifier].(*types.Var); ok {
+				shared[variable] = true
+			}
+			return true
+		},
+	)
+	return shared
+}
+
+// markManualTrimCapturedVariables marks the variables that the function
+// literal uses but that are declared outside it.
+func markManualTrimCapturedVariables(
+	info *types.Info,
+	literal *ast.FuncLit,
+	shared map[*types.Var]bool,
+) {
+	ast.Inspect(
+		literal.Body,
+		func(node ast.Node) bool {
+			identifier, _ := node.(*ast.Ident)
+			variable, ok := info.Uses[identifier].(*types.Var)
+			if ok &&
+				(variable.Pos() < literal.Pos() ||
+					variable.Pos() >= literal.End()) {
+				shared[variable] = true
+			}
+			return true
+		},
+	)
 }
 
 // manualTrimElseBranches returns the if statements of the file that are

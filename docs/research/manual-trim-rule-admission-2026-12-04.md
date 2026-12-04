@@ -59,7 +59,11 @@ assignments, extra statements in the body, an else branch, an init
 statement, an else-if chain, a negated check, a shadowed `len`, calls as
 operands, a multi-valued call as the check's arguments, `EqualFold`,
 `ReplaceAll`, `Replace` of a different substring or value, and `bytes`
-slicing with an integer literal offset.
+slicing with an integer literal offset. Positive fixtures without a fix
+cover map elements, including a map whose type is a type parameter,
+fields, slice elements, a package variable, a local captured by a deferred
+function literal, a local whose address is taken, and a local whose method
+is called.
 
 The guarded `TrimPrefix`, `TrimSuffix` and `TrimRight` forms also do not
 report. A dedicated test runs this rule with `modernize`,
@@ -70,11 +74,19 @@ finding and that no two report the same statement.
 ## False-Positive Boundary
 
 Every report is a statement with the same result as the unconditional call.
-Staticcheck also reports a `HasPrefix` or `HasSuffix` check guarding the
-matching `TrimPrefix` or `TrimSuffix` call; Glippy leaves that form to the
-modernize rule so the two rules never give conflicting advice or
-overlapping fixes for one statement. This is the only deliberate difference
-in reported positives.
+There are two deliberate differences from Staticcheck in reported
+positives:
+
+- Staticcheck also reports a `HasPrefix` or `HasSuffix` check guarding the
+  matching `TrimPrefix` or `TrimSuffix` call. Glippy leaves that form to the
+  modernize rule, so the two rules never give conflicting advice or
+  overlapping fixes for one statement. The form is therefore reported only
+  when `modernize` is enabled, which the curated strict and pedantic
+  profiles do not do.
+- Staticcheck compares operands syntactically, so it also matches operands
+  such as `x[i+1]` or `(*r).name`. Glippy compares only variables,
+  constants, field selections, index expressions of those, and literals,
+  and does not report the rest.
 
 ## Preset
 
@@ -95,11 +107,19 @@ The safe fix `use-unconditional-trim` replaces the whole if statement with
 the assignment target and the check's arguments with the package qualifier
 as written, or, for the `Replace` form, with the body's assignment as
 written. Every operand is free of calls, and the check had already
-evaluated it, so the fixed statement evaluates the same values. The fix is
-not offered, and the diagnostic is kept, when:
+evaluated it, so the fixed statement evaluates the same values. The fixed
+statement always assigns, where the original assigned only when the check
+succeeded, so the fix is offered only when that extra write of an unchanged
+value cannot be observed. The fix is not offered, and the diagnostic is
+kept, when:
 
-- the target is a map element, because the unconditional assignment would
-  add the key, or panic on a nil map, when the check fails;
+- the target is not a local variable or parameter: a map element, where
+  the write would add the key or panic on a nil map, and a field, slice
+  element or package variable, where the write could race with a
+  concurrent reader;
+- the target is a local that a function literal uses from outside, whose
+  address is taken, or whose method is selected, since another goroutine
+  may read it;
 - the form is `bytes.Contains` guarding `bytes.Replace`, because
   `bytes.Replace` always returns a copy, so the slice would stop sharing its
   backing array when the check fails;
@@ -110,13 +130,9 @@ not offered, and the diagnostic is kept, when:
 - any comment outside the kept assignment lies inside the statement, which
   makes the fix withheld for comments.
 
-The fixed statement always assigns, where the original assigned only when
-the check succeeded; for a variable, field or slice element that writes the
-same value back, which no single-goroutine program can observe.
-
-A scratch program covering every fixable form, including a generic
-`~[]byte` operand, a defined byte slice type, slice elements, fields
-through a pointer and the literal offsets, printed the same output on a
+A scratch program covering every form, including a generic `~[]byte`
+operand, a defined byte slice type, slice elements, fields through a
+pointer and the literal offsets, printed the same output on a
 grid of inputs before and after `glippy lint --fix`, and the fixed program
 passed `go vet`.
 

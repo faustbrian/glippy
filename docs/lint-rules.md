@@ -6232,11 +6232,13 @@ None.
   in the check and the body; calls and other expressions are not compared.
 - A slice offset written as an integer literal is accepted only when the strings prefix or suffix is
   a string literal of that length.
-- A HasPrefix or HasSuffix check guarding a TrimPrefix or TrimSuffix call is not reported, because
-  the modernize rule's stringscutprefix analyzer reports that form and suggests strings.CutPrefix or
-  CutSuffix instead.
-- An assignment to a map element is reported without a fix, because the unconditional assignment
-  would add the key when the check fails.
+- A HasPrefix or HasSuffix check guarding a TrimPrefix or TrimSuffix call is not reported; the
+  modernize rule's stringscutprefix analyzer reports that form and suggests strings.CutPrefix or
+  CutSuffix instead, so it is reported only when modernize is enabled.
+- The fixed statement always assigns, so a fix is offered only when the target is a local variable
+  or parameter that no function literal uses from outside and whose address is never taken; fields,
+  slice and map elements, package variables, and shared locals are reported without a fix, because
+  the unconditional write could add a map key or race with a concurrent reader.
 - bytes.Contains guarding bytes.Replace is reported without a fix, because bytes.Replace always
   returns a copy and the unconditional call would stop the slice from sharing its original backing
   array.

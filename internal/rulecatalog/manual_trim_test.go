@@ -28,11 +28,19 @@ type record struct{ name string }
 
 type blob []byte
 
+func (b blob) size() int { return len(b) }
+
 func generic[S ~[]byte](value S, affix []byte) S {
 	if bytes.HasPrefix(value, affix) {
 		value = value[len(affix):]
 	}
 	return value
+}
+
+func genericMap[M ~map[string]string](m M, k, p string) {
+	if strings.HasPrefix(m[k], p) {
+		m[k] = m[k][len(p):]
+	}
 }
 
 func run(
@@ -106,6 +114,31 @@ func run(
 	if strings.HasPrefix(index[p], p) {
 		index[p] = index[p][len(p):]
 	}
+	if strings.HasPrefix(global, p) {
+		global = global[len(p):]
+	}
+	captured := s
+	defer func() { _ = captured }()
+	if strings.HasPrefix(captured, p) {
+		captured = captured[len(p):]
+	}
+	addressed := s
+	_ = &addressed
+	if strings.HasPrefix(addressed, p) {
+		addressed = addressed[len(p):]
+	}
+	other := data
+	_ = other.size()
+	if bytes.HasPrefix(other, part) {
+		other = other[len(part):]
+	}
+	_ = func() string {
+		inner := prefix
+		if strings.HasPrefix(inner, p) {
+			inner = inner[len(p):]
+		}
+		return inner
+	}()
 	if strings.HasPrefix(s, p) { // trimmed
 		s = s[len(p):]
 	}
@@ -136,6 +169,7 @@ func TestManualTrimReportsCheckedTrimmingWithSafeFixes(t *testing.T) {
 				"bytes.TrimPrefix",
 				"value = bytes.TrimPrefix(value, affix)",
 			),
+			trim("strings.HasPrefix(m[k], p)", "strings.TrimPrefix", ""),
 			trim(
 				"strings.HasPrefix(s, prefix)",
 				"strings.TrimPrefix",
@@ -172,21 +206,9 @@ func TestManualTrimReportsCheckedTrimmingWithSafeFixes(t *testing.T) {
 				"bytes.TrimSuffix",
 				"data = bytes.TrimSuffix(data, part)",
 			),
-			trim(
-				"strings.HasPrefix(items[i], p)",
-				"strings.TrimPrefix",
-				"items[i] = strings.TrimPrefix(items[i], p)",
-			),
-			trim(
-				"strings.HasPrefix(r.name, p)",
-				"strings.TrimPrefix",
-				"r.name = strings.TrimPrefix(r.name, p)",
-			),
-			trim(
-				"strings.HasPrefix(t.name, p)",
-				"strings.TrimPrefix",
-				"t.name = strings.TrimPrefix(t.name, p)",
-			),
+			trim("strings.HasPrefix(items[i], p)", "strings.TrimPrefix", ""),
+			trim("strings.HasPrefix(r.name, p)", "strings.TrimPrefix", ""),
+			trim("strings.HasPrefix(t.name, p)", "strings.TrimPrefix", ""),
 			trim(
 				"strings.Contains(s, p)",
 				"strings.Replace",
@@ -208,6 +230,15 @@ func TestManualTrimReportsCheckedTrimmingWithSafeFixes(t *testing.T) {
 			),
 			trim("bytes.Contains(data, part)", "bytes.Replace", ""),
 			trim("strings.HasPrefix(index[p], p)", "strings.TrimPrefix", ""),
+			trim("strings.HasPrefix(global, p)", "strings.TrimPrefix", ""),
+			trim("strings.HasPrefix(captured, p)", "strings.TrimPrefix", ""),
+			trim("strings.HasPrefix(addressed, p)", "strings.TrimPrefix", ""),
+			trim("bytes.HasPrefix(other, part)", "bytes.TrimPrefix", ""),
+			trim(
+				"strings.HasPrefix(inner, p)",
+				"strings.TrimPrefix",
+				"inner = strings.TrimPrefix(inner, p)",
+			),
 			{
 				text: "strings.HasPrefix(s, p)",
 				message: "replace this if statement with an unconditional strings.TrimPrefix",
@@ -257,18 +288,6 @@ func TestManualTrimReportsCheckedTrimmingWithSafeFixes(t *testing.T) {
 				"data = bytes.TrimSuffix(data, part)",
 			},
 			{
-				"if strings.HasPrefix(items[i], p) {\n\t\titems[i] = items[i][len(p):]\n\t}",
-				"items[i] = strings.TrimPrefix(items[i], p)",
-			},
-			{
-				"if strings.HasPrefix(r.name, p) {\n\t\tr.name = r.name[len(p):]\n\t}",
-				"r.name = strings.TrimPrefix(r.name, p)",
-			},
-			{
-				"if strings.HasPrefix(t.name, p) {\n\t\tt.name = t.name[len(p):]\n\t}",
-				"t.name = strings.TrimPrefix(t.name, p)",
-			},
-			{
 				"if strings.Contains(s, p) {\n\t\ts = strings.Replace(s, p, global, -1)\n\t}",
 				"s = strings.Replace(s, p, global, -1)",
 			},
@@ -279,6 +298,10 @@ func TestManualTrimReportsCheckedTrimmingWithSafeFixes(t *testing.T) {
 			{
 				"if strings.Contains(s, p) {\n\t\ts = strings.Replace(s, p, \"\", runtime.MemProfileRate)\n\t}",
 				"s = strings.Replace(s, p, \"\", runtime.MemProfileRate)",
+			},
+			{
+				"if strings.HasPrefix(inner, p) {\n\t\t\tinner = inner[len(p):]\n\t\t}",
+				"inner = strings.TrimPrefix(inner, p)",
 			},
 		} {
 		if !strings.Contains(fixed, replacement.old) {
