@@ -1,3 +1,4 @@
+abandoned-unbuffered-send	default=warn	presets=suspicious	tier=types	fixes=none
 almost-swapped	default=warn	presets=suspicious	tier=types	fixes=none
 api/backend-error-boundary	default=warn	presets=policy	tier=types	fixes=none
 api/forbidden-call	default=warn	presets=policy	tier=types	fixes=none

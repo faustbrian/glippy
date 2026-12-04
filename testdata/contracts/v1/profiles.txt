@@ -198,6 +198,7 @@ presets: correctness,suspicious,performance,complexity,style
 warnings-as-errors: false
 fail-on: warn
 path overrides: configured=0 matched=none path=.
+rule abandoned-unbuffered-send: warn (profile strict)
 rule almost-swapped: warn (profile strict)
 rule append-no-values: warn (profile strict)
 rule approximate-math-constant: warn (profile strict)
@@ -328,8 +329,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/118
-type errors: enabled rules eligible=5/118
+generated files: readable; writes refused; enabled rules eligible=0/119
+type errors: enabled rules eligible=5/119
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -350,6 +351,7 @@ presets: correctness,suspicious,performance,complexity,style,pedantic
 warnings-as-errors: false
 fail-on: warn
 path overrides: configured=0 matched=none path=.
+rule abandoned-unbuffered-send: warn (profile pedantic)
 rule almost-swapped: warn (profile pedantic)
 rule append-no-values: warn (profile pedantic)
 rule approximate-math-constant: warn (profile pedantic)
@@ -505,8 +507,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/143
-type errors: enabled rules eligible=5/143
+generated files: readable; writes refused; enabled rules eligible=0/144
+type errors: enabled rules eligible=5/144
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

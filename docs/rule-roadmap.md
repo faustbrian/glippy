@@ -454,7 +454,7 @@ application monorepo and the reusable `go-*` modules.
 | 3 | `swallowed-error` | Error handling | 7, 1 to 2 likely real |
 | 4 | `read-before-finalize` | Resource lifetimes | 0 |
 | 5 | `mixed-atomic-access` | Concurrency | 0 |
-| 6 | `abandoned-unbuffered-send` | Concurrency | 0 |
+| 6 | `abandoned-unbuffered-send` | Concurrency | 0; admitted to suspicious, see [record](research/abandoned-unbuffered-send-rule-admission-2026-12-04.md) |
 | 7 | `non-strict-sort-comparator` | Closed sets and ordering | 0 |
 | 8 | `http-error-without-return` | API misuse | 0 |
 | 9 | `context-grows-in-loop` | Concurrency | 0 |

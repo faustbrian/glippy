@@ -9,6 +9,7 @@ the documented compatibility policy.
 
 ## Rules
 
+- [abandoned-unbuffered-send](#abandoned-unbuffered-send)
 - [almost-swapped](#almost-swapped)
 - [api/backend-error-boundary](#apibackend-error-boundary)
 - [api/forbidden-call](#apiforbidden-call)
@@ -202,6 +203,74 @@ the documented compatibility policy.
 - [writer-not-finalized](#writer-not-finalized)
 - [zero-regexp-match-limit](#zero-regexp-match-limit)
 - [zero-replace-count](#zero-replace-count)
+
+## abandoned-unbuffered-send
+
+detects goroutines that send on an unbuffered channel the parent may abandon
+
+A goroutine that delivers its result on an unbuffered channel blocks until someone receives. When
+the parent receives only inside a select that can take another case, such as ctx.Done() or a
+timeout, and then returns, nobody ever receives: the goroutine blocks forever and leaks, together
+with everything it references. Give the channel a buffer of one, so the send always completes, or
+make the goroutine's send select on the same cancellation.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a local channel made with make(chan T) or a constant zero size, sent on with a plain send
+  statement inside a function literal started by a go statement in the same function, is checked.
+- The parent must use the channel only for receives in select statements that have a default or
+  another communication case whose body returns or panics, so the parent can leave without
+  receiving; any other use, such as a plain receive, a range, a close, passing the channel on, or
+  storing it, means the receive may be guaranteed and suppresses the report.
+- A send inside a select, or after the literal passes the channel elsewhere, is not reported.
+- No fix is offered because a buffer size or a cancellable send is a program decision.
+
+### Example: Buffer the result channel
+
+**Incorrect**
+
+```go
+result := make(chan int)
+go func() { result <- compute() }()
+select {
+case value := <-result:
+	return value, nil
+case <-ctx.Done():
+	return 0, ctx.Err()
+}
+```
+
+**Correct**
+
+```go
+result := make(chan int, 1)
+go func() { result <- compute() }()
+select {
+case value := <-result:
+	return value, nil
+case <-ctx.Done():
+	return 0, ctx.Err()
+}
+```
 
 ## almost-swapped
 
