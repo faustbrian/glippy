@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
@@ -87,6 +88,7 @@ func RunTypes(
 		files,
 		loaded.Sources,
 		packageRules,
+		loaded.Tests,
 	)
 	if err != nil {
 		return nil, err
@@ -317,7 +319,9 @@ func runNativePackageRules(
 	ownedFiles []typedPackageFile,
 	sources PackageSourceSet,
 	activeRules []activePackageRule,
+	testsLoaded bool,
 ) ([]rules.Diagnostic, error) {
+	testFiles := loadedTestFilesByDirectory(packages_)
 	owners := make(map[string]string, len(ownedFiles))
 	for _, owned := range ownedFiles {
 		owners[owned.file.path] = owned.package_.ID
@@ -351,7 +355,9 @@ func runNativePackageRules(
 			}
 			packageFiles := make([]rules.PackageFile, 0, len(files))
 			targetCount := 0
+			directories := make(map[string]struct{})
 			for _, file := range files {
+				directories[filepath.Dir(file.path)] = struct{}{}
 				target := owners[file.path] == pkg.ID &&
 					(!file.source.Metadata().Generated ||
 						active.metadata.RunOnGenerated)
@@ -391,6 +397,10 @@ func runNativePackageRules(
 				packageFiles,
 				dependencies,
 				active.options,
+				rules.PackageTests{
+					Loaded: testsLoaded,
+					Files: testFilesIn(testFiles, directories),
+				},
 			)
 			if variant := testVariants[pkg.PkgPath];
 				pkg.ForTest == "" && variant != nil {
@@ -443,6 +453,32 @@ func runNativePackageRules(
 		}
 	}
 	return diagnostics, nil
+}
+
+// loadedTestFilesByDirectory indexes every _test.go file of every loaded
+// package variant, including files excluded by build constraints, by
+// directory.
+func loadedTestFilesByDirectory(packages_ []*packages.Package) map[string][]string {
+	byDirectory := make(map[string][]string)
+	for _, pkg := range packages_ {
+		for _, path := range slices.Concat(pkg.GoFiles, pkg.IgnoredFiles) {
+			if strings.HasSuffix(path, "_test.go") {
+				directory := filepath.Dir(path)
+				byDirectory[directory] = append(byDirectory[directory], path)
+			}
+		}
+	}
+	return byDirectory
+}
+
+// testFilesIn returns the sorted, distinct test files of the directories.
+func testFilesIn(byDirectory map[string][]string, directories map[string]struct{}) []string {
+	files := make([]string, 0)
+	for directory := range directories {
+		files = append(files, byDirectory[directory]...)
+	}
+	slices.Sort(files)
+	return slices.Compact(files)
 }
 
 func packageDependencies(

@@ -15,9 +15,10 @@ does not weaken ordinary compatibility guarantees.
 Restriction rules are enabled individually, and migration rules require an
 explicit target. The exact-ID `policy` group holds the 27 organization policy
 rules ported from go-analysis under
-[ADR 0023](decisions/0023-organization-policy-rules.md); it grows only through
-that decision's provenance and equivalence requirements, not through this
-queue.
+[ADR 0023](decisions/0023-organization-policy-rules.md), which change only
+through that decision's provenance and equivalence requirements, and the native
+organization rules its Consequences section admits, each with its own
+admission record rather than a place in this queue.
 
 ## Priorities
 
@@ -462,7 +463,7 @@ application monorepo and the reusable `go-*` modules.
 | 12 | `query-in-loop` | Resource lifetimes | 100 |
 | 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 121, lower bound |
 | 14 | `sleep-in-test` | Code smell | 258, tests only |
-| 15 | `goroutine-without-recover` | Concurrency | 58 |
+| 15 | `goroutine-without-recover` | Concurrency | 143 prod measured; admitted to restriction, see [record](research/goroutine-without-recover-rule-admission-2026-12-04.md) |
 
 Each candidate needs its own admission record before implementation.
 
@@ -482,12 +483,12 @@ production code unless noted.
 | Rank | Candidate | Source | Group | Estimated hits |
 | ---: | --- | --- | --- | --- |
 | 1 | `numcpu-parallelism` | Effective Go, Go 1.25 GOMAXPROCS | suspicious | 2 of 5 calls; admitted to suspicious, see [record](research/numcpu-parallelism-rule-admission-2026-12-04.md) |
-| 2 | `log-and-return-error` | Uber, Google, Cheney | suspicious | 0 |
-| 3 | `ineffective-recover` | Effective Go | correctness | 0 |
+| 2 | `log-and-return-error` | Uber, Google, Cheney | suspicious | 0; admitted to suspicious, see [record](research/log-and-return-error-rule-admission-2026-12-04.md) |
+| 3 | `ineffective-recover` | Effective Go | correctness | 0; admitted to suspicious, see [record](research/ineffective-recover-rule-admission-2026-12-04.md) |
 | 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21 |
-| 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77 |
-| 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound |
-| 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49 |
+| 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77; admitted to style, see [record](research/context-not-first-parameter-rule-admission-2026-12-04.md) |
+| 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound; admitted to pedantic, see [record](research/pointer-to-reference-type-rule-admission-2026-12-04.md) |
+| 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49; admitted to style, see [record](research/naked-return-in-long-function-rule-admission-2026-12-04.md) |
 | 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests |
 | 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only |
 | 10 | `error-message-match` in tests | Google, Cheney | pedantic | 2,277, tests only |
@@ -504,9 +505,9 @@ adopts. These candidates rank after the shortlist above:
 | ---: | --- | --- | --- | --- |
 | 14 | `shutdown-with-done-context` | `go/references/http.md` | correctness | 0, lower bound; admitted to suspicious, see [record](research/shutdown-with-done-context-rule-admission-2026-12-04.md) |
 | 15 | `timer-channel-len` | `go/references/concurrency.md` | correctness | 0; admitted to suspicious, see [record](research/timer-channel-len-rule-admission-2026-12-04.md) |
-| 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main` |
-| 17 | `obsolete-timer-drain` | `go/references/concurrency.md` | style | 4, plus 2 test |
-| 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3 |
+| 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main`; admitted, see [record](research/exit-after-defer-rule-admission-2026-12-04.md) |
+| 17 | `obsolete-timer-drain` | `go/references/concurrency.md` | style | 4, plus 2 test; admitted, see [record](research/obsolete-timer-drain-rule-admission-2026-12-04.md) |
+| 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3; admitted, see [record](research/duplicated-sentinel-error-rule-admission-2026-12-04.md) |
 | 19 | `modernize` adapter | `go/SKILL.md`, `go/references/*.md` | migration | 1,368, upper bound |
 
 go-skills also rejects `internal/` in applications, layer-named packages,

@@ -37,7 +37,10 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"api/forbidden-call",
 		"api/interface-naming",
 		"api/interface-placement",
+		"architecture/forbidden-type-in-package",
 		"architecture/import-boundary",
+		"architecture/module-dependency-deny",
+		"architecture/package-layout",
 		"context/blocking-api-context",
 		"context/no-background",
 		"context/no-stored-context",
@@ -369,6 +372,25 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 			MutableGlobals: []policy.MutableGlobalPolicy{
 				{Package: "example.com/service"},
 			},
+			DeniedModules: []policy.DeniedModulePolicy{
+				{
+					Module: "github.com/faustbrian/go-money/v3",
+					Reason: "use the monetary types",
+				},
+			},
+			PackageLayouts: []policy.PackageLayoutPolicy{
+				{
+					Pattern: "example.com/{package}",
+					RequiredFiles: []string{"{package}_layout.go"},
+				},
+			},
+			ForbiddenTypes: []policy.ForbiddenTypePolicy{
+				{
+					Packages: []string{"example.com/*"},
+					Types: []string{"sync.Mutex"},
+					Reason: "services synchronize through channels",
+				},
+			},
 			Layers: []policy.DirectionPolicy{{Name: "domain"}},
 			Packages: []policy.PackagePolicy{
 				{
@@ -593,6 +615,29 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				},
 				exempted: []string{"security/sensitive-sink"},
 			},
+			{
+				name: "denied-modules module",
+				exempt: func(p *policy.Policy) {
+					p.DeniedModules[0].Module = "github.com/faustbrian/go-money/v4"
+				},
+				exempted: []string{"architecture/module-dependency-deny"},
+			},
+			{
+				name: "package-layouts required-files",
+				exempt: func(p *policy.Policy) {
+					p.PackageLayouts[0].RequiredFiles = []string{"*.go"}
+				},
+				exempted: []string{"architecture/package-layout"},
+			},
+			{
+				name: "forbidden-types packages",
+				exempt: func(p *policy.Policy) {
+					p.ForbiddenTypes[0].Packages = []string{
+						"example.com/*/model",
+					}
+				},
+				exempted: []string{"architecture/forbidden-type-in-package"},
+			},
 		} {
 		want := slices.DeleteFunc(
 			slices.Clone(everyRule),
@@ -651,6 +696,31 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 				policy.Policy{
 					ForbiddenAPIs: []policy.ForbiddenAPIPolicy{
 						{Package: "a", Symbol: "F"},
+					},
+				},
+			},
+			{
+				"architecture/forbidden-type-in-package",
+				policy.Policy{
+					ForbiddenTypes: []policy.ForbiddenTypePolicy{
+						{
+							Packages: []string{"a"},
+							Types: []string{"sync.Mutex"},
+						},
+					},
+				},
+			},
+			{
+				"architecture/module-dependency-deny",
+				policy.Policy{
+					DeniedModules: []policy.DeniedModulePolicy{{Module: "a"}},
+				},
+			},
+			{
+				"architecture/package-layout",
+				policy.Policy{
+					PackageLayouts: []policy.PackageLayoutPolicy{
+						{Pattern: "a"},
 					},
 				},
 			},
