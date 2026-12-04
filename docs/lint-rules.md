@@ -6686,11 +6686,15 @@ None.
 
 - Only a copy that is the first statement of the loop body, and copies every name to itself, is
   reported; a copy later in the body or inside a closure is not.
+- A copy that a later short variable declaration in the body block reuses, as in v, err := f(v), is
+  not reported, because removing the copy would turn that assignment into a new declaration.
 - In a three-clause for loop the copy is reported only when the body never writes to it, takes its
-  address, or uses it as a selector base, because writing to the loop variable itself would change
-  the loop.
+  address, slices it, or uses it as a selector base, and the condition and post statement never take
+  a loop variable's address, slice it, use it as a selector base, or contain a function literal,
+  because writing to the loop variable itself would change the loop.
 - Files whose language version is before Go 1.22, through a //go:build constraint, are not reported.
-- A diagnostic has no automatic fix when a comment shares a line with the copy.
+- A diagnostic has no automatic fix when a comment shares a line with the copy or ends on the line
+  above it.
 
 ### Example: Use the per-iteration variable directly
 

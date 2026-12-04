@@ -33,6 +33,11 @@ func run(items []string, table map[string]int, handle func(string)) {
 		item := item // keep for older toolchains
 		handle(item)
 	}
+	for _, item := range items {
+		// capture the range variable
+		item := item
+		handle(item)
+	}
 }
 `
 	result := runOnePedanticRule(t, "redundant-loop-variable-copy", input)
@@ -47,9 +52,10 @@ func run(items []string, table map[string]int, handle func(string)) {
 			"key, value := key, value",
 			"index := index",
 			"item := item",
+			"item := item",
 		},
 	)
-	wantNames := []string{"item", "key, value", "index", "item"}
+	wantNames := []string{"item", "key, value", "index", "item", "item"}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message !=
 			"copying loop variable " +
@@ -62,7 +68,7 @@ func run(items []string, table map[string]int, handle func(string)) {
 				diagnostic,
 			)
 		}
-		if index == 3 {
+		if index >= 3 {
 			if len(diagnostic.Fixes) != 0 ||
 				len(diagnostic.WithheldFixes) != 1 ||
 				diagnostic.WithheldFixes[0].Name != "remove-loop-variable-copy" ||
@@ -93,6 +99,8 @@ func TestRedundantLoopVariableCopyIgnoresNeededCopiesAndOtherShapes(t *testing.T
 type counter struct{ value int }
 
 func (c *counter) Inc() { c.value++ }
+
+func transform(value string) (string, error) { return value, nil }
 
 func run(items []string, counters []counter, handle func(string)) {
 	outer := "x"
@@ -127,9 +135,28 @@ func run(items []string, counters []counter, handle func(string)) {
 		index := index
 		_ = &index
 	}
-	for index := 0; index < len(counters); index++ {
-		value := counters[index]
-		value.Inc()
+	for _, item := range items {
+		item := item
+		defer func() { _ = item }()
+		item, err := transform(item)
+		_ = err
+	}
+	for index := 0; index < 3; index++ {
+		index := index
+		index, err := index+1, error(nil)
+		_, _ = index, err
+	}
+	for index, pointer := 0, (*int)(nil); index < 3; pointer, index = &index, index+1 {
+		index := index
+		_, _ = index, pointer
+	}
+	for index := 0; index < 3; index = func() int { return index + 1 }() {
+		index := index
+		_ = index
+	}
+	for values := [3]int{3, 1, 2}; values[0] > 1; {
+		values := values
+		values[:][0]--
 	}
 	for current := (counter{}); current.value < 3; current.Inc() {
 		current := current

@@ -33,15 +33,29 @@ source range, when it is a short variable declaration `x := x` or
 declares with `:=` and whose left-hand side reuses the same name, in a file
 whose language version is Go 1.22 or later.
 
+The copy is not reported when a later short variable declaration in the
+body block reuses its name, as in `v, err := transform(v)`. With the copy,
+that statement assigns to the copy, because the copy lives in the body block;
+without it, the statement declares a new variable, because the loop variable
+lives in the loop's own scope, so closures and pointers taken earlier would
+see a different value, or the new variable could be unused.
+
 In a three-clause `for` loop, the copy is reported only when the body never
-assigns to it, increments it, takes its address, ranges into it, or uses it
-as a selector base, because changing the loop variable itself would change
-the loop; in a range loop nothing reads the variable after the body, so the
-copy is always redundant.
+assigns to it, increments it, takes its address, slices it, ranges into it,
+or uses it as a selector base, and the condition and post statement never
+take a loop variable's address, slice it, use it as a selector base, or
+contain a function literal. The post statement runs on the next iteration's
+variable, so writing to the loop variable itself, directly or through an
+alias made in the header, would change what the loop or the next body sees.
+In a range loop nothing reads the variable after the body, so apart from the
+redeclaration case the copy is redundant.
 
 ## Near Misses
 
-These do not report, and each has a fixture: a copy that is not the first
+These do not report, and each has a fixture: a copy that a later
+`v, err :=` in the body reuses, in range and three-clause loops, a
+three-clause loop whose post statement takes the variable's address or calls
+a function literal, a sliced array copy, a copy that is not the first
 statement, a copy under a new name, a copy of a variable declared outside
 the loop, a range loop that assigns with `=`, three-clause copies that are
 incremented, assigned, address-taken, or used for a pointer-receiver method
@@ -51,9 +65,11 @@ whose `//go:build go1.21` constraint lowers its language version.
 ## False-Positive Boundary
 
 Within the contract a report is a copy whose removal cannot change behavior.
-The three-clause exclusions are conservative: a selector on the copy may be
-a harmless field read, but it is left alone. Copies later in the body or
-inside closures are not reported.
+The exclusions are conservative: a selector on a three-clause copy may be a
+harmless field read, and a function literal in the post statement may not
+touch the variable, but both are left alone. Copies later in the body or
+inside closures are not reported. A review round found the redeclaration,
+header-alias, and array-slice cases that the first version missed.
 
 ## Preset
 
@@ -71,7 +87,8 @@ and honors ordinary suppressions.
 
 The safe fix `remove-loop-variable-copy` deletes the copy statement. It is
 withheld when a comment starts inside the statement or on the line where it
-ends, so deleting the statement would leave the comment behind.
+ends, or ends on the line above it, such as `// capture the range variable`,
+so deleting the statement would leave the comment behind.
 
 ## Frequency, Cost, And Dogfood
 

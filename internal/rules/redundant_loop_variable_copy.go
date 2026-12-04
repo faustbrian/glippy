@@ -41,9 +41,10 @@ func (redundantLoopVariableCopyRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"Only a copy that is the first statement of the loop body, and copies every name to itself, is reported; a copy later in the body or inside a closure is not.",
-			"In a three-clause for loop the copy is reported only when the body never writes to it, takes its address, or uses it as a selector base, because writing to the loop variable itself would change the loop.",
+			"A copy that a later short variable declaration in the body block reuses, as in v, err := f(v), is not reported, because removing the copy would turn that assignment into a new declaration.",
+			"In a three-clause for loop the copy is reported only when the body never writes to it, takes its address, slices it, or uses it as a selector base, and the condition and post statement never take a loop variable's address, slice it, use it as a selector base, or contain a function literal, because writing to the loop variable itself would change the loop.",
 			"Files whose language version is before Go 1.22, through a //go:build constraint, are not reported.",
-			"A diagnostic has no automatic fix when a comment shares a line with the copy.",
+			"A diagnostic has no automatic fix when a comment shares a line with the copy or ends on the line above it.",
 		},
 		Examples: []Example{
 			{
@@ -62,6 +63,7 @@ func (redundantLoopVariableCopyRule) RunTypes(ctx *TypesContext, node ast.Node) 
 	info := ctx.Info()
 	var body *ast.BlockStmt
 	var loopVariables []ast.Expr
+	var header []ast.Node
 	threeClause := false
 	switch value := node.(type) {
 	case *ast.RangeStmt:
@@ -77,6 +79,7 @@ func (redundantLoopVariableCopyRule) RunTypes(ctx *TypesContext, node ast.Node) 
 		}
 		body = value.Body
 		loopVariables = initializer.Lhs
+		header = []ast.Node{value.Cond, value.Post}
 		threeClause = true
 	default:
 		return nil, fmt.Errorf(
@@ -93,6 +96,9 @@ func (redundantLoopVariableCopyRule) RunTypes(ctx *TypesContext, node ast.Node) 
 			declared[info.Defs[identifier]] = true
 		}
 	}
+	if threeClause && loopHeaderAliases(info, header, declared) {
+		return nil, nil
+	}
 	copy_, _ := body.List[0].(*ast.AssignStmt)
 	if copy_ == nil || copy_.Tok != token.DEFINE || len(copy_.Lhs) != len(copy_.Rhs) {
 		return nil, nil
@@ -108,7 +114,9 @@ func (redundantLoopVariableCopyRule) RunTypes(ctx *TypesContext, node ast.Node) 
 			return nil, nil
 		}
 		copied := info.Defs[left]
-		if copied == nil || threeClause && loopCopyWritten(info, body, copied) {
+		if copied == nil ||
+			loopCopyRedeclared(info, body, copied) ||
+			threeClause && loopCopyWritten(info, body, copied) {
 			return nil, nil
 		}
 		names = append(names, left.Name)
@@ -157,41 +165,102 @@ func perIterationLoopVariables(ctx *TypesContext) bool {
 	return fileVersion != "" && version.Compare(fileVersion, "go1.22") >= 0
 }
 
-// loopCopyWritten reports whether the body may change the copied variable:
-// an assignment or increment rooted at it, its address, or any selector on
-// it, which covers field writes and pointer-receiver method calls.
-func loopCopyWritten(info *types.Info, body *ast.BlockStmt, object types.Object) bool {
-	written := false
-	rooted := func(expression ast.Expr) bool {
-		for {
-			switch value := ast.Unparen(expression).(type) {
-			case *ast.Ident:
-				return info.Uses[value] == object
-			case *ast.IndexExpr:
-				expression = value.X
-			case *ast.SelectorExpr:
-				expression = value.X
-			case *ast.StarExpr:
-				expression = value.X
-			default:
-				return false
+// loopCopyRedeclared reports whether a later short variable declaration in
+// the body block reuses the copy. With the copy, that statement assigns to
+// it; without the copy, it would declare a new variable, because the loop
+// variable lives in the loop's own scope rather than the body block.
+func loopCopyRedeclared(info *types.Info, body *ast.BlockStmt, object types.Object) bool {
+	for _, statement := range body.List[1:] {
+		assignment, _ := statement.(*ast.AssignStmt)
+		if assignment == nil || assignment.Tok != token.DEFINE {
+			continue
+		}
+		for _, target := range assignment.Lhs {
+			if identifier, _ := target.(*ast.Ident);
+				identifier != nil && info.Uses[identifier] == object {
+				return true
 			}
 		}
+	}
+	return false
+}
+
+// loopHeaderAliases reports whether a three-clause loop's condition or post
+// statement can reach a loop variable other than by value: through its
+// address, a slice of it, a selector on it, or a function literal. The post
+// statement runs on the next iteration's variable, so such an alias would let
+// the body observe a write that the copy hides.
+func loopHeaderAliases(info *types.Info, header []ast.Node, declared map[types.Object]bool) bool {
+	aliased := false
+	for _, node := range header {
+		if node == nil {
+			continue
+		}
+		ast.Inspect(
+			node,
+			func(inner ast.Node) bool {
+				switch value := inner.(type) {
+				case *ast.FuncLit:
+					aliased = true
+				case *ast.UnaryExpr:
+					aliased = aliased ||
+						value.Op == token.AND &&
+							loopRooted(info, value.X, declared)
+				case *ast.SliceExpr:
+					aliased = aliased || loopRooted(info, value.X, declared)
+				case *ast.SelectorExpr:
+					aliased = aliased || loopRooted(info, value.X, declared)
+				}
+				return !aliased
+			},
+		)
+	}
+	return aliased
+}
+
+// loopRooted reports whether the expression is a variable in the set, or an
+// index, selector, or dereference rooted at one.
+func loopRooted(info *types.Info, expression ast.Expr, objects map[types.Object]bool) bool {
+	for {
+		switch value := ast.Unparen(expression).(type) {
+		case *ast.Ident:
+			return objects[info.Uses[value]]
+		case *ast.IndexExpr:
+			expression = value.X
+		case *ast.SelectorExpr:
+			expression = value.X
+		case *ast.StarExpr:
+			expression = value.X
+		default:
+			return false
+		}
+	}
+}
+
+// loopCopyWritten reports whether the body may change the copied variable:
+// an assignment or increment rooted at it, its address, a slice of it, or
+// any selector on it, which covers field writes and pointer-receiver method
+// calls.
+func loopCopyWritten(info *types.Info, body *ast.BlockStmt, object types.Object) bool {
+	written := false
+	objects := map[types.Object]bool{object: true}
+	rooted := func(expression ast.Expr) bool {
+		return loopRooted(info, expression, objects)
 	}
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
 			switch value := node.(type) {
 			case *ast.AssignStmt:
-				if value.Tok != token.DEFINE {
-					for _, target := range value.Lhs {
-						written = written || rooted(target)
-					}
+				for _, target := range value.Lhs {
+					written = written || rooted(target)
 				}
 			case *ast.IncDecStmt:
 				written = written || rooted(value.X)
 			case *ast.UnaryExpr:
 				written = written || value.Op == token.AND && rooted(value.X)
+			case *ast.SliceExpr:
+				written = written || rooted(value.X)
 			case *ast.SelectorExpr:
 				written = written || rooted(value.X)
 			case *ast.RangeStmt:
@@ -208,17 +277,27 @@ func loopCopyWritten(info *types.Info, body *ast.BlockStmt, object types.Object)
 }
 
 // commentSharesStatementLine reports whether a comment starts inside the
-// statement or on the line where it ends, which deleting the statement
-// would orphan.
+// statement or on the line where it ends, or ends on the line above or the
+// line where it starts, which deleting the statement would orphan.
 func commentSharesStatementLine(file *source.File, statement source.Range) (bool, error) {
 	end, found := file.Position(statement.End)
-	if !found {
+	start, startFound := file.Position(statement.Start)
+	if !found || !startFound {
 		return false, fmt.Errorf(
 			"redundant-loop-variable-copy statement has an invalid source range",
 		)
 	}
 	for _, comment := range file.Comments() {
 		if comment.Range.Start < statement.Start {
+			commentEnd, found := file.Position(comment.Range.End)
+			if !found {
+				return false, fmt.Errorf(
+					"redundant-loop-variable-copy comment has an invalid source range",
+				)
+			}
+			if commentEnd.Line == start.Line - 1 || commentEnd.Line == start.Line {
+				return true, nil
+			}
 			continue
 		}
 		position, found := file.Position(comment.Range.Start)
