@@ -133,6 +133,13 @@ func (c *counter) loop() {
 		c.items = nil
 		c.mu.Unlock()
 		_ = batch
+		c.mu.Lock()
+		c.stats.Lock()
+		first := c.items[0]
+		c.items = c.items[1:]
+		c.stats.Unlock()
+		c.mu.Unlock()
+		_ = first
 	}
 }
 
@@ -151,6 +158,7 @@ func (c *counter) begin() { go c.loop() }
 			"clear(r.seen)",
 			"r.buffer = r.buffer[:0]",
 			"c.items = nil",
+			"c.items = c.items[1:]",
 		},
 	)
 	messages := []string{
@@ -159,12 +167,14 @@ func (c *counter) begin() { go c.loop() }
 		"seen is a queue built from a lock: record appends to it under lock and this drains it",
 		"buffer is a queue built from a lock: record appends to it under lock and this drains it",
 		"items is a queue built from a lock: put appends to it under mu and this drains it",
+		"items is a queue built from a lock: put appends to it under mu and this drains it",
 	}
 	related := []string{
 		"b.pending = append(b.pending, value)",
 		"f.queue = append(f.queue, value)",
 		"r.seen[value.id] = value",
 		"r.buffer = append(r.buffer, value)",
+		"c.items = append(c.items, value)",
 		"c.items = append(c.items, value)",
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {

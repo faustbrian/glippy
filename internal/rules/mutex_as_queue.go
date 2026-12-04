@@ -300,7 +300,7 @@ func queueOperations(info *types.Info, body *ast.BlockStmt) ([]queueOperation, [
 			case *ast.CallExpr:
 				if path, mutex, op := mutexCall(info, value); mutex != nil {
 					if op == "Lock" || op == "RLock" {
-						held[path] = append(held[path], mutex)
+						held[path] = holdMutex(held[path], mutex)
 					} else {
 						held[path] = releaseMutex(held[path], mutex)
 					}
@@ -545,6 +545,17 @@ func sameField(info *types.Info, expression ast.Expr, field types.Object) bool {
 	return selection != nil &&
 		selection.Kind() == types.FieldVal &&
 		fieldOrigin(selection.Obj()) == field
+}
+
+// holdMutex adds the mutex to the held list of a struct value path unless
+// it is already there, as when both branches of an if lock it.
+func holdMutex(held []types.Object, mutex types.Object) []types.Object {
+	for _, object := range held {
+		if object == mutex {
+			return held
+		}
+	}
+	return append(held, mutex)
 }
 
 // releaseMutex removes the first occurrence of the mutex from the held
