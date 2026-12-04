@@ -1,8 +1,9 @@
-// Package policyrules registers the organization policy rules ported from
-// go-analysis v1.4.0 (ADR 0023). Each rule runs its upstream analyzer,
-// unchanged under internal/policy/upstream, through the typed go/analysis
-// adapter, and builds that analyzer from [lint.policy] exactly as the
-// go-analysis driver builds it from its YAML policy.
+// Package policyrules registers the organization policy rules (ADR 0023).
+// Each ported rule runs its go-analysis v1.4.0 analyzer, unchanged under
+// internal/policy/upstream, through the typed go/analysis adapter, and builds
+// that analyzer from [lint.policy] exactly as the go-analysis driver builds it
+// from its YAML policy. Native rules run their own analyzers under
+// internal/policy/analyzers through the same adapter.
 package policyrules
 
 import (
@@ -17,22 +18,25 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-// definition is one ported go-analysis rule and the Glippy documentation that
-// the upstream rule metadata does not carry.
+// definition is one policy rule, ported from go-analysis or native, and the
+// Glippy documentation that its rule metadata does not carry.
 type definition struct {
 	rule shared.Rule
-	// construct builds a fresh analyzer from the policy, mirroring the
-	// go-analysis driver's buildSpecs for this rule.
+	// construct builds a fresh analyzer from the policy; for a ported rule it
+	// mirrors the go-analysis driver's buildSpecs.
 	construct analysis.PolicyAnalyzerFactory
 	// policyKeys names the [lint.policy] keys the rule reads.
 	policyKeys []string
-	// owner is the go-analysis governance owner of the rule.
+	// owner is the governance owner of the rule.
 	owner string
 	// overlaps names neighboring rules and tools and how the work is split.
 	overlaps string
 	documentation string
 	example rules.Example
 	limitations []string
+	// native marks a rule written for Glippy rather than ported from
+	// go-analysis.
+	native bool
 }
 
 // commonLimitations apply to every policy rule because they are properties of
@@ -42,7 +46,14 @@ var commonLimitations = []string{
 	"Diagnostics offer no fixes, as in go-analysis.",
 }
 
-// Rules returns every ported policy rule adapted for the Glippy registry.
+// nativeLimitations apply to every native policy rule because they are
+// properties of the policy adapter.
+var nativeLimitations = []string{
+	"Test files and external test packages are never analyzed, like every policy rule.",
+	"Diagnostics offer no fixes.",
+}
+
+// Rules returns every policy rule adapted for the Glippy registry.
 func Rules() ([]rules.Rule, error) {
 	adapted := make([]rules.Rule, 0, len(definitions))
 	for _, current := range definitions {
@@ -83,9 +94,16 @@ func (d definition) metadata() rules.Metadata {
 		NodeInterests: []rules.NodeKind{rules.NodeFile},
 		RunOnGenerated: true,
 		Categories: []rules.Category{category(d.rule.Category)},
-		KnownLimitations: append(slices.Clone(d.limitations), commonLimitations...),
+		KnownLimitations: append(slices.Clone(d.limitations), d.commonLimitations()...),
 		Examples: []rules.Example{d.example},
 	}
+}
+
+func (d definition) commonLimitations() []string {
+	if d.native {
+		return nativeLimitations
+	}
+	return commonLimitations
 }
 
 // category maps a go-analysis category onto the nearest Glippy category.

@@ -16,10 +16,14 @@ the documented compatibility policy.
 - [api/interface-placement](#apiinterface-placement)
 - [append-no-values](#append-no-values)
 - [approximate-math-constant](#approximate-math-constant)
+- [architecture/forbidden-type-in-package](#architectureforbidden-type-in-package)
 - [architecture/import-boundary](#architectureimport-boundary)
+- [architecture/module-dependency-deny](#architecturemodule-dependency-deny)
+- [architecture/package-layout](#architecturepackage-layout)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
 - [blank-error-discard](#blank-error-discard)
+- [blank-import-in-library](#blank-import-in-library)
 - [buffer-string-conversion](#buffer-string-conversion)
 - [busy-select-loop](#busy-select-loop)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
@@ -27,6 +31,7 @@ the documented compatibility policy.
 - [context-background](#context-background)
 - [context-cancel-leak](#context-cancel-leak)
 - [context-key](#context-key)
+- [context-not-first-parameter](#context-not-first-parameter)
 - [context-todo](#context-todo)
 - [context/blocking-api-context](#contextblocking-api-context)
 - [context/no-background](#contextno-background)
@@ -45,6 +50,8 @@ the documented compatibility policy.
 - [discarded-error](#discarded-error)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [duplicate-condition](#duplicate-condition)
+- [duplicated-sentinel-error](#duplicated-sentinel-error)
+- [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-deprecation-notice](#empty-deprecation-notice)
 - [errors-as-target](#errors-as-target)
@@ -52,9 +59,11 @@ the documented compatibility policy.
 - [exact-suffix-as-cutset](#exact-suffix-as-cutset)
 - [excessive-nesting](#excessive-nesting)
 - [exec-pipe-run](#exec-pipe-run)
+- [exit-after-defer](#exit-after-defer)
 - [exported-api-documentation](#exported-api-documentation)
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [finalizer-captures-object](#finalizer-captures-object)
+- [goroutine-without-recover](#goroutine-without-recover)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
@@ -96,6 +105,7 @@ the documented compatibility policy.
 - [lifecycle/unbounded-goroutine-fanout](#lifecycleunbounded-goroutine-fanout)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
+- [log-and-return-error](#log-and-return-error)
 - [loop-capture](#loop-capture)
 - [manual-bit-length](#manual-bit-length)
 - [manual-hypot](#manual-hypot)
@@ -108,6 +118,7 @@ the documented compatibility policy.
 - [mixed-receiver-type](#mixed-receiver-type)
 - [money/no-float-amount](#moneyno-float-amount)
 - [must-use-result](#must-use-result)
+- [naked-return-in-long-function](#naked-return-in-long-function)
 - [nan-comparison](#nan-comparison)
 - [needless-blank-identifier](#needless-blank-identifier)
 - [net-ip-bytes-equal](#net-ip-bytes-equal)
@@ -118,11 +129,15 @@ the documented compatibility policy.
 - [nilness](#nilness)
 - [non-octal-file-mode](#non-octal-file-mode)
 - [non-slice-sort](#non-slice-sort)
+- [numcpu-parallelism](#numcpu-parallelism)
 - [observability/dynamic-label-name](#observabilitydynamic-label-name)
 - [observability/high-cardinality-label](#observabilityhigh-cardinality-label)
+- [obsolete-timer-drain](#obsolete-timer-drain)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
+- [pointer-to-reference-type](#pointer-to-reference-type)
+- [pooled-value-escape](#pooled-value-escape)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
 - [redundant-bool-comparison](#redundant-bool-comparison)
@@ -141,21 +156,26 @@ the documented compatibility policy.
 - [security/sensitive-sink](#securitysensitive-sink)
 - [self-assignment](#self-assignment)
 - [shadowed-error](#shadowed-error)
+- [shadowed-predeclared](#shadowed-predeclared)
+- [shutdown-with-done-context](#shutdown-with-done-context)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
 - [standard-method-signature](#standard-method-signature)
 - [string-range-rune-conversion](#string-range-rune-conversion)
+- [string-rune-truncation](#string-rune-truncation)
 - [subsumed-condition](#subsumed-condition)
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
 - [test-failure-omits-value](#test-failure-omits-value)
+- [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [time-duration-unit](#time-duration-unit)
 - [time-layout](#time-layout)
 - [time-since](#time-since)
 - [time-until](#time-until)
+- [timer-channel-len](#timer-channel-len)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
 - [too-many-results](#too-many-results)
@@ -564,6 +584,75 @@ area := 3.14159 * radius * radius
 area := math.Pi * radius * radius
 ```
 
+## architecture/forbidden-type-in-package
+
+Configured types used in matching packages break the agreed package responsibilities.
+
+Configured types used in matching packages break the agreed package responsibilities. Move the state
+or behavior that needs the type into a package where it is allowed.
+
+Each forbidden-types entry lists package patterns, the types forbidden in matching packages, and the
+reason the report quotes. A pattern is an import path whose segments are literal, * (any one
+segment), or {package} (any one segment), optionally ending in /... for the package and every
+package below it. Types are written as import/path.Name. Every reference to a forbidden type is
+reported, directly or through an alias, including an alias of a composite or instantiated type, as
+is a variable declared without a type whose inferred type uses one through pointers, slices, arrays,
+maps, channels, function signatures, type arguments, or anonymous struct fields. unsafe.Pointer is
+not a named type and cannot be listed; security/no-unsafe covers it.
+
+architecture/import-boundary owns which packages a package may import; this rule owns which types a
+package may use, including types from packages it is allowed to import.
+
+Configured by [lint.policy] `forbidden-types`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Types reached only through the fields of another named type, such as a struct that embeds a
+  forbidden type, are not reported.
+- Variables bound by a type switch guard are not checked for inferred types, and inferred interface
+  types are not searched.
+- A pattern names whole path segments, so * matches exactly one segment; example.com/*/model does
+  not match example.com/app/users/model.
+- Test files and external test packages are never analyzed, like every policy rule.
+- Diagnostics offer no fixes.
+
+### Example: Keep synchronization out of model packages
+
+**Incorrect**
+
+```go
+type User struct {
+	mu sync.Mutex // in example.com/app/users/model
+}
+```
+
+**Correct**
+
+```go
+type User struct {
+	Name string
+}
+```
+
 ## architecture/import-boundary
 
 Boundary bypasses couple inner packages to forbidden implementation details.
@@ -618,6 +707,136 @@ import "example.com/service/infrastructure/sql" // in domain
 
 ```go
 import "example.com/service/domain/ports"
+```
+
+## architecture/module-dependency-deny
+
+Importing a package from a denied module brings back code the project decided not to depend on.
+
+Importing a package from a denied module brings back code the project decided not to depend on.
+Replace the import with the alternative the reason names.
+
+Each denied-modules entry names a module path and the reason the report quotes. Every import of a
+package that belongs to a denied module is reported: a package belongs to a module when its import
+path equals the module path or continues it after a slash with an element other than a major-version
+suffix, so example.com/m/v2 is a module of its own. Overlapping module paths are rejected.
+
+architecture/import-boundary denies imports per package tree; this rule denies whole modules for
+every package, with one entry per module.
+
+Configured by [lint.policy] `denied-modules`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct imports are reported. A denied module that arrives through another dependency is not,
+  because policy rules see dependencies through export data, which omits imports used only in
+  function bodies.
+- Modules required in go.mod, and required-module checks, are not covered, because diagnostics
+  anchor in Go source.
+- A nested module under a denied module path, other than a major version, counts as part of the
+  denied module.
+- Imports keep their original path under a go.mod replace directive, so denying the replacement
+  module matches nothing.
+- Test files and external test packages are never analyzed, like every policy rule.
+- Diagnostics offer no fixes.
+
+### Example: Use the standard errors package
+
+**Incorrect**
+
+```go
+import "github.com/pkg/errors" // denied: use the standard errors package
+```
+
+**Correct**
+
+```go
+import "errors"
+```
+
+## architecture/package-layout
+
+Code outside the agreed package layout scatters responsibilities that the layout keeps in known places.
+
+Code outside the agreed package layout scatters responsibilities that the layout keeps in known
+places. Move or rename the code to fit the configured layout, or change the layout deliberately.
+
+Each package-layouts entry names a package pattern, as in forbidden-types, and the layout of
+matching packages. required-files lists Go file-name patterns, in path.Match syntax, that must each
+match a Go file of the package. A closed layout also reports every Go file that matches neither
+required-files nor optional-files, and every package below a matching package whose next path
+segment matches no subpackages pattern, even through directories without Go files; that package
+reports itself. Each contents entry selects Go files by pattern and lists text each must contain
+(require) or must not contain (deny). In every file, subpackage, and text value, {package} stands
+for the segment the pattern captured. A /... pattern takes only contents entries.
+
+architecture/import-boundary owns what a package may import; this rule owns which files and
+subpackages a package has and what its files contain.
+
+Configured by [lint.policy] `package-layouts`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Missing required subpackages are not reported, because a package's analysis does not list its
+  directory; only unexpected subpackages of a closed layout are.
+- Only Go files the analysis compiles are checked: test files, files excluded by build constraints,
+  non-Go files, and, with cgo enabled, files that import C are neither required nor reported.
+- A pattern names whole path segments, so * and {package} match exactly one segment.
+- Test files and external test packages are never analyzed, like every policy rule.
+- Diagnostics offer no fixes.
+
+### Example: Keep domain packages to their agreed files
+
+**Incorrect**
+
+```go
+// example.com/app/users holds users.go and helpers.go
+// under pattern example.com/app/{package},
+// required-files ["{package}.go"], closed = true
+```
+
+**Correct**
+
+```go
+// example.com/app/users holds users.go only
 ```
 
 ## atomic-update-assignment
@@ -770,6 +989,63 @@ _ = file.Close()
 
 ```go
 if err := file.Close(); err != nil { return err }
+```
+
+## blank-import-in-library
+
+forbids blank imports outside package main and tests
+
+A blank import exists only for the imported package's side effects, such as registering a database
+driver, image decoder, or codec. When a library package does it, every program that imports the
+library inherits that registration whether it wants it or not, and the dependency is invisible at
+the call site. Go Code Review Comments and the Google Go Style Guide keep blank imports in package
+main and in tests, so the program decides which side effects it links in. This restriction rule
+reports the remaining blank imports.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Package main and files whose base name ends in _test.go are allowed, as the guidance permits.
+- The blank import of embed, which //go:embed directives require, is always allowed.
+- A library that deliberately owns a registration, such as a driver adapter package, needs a
+  reasoned suppression.
+- No fix is offered because moving a registration to package main changes every program that relies
+  on it.
+
+### Example: Register the driver in package main
+
+**Incorrect**
+
+```go
+package store
+
+import _ "github.com/lib/pq"
+```
+
+**Correct**
+
+```go
+package main
+
+import _ "github.com/lib/pq"
 ```
 
 ## buffer-string-conversion
@@ -1150,6 +1426,64 @@ context.WithValue(ctx, "request-id", requestID)
 ```go
 type requestIDKey struct{}
 context.WithValue(ctx, requestIDKey{}, requestID)
+```
+
+## context-not-first-parameter
+
+detects context.Context parameters that are not the first parameter
+
+Go code passes a context.Context as the first parameter, conventionally named ctx, so readers and
+tools find the cancellation and deadline scope of a call in one place. Code Review Comments, the Go
+blog's context post, the Google style guide, and Peter Bourgon all state the convention. A context
+later in the list hides that the call is cancellable and makes signatures inconsistent across a
+package.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A context after a first parameter from the testing package, such as *testing.T or testing.TB, is
+  not reported, because test helpers put the testing value first.
+- A function whose first parameter is already a context.Context is not reported for a second context
+  parameter.
+- A variadic ...context.Context parameter is not reported, and a first parameter whose type is a
+  type parameter constrained to a testing type does not count as a testing value.
+- Every function type is checked on its own, so a function type nested in a parameter, result, or
+  field, such as a callback parameter func(string, context.Context), is reported separately from the
+  function that declares it.
+- Signatures fixed by another package, such as a method that must satisfy a third-party interface,
+  are reported like any other and need a reasoned suppression.
+- No fix is offered because reordering parameters changes every caller.
+
+### Example: Take the context first
+
+**Incorrect**
+
+```go
+func Fetch(id string, ctx context.Context) (Item, error)
+```
+
+**Correct**
+
+```go
+func Fetch(ctx context.Context, id string) (Item, error)
 ```
 
 ## context-todo
@@ -2086,6 +2420,119 @@ if ready { use() } else if ready { retry() }
 if ready { use() } else if retryable { retry() }
 ```
 
+## duplicated-sentinel-error
+
+detects errors.New calls that recreate a package sentinel error
+
+A sentinel error such as var ErrNotFound = errors.New("not found") is matched by identity with
+errors.Is. Calling errors.New("not found") again elsewhere in the package creates a different error
+with the same text, so callers that check errors.Is(err, ErrNotFound) silently miss it. Return the
+sentinel itself, or wrap it with fmt.Errorf and %w to add context.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only package-level variables initialized directly with errors.New and a constant string count as
+  sentinels, and only errors.New calls with exactly the same constant text in the same package are
+  reported.
+- Sentinels declared in other packages and errors built with fmt.Errorf are not compared.
+- Two package-level variables initialized with the same text are both treated as sentinels and not
+  reported.
+- No fix is offered because returning the sentinel changes the error's identity for every caller.
+
+### Example: Return the declared sentinel
+
+**Incorrect**
+
+```go
+var ErrNotFound = errors.New("not found")
+
+func find() error { return errors.New("not found") }
+```
+
+**Correct**
+
+```go
+var ErrNotFound = errors.New("not found")
+
+func find() error { return ErrNotFound }
+```
+
+## embedded-mutex
+
+detects structs that embed a mutex or hold one by pointer
+
+Embedding sync.Mutex or sync.RWMutex promotes Lock, Unlock, and their relatives into the struct's
+method set, so every caller can take or release the lock and the locking protocol becomes part of
+the type's API. A pointer field to a mutex is rarely needed, because the zero-value mutex is ready
+to use, and it lets copies of the struct share one lock or leaves a nil mutex that panics on first
+use. Keep the mutex in a named, non-pointer field and use the struct by pointer.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `struct-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only sync.Mutex and sync.RWMutex fields, directly or through an alias, are recognized; a struct
+  that embeds another type containing a mutex is not reported.
+- A pointer field that deliberately shares one lock between several values is reported and needs a
+  reasoned suppression.
+- No fix is offered because renaming an embedded field changes every promoted Lock and Unlock call.
+
+### Example: Keep the mutex in a named field
+
+**Incorrect**
+
+```go
+type Cache struct {
+	sync.Mutex
+	entries map[string]string
+}
+```
+
+**Correct**
+
+```go
+type Cache struct {
+	mu sync.Mutex
+	entries map[string]string
+}
+```
+
 ## empty-branch
 
 detects uncommented empty if and else branches
@@ -2448,6 +2895,74 @@ _, _ = io.ReadAll(stdout)
 _ = command.Wait()
 ```
 
+## exit-after-defer
+
+detects os.Exit and log.Fatal calls that skip earlier defers
+
+os.Exit and the log.Fatal family end the process immediately without running deferred calls. When
+such a call is reachable after a defer statement in the same function, the deferred cleanup, such as
+flushing a writer, closing a file, stopping a signal handler, or releasing a lock, silently never
+runs. Return an error or exit code from a helper and call os.Exit from a function that holds no live
+defer.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `suspicious`, `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only exact os.Exit calls and log.Fatal, Fatalf, and Fatalln package or Logger method calls are
+  recognized; helpers that exit on the caller's behalf are not followed.
+- A defer counts when some control-flow path reaches the exit after the defer statement ran,
+  including through loop back edges; a deferred exit registered after another defer is reported too,
+  because deferred calls run last in, first out.
+- Defers and exits inside nested function literals belong to that literal, which is checked as its
+  own function.
+- No fix is offered because restructuring the exit path is a program decision.
+
+### Example: Exit from a function without live defers
+
+**Incorrect**
+
+```go
+func main() {
+	defer stop()
+	if err := serve(); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+**Correct**
+
+```go
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
+	defer stop()
+	return serve()
+}
+```
+
 ## exported-api-documentation
 
 requires documentation for exported API declarations
@@ -2623,6 +3138,76 @@ runtime.SetFinalizer(value, func(*resource) { value.Close() })
 ```go
 value := &resource{}
 runtime.SetFinalizer(value, func(current *resource) { current.Close() })
+```
+
+## goroutine-without-recover
+
+detects goroutines started without a deferred recover
+
+A panic that escapes a goroutine terminates the whole process, including every request and job
+running beside it; unlike a Rust thread, whose panic stays inside its JoinHandle, nothing outside
+the goroutine can catch it. This restriction rule requires every function literal, or function or
+method declared in the same package, that a go statement starts to defer a recover before its work
+begins, directly or through a helper, so a project can contain panics at goroutine boundaries and
+report them instead of crashing. It is enabled only by exact rule ID because crashing on a
+programming error is often the intended behavior.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `go-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): report goroutines in files whose base name
+  ends in _test.go
+
+### Known limitations
+
+- Only go statements that start a function literal, or a function or method declared in the same
+  package, are checked; goroutines started through other packages, function values,
+  errgroup.Group.Go, or similar helpers are not.
+- Only the leading defer statements of the goroutine body count, because a panic before a defer is
+  registered is not contained; declarations and assignments of constants, names, function literals,
+  composite literals, and non-pointer fields may come before them. A leading defer is a panic
+  boundary when it defers a function literal that calls recover, calls a function whose name
+  contains recover in any letter case, or calls a function declared in the same package whose body
+  calls recover; defer recover() itself does nothing and does not count. Whether the recovering code
+  re-panics or a helper actually recovers is not checked further.
+- Test files are excluded by default; include-tests enables the same policy for tests.
+- No fix is offered because how to report a recovered panic is a program decision.
+
+### Example: Contain the panic at the goroutine boundary
+
+**Incorrect**
+
+```go
+go func() {
+	process(job)
+}()
+```
+
+**Correct**
+
+```go
+go func() {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			logger.Error("job panicked", "panic", recovered)
+		}
+	}()
+	process(job)
+}()
 ```
 
 ## http-canonical-header-key
@@ -4827,6 +5412,67 @@ defer mu.Unlock()
 if failed { return }
 ```
 
+## log-and-return-error
+
+detects errors that are logged and then returned from the same block
+
+An error should be handled once. Logging an error and then returning it, wrapped or not, hands the
+same failure to a caller that will usually log it again, so one fault produces several log entries
+at different layers and the logs no longer say where it was handled. Either handle the error where
+it is logged, or return it with context and let the caller decide. The Uber and Google style guides,
+Dave Cheney, Ardan Labs, and 100 Go Mistakes #52 all give this guidance.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a logging call statement followed by a return statement in the same block is reported; a
+  return after the block, a bare return of named results, or a log call in a helper is not followed.
+- Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and
+  leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or
+  interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain
+  as in logger.With("err", err).Error(...); third-party package-level functions such as
+  logrus.Errorf, interfaces that only embed another logger interface, and builders such as zerolog
+  events are not recognized.
+- Any statement list is checked, not only an if err != nil body, so logging a possibly nil error and
+  then returning it is reported too.
+- Error-typed struct fields are not followed, and an error variable that is reassigned or has its
+  address taken between the logging call and the return is treated as a different error.
+- A returned result counts when it has an error type and mentions the logged error variable, so a
+  return that converts the error into a different error built from it is reported.
+- No fix is offered because whether to keep the log or the return is a design decision.
+
+### Example: Return the error with context instead of logging it
+
+**Incorrect**
+
+```go
+if err != nil { log.Printf("load config: %v", err); return fmt.Errorf("load config: %w", err) }
+```
+
+**Correct**
+
+```go
+if err != nil { return fmt.Errorf("load config: %w", err) }
+```
+
 ## loop-capture
 
 detects reused loop variables captured by escaping closures
@@ -5528,6 +6174,61 @@ value, err := openResource()
 if err != nil { return err }
 ```
 
+## naked-return-in-long-function
+
+detects bare return statements in functions longer than a configured number of logical lines
+
+A bare return hands back whatever the named results hold at that point. In a short function the
+reader can see every assignment; in a long one the return site no longer shows which values are
+returned, so the reader must scan back through the body to learn them. Code Review Comments and the
+Google style guide allow bare returns only in small functions. Glippy counts logical lines exactly
+as too-many-lines counts them: physical lines with Go tokens inside the body, excluding comment-only
+and blank lines and the bodies of nested function literals.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `maximum` (`integer`; optional, default `30`, range `1..10000`): maximum logical lines of a
+  function whose bare returns are allowed
+
+### Known limitations
+
+- Each function literal is measured on its own, so a bare return in a short closure inside a long
+  function is not reported.
+- A multiline literal counts as one logical line, as in too-many-lines.
+- The other half of the guidance, not naming results only to allow bare returns, is a judgment the
+  rule does not check.
+- No fix is offered; listing the named results explicitly is mechanical except for blank results,
+  which need an explicit zero value, and the rule leaves that rewrite to review.
+
+### Example: Return the results explicitly
+
+**Incorrect**
+
+```go
+func parse(input string) (value int, err error) { /* 40 lines */ return }
+```
+
+**Correct**
+
+```go
+func parse(input string) (value int, err error) { /* 40 lines */ return value, err }
+```
+
 ## nan-comparison
 
 detects equality comparisons involving NaN
@@ -6059,6 +6760,66 @@ sort.Slice(&values, less)
 sort.Slice(values, less)
 ```
 
+## numcpu-parallelism
+
+detects runtime.NumCPU results that size worker pools, buffers, loops, or GOMAXPROCS
+
+runtime.NumCPU reports the processors visible to the process, not the CPU budget it may use. Since
+Go 1.25 the runtime sets GOMAXPROCS from the cgroup CPU limit, so in a container limited to two CPUs
+on a 32-core node runtime.GOMAXPROCS(0) returns 2 while runtime.NumCPU returns 32. Sizing worker
+counts, buffers, or loops from NumCPU then starts far more parallel work than the process can run,
+and passing it to runtime.GOMAXPROCS turns off the container-aware default. Effective Go sizes
+parallelism from runtime.GOMAXPROCS(0) to honor the user's resource request.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`, `value-spec`, `key-value-expr`, `call-expr`, `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `performance`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A runtime.NumCPU result is followed only through parentheses, conversions, the +, -, *, /, %, <<,
+  and >> operators, and the min and max builtins; a value stored in a variable first, or returned
+  from a helper, is not followed.
+- An assignment, variable declaration, or keyed composite-literal field counts as a worker count
+  only when the destination name contains worker, concurren, parallel, goroutine, pool, thread, or
+  procs, ignoring case, so a metric named that way is reported and a worker count named otherwise is
+  not.
+- Only <, <=, >, and >= loop conditions and range operands count as loop bounds; a != condition is
+  not reported, and a loop that walks per-CPU data is reported like any other loop bound.
+- Call arguments other than the sizes passed to make and the value passed to runtime.GOMAXPROCS are
+  not followed, so limits such as errgroup.Group.SetLimit and semaphore.NewWeighted are not
+  reported.
+- No fix is offered because replacing the value changes how much work the program starts.
+
+### Example: Size workers from GOMAXPROCS
+
+**Incorrect**
+
+```go
+config.Workers = runtime.NumCPU()
+```
+
+**Correct**
+
+```go
+config.Workers = runtime.GOMAXPROCS(0)
+```
+
 ## observability/dynamic-label-name
 
 Attacker-controlled metric label names create unbounded metric schemas and time series.
@@ -6182,6 +6943,66 @@ counter.Label(string(userID))
 
 ```go
 counter.Label(Bucket(userID))
+```
+
+## obsolete-timer-drain
+
+detects the obsolete channel drain after time.Timer.Stop
+
+Before Go 1.23 a stopped timer could leave a stale value in its buffered channel, so code wrote if
+!t.Stop() { <-t.C } before reusing the timer. Since Go 1.23 the channel is unbuffered and the time
+package guarantees that a receive from t.C after Stop blocks rather than returning a stale value,
+and that Stop returns true while the timer is running and its value has not been received. With the
+default synchronous timer channels the drain is dead in the case it was written for; a non-blocking
+drain does nothing, and a blocking drain hangs forever when the value was already received.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-timer-drain` (`suggestion`): replace the if statement and its drain with the Stop call
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only an if statement without an initializer or else branch whose condition is !t.Stop() on a
+  time.Timer and whose body is exactly <-t.C, or a select with an empty case <-t.C and an empty
+  default, is recognized.
+- The timer must be the same variable, or the same field chain over one, in the condition and the
+  drain; a timer qualified by another package's name is not recognized.
+- The fix is a suggestion: a program built with GODEBUG asynctimerchan=1 restores the buffered
+  channel of Go 1.22 and earlier, where the drain still removes a stale value, and a blocking drain
+  removed by the fix could otherwise block forever.
+- A diagnostic has no automatic fix when removing the drain would discard a comment.
+
+### Example: Stop the timer without draining
+
+**Incorrect**
+
+```go
+if !timer.Stop() {
+	<-timer.C
+}
+timer.Reset(delay)
+```
+
+**Correct**
+
+```go
+timer.Stop()
+timer.Reset(delay)
 ```
 
 ## overlapping-encoder-slices
@@ -6344,6 +7165,142 @@ if err != nil { return err }
 value, err := first()
 if err != nil { return err }
 value, err = second()
+```
+
+## pointer-to-reference-type
+
+detects parameters that point to an interface, map, channel, or function but only read through the pointer
+
+Interface, map, channel, and function values already refer to their underlying data, so passing a
+pointer to one adds an indirection, a possible nil dereference, and a misleading hint that the
+callee replaces the value. The Uber style guide says a pointer to an interface is almost never
+needed, and Code Review Comments and Ardan Labs recommend passing these types by value. A pointer is
+needed when the callee assigns a new value through it, such as a decode target or an error
+out-parameter, or when a deferred call reads a value that changes later, so a parameter is reported
+only when every use in the body reads through the pointer and the function is not deferred.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only parameters of functions and function literals with a body are checked; interface methods,
+  function types, results, receivers, and struct fields are not.
+- A parameter is not reported when the body assigns through it, takes its address, passes the
+  pointer itself on, or compares it with anything but nil.
+- A function or method that a defer or go statement in the package calls, directly or through a
+  returned function as in defer trace(&err)(), and a deferred or started function literal, are not
+  reported, because such a call reads a changing value, such as a named error result, through a
+  pointer; a function deferred only from another package or from an in-package test file is still
+  reported.
+- Calling a pointer-receiver method through the dereference, as in (*p).Reset(), counts as a write.
+- A method that implements an interface, a function literal that matches a named function type, and
+  a stub that ignores the parameter are reported like any other function, although their signatures
+  are fixed elsewhere.
+- Pointers to type parameters are not reported, even when every type in the constraint is a
+  reference type.
+- No fix is offered because removing the pointer changes the signature for every caller.
+
+### Example: Pass the map by value
+
+**Incorrect**
+
+```go
+func count(seen *map[string]int, key string) int { return (*seen)[key] }
+```
+
+**Correct**
+
+```go
+func count(seen map[string]int, key string) int { return seen[key] }
+```
+
+## pooled-value-escape
+
+detects values used or returned after they are put back into a sync.Pool
+
+A value passed to (*sync.Pool).Put belongs to the pool: any goroutine may take it with Get, reset
+it, and overwrite it. Returning the pooled value, a slice of it, or the bytes of a pooled
+bytes.Buffer from a function that defers the Put hands the caller memory the pool already owns, and
+so does using the value after an immediate Put. The caller then reads data that a concurrent user of
+the pool can change at any moment, which is a use-after-free in all but name. Copy the data before
+the Put, for example with bytes.Clone or buf.String(), or return the value to the pool only after
+its last use.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a local variable passed directly to (*sync.Pool).Put is tracked, either in a defer statement,
+  in a top-level statement of a deferred function literal that no earlier statement can skip, or in
+  a statement of its own; parameters, named results, and variables a nested function literal assigns
+  or takes the address of are not tracked.
+- An alias is the pooled variable itself when it has a pointer, slice, or map type, a slice
+  expression or dereference of an alias, the result of Bytes or AvailableBuffer on a pooled
+  *bytes.Buffer, or a local variable that is only ever assigned aliases of the same pooled variable
+  after that variable's own assignments; other derived values, such as fields or method results of
+  other types, are not followed.
+- After a deferred Put, only return statements in the same block as the defer, or nested inside it,
+  are checked, and bare returns of named results are not; values stored elsewhere before the
+  function returns are not reported.
+- After an immediate Put, only the following statements of the same block are checked, up to the
+  first assignment of the pooled variable, a return, or a labeled statement; len and cap calls are
+  not uses.
+- No fix is offered because whether to copy the data or move the Put is a program decision.
+
+### Example: Copy the bytes before the deferred Put runs
+
+**Incorrect**
+
+```go
+buf := pool.Get().(*bytes.Buffer)
+defer pool.Put(buf)
+buf.Reset()
+buf.WriteString(value)
+return buf.Bytes()
+```
+
+**Correct**
+
+```go
+buf := pool.Get().(*bytes.Buffer)
+defer pool.Put(buf)
+buf.Reset()
+buf.WriteString(value)
+return bytes.Clone(buf.Bytes())
 ```
 
 ## printf-arguments
@@ -7394,6 +8351,120 @@ for { _, err = reader.Read(buf); if err != nil { break } }
 return err
 ```
 
+## shadowed-predeclared
+
+detects declarations that shadow a predeclared identifier
+
+A variable, constant, type, function, parameter, result, or import named after a predeclared
+identifier such as len, copy, max, error, or string hides that identifier for the rest of its scope.
+Later code that needs the builtin either fails to compile far from the declaration or, when the
+shadowing value happens to fit, silently uses the local instead. Renaming the declaration keeps the
+predeclared meaning available to every reader.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Every shadowing declaration is reported, whether or not the predeclared identifier is needed later
+  in its scope.
+- Struct fields, methods, interface methods, labels, and the receivers, type parameters, and
+  parameters of signatures without a body, such as function types and assembly-backed declarations,
+  are not reported, because they do not hide the predeclared identifier from any code.
+- No fix is offered because choosing a replacement name is a program decision.
+
+### Example: Rename a local that hides a builtin
+
+**Incorrect**
+
+```go
+max := limits.Max
+return min(value, max)
+```
+
+**Correct**
+
+```go
+limit := limits.Max
+return min(value, limit)
+```
+
+## shutdown-with-done-context
+
+detects Shutdown calls that receive an already canceled context
+
+Graceful shutdown usually starts when a signal context is canceled. Passing that same context, or
+one derived from it with context.WithTimeout, WithDeadline, WithCancel, their Cause forms, or
+WithValue, to a Shutdown method hands it a context that is already done, so http.Server.Shutdown and
+similar methods return context.Canceled at once instead of draining in-flight work. Build the
+shutdown context from context.Background or context.WithoutCancel with its own timeout.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Functions containing goto are skipped, and a function literal only inherits contexts the enclosing
+  function never reassigns, because the literal may run later.
+- A context counts as done only inside a select case that receives from its Done channel, after a
+  statement that receives from its Done channel in an enclosing block, or when it is derived from
+  such a context; other proofs of cancellation, such as an Err check, are not followed.
+- Only local variables and parameters are tracked, and not those whose address is taken or that a
+  function literal assigns; contexts stored in fields or package variables, or passed through helper
+  functions, are not followed.
+- Any method or function named Shutdown whose first parameter is a context.Context is checked.
+- No fix is offered because the shutdown timeout is a program decision.
+
+### Example: Give Shutdown a fresh context
+
+**Incorrect**
+
+```go
+<-ctx.Done()
+return server.Shutdown(ctx)
+```
+
+**Correct**
+
+```go
+<-ctx.Done()
+shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+defer cancel()
+return server.Shutdown(shutdownCtx)
+```
+
 ## sql-transaction-not-completed
 
 detects database transactions left without commit or rollback
@@ -7666,6 +8737,79 @@ for _, runeValue := range []rune(text) { use(runeValue) }
 for _, runeValue := range text { use(runeValue) }
 ```
 
+## string-rune-truncation
+
+detects strings truncated to a byte length that can split a UTF-8 character
+
+Slicing a string indexes bytes, not characters. Truncating a string to a maximum length with s[:n]
+after checking len(s) > n cuts at byte n, which can fall inside a multi-byte UTF-8 sequence and
+leave an invalid trailing byte sequence. The broken text then shows as replacement characters, fails
+validation in JSON, protocol, or database layers that require valid UTF-8, or is rejected by a
+carrier or partner API. Truncate at a rune boundary instead, for example by moving the cut back
+while !utf8.RuneStart(s[n]), or count runes when the limit is in characters.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only truncations guarded by a direct len(s) comparison with the same bound are recognized: s[:n]
+  or s[len(s)-n:] inside if len(s) > n, or after an if len(s) <= n that returns or branches, and
+  s[:min(n, len(s))].
+- The bound must be the same constant, variable, field path, or arithmetic over those in the guard
+  and the slice; values that only hold ASCII, such as dates or hexadecimal digests, are still
+  reported and need a reasoned suppression.
+- A truncation whose if body or following statements use the unicode/utf8 package or
+  strings.ToValidUTF8 is not reported, because it may repair the cut, and neither is one guarded by
+  an if whose initializer assigns a strings or bytes index result or whose condition checks that
+  s[n] is an ASCII byte.
+- A truncation that is only compared, as an operand of == or !=, a switch tag with constant cases,
+  or an argument of strings.EqualFold, HasPrefix, or HasSuffix, is not reported, because a split
+  character only makes the comparison false; other uses that validate the cut afterwards are still
+  reported.
+- Package-level initializers are not checked.
+- Scanning stops at the first assignment to the string, the bound, or a variable either is built
+  from; a repair in an enclosing statement list after a nested block is not seen.
+- No fix is offered because whether the limit counts bytes or characters is a program decision.
+
+### Example: Cut at a rune boundary
+
+**Incorrect**
+
+```go
+if len(name) > maxName {
+	name = name[:maxName]
+}
+```
+
+**Correct**
+
+```go
+if len(name) > maxName {
+	cut := maxName
+	for cut > 0 && !utf8.RuneStart(name[cut]) {
+		cut--
+	}
+	name = name[:cut]
+}
+```
+
 ## subsumed-condition
 
 detects else-if conditions covered by an earlier branch
@@ -7928,6 +9072,71 @@ if len(items) != 0 { t.Fatal("unexpected items") }
 if len(items) != 0 { t.Fatalf("unexpected items: %v", items) }
 ```
 
+## test-pairing
+
+requires each source file with functions to have a test file of the same name
+
+A project that keeps each source file's tests in a file of the same name can see untested code by
+its missing pair. The rule reports a non-test file foo.go that declares a function or method with a
+body, at the first such function, when the package directory has no foo_test.go in any build
+configuration. The test file may belong to the package or to its external test package. Files that
+only declare types, constants, or variables are not reported, and exclude-files lists base-name
+patterns, in path.Match syntax, of files that need no pair, such as doc.go or *_string.go.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `exclude-files` (`strings`; optional, default `[]`): base-name patterns, in path.Match syntax, of
+  source files that need no test file
+
+### Known limitations
+
+- The rule reports nothing when the analysis did not load every test variant, which includes editor
+  sessions and any run with an explicit file input, because a file query never loads the external
+  test package. A run that mixes package patterns with a file, such as ./... cmd/main.go, therefore
+  reports nothing for every package; run the package patterns alone to check pairing.
+- The report sits on the first function with a body, so a changed-code run does not report an
+  unchanged file whose test file was deleted.
+- Pairing is by file name only; a test file that exists but does not exercise its pair is accepted.
+- Directories are excluded with a [[lint.overrides]] entry that turns the rule off, not with
+  exclude-files.
+- An invalid exclude-files pattern fails the analysis when the rule runs, not when configuration
+  loads.
+- Generated files and packages with type errors are excluded.
+
+### Example: Add the test file of the same name
+
+**Incorrect**
+
+```go
+// parse.go
+func Parse(input string) (Value, error) { ... }
+// no parse_test.go
+```
+
+**Correct**
+
+```go
+// parse.go
+func Parse(input string) (Value, error) { ... }
+// parse_test.go
+func TestParse(t *testing.T) { ... }
+```
+
 ## testing-goroutine-call
 
 detects test termination methods called from worker goroutines
@@ -8156,6 +9365,62 @@ deadline.Sub(time.Now())
 
 ```go
 time.Until(deadline)
+```
+
+## timer-channel-len
+
+detects len or cap of a time.Timer or time.Ticker channel
+
+Since Go 1.23 the channel of a time.Timer or time.Ticker is unbuffered: a value is delivered only
+when a receiver is ready, so len and cap of t.C always return zero. Code that polls len(t.C) to see
+whether the timer fired, or cap(t.C) to size a drain, never sees a pending tick. Receive from the
+channel in a select with a default case instead.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct len and cap calls on the C field of a time.Timer or time.Ticker are recognized; a
+  channel copied into another variable first is not followed.
+- A program built with GODEBUG asynctimerchan=1 restores the buffered channel of Go 1.22 and
+  earlier; the rule still reports, because that setting is a temporary compatibility switch.
+- No fix is offered because the replacement receive changes the code's control flow.
+
+### Example: Poll the timer with a non-blocking receive
+
+**Incorrect**
+
+```go
+if len(timer.C) > 0 {
+	return expired()
+}
+```
+
+**Correct**
+
+```go
+select {
+case <-timer.C:
+	return expired()
+default:
+}
 ```
 
 ## too-many-lines
