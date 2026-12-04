@@ -53,6 +53,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewHTTPCanonicalHeaderKeyRule(),
 		rules.NewHTTPResponseBodyNotClosedRule(),
 		rules.NewHTTPResponseBodyUsedAfterCloseRule(),
+		rules.NewIfAsLogicalOperatorRule(),
 		rules.NewInconsistentReceiverNameRule(),
 		rules.NewImpossibleComparisonRule(),
 		rules.NewIneffectiveAssignmentRule(),

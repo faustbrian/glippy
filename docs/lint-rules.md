@@ -60,6 +60,7 @@ the documented compatibility policy.
 - [http/client-timeout](#httpclient-timeout)
 - [http/no-default-client](#httpno-default-client)
 - [identical-branches](#identical-branches)
+- [if-as-logical-operator](#if-as-logical-operator)
 - [ignored-append-result](#ignored-append-result)
 - [impossible-comparison](#impossible-comparison)
 - [impossible-interface-nil-comparison](#impossible-interface-nil-comparison)
@@ -2898,6 +2899,79 @@ if ready { run() } else { run() }
 
 ```go
 if ready { run() } else { wait() }
+```
+
+## if-as-logical-operator
+
+detects if statements that return a boolean the condition already expresses
+
+An if statement that returns another boolean when its condition holds and false otherwise is a
+logical and, and one that returns true or false next to otherwise identical results only restates
+its condition. Returning the expression directly states the logic once and removes a branch.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The if statement must have no initializer, a body that is a single return, and either an else
+  block that is a single return or a return immediately after it.
+- A single-result form reports only when the branch returns a non-literal boolean and the other path
+  returns false; returning true and false alone is left to Staticcheck S1008.
+- A multi-result form reports only when the first results are the literals true and false and every
+  other result is the same identifier, package-qualified identifier, or basic literal on both paths;
+  when the condition calls a function or receives from a channel, only constants, nil, and basic
+  literals qualify, because Go leaves their order against the call unspecified.
+- The condition and a single result must be untyped booleans or have exactly the type of the result
+  slot, so the suggested expression compiles and keeps its dynamic type.
+- The help text joins a condition that spans lines into one line and leaves out comments inside it;
+  a multi-line raw string literal inside the condition is joined the same way.
+- No fix is offered because rewriting long conditions into one expression is a readability decision.
+
+### Example: Return the logical and
+
+**Incorrect**
+
+```go
+if ready { return valid(input) }
+return false
+```
+
+**Correct**
+
+```go
+return ready && valid(input)
+```
+
+### Example: Return the condition with the other results
+
+**Incorrect**
+
+```go
+if found { return true, nil }
+return false, nil
+```
+
+**Correct**
+
+```go
+return found, nil
 ```
 
 ## ignored-append-result
