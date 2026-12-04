@@ -68,6 +68,7 @@ invalid-strconv-argument	default=warn	presets=correctness	tier=types	fixes=none
 invalid-struct-tag	default=warn	presets=correctness	tier=types	fixes=none
 invalid-test-signature	default=warn	presets=correctness	tier=types	fixes=none
 invalid-unmarshal-target	default=warn	presets=correctness	tier=types	fixes=none
+lifecycle/cleanup-ownership	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/no-constructor-goroutine	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/no-global-goroutine	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/no-init	default=warn	presets=policy	tier=types	fixes=none
