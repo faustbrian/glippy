@@ -29,12 +29,8 @@ the documented compatibility policy.
 - [busy-select-loop](#busy-select-loop)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [channel-used-after-close](#channel-used-after-close)
-<<<<<<< HEAD
 - [commented-out-code](#commented-out-code)
-||||||| 0c74161
-=======
 - [compare-for-equal](#compare-for-equal)
->>>>>>> origin/main
 - [constant-or-unread-parameter](#constant-or-unread-parameter)
 - [context-background](#context-background)
 - [context-cancel-leak](#context-cancel-leak)
@@ -1406,7 +1402,6 @@ updates <- 1
 close(updates)
 ```
 
-<<<<<<< HEAD
 ## commented-out-code
 
 detects comment blocks that are commented-out Go code
@@ -1425,6 +1420,7 @@ something, such as calls, assignments, control flow, or declarations, is reporte
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: `style`, `maintainability`
 
 ### Fixes
@@ -1463,8 +1459,9 @@ func run() {
 ```go
 func run() {
 	cleanup(ctx)
-||||||| 0c74161
-=======
+}
+```
+
 ## compare-for-equal
 
 detects bytes.Compare results compared with zero to test equality
@@ -1517,7 +1514,6 @@ if bytes.Compare(got, want) != 0 {
 ```go
 if !bytes.Equal(got, want) {
 	return errMismatch
->>>>>>> origin/main
 }
 ```
 

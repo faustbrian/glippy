@@ -18,12 +18,8 @@ buffer-string-conversion	default=warn	presets=pedantic	tier=types	fixes=none
 busy-select-loop	default=warn	presets=suspicious	tier=syntax	fixes=none
 case-folded-literal-mismatch	default=warn	presets=suspicious	tier=types	fixes=none
 channel-used-after-close	default=warn	presets=correctness	tier=control-flow	fixes=none
-<<<<<<< HEAD
 commented-out-code	default=warn	presets=pedantic	tier=syntax	fixes=none
-||||||| 0c74161
-=======
 compare-for-equal	default=warn	presets=style	tier=types	fixes=safe
->>>>>>> origin/main
 constant-or-unread-parameter	default=warn	presets=restriction	tier=types	fixes=none
 context-background	default=warn	presets=restriction	tier=types	fixes=none
 context-cancel-leak	default=warn	presets=correctness	tier=control-flow	fixes=none
