@@ -231,12 +231,14 @@ rule exec-pipe-run: warn (profile strict)
 rule exit-after-defer: warn (profile strict)
 rule failed-type-assertion-value: warn (profile strict)
 rule finalizer-captures-object: warn (profile strict)
+rule for-true-loop: warn (profile strict)
 rule http-canonical-header-key: warn (profile strict)
 rule http-error-without-return: warn (profile strict)
 rule http-response-before-error: warn (profile strict)
 rule http-response-body-not-closed: warn (profile strict)
 rule http-response-body-used-after-close: warn (profile strict)
 rule identical-branches: warn (profile strict)
+rule if-return-condition: warn (profile strict)
 rule ignored-append-result: warn (profile strict)
 rule impossible-comparison: warn (profile strict)
 rule impossible-interface-nil-comparison: warn (profile strict)
@@ -293,6 +295,7 @@ rule redundant-assertion-nil-check: warn (profile strict)
 rule redundant-bool-comparison: warn (profile strict)
 rule redundant-canonical-header-key: warn (profile strict)
 rule redundant-full-slice: warn (profile strict)
+rule redundant-jump: warn (profile strict)
 rule redundant-loop-variable-copy: warn (profile strict)
 rule redundant-type-assertion: warn (profile strict)
 rule regexp-compile-in-loop: warn (profile strict)
@@ -341,8 +344,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/131
-type errors: enabled rules eligible=5/131
+generated files: readable; writes refused; enabled rules eligible=0/134
+type errors: enabled rules eligible=5/134
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -402,6 +405,7 @@ rule exec-pipe-run: warn (profile pedantic)
 rule exit-after-defer: warn (profile pedantic)
 rule failed-type-assertion-value: warn (profile pedantic)
 rule finalizer-captures-object: warn (profile pedantic)
+rule for-true-loop: warn (profile pedantic)
 rule http-canonical-header-key: warn (profile pedantic)
 rule http-error-without-return: warn (profile pedantic)
 rule http-response-before-error: warn (profile pedantic)
@@ -409,6 +413,7 @@ rule http-response-body-not-closed: warn (profile pedantic)
 rule http-response-body-used-after-close: warn (profile pedantic)
 rule identical-branches: warn (profile pedantic)
 rule if-as-logical-operator: warn (profile pedantic)
+rule if-return-condition: warn (profile pedantic)
 rule ignored-append-result: warn (profile pedantic)
 rule impossible-comparison: warn (profile pedantic)
 rule impossible-interface-nil-comparison: warn (profile pedantic)
@@ -473,6 +478,7 @@ rule redundant-canonical-header-key: warn (profile pedantic)
 rule redundant-closure: warn (profile pedantic)
 rule redundant-else: warn (profile pedantic)
 rule redundant-full-slice: warn (profile pedantic)
+rule redundant-jump: warn (profile pedantic)
 rule redundant-loop-variable-copy: warn (profile pedantic)
 rule redundant-nil-check: warn (profile pedantic)
 rule redundant-type-assertion: warn (profile pedantic)
@@ -533,8 +539,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/158
-type errors: enabled rules eligible=5/158
+generated files: readable; writes refused; enabled rules eligible=0/161
+type errors: enabled rules eligible=5/161
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
