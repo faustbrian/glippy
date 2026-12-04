@@ -92,6 +92,7 @@ the documented compatibility policy.
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
 - [manual-min-max](#manual-min-max)
+- [messaging/outbox-only](#messagingoutbox-only)
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-sum-type-case](#missing-sum-type-case)
@@ -4539,6 +4540,73 @@ if current < candidate { current = candidate }
 
 ```go
 current = max(current, candidate)
+```
+
+## messaging/outbox-only
+
+Publishing to a broker outside the transactional outbox can emit events for state changes that roll back, or lose events for changes that commit.
+
+Publishing to a broker outside the transactional outbox can emit events for state changes that roll
+back, or lose events for changes that commit. Write the event to the transactional outbox in the
+state change's database transaction and let a configured relay package publish it.
+
+Every resolved reference (calls, method values, method expressions, and promoted methods) to a
+broker publish method is reported outside the relay packages or /... trees in outbox-relay-packages;
+with none listed, every direct publish outside the broker modules and go-transactional-outbox is
+reported. Covered, at any module major version: go-kafka Producer.Publish, PublishAsync,
+PublishBatch, PublishRecord and Transaction.Publish; go-kafka/kafkaservice and
+go-kafka/adapters/service Producer.Publish; go-rabbitmq-queues and go-rabbitmq-streams
+Producer.Publish, PublishAsync and PublishBatch; amqp091-go Channel.Publish, PublishWithContext,
+PublishWithDeferredConfirm and PublishWithDeferredConfirmWithContext; streadway/amqp
+Channel.Publish; and franz-go kgo Client.Produce, ProduceSync and TryProduce.
+
+api/forbidden-call could forbid individual publish symbols, but this rule owns the broker inventory
+and relay ownership; do not list the same methods in forbidden-apis.
+
+Configured by [lint.policy] `outbox-relay-packages`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Publication through an application-declared interface or type-parameter constraint is not resolved
+  to the client and is not reported; only an analyzed adapter that calls a listed publish method
+  directly is reported, unless it is in a relay package.
+- The rule does not prove that the outbox write shares the state change's transaction.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Publish through the outbox
+
+**Incorrect**
+
+```go
+producer.Publish(ctx, message)
+```
+
+**Correct**
+
+```go
+err = writer.Insert(ctx, tx, envelope)
+return tx.Commit(ctx)
 ```
 
 ## missing-enum-map-key

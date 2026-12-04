@@ -50,6 +50,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"lifecycle/no-init",
 		"lifecycle/no-process-control",
 		"lifecycle/transaction-rollback",
+		"messaging/outbox-only",
 		"observability/dynamic-label-name",
 		"observability/high-cardinality-label",
 		"safety/no-mutable-global",
@@ -88,6 +89,8 @@ const policyFixture = `package service
 import (
 	"context"
 	"fmt"
+
+	kafka "github.com/faustbrian/go-kafka/v2"
 	"log"
 	"net/http"
 	"sync"
@@ -95,6 +98,8 @@ import (
 )
 
 type Token string
+
+func publish(producer *kafka.Producer) error { return producer.Publish(context.Background(), "event") }
 
 type Client interface{ Call() }
 
@@ -183,9 +188,17 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 	root := t.TempDir()
 	for name, contents := range
 		map[string]string{
-			"go.mod": "module example.com/service\n\ngo 1.26.0\n",
+			"go.mod": "module example.com/service\n\ngo 1.26.0\n\n" +
+				"require github.com/faustbrian/go-kafka/v2 v2.0.0\n\n" +
+				"replace github.com/faustbrian/go-kafka/v2 => ./kafka\n",
 			"service.go": policyFixture,
+			"kafka/go.mod": "module github.com/faustbrian/go-kafka/v2\n\ngo 1.26.0\n",
+			"kafka/kafka.go": "package kafka\n\nimport \"context\"\n\ntype Producer struct{}\n\n" +
+				"func (*Producer) Publish(context.Context, string) error { return nil }\n",
 		} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o700); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(filepath.Join(root, name), []byte(contents), 0o600);
 			err != nil {
 			t.Fatal(err)
@@ -324,10 +337,10 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 			},
 		}
 	}
-	if got := run(base()); !slices.Equal(got, registry.IDs()) {
+	everyRule := registry.IDs()
+	if got := run(base()); !slices.Equal(got, everyRule) {
 		t.Fatalf("base policy rules = %v, want every rule", got)
 	}
-	everyRule := registry.IDs()
 	for _, test := range
 		[]struct {
 			name string
@@ -477,6 +490,13 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 					p.Packages[2].AllowImports = []string{"net/http"}
 				},
 				exempted: []string{"architecture/import-boundary"},
+			},
+			{
+				name: "outbox-relay-packages",
+				exempt: func(p *policy.Policy) {
+					p.OutboxRelayPackages = []string{"example.com/service"}
+				},
+				exempted: []string{"messaging/outbox-only"},
 			},
 			{
 				name: "sensitive-types",
@@ -632,6 +652,10 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 						{Package: "a/*", AllowedPackages: []string{"b"}},
 					},
 				},
+			},
+			{
+				"messaging/outbox-only",
+				policy.Policy{OutboxRelayPackages: []string{"example.com/*"}},
 			},
 			{
 				"api/interface-placement",
