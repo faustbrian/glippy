@@ -28,8 +28,8 @@ func (uncheckedSplitIndexRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only strings and bytes Split, SplitN, SplitAfter, SplitAfterN, Fields, and FieldsFunc results are tracked, indexed with a constant directly or through a local variable assigned once from the call; indexes from 1 are reported for the split functions, which always return at least one element, and from 0 for the fields functions.",
-			"Any len call on the variable, or a strings or bytes Contains, Count, Index, or LastIndex call on the same input and separator, earlier in the function counts as a check, whether or not it guards the index; a result passed to another function or reassigned is not followed, and calls with a constant string argument are not reported.",
+			"Only strings and bytes Split, SplitN, SplitAfter, SplitAfterN, Fields, and FieldsFunc results whose input is not a constant are tracked, indexed with a constant directly or through a variable whose last assignment before the index is such a call. Indexes from 1 are reported for the split functions, which return at least one part for a non-empty separator and a non-zero count, and from 0 for the fields functions, an empty separator, and a zero count. Slice expressions are not checked.",
+			"Any len or cap call on the variable, or a strings or bytes Contains, Count, Index, or LastIndex call on the same input and separator, earlier in the function counts as a check, whether or not it guards the index; so does passing the variable to another function before the index.",
 			"No fix is offered because the right handling of malformed input is a program decision.",
 		},
 		Examples: []Example{
@@ -61,17 +61,33 @@ func (uncheckedSplitIndexRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 		return nil, nil
 	}
 	info := ctx.Info()
-	// results maps a local variable to the split call it was assigned from.
-	results := make(map[types.Object]string)
-	// splitKeys maps a variable to the input and separator of its split call.
-	splitKeys := make(map[types.Object]string)
-	// searched holds the earliest position of a strings or bytes Contains,
-	// Count, or Index call per input and separator.
+	// assignments lists every assignment of each variable in source order,
+	// with the split call when the assigned value is one.
+	assignments := make(map[types.Object][]splitAssignment)
+	// searched holds the earliest position of a separator search per input
+	// and separator; checked and escaped hold the positions of len or cap
+	// calls and of other calls that take each variable.
 	searched := make(map[string]token.Pos)
-	assignments := make(map[types.Object]int)
-	// checked holds the earliest position of a len call on each variable.
-	checked := make(map[types.Object]token.Pos)
-	escaped := make(map[types.Object]bool)
+	checked := make(map[types.Object][]token.Pos)
+	escaped := make(map[types.Object][]token.Pos)
+	appendPosition := func(
+		positions map[types.Object][]token.Pos,
+		object types.Object,
+		position token.Pos,
+	) {
+		positions[object] = append(positions[object], position)
+	}
+	record := func(identifier *ast.Ident, value ast.Expr) {
+		object := info.ObjectOf(identifier)
+		if object == nil {
+			return
+		}
+		assignment := splitAssignment{position: identifier.Pos()}
+		if value != nil && splitFunction(info, value) != "" {
+			assignment.call, _ = ast.Unparen(value).(*ast.CallExpr)
+		}
+		assignments[object] = append(assignments[object], assignment)
+	}
 	inspectOwnBody(
 		body,
 		func(node ast.Node) {
@@ -82,40 +98,22 @@ func (uncheckedSplitIndexRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 					if identifier == nil {
 						continue
 					}
-					object := info.ObjectOf(identifier)
-					if object == nil {
-						continue
-					}
-					assignments[object]++
+					var assigned ast.Expr
 					if len(value.Lhs) == len(value.Rhs) {
-						if name := splitFunction(info, value.Rhs[index]);
-							name != "" {
-							results[object] = name
-							splitKeys[object] = splitKey(
-								value.Rhs[index],
-							)
-						}
+						assigned = value.Rhs[index]
 					}
+					record(identifier, assigned)
 				}
 			case *ast.ValueSpec:
+				if len(value.Values) == 0 {
+					return
+				}
 				for index, name := range value.Names {
-					object := info.Defs[name]
-					if object == nil {
-						continue
-					}
-					assignments[object]++
+					var assigned ast.Expr
 					if len(value.Values) == len(value.Names) {
-						if function := splitFunction(
-							info,
-							value.Values[index],
-						);
-							function != "" {
-							results[object] = function
-							splitKeys[object] = splitKey(
-								value.Values[index],
-							)
-						}
+						assigned = value.Values[index]
 					}
+					record(name, assigned)
 				}
 			case *ast.CallExpr:
 				if key := separatorSearchKey(info, value); key != "" {
@@ -132,17 +130,28 @@ func (uncheckedSplitIndexRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 					object := info.Uses[identifier]
 					if isBuiltinNamed(info, value, "len") ||
 						isBuiltinNamed(info, value, "cap") {
-						if previous, found := checked[object];
-							!found || value.Pos() < previous {
-							checked[object] = value.Pos()
-						}
+						appendPosition(checked, object, value.Pos())
 					} else {
-						escaped[object] = true
+						appendPosition(escaped, object, value.Pos())
 					}
 				}
 			}
 		},
 	)
+	// between reports whether one of the positions lies after the value's
+	// assignment and before its index.
+	between := func(
+		positions map[types.Object][]token.Pos,
+		object types.Object,
+		start, end token.Pos,
+	) bool {
+		for _, position := range positions[object] {
+			if start < position && position < end {
+				return true
+			}
+		}
+		return false
+	}
 	findings := make([]Finding, 0)
 	var walkErr error
 	inspectOwnBody(
@@ -159,29 +168,38 @@ func (uncheckedSplitIndexRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 			if !ok {
 				return
 			}
-			function := splitFunction(info, index.X)
-			key := splitKey(index.X)
-			if function == "" {
+			call, _ := ast.Unparen(index.X).(*ast.CallExpr)
+			if splitFunction(info, index.X) == "" {
+				call = nil
 				identifier, _ := ast.Unparen(index.X).(*ast.Ident)
 				if identifier == nil {
 					return
 				}
 				object := info.Uses[identifier]
-				function = results[object]
-				if function == "" || assignments[object] != 1 || escaped[object] {
+				// The value indexed is the one from the last assignment before
+				// the index, and it must be a split call with nothing that
+				// could have validated it in between.
+				var last *splitAssignment
+				for current := range assignments[object] {
+					if assignments[object][current].position < index.Pos() {
+						last = &assignments[object][current]
+					}
+				}
+				if last == nil ||
+					last.call == nil ||
+					between(checked, object, last.position, index.Pos()) ||
+					between(escaped, object, last.position, index.Pos()) {
 					return
 				}
-				if checkPosition, found := checked[object];
-					found && checkPosition < index.Pos() {
-					return
-				}
-				key = splitKeys[object]
+				call = last.call
 			}
+			key := splitKey(info, call)
 			if searchPosition, found := searched[key];
 				found && key != "" && searchPosition < index.Pos() {
 				return
 			}
-			if position < minimumUnsafeIndex(function) {
+			function := splitFunction(info, call)
+			if position < minimumUnsafeIndex(info, call, function) {
 				return
 			}
 			range_, err := ctx.Range(index)
@@ -208,6 +226,13 @@ func (uncheckedSplitIndexRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 		return nil, walkErr
 	}
 	return findings, nil
+}
+
+// splitAssignment is one assignment of a variable, with the split call when
+// the assigned value is one.
+type splitAssignment struct {
+	position token.Pos
+	call *ast.CallExpr
 }
 
 // inspectOwnBody visits every node of the body outside nested function
@@ -251,14 +276,34 @@ func splitFunction(info *types.Info, expression ast.Expr) string {
 	return ""
 }
 
-// splitKey returns the input and separator of a split call as one string,
-// or an empty string for other expressions and fields calls.
-func splitKey(expression ast.Expr) string {
-	call, _ := ast.Unparen(expression).(*ast.CallExpr)
+// splitKey returns the input and separator of a split call as one string
+// built from the variables they name, or an empty string for fields calls.
+func splitKey(info *types.Info, call *ast.CallExpr) string {
 	if call == nil || len(call.Args) < 2 {
 		return ""
 	}
-	return types.ExprString(call.Args[0]) + "\x00" + types.ExprString(call.Args[1])
+	return operandKey(info, call.Args[0]) + "\x00" + operandKey(info, call.Args[1])
+}
+
+// operandKey renders an expression with each identifier replaced by the
+// identity of the object it names, so shadowed variables differ.
+func operandKey(info *types.Info, expression ast.Expr) string {
+	var key []byte
+	ast.Inspect(
+		expression,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.Ident:
+				key = fmt.Appendf(key, "%s@%p;", value.Name, info.ObjectOf(value))
+			case *ast.BasicLit:
+				key = fmt.Appendf(key, "%s;", value.Value)
+			case ast.Expr:
+				key = fmt.Appendf(key, "%T(", value)
+			}
+			return true
+		},
+	)
+	return string(key)
 }
 
 // separatorSearchKey returns the key of a strings or bytes Contains, Count,
@@ -274,21 +319,39 @@ func separatorSearchKey(info *types.Info, call *ast.CallExpr) string {
 		}
 		switch function.Name() {
 		case "Contains", "Count", "Index", "LastIndex":
-			return types.ExprString(call.Args[0]) +
+			return operandKey(info, call.Args[0]) +
 				"\x00" +
-				types.ExprString(call.Args[1])
+				operandKey(info, call.Args[1])
 		}
 	}
 	return ""
 }
 
-func minimumUnsafeIndex(function string) int64 {
+// minimumUnsafeIndex returns the smallest index that can be out of range:
+// 0 for the fields functions, for a constant empty separator, which yields no
+// parts for empty input, and for a constant count of zero, which yields none;
+// 1 otherwise, because a split with a non-empty separator returns at least
+// one part.
+func minimumUnsafeIndex(info *types.Info, call *ast.CallExpr, function string) int64 {
 	switch function {
 	case "strings.Fields", "strings.FieldsFunc", "bytes.Fields", "bytes.FieldsFunc":
 		return 0
-	default:
-		return 1
 	}
+	if len(call.Args) >= 2 {
+		if separator := info.Types[call.Args[1]].Value;
+			separator != nil &&
+				separator.Kind() == constant.String &&
+				constant.StringVal(separator) == "" {
+			return 0
+		}
+	}
+	if len(call.Args) == 3 {
+		if count := info.Types[call.Args[2]].Value;
+			count != nil && count.Kind() == constant.Int && constant.Sign(count) == 0 {
+			return 0
+		}
+	}
+	return 1
 }
 
 func constantIndex(info *types.Info, expression ast.Expr) (int64, bool) {

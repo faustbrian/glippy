@@ -10574,14 +10574,15 @@ None.
 
 ### Known limitations
 
-- Only strings and bytes Split, SplitN, SplitAfter, SplitAfterN, Fields, and FieldsFunc results are
-  tracked, indexed with a constant directly or through a local variable assigned once from the call;
-  indexes from 1 are reported for the split functions, which always return at least one element, and
-  from 0 for the fields functions.
-- Any len call on the variable, or a strings or bytes Contains, Count, Index, or LastIndex call on
-  the same input and separator, earlier in the function counts as a check, whether or not it guards
-  the index; a result passed to another function or reassigned is not followed, and calls with a
-  constant string argument are not reported.
+- Only strings and bytes Split, SplitN, SplitAfter, SplitAfterN, Fields, and FieldsFunc results
+  whose input is not a constant are tracked, indexed with a constant directly or through a variable
+  whose last assignment before the index is such a call. Indexes from 1 are reported for the split
+  functions, which return at least one part for a non-empty separator and a non-zero count, and from
+  0 for the fields functions, an empty separator, and a zero count. Slice expressions are not
+  checked.
+- Any len or cap call on the variable, or a strings or bytes Contains, Count, Index, or LastIndex
+  call on the same input and separator, earlier in the function counts as a check, whether or not it
+  guards the index; so does passing the variable to another function before the index.
 - No fix is offered because the right handling of malformed input is a program decision.
 
 ### Example: Use strings.Cut

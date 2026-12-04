@@ -35,6 +35,39 @@ func parts(line string, raw []byte) (string, string, []byte, string) {
 	return fields[0], pair[1], chunks[2], words[0]
 }
 
+func logged(line string, log func(...any)) (string, error) {
+	parts := strings.Split(line, ",")
+	id := parts[1]
+	log(parts)
+	var declared []string
+	declared = strings.SplitAfterN(line, ";", 3)
+	parts = strings.Split(id, ":")
+	return declared[2] + parts[1], nil
+}
+
+func shadowed(line string, lines []string, raw []byte) string {
+	if !strings.Contains(line, ",") {
+		return ""
+	}
+	for _, line := range lines {
+		return strings.Split(line, ",")[1] + strings.Split(line, "")[0] +
+			strings.SplitN(line, ",", 0)[0] + string(bytes.Fields(raw)[0]) +
+			string(bytes.FieldsFunc(raw, unicode.IsSpace)[0])
+	}
+	return ""
+}
+
+var inLiteral = func(line string) {
+	pieces := strings.Split(line, "|")
+	pieces[1] = "x"
+}
+
+const second = 1
+
+func named(line string) string {
+	return (strings.Split(line, "/"))[second]
+}
+
 func after(line string) string {
 	segments := strings.SplitAfter(line, "/")
 	first := segments[1]
@@ -51,6 +84,16 @@ func after(line string) string {
 		"pair[1]",
 		"chunks[2]",
 		"words[0]",
+		"parts[1]",
+		"declared[2]",
+		"parts[1]",
+		"strings.Split(line, \",\")[1]",
+		"strings.Split(line, \"\")[0]",
+		"strings.SplitN(line, \",\", 0)[0]",
+		"bytes.Fields(raw)[0]",
+		"bytes.FieldsFunc(raw, unicode.IsSpace)[0]",
+		"pieces[1]",
+		"(strings.Split(line, \"/\"))[second]",
 		"segments[1]",
 	}
 	messages := []string{
@@ -59,6 +102,16 @@ func after(line string) string {
 		"index 1 of a strings.SplitN result panics when the input has fewer parts",
 		"index 2 of a bytes.Split result panics when the input has fewer parts",
 		"index 0 of a strings.FieldsFunc result panics when the input has fewer parts",
+		"index 1 of a strings.Split result panics when the input has fewer parts",
+		"index 2 of a strings.SplitAfterN result panics when the input has fewer parts",
+		"index 1 of a strings.Split result panics when the input has fewer parts",
+		"index 1 of a strings.Split result panics when the input has fewer parts",
+		"index 0 of a strings.Split result panics when the input has fewer parts",
+		"index 0 of a strings.SplitN result panics when the input has fewer parts",
+		"index 0 of a bytes.Fields result panics when the input has fewer parts",
+		"index 0 of a bytes.FieldsFunc result panics when the input has fewer parts",
+		"index 1 of a strings.Split result panics when the input has fewer parts",
+		"index 1 of a strings.Split result panics when the input has fewer parts",
 		"index 1 of a strings.SplitAfter result panics when the input has fewer parts",
 	}
 	diagnostics := result.Files[0].Diagnostics
@@ -92,6 +145,7 @@ func TestUncheckedSplitIndexIgnoresCheckedAndSafeShapes(t *testing.T) {
 	input := `package sample
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 )
@@ -161,6 +215,29 @@ func searched(value *string, line string) (string, string) {
 		return parts[1], ""
 	}
 	return parts[1], strings.Split(line, ":")[1]
+}
+
+func searchedOther(line, other string, raw []byte) (string, string, string) {
+	a := strings.Split(line, ";")
+	if strings.Count(line, ";") < 1 || strings.LastIndex(other, "=") < 0 || bytes.Index(raw, []byte("=")) < 0 {
+		return "", "", ""
+	}
+	b := strings.Split(other, "=")
+	c := bytes.Split(raw, []byte("="))
+	_ = cap(a)
+	return a[1], b[1], string(c[1])
+}
+
+func redeclared(line string, next func() ([]string, error)) string {
+	parts := strings.Split(line, ",")
+	parts, err := next()
+	_ = err
+	first, rest := strings.Split(line, ","), strings.Split(line, ";")
+	_ = rest
+	if len(first) < 2 {
+		return ""
+	}
+	return parts[1] + first[1]
 }
 
 func sliced(line string) []string {

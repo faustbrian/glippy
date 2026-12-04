@@ -24,27 +24,37 @@ length. Staticcheck does not track split results, and no Glippy rule does.
 
 The rule tracks `strings` and `bytes` `Split`, `SplitN`, `SplitAfter`,
 `SplitAfterN`, `Fields`, and `FieldsFunc` calls whose input is not a
-constant. It reports a constant index, at least 1 for the split functions,
-which always return one element, and at least 0 for the fields functions,
-into:
+constant. It reports a constant index into:
 
 - the call itself, as in `strings.Split(s, sep)[1]`; or
-- a local variable assigned once from such a call, in the same function,
-  outside nested function literals.
+- a variable whose last assignment before the index, in the same function
+  and outside nested function literals, is such a call.
 
-An index is not reported when, earlier in the function, a `len` or `cap`
-call on the variable or a `strings` or `bytes` `Contains`, `Count`, `Index`,
-or `LastIndex` call on the same input and separator appears, whether or not
-it guards the index. A variable passed to another function or reassigned is
-not followed.
+The smallest reported index is 1 for the split functions, which return at
+least one part for a non-empty separator and a non-zero count, and 0 for the
+fields functions, a constant empty separator, and a constant zero count.
+
+An index is not reported when, between that assignment and the index, the
+variable is passed to `len`, `cap`, or any other function, or when, earlier
+in the function, a `strings` or `bytes` `Contains`, `Count`, `Index`, or
+`LastIndex` call searches the same input for the same separator, whether or
+not it guards the index. Inputs and separators match by the variables they
+name, so a shadowed variable does not match. Slice expressions are not
+checked.
 
 ## Near Misses
 
-These do not report, and each has a fixture: a length check before the
-index, in a guard clause or an `&&` chain; index 0 of a split result;
-constant input; a result passed to a validator; a reassigned result; dynamic
-and `len`-based indexes; a closure that checks the length itself; slices of a
-result; and `strings.Contains` and `strings.Index` checks for the separator.
+These do not report, and each has a fixture: a length or capacity check
+before the index, in a guard clause or an `&&` chain; index 0 of a split
+result; constant input; a result passed to a validator; a variable reassigned
+from something else, including a `:=` redeclaration; dynamic and `len`-based
+indexes; a closure that checks the length itself; a `[1:]` slice; and
+`strings` and `bytes` `Contains`, `Count`, `Index`, and `LastIndex` searches
+for the separator. Positive fixtures also cover a result logged after the
+index, a `var` declared before the split, a variable reassigned from another
+split, a shadowed input, an empty separator, a zero count, the `bytes` fields
+functions, an index on the left of an assignment, a function literal,
+parentheses, and a named constant index.
 
 ## False-Positive Boundary
 
@@ -75,7 +85,7 @@ No fix is offered. How to handle malformed input is a program decision;
 ## Frequency, Cost, And Dogfood
 
 Over the private application monorepo's applications and the reusable `go-*`
-modules, the rule reports 7 production and 14 test sites, matching the
+modules, the rule reports 7 production and 18 test sites, matching the
 survey's expectation of about zero true hits. The production sites are safe:
 five index fields of the trusted Unicode data file in `go-ecma-regexp`'s code
 generator, one splits a lexical value that `go-xsd` validated first, and one
