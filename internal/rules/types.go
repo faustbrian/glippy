@@ -942,14 +942,34 @@ func (c *SSAContext) ResultState(function *types.Func, result int) NilState {
 	return c.effects.ResultState(function, result)
 }
 
-// Pure reports whether a statically known function has no side effects, so
-// that discarding its results or calling it again changes nothing. Unknown,
-// dynamic, and out-of-module functions are impure.
-func (c *SSAContext) Pure(function *types.Func) bool {
-	if c == nil || c.effects == nil || function == nil {
+// PureCall reports whether a call has no side effects, so that discarding its
+// results or making it again changes nothing. The callee must be a statically
+// known pure function and no argument may be a function value. Interface
+// dispatch, function values, and unknown or out-of-module functions are
+// impure.
+func (c *SSAContext) PureCall(call *ssa.CallCommon) bool {
+	if c == nil || c.effects == nil || call == nil || call.IsInvoke() {
 		return false
 	}
-	return c.effects.Pure(function)
+	callee := call.StaticCallee()
+	if callee == nil {
+		return false
+	}
+	object, _ := callee.Object().(*types.Func)
+	if object == nil {
+		return false
+	}
+	for _, argument := range call.Args {
+		if isSignature(argument.Type()) {
+			return false
+		}
+	}
+	return c.effects.Pure(object)
+}
+
+func isSignature(type_ types.Type) bool {
+	_, function := type_.Underlying().(*types.Signature)
+	return function
 }
 
 // Program returns the shared read-only SSA program for the current package.
@@ -1284,12 +1304,21 @@ func (c *ControlFlowContext) CleanupManagedResult(call *ast.CallExpr, result int
 	return callee != nil && result >= 0 && c.effects.CleanupManagedResult(callee, result)
 }
 
-// Pure reports whether a statically resolved call targets a function with no
-// side effects. Interface dispatch, function values, and unknown functions are
-// impure.
+// Pure reports whether a statically resolved call has no side effects: its
+// callee is pure and no argument is a function value. Interface dispatch,
+// function values, and unknown functions are impure.
 func (c *ControlFlowContext) Pure(call *ast.CallExpr) bool {
 	callee := c.staticCallee(call)
-	return callee != nil && c.effects.Pure(callee)
+	if callee == nil {
+		return false
+	}
+	for _, argument := range call.Args {
+		if type_ := c.typesContext.info.TypeOf(argument);
+			type_ == nil || isSignature(type_) {
+			return false
+		}
+	}
+	return c.effects.Pure(callee)
 }
 
 // ReturnState returns a configured nil/error relationship for one statically

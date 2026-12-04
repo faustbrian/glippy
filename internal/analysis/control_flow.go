@@ -88,12 +88,9 @@ func RunControlFlow(
 		}
 		effects.addResultStates(returnStates)
 		if controlFlowRulesNeedPurity(activeRules) {
-			purity := newPurityAnalysis(ctx, packages_, effects)
-			purity.buildAll()
-			if err := ctx.Err(); err != nil {
+			if err := addPurityFacts(ctx, packages_, effects); err != nil {
 				return nil, err
 			}
-			effects.addPurity(purity)
 		}
 	}
 

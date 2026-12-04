@@ -279,6 +279,7 @@ func packageSessionIdentity(
 		Tests bool
 		LoadDependencySyntax bool
 		LoadEffectFacts bool
+		LoadPurityFacts bool
 		BuildTags []string
 		ModuleMode ModuleMode
 		Environment []string
@@ -299,6 +300,7 @@ func packageSessionIdentity(
 			Tests: options.Tests,
 			LoadDependencySyntax: options.LoadDependencySyntax,
 			LoadEffectFacts: options.LoadEffectFacts,
+			LoadPurityFacts: options.LoadPurityFacts,
 			BuildTags: tags,
 			ModuleMode: options.ModuleMode,
 			Environment: packageLoadEnvironment(options),
@@ -1030,6 +1032,7 @@ func packageSessionImportLoadOptions(
 	selected.Tests = false
 	selected.LoadDependencySyntax = false
 	selected.LoadEffectFacts = false
+	selected.LoadPurityFacts = false
 	return selected
 }
 
@@ -2063,12 +2066,11 @@ func rebuildPackageSessionEffectFacts(
 	}
 	facts.addReturnStates(returnStates)
 	facts.addResultStates(returnStates)
-	purity := newPurityAnalysis(ctx, selected, facts)
-	purity.buildAll()
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	if options.LoadPurityFacts {
+		if err := addPurityFacts(ctx, selected, facts); err != nil {
+			return nil, err
+		}
 	}
-	facts.addPurity(purity)
 	return facts, nil
 }
 

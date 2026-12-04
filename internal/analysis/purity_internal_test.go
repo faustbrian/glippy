@@ -2,8 +2,13 @@ package analysis
 
 import (
 	"context"
+	"fmt"
+	"go/ast"
+	"go/token"
 	"go/types"
+	"maps"
 	"os"
+	"slices"
 	"path/filepath"
 	"testing"
 
@@ -78,14 +83,11 @@ func TestPurityAnalysisSkipsUnusablePackagesAndHonoursCancellation(t *testing.T)
 		t.Fatal(err)
 	}
 	broken := &packages.Package{ID: "broken", IllTyped: true}
-	missingTypes := &packages.Package{ID: "missing"}
-	importsMissing := *loaded.Packages[0]
-	importsMissing.Imports = map[string]*packages.Package{"missing": missingTypes}
-	inputs := append([]*packages.Package{nil, broken, &importsMissing}, loaded.Packages...)
+	inputs := append([]*packages.Package{nil, broken, loaded.Packages[0]}, loaded.Packages...)
 	facts := newNativeEffectFacts()
-	analysis := newPurityAnalysis(context.Background(), inputs, facts)
-	analysis.buildAll()
-	facts.addPurity(analysis)
+	if err := addPurityFacts(context.Background(), inputs, facts); err != nil {
+		t.Fatal(err)
+	}
 	if !facts.Pure(purityInternalFunction(loaded.Packages[0], "Add")) {
 		t.Fatal("agreeing package variants lost a purity fact")
 	}
@@ -93,18 +95,109 @@ func TestPurityAnalysisSkipsUnusablePackagesAndHonoursCancellation(t *testing.T)
 		t.Fatal("an impure function was reported pure")
 	}
 
-	canceled, cancel := context.WithCancel(context.Background())
-	cancel()
-	if functions := newPurityAnalysis(canceled, loaded.Packages, facts).functions;
-		len(functions) != 0 {
-		t.Fatalf("canceled analysis collected %d functions", len(functions))
-	}
 	stopping, stop := context.WithCancel(context.Background())
-	interrupted := newPurityAnalysis(stopping, loaded.Packages, newNativeEffectFacts())
+	interrupted := newPurityAnalysis(
+		stopping,
+		purityWaves(loaded.Packages)[0],
+		newNativeEffectFacts(),
+	)
 	stop()
 	interrupted.buildAll()
 	if len(interrupted.results) != 0 {
 		t.Fatalf("canceled build summarized %d functions", len(interrupted.results))
+	}
+	if err := addPurityFacts(stopping, loaded.Packages, newNativeEffectFacts()); err == nil {
+		t.Fatal("canceled purity analysis did not report cancellation")
+	}
+}
+
+func TestPurityFactsIntersectDisagreeingPackageVariants(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writePurityInternalFixture(t, root)
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"."},
+		Requirement: rules.RequireControlFlow,
+	}
+	first, err := LoadPackages(context.Background(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := LoadPackages(context.Background(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agreeing := newPurityAnalysis(context.Background(), first.Packages, newNativeEffectFacts())
+	agreeing.buildAll()
+	disagreeing := newPurityAnalysis(
+		context.Background(),
+		second.Packages,
+		newNativeEffectFacts(),
+	)
+	disagreeing.buildAll()
+	for function := range disagreeing.results {
+		disagreeing.results[function] = false
+	}
+	merged := &purityAnalysis{
+		functions: append(slices.Clone(agreeing.functions), disagreeing.functions...),
+		results: maps.Clone(agreeing.results),
+	}
+	maps.Copy(merged.results, disagreeing.results)
+	facts := newNativeEffectFacts()
+	facts.addPurity(agreeing)
+	if !facts.Pure(purityInternalFunction(first.Packages[0], "Add")) {
+		t.Fatal("a single variant lost its purity fact")
+	}
+	facts.addPurity(merged)
+	if facts.Pure(purityInternalFunction(first.Packages[0], "Add")) {
+		t.Fatal("a disagreeing package variant kept a purity fact")
+	}
+}
+
+func TestPurityWavesFollowImportsAndBounds(t *testing.T) {
+	t.Parallel()
+
+	fileSet := token.NewFileSet()
+	newPackage := func(path string, size int) *packages.Package {
+		pkg := &packages.Package{
+			ID: path,
+			Fset: fileSet,
+			Types: types.NewPackage(path, filepath.Base(path)),
+			TypesInfo: &types.Info{},
+			Imports: map[string]*packages.Package{},
+		}
+		if size > 0 {
+			file := fileSet.AddFile(path + ".go", -1, size)
+			pkg.Syntax = []*ast.File{{Package: token.Pos(file.Base())}}
+		}
+		return pkg
+	}
+	dependency := newPackage("example.com/dependency", 0)
+	external := newPackage("example.com/external", 0)
+	importer := newPackage("example.com/importer", 0)
+	importer.Imports["example.com/dependency"] = dependency
+	importer.Imports["example.com/external"] = external
+	waves := purityWaves([]*packages.Package{importer, dependency})
+	if len(waves) != 1 || len(waves[0]) != 2 || waves[0][0] != dependency {
+		t.Fatalf("purity waves did not put the dependency first: %#v", waves)
+	}
+
+	many := make([]*packages.Package, 0, maximumSSAPackagesPerProgram + 1)
+	for index := range maximumSSAPackagesPerProgram + 1 {
+		many = append(many, newPackage(fmt.Sprintf("example.com/many/%d", index), 0))
+	}
+	if waves := purityWaves(many);
+		len(waves) != 2 || len(waves[0]) != maximumSSAPackagesPerProgram {
+		t.Fatalf("purity waves ignored the package bound: %d waves", len(waves))
+	}
+	large := []*packages.Package{
+		newPackage("example.com/large/first", int(maximumSSAPackageWaveSourceBytes)),
+		newPackage("example.com/large/second", 1),
+	}
+	if waves := purityWaves(large); len(waves) != 2 {
+		t.Fatalf("purity waves ignored the source-byte bound: %d waves", len(waves))
 	}
 }
 
@@ -122,6 +215,8 @@ func TestEffectFactLoadingStopsAfterCanceledPurity(t *testing.T) {
 		Dir: root,
 		Patterns: []string{"./user"},
 		Requirement: rules.RequireControlFlow,
+		LoadEffectFacts: true,
+		LoadPurityFacts: true,
 	}
 	loaded, err := LoadPackages(context.Background(), options)
 	if err != nil {
@@ -215,6 +310,7 @@ func TestPurityRebuildAndControlFlowStopOnCancellation(t *testing.T) {
 		Patterns: []string{"./..."},
 		Requirement: rules.RequireControlFlow,
 		LoadEffectFacts: true,
+		LoadPurityFacts: true,
 	}
 	loaded, err := LoadPackages(context.Background(), options)
 	if err != nil {
@@ -287,6 +383,71 @@ func TestPurityRebuildAndControlFlowStopOnCancellation(t *testing.T) {
 			t.Fatalf("control flow ignored cancellation at check %d", cancelAt)
 		}
 	}
+}
+
+func TestPuritySSATierStopsOnCancellation(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writePurityInternalFixture(t, root)
+	loaded, err := LoadPackages(
+		context.Background(),
+		PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			Requirement: rules.RequireSSA,
+			LoadEffectFacts: true,
+			LoadPurityFacts: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata := rules.Metadata{
+		ID: "purity-ssa-cancellation",
+		Summary: "reads purity",
+		Documentation: "Reads purity facts.",
+		DefaultSeverity: rules.SeverityWarn,
+		Presets: []rules.Preset{rules.PresetCorrectness},
+		MinimumGoVersion: "1.22",
+		Requirement: rules.RequireSSA,
+		Categories: []rules.Category{rules.CategoryCorrectness},
+		Examples: []rules.Example{{Incorrect: "bad()", Correct: "good()"}},
+		RequiresEffectFacts: true,
+		RequiresPurityFacts: true,
+	}
+	registry, err := rules.NewRegistry(puritySSACancellationRule{metadata: metadata})
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(rules.PresetCorrectness, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counting := &purityCancelAfterChecks{cancelAt: int(^uint(0) >> 1)}
+	counting.Context, counting.cancel = context.WithCancel(context.Background())
+	if _, err := RunSSA(counting, loaded, registry, selection); err != nil {
+		t.Fatal(err)
+	}
+	for cancelAt := 1; cancelAt <= counting.checks; cancelAt++ {
+		ctx := &purityCancelAfterChecks{cancelAt: cancelAt}
+		ctx.Context, ctx.cancel = context.WithCancel(context.Background())
+		if _, err := RunSSA(ctx, loaded, registry, selection); err == nil {
+			t.Fatalf("SSA tier ignored cancellation at check %d", cancelAt)
+		}
+	}
+}
+
+type puritySSACancellationRule struct {
+	metadata rules.Metadata
+}
+
+func (r puritySSACancellationRule) Metadata() rules.Metadata {
+	return r.metadata
+}
+
+func (puritySSACancellationRule) RunSSA(*rules.SSAContext) ([]rules.Finding, error) {
+	return nil, nil
 }
 
 type purityCancellationRule struct {

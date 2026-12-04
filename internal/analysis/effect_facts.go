@@ -1203,6 +1203,7 @@ func loadNativeEffectFacts(
 		layerOptions.Tests = false
 		layerOptions.LoadDependencySyntax = false
 		layerOptions.LoadEffectFacts = false
+		layerOptions.LoadPurityFacts = false
 		loaded, err := LoadPackages(ctx, layerOptions)
 		if err != nil {
 			return nil, fmt.Errorf("load native effect inputs: %w", err)
@@ -1269,12 +1270,11 @@ func loadNativeEffectFacts(
 		returnStates.buildAll()
 		facts.addReturnStates(returnStates)
 		facts.addResultStates(returnStates)
-		purity := newPurityAnalysis(ctx, layers[index], facts)
-		purity.buildAll()
-		if err := ctx.Err(); err != nil {
-			return nil, err
+		if options.LoadPurityFacts {
+			if err := addPurityFacts(ctx, layers[index], facts); err != nil {
+				return nil, err
+			}
 		}
-		facts.addPurity(purity)
 	}
 	return facts, nil
 }

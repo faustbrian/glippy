@@ -14,7 +14,11 @@ import (
 
 const purityDependencySource = `package dep
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+	"unicode"
+)
 
 type Celsius float64
 
@@ -163,6 +167,20 @@ func DeferImpure(value int) int {
 	return value
 }
 
+func Receive(value int) int {
+	channel := make(chan int, 1)
+	return <-channel + value
+}
+
+func MapRunes(value string) string { return strings.Map(unicode.ToUpper, value) }
+`
+
+const purityTaggedSource = `//go:build !plan9
+
+package dep
+
+func Tagged(value int) int { return value + 1 }
+
 func Instantiate(value int) int { return Generic(value) }
 `
 
@@ -172,6 +190,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"example.com/project/dep"
 )
@@ -180,7 +199,13 @@ func local(value int) int { return value * 2 }
 
 func usesLocal(value int) int { return local(value) + dep.Add(value, value) }
 
-func inspect(shape dep.Shape, point dep.Point, celsius dep.Celsius, moment time.Time) {
+func inspect(
+	shape dep.Shape,
+	point dep.Point,
+	celsius dep.Celsius,
+	moment time.Time,
+	apply func() int,
+) {
 	dep.Add(1, 2)
 	dep.Factorial(3)
 	dep.Even(4)
@@ -215,6 +240,9 @@ func inspect(shape dep.Shape, point dep.Point, celsius dep.Celsius, moment time.
 	dep.Index(1)
 	dep.DeferPure(1)
 	dep.DeferImpure(1)
+	dep.Receive(1)
+	dep.MapRunes("value")
+	dep.Tagged(1)
 	local(1)
 	usesLocal(1)
 	strings.TrimSpace(" value ")
@@ -226,6 +254,8 @@ func inspect(shape dep.Shape, point dep.Point, celsius dep.Celsius, moment time.
 	moment.Add(time.Second)
 	shape.Area()
 	func() int { return 1 }()
+	strings.Map(unicode.ToUpper, "value")
+	apply()
 }
 `
 
@@ -238,10 +268,15 @@ func writePurityFixture(t *testing.T) string {
 		"module example.com/project\n\ngo 1.26.0\n",
 	)
 	writeTypesFixture(t, filepath.Join(root, "dep", "dep.go"), purityDependencySource)
+	writeTypesFixture(t, filepath.Join(root, "dep", "tagged.go"), purityTaggedSource)
 	writeTypesFixture(t, filepath.Join(root, "project.go"), purityRootSource)
 	return root
 }
 
+// expectedPurity matches staticcheck v0.8.1 on the same fixture except for
+// three deliberate divergences: dep.Receive receives from a channel,
+// dep.MapRunes and strings.Map pass a function value, and dep.Tagged is
+// declared in a file with a build constraint. Staticcheck calls all four pure.
 var expectedPurity = map[string]bool{
 	"dep.Add": true,
 	"dep.Factorial": true,
@@ -277,6 +312,11 @@ var expectedPurity = map[string]bool{
 	"dep.Index": false,
 	"dep.DeferPure": true,
 	"dep.DeferImpure": false,
+	"dep.Receive": false,
+	"dep.MapRunes": false,
+	"dep.Tagged": false,
+	"strings.Map": false,
+	"apply": false,
 	"local": true,
 	"usesLocal": true,
 	"strings.TrimSpace": true,
@@ -308,17 +348,16 @@ func purityCallName(call *ast.CallExpr) string {
 	return ""
 }
 
-func TestRunControlFlowExposesCrossPackagePurityFacts(t *testing.T) {
-	t.Parallel()
-
-	root := writePurityFixture(t)
+func observeControlFlowPurity(t *testing.T, loadPurity bool, rulePurity bool) map[string]bool {
+	t.Helper()
 	loaded, err := analysis.LoadPackages(
 		context.Background(),
 		analysis.PackageLoadOptions{
-			Dir: root,
+			Dir: writePurityFixture(t),
 			Patterns: []string{"."},
 			Requirement: rules.RequireControlFlow,
 			LoadEffectFacts: true,
+			LoadPurityFacts: loadPurity,
 		},
 	)
 	if err != nil {
@@ -327,7 +366,7 @@ func TestRunControlFlowExposesCrossPackagePurityFacts(t *testing.T) {
 	observed := make(map[string]bool)
 	metadata := controlFlowMetadata("package-purity")
 	metadata.RequiresEffectFacts = true
-	metadata.RequiresPurityFacts = true
+	metadata.RequiresPurityFacts = rulePurity
 	rule := controlFlowRule{
 		metadata: metadata,
 		run: func(ctx *rules.ControlFlowContext) ([]rules.Finding, error) {
@@ -356,6 +395,13 @@ func TestRunControlFlowExposesCrossPackagePurityFacts(t *testing.T) {
 		err != nil {
 		t.Fatal(err)
 	}
+	return observed
+}
+
+func TestRunControlFlowExposesCrossPackagePurityFacts(t *testing.T) {
+	t.Parallel()
+
+	observed := observeControlFlowPurity(t, true, true)
 	for name, want := range expectedPurity {
 		got, found := observed[name]
 		if !found {
@@ -365,22 +411,47 @@ func TestRunControlFlowExposesCrossPackagePurityFacts(t *testing.T) {
 			t.Errorf("Pure(%s) = %t, want %t", name, got, want)
 		}
 	}
-	if observed["nil"] {
-		t.Fatal("a nil call was reported pure")
+	if got, found := observed["nil"]; !found || got {
+		t.Fatal("a nil call was not reported impure")
+	}
+}
+
+func TestPurityFactsAreBuiltOnlyWhenRequested(t *testing.T) {
+	t.Parallel()
+
+	rootsSkipped := observeControlFlowPurity(t, true, false)
+	if !rootsSkipped["dep.Add"] || rootsSkipped["local"] {
+		t.Fatalf("root purity without a purity rule: %#v", rootsSkipped)
+	}
+	dependenciesSkipped := observeControlFlowPurity(t, false, true)
+	if dependenciesSkipped["dep.Add"] || !dependenciesSkipped["local"] {
+		t.Fatalf("dependency purity without a purity load: %#v", dependenciesSkipped)
+	}
+	_, err := analysis.LoadPackages(
+		context.Background(),
+		analysis.PackageLoadOptions{
+			Dir: t.TempDir(),
+			Patterns: []string{"."},
+			Requirement: rules.RequireControlFlow,
+			LoadPurityFacts: true,
+		},
+	)
+	if err == nil || err.Error() != "purity facts require effect facts" {
+		t.Fatalf("LoadPackages() purity without effects error = %v", err)
 	}
 }
 
 func TestRunSSAExposesCrossPackagePurityFacts(t *testing.T) {
 	t.Parallel()
 
-	root := writePurityFixture(t)
 	loaded, err := analysis.LoadPackages(
 		context.Background(),
 		analysis.PackageLoadOptions{
-			Dir: root,
+			Dir: writePurityFixture(t),
 			Patterns: []string{"."},
 			Requirement: rules.RequireSSA,
 			LoadEffectFacts: true,
+			LoadPurityFacts: true,
 		},
 	)
 	if err != nil {
@@ -399,16 +470,23 @@ func TestRunSSAExposesCrossPackagePurityFacts(t *testing.T) {
 			for _, block := range ctx.Function().Blocks {
 				for _, instruction := range block.Instrs {
 					call, ok := instruction.(*ssa.Call)
-					if !ok || call.Common().StaticCallee() == nil {
+					if !ok {
 						continue
 					}
-					object, _ := call.Common().StaticCallee().Object().(*types.Func)
-					if object != nil {
-						observed[object.FullName()] = ctx.Pure(object)
+					name := "dynamic"
+					switch {
+					case call.Common().IsInvoke():
+						name = "invoke"
+					case call.Common().StaticCallee() == nil:
+					case call.Common().StaticCallee().Object() == nil:
+						name = "closure"
+					default:
+						name = call.Common().StaticCallee().Object().(*types.Func).FullName()
 					}
+					observed[name] = ctx.PureCall(call.Common())
 				}
 			}
-			observed["nil"] = ctx.Pure(nil)
+			observed["nil"] = ctx.PureCall(nil)
 			return nil, nil
 		},
 	}
@@ -428,15 +506,24 @@ func TestRunSSAExposesCrossPackagePurityFacts(t *testing.T) {
 		map[string]bool{
 			"example.com/project/dep.Factorial": true,
 			"example.com/project/dep.Even": false,
+			"example.com/project/dep.Tagged": false,
 			"example.com/project.local": true,
 			"example.com/project.usesLocal": true,
 			"strings.TrimSpace": true,
+			"strings.Map": false,
 			"fmt.Println": false,
 			"(time.Time).Add": true,
+			"invoke": false,
+			"closure": false,
+			"dynamic": false,
 			"nil": false,
 		} {
-		if got := observed[name]; got != want {
-			t.Errorf("Pure(%s) = %t, want %t (observed %#v)", name, got, want, observed)
+		got, found := observed[name]
+		if !found {
+			t.Fatalf("call %s was not observed: %#v", name, observed)
+		}
+		if got != want {
+			t.Errorf("PureCall(%s) = %t, want %t", name, got, want)
 		}
 	}
 }
@@ -449,8 +536,7 @@ func TestRuleContextsReportImpureWithoutEffectFacts(t *testing.T) {
 		t.Fatal("a nil control-flow context reported a pure call")
 	}
 	var ssaContext *rules.SSAContext
-	function := types.NewFunc(0, types.NewPackage("strings", "strings"), "TrimSpace", nil)
-	if ssaContext.Pure(function) {
-		t.Fatal("a nil SSA context reported a pure function")
+	if ssaContext.PureCall(&ssa.CallCommon{}) {
+		t.Fatal("a nil SSA context reported a pure call")
 	}
 }

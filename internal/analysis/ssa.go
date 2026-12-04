@@ -84,9 +84,9 @@ func RunSSA(
 				return active.metadata.RequiresPurityFacts
 			},
 		) {
-			purity := newPurityAnalysis(ctx, ssaInputs, effects)
-			purity.buildAll()
-			effects.addPurity(purity)
+			if err := addPurityFacts(ctx, ssaInputs, effects); err != nil {
+				return nil, err
+			}
 		}
 	}
 	noReturns.buildAll()

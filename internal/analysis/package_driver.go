@@ -102,6 +102,13 @@ func RunPackages(
 		return result, err
 	}
 	loadOptions.LoadEffectFacts = needsNativeEffects
+	loadOptions.LoadPurityFacts = slices.ContainsFunc(
+		selection,
+		func(selected rules.Selection) bool {
+			metadata, _ := registry.Metadata(selected.ID)
+			return metadata.RequiresPurityFacts
+		},
+	)
 	if err := validatePackageOverlay(loadOptions.Overlay); err != nil {
 		return result, err
 	}

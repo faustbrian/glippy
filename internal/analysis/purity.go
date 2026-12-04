@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"context"
+	"go/ast"
 	"go/token"
 	"go/types"
 	"sort"
@@ -12,53 +13,141 @@ import (
 )
 
 // purityAnalysis derives staticcheck's purity fact for the declared functions
-// of one package set. A pure function has at least one result, takes only
-// basic or basic-field struct parameters, touches no memory outside its own
-// stack frame, performs no channel, goroutine or panic operation, and calls
-// only len, cap, itself, or other pure functions. Calls outside the analyzed
-// set use previously exported facts; anything unknown is impure.
+// of one bounded package wave. A pure function has at least one result, takes
+// only basic or basic-field struct parameters, touches no memory outside its
+// own stack frame, performs no channel, goroutine or panic operation, and calls
+// only len, cap, itself, or other pure functions without passing a function
+// value. Calls outside the wave use previously exported facts; anything
+// unknown is impure.
 type purityAnalysis struct {
 	ctx context.Context
 	facts *nativeEffectFacts
 	local map[*ssa.Package]struct{}
+	variants map[*types.Func]struct{}
 	functions []*ssa.Function
 	results map[*ssa.Function]bool
 	started map[*ssa.Function]struct{}
 }
 
-func newPurityAnalysis(
+// addPurityFacts analyzes packages_ in dependency order through SSA programs
+// bounded like the SSA rule tier, exporting each wave's facts before the next.
+func addPurityFacts(
 	ctx context.Context,
 	packages_ []*packages.Package,
+	facts *nativeEffectFacts,
+) error {
+	for _, wave := range purityWaves(packages_) {
+		analysis := newPurityAnalysis(ctx, wave, facts)
+		analysis.buildAll()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		facts.addPurity(analysis)
+	}
+	return nil
+}
+
+// purityWaves orders the well-typed packages so that every package follows
+// the selected packages it imports, then splits them into bounded waves.
+func purityWaves(packages_ []*packages.Package) [][]*packages.Package {
+	selected := make(map[*types.Package]*packages.Package, len(packages_))
+	for _, pkg := range packages_ {
+		if pkg == nil || pkg.Types == nil || pkg.TypesInfo == nil || pkg.IllTyped {
+			continue
+		}
+		if _, duplicate := selected[pkg.Types]; !duplicate {
+			selected[pkg.Types] = pkg
+		}
+	}
+	ordered := make([]*packages.Package, 0, len(selected))
+	visited := make(map[*packages.Package]struct{}, len(selected))
+	var visit func(*packages.Package)
+	visit = func(pkg *packages.Package) {
+		if _, seen := visited[pkg]; seen {
+			return
+		}
+		visited[pkg] = struct{}{}
+		for _, path := range sortedImportPaths(pkg) {
+			if imported := selected[pkg.Imports[path].Types]; imported != nil {
+				visit(imported)
+			}
+		}
+		ordered = append(ordered, pkg)
+	}
+	for _, pkg := range packages_ {
+		if pkg != nil && selected[pkg.Types] == pkg {
+			visit(pkg)
+		}
+	}
+	waves := make([][]*packages.Package, 0)
+	wave := make([]*packages.Package, 0)
+	var waveBytes int64
+	for _, pkg := range ordered {
+		var packageBytes int64
+		for _, file := range pkg.Syntax {
+			packageBytes += int64(pkg.Fset.File(file.Pos()).Size())
+		}
+		if len(wave) > 0 &&
+			(len(wave) >= maximumSSAPackagesPerProgram ||
+				waveBytes > maximumSSAPackageWaveSourceBytes - packageBytes) {
+			waves = append(waves, wave)
+			wave = make([]*packages.Package, 0)
+			waveBytes = 0
+		}
+		wave = append(wave, pkg)
+		waveBytes += packageBytes
+	}
+	if len(wave) > 0 {
+		waves = append(waves, wave)
+	}
+	return waves
+}
+
+func sortedImportPaths(pkg *packages.Package) []string {
+	paths := make([]string, 0, len(pkg.Imports))
+	for path := range pkg.Imports {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+func newPurityAnalysis(
+	ctx context.Context,
+	wave []*packages.Package,
 	facts *nativeEffectFacts,
 ) *purityAnalysis {
 	analysis := &purityAnalysis{
 		ctx: ctx,
 		facts: facts,
 		local: make(map[*ssa.Package]struct{}),
+		variants: make(map[*types.Func]struct{}),
 		functions: make([]*ssa.Function, 0),
 		results: make(map[*ssa.Function]bool),
 		started: make(map[*ssa.Function]struct{}),
 	}
-	selected := make([]*packages.Package, 0, len(packages_))
-	for _, pkg := range packages_ {
-		if pkg != nil && pkg.Types != nil && pkg.TypesInfo != nil && !pkg.IllTyped {
-			selected = append(selected, pkg)
-		}
-	}
-	if ctx.Err() != nil || len(selected) == 0 {
+	if ctx.Err() != nil || len(wave) == 0 {
 		return analysis
 	}
-	program := ssa.NewProgram(selected[0].Fset, ssa.BuilderMode(0))
+	program := ssa.NewProgram(wave[0].Fset, ssa.BuilderMode(0))
 	created := make(map[*types.Package]struct{})
-	built := make([]*ssa.Package, 0, len(selected))
-	for _, pkg := range selected {
-		if _, duplicate := created[pkg.Types]; duplicate {
-			continue
-		}
+	built := make([]*ssa.Package, 0, len(wave))
+	for _, pkg := range wave {
 		created[pkg.Types] = struct{}{}
 		ssaPackage := program.CreatePackage(pkg.Types, pkg.Syntax, pkg.TypesInfo, true)
 		analysis.local[ssaPackage] = struct{}{}
 		built = append(built, ssaPackage)
+		for _, file := range pkg.Syntax {
+			if returnStateSourceIsBuildInvariant(pkg, file) {
+				continue
+			}
+			for _, declaration := range file.Decls {
+				if function, ok := declaration.(*ast.FuncDecl); ok {
+					object := pkg.TypesInfo.Defs[function.Name].(*types.Func)
+					analysis.variants[object] = struct{}{}
+				}
+			}
+		}
 	}
 	visited := make(map[*packages.Package]struct{})
 	var createImports func(*packages.Package)
@@ -67,16 +156,8 @@ func newPurityAnalysis(
 			return
 		}
 		visited[pkg] = struct{}{}
-		paths := make([]string, 0, len(pkg.Imports))
-		for path := range pkg.Imports {
-			paths = append(paths, path)
-		}
-		sort.Strings(paths)
-		for _, path := range paths {
+		for _, path := range sortedImportPaths(pkg) {
 			imported := pkg.Imports[path]
-			if imported == nil || imported.Types == nil {
-				continue
-			}
 			if _, found := created[imported.Types]; !found {
 				created[imported.Types] = struct{}{}
 				program.CreatePackage(imported.Types, nil, nil, true)
@@ -84,10 +165,13 @@ func newPurityAnalysis(
 			createImports(imported)
 		}
 	}
-	for _, pkg := range selected {
+	for _, pkg := range wave {
 		createImports(pkg)
 	}
 	for _, ssaPackage := range built {
+		if ctx.Err() != nil {
+			return analysis
+		}
 		ssaPackage.Build()
 		names := make([]string, 0, len(ssaPackage.Members))
 		for name := range ssaPackage.Members {
@@ -141,6 +225,9 @@ func (a *purityAnalysis) pure(function *ssa.Function) bool {
 	if _, local := a.local[function.Pkg]; !local || function.Blocks == nil {
 		return a.facts.Pure(object)
 	}
+	if _, variant := a.variants[object]; variant {
+		return false
+	}
 	if result, found := a.results[function]; found {
 		return result
 	}
@@ -188,7 +275,9 @@ func (a *purityAnalysis) summarize(function *ssa.Function) bool {
 					return false
 				}
 			case *ssa.UnOp:
-				if instruction.Op == token.MUL && !ssaStackAddress(instruction.X) {
+				if instruction.Op == token.ARROW ||
+					instruction.Op == token.MUL &&
+						!ssaStackAddress(instruction.X) {
 					return false
 				}
 			}
@@ -205,10 +294,21 @@ func (a *purityAnalysis) pureCall(caller *ssa.Function, call *ssa.CallCommon) bo
 		return builtin.Name() == "len" || builtin.Name() == "cap"
 	}
 	callee := call.StaticCallee()
-	if callee == caller {
-		return true
+	if callee == nil || ssaPassesFunction(call.Args) {
+		return false
 	}
-	return callee != nil && a.pure(callee)
+	return callee == caller || a.pure(callee)
+}
+
+// ssaPassesFunction reports whether a call hands over a function value, whose
+// side effects the callee's own purity cannot account for.
+func ssaPassesFunction(arguments []ssa.Value) bool {
+	for _, argument := range arguments {
+		if _, function := argument.Type().Underlying().(*types.Signature); function {
+			return true
+		}
+	}
+	return false
 }
 
 func purityBasicType(type_ types.Type) bool {
