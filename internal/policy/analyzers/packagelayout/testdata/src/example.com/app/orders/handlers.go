@@ -1,0 +1,1 @@
+package orders // want `architecture/package-layout: package example.com/app/orders has no file matching orders.go, as layout example.com/app/\{package\} requires` `handlers.go is not a file that closed layout`
