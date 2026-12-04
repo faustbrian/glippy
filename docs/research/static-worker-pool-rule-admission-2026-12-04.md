@@ -55,11 +55,15 @@ outside nested loops and function literals, it reports the statement, from
 `go` to the end of the function literal's signature or the callee, when the
 goroutine is a worker:
 
-- a function literal that ranges over a channel declared outside the loop,
-  or receives from one inside a loop, including in a `select`; or
-- a function declared in the same package, called with such a channel as an
-  argument, whose body ranges over that parameter or receives from it inside
-  a loop.
+- a function literal that reads a channel declared outside the loop; or
+- a function literal or a function declared in the same package, called with
+  such a channel as an argument, that reads that parameter.
+
+Reading means ranging over the channel, or receiving from it inside a loop,
+including in a `select`, and using the received value. A bare receive such
+as `<-stop` or `case <-stop:` only waits for a signal and does not count, so
+pollers that share a stop channel are not reported. A receive in a `for`
+loop's init statement runs once and does not count either.
 
 The channel may be a local, a parameter, a package-level variable, or a
 field reached from one. The message names the channel, and the help
@@ -67,15 +71,26 @@ suggests `errgroup.Group` with `SetLimit` or a semaphore.
 
 ## Near Misses
 
-These do not report, and each has a fixture: a spawn per item over a range
-of items; a counting loop whose goroutines receive once from a start
-barrier or receive a single job; a channel made inside the loop; producers
-that only send; a worker method `go p.run()`; a worker from a function value;
-a worker loop inside a nested function literal; a loop without a counter,
-such as `for !done()`; and a `go` statement inside a function literal in the
-loop. Positive fixtures cover a range over an integer parameter, a counting
-`for` loop with a `select` worker, a named worker function, a `min` bound,
-a decrementing loop, a field channel, and a package-level channel.
+These do not report, and each has a fixture in which only the gate under
+test keeps a worker that ranges over a shared channel from reporting: a
+range over a slice; a `for` loop whose condition does not use the counter,
+whose post statement is not an increment, or whose counter is a float; a
+worker method `go p.drain(jobs)`; a named worker given a channel made inside
+the loop; a `go` statement in a nested range over items. Other near misses
+with fixtures: a goroutine that ranges over a slice; a poller that waits on
+a shared stop channel and `time.After`; a receive in a `for` init statement;
+a start barrier or a single receive; a channel made inside the loop;
+producers that only send; a worker method `go p.run()`; a worker from a
+function value; a worker loop inside a nested function literal; a loop
+without a counter, such as `for !done()`; and a `go` statement inside a
+function literal in the loop. Positive fixtures cover a range over an
+integer parameter and a typed integer, a counting `for` loop with a
+`select` worker, the counter on the right of the condition with `+=`, a
+`!=` condition, a named worker function, a generic variadic worker, a
+function literal given the channel as an argument, a `min` bound, a
+decrementing loop, a range without a value, a field channel, a
+package-level channel, a `case <-quit:` before `case current := <-jobs:`
+that names `jobs`, and nested counting loops reported once.
 
 ## False-Positive Boundary
 
@@ -105,12 +120,15 @@ errors, cancellation, and results flow.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over the private application monorepo's applications and
-the reusable `go-*` modules reports 20 pools: 17 in production code and 3 in
-tests, 8 in the applications and 12 in the modules, including the known
-`go-validation` `async.go` pool and one in Glippy's own CLI runner. A sample
-of eight were all the pattern: `for range workers` around a goroutine that
-ranges over a jobs channel of indexes into a result slice, joined by a
-`sync.WaitGroup`. Each could be an `errgroup.Group` with `SetLimit`. None is
+the reusable `go-*` modules reports 18 pools: 17 in production code and 1 in
+a test, 8 in the applications and 10 in the modules, including the known
+`go-validation` `async.go` pool and one in Glippy's own CLI runner. All 18
+are the pattern: `for range workers` around a goroutine that ranges over a
+jobs channel, usually of indexes into a result slice, joined by a
+`sync.WaitGroup`; three load generators range over a channel of request
+tokens. A first version also counted bare receives and reported two test
+pollers that wait on a start barrier and a shared stop channel; those are
+no longer reported. Each could be an `errgroup.Group` with `SetLimit`. None is
 filed as a defect, because the rule enforces a policy preference.
 
 The focused benchmark is `BenchmarkStaticWorkerPoolPackageAnalysis`.

@@ -9457,11 +9457,12 @@ None.
 - Only counting loops are checked: a range over an integer, or a for loop whose condition compares
   an integer variable that its post statement increments or decrements. Go statements directly in
   the loop body count, not those in nested loops or function literals.
-- A started goroutine is a worker when it is a function literal, or a function declared in the same
-  package and called with the channel as an argument, that ranges over a channel declared outside
-  the loop or receives from it inside a loop. Workers started as methods, through function values,
-  or through helpers of other packages are not followed, and a worker that receives once, such as a
-  start barrier, is not a pool worker.
+- A started goroutine is a worker when it is a function literal that reads a channel declared
+  outside the loop, or a function literal or function declared in the same package that reads such a
+  channel passed to it as an argument. Reading means ranging over the channel, or receiving from it
+  inside a loop and using the value. Workers started as methods, through function values, or through
+  helpers of other packages are not followed. A goroutine that receives once, such as from a start
+  barrier, or that only waits on a channel, as in case <-stop:, is not a pool worker.
 - No fix is offered because replacing a pool with errgroup.Group changes how errors, cancellation,
   and results flow.
 

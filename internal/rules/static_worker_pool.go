@@ -29,7 +29,7 @@ func (staticWorkerPoolRule) Metadata() Metadata {
 		Categories: []Category{CategoryMaintainability, CategoryStyle},
 		KnownLimitations: []string{
 			"Only counting loops are checked: a range over an integer, or a for loop whose condition compares an integer variable that its post statement increments or decrements. Go statements directly in the loop body count, not those in nested loops or function literals.",
-			"A started goroutine is a worker when it is a function literal, or a function declared in the same package and called with the channel as an argument, that ranges over a channel declared outside the loop or receives from it inside a loop. Workers started as methods, through function values, or through helpers of other packages are not followed, and a worker that receives once, such as a start barrier, is not a pool worker.",
+			"A started goroutine is a worker when it is a function literal that reads a channel declared outside the loop, or a function literal or function declared in the same package that reads such a channel passed to it as an argument. Reading means ranging over the channel, or receiving from it inside a loop and using the value. Workers started as methods, through function values, or through helpers of other packages are not followed. A goroutine that receives once, such as from a start barrier, or that only waits on a channel, as in case <-stop:, is not a pool worker.",
 			"No fix is offered because replacing a pool with errgroup.Group changes how errors, cancellation, and results flow.",
 		},
 		Examples: []Example{
@@ -164,9 +164,14 @@ func loopGoStatements(body *ast.BlockStmt) []*ast.GoStmt {
 }
 
 // workerChannel returns the source text of the shared channel that the
-// started goroutine repeatedly receives from, or an empty string.
+// started goroutine repeatedly takes values from, or an empty string. A
+// function literal may read a channel declared outside the loop directly; a
+// function literal or same-package function may also read one passed to it
+// as an argument.
 func workerChannel(ctx *TypesContext, call *ast.CallExpr, outside func(types.Object) bool) string {
 	info := ctx.Info()
+	var body *ast.BlockStmt
+	var parameters *types.Tuple
 	if literal, ok := ast.Unparen(call.Fun).(*ast.FuncLit); ok {
 		var found string
 		repeatedReceives(
@@ -180,25 +185,33 @@ func workerChannel(ctx *TypesContext, call *ast.CallExpr, outside func(types.Obj
 				return false
 			},
 		)
-		return found
+		if found != "" {
+			return found
+		}
+		signature, _ := info.TypeOf(literal).(*types.Signature)
+		if signature == nil {
+			return ""
+		}
+		body, parameters = literal.Body, signature.Params()
+	} else {
+		function := staticGoroutineCallee(info, call.Fun)
+		if function == nil {
+			return ""
+		}
+		signature, _ := function.Type().(*types.Signature)
+		if signature == nil || signature.Recv() != nil {
+			return ""
+		}
+		declaration := packageFunctionDeclaration(ctx, function.Origin())
+		if declaration == nil || declaration.Body == nil {
+			return ""
+		}
+		declared, _ := info.Defs[declaration.Name].(*types.Func)
+		if declared == nil {
+			return ""
+		}
+		body, parameters = declaration.Body, declared.Type().(*types.Signature).Params()
 	}
-	function := staticGoroutineCallee(info, call.Fun)
-	if function == nil {
-		return ""
-	}
-	signature, _ := function.Type().(*types.Signature)
-	if signature == nil || signature.Recv() != nil {
-		return ""
-	}
-	declaration := packageFunctionDeclaration(ctx, function.Origin())
-	if declaration == nil || declaration.Body == nil {
-		return ""
-	}
-	declared, _ := info.Defs[declaration.Name].(*types.Func)
-	if declared == nil {
-		return ""
-	}
-	parameters := declared.Type().(*types.Signature).Params()
 	for index, argument := range call.Args {
 		if index >= parameters.Len() ||
 			!receivableChannel(info.TypeOf(argument)) ||
@@ -208,7 +221,7 @@ func workerChannel(ctx *TypesContext, call *ast.CallExpr, outside func(types.Obj
 		parameter := parameters.At(index)
 		if repeatedReceives(
 			info,
-			declaration.Body,
+			body,
 			func(channel ast.Expr) bool {
 				identifier, ok := ast.Unparen(channel).(*ast.Ident)
 				return ok && info.ObjectOf(identifier) == parameter
@@ -220,11 +233,14 @@ func workerChannel(ctx *TypesContext, call *ast.CallExpr, outside func(types.Obj
 	return ""
 }
 
-// repeatedReceives reports whether the body ranges over a channel, or
-// receives from one inside a loop, that matches, outside nested function
-// literals.
+// repeatedReceives reports whether the body takes values from a matching
+// channel repeatedly, outside nested function literals: a range over it, or
+// a receive inside a loop whose value is used. A
+// bare receive such as <-stop, or case <-stop: in a select, only waits for
+// a signal and does not count.
 func repeatedReceives(info *types.Info, body *ast.BlockStmt, matches func(ast.Expr) bool) bool {
 	found := false
+	signals := make(map[ast.Expr]bool)
 	var visit func(node ast.Node, inLoop bool) bool
 	visit = func(node ast.Node, inLoop bool) bool {
 		ast.Inspect(
@@ -236,10 +252,9 @@ func repeatedReceives(info *types.Info, body *ast.BlockStmt, matches func(ast.Ex
 				switch value := child.(type) {
 				case *ast.FuncLit:
 					return false
+				case *ast.ExprStmt:
+					signals[ast.Unparen(value.X)] = true
 				case *ast.RangeStmt:
-					if child == node {
-						return true
-					}
 					if receivableChannel(info.TypeOf(value.X)) &&
 						matches(value.X) {
 						found = true
@@ -249,11 +264,10 @@ func repeatedReceives(info *types.Info, body *ast.BlockStmt, matches func(ast.Ex
 					visit(value.Body, true)
 					return false
 				case *ast.ForStmt:
-					if child == node {
-						return true
+					if value.Init != nil {
+						visit(value.Init, inLoop)
 					}
-					for _, part := range
-						[]ast.Node{value.Init, value.Cond, value.Post} {
+					for _, part := range []ast.Node{value.Cond, value.Post} {
 						if part != nil {
 							visit(part, true)
 						}
@@ -263,6 +277,7 @@ func repeatedReceives(info *types.Info, body *ast.BlockStmt, matches func(ast.Ex
 				case *ast.UnaryExpr:
 					if inLoop &&
 						value.Op == token.ARROW &&
+						!signals[value] &&
 						receivableChannel(info.TypeOf(value.X)) &&
 						matches(value.X) {
 						found = true

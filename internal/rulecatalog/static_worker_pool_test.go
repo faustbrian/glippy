@@ -81,6 +81,55 @@ func fieldAndPackageWorkers(p *pool) {
 		}()
 	}
 }
+
+type count int
+
+func generic[T any](queue <-chan T, options ...int) {
+	for value := range queue {
+		_ = value
+	}
+}
+
+func moreShapes(n count, quit chan struct{}, jobs chan job) {
+	for i := count(0); n > i; i += 2 {
+		go func() {
+			for {
+				select {
+				case <-quit:
+					return
+				case current := <-jobs:
+					process(current)
+				}
+			}
+		}()
+	}
+	for range n {
+		go generic(jobs)
+	}
+	for i := 0; i != 3; i++ {
+		go func(in <-chan job) {
+			for current := range in {
+				process(current)
+			}
+		}(jobs)
+	}
+	for range n {
+		go func() {
+			for range jobs {
+				process(job{})
+			}
+		}()
+	}
+	for range 2 {
+		for range 3 {
+			go func() {
+				for current := range jobs {
+					process(current)
+				}
+			}()
+		}
+	}
+}
 `
 	result := runOnePedanticRule(t, "static-worker-pool", input)
 	assertRuleRanges(
@@ -89,9 +138,31 @@ func fieldAndPackageWorkers(p *pool) {
 		result,
 		"static-worker-pool",
 		"static-worker-pool",
-		[]string{"go func()", "go func()", "go worker", "go func()", "go func()"},
+		[]string{
+			"go func()",
+			"go func()",
+			"go worker",
+			"go func()",
+			"go func()",
+			"go func()",
+			"go generic",
+			"go func(in <-chan job)",
+			"go func()",
+			"go func()",
+		},
 	)
-	messages := []string{"jobs", "jobs", "jobs", "p.jobs", "shared"}
+	messages := []string{
+		"jobs",
+		"jobs",
+		"jobs",
+		"p.jobs",
+		"shared",
+		"jobs",
+		"jobs",
+		"jobs",
+		"jobs",
+		"jobs",
+	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message !=
 			"loop starts a fixed pool of workers that pull from " + messages[index] ||
@@ -107,6 +178,8 @@ func TestStaticWorkerPoolIgnoresSpawnPerItemAndOtherShapes(t *testing.T) {
 	t.Parallel()
 
 	input := `package sample
+
+import "time"
 
 type job struct{ id int }
 
@@ -183,6 +256,87 @@ func onceEach(workers int, jobs chan job) {
 	}
 }
 
+func gates(items []job, n int, ratio float64, p *pool, stop chan struct{}, jobs chan job) {
+	for range items {
+		go func() {
+			for current := range jobs {
+				process(current)
+			}
+		}()
+	}
+	j := 0
+	for i := 0; j < n; i++ {
+		go func() {
+			for current := range jobs {
+				process(current)
+			}
+		}()
+	}
+	for i := 0; i < n; i = next(i) {
+		go func() {
+			for current := range jobs {
+				process(current)
+			}
+		}()
+	}
+	for f := 0.0; f < ratio; f++ {
+		go func() {
+			for current := range jobs {
+				process(current)
+			}
+		}()
+	}
+	for range n {
+		go p.drain(jobs)
+		local := make(chan job)
+		go drain(local)
+		go func() {
+			for _, item := range items {
+				process(item)
+			}
+		}()
+		go func() {
+			for {
+				select {
+				case <-stop:
+					return
+				case <-time.After(time.Second):
+					poll()
+				}
+			}
+		}()
+		go func() {
+			for current := <-jobs; current.id > 0; current.id-- {
+				process(current)
+			}
+		}()
+		for _, item := range items {
+			go func() {
+				process(item)
+				for current := range jobs {
+					process(current)
+				}
+			}()
+		}
+	}
+}
+
+func next(i int) int { return i + 1 }
+
+func poll() {}
+
+func (p *pool) drain(queue chan job) {
+	for current := range queue {
+		process(current)
+	}
+}
+
+func drain(queue chan job) {
+	for current := range queue {
+		process(current)
+	}
+}
+
 func nestedLiteral(workers int, jobs chan job) {
 	for range workers {
 		func() {
@@ -249,7 +403,7 @@ func BenchmarkStaticWorkerPoolPackageAnalysis(b *testing.B) {
 	writeFixture(
 		b,
 		filepath.Join(root, "sample.go"),
-		"package sample\nfunc run(jobs chan int) {\n\tfor range 4 {\n\t\tgo func() {\n\t\t\tfor range jobs {\n\t\t\t}\n\t\t}()\n\t}\n}\n",
+		"package sample\nfunc run(jobs chan int) {\n\tfor range 4 {\n\t\tgo func() {\n\t\t\tfor job := range jobs {\n\t\t\t\t_ = job\n\t\t\t}\n\t\t}()\n\t}\n}\n",
 	)
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
