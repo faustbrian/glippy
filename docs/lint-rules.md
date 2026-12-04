@@ -133,6 +133,7 @@ the documented compatibility policy.
 - [nilness](#nilness)
 - [non-octal-file-mode](#non-octal-file-mode)
 - [non-slice-sort](#non-slice-sort)
+- [non-strict-sort-comparator](#non-strict-sort-comparator)
 - [numcpu-parallelism](#numcpu-parallelism)
 - [observability/dynamic-label-name](#observabilitydynamic-label-name)
 - [observability/high-cardinality-label](#observabilityhigh-cardinality-label)
@@ -7026,6 +7027,58 @@ sort.Slice(&values, less)
 
 ```go
 sort.Slice(values, less)
+```
+
+## non-strict-sort-comparator
+
+detects sort less functions that compare with <= or >=
+
+A less function must be a strict weak ordering: less(a, a) is false. Returning a <= or >= comparison
+makes equal elements less than each other, so sort.Slice and sort.Sort may order equal elements
+unpredictably, sort.SliceStable no longer keeps them in their original order, and sort.SliceIsSorted
+can disagree with the sort. Rust's sort functions panic on such comparators since Rust 1.81. Use <
+or >, and break ties with a further key if needed.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only function literals passed directly to sort.Slice, sort.SliceStable, or sort.SliceIsSorted, and
+  Less methods with the sort.Interface signature on types that also have Len and Swap, are checked.
+- A <= or >= comparison is reported when it is a returned expression or an operand of && and || in
+  one, outside nested calls and function literals; less functions built from helpers or stored in
+  variables are not followed.
+- No fix is offered because the tie-breaking order is a program decision.
+
+### Example: Use a strict comparison
+
+**Incorrect**
+
+```go
+sort.Slice(items, func(i, j int) bool { return items[i].Rank <= items[j].Rank })
+```
+
+**Correct**
+
+```go
+sort.Slice(items, func(i, j int) bool { return items[i].Rank < items[j].Rank })
 ```
 
 ## numcpu-parallelism
