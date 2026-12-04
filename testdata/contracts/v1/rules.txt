@@ -70,6 +70,7 @@ http-response-body-used-after-close	default=warn	presets=suspicious	tier=control
 http/client-timeout	default=warn	presets=policy	tier=types	fixes=none
 http/no-default-client	default=warn	presets=policy	tier=types	fixes=none
 identical-branches	default=warn	presets=suspicious,pedantic	tier=syntax	fixes=none
+identical-operands	default=warn	presets=suspicious	tier=types	fixes=none
 if-as-logical-operator	default=warn	presets=pedantic	tier=types	fixes=none
 if-return-condition	default=warn	presets=style	tier=types	fixes=safe
 ignored-append-result	default=warn	presets=suspicious	tier=types	fixes=none

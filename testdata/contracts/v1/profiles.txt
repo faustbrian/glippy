@@ -242,6 +242,7 @@ rule http-response-before-error: warn (profile strict)
 rule http-response-body-not-closed: warn (profile strict)
 rule http-response-body-used-after-close: warn (profile strict)
 rule identical-branches: warn (profile strict)
+rule identical-operands: warn (profile strict)
 rule if-return-condition: warn (profile strict)
 rule ignored-append-result: warn (profile strict)
 rule impossible-comparison: warn (profile strict)
@@ -362,8 +363,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/152
-type errors: enabled rules eligible=5/152
+generated files: readable; writes refused; enabled rules eligible=0/153
+type errors: enabled rules eligible=5/153
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -435,6 +436,7 @@ rule http-response-before-error: warn (profile pedantic)
 rule http-response-body-not-closed: warn (profile pedantic)
 rule http-response-body-used-after-close: warn (profile pedantic)
 rule identical-branches: warn (profile pedantic)
+rule identical-operands: warn (profile pedantic)
 rule if-as-logical-operator: warn (profile pedantic)
 rule if-return-condition: warn (profile pedantic)
 rule ignored-append-result: warn (profile pedantic)
@@ -576,8 +578,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/180
-type errors: enabled rules eligible=5/180
+generated files: readable; writes refused; enabled rules eligible=0/181
+type errors: enabled rules eligible=5/181
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
