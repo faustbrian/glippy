@@ -57,11 +57,13 @@ the documented compatibility policy.
 - [double-negation](#double-negation)
 - [duplicate-condition](#duplicate-condition)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
+- [duration-unit-suffix](#duration-unit-suffix)
 - [elaborate-sleep](#elaborate-sleep)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-deprecation-notice](#empty-deprecation-notice)
 - [error-message-match](#error-message-match)
+- [error-not-last-result](#error-not-last-result)
 - [errors-as-target](#errors-as-target)
 - [errors-is-arguments](#errors-is-arguments)
 - [errors-new-sprintf](#errors-new-sprintf)
@@ -82,6 +84,7 @@ the documented compatibility policy.
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
 - [http-response-body-used-after-close](#http-response-body-used-after-close)
+- [http-status-literal](#http-status-literal)
 - [http/client-timeout](#httpclient-timeout)
 - [http/no-default-client](#httpno-default-client)
 - [identical-branches](#identical-branches)
@@ -119,6 +122,8 @@ the documented compatibility policy.
 - [invalid-time-parse-layout](#invalid-time-parse-layout)
 - [invalid-unmarshal-target](#invalid-unmarshal-target)
 - [invalid-url](#invalid-url)
+- [invalid-utf8-cutset](#invalid-utf8-cutset)
+- [invisible-character-literal](#invisible-character-literal)
 - [legacy-octal-literal](#legacy-octal-literal)
 - [lifecycle/cleanup-ownership](#lifecyclecleanup-ownership)
 - [lifecycle/lock-across-call](#lifecyclelock-across-call)
@@ -132,6 +137,7 @@ the documented compatibility policy.
 - [lock-not-released](#lock-not-released)
 - [log-and-return-error](#log-and-return-error)
 - [loop-capture](#loop-capture)
+- [loop-condition-unchanged](#loop-condition-unchanged)
 - [manual-append-loop](#manual-append-loop)
 - [manual-bit-length](#manual-bit-length)
 - [manual-copy-loop](#manual-copy-loop)
@@ -232,6 +238,7 @@ the documented compatibility policy.
 - [time-since](#time-since)
 - [time-until](#time-until)
 - [timer-channel-len](#timer-channel-len)
+- [timer-reset-result](#timer-reset-result)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
 - [too-many-results](#too-many-results)
@@ -258,6 +265,7 @@ the documented compatibility policy.
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
 - [write-only-state](#write-only-state)
+- [writer-modifies-buffer](#writer-modifies-buffer)
 - [writer-not-finalized](#writer-not-finalized)
 - [zero-regexp-match-limit](#zero-regexp-match-limit)
 - [zero-replace-count](#zero-replace-count)
@@ -2941,6 +2949,54 @@ var ErrNotFound = errors.New("not found")
 func find() error { return ErrNotFound }
 ```
 
+## duration-unit-suffix
+
+detects time.Duration names with a unit suffix such as Secs or Ms
+
+A time.Duration already carries its unit. A name such as timeoutSecs or delayMs suggests a plain
+number of seconds or milliseconds and invites conversions like time.Duration(timeoutSecs) *
+time.Second, which multiply the unit twice. Staticcheck reports the same convention as ST1011.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `value-spec`, `field-list`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Variables, constants, struct fields, parameters, and results of type time.Duration or
+  *time.Duration are checked when they are declared; the suffixes are Staticcheck's: Sec, Secs,
+  Seconds, Msec, Msecs, Milli, Millis, Milliseconds, Usec, Usecs, Microseconds, MS, and Ms.
+
+### Example: Name the duration without its unit
+
+**Incorrect**
+
+```go
+var timeoutSecs = 30 * time.Second
+```
+
+**Correct**
+
+```go
+var timeout = 30 * time.Second
+```
+
 ## elaborate-sleep
 
 detects a select whose only case waits for time.After
@@ -3235,6 +3291,55 @@ if err == nil || err.Error() != "not found" { t.Fatalf("err = %v", err) }
 
 ```go
 if !errors.Is(err, ErrNotFound) { t.Fatalf("err = %v, want ErrNotFound", err) }
+```
+
+## error-not-last-result
+
+detects functions that return an error before their last result
+
+Go code returns an error as the last result, so callers read value, err := f() the same way
+everywhere. A function that returns its error earlier breaks that expectation and makes mistakes in
+call sites more likely. Staticcheck reports the same convention as ST1008.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Functions that end with an error anywhere are not reported, nor functions whose last two results
+  are an error and a bool, which may be a comma-ok form.
+- Function declarations and literals are checked, including declarations implemented in assembly;
+  interface methods and function types are not.
+
+### Example: Return the error last
+
+**Incorrect**
+
+```go
+func load() (error, *Config)
+```
+
+**Correct**
+
+```go
+func load() (*Config, error)
 ```
 
 ## errors-as-target
@@ -4402,6 +4507,55 @@ response, err := http.Get(url)
 if err != nil { return err }
 _, err = io.ReadAll(response.Body)
 response.Body.Close()
+```
+
+## http-status-literal
+
+detects numeric HTTP status codes passed to net/http helpers
+
+http.Error, http.Redirect, http.StatusText, and http.RedirectHandler take a status code. Writing it
+as a number such as 422 makes readers look it up; the net/http constant such as
+http.StatusUnprocessableEntity names it. Staticcheck reports the same convention as ST1013.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-http-status-constant` (`safe`): replace the number with the net/http constant
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The well-known codes 200, 400, 404, and 500 are not reported, matching Staticcheck's default allow
+  list; the list is not configurable.
+- Only an integer literal, optionally behind a unary plus, written directly as the status argument
+  is reported, and only for codes that have a net/http constant.
+
+### Example: Name the status
+
+**Incorrect**
+
+```go
+http.Error(w, "invalid input", 422)
+```
+
+**Correct**
+
+```go
+http.Error(w, "invalid input", http.StatusUnprocessableEntity)
 ```
 
 ## http/client-timeout
@@ -6351,6 +6505,109 @@ url.Parse("://example.com")
 url.Parse("https://example.com")
 ```
 
+## invalid-utf8-cutset
+
+detects constant character sets passed to strings functions that are not valid UTF-8
+
+strings.Trim, TrimLeft, TrimRight, IndexAny, LastIndexAny, and ContainsAny treat their second
+argument as a set of Unicode code points. An invalid UTF-8 byte such as \xff in the set decodes to
+utf8.RuneError, so the set matches every invalid byte in the string and the U+FFFD character, not
+just the byte written. The bytes package's equivalents decode the set the same way. Staticcheck
+reports the same mistake as SA1011.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a constant passed directly is checked; a set held in a local variable is not, while
+  Staticcheck follows local variables.
+- The bytes package's equivalents, which decode the set the same way, are not checked, as in
+  Staticcheck.
+
+### Example: Compare bytes directly
+
+**Incorrect**
+
+```go
+value = strings.TrimRight(value, "\xff")
+```
+
+**Correct**
+
+```go
+for len(value) > 0 && value[len(value)-1] == 0xff {
+	value = value[:len(value)-1]
+}
+```
+
+## invisible-character-literal
+
+detects string literals that contain invisible format or control characters
+
+A zero-width space, a bidirectional override, or a raw control character inside a string literal is
+invisible or misleading in an editor and in review, so the string is not what it looks like. An
+escape sequence such as \u200b shows it. Emoji sequences that use the zero-width joiner, variation
+selectors, or tag characters are allowed. Staticcheck reports the same convention as ST1018.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `basic-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `escape-invisible-character` (`safe`): replace each invisible character with its escape sequence
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Tab, newline, and carriage return are allowed; other control characters and Unicode format
+  characters are reported.
+- A raw string literal is reported without a fix, because an escape sequence has no meaning inside
+  backquotes.
+
+### Example: Escape the invisible character
+
+**Incorrect**
+
+```go
+separator := "​" // holds an invisible U+200B
+```
+
+**Correct**
+
+```go
+separator := "\u200b"
+```
+
 ## legacy-octal-literal
 
 detects octal integer literals written with a bare leading zero instead of 0o
@@ -7141,6 +7398,60 @@ for _, value = range values { go func() { use(value) }() }
 
 ```go
 for _, value := range values { go func() { use(value) }() }
+```
+
+## loop-condition-unchanged
+
+detects for loops whose condition variable never changes
+
+In for j := 0; j < 10; i++, the post statement changes i while the condition tests j, so the tested
+variable keeps its initial value for the whole loop. Unless the other side of the condition changes,
+the loop never runs, never stops, or runs at most once when its body always leaves. This is usually
+a copied loop header that was not updated. Staticcheck reports the same mistake as SA4008.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a for loop with an init assigning one variable, a binary condition whose left operand is that
+  variable, and an increment or decrement as its post statement is checked, as in Staticcheck.
+- The variable must keep its initial value everywhere the condition reads it, which SSA proves; a
+  variable whose address is taken or that a closure captures is not reported.
+- Only the tested variable is proven unchanged; the other side of the condition may change, as in
+  Staticcheck.
+- Loops in the body of a range-over-func loop are not checked, because the body becomes a synthetic
+  function that SSA rules do not visit; see DEVELOP-6552.
+
+### Example: Advance the variable the condition tests
+
+**Incorrect**
+
+```go
+for j := 0; j < len(row); i++ {
+```
+
+**Correct**
+
+```go
+for j := 0; j < len(row); j++ {
 ```
 
 ## manual-append-loop
@@ -13160,6 +13471,59 @@ default:
 }
 ```
 
+## timer-reset-result
+
+detects draining a timer channel depending on Reset's result
+
+time.Timer.Reset's result cannot be used to decide whether to drain the timer's channel: between
+Reset returning and the receive, the new timer can expire, so the receive either takes the new value
+or blocks. Staticcheck reports the same mistake as SA1025. Since Go 1.23 a timer channel never
+delivers a stale value after Reset, so call Reset and ignore its result.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a Reset result used directly as an if condition, negated, joined with &&, or stored in a
+  local variable first, is followed; a result joined with || or combined through another variable is
+  not, as in Staticcheck.
+- Any receive from a <-chan time.Time in a branch the condition dominates counts as the drain, not
+  only the same timer's channel.
+
+### Example: Reset without draining
+
+**Incorrect**
+
+```go
+if !timer.Reset(delay) {
+	<-timer.C
+}
+```
+
+**Correct**
+
+```go
+timer.Reset(delay)
+```
+
 ## too-many-lines
 
 detects functions with too many logical source lines
@@ -14749,6 +15113,61 @@ func (c *client) fail() { c.retries++ }
 ```go
 type client struct{}
 func (c *client) fail() {}
+```
+
+## writer-modifies-buffer
+
+detects io.Writer implementations that modify the buffer they are given
+
+io.Writer says Write must not modify the slice data, even temporarily, because the caller still owns
+it and may reuse or share it. Writing to an element of the buffer or appending to it, which can
+write into its spare capacity, breaks that contract. Staticcheck reports the same mistake as SA1023.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a method named Write whose signature is func([]byte) (int, error), with aliases allowed, is
+  checked.
+- Only a direct element store into the parameter and an append to the parameter are reported; copies
+  made through other slices, helpers, or a reassigned parameter are not followed.
+
+### Example: Copy before changing the data
+
+**Incorrect**
+
+```go
+func (w *lineWriter) Write(p []byte) (int, error) {
+	p = append(p, '\n')
+	return w.out.Write(p)
+}
+```
+
+**Correct**
+
+```go
+func (w *lineWriter) Write(p []byte) (int, error) {
+	line := append(slices.Clip(p), '\n')
+	return w.out.Write(line)
+}
 ```
 
 ## writer-not-finalized

@@ -46,11 +46,13 @@ domain/typed-identifier	default=warn	presets=policy	tier=types	fixes=none
 double-negation	default=warn	presets=suspicious	tier=syntax	fixes=suggestion
 duplicate-condition	default=warn	presets=correctness	tier=syntax	fixes=none
 duplicated-sentinel-error	default=warn	presets=pedantic	tier=types	fixes=none
+duration-unit-suffix	default=warn	presets=style	tier=types	fixes=none
 elaborate-sleep	default=warn	presets=style	tier=types	fixes=safe
 embedded-mutex	default=warn	presets=pedantic	tier=types	fixes=none
 empty-branch	default=warn	presets=pedantic	tier=syntax	fixes=none
 empty-deprecation-notice	default=warn	presets=pedantic	tier=syntax	fixes=none
 error-message-match	default=warn	presets=pedantic	tier=types	fixes=none
+error-not-last-result	default=warn	presets=style	tier=types	fixes=none
 errors-as-target	default=warn	presets=correctness	tier=types	fixes=none
 errors-is-arguments	default=warn	presets=suspicious	tier=types	fixes=none
 errors-new-sprintf	default=warn	presets=style	tier=types	fixes=safe
@@ -71,6 +73,7 @@ http-error-without-return	default=warn	presets=suspicious	tier=types	fixes=none
 http-response-before-error	default=warn	presets=correctness	tier=types	fixes=none
 http-response-body-not-closed	default=warn	presets=suspicious	tier=control-flow	fixes=none
 http-response-body-used-after-close	default=warn	presets=suspicious	tier=control-flow	fixes=none
+http-status-literal	default=warn	presets=style	tier=types	fixes=safe
 http/client-timeout	default=warn	presets=policy	tier=types	fixes=none
 http/no-default-client	default=warn	presets=policy	tier=types	fixes=none
 identical-branches	default=warn	presets=suspicious,pedantic	tier=syntax	fixes=none
@@ -108,6 +111,8 @@ invalid-test-signature	default=warn	presets=correctness	tier=types	fixes=none
 invalid-time-parse-layout	default=warn	presets=suspicious	tier=types	fixes=none
 invalid-unmarshal-target	default=warn	presets=correctness	tier=types	fixes=none
 invalid-url	default=warn	presets=suspicious	tier=types	fixes=none
+invalid-utf8-cutset	default=warn	presets=suspicious	tier=types	fixes=none
+invisible-character-literal	default=warn	presets=style	tier=syntax	fixes=safe
 legacy-octal-literal	default=warn	presets=style	tier=syntax	fixes=safe
 lifecycle/cleanup-ownership	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/lock-across-call	default=warn	presets=policy	tier=types	fixes=none
@@ -121,6 +126,7 @@ lock-held-across-blocking-call	default=warn	presets=suspicious	tier=control-flow
 lock-not-released	default=warn	presets=suspicious	tier=control-flow	fixes=none
 log-and-return-error	default=warn	presets=suspicious	tier=types	fixes=none
 loop-capture	default=warn	presets=correctness	tier=types	fixes=none
+loop-condition-unchanged	default=warn	presets=suspicious	tier=ssa	fixes=none
 manual-append-loop	default=warn	presets=style	tier=types	fixes=suggestion
 manual-bit-length	default=warn	presets=style	tier=types	fixes=safe
 manual-copy-loop	default=warn	presets=style	tier=types	fixes=safe,suggestion
@@ -221,6 +227,7 @@ time-layout	default=warn	presets=correctness	tier=types	fixes=suggestion
 time-since	default=warn	presets=pedantic	tier=types	fixes=suggestion
 time-until	default=warn	presets=pedantic	tier=types	fixes=suggestion
 timer-channel-len	default=warn	presets=suspicious	tier=types	fixes=none
+timer-reset-result	default=warn	presets=suspicious	tier=ssa	fixes=none
 too-many-lines	default=warn	presets=complexity	tier=syntax	fixes=none
 too-many-parameters	default=warn	presets=complexity	tier=syntax	fixes=none
 too-many-results	default=warn	presets=complexity	tier=syntax	fixes=none
@@ -247,6 +254,7 @@ unused-result	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-misuse	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-negative-counter	default=warn	presets=correctness	tier=control-flow	fixes=none
 write-only-state	default=warn	presets=restriction	tier=types	fixes=none
+writer-modifies-buffer	default=warn	presets=suspicious	tier=ssa	fixes=none
 writer-not-finalized	default=warn	presets=correctness	tier=control-flow	fixes=none
 zero-regexp-match-limit	default=warn	presets=correctness	tier=types	fixes=none
 zero-replace-count	default=warn	presets=correctness	tier=types	fixes=none
