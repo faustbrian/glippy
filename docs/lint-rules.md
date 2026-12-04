@@ -8182,10 +8182,10 @@ requires each source file with functions to have a test file of the same name
 
 A project that keeps each source file's tests in a file of the same name can see untested code by
 its missing pair. The rule reports a non-test file foo.go that declares a function or method with a
-body when the package directory has no foo_test.go in any build configuration. The test file may
-belong to the package or to its external test package. Files that only declare types, constants, or
-variables are not reported, and exclude-files lists base-name patterns, in path.Match syntax, of
-files that need no pair, such as doc.go or *_string.go.
+body, at the first such function, when the package directory has no foo_test.go in any build
+configuration. The test file may belong to the package or to its external test package. Files that
+only declare types, constants, or variables are not reported, and exclude-files lists base-name
+patterns, in path.Match syntax, of files that need no pair, such as doc.go or *_string.go.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -8209,8 +8209,10 @@ None.
 
 ### Known limitations
 
-- The rule reports nothing when the analysis did not load tests, such as an editor session without
-  test variants, because test files are then unknown.
+- The rule reports nothing when the analysis did not load every test variant, which includes editor
+  sessions and runs on explicit files, because a file query never loads the external test package.
+- The report sits on the first function with a body, so a changed-code run does not report an
+  unchanged file whose test file was deleted.
 - Pairing is by file name only; a test file that exists but does not exercise its pair is accepted.
 - Directories are excluded with a [[lint.overrides]] entry that turns the rule off, not with
   exclude-files.

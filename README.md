@@ -332,7 +332,8 @@ be sum types. A default clause counts only with
 The restriction rule `test-pairing` requires each source file that declares
 a function body to have a test file of the same name, such as
 `parse_test.go` beside `parse.go`, with `exclude-files` patterns for files
-that need none. It reports nothing when the analysis did not load tests.
+that need none. Editor sessions and runs on explicit files report nothing,
+because their file queries never load external test packages.
 
 The `policy` group holds 27 organization policy rules ported from
 go-analysis, such as `architecture/import-boundary` and

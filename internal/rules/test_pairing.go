@@ -21,7 +21,7 @@ func (testPairingRule) Metadata() Metadata {
 	return Metadata{
 		ID: "test-pairing",
 		Summary: "requires each source file with functions to have a test file of the same name",
-		Documentation: "A project that keeps each source file's tests in a file of the same name can see untested code by its missing pair. The rule reports a non-test file foo.go that declares a function or method with a body when the package directory has no foo_test.go in any build configuration. The test file may belong to the package or to its external test package. Files that only declare types, constants, or variables are not reported, and exclude-files lists base-name patterns, in path.Match syntax, of files that need no pair, such as doc.go or *_string.go.",
+		Documentation: "A project that keeps each source file's tests in a file of the same name can see untested code by its missing pair. The rule reports a non-test file foo.go that declares a function or method with a body, at the first such function, when the package directory has no foo_test.go in any build configuration. The test file may belong to the package or to its external test package. Files that only declare types, constants, or variables are not reported, and exclude-files lists base-name patterns, in path.Match syntax, of files that need no pair, such as doc.go or *_string.go.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -36,7 +36,8 @@ func (testPairingRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"The rule reports nothing when the analysis did not load tests, such as an editor session without test variants, because test files are then unknown.",
+			"The rule reports nothing when the analysis did not load every test variant, which includes editor sessions and runs on explicit files, because a file query never loads the external test package.",
+			"The report sits on the first function with a body, so a changed-code run does not report an unchanged file whose test file was deleted.",
 			"Pairing is by file name only; a test file that exists but does not exercise its pair is accepted.",
 			"Directories are excluded with a [[lint.overrides]] entry that turns the rule off, not with exclude-files.",
 			"An invalid exclude-files pattern fails the analysis when the rule runs, not when configuration loads.",
@@ -73,15 +74,18 @@ func (testPairingRule) RunPackage(ctx *PackageContext) ([]PackageFinding, error)
 		base := filepath.Base(filename)
 		if !file.Target() ||
 			strings.HasSuffix(base, "_test.go") ||
-			matchesAny(excluded, base) ||
-			!declaresFunctionBody(file.Syntax()) {
+			matchesAny(excluded, base) {
+			continue
+		}
+		function := firstFunctionWithBody(file.Syntax())
+		if function == nil {
 			continue
 		}
 		pair := strings.TrimSuffix(base, ".go") + "_test.go"
 		if _, found := present[filepath.Join(filepath.Dir(filename), pair)]; found {
 			continue
 		}
-		range_, err := file.Range(file.Syntax().Name)
+		range_, err := file.Range(function.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -115,12 +119,12 @@ func matchesAny(patterns []string, base string) bool {
 	return false
 }
 
-func declaresFunctionBody(file *ast.File) bool {
+func firstFunctionWithBody(file *ast.File) *ast.FuncDecl {
 	for _, declaration := range file.Decls {
 		function, ok := declaration.(*ast.FuncDecl)
 		if ok && function.Body != nil {
-			return true
+			return function
 		}
 	}
-	return false
+	return nil
 }

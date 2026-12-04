@@ -41,7 +41,9 @@ canonically owned by that package and admitted by the rule's generated-file
 policy as reporter targets. This allows an augmented test package to inspect
 production declarations without duplicating production diagnostics; its
 test-only files remain its targets. The context MUST also report whether the
-load included test variants and, when it did, the absolute paths of every
+load included every test variant of its packages, which a `file=` query never
+does because it omits external test packages, and, when it did, the absolute
+paths of every
 `_test.go` file that any loaded package variant lists, in any build
 configuration, in the directories of the package's files, so a production
 package can see its test files without owning them.

@@ -1478,7 +1478,7 @@ func (entry packageSessionEntry) reload(
 	}
 	return PackageLoadResult{
 		Requirement: options.Requirement,
-		Tests: options.Tests,
+		Tests: loadsEveryTestVariant(options),
 		Packages: packages_,
 		Diagnostics: []PackageDiagnostic{},
 		Sources: sources,

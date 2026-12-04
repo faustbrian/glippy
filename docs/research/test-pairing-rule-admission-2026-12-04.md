@@ -16,7 +16,7 @@ a test run. No Glippy rule looks at test file layout.
 ## Contract
 
 `test-pairing` is a restriction rule, selectable only by exact ID. It reports
-a non-test file `foo.go`, at its package name, when:
+a non-test file `foo.go`, at its first function with a body, when:
 
 - the file declares at least one function or method with a body; and
 - no `foo_test.go` exists in the same directory in any build configuration,
@@ -24,8 +24,11 @@ a non-test file `foo.go`, at its package name, when:
 - the base name matches no `exclude-files` pattern, in `path.Match` syntax.
 
 Files that only declare types, constants, variables, or body-less functions
-have nothing to test and are not reported. Directories are excluded with an
-ordinary `[[lint.overrides]]` entry.
+have nothing to test and are not reported. Anchoring at the first function
+lets a changed-code run report a function added to a file that had none; a
+changed-code run cannot report an unchanged file whose test file was
+deleted. Directories are excluded with an ordinary `[[lint.overrides]]`
+entry.
 
 ## Engine Extension
 
@@ -34,19 +37,24 @@ files, so a package rule could not see them. The package-wide rule context
 now also reports whether the load included test variants and, when it did,
 every `_test.go` path that any loaded variant lists, compiled or excluded by
 build constraints, in the package's directories. The load result records
-whether tests were loaded, because a package without test files and a load
-without tests otherwise look the same. The rule reports nothing in the
-second case, such as an editor session without test variants. Test file
-lists and the test flag were already part of the package cache identity, so
-adding or removing a test file invalidates cached results.
+whether every test variant was loaded, because a package without test files
+and a load that could not see them otherwise look the same. A `file=` query,
+which editor sessions and runs on explicit files use, loads only the
+variants that compile the queried file and never the external test package,
+so it does not count; the rule then reports nothing rather than reporting a
+file whose test lives in the external test package. Test file lists and the
+test flag were already part of the package cache identity, so adding or
+removing a test file invalidates cached results.
 
 ## Near Misses
 
 Each has a fixture: a pair in the same package, a pair in the external test
 package, a pair excluded by a build constraint, a file with only types,
 constants, and a body-less function, a documentation file, an excluded
-`*_string.go` file, a generated file, a suppressed file, and a load without
-tests. An invalid `exclude-files` pattern fails the analysis.
+`*_string.go` file, a generated file, a suppressed file, a load without
+tests, and `file=` queries for a file paired through the external test
+package and for an unpaired file. An invalid `exclude-files` pattern fails
+the analysis.
 
 ## False-Positive Boundary
 
