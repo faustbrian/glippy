@@ -169,6 +169,7 @@ the documented compatibility policy.
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
 - [shutdown-with-done-context](#shutdown-with-done-context)
+- [sleep-in-test](#sleep-in-test)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
@@ -9194,6 +9195,80 @@ return server.Shutdown(ctx)
 shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 defer cancel()
 return server.Shutdown(shutdownCtx)
+```
+
+## sleep-in-test
+
+detects tests that wait with time.Sleep
+
+A test that sleeps to wait for something guesses how long it takes. Too short a sleep fails when the
+machine is loaded, as in CI under the race detector, and too long a sleep slows every run, so
+sleep-based tests are both flaky and slow. Wait for the event itself: receive from a channel the
+code signals, wait on a sync.WaitGroup, poll a condition with a deadline, or run the test inside
+testing/synctest, whose fake clock makes time.Sleep return as soon as every goroutine in the bubble
+is blocked.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked, and only direct calls to time.Sleep, not calls through a function
+  value such as sleep := time.Sleep, made directly by a function or function literal with a
+  *testing.T, *testing.F, or testing.TB parameter, such as a test, a subtest, a fuzz target, or a
+  test helper. Sleeps started by a go statement or made in goroutines, handlers, fakes, and other
+  function literals without a testing parameter simulate work rather than wait for it and are not
+  reported, nor are sleeps in benchmarks, which usually model the measured work.
+- Sleeps inside a function literal passed directly to synctest.Test, at any depth, are not reported,
+  because they advance the bubble's fake clock. A sleep in a helper that only a synctest bubble
+  calls, or in a literal bound to a variable before it is passed to synctest.Test, is still
+  reported.
+- A sleep inside a polling loop of the test function, a for loop with a condition or any for or
+  range loop whose body can leave it early with a return, an unlabelled break outside nested loops,
+  switches, and selects, or a labelled break, continue, or goto to a label outside the body other
+  than a continue or goto to the loop's own label, is not reported, because it paces a loop that
+  waits for a condition; whether that loop has a deadline is not checked, and a table loop that
+  exits early hides its sleeps too. Other waits on wall-clock time, such as receiving from
+  time.After or a time.Ticker, are not reported either.
+- No fix is offered because what the test should wait for is a test decision.
+
+### Example: Wait for the event instead of sleeping
+
+**Incorrect**
+
+```go
+go worker.Start()
+time.Sleep(100 * time.Millisecond)
+if !worker.Ready() {
+	t.Fatal("worker not ready")
+}
+```
+
+**Correct**
+
+```go
+go worker.Start()
+select {
+case <-worker.ReadyChan():
+case <-time.After(5 * time.Second):
+	t.Fatal("worker not ready")
+}
 ```
 
 ## sql-transaction-not-completed
