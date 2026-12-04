@@ -70,15 +70,14 @@ statement.
 
 ## Boundary
 
-The analysis is conservative and syntactic. It does not follow labeled
-breaks, even when they target the loop, functions that never return, such as
-`os.Exit` or `log.Fatal`, or exits from nested loops; those calls keep
-reporting. A control-flow-graph version, like clippy's, could remove these
-limits but would move the rule from the types tier to the control-flow tier. It cannot add a
+The analysis is conservative and syntactic. It does not follow labeled breaks,
+even when they target the loop, functions that never return, such as `os.Exit`
+or `log.Fatal`, or exits from nested loops; those calls keep reporting. A
+control-flow-graph version, like clippy's, could remove these limits but would
+move the rule from the types tier to the control-flow tier. It cannot add a
 report: every skipped call is one the previous version reported, so this is a
-precision improvement under the
-[compatibility policy](../compatibility-policy.md) and may ship in a minor
-release.
+precision improvement under the [compatibility
+policy](../compatibility-policy.md) and may ship in a minor release.
 
 ## Fixture Change
 
