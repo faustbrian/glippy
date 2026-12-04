@@ -8227,8 +8227,8 @@ None.
 - Only method calls on a value of type http.Header, including through embedding, are reported;
   method expressions such as http.Header.Get(h, key) and Header methods called through function
   values are not.
-- Only a call written directly as the key argument is recognized; a parenthesized call is not
-  reported.
+- No fix is offered when the key is not a constant and the receiver or a later argument contains a
+  call or a channel receive, because the key would then no longer be read before that call.
 - No fix is offered when http.CanonicalHeaderKey is called through a dot import, because removing
   the call could leave that import unused.
 - A diagnostic has no automatic fix when removing the call would discard a comment.

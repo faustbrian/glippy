@@ -34,20 +34,22 @@ when:
 - the outer call is a method value call whose method is `Add`, `Del`, `Get`
   or `Set` of `net/http.Header`, through a value, a pointer, an alias or an
   embedded field; and
-- its first argument is a direct call to `net/http.CanonicalHeaderKey`.
+- its first argument, after parentheses, is a direct call to
+  `net/http.CanonicalHeaderKey`.
 
 ## Near Misses
 
 Each has a fixture: every Staticcheck negative (plain keys, the call in the
 value argument, the call inside a concatenation or another function call),
 `Header.Values`, the method expression `http.Header.Get(h, key)`, a method
-value stored in a variable, a parenthesized key, `http.CanonicalHeaderKey`
+value stored in a variable, `http.CanonicalHeaderKey`
 called through a function value, a defined type based on `http.Header` with
 its own `Set`, another type's `Get`, an interface whose `Get` is satisfied by
 `http.Header`, a bare `http.CanonicalHeaderKey` call and direct map writes.
 Positive fixtures cover the four Staticcheck positives and a renamed import,
 a request's `Header` field, an alias, an embedded `http.Header`, a pointer
-receiver, a parenthesized callee, a computed key and a multi-line call.
+receiver, a parenthesized callee, a parenthesized key, a computed key and a
+multi-line call.
 
 ## False-Positive Boundary
 
@@ -61,9 +63,12 @@ is evaluated exactly once in both forms.
 
 On Staticcheck's S1035 testdata, `staticcheck -checks S1035` and this rule
 report the same four calls at the same positions, and the fixed file matches
-Staticcheck's golden output apart from Glippy's formatting and builds. The
-method expression form is not reported, which matches Staticcheck in practice:
-its pattern looks at the first argument, which in that form is the header.
+Staticcheck's golden output apart from Glippy's formatting and builds. Both
+also report a parenthesized key and leave the method expression form alone:
+Staticcheck's pattern looks at the first argument, which in that form is the
+header. The deliberate difference is the fix: Staticcheck always offers one,
+while this rule offers none when removing the call could change when the key
+is read.
 
 ## Preset
 
@@ -83,11 +88,19 @@ The safe fix `remove-canonical-header-key` replaces the
 `http.CanonicalHeaderKey(key)` call with the key's source text. The key is
 already an argument expression, so it needs no parentheses. When the removed
 call was the last use of its import name, the fix coordinator removes that
-import, and a fixture shows the fixed package type-checks. No fix is offered
-when `CanonicalHeaderKey` is called through a dot import, because the
-coordinator does not remove dot imports and the file could stop compiling.
-The fix is withheld when a comment inside the call but outside the key would
-be lost.
+import, and a fixture shows the fixed package type-checks.
+
+Go evaluates a call's operands before the call and calls in lexical order, so
+in `h.Set(http.CanonicalHeaderKey(key), next(&key))` the key is read before
+`next` runs. Once the key is a plain operand of `Set`, the specification no
+longer orders that read against `next`, and gc reads it later. No fix is
+offered when the key is not a constant and the receiver or a later argument
+contains a call or a channel receive, and a fixture covers each form.
+
+No fix is offered when `CanonicalHeaderKey` is called through a dot import,
+because the coordinator does not remove dot imports and the file could stop
+compiling. The fix is withheld when a comment inside the call but outside the
+key would be lost.
 
 ## Frequency, Cost, And Dogfood
 

@@ -123,15 +123,12 @@ func (sortWrapperCallRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 	return []Finding{finding}, nil
 }
 
-// isSortSortCall reports whether the call is a direct call to sort.Sort with
-// one argument.
+// isSortSortCall reports whether the call is a direct call to the package
+// function sort.Sort with one argument. Method expressions such as
+// sort.IntSlice.Sort resolve to methods, whose full names differ.
 func isSortSortCall(info *types.Info, call *ast.CallExpr) bool {
 	function, _ := typeutil.Callee(info, call).(*types.Func)
-	return function != nil &&
-		function.Pkg() != nil &&
-		function.Pkg().Path() == "sort" &&
-		function.Name() == "Sort" &&
-		len(call.Args) == 1
+	return function != nil && function.FullName() == "sort.Sort" && len(call.Args) == 1
 }
 
 // sortWrapperConversion returns the wrapper type name and the conversion

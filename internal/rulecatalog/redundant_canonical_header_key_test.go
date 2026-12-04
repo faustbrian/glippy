@@ -45,6 +45,13 @@ func fn1(name string, request *http.Request, alias HeaderAlias, embedded wrapper
 	headers.Set(http.CanonicalHeaderKey(
 		name,
 	), "multiline")
+	_ = headers.Get((http.CanonicalHeaderKey(name)))
+	headers.Set(http.CanonicalHeaderKey("x-first"), advance(&name))
+}
+
+func advance(key *string) string {
+	*key = "x-second"
+	return *key
 }
 
 func strings(value string) string { return value }
@@ -72,6 +79,8 @@ func TestRedundantCanonicalHeaderKeyReportsStaticcheckPositivesWithSafeFixes(t *
 		{"http.CanonicalHeaderKey(strings(name))", "strings(name)", "Del"},
 		{`(http.CanonicalHeaderKey)("x")`, `"x"`, "Add"},
 		{"http.CanonicalHeaderKey(\n\t\tname,\n\t)", "name", "Set"},
+		{"http.CanonicalHeaderKey(name)", "name", "Get"},
+		{`http.CanonicalHeaderKey("x-first")`, `"x-first"`, "Set"},
 	}
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
 		t.Fatalf("redundant-canonical-header-key result = %#v", result)
@@ -129,6 +138,7 @@ func TestRedundantCanonicalHeaderKeyFixesCompileAndPruneUnusedImport(t *testing.
 	// The renamed import was used only by a removed call, so the fix
 	// coordinator prunes it and the package still type-checks.
 	if strings.Contains(fixed, `web "net/http"`) ||
+		!strings.Contains(fixed, "headers.Get((name))") ||
 		!strings.Contains(fixed, `headers.Add("test", "test")`) ||
 		!strings.Contains(fixed, `request.Header.Set(name, "value")`) ||
 		!strings.Contains(fixed, `alias.Get(name + "-id")`) {
@@ -137,6 +147,43 @@ func TestRedundantCanonicalHeaderKeyFixesCompileAndPruneUnusedImport(t *testing.
 	second := runOnePedanticRule(t, "redundant-canonical-header-key", fixed)
 	if len(second.Files) != 1 || len(second.Files[0].Diagnostics) != 0 {
 		t.Fatalf("fixed redundant-canonical-header-key result = %#v", second)
+	}
+}
+
+func TestRedundantCanonicalHeaderKeyOffersNoFixThatCouldReorderKeyRead(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "net/http"
+
+func advance(key *string) string {
+	*key = "x-second"
+	return *key
+}
+
+func headerFor(key *string) http.Header {
+	*key = "x-second"
+	return http.Header{}
+}
+
+func run(headers http.Header, values chan string) {
+	key := "x-first"
+	headers.Set(http.CanonicalHeaderKey(key), advance(&key))
+	headerFor(&key).Set(http.CanonicalHeaderKey(key), "value")
+	headers.Add(http.CanonicalHeaderKey(key), <-values)
+	headers.Set(http.CanonicalHeaderKey(key), "value")
+}
+`
+	result := runOnePedanticRule(t, "redundant-canonical-header-key", input)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 4 {
+		t.Fatalf("redundant-canonical-header-key order result = %#v", result)
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		wantFix := index == 3
+		if (len(diagnostic.Fixes) == 1) != wantFix || len(diagnostic.WithheldFixes) != 0 {
+			t.Fatalf("order diagnostic[%d] = %#v", index, diagnostic)
+		}
 	}
 }
 
@@ -185,7 +232,6 @@ func fn1(own ownHeader, other values, iface getter) {
 	_ = http.Header.Get(headers, http.CanonicalHeaderKey("test"))
 	get := headers.Get
 	_ = get(http.CanonicalHeaderKey("test"))
-	_ = headers.Get((http.CanonicalHeaderKey("test")))
 	canonical := http.CanonicalHeaderKey
 	_ = headers.Get(canonical("test"))
 	_ = headers.Get(strings.TrimSpace("test"))

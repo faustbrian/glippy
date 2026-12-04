@@ -39,7 +39,7 @@ func (redundantCanonicalHeaderKeyRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"Only method calls on a value of type http.Header, including through embedding, are reported; method expressions such as http.Header.Get(h, key) and Header methods called through function values are not.",
-			"Only a call written directly as the key argument is recognized; a parenthesized call is not reported.",
+			"No fix is offered when the key is not a constant and the receiver or a later argument contains a call or a channel receive, because the key would then no longer be read before that call.",
 			"No fix is offered when http.CanonicalHeaderKey is called through a dot import, because removing the call could leave that import unused.",
 			"A diagnostic has no automatic fix when removing the call would discard a comment.",
 		},
@@ -64,11 +64,12 @@ func (redundantCanonicalHeaderKeyRule) RunTypes(
 		)
 	}
 	info := ctx.Info()
-	method := canonicalizingHeaderMethod(info, call)
+	method, receiver := canonicalizingHeaderMethod(info, call)
 	if method == "" {
 		return nil, nil
 	}
-	canonical, _ := call.Args[0].(*ast.CallExpr)
+	// Staticcheck's pattern matcher looks through parentheses.
+	canonical, _ := ast.Unparen(call.Args[0]).(*ast.CallExpr)
 	if canonical == nil || !isCanonicalHeaderKeyCall(info, canonical) {
 		return nil, nil
 	}
@@ -85,6 +86,9 @@ func (redundantCanonicalHeaderKeyRule) RunTypes(
 		Help: "pass the key directly; http.Header." + method + " canonicalizes it",
 	}
 	if _, qualified := ast.Unparen(canonical.Fun).(*ast.SelectorExpr); !qualified {
+		return []Finding{finding}, nil
+	}
+	if !headerKeyOrderIndependent(info, canonical.Args[0], receiver, call.Args[1:]) {
 		return []Finding{finding}, nil
 	}
 	keyRange, key := nestedSource(ctx, canonicalRange, canonical, canonical.Args[0])
@@ -106,16 +110,16 @@ func (redundantCanonicalHeaderKeyRule) RunTypes(
 }
 
 // canonicalizingHeaderMethod returns the name of the http.Header method the
-// call invokes as a method value when that method canonicalizes its key, or
-// "" otherwise.
-func canonicalizingHeaderMethod(info *types.Info, call *ast.CallExpr) string {
+// call invokes as a method value when that method canonicalizes its key,
+// and the receiver expression, or "" otherwise.
+func canonicalizingHeaderMethod(info *types.Info, call *ast.CallExpr) (string, ast.Expr) {
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if selector == nil {
-		return ""
+		return "", nil
 	}
 	selection := info.Selections[selector]
 	if selection == nil || selection.Kind() != types.MethodVal {
-		return ""
+		return "", nil
 	}
 	method, _ := selection.Obj().(*types.Func)
 	switch method.FullName() {
@@ -123,10 +127,35 @@ func canonicalizingHeaderMethod(info *types.Info, call *ast.CallExpr) string {
 		"(net/http.Header).Del",
 		"(net/http.Header).Get",
 		"(net/http.Header).Set":
-		return method.Name()
+		return method.Name(), selector.X
 	default:
-		return ""
+		return "", nil
 	}
+}
+
+// headerKeyOrderIndependent reports whether removing the
+// http.CanonicalHeaderKey call keeps the order in which the key is read.
+// The call's operands are read before the call, and calls run in lexical
+// order, so the key is read before any call in a later argument. A plain
+// operand of the method call has no such order, so a later call or receive
+// could otherwise change the key before it is read. A constant key, or a
+// receiver and remaining arguments without calls or receives, keep the
+// order.
+func headerKeyOrderIndependent(
+	info *types.Info,
+	key ast.Expr,
+	receiver ast.Expr,
+	rest []ast.Expr,
+) bool {
+	if info.Types[key].Value != nil {
+		return true
+	}
+	for _, expression := range append([]ast.Expr{receiver}, rest...) {
+		if containsCallOrReceive(expression) {
+			return false
+		}
+	}
+	return true
 }
 
 // isCanonicalHeaderKeyCall reports whether the call is a direct call to

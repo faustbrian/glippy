@@ -87,6 +87,11 @@ func nested(values []int, data sort.Interface) {
 func wrapped(values sort.IntSlice) {
 	sort.Sort(sort.IntSlice(values))
 }
+
+func methodExpression(values []int) {
+	sort.IntSlice.Sort(values)
+	sort.Sort(sort.IntSlice(values))
+}
 `
 
 func TestSortWrapperCallReportsStaticcheckPositivesWithSafeFixes(t *testing.T) {
@@ -125,6 +130,7 @@ func TestSortWrapperCallReportsStaticcheckPositivesWithSafeFixes(t *testing.T) {
 			"Strings",
 			"StringSlice",
 		},
+		{"sort.Sort(sort.IntSlice(values))", "sort.Ints(values)", "Ints", "IntSlice"},
 		{"sort.Sort(sort.IntSlice(values))", "sort.Ints(values)", "Ints", "IntSlice"},
 		{"sort.Sort(sort.IntSlice(values))", "sort.Ints(values)", "Ints", "IntSlice"},
 	}
@@ -265,6 +271,12 @@ func stable(a []int) {
 func value(a []int) {
 	run := sort.Sort
 	run(sort.IntSlice(a))
+}
+
+func methodExpressions(a []int) {
+	sort.IntSlice.Sort(sort.IntSlice(a))
+	sort.StringSlice.Sort(sort.StringSlice(nil))
+	sort.Float64Slice.Sort(sort.Float64Slice(nil))
 }
 
 func interfaceConversion(a sort.IntSlice) {

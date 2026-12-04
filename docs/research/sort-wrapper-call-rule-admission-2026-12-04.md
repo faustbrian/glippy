@@ -33,7 +33,8 @@ fix never creates a `modernize` finding. `non-slice-sort` and
 
 The rule reports a call, at the range of the whole call, when:
 
-- the callee is the package function `sort.Sort` with one argument;
+- the callee is the package function `sort.Sort` with one argument, not a
+  method expression such as `sort.IntSlice.Sort`;
 - the argument is a conversion written as `q.IntSlice(x)`,
   `q.Float64Slice(x)` or `q.StringSlice(x)`, where `q` names the `sort`
   package; and
@@ -79,10 +80,12 @@ indistinguishable anyway.
 ## Staticcheck Parity
 
 On Staticcheck's S1032 testdata, `staticcheck -checks S1032` and this rule
-report the same seven calls at the same positions. The fixed file matches
-Staticcheck's expectation and builds. Deliberate differences: a wrapper
-conversion through a dot import is not recognized, as in Staticcheck, and
-Staticcheck offers no fix while this rule does.
+report the same seven calls at the same positions, and the fixed file builds.
+Both leave wrapper conversions through a dot import and parenthesized
+arguments alone, and neither treats a method expression such as
+`sort.IntSlice.Sort(x)` as a `sort.Sort` call, which a further fixture checks
+against Staticcheck. The one deliberate difference is the fix: Staticcheck
+offers none.
 
 ## Preset
 
