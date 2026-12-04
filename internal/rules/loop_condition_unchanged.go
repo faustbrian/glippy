@@ -20,7 +20,7 @@ func (loopConditionUnchangedRule) Metadata() Metadata {
 	return Metadata{
 		ID: "loop-condition-unchanged",
 		Summary: "detects for loops whose condition variable never changes",
-		Documentation: "In for j := 0; j < 10; i++, the post statement changes i while the condition tests j, so the condition has the same value on every iteration and the loop either never runs or never stops. This is usually a copied loop header that was not updated. Staticcheck reports the same mistake as SA4008.",
+		Documentation: "In for j := 0; j < 10; i++, the post statement changes i while the condition tests j, so the tested variable keeps its initial value for the whole loop. Unless the other side of the condition changes, the loop never runs, never stops, or runs at most once when its body always leaves. This is usually a copied loop header that was not updated. Staticcheck reports the same mistake as SA4008.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -29,6 +29,8 @@ func (loopConditionUnchangedRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only a for loop with an init assigning one variable, a binary condition whose left operand is that variable, and an increment or decrement as its post statement is checked, as in Staticcheck.",
 			"The variable must keep its initial value everywhere the condition reads it, which SSA proves; a variable whose address is taken or that a closure captures is not reported.",
+			"Only the tested variable is proven unchanged; the other side of the condition may change, as in Staticcheck.",
+			"Loops in the body of a range-over-func loop are not checked, because the body becomes a synthetic function that SSA rules do not visit; see DEVELOP-6552.",
 		},
 		Examples: []Example{
 			{
@@ -70,7 +72,7 @@ func (loopConditionUnchangedRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 					MessageKey: "loop-condition-unchanged",
 					Message: "variable in loop condition never changes",
 					Range: range_,
-					Help: "advance the variable the condition tests, or test the variable the loop advances",
+					Help: "advance the variable the condition tests, or test the variable the loop advances; if the body always leaves, write the loop without a post statement",
 				},
 			)
 		},

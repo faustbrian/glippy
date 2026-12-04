@@ -80,6 +80,33 @@ func more(limit int, values []int) {
 	}
 }
 
+func once(values []int) int {
+	for i := 0; i < len(values); i++ {
+		return values[i]
+	}
+	return 0
+}
+
+func nested(limit int) {
+	for j := 0; j < limit; limit++ {
+		for k := 0; k < 3; k++ {
+			j++
+		}
+	}
+	for d := 0; d < 5; limit++ {
+		defer func() { d++ }()
+	}
+}
+
+func seq(yield func(int) bool) {}
+
+func overIterator(limit int) {
+	for range seq {
+		for j := 0; j < 10; limit++ {
+		}
+	}
+}
+
 func dead(limit int) {
 	panic("stop")
 	for z := 0; z < 1; limit++ {
@@ -95,6 +122,7 @@ func dead(limit int) {
 		{"func more", "m < 0"},
 		{"func more", "f < 10"},
 		{"start :=", "h < 10"},
+		{"func once", "i < len(values)"},
 	}
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
 		t.Fatalf("loop-condition-unchanged result = %#v", result)
@@ -105,7 +133,7 @@ func dead(limit int) {
 		start := anchor + strings.Index(input[anchor:], want[index].text)
 		if diagnostic.Message != "variable in loop condition never changes" ||
 			diagnostic.Help !=
-				"advance the variable the condition tests, or test the variable the loop advances" ||
+				"advance the variable the condition tests, or test the variable the loop advances; if the body always leaves, write the loop without a post statement" ||
 			diagnostic.Range.Start != start ||
 			diagnostic.Range.End != start + len(text) ||
 			len(diagnostic.Fixes) != 0 {

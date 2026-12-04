@@ -12,8 +12,9 @@ for i := 0; i < rows; i++ {
 }
 ```
 
-The loop either never runs or never stops. It is usually a loop header
-copied and not fully updated. Staticcheck reports this as SA4008. This is
+Unless the other side of the condition changes, the loop never runs, never
+stops, or runs at most once when its body always leaves. It is usually a loop
+header copied and not fully updated. Staticcheck reports this as SA4008. This is
 part of the
 [Staticcheck catch-up queue](../rule-roadmap.md#staticcheck-catch-up-queue)
 for DEVELOP-6521.
@@ -38,19 +39,26 @@ These do not report, and each has a fixture: Staticcheck's loop whose
 variable changes through a pointer; loops that advance the tested variable,
 including inside the body; a loop without a post statement or with a `+=`
 post; a multi-variable init; a condition whose left side is not the
-variable; a variable a closure captures; a field as the loop variable; a
+variable; a variable a closure or a deferred closure captures; a variable
+changed in a nested loop; a field as the loop variable; a
 loop in unreachable code; range loops; and infinite loops.
 
 ## Parity With Staticcheck
 
 On Staticcheck's SA4008 fixture the rule reports exactly Staticcheck's
 positives. Loops inside function literals are checked in their own
-function.
+function. Loops in the body of a range-over-func loop are not checked yet,
+while Staticcheck checks them; DEVELOP-6552 tracks that for all SSA rules,
+and a fixture pins the gap. A loop whose body always returns, which
+Staticcheck documents as running at most once, is reported, with a fixture.
 
 ## False-Positive Boundary
 
-Every report is a loop whose condition reads one SSA value for the whole
-loop, so the condition is constant for the loop's duration. Code that
+Every report is a loop whose condition reads one SSA value of the tested
+variable for the whole loop. Only that variable is proven unchanged, as in
+Staticcheck: when the other side changes, as in `for k = 0; k < n; n--`, the
+loop can still end, but the post statement still advances the wrong
+variable. Code that
 deliberately loops until a break or return with such a condition can keep a
 reasoned suppression, but `for {` states that intent better.
 
