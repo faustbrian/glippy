@@ -97,6 +97,9 @@ func (d PackageDiagnostic) IsCgoBoundary() bool {
 // PackageLoadResult owns one compatible typed package graph for a run.
 type PackageLoadResult struct {
 	Requirement rules.Requirement
+	// Tests reports whether the load included test variants, so package rules
+	// can tell a package without test files from a load without tests.
+	Tests bool
 	Packages []*packages.Package
 	Diagnostics []PackageDiagnostic
 	Sources PackageSourceSet
@@ -364,6 +367,7 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 	}
 	return PackageLoadResult{
 		Requirement: options.Requirement,
+		Tests: options.Tests,
 		Packages: ordered,
 		Diagnostics: diagnostics,
 		Sources: sources,

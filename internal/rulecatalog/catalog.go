@@ -102,6 +102,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewSubsumedConditionRule(),
 		rules.NewSuspiciousRangeRule(),
 		rules.NewTestFailureOmitsValueRule(),
+		rules.NewTestPairingRule(),
 		rules.NewTimeDurationUnitRule(),
 		rules.NewTimeSinceRule(),
 		rules.NewTimeUntilRule(),
