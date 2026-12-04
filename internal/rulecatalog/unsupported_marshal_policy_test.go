@@ -162,3 +162,53 @@ func BenchmarkUnsupportedMarshalPackageAnalysis(b *testing.B) {
 		}
 	}
 }
+
+// Staticcheck hangs or recurses without end on these self-referential types;
+// the rule stops instead, and values converted to an interface are not
+// followed.
+func TestUnsupportedMarshalStopsOnSelfReferentialTypes(t *testing.T) {
+	t.Parallel()
+
+	got := runUnsupportedMarshal(
+		t,
+		map[string]string{
+			"d/cycles.go": `package cycles
+
+import (
+	"encoding/json"
+	"encoding/xml"
+)
+
+type P *P
+
+type Inner struct {
+	F P ` +
+				"`xml:\",innerxml\"`" +
+				`
+}
+
+type Comment struct {
+	C P ` +
+				"`xml:\",comment\"`" +
+				`
+}
+
+type N struct {
+	*N
+	Ch chan int
+}
+
+func encode(ch chan int) {
+	xml.Marshal(Inner{})
+	xml.Marshal(Comment{})
+	xml.Marshal(N{})
+	json.Marshal(any(ch))
+}
+`,
+		},
+	)
+	want := []string{"d/cycles.go:24:14: trying to marshal cyclic type P, via x.F"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unsupported-marshal cycles = %q", got)
+	}
+}

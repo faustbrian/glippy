@@ -26,7 +26,7 @@ func (unsupportedMarshalRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unsupported-marshal",
 		Summary: "detects json and xml encoding of channels, functions, and other unsupported types",
-		Documentation: "encoding/json and encoding/xml cannot encode channels, functions, complex numbers, and, for json, maps whose keys are neither basic types nor text marshalers. Passing a value that is or reaches such a type through exported fields returns an error at run time every time. Staticcheck reports the same mistake as SA1026, and this rule follows its static model of both encoders: field visibility, tags, embedding, Marshaler and TextMarshaler implementations, and pointer receivers that only apply to addressable values.",
+		Documentation: "encoding/json and encoding/xml cannot encode channels and functions, and encoding/json cannot encode maps whose keys are neither basic types nor text marshalers. Passing a value that is or reaches such a type through exported fields returns an error at run time every time. Staticcheck reports the same mistake as SA1026, and this rule follows its static model of both encoders: field visibility, tags, embedding, Marshaler and TextMarshaler implementations, and pointer receivers that only apply to addressable values.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -35,8 +35,10 @@ func (unsupportedMarshalRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only direct calls to json.Marshal, json.MarshalIndent, xml.Marshal, xml.MarshalIndent, and the Encode methods of json.Encoder and xml.Encoder are checked, on the static type of the argument.",
-			"An argument of interface type is not checked, because its dynamic type is unknown.",
-			"For xml, struct tag errors that encoding/xml would report are not reported here; go vet's structtag check covers them.",
+			"An argument of interface type is not checked, because its dynamic type is unknown; Staticcheck also follows an explicit conversion to an interface, such as json.Marshal(any(ch)), and a local variable back to its concrete value.",
+			"Complex numbers are not reported, as in Staticcheck, although encoding/json rejects them.",
+			"A self-referential pointer type in an xml inner-XML or comment field, or a struct that embeds itself through a pointer, stops the check, where Staticcheck does not terminate.",
+			"For xml, a struct tag error, or a comment field that is not a byte slice or array, stops the check without a report, as in Staticcheck; go vet's structtag check covers the tags.",
 		},
 		Examples: []Example{
 			{
@@ -59,7 +61,11 @@ func (unsupportedMarshalRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 	if format == "" || len(call.Args) == 0 {
 		return nil, nil
 	}
-	value := marshalType{typ: ctx.Info().TypeOf(call.Args[0])}
+	argument := ctx.Info().TypeOf(call.Args[0])
+	if tuple, ok := argument.(*types.Tuple); ok {
+		argument = tuple.At(0).Type()
+	}
+	value := marshalType{typ: argument}
 	var failure *unsupportedType
 	if format == "json" {
 		failure = (&jsonModel{}).encoder(value, "x")
@@ -167,44 +173,100 @@ func (t marshalType) isStruct() bool {
 }
 
 // marshals reports whether the type or, when it is addressable and not a
-// pointer, its pointer has the method with the given signature shape.
-func (t marshalType) marshals(method string, results ...string) bool {
+// pointer, its pointer has the marshal method.
+func (t marshalType) marshals(method marshalMethod) bool {
 	candidates := []types.Type{t.typ}
 	if t.addressable && !t.isPointer() {
 		candidates = append(candidates, types.NewPointer(t.typ))
 	}
 	for _, candidate := range candidates {
-		object, _, _ := types.LookupFieldOrMethod(candidate, false, nil, method)
-		function, ok := object.(*types.Func)
-		if ok &&
-			signatureShape(function.Type().(*types.Signature)) ==
-				strings.Join(results, ",") {
+		if method.implementedBy(candidate) {
 			return true
 		}
 	}
 	return false
 }
 
-// signatureShape renders a method signature's parameter and result types,
-// such as "->[]byte,error" for MarshalText.
-func signatureShape(signature *types.Signature) string {
-	parts := make([]string, 0)
-	for index := range signature.Params().Len() {
-		parts = append(parts, types.TypeString(signature.Params().At(index).Type(), nil))
-	}
-	shape := strings.Join(parts, ",") + "->"
-	parts = parts[:0]
-	for index := range signature.Results().Len() {
-		parts = append(parts, types.TypeString(signature.Results().At(index).Type(), nil))
-	}
-	return shape + strings.Join(parts, ",")
+type marshalMethod struct {
+	name string
+	parameters []func(types.Type) bool
+	results []func(types.Type) bool
 }
 
-const (
-	jsonMarshalerShape = "->[]byte,error"
-	textMarshalerShape = "->[]byte,error"
-	xmlMarshalerShape = "*encoding/xml.Encoder,encoding/xml.StartElement->error"
-	xmlAttrMarshalerShape = "encoding/xml.Name->encoding/xml.Attr,error"
+// implementedBy reports whether the type's method set has the method with
+// matching parameter and result types, comparing through aliases.
+func (method marshalMethod) implementedBy(candidate types.Type) bool {
+	object, _, _ := types.LookupFieldOrMethod(candidate, false, nil, method.name)
+	function, ok := object.(*types.Func)
+	if !ok {
+		return false
+	}
+	signature := function.Type().(*types.Signature)
+	return !signature.Variadic() &&
+		typesMatch(signature.Params(), method.parameters) &&
+		typesMatch(signature.Results(), method.results)
+}
+
+func typesMatch(tuple *types.Tuple, matchers []func(types.Type) bool) bool {
+	if tuple.Len() != len(matchers) {
+		return false
+	}
+	for index, match := range matchers {
+		if !match(tuple.At(index).Type()) {
+			return false
+		}
+	}
+	return true
+}
+
+func identicalTo(want types.Type) func(types.Type) bool {
+	return func(value types.Type) bool {
+		return types.Identical(value, want)
+	}
+}
+
+func namedAs(path string) func(types.Type) bool {
+	return func(value types.Type) bool {
+		return namedPath(value) == path
+	}
+}
+
+func pointerTo(path string) func(types.Type) bool {
+	return func(value types.Type) bool {
+		pointer, ok := types.Unalias(value).(*types.Pointer)
+		return ok && namedPath(pointer.Elem()) == path
+	}
+}
+
+var (
+	byteSliceType = types.NewSlice(types.Typ[types.Byte])
+	errorInterface = types.Universe.Lookup("error").Type()
+	jsonMarshaler = marshalMethod{
+		name: "MarshalJSON",
+		results: []func(
+			types.Type,
+		) bool{identicalTo(byteSliceType), identicalTo(errorInterface)},
+	}
+	textMarshaler = marshalMethod{
+		name: "MarshalText",
+		results: []func(
+			types.Type,
+		) bool{identicalTo(byteSliceType), identicalTo(errorInterface)},
+	}
+	xmlMarshaler = marshalMethod{
+		name: "MarshalXML",
+		parameters: []func(
+			types.Type,
+		) bool{pointerTo("encoding/xml.Encoder"), namedAs("encoding/xml.StartElement")},
+		results: []func(types.Type) bool{identicalTo(errorInterface)},
+	}
+	xmlAttrMarshaler = marshalMethod{
+		name: "MarshalXMLAttr",
+		parameters: []func(types.Type) bool{namedAs("encoding/xml.Name")},
+		results: []func(
+			types.Type,
+		) bool{namedAs("encoding/xml.Attr"), identicalTo(errorInterface)},
+	}
 )
 
 // unsupportedType describes why encoding fails. An aborted result means
@@ -243,9 +305,7 @@ type jsonModel struct {
 }
 
 func (model *jsonModel) encoder(t marshalType, path string) *unsupportedType {
-	if model.seen.visit(t) ||
-		t.marshals("MarshalJSON", jsonMarshalerShape) ||
-		t.marshals("MarshalText", textMarshalerShape) {
+	if model.seen.visit(t) || t.marshals(jsonMarshaler) || t.marshals(textMarshaler) {
 		return nil
 	}
 	switch underlying := t.underlying().(type) {
@@ -257,7 +317,7 @@ func (model *jsonModel) encoder(t marshalType, path string) *unsupportedType {
 		key := marshalType{typ: underlying.Key()}
 		_, basic := key.underlying().(*types.Basic)
 		_, parameter := key.typ.(*types.TypeParam)
-		if !basic && !parameter && !key.marshals("MarshalText", textMarshalerShape) {
+		if !basic && !parameter && !key.marshals(textMarshaler) {
 			return &unsupportedType{typ: t.typ, path: path}
 		}
 		return model.encoder(t.elem(), path + "[k]")
@@ -267,8 +327,8 @@ func (model *jsonModel) encoder(t marshalType, path string) *unsupportedType {
 		pointer := marshalType{typ: types.NewPointer(element.typ)}
 		if ok &&
 			basic.Kind() == types.Uint8 &&
-			!pointer.marshals("MarshalJSON", jsonMarshalerShape) &&
-			!pointer.marshals("MarshalText", textMarshalerShape) {
+			!pointer.marshals(jsonMarshaler) &&
+			!pointer.marshals(textMarshaler) {
 			return nil
 		}
 		return model.encoder(element, path + "[0]")
@@ -294,19 +354,19 @@ func (model *jsonModel) structure(t marshalType, path string) *unsupportedType {
 		index []int
 	}
 	next := []level{{typ: t}}
-	visited := map[types.Type]bool{}
+	visited := map[marshalType]bool{}
 	fields := make([]jsonField, 0)
-	counts := map[types.Type]int{}
+	counts := map[marshalType]int{}
 	for len(next) > 0 {
 		current := next
 		next = nil
 		previous := counts
-		counts = map[types.Type]int{}
+		counts = map[marshalType]int{}
 		for _, entry := range current {
-			if visited[entry.typ.typ] {
+			if visited[entry.typ] {
 				continue
 			}
-			visited[entry.typ.typ] = true
+			visited[entry.typ] = true
 			for index := range entry.typ.underlying().(*types.Struct).NumFields() {
 				field, tag, fieldType := entry.typ.field(index)
 				embedded := fieldType
@@ -340,13 +400,13 @@ func (model *jsonModel) structure(t marshalType, path string) *unsupportedType {
 						record.name = field.Name()
 					}
 					fields = append(fields, record)
-					if previous[entry.typ.typ] > 1 {
+					if previous[entry.typ] > 1 {
 						fields = append(fields, record)
 					}
 					continue
 				}
-				counts[followed.typ]++
-				if counts[followed.typ] == 1 {
+				counts[followed]++
+				if counts[followed] == 1 {
 					next = append(next, level{typ: followed, index: fieldIndex})
 				}
 			}
@@ -482,9 +542,7 @@ func (model *xmlModel) value(t marshalType, path string) *unsupportedType {
 		seen[t.typ] = true
 	}
 	if _, isInterface := t.underlying().(*types.Interface);
-		isInterface ||
-			t.marshals("MarshalXML", xmlMarshalerShape) ||
-			t.marshals("MarshalText", textMarshalerShape) {
+		isInterface || t.marshals(xmlMarshaler) || t.marshals(textMarshaler) {
 		return nil
 	}
 	if (isSliceOrArray(t)) && !isByteSequence(t) {
@@ -507,9 +565,17 @@ func (model *xmlModel) value(t marshalType, path string) *unsupportedType {
 		return xmlSimple(t, path)
 	}
 	for _, field := range fields {
+		if field.flags & xmlAttribute != 0 {
+			continue
+		}
 		fieldType, fieldPath := xmlFieldByIndex(t, field.index)
 		switch field.flags & xmlMode {
-		case xmlAttribute, xmlCDATA, xmlCharData, xmlComment:
+		case xmlCDATA, xmlCharData:
+			continue
+		case xmlComment:
+			if !isByteSequence(indirectType(fieldType)) {
+				return &unsupportedType{aborted: true}
+			}
 			continue
 		case xmlInnerXML:
 			if xmlInnerBytes(fieldType) {
@@ -523,18 +589,26 @@ func (model *xmlModel) value(t marshalType, path string) *unsupportedType {
 	return nil
 }
 
-func xmlInnerBytes(t marshalType) bool {
-	for t.isPointer() {
+// indirectType follows pointers until a non-pointer type, stopping at a
+// pointer type that points to itself.
+func indirectType(t marshalType) marshalType {
+	seen := map[types.Type]bool{}
+	for t.isPointer() && !seen[t.typ] {
+		seen[t.typ] = true
 		t = t.elem()
 	}
+	return t
+}
+
+func xmlInnerBytes(t marshalType) bool {
+	t = indirectType(t)
 	slice, ok := t.typ.(*types.Slice)
 	return ok && types.Identical(slice.Elem(), types.Typ[types.Byte]) ||
 		types.Identical(t.typ, types.Typ[types.String])
 }
 
 func (model *xmlModel) attribute(t marshalType, path string) *unsupportedType {
-	if t.marshals("MarshalXMLAttr", xmlAttrMarshalerShape) ||
-		t.marshals("MarshalText", textMarshalerShape) {
+	if t.marshals(xmlAttrMarshaler) || t.marshals(textMarshaler) {
 		return nil
 	}
 	if t.isPointer() {
@@ -569,8 +643,11 @@ func isSliceOrArray(t marshalType) bool {
 	return false
 }
 
-// isByteSequence reports whether a slice or array holds bytes.
+// isByteSequence reports whether the type is a slice or array of bytes.
 func isByteSequence(t marshalType) bool {
+	if !isSliceOrArray(t) {
+		return false
+	}
 	basic, ok := t.elem().underlying().(*types.Basic)
 	return ok && basic.Kind() == types.Uint8
 }
@@ -586,9 +663,21 @@ func namedPath(value types.Type) string {
 // xmlFields returns the fields encoding/xml encodes for a struct, flattening
 // embedded structs and resolving name conflicts as encoding/xml does.
 func xmlFields(t marshalType) ([]xmlField, error) {
+	return xmlFieldsVisiting(t, map[types.Type]bool{})
+}
+
+// xmlFieldsVisiting is xmlFields with the struct types being flattened, so
+// a struct that embeds itself through a pointer is a tag error rather than
+// endless recursion.
+func xmlFieldsVisiting(t marshalType, visiting map[types.Type]bool) ([]xmlField, error) {
 	if !t.isStruct() || namedPath(t.typ) == "encoding/xml.Name" {
 		return nil, nil
 	}
+	if visiting[t.typ] {
+		return nil, errXMLTag
+	}
+	visiting[t.typ] = true
+	defer delete(visiting, t.typ)
 	fields := make([]xmlField, 0)
 	for index := range t.underlying().(*types.Struct).NumFields() {
 		field, tag, fieldType := t.field(index)
@@ -601,7 +690,7 @@ func xmlFields(t marshalType) ([]xmlField, error) {
 			embedded = embedded.elem()
 		}
 		if field.Anonymous() && embedded.isStruct() {
-			inner, err := xmlFields(embedded)
+			inner, err := xmlFieldsVisiting(embedded, visiting)
 			if err != nil {
 				return nil, err
 			}
@@ -683,8 +772,8 @@ func parseXMLField(field *types.Var, tag string, index int) (xmlField, error) {
 	fieldType := marshalType{typ: field.Type()}
 	if tag == "" {
 		parsed.name = field.Name()
-		if name := xmlTypeName(fieldType); name != "" {
-			parsed.name = name
+		if name, namespace := xmlTypeName(fieldType); name != "" {
+			parsed.name, parsed.namespace = name, namespace
 		}
 		return parsed, nil
 	}
@@ -697,26 +786,26 @@ func parseXMLField(field *types.Var, tag string, index int) (xmlField, error) {
 	}
 	parsed.name = parents[len(parents) - 1]
 	parsed.parents = parents[:len(parents) - 1]
-	if name := xmlTypeName(fieldType);
+	if name, _ := xmlTypeName(fieldType);
 		parsed.flags & xmlElement != 0 && name != "" && name != parsed.name {
 		return xmlField{}, errXMLTag
 	}
 	return parsed, nil
 }
 
-// xmlTypeName returns the element name a struct type declares through its
-// XMLName field's tag, or "" when it declares none.
-func xmlTypeName(t marshalType) string {
+// xmlTypeName returns the element name and namespace a struct type declares
+// through its XMLName field's tag, or "" when it declares none.
+func xmlTypeName(t marshalType) (string, string) {
 	seen := map[types.Type]bool{}
 	for t.isPointer() {
 		t = t.elem()
 		if seen[t.typ] {
-			return ""
+			return "", ""
 		}
 		seen[t.typ] = true
 	}
 	if !t.isStruct() {
-		return ""
+		return "", ""
 	}
 	for index := range t.underlying().(*types.Struct).NumFields() {
 		field, tag, _ := t.field(index)
@@ -725,11 +814,11 @@ func xmlTypeName(t marshalType) string {
 		}
 		parsed, err := parseXMLField(field, reflect.StructTag(tag).Get("xml"), index)
 		if err != nil {
-			return ""
+			return "", ""
 		}
-		return parsed.name
+		return parsed.name, parsed.namespace
 	}
-	return ""
+	return "", ""
 }
 
 // addXMLField adds a field unless a shallower field with a conflicting name
@@ -750,6 +839,8 @@ func addXMLField(fields []xmlField, added xmlField) ([]xmlField, error) {
 		if len(fields[position].index) < len(added.index) {
 			return fields, nil
 		}
+	}
+	for _, position := range conflicts {
 		if len(fields[position].index) == len(added.index) {
 			return nil, errXMLTag
 		}

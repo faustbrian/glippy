@@ -2,9 +2,9 @@
 
 ## Defect
 
-encoding/json and encoding/xml cannot encode channels, functions, or complex
-numbers, and encoding/json cannot encode maps whose keys are neither basic
-types nor text marshalers. A value that is or reaches such a type through
+encoding/json and encoding/xml cannot encode channels or functions, and
+encoding/json cannot encode maps whose keys are neither basic types nor text
+marshalers. A value that is or reaches such a type through
 encoded fields fails every time:
 
 ```go
@@ -28,7 +28,8 @@ opposite direction. No Glippy rule models what the encoders accept.
 
 The rule reports the argument of `json.Marshal`, `json.MarshalIndent`,
 `xml.Marshal`, `xml.MarshalIndent`, or the `Encode` method of `json.Encoder`
-or `xml.Encoder` when the argument's static type cannot be encoded, with the
+or `xml.Encoder` when the argument's static type, or the first result of a multi-value call,
+cannot be encoded, with the
 path to the offending field, such as `via x.T7.T3.Ch`. It follows each
 encoder's rules on static types as Staticcheck's models do: exported fields
 and embedded structs with encoding/json's dominance rules and `json` tags;
@@ -45,18 +46,30 @@ with marshal methods, pointer-receiver marshalers reached through an
 addressable value, interface values, type-parameter map keys, recursive
 struct types, embedded fields that cancel each other out, xml character
 data, comments and string inner XML, and structs that encoding/xml rejects
-for a tag error first.
+for a tag error first, including a comment field that is not a byte slice
+or array.
 
 ## Parity With Staticcheck
 
-On Staticcheck's SA1026 fixtures and on Glippy's extra fixture of 48 calls,
-which exercises every encoder rule above, the rule's diagnostics are
-identical to Staticcheck v0.8.1's output, position and message, and the test
-pins that output verbatim.
+On Staticcheck's SA1026 fixtures and on Glippy's extra fixture of 57 calls,
+which exercises every encoder rule above, including multi-value arguments,
+marshal methods spelled through `[]uint8` and aliases, `,any,attr` fields,
+namespaced XMLName conflicts, and embedded structs reached with different
+addressability, the rule's diagnostics are identical to Staticcheck v0.8.1's
+output, position and message, and the test pins that output verbatim.
+
+The rule differs in three documented ways. It does not follow an explicit
+conversion to an interface, such as `json.Marshal(any(ch))`, or a local
+variable back to its concrete value; Staticcheck does. It does not report
+complex numbers, like Staticcheck, although encoding/json rejects them. And
+on a self-referential pointer type in an inner-XML or comment field, or a
+struct that embeds itself through a pointer, it stops, where Staticcheck does
+not terminate; a separate fixture pins that.
 
 ## False-Positive Boundary
 
-Every report names a type that the encoder rejects when it reaches it.
+Every report names a type that the encoder model rejects when it reaches it,
+as Staticcheck's model does.
 Reaching it depends on the static type: a field of interface type may hold
 an encodable value and is not followed, and a value that is always nil at
 run time is still reported, as in Staticcheck.
