@@ -21,31 +21,41 @@ compares the constant with the function's width. No Glippy rule covers it.
 
 ## Contract
 
-The rule reports a subtraction whose left operand is a positive integer
-constant and whose right operand is a direct `math/bits` call of
-`LeadingZeros8`, `LeadingZeros16`, `LeadingZeros32`, or `LeadingZeros64`,
-when the constant differs from the function's width. The range is the whole
-subtraction, and the help names the matching `bits.LenN` function.
+The rule reports a subtraction whose left operand is a standard width, 8,
+16, 32, or 64, written as an integer literal expression such as `64` or
+`2*32`, and whose right operand is a direct `math/bits` call of
+`LeadingZeros`, `LeadingZeros8`, `LeadingZeros16`, `LeadingZeros32`, or
+`LeadingZeros64`, when the width differs from the function's width. The range
+is the whole subtraction, and the help names the matching `bits.LenN`
+function.
 
+A report must not depend on where Glippy runs. go/types evaluates constants
+for the analysis target, so `bits.UintSize`, `strconv.IntSize`, a local
+constant derived from them, `32 << (^uint(0) >> 63)`, and `unsafe.Sizeof`
+all change with the word size. The rule therefore accepts only integer
+literal expressions as widths and does not follow named constants.
 `bits.LeadingZeros` takes a `uint`, whose width is 32 or 64 depending on the
-target, so it is reported only for constants other than 32 and 64. A width
-that refers to `bits.UintSize` is skipped for the same reason: go/types
-evaluates it for the analysis platform, and a report must not depend on
-where Glippy runs. Named constants, aliased imports, and parenthesized calls
-count.
+target, so it is reported only for widths 8 and 16. Aliased and dot imports
+and parenthesized calls count.
 
 ## Near Misses
 
 These do not report, and each has a fixture: matching widths; `uint` forms
-with 32 or 64; widths built from `bits.UintSize`; non-constant widths and
-operands; addition and reversed operands; zero and negative constants;
-`TrailingZeros`; look-alike methods and local functions.
+with 32 or 64; named constants, including ones built from `bits.UintSize`,
+`strconv.IntSize`, a word-size shift idiom, and `unsafe.Sizeof`; non-standard
+widths such as 48 and 128; non-constant widths and operands; addition and
+reversed operands; zero and negative constants; `TrailingZeros`; look-alike
+methods, local functions, and function values.
 
 ## False-Positive Boundary
 
-The result of a mismatched subtraction is never the operand's bit length. A
-deliberate offset, such as placing a 32-bit value inside a 64-bit field,
-should be written as an explicit offset or carry a reasoned suppression.
+The result of a mismatched subtraction is never the operand's bit length.
+One deliberate idiom also matches: the bit length of a multi-word value, such
+as `64 - bits.LeadingZeros32(high)` for the high word of a 64-bit value. It
+needs a reasoned suppression, and the help text says so. Restricting widths
+to the standard sizes keeps wider multi-word forms such as `128 -
+bits.LeadingZeros64(high)` out of the rule. Our code has no instance of either
+form.
 
 ## Tier, Generated Files, Versions, And Suppressions
 

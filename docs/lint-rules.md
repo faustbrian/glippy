@@ -4758,8 +4758,8 @@ return tx.Commit(ctx)
 detects bit-length arithmetic that subtracts leading zeros of a different width
 
 Subtracting bits.LeadingZerosN(x) from a width computes the bit length of x only when the width is
-N. Subtracting it from any other constant width gives a result that is off by the difference,
-usually after the operand type changed. bits.LenN computes the bit length directly.
+N. Subtracting it from another standard width gives a result that is off by the difference, usually
+after the operand type changed. bits.LenN computes the bit length directly.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -4782,10 +4782,14 @@ None.
 
 ### Known limitations
 
-- Only a constant integer minus a direct math/bits LeadingZeros8, LeadingZeros16, LeadingZeros32, or
-  LeadingZeros64 call is checked; values computed elsewhere are not followed.
-- bits.LeadingZeros on uint is reported only for widths other than 32 and 64, and a width that
-  refers to bits.UintSize is skipped, because the uint width depends on the target platform.
+- Only a width of 8, 16, 32, or 64 written as an integer literal expression minus a direct math/bits
+  LeadingZeros, LeadingZeros8, LeadingZeros16, LeadingZeros32, or LeadingZeros64 call is checked;
+  named constants and values computed elsewhere are not followed, so no result depends on the target
+  platform's word size.
+- bits.LeadingZeros on uint is reported only for widths 8 and 16, because the uint width is 32 or 64
+  depending on the target platform.
+- A deliberate multi-word bit length, such as 64 - bits.LeadingZeros32(high) for the high word of a
+  64-bit value, is reported and needs a reasoned suppression.
 - No fix is offered because whether the width or the operand type is wrong is a program decision.
 
 ### Example: Match the width to the operand

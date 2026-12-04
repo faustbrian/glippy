@@ -18,10 +18,9 @@ func TestMismatchedBitWidthReportsMixedWidths(t *testing.T) {
 
 import (
 	"math/bits"
+	. "math/bits"
 	mb "math/bits"
 )
-
-const wide = 64
 
 func lengths(a uint8, b uint16, c uint32, d uint64, e uint) []int {
 	return []int{
@@ -29,8 +28,9 @@ func lengths(a uint8, b uint16, c uint32, d uint64, e uint) []int {
 		32 - bits.LeadingZeros64(d),
 		16 - bits.LeadingZeros8(a),
 		8 - (bits.LeadingZeros16(b)),
-		wide - mb.LeadingZeros32(c),
+		2*32 - mb.LeadingZeros32(c),
 		8 - bits.LeadingZeros(e),
+		64 - LeadingZeros32(c),
 	}
 }
 `
@@ -46,8 +46,9 @@ func lengths(a uint8, b uint16, c uint32, d uint64, e uint) []int {
 			"32 - bits.LeadingZeros64(d)",
 			"16 - bits.LeadingZeros8(a)",
 			"8 - (bits.LeadingZeros16(b))",
-			"wide - mb.LeadingZeros32(c)",
+			"2*32 - mb.LeadingZeros32(c)",
 			"8 - bits.LeadingZeros(e)",
+			"64 - LeadingZeros32(c)",
 		},
 	)
 	want := []struct {
@@ -60,13 +61,14 @@ func lengths(a uint8, b uint16, c uint32, d uint64, e uint) []int {
 		{"bits.LeadingZeros16 is subtracted from width 8", "Len16"},
 		{"bits.LeadingZeros32 is subtracted from width 64", "Len32"},
 		{"bits.LeadingZeros is subtracted from width 8", "Len"},
+		{"bits.LeadingZeros32 is subtracted from width 64", "Len32"},
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message != want[index].message ||
 			diagnostic.Help !=
 				"use bits." +
 					want[index].length +
-					" for the operand's bit length, or match the width to the operand type" ||
+					" for the operand's bit length, or match the width to the operand type; suppress a deliberate multi-word bit length" ||
 			len(diagnostic.Fixes) != 0 {
 			t.Fatalf("mismatched-bit-width diagnostic[%d] = %#v", index, diagnostic)
 		}
@@ -78,7 +80,15 @@ func TestMismatchedBitWidthIgnoresMatchingAndOtherShapes(t *testing.T) {
 
 	input := `package sample
 
-import "math/bits"
+import (
+	"math/bits"
+	"strconv"
+	"unsafe"
+)
+
+const wide = 64
+
+const wordBits = bits.UintSize
 
 type counter struct{}
 
@@ -86,7 +96,7 @@ func (counter) LeadingZeros32(uint32) int { return 0 }
 
 func leadingZeros32(uint32) int { return 0 }
 
-func lengths(c uint32, d uint64, e uint, width int, local counter) []int {
+func lengths(c uint32, d uint64, e uint, width int, local counter, lookups []func(uint32) int) []int {
 	return []int{
 		32 - bits.LeadingZeros32(c),
 		64 - bits.LeadingZeros64(d),
@@ -103,6 +113,14 @@ func lengths(c uint32, d uint64, e uint, width int, local counter) []int {
 		0 - bits.LeadingZeros32(c),
 		-1 - bits.LeadingZeros32(c),
 		64 - width,
+		64 - lookups[0](c),
+		wide - bits.LeadingZeros32(c),
+		wordBits - bits.LeadingZeros32(c),
+		strconv.IntSize - bits.LeadingZeros32(c),
+		(32 << (^uint(0) >> 63)) - bits.LeadingZeros32(c),
+		int(8*unsafe.Sizeof(uint(0))) - bits.LeadingZeros32(c),
+		128 - bits.LeadingZeros64(d),
+		48 - bits.LeadingZeros32(c),
 	}
 }
 `
