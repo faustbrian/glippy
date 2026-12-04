@@ -120,6 +120,7 @@ the documented compatibility policy.
 - [missing-sum-type-case](#missing-sum-type-case)
 - [mixed-atomic-access](#mixed-atomic-access)
 - [mixed-receiver-type](#mixed-receiver-type)
+- [modernize](#modernize)
 - [money/no-float-amount](#moneyno-float-amount)
 - [must-use-result](#must-use-result)
 - [naked-return-in-long-function](#naked-return-in-long-function)
@@ -149,6 +150,7 @@ the documented compatibility policy.
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
 - [redundant-full-slice](#redundant-full-slice)
+- [redundant-loop-variable-copy](#redundant-loop-variable-copy)
 - [redundant-nil-check](#redundant-nil-check)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
@@ -6290,6 +6292,97 @@ func (v *Value) Read() {}
 func (v *Value) Write() {}
 ```
 
+## modernize
+
+suggests modern Go forms that the source Go version allows
+
+Newer Go releases add simpler forms for common code: range over an integer, sync.WaitGroup.Go,
+errors.AsType, slices.Sort, min and max, new(expr), any, strings.Cut, maps and slices helpers, and
+the removal of // +build lines and per-iteration loop variable copies. Glippy adapts the upstream
+golang.org/x/tools modernize suite as one migration rule. Each upstream analyzer reports only forms
+that the file's Go version supports, and its name is the diagnostic's message key: any, atomictypes,
+embedlit, errorsastype, forvar, importcomment, mapsloop, minmax, newexpr, omitzero, plusbuild,
+rangeint, reflecttypeassert, reflecttypefor, slicesbackward, slicesclip, slicescontains, slicessort,
+stditerators, stringscut, stringscutprefix, stringsseq, stringsbuilder, testingcontext, unsafefuncs,
+waitgroupgo.
+
+- Default severity: `warn`
+- Presets: `migration`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `migration`, `style`
+
+### Fixes
+
+- `modernize-any` (`suggestion`): apply the upstream any modernization
+- `modernize-atomictypes` (`suggestion`): apply the upstream atomictypes modernization
+- `modernize-embedlit` (`suggestion`): apply the upstream embedlit modernization
+- `modernize-errorsastype` (`suggestion`): apply the upstream errorsastype modernization
+- `modernize-forvar` (`suggestion`): apply the upstream forvar modernization
+- `modernize-importcomment` (`suggestion`): apply the upstream importcomment modernization
+- `modernize-mapsloop` (`suggestion`): apply the upstream mapsloop modernization
+- `modernize-minmax` (`suggestion`): apply the upstream minmax modernization
+- `modernize-newexpr` (`suggestion`): apply the upstream newexpr modernization
+- `modernize-omitzero` (`suggestion`): apply the upstream omitzero modernization
+- `modernize-omitzero-alternative` (`unsafe`): replace omitempty with omitzero, which changes JSON
+  encoding of zero struct values
+- `modernize-plusbuild` (`suggestion`): apply the upstream plusbuild modernization
+- `modernize-rangeint` (`suggestion`): apply the upstream rangeint modernization
+- `modernize-reflecttypeassert` (`suggestion`): apply the upstream reflecttypeassert modernization
+- `modernize-reflecttypefor` (`suggestion`): apply the upstream reflecttypefor modernization
+- `modernize-slicesbackward` (`suggestion`): apply the upstream slicesbackward modernization
+- `modernize-slicesclip` (`suggestion`): apply the upstream slicesclip modernization
+- `modernize-slicescontains` (`suggestion`): apply the upstream slicescontains modernization
+- `modernize-slicessort` (`suggestion`): apply the upstream slicessort modernization
+- `modernize-stditerators` (`suggestion`): apply the upstream stditerators modernization
+- `modernize-stringscut` (`suggestion`): apply the upstream stringscut modernization
+- `modernize-stringscutprefix` (`suggestion`): apply the upstream stringscutprefix modernization
+- `modernize-stringsseq` (`suggestion`): apply the upstream stringsseq modernization
+- `modernize-stringsbuilder` (`suggestion`): apply the upstream stringsbuilder modernization
+- `modernize-testingcontext` (`suggestion`): apply the upstream testingcontext modernization
+- `modernize-unsafefuncs` (`suggestion`): apply the upstream unsafefuncs modernization
+- `modernize-waitgroupgo` (`suggestion`): apply the upstream waitgroupgo modernization
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule runs the upstream modernize suite pinned by Glippy's golang.org/x/tools version, which
+  leaves out bloop, fmtappendf, appendclipped, and slicesdelete because they can change behavior or
+  results.
+- Each fix is the upstream suggested edit, offered as a suggestion; the omitzero alternative that
+  replaces omitempty with omitzero changes JSON encoding and is offered as an unsafe fix.
+- A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files,
+  is dropped and the diagnostic is kept; a diagnostic with more fixes than the adapter declares
+  keeps only the declared ones.
+- Dependency packages run the suite only when their source may declare a new-like function, the one
+  shape whose facts the newexpr analyzer exports.
+
+### Example: Range over an integer
+
+**Incorrect**
+
+```go
+for i := 0; i < n; i++ {
+	use(i)
+}
+```
+
+**Correct**
+
+```go
+for i := range n {
+	use(i)
+}
+```
+
 ## money/no-float-amount
 
 Binary floating point cannot represent most decimal amounts exactly, so float-based money silently rounds totals, taxes and conversions.
@@ -7905,6 +7998,63 @@ process(values[:])
 
 ```go
 process(values)
+```
+
+## redundant-loop-variable-copy
+
+detects x := x copies of loop variables that are already per-iteration since Go 1.22
+
+Before Go 1.22 every iteration of a loop shared one variable, so code that captured it in a closure
+or goroutine copied it first with x := x, as the Go wiki's common mistakes page advised. Since Go
+1.22 each iteration declares its own variables, so the copy does nothing except add noise and
+suggest a hazard that no longer exists. The rule reports a copy that is the first statement of a
+loop body in a file whose language version is Go 1.22 or later.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-loop-variable-copy` (`safe`): remove the copy statement
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a copy that is the first statement of the loop body, and copies every name to itself, is
+  reported; a copy later in the body or inside a closure is not.
+- A copy that a later short variable declaration in the body block reuses, as in v, err := f(v), is
+  not reported, because removing the copy would turn that assignment into a new declaration.
+- In a three-clause for loop the copy is reported only when the body never writes to it, takes its
+  address, slices it, or uses it as a selector base, and the condition and post statement never take
+  a loop variable's address, slice it, use it as a selector base, or contain a function literal,
+  because writing to the loop variable itself would change the loop.
+- Files whose language version is before Go 1.22, through a //go:build constraint, are not reported.
+- A diagnostic has no automatic fix when a comment shares a line with the copy or ends on the line
+  above it.
+
+### Example: Use the per-iteration variable directly
+
+**Incorrect**
+
+```go
+for _, item := range items { item := item; go handle(item) }
+```
+
+**Correct**
+
+```go
+for _, item := range items { go handle(item) }
 ```
 
 ## redundant-nil-check

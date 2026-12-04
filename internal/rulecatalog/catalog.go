@@ -111,6 +111,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewResourceUsedAfterCloseRule(),
 		rules.NewRedundantElseRule(),
 		rules.NewRedundantFullSliceRule(),
+		rules.NewRedundantLoopVariableCopyRule(),
 		rules.NewRedundantNilCheckRule(),
 		rules.NewRedundantTypeDeclarationRule(),
 		rules.NewStringRuneTruncationRule(),
@@ -204,6 +205,7 @@ func standardAnalyzerRules() ([]rules.Rule, error) {
 		invalidTestSignatureRule,
 		unbufferedSignalChannelRule,
 		standardLibraryVersionRule,
+		modernizeRule,
 		missingSumTypeCaseRule,
 	}
 	result := make([]rules.Rule, 0, len(constructors))

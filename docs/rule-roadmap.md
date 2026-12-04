@@ -491,6 +491,8 @@ production code unless noted.
 | 5 | `context-not-first-parameter` | Code Review Comments, Google | style | 77; admitted to style, see [record](research/context-not-first-parameter-rule-admission-2026-12-04.md) |
 | 6 | `pointer-to-reference-type` | Uber, Code Review Comments | pedantic | 11, lower bound; admitted to pedantic, see [record](research/pointer-to-reference-type-rule-admission-2026-12-04.md) |
 | 7 | `naked-return-in-long-function` | Code Review Comments, Google | style | 49; admitted to style, see [record](research/naked-return-in-long-function-rule-admission-2026-12-04.md) |
+| 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests; admitted to style with a safe fix, see [record](research/redundant-loop-variable-copy-rule-admission-2026-12-04.md) |
+| 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only |
 | 8 | `redundant-loop-variable-copy` | Common Mistakes | style | 6, plus tests |
 | 9 | `test-context-not-t-context` | Google | pedantic | about 45,000, tests only |
 | 10 | `error-message-match` in tests | Google, Cheney | pedantic | 2,277, tests only; admitted to pedantic, see [record](research/error-message-match-rule-admission-2026-12-04.md) |
@@ -512,7 +514,7 @@ adopts. These candidates rank after the shortlist above:
 | 16 | `exit-after-defer` | `cobra-viper/SKILL.md` | suspicious | 32, all in `main`; admitted, see [record](research/exit-after-defer-rule-admission-2026-12-04.md) |
 | 17 | `obsolete-timer-drain` | `go/references/concurrency.md` | style | 4, plus 2 test; admitted, see [record](research/obsolete-timer-drain-rule-admission-2026-12-04.md) |
 | 18 | `duplicated-sentinel-error` | `go/SKILL.md` | pedantic | 3; admitted, see [record](research/duplicated-sentinel-error-rule-admission-2026-12-04.md) |
-| 19 | `modernize` adapter | `go/SKILL.md`, `go/references/*.md` | migration | 1,368, upper bound |
+| 19 | `modernize` adapter | `go/SKILL.md`, `go/references/*.md` | migration | 1,368, upper bound; admitted as `modernize`, see [record](research/modernize-rule-admission-2026-12-04.md) |
 
 go-skills also rejects `internal/` in applications, layer-named packages,
 and `cmd/<name>/` for a single binary. Our applications use all three
