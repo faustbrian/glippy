@@ -481,7 +481,7 @@ production code unless noted.
 
 | Rank | Candidate | Source | Group | Estimated hits |
 | ---: | --- | --- | --- | --- |
-| 1 | `numcpu-parallelism` | Effective Go, Go 1.25 GOMAXPROCS | suspicious | 2 of 5 calls |
+| 1 | `numcpu-parallelism` | Effective Go, Go 1.25 GOMAXPROCS | suspicious | 2 of 5 calls; admitted to suspicious, see [record](research/numcpu-parallelism-rule-admission-2026-12-04.md) |
 | 2 | `log-and-return-error` | Uber, Google, Cheney | suspicious | 0 |
 | 3 | `ineffective-recover` | Effective Go | correctness | 0 |
 | 4 | `legacy-octal-literal` | 100 Go Mistakes | style | 21 |
