@@ -84,6 +84,7 @@ the documented compatibility policy.
 - [lock-not-released](#lock-not-released)
 - [loop-capture](#loop-capture)
 - [manual-min-max](#manual-min-max)
+- [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-sum-type-case](#missing-sum-type-case)
 - [mixed-receiver-type](#mixed-receiver-type)
 - [must-use-result](#must-use-result)
@@ -4031,6 +4032,73 @@ if current < candidate { current = candidate }
 
 ```go
 current = max(current, candidate)
+```
+
+## missing-enum-switch-case
+
+detects switch statements that do not name every member of an enum
+
+Go has no enum declaration, so a new constant of a defined type silently falls through every switch
+that predates it. This restriction rule treats a defined integer, float, or string type with
+constants declared in its own scope as an enum and requires a switch on it to name every member, so
+adding a member fails each switch that does not handle it. A default clause does not count unless
+default-signifies-exhaustive is enabled. It follows nishanths/exhaustive v0.13.0 and honors its
+//exhaustive:ignore and //exhaustive:enforce-default-case-required directives.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `default-signifies-exhaustive` (`boolean`; optional, default `false`): treat a switch with a
+  default clause as exhaustive
+- `ignore-enum-members` (`string`; optional, default `""`): Go regular expression of
+  import/path.Member names that are never required
+- `ignore-enum-types` (`string`; optional, default `""`): Go regular expression of import/path.Type
+  enum types that are never checked
+
+### Known limitations
+
+- Only constant identifiers and package-qualified constants in case clauses count; literals and
+  calls do not, as upstream.
+- Members of an enum declared in another package come from its type information, so an
+  //exhaustive:ignore on that package's declarations is not visible; use ignore-enum-types or
+  ignore-enum-members instead.
+- Unexported members are required only for enums declared in the switch's own package.
+- The explicit-exhaustive, default-case-required, and package-scope-only modes of the upstream
+  analyzer are not provided.
+- Generated files and packages with type errors are excluded.
+
+### Example: Name every member instead of relying on default
+
+**Incorrect**
+
+```go
+switch direction {
+case North, South:
+default:
+}
+```
+
+**Correct**
+
+```go
+switch direction {
+case North, South:
+case East, West:
+}
 ```
 
 ## missing-sum-type-case
