@@ -96,6 +96,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewRedundantTypeDeclarationRule(),
 		rules.NewSubsumedConditionRule(),
 		rules.NewSuspiciousRangeRule(),
+		rules.NewTestContextNotTContextRule(),
 		rules.NewTestFailureOmitsValueRule(),
 		rules.NewTimeDurationUnitRule(),
 		rules.NewTimeSinceRule(),
