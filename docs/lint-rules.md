@@ -98,6 +98,7 @@ the documented compatibility policy.
 - [manual-hypot](#manual-hypot)
 - [manual-min-max](#manual-min-max)
 - [messaging/outbox-only](#messagingoutbox-only)
+- [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-sum-type-case](#missing-sum-type-case)
@@ -4933,6 +4934,60 @@ producer.Publish(ctx, message)
 ```go
 err = writer.Insert(ctx, tx, envelope)
 return tx.Commit(ctx)
+```
+
+## mismatched-bit-width
+
+detects bit-length arithmetic that subtracts leading zeros of a different width
+
+Subtracting bits.LeadingZerosN(x) from a width computes the bit length of x only when the width is
+N. Subtracting it from another standard width gives a result that is off by the difference, usually
+after the operand type changed. bits.LenN computes the bit length directly.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a width of 8, 16, 32, or 64 built from integer literals, arithmetic, and same-package
+  constants with such initializers, minus a direct math/bits LeadingZeros, LeadingZeros8,
+  LeadingZeros16, LeadingZeros32, or LeadingZeros64 call is checked; constants from other packages,
+  iota sequences, and values computed elsewhere are not followed, so no result depends on the target
+  platform's word size.
+- bits.LeadingZeros on uint is reported only for widths 8 and 16, because the uint width is 32 or 64
+  depending on the target platform.
+- A deliberate multi-word bit length, such as 64 - bits.LeadingZeros32(high) for the high word of a
+  64-bit value, is reported and needs a reasoned suppression.
+- No fix is offered because whether the width or the operand type is wrong is a program decision.
+
+### Example: Match the width to the operand
+
+**Incorrect**
+
+```go
+length := 64 - bits.LeadingZeros32(value)
+```
+
+**Correct**
+
+```go
+length := bits.Len32(value)
 ```
 
 ## missing-enum-map-key

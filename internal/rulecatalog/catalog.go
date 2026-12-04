@@ -69,6 +69,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewLoopCaptureRule(),
 		rules.NewManualHypotRule(),
 		rules.NewManualMinMaxRule(),
+		rules.NewMismatchedBitWidthRule(),
 		rules.NewMissingEnumMapKeyRule(),
 		rules.NewMissingEnumSwitchCaseRule(),
 		rules.NewMixedReceiverTypeRule(),
