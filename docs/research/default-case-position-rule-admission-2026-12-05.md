@@ -17,8 +17,9 @@ case 2:
 }
 ```
 
-Staticcheck reports this as ST1015. It is one of the remaining checks of
-DEVELOP-6525.
+Staticcheck reports this as ST1015. This is part of the
+[Staticcheck catch-up queue](../rule-roadmap.md#staticcheck-catch-up-queue)
+for DEVELOP-6525.
 
 ## Existing Coverage
 
@@ -64,8 +65,8 @@ where they belong is a judgment call.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 12 modules in the application monorepo and the 139
-golib modules found no reports, so the rule is preventive. Each switch costs
+A read-only run over the 12 modules in the application monorepo, the 139
+golib modules and Glippy itself found no reports, so the rule is preventive. Each switch costs
 one pass over its clauses.
 
 ## Compatibility
