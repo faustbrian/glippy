@@ -14,7 +14,7 @@ func TestFetch(t *testing.T) {
 Since Go 1.24, `testing.T`, `B`, `F`, and `TB` have a `Context` method whose
 context is canceled just before the test's cleanup functions run. Work
 started with `context.Background()` or `context.TODO()` instead has no
-deadline tied to the test, so goroutines and requests it starts can outlive
+cancellation tied to the test, so goroutines and requests it starts can outlive
 the test and leak into the next one. The
 [Google style guide](https://google.github.io/styleguide/go/decisions#contexts)
 asks tests to use the test's context. This is rank 9 of the
@@ -32,30 +32,41 @@ is set, but do not name the test's context.
 
 In `_test.go` files the rule reports a `context.Background()` or
 `context.TODO()` call, at its source range, when a function or function
-literal enclosing it has a named, non-blank parameter of type `*testing.T`,
-`*testing.B`, `*testing.F`, or `testing.TB`. The message names the nearest
-such parameter, so a subtest's `t` wins over its parent's.
+literal enclosing it has a parameter of type `*testing.T`, `*testing.B`,
+`*testing.F`, or `testing.TB`, aliases included. The nearest such parameter
+decides, so a subtest's `t` wins over its parent's; when it is blank or
+unnamed, or when it is a `*testing.F` seen from inside a function literal,
+where `F.Context` panics in the fuzz target, nothing is reported.
 
-It does not report a call inside a callback passed to a testing `Cleanup`
-method, because the test's context is already canceled there, or a call whose
-result is stored by an assignment or declaration in a variable that a
-`Cleanup` callback in the same test uses, the case the survey marked unsafe.
+It does not report a call inside a cleanup callback, a function literal
+passed to a testing `Cleanup` method directly or through a local variable,
+because the test's context is already canceled there. Nor does it report a
+call whose result is stored in a context variable, or in a context derived
+from it, that such a callback in the same test uses, the case the survey
+marked unsafe. The help says to use the test's context unless the code runs
+during cleanup.
 
 ## Near Misses
 
 These do not report, and each has a fixture: package-level root contexts,
 `TestMain`, helpers without a testing parameter, a call inside a `Cleanup`
-callback, a context stored in a variable that a `Cleanup` callback uses,
-blank testing parameters, a look-alike `Background` method, a call that
-already uses `t.Context()`, and non-test files.
+callback, a cleanup literal bound to a variable, a context stored in a
+variable that a `Cleanup` callback uses, a context derived from one, blank
+testing parameters including a blank fuzz-target `t`, a helper closure in a
+fuzz test, a `*testing.TB` parameter, a look-alike `Background` method, a
+call that already uses `t.Context()`, and non-test files. A non-context
+value stored from the call, such as a response a cleanup inspects, is
+reported, with a fixture.
 
 ## False-Positive Boundary
 
 A report is a test-scoped call that could use the test's context. Work that
 must outlive the test by design, such as a shared server started once, needs
-a reasoned suppression. A context stored first and used by a cleanup
-registered from another function is not tracked and would be a false
-positive.
+a reasoned suppression. Code that runs during cleanup but is not recognized
+as such would be a false positive: a helper called from a cleanup callback,
+a teardown closure returned by another function, a cleanup registered from
+another function, and a context stored in a struct field or passed into a
+client that cleanup uses. The help warns about cleanup for that reason.
 
 ## Preset
 

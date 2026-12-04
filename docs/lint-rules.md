@@ -7818,7 +7818,7 @@ detects context.Background and context.TODO in tests that can use t.Context
 
 Since Go 1.24, testing.T, testing.B, testing.F, and testing.TB provide a Context method whose
 context is canceled just before the test's cleanup functions run. A test that starts work with
-context.Background or context.TODO instead gives that work no deadline tied to the test, so
+context.Background or context.TODO instead gives that work no cancellation tied to the test, so
 goroutines and requests it starts can outlive the test and leak into the next one. The Google style
 guide asks tests to use the test's context.
 
@@ -7845,9 +7845,16 @@ None.
 
 - Only _test.go files are checked, and only calls inside a function or function literal that can see
   a named *testing.T, *testing.B, *testing.F, or testing.TB parameter.
-- Calls inside a t.Cleanup callback, and calls whose result is stored in a variable that a Cleanup
-  callback in the same test uses, are not reported, because the test's context is canceled before
-  cleanup runs.
+- Calls inside a cleanup callback, a function literal passed to a testing Cleanup method directly or
+  through a local variable, are not reported, nor are calls whose result is stored in a context
+  variable, or a context derived from it, that such a callback in the same test uses, because the
+  test's context is canceled before cleanup runs.
+- Code that runs during cleanup but is not recognized as such is still reported: a helper called
+  from a cleanup callback, a teardown closure returned by another function, and a context stored in
+  a struct field or passed into a client that cleanup uses. The help says to use the test's context
+  unless the code runs during cleanup.
+- Past a function whose testing parameter is blank or unnamed, and for a *testing.F seen from inside
+  a function literal, where F.Context panics in the fuzz target, nothing is reported.
 - No fix is offered because the test's context is canceled when the test ends, which changes
   behavior for work that must outlive it.
 

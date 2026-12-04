@@ -47,6 +47,19 @@ func FuzzFetch(f *testing.F) {
 }
 
 func check(tb testing.TB) { _ = fetch(context.Background()) }
+
+type T = *testing.T
+
+func aliased(t T) { _ = fetch(context.Background()) }
+
+type response struct{}
+
+func get(ctx context.Context) response { return response{} }
+
+func TestStoredValue(t *testing.T) {
+	resp := get(context.Background())
+	t.Cleanup(func() { _ = resp })
+}
 `
 	result := runTestContextNotTContext(t, input)
 	assertRuleRanges(
@@ -63,6 +76,8 @@ func check(tb testing.TB) { _ = fetch(context.Background()) }
 			"context.Background()",
 			"context.Background()",
 			"context.Background()",
+			"context.Background()",
+			"context.Background()",
 		},
 	)
 	wantRoots := []string{
@@ -73,8 +88,10 @@ func check(tb testing.TB) { _ = fetch(context.Background()) }
 		"Background",
 		"Background",
 		"Background",
+		"Background",
+		"Background",
 	}
-	wantNames := []string{"t", "t", "sub", "t", "b", "t", "tb"}
+	wantNames := []string{"t", "t", "sub", "t", "b", "t", "tb", "t", "t"}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message !=
 			"test uses context." +
@@ -82,7 +99,7 @@ func check(tb testing.TB) { _ = fetch(context.Background()) }
 				"(); " +
 				wantNames[index] +
 				".Context() is canceled when the test ends" ||
-			diagnostic.Help != "use " + wantNames[index] + ".Context()" ||
+			diagnostic.Help != "use " + wantNames[index] + ".Context() unless this code runs during cleanup" ||
 			len(diagnostic.Fixes) != 0 {
 			t.Fatalf(
 				"test-context-not-t-context diagnostic[%d] = %#v",
@@ -128,6 +145,31 @@ func TestCleanup(t *testing.T) {
 }
 
 func TestBlank(_ *testing.T) { _ = fetch(context.Background()) }
+
+func TestBoundCleanup(t *testing.T) {
+	cleanup := func() { _ = fetch(context.Background()) }
+	t.Cleanup(cleanup)
+}
+
+func TestDerivedContext(t *testing.T) {
+	base := context.Background()
+	derived, cancel := context.WithCancel(base)
+	t.Cleanup(func() {
+		cancel()
+		_ = fetch(derived)
+	})
+}
+
+func FuzzBlank(f *testing.F) {
+	f.Fuzz(func(_ *testing.T, input string) { _ = fetch(context.Background()) })
+}
+
+func FuzzHelper(f *testing.F) {
+	helper := func() { _ = fetch(context.Background()) }
+	f.Fuzz(func(t *testing.T, input string) { helper() })
+}
+
+func pointerToInterface(tb *testing.TB) { _ = fetch(context.Background()) }
 
 func TestParallel(t *testing.T) {
 	var cleanupCtx = context.TODO()
