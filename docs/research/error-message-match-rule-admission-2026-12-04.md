@@ -90,8 +90,8 @@ program decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over the private application monorepo's Go applications at
-`34d19cd7f0` and every module under the local `go-*` checkouts reported 363
-application and 1,074 library test hits; the survey's syntactic estimate was
+`34d19cd7f0` and every module under the local `go-*` checkouts reported 319
+application and 990 library test hits; the survey's syntactic estimate was
 716 and 1,561. Sampled hits compare `err.Error()` with expected text or
 require a substring, such as `err.Error() != "kafka service startup
 validation failed"` in `go-kafka` and `!strings.Contains(err.Error(),
