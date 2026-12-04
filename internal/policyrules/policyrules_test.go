@@ -882,6 +882,9 @@ func TestTransitiveDeniedModulesSeeBodyOnlyImports(t *testing.T) {
 				"func Run() { client.Call() }\n",
 			"service_internal_test.go": "package service\n\nimport \"testing\"\n\n" +
 				"func TestRun(*testing.T) { Run() }\n",
+			"scripts/release.go": "//go:build ignore\n\npackage main\n\n" +
+				"import (\n\t\"fmt\"\n\n\t\"example.com/service/client\"\n)\n\n" +
+				"func main() { client.Call(); fmt.Println() }\n",
 		} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o700); err != nil {
 			t.Fatal(err)
@@ -940,6 +943,12 @@ func TestTransitiveDeniedModulesSeeBodyOnlyImports(t *testing.T) {
 	testFile := "file=" + filepath.Join(root, "service_internal_test.go")
 	if got := run(true, testFile); !slices.Equal(got, []string{want}) {
 		t.Fatalf("test-file input messages = %q, want %q", got, want)
+	}
+	// A program tagged ignore is built from its named file; a directory
+	// pattern selects nothing for it.
+	release := "file=" + filepath.Join(root, "scripts", "release.go")
+	if got := run(true, release); !slices.Equal(got, []string{want}) {
+		t.Fatalf("ignore-tagged program messages = %q, want %q", got, want)
 	}
 	if got := run(false, "."); len(got) != 0 {
 		t.Fatalf("direct-only messages = %q, want none", got)

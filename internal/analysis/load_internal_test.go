@@ -295,3 +295,26 @@ func TestLoadPackageImportGraphReturnsLoadErrors(t *testing.T) {
 		t.Fatalf("limit error = %v", err)
 	}
 }
+
+func TestPackageGraphRootsSelectPackagesWithoutTests(t *testing.T) {
+	t.Parallel()
+
+	roots := packageGraphRoots(
+		[]*packages.Package{
+			{PkgPath: "example.com/p", GoFiles: []string{"/m/p/b.go", "/m/p/a.go"}},
+			{
+				PkgPath: "example.com/p",
+				GoFiles: []string{"/m/p/a.go", "/m/p/a_test.go"},
+			},
+			{
+				PkgPath: "command-line-arguments",
+				GoFiles: []string{"/m/scripts/release.go"},
+			},
+			{PkgPath: "example.com/broken"},
+		},
+	)
+	want := []string{"/m/p", "file=/m/scripts/release.go"}
+	if !slices.Equal(roots, want) {
+		t.Fatalf("packageGraphRoots() = %q, want %q", roots, want)
+	}
+}

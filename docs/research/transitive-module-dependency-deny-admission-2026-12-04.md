@@ -32,7 +32,9 @@ with names, file lists and imports only, no compiled file lists, syntax or
 types. go list reads every import declaration, so body-only imports are
 complete. The load is rooted at the directories of the analyzed packages
 rather than the original patterns, because a `file=` pattern naming a test
-file matches no package in a load without tests, and the analyzer skips the
+file matches no package in a load without tests; a program the go command
+builds from named files, such as one tagged `ignore`, keeps a `file=`
+pattern, because its directory selects nothing. The analyzer also skips the
 test files of an augmented test variant, whose test-only imports the graph
 leaves out. A start package missing from the graph is an error, never an
 empty chain. A new prerequisite analyzer, `importgraph`, carries the graph.
@@ -94,7 +96,7 @@ module, a dependency reaching a denied module whose entry is not transitive,
 a direct import of the denied module, which is not reported twice, an import
 reaching two transitive denied modules, a package of one denied module
 importing another, a test-only import left out of the graph, a single
-test-file input, and the same configuration with `transitive = false` on a
+test-file input, a program tagged `ignore` given as a file, and the same configuration with `transitive = false` on a
 body-only import.
 
 ## False-Positive Boundary

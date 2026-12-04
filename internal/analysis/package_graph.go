@@ -78,17 +78,25 @@ func DiscoverPackageGraph(
 	}, nil
 }
 
-// packageDirectories returns the sorted directories of the packages' Go
-// files, as absolute load patterns.
-func packageDirectories(packages_ []*packages.Package) []string {
-	directories := make([]string, 0, len(packages_))
+// packageGraphRoots returns load patterns that select the packages again
+// without tests: the directory of each package's Go files, or, for a
+// package the go command built from named files, such as a program tagged
+// ignore, a file= pattern for one of its files, because its directory
+// selects nothing.
+func packageGraphRoots(packages_ []*packages.Package) []string {
+	roots := make([]string, 0, len(packages_))
 	for _, pkg := range packages_ {
-		for _, path := range pkg.GoFiles {
-			directories = append(directories, filepath.Dir(path))
+		if len(pkg.GoFiles) == 0 {
+			continue
 		}
+		if pkg.PkgPath == "command-line-arguments" {
+			roots = append(roots, "file=" + pkg.GoFiles[0])
+			continue
+		}
+		roots = append(roots, filepath.Dir(pkg.GoFiles[0]))
 	}
-	slices.Sort(directories)
-	return slices.Compact(directories)
+	slices.Sort(roots)
+	return slices.Compact(roots)
 }
 
 // packageImportGraphLoadMode asks go list for names, imports, and the file

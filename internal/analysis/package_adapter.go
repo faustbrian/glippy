@@ -146,12 +146,12 @@ func runPackageAnalyzers(
 	}
 
 	// Loaded at most once, and only when an analyzer asks for it, rooted at
-	// the directories of the analyzed packages: a file= pattern for a test
-	// file matches no package in a load without tests.
+	// the analyzed packages: a file= pattern for a test file matches no
+	// package in a load without tests.
 	graph := importgraph.Load(
 		func() (map[string][]string, error) {
 			graphOptions := loadOptions
-			graphOptions.Patterns = packageDirectories(packages_)
+			graphOptions.Patterns = packageGraphRoots(packages_)
 			return loadPackageImportGraph(ctx, graphOptions)
 		},
 	)
