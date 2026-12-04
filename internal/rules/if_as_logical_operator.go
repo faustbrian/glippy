@@ -31,7 +31,7 @@ func (ifAsLogicalOperatorRule) Metadata() Metadata {
 		Categories: []Category{CategoryStyle, CategoryComplexity},
 		KnownLimitations: []string{
 			"The if statement must have no initializer, a body that is a single return, and either an else block that is a single return or a return immediately after it.",
-			"A single-result form reports only when the branch returns a non-literal boolean and the other path returns false; returning true and false alone is left to Staticcheck S1008.",
+			"A single-result form reports only when the branch returns a non-literal boolean and the other path returns false; returning true and false alone is left to if-return-condition, which ports Staticcheck S1008.",
 			"A multi-result form reports only when the first results are the literals true and false and every other result is the same identifier, package-qualified identifier, or basic literal on both paths; when the condition calls a function or receives from a channel, only constants, nil, and basic literals qualify, because Go leaves their order against the call unspecified.",
 			"The condition and a single result must be untyped booleans or have exactly the type of the result slot, so the suggested expression compiles and keeps its dynamic type.",
 			"The help text joins a condition that spans lines into one line and leaves out comments inside it; a multi-line raw string literal inside the condition is joined the same way.",
