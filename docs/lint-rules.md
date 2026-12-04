@@ -6380,16 +6380,20 @@ None.
 ### Known limitations
 
 - Only a local variable passed directly to (*sync.Pool).Put is tracked, either in a defer statement,
-  in a deferred function literal, or in a statement of its own.
-- An alias is the pooled variable itself, a slice expression or dereference of it, the result of
-  Bytes or AvailableBuffer on a pooled *bytes.Buffer, or a local variable that is only ever assigned
-  one of those; other derived values, such as fields or method results of other types, are not
-  followed.
+  in a top-level statement of a deferred function literal that no earlier statement can skip, or in
+  a statement of its own; parameters, named results, and variables a nested function literal assigns
+  or takes the address of are not tracked.
+- An alias is the pooled variable itself when it has a pointer, slice, or map type, a slice
+  expression or dereference of an alias, the result of Bytes or AvailableBuffer on a pooled
+  *bytes.Buffer, or a local variable that is only ever assigned aliases of the same pooled variable
+  after that variable's own assignments; other derived values, such as fields or method results of
+  other types, are not followed.
 - After a deferred Put, only return statements in the same block as the defer, or nested inside it,
   are checked, and bare returns of named results are not; values stored elsewhere before the
   function returns are not reported.
 - After an immediate Put, only the following statements of the same block are checked, up to the
-  first statement that assigns the pooled variable again.
+  first assignment of the pooled variable, a return, or a labeled statement; len and cap calls are
+  not uses.
 - No fix is offered because whether to copy the data or move the Put is a program decision.
 
 ### Example: Copy the bytes before the deferred Put runs

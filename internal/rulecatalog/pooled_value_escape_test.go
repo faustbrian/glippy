@@ -81,6 +81,48 @@ func aliasAfterPut() byte {
 	}
 	return 0
 }
+
+func aliasOfAlias(n int) ([]byte, []byte) {
+	buf := bufferPool.Get().(*bytes.Buffer)
+	defer bufferPool.Put(buf)
+	view := buf.Bytes()
+	out := view[:n]
+	if n > 1 {
+		return out, nil
+	}
+	again := buf
+	trimmed := again.Bytes()
+	trimmed = trimmed[:n]
+	if n > 2 {
+		return again.AvailableBuffer(), nil
+	}
+	return nil, trimmed
+}
+
+func clauses(done chan struct{}, mode int) []byte {
+	buf := bufferPool.Get().(*bytes.Buffer)
+	select {
+	case <-done:
+		defer bufferPool.Put(buf)
+		return buf.Bytes()
+	default:
+	}
+	switch mode {
+	default:
+		defer bufferPool.Put(buf)
+		return buf.AvailableBuffer()
+	}
+}
+
+func declared() []byte {
+	buf := bufferPool.Get().(*bytes.Buffer)
+	defer func() {
+		buf.Reset()
+		bufferPool.Put(buf)
+	}()
+	var held = buf.Bytes()
+	return held
+}
 `
 	result := runOnePedanticRule(t, "pooled-value-escape", input)
 	want := [][2]string{
@@ -91,7 +133,13 @@ func aliasAfterPut() byte {
 		{"return data[:n]", "data[:n]"},
 		{"return view", "view"},
 		{"return buf.Len()", "buf"},
-		{"if len(data) > 0", "data"},
+		{"return data[0]", "data"},
+		{"return out", "out"},
+		{"return again.AvailableBuffer()", "again.AvailableBuffer()"},
+		{"return nil, trimmed", "trimmed"},
+		{"\n\t\treturn buf.Bytes()\n", "buf.Bytes()"},
+		{"\n\t\treturn buf.AvailableBuffer()\n", "buf.AvailableBuffer()"},
+		{"return held", "held"},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -152,7 +200,7 @@ func immediate() int {
 		{
 			message: "returned value aliases buf, which a deferred sync.Pool.Put gives back to the pool before the caller can use it",
 			help: "copy the data before returning, for example with bytes.Clone or String, or keep the value out of the pool",
-			relatedStart: deferPut,
+			relatedStart: deferPut + len("defer "),
 			relatedEnd: deferPut + len("defer pool.Put(buf)"),
 		},
 		{
@@ -271,7 +319,7 @@ func fieldAndGlobal(h holder) (*bytes.Buffer, *bytes.Buffer) {
 
 func valueType() [4]byte {
 	var array [4]byte
-	defer pool.Put(&array)
+	defer pool.Put(array)
 	return array
 }
 
@@ -303,6 +351,91 @@ func mixedAlias(other []byte) []byte {
 	view := buf.Bytes()
 	view = other
 	return view
+}
+
+func handOff() *bytes.Buffer {
+	buf := pool.Get().(*bytes.Buffer)
+	handedOff := false
+	defer func() {
+		if handedOff {
+			return
+		}
+		pool.Put(buf)
+	}()
+	handedOff = true
+	return buf
+}
+
+func reacquiredInLoop(items []string) {
+	buf := pool.Get().(*bytes.Buffer)
+	buf.WriteString("header")
+	pool.Put(buf)
+	for _, item := range items {
+		buf = pool.Get().(*bytes.Buffer)
+		buf.WriteString(item)
+		pool.Put(buf)
+	}
+}
+
+func reacquiredInIf(retry bool) {
+	buf := pool.Get().(*bytes.Buffer)
+	pool.Put(buf)
+	if retry {
+		buf = pool.Get().(*bytes.Buffer)
+		buf.Reset()
+	}
+}
+
+func closureAssigned() []byte {
+	buf := pool.Get().(*bytes.Buffer)
+	defer pool.Put(buf)
+	view := buf.Bytes()
+	func() { view = make([]byte, 8) }()
+	return view
+}
+
+func parameter(view []byte) []byte {
+	buf := pool.Get().(*bytes.Buffer)
+	defer pool.Put(buf)
+	if len(view) > 0 {
+		return view
+	}
+	view = buf.Bytes()
+	return nil
+}
+
+func aliasBeforeAcquire() []byte {
+	buf := new(bytes.Buffer)
+	view := buf.Bytes()
+	buf = pool.Get().(*bytes.Buffer)
+	defer pool.Put(buf)
+	return view
+}
+
+func lengthAfterPut() int {
+	data := pool.Get().([]byte)
+	pool.Put(data)
+	return len(data) + cap(data)
+}
+
+func rangedAlias(views [][]byte) []byte {
+	buf := pool.Get().(*bytes.Buffer)
+	defer pool.Put(buf)
+	for _, view := range views {
+		return view
+	}
+	return nil
+}
+
+func returnThenLabel() int {
+	buf := pool.Get().(*bytes.Buffer)
+	if buf.Len() > 0 {
+		goto done
+	}
+	pool.Put(buf)
+	return 0
+done:
+	return buf.Len()
 }
 
 func pooledString() string {

@@ -35,31 +35,43 @@ concurrently. No Glippy rule follows a value after its `Put`.
 The rule tracks local variables passed directly to `(*sync.Pool).Put`. It
 reports:
 
-- after `defer pool.Put(x)`, or a deferred function literal whose top-level
-  statements include `pool.Put(x)`, a result of a later `return` in the same
+- after `defer pool.Put(x)`, or a deferred function literal with a top-level
+  `pool.Put(x)` that no earlier statement of the literal can skip by
+  returning, jumping, or panicking, a result of a later `return` in the same
   block, or nested in it, that aliases `x`, unless `x` is assigned between the
   defer and the return; and
-- after a `pool.Put(x)` statement, the first later read of `x` or an alias in
-  the following statements of the same block, up to the first statement that
-  assigns `x` again.
+- after a `pool.Put(x)` statement, when `x` has a pointer, slice, or map
+  type, the first later read of `x` or an alias in the following statements
+  of the same block. The scan stops at the first assignment of `x`, even one
+  nested in a loop or branch, and at a return or a labeled statement. `len`
+  and `cap` calls are not reads.
 
 An alias is `x` itself when its type is a pointer, slice, or map; a slice
 expression or dereference of an alias; the `Bytes` or `AvailableBuffer`
-result of a pooled `*bytes.Buffer`; or a local variable whose every
-assignment is one of those for the same `x`. The diagnostic points at the
-aliasing expression and relates the `Put`.
+result of an alias of a pooled `*bytes.Buffer`; or a local variable whose every
+assignment is an alias of the same `x`, made after `x` was last assigned.
+Aliases of aliases resolve, and `view = view[:n]` keeps `view` an alias.
+Parameters, named results, and variables that a nested function literal
+assigns or takes the address of have values that source order cannot track,
+so they are neither pooled variables nor aliases. The diagnostic points at the
+aliasing expression and relates the `Put` call.
 
 ## Near Misses
 
 These do not report, and each has a fixture: copies such as
 `bytes.Clone(buf.Bytes())`, `buf.String()`, and `string(buf.Bytes())`;
 scalar results such as `buf.Len()`; a variable reassigned after the defer;
-a `Put` guarded by a condition inside the deferred literal; a defer in another
-branch or after the return; returns inside nested function literals; a `Put`
-method on a type other than `sync.Pool`; fields and package variables passed
-to `Put`; array values; a `Put` after the last use; a variable reacquired after
-an immediate `Put`; a `Get` and `Put` per loop iteration; an alias variable
-that is also assigned something else; and slices of a pooled string.
+a `Put` guarded by a condition inside the deferred literal, or after an early
+return in it, as in an ownership hand-off; a defer in another branch or after
+the return; returns inside nested function literals; a `Put` method on a type
+other than `sync.Pool`; fields and package variables passed to `Put`; array
+values; a `Put` after the last use; a variable reacquired after an immediate
+`Put`, directly or inside a later loop or `if`; a `Get` and `Put` per loop
+iteration; an alias variable that is also assigned something else, assigned
+in a closure, a parameter, a range variable, or taken before the pooled
+variable got its pooled value; `len` and `cap` after an immediate `Put`; a
+labeled statement after the `Put` and its return; and slices of a pooled
+string.
 
 ## False-Positive Boundary
 

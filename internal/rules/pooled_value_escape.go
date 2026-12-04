@@ -27,10 +27,10 @@ func (pooledValueEscapeRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only a local variable passed directly to (*sync.Pool).Put is tracked, either in a defer statement, in a deferred function literal, or in a statement of its own.",
-			"An alias is the pooled variable itself, a slice expression or dereference of it, the result of Bytes or AvailableBuffer on a pooled *bytes.Buffer, or a local variable that is only ever assigned one of those; other derived values, such as fields or method results of other types, are not followed.",
+			"Only a local variable passed directly to (*sync.Pool).Put is tracked, either in a defer statement, in a top-level statement of a deferred function literal that no earlier statement can skip, or in a statement of its own; parameters, named results, and variables a nested function literal assigns or takes the address of are not tracked.",
+			"An alias is the pooled variable itself when it has a pointer, slice, or map type, a slice expression or dereference of an alias, the result of Bytes or AvailableBuffer on a pooled *bytes.Buffer, or a local variable that is only ever assigned aliases of the same pooled variable after that variable's own assignments; other derived values, such as fields or method results of other types, are not followed.",
 			"After a deferred Put, only return statements in the same block as the defer, or nested inside it, are checked, and bare returns of named results are not; values stored elsewhere before the function returns are not reported.",
-			"After an immediate Put, only the following statements of the same block are checked, up to the first statement that assigns the pooled variable again.",
+			"After an immediate Put, only the following statements of the same block are checked, up to the first assignment of the pooled variable, a return, or a labeled statement; len and cap calls are not uses.",
 			"No fix is offered because whether to copy the data or move the Put is a program decision.",
 		},
 		Examples: []Example{
@@ -44,11 +44,16 @@ func (pooledValueEscapeRule) Metadata() Metadata {
 }
 
 // pooledPut is one Put of a local variable into a sync.Pool.
+
+// pooledPut is one Put of a local variable into a sync.Pool.
 type pooledPut struct {
 	object types.Object
+	// put is the Put call or statement, reported as the related range.
 	put ast.Node
+	// statement is the defer or expression statement holding the Put.
+	statement ast.Stmt
 	// scopeStart and scopeEnd bound the statements that run after the Put:
-	// the rest of the enclosing block for a deferred Put.
+	// the rest of the enclosing block.
 	scopeStart token.Pos
 	scopeEnd token.Pos
 }
@@ -58,11 +63,12 @@ func (pooledValueEscapeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		return nil, fmt.Errorf("pooled-value-escape requires type information")
 	}
 	var body *ast.BlockStmt
+	var signature *ast.FuncType
 	switch function := node.(type) {
 	case *ast.FuncDecl:
-		body = function.Body
+		body, signature = function.Body, function.Type
 	case *ast.FuncLit:
-		body = function.Body
+		body, signature = function.Body, function.Type
 	default:
 		return nil, fmt.Errorf(
 			"pooled-value-escape requires a function declaration or literal",
@@ -72,7 +78,7 @@ func (pooledValueEscapeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		return nil, nil
 	}
 	analysis := pooledValueAnalysis{info: ctx.Info()}
-	analysis.collect(body)
+	analysis.collect(signature, body)
 	if len(analysis.deferred) == 0 && len(analysis.immediate) == 0 {
 		return nil, nil
 	}
@@ -110,6 +116,9 @@ func (pooledValueEscapeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		return nil
 	}
 	for _, put := range analysis.deferred {
+		if analysis.unknownState[put.object] {
+			continue
+		}
 		for _, statement := range analysis.returns {
 			if statement.Pos() < put.scopeStart || statement.End() > put.scopeEnd {
 				continue
@@ -137,17 +146,21 @@ func (pooledValueEscapeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		}
 	}
 	for _, put := range analysis.immediate {
-		use := analysis.firstUseAfter(put)
+		if analysis.unknownState[put.object] || !sharesMemory(put.object.Type()) {
+			continue
+		}
+		use, used := analysis.firstUseAfter(put)
 		if use == nil {
 			continue
+		}
+		subject := put.object.Name()
+		if used != put.object {
+			subject = fmt.Sprintf("%s, an alias of %s,", used.Name(), put.object.Name())
 		}
 		if err := report(
 			use,
 			put.put,
-			fmt.Sprintf(
-				"%s is used after it was put back into a sync.Pool",
-				put.object.Name(),
-			),
+			fmt.Sprintf("%s is used after it was put back into a sync.Pool", subject),
 			"move the Put after the last use of the value",
 		);
 			err != nil {
@@ -161,10 +174,14 @@ type pooledValueAnalysis struct {
 	info *types.Info
 	deferred []pooledPut
 	immediate []pooledPut
-	// immediateBlocks holds the statements that follow each immediate Put.
-	immediateBlocks map[ast.Node][]ast.Stmt
+	// following holds the statements after each immediate Put in its block.
+	following map[ast.Stmt][]ast.Stmt
 	returns []*ast.ReturnStmt
 	assignments []pooledAssignment
+	// unknownState holds parameters, named results, and variables assigned
+	// inside nested function literals, whose values source order cannot
+	// track.
+	unknownState map[types.Object]bool
 	// aliases maps a local variable to the pooled variable it views.
 	aliases map[types.Object]types.Object
 }
@@ -175,60 +192,103 @@ type pooledAssignment struct {
 	value ast.Expr
 }
 
-// collect records Puts, returns, and assignments of the function body
-// without entering nested function literals, which run in their own frames.
-func (a *pooledValueAnalysis) collect(body *ast.BlockStmt) {
-	a.immediateBlocks = make(map[ast.Node][]ast.Stmt)
-	var visit func(ast.Node) bool
-	visit = func(node ast.Node) bool {
-		switch value := node.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.BlockStmt:
-			a.collectBlock(value.List, value.End())
-		case *ast.CaseClause:
-			a.collectBlock(value.Body, value.End())
-		case *ast.CommClause:
-			a.collectBlock(value.Body, value.End())
-		case *ast.ReturnStmt:
-			a.returns = append(a.returns, value)
-		case *ast.AssignStmt:
-			a.collectAssignment(value)
-		case *ast.ValueSpec:
-			for index, name := range value.Names {
-				object := a.info.Defs[name]
-				if object == nil {
-					continue
-				}
-				var initial ast.Expr
-				if len(value.Values) == len(value.Names) {
-					initial = value.Values[index]
-				}
-				a.assignments = append(
-					a.assignments,
-					pooledAssignment{
-						object: object,
-						position: name.Pos(),
-						value: initial,
-					},
-				)
+// collect records Puts, returns, and assignments of the function body. It
+// does not enter nested function literals, which run in their own frames,
+// except to record the variables they assign.
+func (a *pooledValueAnalysis) collect(signature *ast.FuncType, body *ast.BlockStmt) {
+	a.following = make(map[ast.Stmt][]ast.Stmt)
+	a.unknownState = make(map[types.Object]bool)
+	if signature != nil {
+		for _, list := range []*ast.FieldList{signature.Params, signature.Results} {
+			if list == nil {
+				continue
 			}
-		case *ast.RangeStmt:
-			for _, expression := range []ast.Expr{value.Key, value.Value} {
-				if object := a.localObject(expression); object != nil {
+			for _, field := range list.List {
+				for _, name := range field.Names {
+					if object := a.info.Defs[name]; object != nil {
+						a.unknownState[object] = true
+					}
+				}
+			}
+		}
+	}
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.FuncLit:
+				a.collectClosureAssignments(value)
+				return false
+			case *ast.BlockStmt:
+				a.collectBlock(value.List, value.End())
+			case *ast.CaseClause:
+				a.collectBlock(value.Body, value.End())
+			case *ast.CommClause:
+				a.collectBlock(value.Body, value.End())
+			case *ast.ReturnStmt:
+				a.returns = append(a.returns, value)
+			case *ast.AssignStmt:
+				a.collectAssignment(value)
+			case *ast.ValueSpec:
+				for index, name := range value.Names {
+					object := a.info.Defs[name]
+					if object == nil {
+						continue
+					}
+					var initial ast.Expr
+					if len(value.Values) == len(value.Names) {
+						initial = value.Values[index]
+					}
 					a.assignments = append(
 						a.assignments,
 						pooledAssignment{
 							object: object,
-							position: expression.Pos(),
+							position: name.Pos(),
+							value: initial,
 						},
 					)
 				}
+			case *ast.RangeStmt:
+				for _, expression := range []ast.Expr{value.Key, value.Value} {
+					if object := a.localObject(expression); object != nil {
+						a.assignments = append(
+							a.assignments,
+							pooledAssignment{
+								object: object,
+								position: expression.Pos(),
+							},
+						)
+					}
+				}
 			}
-		}
-		return true
-	}
-	ast.Inspect(body, visit)
+			return true
+		},
+	)
+}
+
+// collectClosureAssignments marks outer variables that a nested function
+// literal assigns, because the literal may run at any point.
+func (a *pooledValueAnalysis) collectClosureAssignments(literal *ast.FuncLit) {
+	ast.Inspect(
+		literal,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.AssignStmt:
+				for _, left := range value.Lhs {
+					if object := a.localObject(left); object != nil {
+						a.unknownState[object] = true
+					}
+				}
+			case *ast.UnaryExpr:
+				if value.Op == token.AND {
+					if object := a.localObject(value.X); object != nil {
+						a.unknownState[object] = true
+					}
+				}
+			}
+			return true
+		},
+	)
 }
 
 func (a *pooledValueAnalysis) collectAssignment(assignment *ast.AssignStmt) {
@@ -253,16 +313,11 @@ func (a *pooledValueAnalysis) collectBlock(statements []ast.Stmt, end token.Pos)
 	for index, statement := range statements {
 		switch value := statement.(type) {
 		case *ast.DeferStmt:
-			for _, object := range a.deferredPutObjects(value.Call) {
-				a.deferred = append(
-					a.deferred,
-					pooledPut{
-						object: object,
-						put: value,
-						scopeStart: value.End(),
-						scopeEnd: end,
-					},
-				)
+			for _, put := range a.deferredPuts(value.Call) {
+				put.statement = value
+				put.scopeStart = value.End()
+				put.scopeEnd = end
+				a.deferred = append(a.deferred, put)
 			}
 		case *ast.ExprStmt:
 			call, _ := ast.Unparen(value.X).(*ast.CallExpr)
@@ -271,40 +326,74 @@ func (a *pooledValueAnalysis) collectBlock(statements []ast.Stmt, end token.Pos)
 					a.immediate,
 					pooledPut{
 						object: object,
-						put: value,
+						put: call,
+						statement: value,
 						scopeStart: value.End(),
 						scopeEnd: end,
 					},
 				)
-				a.immediateBlocks[value] = statements[index + 1:]
+				a.following[value] = statements[index + 1:]
 			}
 		}
 	}
 }
 
-// deferredPutObjects returns the variables a deferred call puts into a pool:
-// the argument of a deferred Put, or the arguments of Put statements at the
-// top level of a deferred function literal.
-func (a *pooledValueAnalysis) deferredPutObjects(call *ast.CallExpr) []types.Object {
+// deferredPuts returns the Puts a deferred call always makes: a deferred Put
+// itself, or Put statements at the top level of a deferred function literal
+// that no earlier statement of the literal can skip by returning or jumping.
+func (a *pooledValueAnalysis) deferredPuts(call *ast.CallExpr) []pooledPut {
 	if object := a.putObject(call); object != nil {
-		return []types.Object{object}
+		return []pooledPut{{object: object, put: call}}
 	}
 	literal, _ := ast.Unparen(call.Fun).(*ast.FuncLit)
 	if literal == nil || literal.Body == nil {
 		return nil
 	}
-	var objects []types.Object
+	var puts []pooledPut
 	for _, statement := range literal.Body.List {
-		expression, _ := statement.(*ast.ExprStmt)
-		if expression == nil {
-			continue
+		if expression, ok := statement.(*ast.ExprStmt); ok {
+			inner, _ := ast.Unparen(expression.X).(*ast.CallExpr)
+			if object := a.putObject(inner); object != nil {
+				puts = append(puts, pooledPut{object: object, put: inner})
+				continue
+			}
 		}
-		inner, _ := ast.Unparen(expression.X).(*ast.CallExpr)
-		if object := a.putObject(inner); object != nil {
-			objects = append(objects, object)
+		if mayLeaveEarly(statement) {
+			break
 		}
 	}
-	return objects
+	return puts
+}
+
+// mayLeaveEarly reports whether the statement contains a return, goto, or
+// labeled branch outside nested function literals, so statements after it
+// might not run.
+func mayLeaveEarly(statement ast.Stmt) bool {
+	leaves := false
+	ast.Inspect(
+		statement,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ReturnStmt:
+				leaves = true
+			case *ast.BranchStmt:
+				if value.Tok == token.GOTO || value.Label != nil {
+					leaves = true
+				}
+			case *ast.ExprStmt:
+				if call, ok := value.X.(*ast.CallExpr); ok {
+					if identifier, ok := call.Fun.(*ast.Ident);
+						ok && identifier.Name == "panic" {
+						leaves = true
+					}
+				}
+			}
+			return !leaves
+		},
+	)
+	return leaves
 }
 
 // putObject returns the local variable passed to a direct
@@ -332,7 +421,9 @@ func (a *pooledValueAnalysis) localObject(expression ast.Expr) types.Object {
 }
 
 // resolveAliases records local variables whose every assignment is an alias
-// of the same pooled variable.
+// of the same pooled variable, made after that variable's own assignments.
+// It iterates so that aliases of aliases resolve; an assignment from the
+// variable itself, such as view = view[:n], keeps the alias.
 func (a *pooledValueAnalysis) resolveAliases() {
 	pooled := make(map[types.Object]bool)
 	for _, put := range a.deferred {
@@ -341,26 +432,39 @@ func (a *pooledValueAnalysis) resolveAliases() {
 	for _, put := range a.immediate {
 		pooled[put.object] = true
 	}
-	candidates := make(map[types.Object]types.Object)
-	rejected := make(map[types.Object]bool)
-	for _, assignment := range a.assignments {
-		if pooled[assignment.object] || rejected[assignment.object] {
-			continue
+	a.aliases = make(map[types.Object]types.Object)
+	for {
+		next := make(map[types.Object]types.Object)
+		rejected := make(map[types.Object]bool)
+		for _, assignment := range a.assignments {
+			object := assignment.object
+			if pooled[object] || a.unknownState[object] || rejected[object] {
+				continue
+			}
+			root := a.aliasRoot(assignment.value)
+			if root == object && a.directAliasRoot(assignment.value) == object {
+				continue
+			}
+			if root == nil ||
+				!pooled[root] ||
+				a.assignedBetween(root, assignment.position, token.Pos(1 << 62)) {
+				rejected[object] = true
+				delete(next, object)
+				continue
+			}
+			if previous, found := next[object]; found && previous != root {
+				rejected[object] = true
+				delete(next, object)
+				continue
+			}
+			next[object] = root
 		}
-		root := a.directAliasRoot(assignment.value)
-		if root == nil || !pooled[root] {
-			rejected[assignment.object] = true
-			delete(candidates, assignment.object)
-			continue
+		if len(next) == len(a.aliases) {
+			a.aliases = next
+			return
 		}
-		if previous, found := candidates[assignment.object]; found && previous != root {
-			rejected[assignment.object] = true
-			delete(candidates, assignment.object)
-			continue
-		}
-		candidates[assignment.object] = root
+		a.aliases = next
 	}
-	a.aliases = candidates
 }
 
 // aliasRoot returns the pooled variable the expression views, following
@@ -445,7 +549,7 @@ func sharesMemory(type_ types.Type) bool {
 func (a *pooledValueAnalysis) assignedBetween(object types.Object, start, end token.Pos) bool {
 	for _, assignment := range a.assignments {
 		if assignment.object == object &&
-			start <= assignment.position &&
+			start < assignment.position &&
 			assignment.position < end {
 			return true
 		}
@@ -454,66 +558,121 @@ func (a *pooledValueAnalysis) assignedBetween(object types.Object, start, end to
 }
 
 // firstUseAfter returns the first read of the pooled variable or one of its
-// aliases in the statements after an immediate Put, stopping at the first
-// statement that assigns the pooled variable again.
-func (a *pooledValueAnalysis) firstUseAfter(put pooledPut) ast.Node {
-	for _, statement := range a.immediateBlocks[put.put] {
-		var use ast.Node
-		reassigned := false
+// aliases after an immediate Put, and the variable read. It scans the
+// following statements of the block and stops at the first assignment of the
+// pooled variable, a return, or a label that a jump could reach.
+func (a *pooledValueAnalysis) firstUseAfter(put pooledPut) (ast.Node, types.Object) {
+	for _, statement := range a.following[put.statement] {
+		if _, labeled := statement.(*ast.LabeledStmt); labeled {
+			return nil, nil
+		}
+		limit := statement.End()
+		if position, found := a.firstAssignmentIn(put.object, statement); found {
+			limit = position
+		}
+		var use *ast.Ident
+		var used types.Object
 		ast.Inspect(
 			statement,
 			func(node ast.Node) bool {
-				if use != nil {
+				if use != nil || node == nil || node.Pos() >= limit {
 					return false
 				}
-				if assignment, ok := node.(*ast.AssignStmt); ok {
-					for _, left := range assignment.Lhs {
-						if a.localObject(left) == put.object {
-							reassigned = true
-						}
+				switch value := node.(type) {
+				case *ast.AssignStmt:
+					for _, right := range value.Rhs {
+						ast.Inspect(
+							right,
+							a.useFinder(put.object, limit, &use, &used),
+						)
 					}
-					for _, right := range assignment.Rhs {
-						ast.Inspect(right, a.useFinder(put.object, &use))
-					}
-					for _, left := range assignment.Lhs {
+					for _, left := range value.Lhs {
 						if _, plain := ast.Unparen(left).(*ast.Ident);
 							!plain {
 							ast.Inspect(
 								left,
-								a.useFinder(put.object, &use),
+								a.useFinder(
+									put.object,
+									limit,
+									&use,
+									&used,
+								),
 							)
 						}
 					}
 					return false
+				case *ast.CallExpr:
+					if a.isLengthCall(value) {
+						return false
+					}
 				}
-				return a.useFinder(put.object, &use)(node)
+				return a.useFinder(put.object, limit, &use, &used)(node)
 			},
 		)
 		if use != nil {
-			return use
+			return use, used
 		}
-		if reassigned {
-			return nil
+		if limit != statement.End() {
+			return nil, nil
+		}
+		if _, returns := statement.(*ast.ReturnStmt); returns {
+			return nil, nil
 		}
 	}
-	return nil
+	return nil, nil
 }
 
-func (a *pooledValueAnalysis) useFinder(object types.Object, use *ast.Node) func(ast.Node) bool {
+// firstAssignmentIn returns the position of the first assignment of the
+// object inside the statement.
+func (a *pooledValueAnalysis) firstAssignmentIn(
+	object types.Object,
+	statement ast.Stmt,
+) (token.Pos, bool) {
+	for _, assignment := range a.assignments {
+		if assignment.object == object &&
+			statement.Pos() <= assignment.position &&
+			assignment.position < statement.End() {
+			return assignment.position, true
+		}
+	}
+	return token.NoPos, false
+}
+
+// isLengthCall reports whether the call is the builtin len or cap, which
+// read only the header of a slice, map, or channel.
+func (a *pooledValueAnalysis) isLengthCall(call *ast.CallExpr) bool {
+	identifier, _ := ast.Unparen(call.Fun).(*ast.Ident)
+	if identifier == nil {
+		return false
+	}
+	builtin, _ := a.info.Uses[identifier].(*types.Builtin)
+	return builtin != nil && (builtin.Name() == "len" || builtin.Name() == "cap")
+}
+
+func (a *pooledValueAnalysis) useFinder(
+	object types.Object,
+	limit token.Pos,
+	use **ast.Ident,
+	used *types.Object,
+) func(ast.Node) bool {
 	return func(node ast.Node) bool {
-		if *use != nil {
+		if *use != nil || node == nil || node.Pos() >= limit {
+			return false
+		}
+		if call, ok := node.(*ast.CallExpr); ok && a.isLengthCall(call) {
 			return false
 		}
 		identifier, ok := node.(*ast.Ident)
 		if !ok {
 			return true
 		}
-		used := a.info.Uses[identifier]
-		if used == nil {
+		reference := a.info.Uses[identifier]
+		if reference == nil {
 			return true
 		}
-		if used == object || (a.aliases[used] == object && a.aliases[used] != nil) {
+		if reference == object || a.aliases[reference] == object {
 			*use = identifier
+			*used = reference
 			return false
 		}
 		return true
