@@ -172,6 +172,7 @@ the documented compatibility policy.
 - [redundant-full-slice](#redundant-full-slice)
 - [redundant-jump](#redundant-jump)
 - [redundant-loop-variable-copy](#redundant-loop-variable-copy)
+- [redundant-make-argument](#redundant-make-argument)
 - [redundant-map-access-guard](#redundant-map-access-guard)
 - [redundant-nil-check](#redundant-nil-check)
 - [redundant-range-guard](#redundant-range-guard)
@@ -191,6 +192,7 @@ the documented compatibility policy.
 - [single-case-select](#single-case-select)
 - [sleep-in-test](#sleep-in-test)
 - [sort-wrapper-call](#sort-wrapper-call)
+- [split-declaration-assignment](#split-declaration-assignment)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
@@ -198,6 +200,7 @@ the documented compatibility policy.
 - [static-worker-pool](#static-worker-pool)
 - [string-range-rune-conversion](#string-range-rune-conversion)
 - [string-rune-truncation](#string-rune-truncation)
+- [struct-literal-conversion](#struct-literal-conversion)
 - [subsumed-condition](#subsumed-condition)
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
@@ -9607,6 +9610,76 @@ for _, item := range items { item := item; go handle(item) }
 for _, item := range items { go handle(item) }
 ```
 
+## redundant-make-argument
+
+detects make calls that pass a size argument equal to its default
+
+The make builtin has defaults for its size arguments: a channel is unbuffered unless a buffer size
+is given, and a slice's capacity is its length unless a capacity is given. make(chan T, 0) and
+make([]T, n, n) spell out those defaults, and the extra argument suggests a buffer or spare capacity
+that is not there. This is Staticcheck's S1019.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-make-argument` (`safe`): remove the size argument that equals make's default
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A channel buffer size is reported only when it is written as an integer literal with the value
+  zero; a named constant of zero may be platform-specific or a debugging value.
+- A zero size hint for a map is not reported, matching Staticcheck.
+- A slice capacity is reported only when it is written the same way as the length and both are free
+  of side effects: identifiers, literals, field and package selectors, indexing, slicing, type
+  assertions, dereferences, operators other than channel receives, conversions, and len, cap, min,
+  and max calls. Staticcheck also reports repeated function calls such as make([]T, f(), f()) and
+  receives such as make([]T, <-ch, <-ch), whose two evaluations can return different values, and
+  sizes such as function literals that Glippy does not compare.
+- A diagnostic has no automatic fix when removing the argument would discard a comment.
+
+### Example: Leave out the default capacity
+
+**Incorrect**
+
+```go
+buffer := make([]byte, size, size)
+```
+
+**Correct**
+
+```go
+buffer := make([]byte, size)
+```
+
+### Example: Leave out the default channel buffer size
+
+**Incorrect**
+
+```go
+done := make(chan struct{}, 0)
+```
+
+**Correct**
+
+```go
+done := make(chan struct{})
+```
+
 ## redundant-map-access-guard
 
 detects membership checks whose else branch repeats the update on a zero value
@@ -10820,6 +10893,62 @@ sort.Sort(sort.StringSlice(names))
 sort.Strings(names)
 ```
 
+## split-declaration-assignment
+
+detects a var declaration directly followed by the variable's only assignment
+
+A variable declared without a value and assigned on the next statement can be declared with that
+value. Writing var x T = v keeps the declared type and states the initial value where the variable
+is introduced, so a reader does not have to look past a zero value that is never used. This is
+Staticcheck's S1021.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `merge-declaration-assignment` (`safe`): move the assigned value into the declaration
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a declaration of one variable with an explicit type and no value, directly followed in the
+  same block by a plain assignment of one value to that variable, is reported.
+- The pair is not reported when the assigned value refers to the variable, or when the block assigns
+  the variable more than once, including inside closures.
+- Statements in switch and select case clauses are not reported, matching Staticcheck, which
+  inspects only blocks.
+- A diagnostic has no automatic fix when merging the statements would discard a comment.
+- When the assigned value is a closure whose body holds a reportable pair, the outer pair is
+  reported without a fix until the inner pair is merged, so the two fixes never overlap.
+
+### Example: Declare the variable with its value
+
+**Incorrect**
+
+```go
+var timeout time.Duration
+timeout = defaultTimeout
+```
+
+**Correct**
+
+```go
+var timeout time.Duration = defaultTimeout
+```
+
 ## sql-transaction-not-completed
 
 detects database transactions left without commit or rollback
@@ -11244,6 +11373,62 @@ if len(name) > maxName {
 	}
 	name = name[:cut]
 }
+```
+
+## struct-literal-conversion
+
+detects struct literals that copy every field of a value of another struct type with identical fields
+
+Two struct types whose fields have the same names, types, and order, ignoring tags, convert to each
+other directly. A composite literal that copies every field of one such value into the other type
+spells that conversion out field by field, and a field later added to both types must also be added
+to the literal. This is Staticcheck's S1016.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `convert-struct-value` (`safe`): replace the struct literal with a conversion of the copied value
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The copied value must be a variable named by an identifier whose type is a defined struct type or
+  an alias of one; fields copied from a pointer, a call, or a nested selector are not reported.
+- Both struct types must be declared in the same package, because types in different packages that
+  match only by coincidence can stop matching when one of them gains a field.
+- Literals whose address is taken, such as &T{v.a, v.b}, are not reported because a conversion
+  cannot be addressed; Staticcheck also reports the form wrapped in parentheses, &(T{v.a, v.b}).
+- Literals with an elided type inside another composite literal are not reported.
+- A copy into the same type is not reported even when one side names it through an alias;
+  Staticcheck reports that form.
+- A diagnostic has no automatic fix when replacing the literal would discard a comment.
+
+### Example: Convert the value instead of copying its fields
+
+**Incorrect**
+
+```go
+response := Response{ID: record.ID, Name: record.Name}
+```
+
+**Correct**
+
+```go
+response := Response(record)
 ```
 
 ## subsumed-condition
