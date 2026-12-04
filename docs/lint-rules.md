@@ -146,10 +146,12 @@ the documented compatibility policy.
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
 - [query-in-loop](#query-in-loop)
+- [read-before-finalize](#read-before-finalize)
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
 - [redundant-full-slice](#redundant-full-slice)
+- [redundant-loop-variable-copy](#redundant-loop-variable-copy)
 - [redundant-nil-check](#redundant-nil-check)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
@@ -198,6 +200,7 @@ the documented compatibility policy.
 - [unnecessary-format](#unnecessary-format)
 - [unnecessary-sprintf](#unnecessary-sprintf)
 - [unreachable-code](#unreachable-code)
+- [unreachable-from-main](#unreachable-from-main)
 - [unsafe-host-port](#unsafe-host-port)
 - [unused-identifier](#unused-identifier)
 - [unused-result](#unused-result)
@@ -7809,6 +7812,71 @@ for _, id := range ids {
 rows, err := db.QueryContext(ctx, "SELECT id, name FROM users WHERE id = ANY($1)", ids)
 ```
 
+## read-before-finalize
+
+detects buffer reads evaluated before the writer filling the buffer is closed or flushed
+
+Go evaluates the function and method calls in a return statement, an assignment, a declaration, a
+call's arguments, or a composite literal in source order. In return buf.Bytes(), w.Close(), where w
+was created over buf, buf.Bytes() runs before Close writes its trailer or flushes its pending output
+into buf, so the caller gets truncated data: a gzip stream without its footer, a bufio writer
+without its last buffered bytes, or a zip archive without its central directory. Close or flush the
+writer first and read the buffer afterwards.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A writer counts as filling a buffer when it is assigned, earlier in the same function, the result
+  of a call that takes the buffer variable or its address as an argument for a parameter with a
+  Write method; readers built over a buffer do not count, and writers built in other functions,
+  stored in fields, or wrapped more than once are not followed.
+- The buffer must be a local bytes.Buffer or strings.Builder variable, or a pointer to one, and the
+  read a direct Bytes, String, or Len call on it.
+- Only operands of one return statement, assignment, var declaration, call argument list, or
+  composite literal are compared; a read in an earlier statement is not reported.
+- No fix is offered because reordering may change how the finalize error is handled.
+
+### Example: Close the writer before reading the buffer
+
+**Incorrect**
+
+```go
+var buf bytes.Buffer
+zw := gzip.NewWriter(&buf)
+zw.Write(data)
+return buf.Bytes(), zw.Close()
+```
+
+**Correct**
+
+```go
+var buf bytes.Buffer
+zw := gzip.NewWriter(&buf)
+zw.Write(data)
+if err := zw.Close(); err != nil {
+	return nil, err
+}
+return buf.Bytes(), nil
+```
+
 ## redundant-bool-comparison
 
 detects comparisons with boolean constants
@@ -8008,6 +8076,63 @@ process(values[:])
 
 ```go
 process(values)
+```
+
+## redundant-loop-variable-copy
+
+detects x := x copies of loop variables that are already per-iteration since Go 1.22
+
+Before Go 1.22 every iteration of a loop shared one variable, so code that captured it in a closure
+or goroutine copied it first with x := x, as the Go wiki's common mistakes page advised. Since Go
+1.22 each iteration declares its own variables, so the copy does nothing except add noise and
+suggest a hazard that no longer exists. The rule reports a copy that is the first statement of a
+loop body in a file whose language version is Go 1.22 or later.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-loop-variable-copy` (`safe`): remove the copy statement
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a copy that is the first statement of the loop body, and copies every name to itself, is
+  reported; a copy later in the body or inside a closure is not.
+- A copy that a later short variable declaration in the body block reuses, as in v, err := f(v), is
+  not reported, because removing the copy would turn that assignment into a new declaration.
+- In a three-clause for loop the copy is reported only when the body never writes to it, takes its
+  address, slices it, or uses it as a selector base, and the condition and post statement never take
+  a loop variable's address, slice it, use it as a selector base, or contain a function literal,
+  because writing to the loop variable itself would change the loop.
+- Files whose language version is before Go 1.22, through a //go:build constraint, are not reported.
+- A diagnostic has no automatic fix when a comment shares a line with the copy or ends on the line
+  above it.
+
+### Example: Use the per-iteration variable directly
+
+**Incorrect**
+
+```go
+for _, item := range items { item := item; go handle(item) }
+```
+
+**Correct**
+
+```go
+for _, item := range items { go handle(item) }
 ```
 
 ## redundant-nil-check
@@ -10724,6 +10849,80 @@ work()
 return
 ```
 
+## unreachable-from-main
+
+detects exported functions and methods in internal packages that no main package reaches
+
+Code under an internal directory can only be imported by its own module, so in an application module
+an exported function or method there that no main package can reach is dead, even though
+unused-identifier and Staticcheck treat every exported identifier as used. The rule builds the whole
+program and runs rapid type analysis (RTA) from the init and main functions of every main package in
+the load, the analysis golang.org/x/tools/cmd/deadcode uses, and reports exported functions and
+methods in internal packages that it never reaches.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): also start the analysis from the tests,
+  benchmarks, fuzz targets, and examples of every package in the load
+- `roots` (`strings`; optional, default `[]`): extra entry points reached by reflection, plugins, or
+  generated registries, written as import/path.Function or import/path.Type.Method
+
+### Known limitations
+
+- Reachability is judged from the main packages in the load, so lint the whole module; a load
+  without a main package reports nothing, and a load that omits some main packages reports what only
+  those reach. A configured root in a loaded package that matches no function is reported on that
+  package.
+- Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are
+  not seen; list such entry points in roots.
+- The result holds for one GOOS, GOARCH, and build-tag configuration; code used only under other
+  tags is reported.
+- Methods promoted into a generic exported type from an embedded internal type are not entry points,
+  so they are reported when only that type's users could call them.
+- Configured roots declared only in test files are reported as unmatched while include-tests is off,
+  because test files are then not loaded into the analysis.
+- Only modules that contain a main package are judged, and the exported functions and methods of
+  their public, non-main packages count as entry points, so internal code used only by that API is
+  not reported.
+- Packages with type errors anywhere in the program disable the rule for the load rather than risk
+  reporting live code.
+- The whole program, including the standard library, is loaded from source and converted to SSA,
+  which costs seconds on a large application.
+- No fix is offered because removing an unreachable function may leave other code unused and is a
+  program decision.
+
+### Example: Remove an unreachable internal function
+
+**Incorrect**
+
+```go
+// internal/store/store.go
+func Load() {}
+func LegacyLoad() {} // no main package calls it
+```
+
+**Correct**
+
+```go
+// internal/store/store.go
+func Load() {}
+```
+
 ## unsafe-host-port
 
 detects host and port formatting that breaks IPv6 addresses
@@ -10816,8 +11015,9 @@ None.
 - A method whose signature, or the interface method's, mentions a type parameter counts as
   implementing that interface method by name, so some unused methods of generic types or behind
   generic interfaces are not reported.
-- Functions whose doc comment has a cgo //export directive count as used even outside cgo files, and
-  any function or method named init, or named main in a main package, counts as used, as in
+- Functions whose doc comment has a cgo //export directive count as used even outside cgo files,
+  which Staticcheck does not do; this only removes reports.
+- Any function or method named init, or named main in a main package, counts as used, as in
   Staticcheck.
 - No fix is offered because removing a declaration can change behavior through initializers and may
   be only part of the intended cleanup.
