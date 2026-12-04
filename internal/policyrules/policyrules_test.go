@@ -46,6 +46,8 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"lifecycle/no-global-goroutine",
 		"lifecycle/no-init",
 		"lifecycle/no-process-control",
+		"observability/dynamic-label-name",
+		"observability/high-cardinality-label",
 		"safety/no-mutable-global",
 		"security/no-unsafe",
 		"security/sensitive-sink",
@@ -102,6 +104,17 @@ func callLegacy() { Legacy() }
 func Open() (int, func(), error) { return 0, func() {}, nil }
 
 func useOpen() { _, _, _ = Open() }
+
+type UserID string
+
+func Label(value string) {}
+
+func LabelName(name string) {}
+
+func record(id UserID) {
+	Label(string(id))
+	LabelName(string(id))
+}
 
 func New() *holder {
 	go func() {}()
@@ -192,6 +205,26 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 	base := func() policy.Policy {
 		return policy.Policy{
 			InterfaceProviderPackages: []string{"example.com/service"},
+			MetricLabelTypes: []policy.NamedTypePolicy{
+				{Package: "example.com/service", Name: "UserID"},
+			},
+			MetricLabelSinks: []policy.MetricLabelSinkPolicy{
+				{
+					Package: "example.com/service",
+					Symbol: "Label",
+					Arguments: []int{0},
+				},
+			},
+			MetricLabelNameTypes: []policy.NamedTypePolicy{
+				{Package: "example.com/service", Name: "UserID"},
+			},
+			MetricLabelNameSinks: []policy.MetricLabelSinkPolicy{
+				{
+					Package: "example.com/service",
+					Symbol: "LabelName",
+					Arguments: []int{0},
+				},
+			},
 			ResourceConstructors: []policy.ResourceConstructorPolicy{
 				{Package: "example.com/service", Symbol: "Open", CleanupResult: 1},
 			},
@@ -334,6 +367,20 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"lifecycle/cleanup-ownership"},
 			},
 			{
+				name: "metric-label-types",
+				exempt: func(p *policy.Policy) {
+					p.MetricLabelTypes = nil
+				},
+				exempted: []string{"observability/high-cardinality-label"},
+			},
+			{
+				name: "metric-label-name-sinks",
+				exempt: func(p *policy.Policy) {
+					p.MetricLabelNameSinks = nil
+				},
+				exempted: []string{"observability/dynamic-label-name"},
+			},
+			{
 				name: "sensitive-types",
 				exempt: func(p *policy.Policy) {
 					p.SensitiveTypes = nil
@@ -414,6 +461,22 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 				policy.Policy{
 					ResourceConstructors: []policy.ResourceConstructorPolicy{
 						{Package: "a", Symbol: "Open", CleanupResult: -1},
+					},
+				},
+			},
+			{
+				"observability/high-cardinality-label",
+				policy.Policy{
+					MetricLabelSinks: []policy.MetricLabelSinkPolicy{
+						{Package: "a", Symbol: "L"},
+					},
+				},
+			},
+			{
+				"observability/dynamic-label-name",
+				policy.Policy{
+					MetricLabelNameSinks: []policy.MetricLabelSinkPolicy{
+						{Package: "a", Symbol: "L"},
 					},
 				},
 			},
