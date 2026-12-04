@@ -15,10 +15,13 @@ admits the rule that reports such pools.
 The policy rule now recommends starting one goroutine per item under a
 bound, with `errgroup.Group` and `SetLimit` or a buffered-channel semaphore,
 or completing each iteration synchronously. Its example bounds the spawn
-with a buffered-channel permit, the form the analyzer already accepts. Its
-overlap note says that a fixed pool started by a constant-bounded loop is
-within `max-static`, so this rule does not report it, and that enabling
-`static-worker-pool` keeps such pools from counting as compliant.
+with `errgroup.Group` and `SetLimit`, the form go-skills names and
+`static-worker-pool` suggests. Its overlap note says that a fixed pool
+started by a loop whose constant bound is within `max-static` is not
+reported by this rule, that enabling `static-worker-pool`, which reports
+pools started by integer or counting loops, keeps such pools from counting
+as compliant, and that a pool sized at run time or above `max-static` is
+reported by both rules.
 
 ## Why The Analyzer Is Unchanged
 
@@ -26,15 +29,16 @@ The analyzer is a byte-for-byte port of go-analysis v1.4.0, checked by the
 upstream provenance test, so Glippy overrides the remediation text in its
 own policy adapter instead of editing the port. The analyzer's bound check
 is also right as it stands: a constant-bounded loop does bound concurrency.
-Making it report fixed pools would duplicate `static-worker-pool` on the
-same `go` statement, so the pool is reported once, by the rule that owns
-the shape.
+Making it report constant-bounded pools would add a second diagnostic on
+the same `go` statement whenever `static-worker-pool` is enabled, so those
+pools are left to the rule that owns the shape. Pools sized at run time
+already get both diagnostics, as the overlap note says.
 
 ## Evidence
 
-A test runs the documented correct and incorrect examples through the
-analyzer with `max-static` 8: the spawn per item is reported and the
-semaphore-bounded spawn is not. It also pins the new remediation, the
+A test runs the documented incorrect example through the analyzer with
+`max-static` 8 and checks that it is reported, and checks that the correct
+example starts no goroutine with a `go` statement and uses `SetLimit`. It also pins the new remediation, the
 `static-worker-pool` reference, and the absence of the old fixed-pool
 advice. Diagnostics do not change, so a hit run would match the one before
 the change.

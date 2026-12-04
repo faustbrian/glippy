@@ -11,7 +11,7 @@ import (
 )
 
 // The fan-out policy recommends a bounded spawn per item, not a fixed worker
-// pool, and points at static-worker-pool for pools it cannot report itself.
+// pool, and points at static-worker-pool for pools it does not report.
 func TestGoroutineFanoutRecommendsBoundedSpawnPerItem(t *testing.T) {
 	t.Parallel()
 
@@ -36,13 +36,13 @@ func TestGoroutineFanoutRecommendsBoundedSpawnPerItem(t *testing.T) {
 		)
 	}
 	if len(metadata.Examples) != 1 ||
-		metadata.Examples[0].Title != "Bound a spawn per item with a semaphore" ||
-		strings.Contains(metadata.Examples[0].Correct, "worker(") {
+		metadata.Examples[0].Title != "Bound a spawn per item with errgroup" ||
+		strings.Contains(metadata.Examples[0].Correct, "go ") ||
+		!strings.Contains(metadata.Examples[0].Correct, "group.SetLimit(8)") {
 		t.Fatalf("examples = %#v", metadata.Examples)
 	}
 
-	// The documented correct example passes the analyzer and the incorrect
-	// one is reported.
+	// The documented incorrect example is reported.
 	root := t.TempDir()
 	source := "package fanout\n\nfunc process(int) {}\n\n" +
 		"func incorrect(items []int) {\n" +
@@ -51,8 +51,6 @@ func TestGoroutineFanoutRecommendsBoundedSpawnPerItem(t *testing.T) {
 			"go process(item)",
 			"go process(item) // want `goroutine launch is repeated without a proven limit of 8`",
 		) +
-		"\n}\n\nfunc correct(items []int) {\n" +
-		indent(metadata.Examples[0].Correct) +
 		"\n}\n"
 	source = strings.ReplaceAll(source, "request.Items", "items")
 	directory := filepath.Join(root, "src", "fanout")

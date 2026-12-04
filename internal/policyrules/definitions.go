@@ -681,9 +681,11 @@ var definitions = []definition{
 			"for WaitGroup.Add inside launched goroutines (go-analysis defers to go vet loopclosure " +
 			"and Staticcheck SA2000); waitgroup-misuse does not report launches nested in loops. This " +
 			"rule owns configured fan-out bounds, so keep both enabled. A fixed worker pool started by " +
-			"a constant-bounded loop is within max-static, so this rule does not report it; the " +
+			"a loop whose constant bound is within max-static is not reported by this rule; the " +
 			"policy prefers a bounded spawn per item, so enable static-worker-pool, which reports " +
-			"such pools, to keep them from counting as compliant.",
+			"pools started by integer or counting loops, to keep them from counting as compliant. " +
+			"See its limitations for the pool shapes it misses. A pool sized at run time or above " +
+			"max-static is reported by both rules.",
 		documentation: "goroutine-fanout lists exact packages or /... trees with a max-static from 1 " +
 			"through 1024. Nested loop bounds are multiplied; constant integer ranges, arrays, " +
 			"literal slices and maps, constant strings, and canonical counter loops are static. " +
@@ -694,9 +696,9 @@ var definitions = []definition{
 			"the launch and received by a deferred closure, is accepted when its bound is within " +
 			"max-static.",
 		example: rules.Example{
-			Title: "Bound a spawn per item with a semaphore",
+			Title: "Bound a spawn per item with errgroup",
 			Incorrect: "for _, item := range request.Items {\n\tgo process(item)\n}",
-			Correct: "permits := make(chan struct{}, 8)\nfor _, item := range request.Items {\n\tpermits <- struct{}{}\n\tgo func() {\n\t\tdefer func() { <-permits }()\n\t\tprocess(item)\n\t}()\n}",
+			Correct: "var group errgroup.Group\ngroup.SetLimit(8)\nfor _, item := range request.Items {\n\tgroup.Go(func() error { return process(item) })\n}\nerr := group.Wait()",
 		},
 		limitations: []string{
 			"Launches through named helpers or spawner APIs such as errgroup.Group.Go are not " +
