@@ -72,6 +72,14 @@ func generic(b *box[string]) int64 {
 	atomic.AddInt64(&b.count, 1)
 	return b.count
 }
+
+func newStats(hits int64) stats { return stats{hits: hits} }
+
+func (s *stats) self() *stats { return s }
+
+func (s *stats) rebuilt(byCount map[int64]stats, byName map[string]*stats) int64 {
+	return newStats(s.hits).hits + s.self().hits + byName["a"].hits + byCount[requests].hits
+}
 `
 	result := runOnePedanticRule(t, "mixed-atomic-access", input)
 	want := [][2]string{
@@ -85,6 +93,10 @@ func generic(b *box[string]) int64 {
 		{"&values[s.misses+s.hits]", "s.hits"},
 		{"return o.stats.hits", "o.stats.hits"},
 		{"return b.count", "b.count"},
+		{"newStats(s.hits).hits", "s.hits"},
+		{"s.self().hits", "s.self().hits"},
+		{"byName[\"a\"].hits", "byName[\"a\"].hits"},
+		{"byCount[requests]", "requests"},
 	}
 	names := []string{
 		"hits",
@@ -97,6 +109,10 @@ func generic(b *box[string]) int64 {
 		"hits",
 		"hits",
 		"count",
+		"hits",
+		"hits",
+		"hits",
+		"requests",
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {

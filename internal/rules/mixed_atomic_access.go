@@ -115,6 +115,9 @@ func (mixedAtomicAccessRule) RunPackage(ctx *PackageContext) ([]PackageFinding, 
 					return true
 				}
 				if unsharedCopy(info, expression) {
+					// The copy's root, such as call arguments or a map key, can
+					// still read shared memory.
+					ast.Inspect(expression.(*ast.SelectorExpr).X, visit)
 					return false
 				}
 				range_, err := file.Range(expression)
