@@ -71,6 +71,50 @@ func withArguments() {
 		process(value)
 	}(5)
 }
+
+func laterDefer() {
+	go func() {
+		process(6)
+		defer func() { _ = recover() }()
+	}()
+}
+
+type entry struct{ name string }
+
+func riskySetup(values map[string]*entry) {
+	go func() {
+		name := values["a"].name
+		defer func() { _ = recover() }()
+		process(len(name))
+	}()
+}
+
+func deferBuiltin() {
+	go func() {
+		defer recover()
+		process(7)
+	}()
+}
+
+func catch() { _ = recover() }
+
+func helperInsideLiteral() {
+	go func() {
+		defer func() { catch() }()
+		process(8)
+	}()
+}
+
+type box[T any] struct{}
+
+func (box[T]) run() {}
+
+func work[T any](T) {}
+
+func generics(b box[int]) {
+	go b.run()
+	go work[int](9)
+}
 `
 	result := runOnePedanticRule(t, "goroutine-without-recover", input)
 	want := []string{
@@ -81,6 +125,12 @@ func withArguments() {
 		"go process",
 		"go w.run",
 		"go func(value int)",
+		"go func()",
+		"go func()",
+		"go func()",
+		"go func()",
+		"go b.run",
+		"go work[int]",
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -171,10 +221,36 @@ func helper(g guard) {
 	}()
 }
 
-func laterDefer() {
+type catcher[T any] struct{}
+
+func (catcher[T]) catch() { _ = recover() }
+
+func genericHelper(c catcher[int]) {
 	go func() {
+		defer c.catch()
 		process(5)
-		defer func() { _ = recover() }()
+	}()
+}
+
+type settings struct{ name string }
+
+func setupFirst(config settings) {
+	go func() {
+		var panicValue any
+		started := settings{name: config.name}
+		const limit = 3
+		defer func() { panicValue = recover() }()
+		_, _ = started, limit
+		process(panicValue.(int))
+	}()
+}
+
+func leadingDefers(done func()) {
+	go func() {
+		defer done()
+		defer recover()
+		defer recoverPanic()
+		process(7)
 	}()
 }
 
@@ -213,6 +289,36 @@ func process() {}
 func suppressed() {
 	//glippy:ignore goroutine-without-recover -- a panic here is a programming error and must crash
 	go func() { process() }()
+}
+`,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "helpers.go"),
+		`package sample
+
+func guarded() {
+	defer containPanic()
+	process()
+}
+
+func containPanic() { _ = recover() }
+
+func unguarded() { process() }
+`,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "starts.go"),
+		`package sample
+
+func starts() {
+	go guarded()
+	go unguarded()
+	go func() {
+		defer containPanic()
+		process()
+	}()
 }
 `,
 	)
@@ -318,6 +424,24 @@ func invalid() {
 						file,
 					)
 				}
+			case "helpers.go":
+				if len(file.Diagnostics) != 0 {
+					t.Fatalf(
+						"helpers goroutine-without-recover result = %#v",
+						file,
+					)
+				}
+			case "starts.go":
+				if len(file.Diagnostics) != 1 ||
+					!strings.Contains(file.Path, "starts.go") ||
+					file.Diagnostics[0].Range.End -
+						file.Diagnostics[0].Range.Start !=
+						len("go unguarded") {
+					t.Fatalf(
+						"cross-file goroutine-without-recover result = %#v",
+						file,
+					)
+				}
 			case "generated.go", "invalid.go":
 				if len(file.Diagnostics) != 0 || len(file.Suppressed) != 0 {
 					t.Fatalf(
@@ -341,6 +465,27 @@ func TestGoroutineWithoutRecoverMetadata(t *testing.T) {
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
+	}
+	selection, err := registry.ResolveOptions(
+		rules.ResolveOptions{
+			Presets: []rules.Preset{rules.PresetRestriction},
+			SourceGoVersion: "go1.25",
+		},
+	)
+	if err == nil || len(selection) != 0 {
+		t.Fatalf("wholesale restriction result = %#v, err = %v", selection, err)
+	}
+	older, err := registry.ResolveOptions(
+		rules.ResolveOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"goroutine-without-recover": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.24",
+		},
+	)
+	if err != nil || len(older) != 0 {
+		t.Fatalf("go1.24 goroutine-without-recover selection = %#v, %v", older, err)
 	}
 	metadata, found := registry.Metadata("goroutine-without-recover")
 	if !found ||

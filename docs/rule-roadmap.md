@@ -462,7 +462,7 @@ application monorepo and the reusable `go-*` modules.
 | 12 | `query-in-loop` | Resource lifetimes | 100 |
 | 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 121, lower bound |
 | 14 | `sleep-in-test` | Code smell | 258, tests only |
-| 15 | `goroutine-without-recover` | Concurrency | 140 prod measured; admitted to restriction, see [record](research/goroutine-without-recover-rule-admission-2026-12-04.md) |
+| 15 | `goroutine-without-recover` | Concurrency | 143 prod measured; admitted to restriction, see [record](research/goroutine-without-recover-rule-admission-2026-12-04.md) |
 
 Each candidate needs its own admission record before implementation.
 

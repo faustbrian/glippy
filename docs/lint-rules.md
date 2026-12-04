@@ -2752,10 +2752,11 @@ detects goroutines started without a deferred recover
 
 A panic that escapes a goroutine terminates the whole process, including every request and job
 running beside it; unlike a Rust thread, whose panic stays inside its JoinHandle, nothing outside
-the goroutine can catch it. This restriction rule requires every function literal started with a go
-statement to defer a recover, directly or through a helper, so a project can contain panics at
-goroutine boundaries and report them instead of crashing. It is enabled only by exact rule ID
-because crashing on a programming error is often the intended behavior.
+the goroutine can catch it. This restriction rule requires every function literal, or function or
+method declared in the same package, that a go statement starts to defer a recover before its work
+begins, directly or through a helper, so a project can contain panics at goroutine boundaries and
+report them instead of crashing. It is enabled only by exact rule ID because crashing on a
+programming error is often the intended behavior.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -2782,10 +2783,13 @@ None.
 - Only go statements that start a function literal, or a function or method declared in the same
   package, are checked; goroutines started through other packages, function values,
   errgroup.Group.Go, or similar helpers are not.
-- A top-level defer in the goroutine body counts as a panic boundary when it defers a function
-  literal that calls recover, or calls a function whose name contains recover in any letter case, or
-  calls a function declared in the same package whose body calls recover; whether a helper actually
-  recovers is not checked further.
+- Only the leading defer statements of the goroutine body count, because a panic before a defer is
+  registered is not contained; declarations and assignments of constants, names, function literals,
+  composite literals, and non-pointer fields may come before them. A leading defer is a panic
+  boundary when it defers a function literal that calls recover, calls a function whose name
+  contains recover in any letter case, or calls a function declared in the same package whose body
+  calls recover; defer recover() itself does nothing and does not count. Whether the recovering code
+  re-panics or a helper actually recovers is not checked further.
 - Test files are excluded by default; include-tests enables the same policy for tests.
 - No fix is offered because how to report a recovered panic is a program decision.
 

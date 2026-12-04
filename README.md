@@ -307,11 +307,12 @@ post-close behavior.
 
 The restriction catalog includes `blank-error-discard`, `direct-panic`,
 `process-exit`, `context-background`, `context-todo`,
-`exported-api-documentation`, and `undocumented-must-call`. Projects can
-enable these policies only by exact rule ID to require explicit error
-handling, keep process termination at an owned boundary, audit root and
-placeholder contexts, enforce documented exported contracts, or require a
-`// Panic:` justification at runtime `Must` calls. Each rule excludes test files unless its typed
+`exported-api-documentation`, `undocumented-must-call`, and
+`goroutine-without-recover`. Projects can enable these policies only by exact
+rule ID to require explicit error handling, keep process termination at an
+owned boundary, audit root and placeholder contexts, enforce documented
+exported contracts, require a `// Panic:` justification at runtime `Must`
+calls, or contain panics at goroutine boundaries. Each rule excludes test files unless its typed
 `include-tests` option is enabled, and the restriction group cannot be enabled
 wholesale.
 

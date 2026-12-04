@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"path/filepath"
 	"strings"
@@ -21,7 +22,7 @@ func (goroutineWithoutRecoverRule) Metadata() Metadata {
 	return Metadata{
 		ID: "goroutine-without-recover",
 		Summary: "detects goroutines started without a deferred recover",
-		Documentation: "A panic that escapes a goroutine terminates the whole process, including every request and job running beside it; unlike a Rust thread, whose panic stays inside its JoinHandle, nothing outside the goroutine can catch it. This restriction rule requires every function literal started with a go statement to defer a recover, directly or through a helper, so a project can contain panics at goroutine boundaries and report them instead of crashing. It is enabled only by exact rule ID because crashing on a programming error is often the intended behavior.",
+		Documentation: "A panic that escapes a goroutine terminates the whole process, including every request and job running beside it; unlike a Rust thread, whose panic stays inside its JoinHandle, nothing outside the goroutine can catch it. This restriction rule requires every function literal, or function or method declared in the same package, that a go statement starts to defer a recover before its work begins, directly or through a helper, so a project can contain panics at goroutine boundaries and report them instead of crashing. It is enabled only by exact rule ID because crashing on a programming error is often the intended behavior.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -38,7 +39,7 @@ func (goroutineWithoutRecoverRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"Only go statements that start a function literal, or a function or method declared in the same package, are checked; goroutines started through other packages, function values, errgroup.Group.Go, or similar helpers are not.",
-			"A top-level defer in the goroutine body counts as a panic boundary when it defers a function literal that calls recover, or calls a function whose name contains recover in any letter case, or calls a function declared in the same package whose body calls recover; whether a helper actually recovers is not checked further.",
+			"Only the leading defer statements of the goroutine body count, because a panic before a defer is registered is not contained; declarations and assignments of constants, names, function literals, composite literals, and non-pointer fields may come before them. A leading defer is a panic boundary when it defers a function literal that calls recover, calls a function whose name contains recover in any letter case, or calls a function declared in the same package whose body calls recover; defer recover() itself does nothing and does not count. Whether the recovering code re-panics or a helper actually recovers is not checked further.",
 			"Test files are excluded by default; include-tests enables the same policy for tests.",
 			"No fix is offered because how to report a recovered panic is a program decision.",
 		},
@@ -57,8 +58,10 @@ func (goroutineWithoutRecoverRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 	if !ok {
 		return nil, fmt.Errorf("goroutine-without-recover requires a go statement")
 	}
-	if ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("goroutine-without-recover requires type information")
+	if ctx == nil || ctx.Info() == nil || ctx.File() == nil {
+		return nil, fmt.Errorf(
+			"goroutine-without-recover requires type information and a source file",
+		)
 	}
 	includeTests, found := ctx.BooleanOption("include-tests")
 	if !found {
@@ -98,7 +101,7 @@ func goroutineBody(ctx *TypesContext, call *ast.CallExpr) *ast.BlockStmt {
 	if literal, ok := ast.Unparen(call.Fun).(*ast.FuncLit); ok {
 		return literal.Body
 	}
-	function, _ := calledFunctionObject(ctx.Info(), call).(*types.Func)
+	function := staticGoroutineCallee(ctx.Info(), call.Fun)
 	if function == nil {
 		return nil
 	}
@@ -152,15 +155,50 @@ func packageFunctionDeclaration(ctx *TypesContext, function *types.Func) *ast.Fu
 			build,
 		).(map[types.Object]*ast.FuncDecl)
 	}
-	return declarations[function]
+	return declarations[function.Origin()]
 }
 
-// hasRecoverDefer reports whether a top-level statement of the body defers a
-// call that recovers.
+// staticGoroutineCallee returns the function or method a call expression
+// names, through explicit generic instantiation, or nil for function values.
+func staticGoroutineCallee(info *types.Info, expression ast.Expr) *types.Func {
+	expression = ast.Unparen(expression)
+	switch value := expression.(type) {
+	case *ast.IndexExpr:
+		return staticGoroutineCallee(info, value.X)
+	case *ast.IndexListExpr:
+		return staticGoroutineCallee(info, value.X)
+	case *ast.Ident:
+		function, _ := info.Uses[value].(*types.Func)
+		return function
+	case *ast.SelectorExpr:
+		if selection := info.Selections[value]; selection != nil {
+			if selection.Kind() == types.FieldVal {
+				return nil
+			}
+			function, _ := selection.Obj().(*types.Func)
+			return function
+		}
+		function, _ := info.Uses[value.Sel].(*types.Func)
+		return function
+	default:
+		return nil
+	}
+}
+
+// hasRecoverDefer reports whether one of the body's leading defer statements
+// defers a call that recovers. Declarations and assignments that cannot panic
+// may come between them; a defer after any other statement does not count,
+// because a panic before it is not contained.
 func hasRecoverDefer(ctx *TypesContext, body *ast.BlockStmt) bool {
 	for _, statement := range body.List {
 		deferred, _ := statement.(*ast.DeferStmt)
 		if deferred == nil {
+			if panicFreeSetup(ctx.Info(), statement) {
+				continue
+			}
+			return false
+		}
+		if isRecoverCall(ctx.Info(), deferred.Call) {
 			continue
 		}
 		if literal, ok := ast.Unparen(deferred.Call.Fun).(*ast.FuncLit); ok {
@@ -173,7 +211,7 @@ func hasRecoverDefer(ctx *TypesContext, body *ast.BlockStmt) bool {
 			strings.Contains(strings.ToLower(name), "recover") {
 			return true
 		}
-		function, _ := calledFunctionObject(ctx.Info(), deferred.Call).(*types.Func)
+		function := staticGoroutineCallee(ctx.Info(), deferred.Call.Fun)
 		if function == nil {
 			continue
 		}
@@ -185,6 +223,84 @@ func hasRecoverDefer(ctx *TypesContext, body *ast.BlockStmt) bool {
 		}
 	}
 	return false
+}
+
+// panicFreeSetup reports whether the statement only declares or assigns local
+// names from values whose evaluation cannot panic.
+func panicFreeSetup(info *types.Info, statement ast.Stmt) bool {
+	switch value := statement.(type) {
+	case *ast.DeclStmt:
+		declaration, _ := value.Decl.(*ast.GenDecl)
+		if declaration == nil {
+			return false
+		}
+		for _, spec := range declaration.Specs {
+			valueSpec, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for _, initial := range valueSpec.Values {
+				if !panicFreeExpression(info, initial) {
+					return false
+				}
+			}
+		}
+		return true
+	case *ast.AssignStmt:
+		if value.Tok != token.DEFINE && value.Tok != token.ASSIGN {
+			return false
+		}
+		for _, left := range value.Lhs {
+			if _, ok := ast.Unparen(left).(*ast.Ident); !ok {
+				return false
+			}
+		}
+		for _, right := range value.Rhs {
+			if !panicFreeExpression(info, right) {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+// panicFreeExpression reports whether evaluating the expression cannot
+// panic: constants, names, function literals, composite literals of such
+// values, their addresses, and fields read without a pointer indirection.
+func panicFreeExpression(info *types.Info, expression ast.Expr) bool {
+	expression = ast.Unparen(expression)
+	if info.Types[expression].Value != nil {
+		return true
+	}
+	switch value := expression.(type) {
+	case *ast.Ident, *ast.BasicLit, *ast.FuncLit:
+		return true
+	case *ast.CompositeLit:
+		for _, element := range value.Elts {
+			if pair, ok := element.(*ast.KeyValueExpr); ok {
+				element = pair.Value
+			}
+			if !panicFreeExpression(info, element) {
+				return false
+			}
+		}
+		return true
+	case *ast.UnaryExpr:
+		return value.Op == token.AND && panicFreeExpression(info, value.X)
+	case *ast.SelectorExpr:
+		selection := info.Selections[value]
+		if selection == nil {
+			_, qualified := info.Uses[value.Sel].(*types.Var)
+			return qualified
+		}
+		return selection.Kind() == types.FieldVal &&
+			!selection.Indirect() &&
+			panicFreeExpression(info, value.X)
+	default:
+		return false
+	}
 }
 
 func calleeName(expression ast.Expr) string {

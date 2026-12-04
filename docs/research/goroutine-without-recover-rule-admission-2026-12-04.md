@@ -30,14 +30,24 @@ The rule reports a `go` statement, from the `go` keyword through the function
 literal's signature or the called function's name, when it starts:
 
 - a function literal, or
-- a function or method declared in the current package,
+- a function or method declared in the current package, including generic
+  functions and methods and explicit instantiations,
 
-and no top-level statement of that function's body is a `defer` of:
+and none of the body's leading `defer` statements defers:
 
 - a function literal that calls the builtin `recover` outside nested function
   literals;
 - a function whose name contains `recover` in any letter case; or
 - a function declared in the current package whose body calls `recover`.
+
+Leading means before the first statement that could panic: declarations and
+assignments of constants, names, function literals, composite literals of
+those, their addresses, and fields read without a pointer indirection may
+come first. A defer after any other statement does not count, because a panic
+before it is registered is not contained. `defer recover()` does nothing,
+because `recover` only stops a panic when a deferred function calls it, so it
+does not count either. Whether recovering code re-panics, or a helper whose
+name contains `recover` actually recovers, is not checked further.
 
 Goroutines started through function values, other packages' functions,
 `errgroup.Group.Go`, and similar helpers are not checked, because their bodies
@@ -47,13 +57,15 @@ are not visible. Test files are excluded unless `include-tests` is set.
 
 These do not report, and each has a fixture: a deferred literal that recovers;
 deferred helpers named `recoverPanic` and `Recover`; a deferred package helper
-that calls `recover` under another name; a named package function whose body
-defers a recover; function values, calls returning functions, and functions
-from other packages. A defer placed after the work still counts, which the
-known limitations note. Reported shapes include deferred calls that do not
-recover, a recover nested one function deeper inside the deferred literal, a
-defer inside a branch, named functions and methods without a defer, and
-literals with arguments.
+that calls `recover` under another name, including a method of a generic
+type; a named package function in another file whose body defers a recover;
+panic-free setup before the defer; other defers before the recovering one;
+function values, calls returning functions, and functions from other
+packages. Reported shapes include deferred calls that do not recover, a
+recover nested one function deeper or in a helper called from the deferred
+literal, `defer recover()`, a defer inside a branch or after the work or after
+setup that can panic, named functions, methods, generic methods, and explicit
+instantiations without a defer, and literals with arguments.
 
 ## False-Positive Boundary
 
@@ -85,8 +97,8 @@ goroutine restarts are program decisions.
 ## Frequency, Cost, And Dogfood
 
 Over the private application monorepo's applications and the reusable `go-*`
-modules, the rule reports 140 production goroutines: 35 in the applications
-and 105 in the modules, led by `go-rabbitmq-queues`, `go-service`,
+modules, the rule reports 143 production goroutines: 35 in the applications
+and 108 in the modules, led by `go-rabbitmq-queues`, `go-service`,
 `go-filesystem`, and track. The survey's estimate of 58 counted function
 literals in a subset; this count adds named functions. Glippy itself has four.
 A sample of 15 were all instances of the pattern. Six run caller-supplied
