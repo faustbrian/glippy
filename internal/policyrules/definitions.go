@@ -24,6 +24,7 @@ import (
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nostoredcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nounsafe"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/outboxonly"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/typedidentifier"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/sensitivesink"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/transactionrollback"
 	"github.com/faustbrian/glippy/internal/rules"
@@ -258,6 +259,46 @@ var definitions = []definition{
 			"Only the exact packages in context-owners are exempt; package trees are not.",
 			"A package that does not import context directly is not checked, even when a field uses " +
 				"another package's alias of context.Context.",
+		},
+	},
+	{
+		rule: typedidentifier.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return typedidentifier.New(
+				typedidentifier.Options{
+					Packages: configured.TypedIdentifierPackages,
+					AllowedPackages: configured.TypedIdentifierAllowedPackages,
+				},
+			)
+		},
+		policyKeys: []string{
+			"typed-identifier-packages",
+			"typed-identifier-allowed-packages",
+		},
+		owner: "platform-architecture",
+		documentation: "Inactive until typed-identifier-packages lists governed packages or /... " +
+			"trees; typed-identifier-allowed-packages exempts packages or trees inside them, such as " +
+			"wire DTOs. Overlapping entries in either list, an allowed entry outside every governed " +
+			"entry, and an allowed /... tree under an exact governed package are invalid. The rule " +
+			"inspects parameters and named results of exported functions and methods of exported " +
+			"types and interfaces, and exported fields of exported structs. A name whose last word " +
+			"is id, uuid, or key in any case, typed string, int, int64, uint64, []byte, a uuid " +
+			"package's UUID, one pointer to one of those, or an alias of one, is reported. An " +
+			"upper-case run is one word, so HTTPKey ends in Key, and an upper-case final word ending " +
+			"in ID or KEY after at least three letters, such as CustomerVATID, also matches, while " +
+			"PAID and VOID do not. Keys after a credential word such as api, secret, or signing are " +
+			"not reported. Mark a reviewed wire declaration with //analysis:untyped-identifier and a " +
+			"reason on its own line directly above it; a marker without a reason is reported.",
+		example: rules.Example{
+			Title: "Declare a named identifier type",
+			Incorrect: "func Cancel(ctx context.Context, shipmentID string) error",
+			Correct: "func Cancel(ctx context.Context, shipmentID ShipmentID) error",
+		},
+		limitations: []string{
+			"Named types other than a uuid package's UUID, type parameters, other integer kinds, " +
+				"arrays such as [16]byte, slices other than []byte such as IDs []string, maps, " +
+				"embedded fields, function literals, and declared function types are not reported.",
+			"Struct tags do not exempt a field; move a DTO to an allowed package or mark it.",
 		},
 	},
 	{
