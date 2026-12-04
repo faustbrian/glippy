@@ -7349,8 +7349,8 @@ pool.Put(&bytes.Buffer{})
 
 detects test failures for unexpected non-empty values that do not show the value
 
-A test that fails because a slice, map, string, or channel is unexpectedly non-empty usually needs
-the unexpected contents to diagnose the failure. Reporting only a fixed message forces a rerun with
+A test that fails because a slice, map, or string is unexpectedly non-empty usually needs the
+unexpected contents to diagnose the failure. Reporting only a fixed message forces a rerun with
 extra logging. Including the value in the failure message, for example with %v, shows what was left
 over.
 
@@ -7375,11 +7375,14 @@ None.
 
 ### Known limitations
 
-- Only a direct len comparison that proves the value non-empty, such as len(value) != 0, len(value)
-  > 0, or len(value) >= 1, guards the failure.
+- Only a direct len comparison that proves the value non-empty guards the failure: not equal to
+  zero, greater than zero, or at least one, written either way round.
+- Channels and arrays are excluded because formatting them cannot show queued elements or adds
+  nothing beyond a constant length.
 - The checked value must be built from identifiers, field selections, dereferences, and index
-  expressions without calls; any use of its root variable anywhere in the branch counts as showing
-  the value.
+  expressions without calls. A branch shows the value when it uses that value, a value containing
+  it, or a part of it, such as tc, tc.got, or tc.got[i] for tc.got; a sibling field such as tc.name
+  does not count, while any method call on a containing value does.
 - Only direct Error, Errorf, Fatal, and Fatalf calls from the standard testing package are
   recognized; assertion libraries and custom helpers are not.
 - A value that must stay out of test output, such as a secret, is a deliberate exception and should

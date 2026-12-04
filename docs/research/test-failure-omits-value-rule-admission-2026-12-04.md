@@ -2,7 +2,7 @@
 
 ## Defect
 
-A test that fails because a slice, map, string, or channel is unexpectedly
+A test that fails because a slice, map, or string is unexpectedly
 non-empty usually needs the leftover contents to diagnose the failure:
 
 ```go
@@ -15,13 +15,14 @@ The failure says that something is left over but not what, so the first step
 of every investigation is a rerun with extra logging. This is the Go form of
 clippy's `assert_is_empty` (Rust 1.99, pedantic), which reports
 `assert!(x.is_empty())` because the failure hides the asserted value. It was
-ranked fourth in the
+ranked fifth in the
 [clippy catch-up review](clippy-catch-up-2026-12-03.md) and is the
 catch-up candidate with the most hits in our code.
 
 ## Existing Coverage
 
-The compiler, `go vet`, and Staticcheck do not inspect test failure messages.
+The compiler, `go vet`, and Staticcheck do not report a failure that omits the
+checked value; vet's `printf` analyzer checks only the format string.
 `testifylint` covers testify assertions only, and testify's own `Empty`
 assertion already prints the value. No Glippy rule covers the standard
 `testing` package form.
@@ -35,10 +36,14 @@ standard `testing` package (`*testing.T`, `*testing.B`, `*testing.F`, or
 - the condition is a direct built-in `len` comparison that is true exactly when
   the operand is non-empty: `len(x) != 0`, `len(x) > 0`, `len(x) >= 1`, or the
   mirrored `0 != len(x)`, `0 < len(x)`, and `1 <= len(x)`;
+- the operand is a slice, map, or string, because formatting a channel cannot
+  show its queued elements and an array's length is constant;
 - the operand is built from identifiers, field selections, dereferences, and
   index expressions without calls, so the value can be printed as written; and
-- no expression in the branch uses the operand's root variable, which would
-  show the value or part of it.
+- the branch does not use the value, a value containing it, or a part of it.
+  For `tc.got`, a use of `tc`, `tc.got`, or `tc.got[i]` shows the value, a
+  sibling field such as `tc.name` does not, and any method call on `tc`
+  counts as showing it.
 
 The diagnostic range is the failure call, because that is where the value
 belongs. One diagnostic is reported per branch.
@@ -47,9 +52,10 @@ belongs. One diagnostic is reported per branch.
 
 These do not report, and each has a fixture:
 
-- the branch already uses the value or its root variable, for example
-  `t.Fatalf("got %v", items)`, `t.Fatalf("%+v", got)` for `got.items`, or an
-  earlier `t.Log(items)`;
+- the branch already uses the value, a containing value, or a part of it, for
+  example `t.Fatalf("got %v", items)`, `t.Fatalf("%+v", got)` for `got.items`,
+  `tc.got[0]` for `tc.got`, or an earlier `t.Log(items)`;
+- channel, array, and pointer-to-array operands;
 - empty and count checks such as `len(x) == 0`, `len(x) > 1`, `len(x) != n`,
   `cap(x) != 0`, and impossible bounds;
 - operands with calls, such as `len(load())`, `len(got.list())`, and
@@ -62,7 +68,10 @@ These do not report, and each has a fixture:
 ## False-Positive Boundary
 
 A value that must stay out of test output, such as a secret or a very large
-structure, is a deliberate exception and needs a reasoned suppression. Custom
+structure, is a deliberate exception and needs a reasoned suppression. The
+catch-up review's sample found about 1 such hit in 8. Two values that share
+an index path, such as `rows[i]` and `rows[j]`, are treated as the same value,
+which can hide a report but never adds one. Custom
 assertion helpers and assertion libraries are outside the contract.
 
 ## Tier, Generated Files, Versions, And Suppressions
@@ -85,7 +94,8 @@ A syntactic prototype over the private application monorepo and the reusable
 two modules with complete type information reported 8 diagnostics: 5 in the
 track application and 3 in `go-cache`. All 8 are failures for unexpected
 leftover requests, records, identities, or targets whose contents would help
-diagnose the failure. No false positive was found.
+diagnose the failure, and none guards a secret. Expect roughly 1 suppression in
+8 hits across a larger corpus, from the catch-up review's sample.
 
 The rule inspects only `if` statements, does constant work per condition plus
 one walk of the branch, and adds no package loading. The focused benchmark is

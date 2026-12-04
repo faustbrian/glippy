@@ -20,7 +20,7 @@ func (testFailureOmitsValueRule) Metadata() Metadata {
 	return Metadata{
 		ID: "test-failure-omits-value",
 		Summary: "detects test failures for unexpected non-empty values that do not show the value",
-		Documentation: "A test that fails because a slice, map, string, or channel is unexpectedly non-empty usually needs the unexpected contents to diagnose the failure. Reporting only a fixed message forces a rerun with extra logging. Including the value in the failure message, for example with %v, shows what was left over.",
+		Documentation: "A test that fails because a slice, map, or string is unexpectedly non-empty usually needs the unexpected contents to diagnose the failure. Reporting only a fixed message forces a rerun with extra logging. Including the value in the failure message, for example with %v, shows what was left over.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",
@@ -28,8 +28,9 @@ func (testFailureOmitsValueRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeIfStmt},
 		Categories: []Category{CategoryMaintainability},
 		KnownLimitations: []string{
-			"Only a direct len comparison that proves the value non-empty, such as len(value) != 0, len(value) > 0, or len(value) >= 1, guards the failure.",
-			"The checked value must be built from identifiers, field selections, dereferences, and index expressions without calls; any use of its root variable anywhere in the branch counts as showing the value.",
+			"Only a direct len comparison that proves the value non-empty guards the failure: not equal to zero, greater than zero, or at least one, written either way round.",
+			"Channels and arrays are excluded because formatting them cannot show queued elements or adds nothing beyond a constant length.",
+			"The checked value must be built from identifiers, field selections, dereferences, and index expressions without calls. A branch shows the value when it uses that value, a value containing it, or a part of it, such as tc, tc.got, or tc.got[i] for tc.got; a sibling field such as tc.name does not count, while any method call on a containing value does.",
 			"Only direct Error, Errorf, Fatal, and Fatalf calls from the standard testing package are recognized; assertion libraries and custom helpers are not.",
 			"A value that must stay out of test output, such as a secret, is a deliberate exception and should carry a reasoned suppression.",
 			"No fix is offered because choosing the message and the formatting verb is a readability decision.",
@@ -56,8 +57,11 @@ func (testFailureOmitsValueRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 	if checked == nil {
 		return nil, nil
 	}
-	root := callFreeValueRoot(info, checked)
-	if root == nil || expressionUsesObject(info, statement.Body, root) {
+	if !printableCollection(info.TypeOf(checked)) {
+		return nil, nil
+	}
+	root, path, ok := valuePath(info, checked)
+	if !ok || branchShowsValue(info, statement.Body, root, path) {
 		return nil, nil
 	}
 	failure := firstTestingFailureCall(info, statement.Body)
@@ -156,32 +160,94 @@ func mirroredComparison(operator token.Token) token.Token {
 	}
 }
 
-// callFreeValueRoot returns the variable at the root of an expression built
-// only from identifiers, selections, dereferences, and index expressions.
-func callFreeValueRoot(info *types.Info, expression ast.Expr) types.Object {
+// printableCollection reports whether formatting a value of this type shows
+// the elements that make it non-empty.
+func printableCollection(type_ types.Type) bool {
+	switch type_.Underlying().(type) {
+	case *types.Slice, *types.Map:
+		return true
+	case *types.Basic:
+		return types.Identical(type_.Underlying(), types.Typ[types.String])
+	default:
+		return false
+	}
+}
+
+// valuePath returns the variable at the root of an expression built only from
+// identifiers, field selections, dereferences, and index expressions, plus the
+// selected fields in order. A nil step stands for an indexed element.
+func valuePath(info *types.Info, expression ast.Expr) (types.Object, []types.Object, bool) {
 	switch value := ast.Unparen(expression).(type) {
 	case *ast.Ident:
 		variable, _ := info.ObjectOf(value).(*types.Var)
 		if variable == nil {
-			return nil
+			return nil, nil, false
 		}
-		return variable
+		return variable, nil, true
 	case *ast.SelectorExpr:
-		if selection := info.Selections[value];
-			selection == nil || selection.Kind() != types.FieldVal {
-			return nil
+		selection := info.Selections[value]
+		if selection == nil || selection.Kind() != types.FieldVal {
+			return nil, nil, false
 		}
-		return callFreeValueRoot(info, value.X)
+		root, path, ok := valuePath(info, value.X)
+		if !ok {
+			return nil, nil, false
+		}
+		return root, append(path, selection.Obj()), true
 	case *ast.StarExpr:
-		return callFreeValueRoot(info, value.X)
+		return valuePath(info, value.X)
 	case *ast.IndexExpr:
 		if !callFree(value.Index) {
-			return nil
+			return nil, nil, false
 		}
-		return callFreeValueRoot(info, value.X)
+		root, path, ok := valuePath(info, value.X)
+		if !ok {
+			return nil, nil, false
+		}
+		return root, append(path, nil), true
 	default:
-		return nil
+		return nil, nil, false
 	}
+}
+
+// branchShowsValue reports whether the branch uses the checked value, a value
+// that contains it, or a part of it.
+func branchShowsValue(
+	info *types.Info,
+	body *ast.BlockStmt,
+	root types.Object,
+	path []types.Object,
+) bool {
+	shown := false
+	ast.Inspect(
+		body,
+		func(current ast.Node) bool {
+			if shown {
+				return false
+			}
+			expression, _ := current.(ast.Expr)
+			if expression == nil {
+				return true
+			}
+			usedRoot, usedPath, ok := valuePath(info, expression)
+			if !ok || usedRoot != root {
+				return true
+			}
+			shown = pathsOverlap(path, usedPath)
+			return false
+		},
+	)
+	return shown
+}
+
+func pathsOverlap(left, right []types.Object) bool {
+	shorter := min(len(left), len(right))
+	for index := range shorter {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
 }
 
 func callFree(expression ast.Expr) bool {
