@@ -20,7 +20,7 @@ func (readBeforeFinalizeRule) Metadata() Metadata {
 	return Metadata{
 		ID: "read-before-finalize",
 		Summary: "detects buffer reads evaluated before the writer filling the buffer is closed or flushed",
-		Documentation: "Go evaluates the operands of a return statement, an assignment, and a call from left to right. In return buf.Bytes(), w.Close(), where w was created over buf, buf.Bytes() runs before Close writes its trailer or flushes its pending output into buf, so the caller gets truncated data: a gzip stream without its footer, a CSV or bufio writer without its last buffered bytes, or a zip archive without its central directory. Close or flush the writer first and read the buffer afterwards.",
+		Documentation: "Go evaluates the function and method calls in a return statement, an assignment, a declaration, a call's arguments, or a composite literal in source order. In return buf.Bytes(), w.Close(), where w was created over buf, buf.Bytes() runs before Close writes its trailer or flushes its pending output into buf, so the caller gets truncated data: a gzip stream without its footer, a bufio writer without its last buffered bytes, or a zip archive without its central directory. Close or flush the writer first and read the buffer afterwards.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -28,9 +28,9 @@ func (readBeforeFinalizeRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"A writer counts as filling a buffer when it is assigned, in the same function, the result of a call that takes the buffer variable or its address as an argument; writers built in other functions, stored in fields, or wrapped more than once are not followed.",
+			"A writer counts as filling a buffer when it is assigned, earlier in the same function, the result of a call that takes the buffer variable or its address as an argument for a parameter with a Write method; readers built over a buffer do not count, and writers built in other functions, stored in fields, or wrapped more than once are not followed.",
 			"The buffer must be a local bytes.Buffer or strings.Builder variable, or a pointer to one, and the read a direct Bytes, String, or Len call on it.",
-			"Only operands of one return statement, one assignment, or one call's argument list are compared; a read in an earlier statement is not reported.",
+			"Only operands of one return statement, assignment, var declaration, call argument list, or composite literal are compared; a read in an earlier statement is not reported.",
 			"No fix is offered because reordering may change how the finalize error is handled.",
 		},
 		Examples: []Example{
@@ -63,7 +63,7 @@ func (readBeforeFinalizeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 	}
 	checker := finalizeOrderChecker{
 		info: ctx.Info(),
-		writers: make(map[types.Object]types.Object),
+		writers: make(map[types.Object][]writerBinding),
 	}
 	checker.collectWriters(body)
 	if len(checker.writers) == 0 {
@@ -86,8 +86,17 @@ func (readBeforeFinalizeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 				operands = value.Results
 			case *ast.AssignStmt:
 				operands = value.Rhs
+			case *ast.ValueSpec:
+				operands = value.Values
 			case *ast.CallExpr:
 				operands = value.Args
+			case *ast.CompositeLit:
+				for _, element := range value.Elts {
+					if pair, ok := element.(*ast.KeyValueExpr); ok {
+						element = pair.Value
+					}
+					operands = append(operands, element)
+				}
 			default:
 				return true
 			}
@@ -137,8 +146,27 @@ func (readBeforeFinalizeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 
 type finalizeOrderChecker struct {
 	info *types.Info
-	// writers maps a writer variable to the buffer variable it fills.
-	writers map[types.Object]types.Object
+	// writers maps a writer variable to the buffers it is assigned to fill,
+	// in source order.
+	writers map[types.Object][]writerBinding
+}
+
+type writerBinding struct {
+	position token.Pos
+	buffer types.Object
+}
+
+// bufferAt returns the buffer the writer fills at the position: the one from
+// its last assignment before the position, or nil when that assignment did
+// not wrap a buffer or there is none.
+func (c *finalizeOrderChecker) bufferAt(writer types.Object, position token.Pos) types.Object {
+	var buffer types.Object
+	for _, binding := range c.writers[writer] {
+		if binding.position < position {
+			buffer = binding.buffer
+		}
+	}
+	return buffer
 }
 
 type misorderedRead struct {
@@ -153,24 +181,22 @@ type misorderedRead struct {
 func (c *finalizeOrderChecker) collectWriters(body *ast.BlockStmt) {
 	record := func(name ast.Expr, value ast.Expr) {
 		identifier, _ := ast.Unparen(name).(*ast.Ident)
-		call, _ := ast.Unparen(value).(*ast.CallExpr)
-		if identifier == nil || call == nil {
+		if identifier == nil {
 			return
 		}
 		writer := c.info.ObjectOf(identifier)
 		if writer == nil {
 			return
 		}
-		for _, argument := range call.Args {
-			argument = ast.Unparen(argument)
-			if address, ok := argument.(*ast.UnaryExpr); ok && address.Op == token.AND {
-				argument = ast.Unparen(address.X)
-			}
-			if buffer := c.bufferObject(argument); buffer != nil {
-				c.writers[writer] = buffer
-				return
-			}
+		buffer := c.wrappedBuffer(value)
+		if buffer == nil && len(c.writers[writer]) == 0 {
+			return
 		}
+		// A reassignment that wraps no buffer ends the earlier binding.
+		c.writers[writer] = append(
+			c.writers[writer],
+			writerBinding{position: identifier.Pos(), buffer: buffer},
+		)
 	}
 	ast.Inspect(
 		body,
@@ -190,6 +216,60 @@ func (c *finalizeOrderChecker) collectWriters(body *ast.BlockStmt) {
 			return true
 		},
 	)
+}
+
+// wrappedBuffer returns the local buffer that a constructor call writes
+// into: an argument naming the buffer or its address, passed for a parameter
+// whose type has a Write method.
+func (c *finalizeOrderChecker) wrappedBuffer(value ast.Expr) types.Object {
+	call, _ := ast.Unparen(value).(*ast.CallExpr)
+	if call == nil {
+		return nil
+	}
+	signature, _ := c.info.TypeOf(call.Fun).(*types.Signature)
+	if signature == nil {
+		return nil
+	}
+	for index, argument := range call.Args {
+		parameter := parameterType(signature, index)
+		if parameter == nil || !hasWriteMethod(parameter) {
+			continue
+		}
+		argument = ast.Unparen(argument)
+		if address, ok := argument.(*ast.UnaryExpr); ok && address.Op == token.AND {
+			argument = ast.Unparen(address.X)
+		}
+		if buffer := c.bufferObject(argument); buffer != nil {
+			return buffer
+		}
+	}
+	return nil
+}
+
+// parameterType returns the type of the parameter that receives the
+// argument at index, using the element type for a variadic parameter.
+func parameterType(signature *types.Signature, index int) types.Type {
+	parameters := signature.Params()
+	if parameters.Len() == 0 {
+		return nil
+	}
+	if signature.Variadic() && index >= parameters.Len() - 1 {
+		slice, _ := parameters.At(parameters.Len() - 1).Type().(*types.Slice)
+		if slice == nil {
+			return nil
+		}
+		return slice.Elem()
+	}
+	if index >= parameters.Len() {
+		return nil
+	}
+	return parameters.At(index).Type()
+}
+
+func hasWriteMethod(type_ types.Type) bool {
+	object, _, _ := types.LookupFieldOrMethod(type_, true, nil, "Write")
+	_, method := object.(*types.Func)
+	return method
 }
 
 // bufferObject returns the local variable when the expression names a
@@ -222,7 +302,9 @@ func (c *finalizeOrderChecker) misordered(operands []ast.Expr) []misorderedRead 
 			buffer := c.bufferObject(read.receiver)
 			for _, later := range operands[index + 1:] {
 				for _, finalize := range c.finalizers(later) {
-					if c.writers[finalize.writer] == buffer {
+					if buffer != nil &&
+						c.bufferAt(finalize.writer, finalize.call.Pos()) ==
+							buffer {
 						pairs = append(
 							pairs,
 							misorderedRead{
@@ -307,8 +389,8 @@ func (c *finalizeOrderChecker) finalizers(expression ast.Expr) []writerFinalize 
 					return true
 				}
 				writer := c.info.ObjectOf(identifier)
-				if _, found := c.writers[writer];
-					found && c.info.Selections[selector] != nil {
+				if len(c.writers[writer]) != 0 &&
+					c.info.Selections[selector] != nil {
 					calls = append(
 						calls,
 						writerFinalize{call: value, writer: writer},

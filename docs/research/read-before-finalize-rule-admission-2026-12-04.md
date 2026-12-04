@@ -2,8 +2,9 @@
 
 ## Defect
 
-Go evaluates the operands of a return statement, an assignment, and a call
-from left to right:
+Go evaluates the function and method calls in a return statement, an
+assignment, a declaration, a call's arguments, and a composite literal in
+source order:
 
 ```go
 var buf bytes.Buffer
@@ -14,8 +15,8 @@ return buf.Bytes(), zw.Close()
 
 `buf.Bytes()` runs before `zw.Close()` writes the gzip footer into `buf`, so
 the caller gets a truncated stream. The same happens with a `bufio.Writer`
-whose last bytes are still buffered and a `zip.Writer` whose central directory
-is written on `Close`. This is the Go form of clippy's
+whose last bytes are still buffered and a `zip.Writer` whose central
+directory is written on `Close`. This is the Go form of clippy's
 `mixed_read_write_in_expression`, ranked fourth in the
 [strict rules survey](strict-rules-survey-2026-12-03.md).
 
@@ -29,20 +30,29 @@ finalize.
 ## Contract
 
 The rule records local variables assigned, in the same function, the result
-of a call that takes a local `bytes.Buffer` or `strings.Builder` variable, a
-pointer to one, or its address as an argument. It reports a `Bytes`, `String`,
-or `Len` call on such a buffer when it appears in an operand of a return
-statement, an assignment's right-hand side, or a call's argument list, and a
-later operand of the same list calls `Close` or `Flush` on a writer recorded
-for that buffer. The diagnostic relates the finalize call.
+of a call that passes a local `bytes.Buffer` or `strings.Builder` variable, a
+pointer to one, or its address for a parameter whose type has a `Write`
+method, so readers built over a buffer do not count. Each assignment is kept
+in source order, and a finalize uses the writer's last assignment before it.
+The rule reports a `Bytes`, `String`, or `Len` call on such a buffer when it
+appears in an operand of a return statement, an assignment's right-hand side,
+a `var` declaration's values, a call's argument list, or a composite
+literal's elements, and a later operand of the same list calls `Close` or
+`Flush` on a writer of that buffer. Both sides are calls, which Go evaluates
+in source order. The diagnostic relates the first such finalize call, and
+each read is reported once.
 
 ## Near Misses
 
 These do not report, and each has a fixture: closing in an earlier statement;
 finalizing before the read in the same list; reading another buffer;
 `Close` on an unrelated value; package-level and field buffers; a writer over
-an `io.Writer` parameter; a finalize inside a function literal; and a read
-stored in an earlier statement.
+an `io.Writer` parameter; a finalize inside a function literal; a read stored
+in an earlier statement; a gzip reader and `io.NopCloser` over the buffer;
+and a writer reassigned to another buffer before the statement. Positive
+fixtures also cover `var` declarations, deferred calls, composite literals,
+function literals, two-result constructors, two writers over one buffer, and
+a writer read before its later reassignment.
 
 ## False-Positive Boundary
 

@@ -7219,11 +7219,12 @@ return fmt.Errorf("serve: %w", err)
 
 detects buffer reads evaluated before the writer filling the buffer is closed or flushed
 
-Go evaluates the operands of a return statement, an assignment, and a call from left to right. In
-return buf.Bytes(), w.Close(), where w was created over buf, buf.Bytes() runs before Close writes
-its trailer or flushes its pending output into buf, so the caller gets truncated data: a gzip stream
-without its footer, a CSV or bufio writer without its last buffered bytes, or a zip archive without
-its central directory. Close or flush the writer first and read the buffer afterwards.
+Go evaluates the function and method calls in a return statement, an assignment, a declaration, a
+call's arguments, or a composite literal in source order. In return buf.Bytes(), w.Close(), where w
+was created over buf, buf.Bytes() runs before Close writes its trailer or flushes its pending output
+into buf, so the caller gets truncated data: a gzip stream without its footer, a bufio writer
+without its last buffered bytes, or a zip archive without its central directory. Close or flush the
+writer first and read the buffer afterwards.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -7246,13 +7247,14 @@ None.
 
 ### Known limitations
 
-- A writer counts as filling a buffer when it is assigned, in the same function, the result of a
-  call that takes the buffer variable or its address as an argument; writers built in other
-  functions, stored in fields, or wrapped more than once are not followed.
+- A writer counts as filling a buffer when it is assigned, earlier in the same function, the result
+  of a call that takes the buffer variable or its address as an argument for a parameter with a
+  Write method; readers built over a buffer do not count, and writers built in other functions,
+  stored in fields, or wrapped more than once are not followed.
 - The buffer must be a local bytes.Buffer or strings.Builder variable, or a pointer to one, and the
   read a direct Bytes, String, or Len call on it.
-- Only operands of one return statement, one assignment, or one call's argument list are compared; a
-  read in an earlier statement is not reported.
+- Only operands of one return statement, assignment, var declaration, call argument list, or
+  composite literal are compared; a read in an earlier statement is not reported.
 - No fix is offered because reordering may change how the finalize error is handled.
 
 ### Example: Close the writer before reading the buffer

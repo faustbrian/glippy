@@ -54,6 +54,49 @@ func nested(data []byte) error {
 }
 
 func store([]byte, error) error { return nil }
+
+type result struct {
+	data []byte
+	err error
+}
+
+func shapes(data []byte) (*result, error) {
+	var buf bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&buf, 9)
+	if err != nil {
+		return nil, err
+	}
+	var out, closeErr = buf.Bytes(), zw.Close()
+	_, _ = out, closeErr
+	defer log(buf.Len(), zw.Close())
+	return &result{data: buf.Bytes(), err: zw.Close()}, nil
+}
+
+func log(int, error) {}
+
+func literal() func() ([]byte, error) {
+	return func() ([]byte, error) {
+		var buf bytes.Buffer
+		zw := gzip.NewWriter(&buf)
+		return buf.Bytes(), zw.Close()
+	}
+}
+
+func twoWriters() ([]byte, error, error) {
+	var buf bytes.Buffer
+	first := gzip.NewWriter(&buf)
+	second := bufio.NewWriter(&buf)
+	return buf.Bytes(), first.Close(), second.Flush()
+}
+
+func reused() ([]byte, error) {
+	var a, b bytes.Buffer
+	w := gzip.NewWriter(&a)
+	x, err := a.Bytes(), w.Close()
+	w = gzip.NewWriter(&b)
+	_, _ = x, err
+	return b.Bytes(), nil
+}
 `
 	result := runOnePedanticRule(t, "read-before-finalize", input)
 	want := [][2]string{
@@ -61,13 +104,36 @@ func store([]byte, error) error { return nil }
 		{"return buf.String(), writer.Close()", "buf.String()"},
 		{"n, err := builder.Len(), w.Flush()", "builder.Len()"},
 		{"return store(buf.Bytes(), zw.Close())", "buf.Bytes()"},
+		{"var out, closeErr = buf.Bytes(), zw.Close()", "buf.Bytes()"},
+		{"defer log(buf.Len(), zw.Close())", "buf.Len()"},
+		{"return &result{data: buf.Bytes(), err: zw.Close()}", "buf.Bytes()"},
+		{"\t\treturn buf.Bytes(), zw.Close()", "buf.Bytes()"},
+		{"return buf.Bytes(), first.Close(), second.Flush()", "buf.Bytes()"},
+		{"x, err := a.Bytes(), w.Close()", "a.Bytes()"},
 	}
-	related := []string{"zw.Close()", "writer.Close()", "w.Flush()", "zw.Close()"}
+	related := []string{
+		"zw.Close()",
+		"writer.Close()",
+		"w.Flush()",
+		"zw.Close()",
+		"zw.Close()",
+		"zw.Close()",
+		"zw.Close()",
+		"zw.Close()",
+		"first.Close()",
+		"w.Close()",
+	}
 	messages := []string{
 		"buf is read before zw finishes writing into it",
 		"buf is read before writer finishes writing into it",
 		"builder is read before w finishes writing into it",
 		"buf is read before zw finishes writing into it",
+		"buf is read before zw finishes writing into it",
+		"buf is read before zw finishes writing into it",
+		"buf is read before zw finishes writing into it",
+		"buf is read before zw finishes writing into it",
+		"buf is read before first finishes writing into it",
+		"a is read before w finishes writing into it",
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -105,6 +171,7 @@ func TestReadBeforeFinalizeIgnoresOrderedAndUnrelatedShapes(t *testing.T) {
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"io"
 )
 
@@ -163,6 +230,23 @@ func closure(data []byte) ([]byte, func() error) {
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
 	return buf.Bytes(), func() error { return zw.Close() }
+}
+
+func reader(data []byte) (int, error) {
+	buf := bytes.NewBuffer(data)
+	zr, err := gzip.NewReader(buf)
+	if err != nil {
+		return 0, err
+	}
+	nop := io.NopCloser(buf)
+	return buf.Len(), errors.Join(zr.Close(), nop.Close())
+}
+
+func reassignedWriter(data []byte) ([]byte, error) {
+	var a, b bytes.Buffer
+	w := gzip.NewWriter(&a)
+	w = gzip.NewWriter(&b)
+	return a.Bytes(), w.Close()
 }
 
 func separateStatements(data []byte) ([]byte, error) {
