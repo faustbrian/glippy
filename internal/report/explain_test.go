@@ -237,7 +237,8 @@ func TestRenderRuleTextUsesCanonicalMetadata(t *testing.T) {
 		"effect facts: not required\n" +
 		"generated files: excluded\n" +
 		"type-error packages: not applicable\n" +
-		"categories: correctness\n\n" +
+		"categories: correctness\n" +
+		"target matrix: union\n\n" +
 		"fixes:\n" +
 		"  rewrite [safe]: replace the ignored call\n\n" +
 		"configuration:\n" +
@@ -301,6 +302,10 @@ func TestRenderRuleCatalogMarkdownUsesCanonicalMetadataAndIDOrder(t *testing.T) 
 				Categories: []rules.Category{
 					rules.CategoryCorrectness,
 					rules.CategorySafety,
+				},
+				TargetMatrix: rules.TargetMatrixMerge{
+					Intersect: true,
+					PackageMessageKeys: []string{"unmatched", "unresolved"},
 				},
 				Fixes: []rules.FixMetadata{
 					{
@@ -380,6 +385,7 @@ The first rule exercises every documented metadata section.
 - Effect facts: not required
 - Generated files: included
 - Type-error packages: included
+- Target matrix: intersection (per package: unmatched, unresolved)
 - Categories: ` +
 		"`correctness`, `safety`" +
 		`
@@ -453,6 +459,7 @@ The later rule has no fixes or options.
 - Effect facts: not required
 - Generated files: excluded
 - Type-error packages: not applicable
+- Target matrix: union
 - Categories: ` +
 		"`migration`" +
 		`
@@ -673,5 +680,55 @@ func TestRenderRuleCatalogMarkdownLinksPolicyRulesToGitHubHeadingIDs(t *testing.
 	}
 	if anchor := report.RuleDocumentationAnchor("nil-error-wrap"); anchor != "nil-error-wrap" {
 		t.Fatalf("RuleDocumentationAnchor(native) = %q", anchor)
+	}
+}
+
+func TestRenderRuleJSONIncludesTargetMatrixMerge(t *testing.T) {
+	t.Parallel()
+
+	metadata := rules.Metadata{
+		ID: "matrix-rule",
+		Summary: "reports unused code",
+		Documentation: "Reports code no target uses.",
+		DefaultSeverity: rules.SeverityWarn,
+		Presets: []rules.Preset{rules.PresetCorrectness},
+		MinimumGoVersion: "1.22",
+		Requirement: rules.RequireTypes,
+		Categories: []rules.Category{rules.CategoryMaintainability},
+		TargetMatrix: rules.TargetMatrixMerge{
+			Intersect: true,
+			PackageMessageKeys: []string{"unmatched-root"},
+		},
+		Examples: []rules.Example{
+			{Incorrect: "func unused() {}", Correct: "func used() {}"},
+		},
+	}
+	registry, err := rules.NewRegistry(packageDocumentedRule{metadata: metadata})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, found, err := report.RenderRuleJSON(registry, "matrix-rule")
+	want := `"target_matrix": {
+      "merge": "intersection",
+      "package_message_keys": [
+        "unmatched-root"
+      ]
+    },`
+	if err != nil || !found || !strings.Contains(string(encoded), want) {
+		t.Fatalf("RenderRuleJSON() = %s, %t, %v", encoded, found, err)
+	}
+	metadata.ID = "union-rule"
+	metadata.TargetMatrix = rules.TargetMatrixMerge{}
+	registry, err = rules.NewRegistry(packageDocumentedRule{metadata: metadata})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, found, err = report.RenderRuleJSON(registry, "union-rule")
+	want = `"target_matrix": {
+      "merge": "union",
+      "package_message_keys": []
+    },`
+	if err != nil || !found || !strings.Contains(string(encoded), want) {
+		t.Fatalf("RenderRuleJSON() = %s, %t, %v", encoded, found, err)
 	}
 }
