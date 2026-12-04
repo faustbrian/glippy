@@ -324,6 +324,13 @@ func runNativePackageRules(
 	}
 	diagnostics := make([]rules.Diagnostic, 0)
 	dependencyViews := make(map[*packages.Package][]rules.PackageDependency)
+	testVariants := make(map[string]*packages.Package)
+	for _, pkg := range packages_ {
+		if pkg.ForTest != "" && pkg.PkgPath == pkg.ForTest {
+			testVariants[pkg.PkgPath] = pkg
+		}
+	}
+	testVariantViews := make(map[*packages.Package]rules.PackageDependency)
 	for _, active := range activeRules {
 		for _, pkg := range packages_ {
 			if err := ctx.Err(); err != nil {
@@ -385,6 +392,18 @@ func runNativePackageRules(
 				dependencies,
 				active.options,
 			)
+			if variant := testVariants[pkg.PkgPath];
+				pkg.ForTest == "" && variant != nil {
+				view, found := testVariantViews[variant]
+				if !found {
+					view, err = packageDependencyView(variant, sources)
+					if err != nil {
+						return nil, err
+					}
+					testVariantViews[variant] = view
+				}
+				ruleContext = ruleContext.WithTestVariant(view)
+			}
 			ruleStarted := beginStatisticsMeasurement(statisticsFromContext(ctx))
 			findings, err := active.rule.RunPackage(ruleContext)
 			statisticsFromContext(
@@ -461,46 +480,53 @@ func packageDependencies(
 		if pkg == root {
 			return nil
 		}
-		if pkg.Fset == nil ||
-			pkg.Types == nil ||
-			pkg.TypesInfo == nil ||
-			pkg.TypesSizes == nil {
-			return fmt.Errorf(
-				"typed dependency %q is missing required type information",
-				pkg.ID,
-			)
-		}
-		files, err := packageSyntaxFiles(pkg, sources)
+		view, err := packageDependencyView(pkg, sources)
 		if err != nil {
 			return err
 		}
-		packageFiles := make([]rules.PackageFile, len(files))
-		for index, file := range files {
-			packageFiles[index] = rules.NewPackageFile(
-				file.source,
-				file.syntax,
-				pkg.Fset,
-				false,
-			)
-		}
-		result = append(
-			result,
-			rules.NewPackageDependency(
-				pkg.Fset,
-				pkg.ID,
-				pkg.Types,
-				pkg.TypesInfo,
-				pkg.TypesSizes,
-				pkg.IllTyped,
-				packageFiles,
-			),
-		)
+		result = append(result, view)
 		return nil
 	}
 	if err := visit(root); err != nil {
 		return nil, err
 	}
 	return result, nil
+}
+
+// packageDependencyView builds one read-only, non-target view of a typed
+// package for rules that inspect a package other than the one they report on.
+func packageDependencyView(
+	pkg *packages.Package,
+	sources PackageSourceSet,
+) (rules.PackageDependency, error) {
+	if pkg.Fset == nil || pkg.Types == nil || pkg.TypesInfo == nil || pkg.TypesSizes == nil {
+		return rules.PackageDependency{}, fmt.Errorf(
+			"typed dependency %q is missing required type information",
+			pkg.ID,
+		)
+	}
+	files, err := packageSyntaxFiles(pkg, sources)
+	if err != nil {
+		return rules.PackageDependency{}, err
+	}
+	packageFiles := make([]rules.PackageFile, len(files))
+	for index, file := range files {
+		packageFiles[index] = rules.NewPackageFile(
+			file.source,
+			file.syntax,
+			pkg.Fset,
+			false,
+		)
+	}
+	return rules.NewPackageDependency(
+		pkg.Fset,
+		pkg.ID,
+		pkg.Types,
+		pkg.TypesInfo,
+		pkg.TypesSizes,
+		pkg.IllTyped,
+		packageFiles,
+	), nil
 }
 
 func packageSyntaxFiles(

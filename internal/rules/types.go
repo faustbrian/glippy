@@ -337,6 +337,7 @@ type PackageContext struct {
 	illTyped bool
 	files []PackageFile
 	dependencies []PackageDependency
+	testVariant *PackageDependency
 	options OptionSet
 	contextID *packageContextID
 }
@@ -599,6 +600,30 @@ func (c *PackageContext) Sizes() types.Sizes {
 		return nil
 	}
 	return c.sizes
+}
+
+// WithTestVariant returns a copy of the context that also exposes the
+// package's in-package test variant. The copy keeps this context's target
+// files, so findings still report only against the package's own files.
+func (c *PackageContext) WithTestVariant(variant PackageDependency) *PackageContext {
+	if c == nil {
+		return nil
+	}
+	copied := *c
+	copied.testVariant = &variant
+	return &copied
+}
+
+// TestVariant returns the in-package test variant, which type-checks the
+// package's files together with its internal _test.go files, when the load
+// included tests. Every view it returns is read-only and has no target files.
+func (c *PackageContext) TestVariant() (PackageDependency, bool) {
+	if c == nil || c.testVariant == nil {
+		return PackageDependency{}, false
+	}
+	variant := *c.testVariant
+	variant.files = slices.Clone(variant.files)
+	return variant, true
 }
 
 // FileSet returns the shared read-only package position mapping.
