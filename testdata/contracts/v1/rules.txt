@@ -50,6 +50,7 @@ errors-as-target	default=warn	presets=correctness	tier=types	fixes=none
 errors-is-arguments	default=warn	presets=suspicious	tier=types	fixes=none
 exact-suffix-as-cutset	default=warn	presets=nursery	tier=types	fixes=unsafe
 excessive-nesting	default=warn	presets=complexity	tier=syntax	fixes=none
+exec-command-shell-string	default=warn	presets=suspicious	tier=types	fixes=none
 exec-pipe-run	default=warn	presets=correctness	tier=types	fixes=none
 exit-after-defer	default=warn	presets=suspicious	tier=control-flow	fixes=none
 exported-api-documentation	default=warn	presets=restriction	tier=syntax	fixes=none
@@ -82,13 +83,17 @@ integer-division-before-conversion	default=warn	presets=suspicious	tier=types	fi
 invalid-binary-write	default=warn	presets=correctness	tier=types	fixes=none
 invalid-build-constraint	default=warn	presets=correctness	tier=syntax	fixes=none
 invalid-directive	default=warn	presets=correctness	tier=syntax	fixes=none
+invalid-listen-address	default=warn	presets=suspicious	tier=types	fixes=none
 invalid-random-bound	default=warn	presets=correctness	tier=types	fixes=none
 invalid-regexp	default=warn	presets=correctness	tier=types	fixes=none
 invalid-slog-arguments	default=warn	presets=correctness	tier=types	fixes=none
 invalid-strconv-argument	default=warn	presets=correctness	tier=types	fixes=none
 invalid-struct-tag	default=warn	presets=correctness	tier=types	fixes=none
+invalid-template	default=warn	presets=suspicious	tier=types	fixes=none
 invalid-test-signature	default=warn	presets=correctness	tier=types	fixes=none
+invalid-time-parse-layout	default=warn	presets=suspicious	tier=types	fixes=none
 invalid-unmarshal-target	default=warn	presets=correctness	tier=types	fixes=none
+invalid-url	default=warn	presets=suspicious	tier=types	fixes=none
 legacy-octal-literal	default=warn	presets=style	tier=syntax	fixes=safe
 lifecycle/cleanup-ownership	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/lock-across-call	default=warn	presets=policy	tier=types	fixes=none
@@ -169,6 +174,7 @@ string-rune-truncation	default=warn	presets=nursery	tier=types	fixes=none
 subsumed-condition	default=warn	presets=suspicious	tier=types	fixes=none
 suspicious-range	default=warn	presets=suspicious	tier=types	fixes=none
 suspicious-string-conversion	default=warn	presets=suspicious	tier=types	fixes=suggestion
+swapped-seek-arguments	default=warn	presets=suspicious	tier=types	fixes=suggestion
 sync-pool-non-pointer	default=warn	presets=performance	tier=types	fixes=none
 test-context-not-t-context	default=warn	presets=pedantic	tier=types	fixes=none
 test-failure-omits-value	default=warn	presets=pedantic	tier=types	fixes=none
