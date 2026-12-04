@@ -258,6 +258,7 @@ the documented compatibility policy.
 - [unreachable-code](#unreachable-code)
 - [unreachable-from-main](#unreachable-from-main)
 - [unsafe-host-port](#unsafe-host-port)
+- [unsupported-marshal](#unsupported-marshal)
 - [unused-identifier](#unused-identifier)
 - [unused-interface-or-generic](#unused-interface-or-generic)
 - [unused-result](#unused-result)
@@ -14645,6 +14646,65 @@ net.Dial("tcp", fmt.Sprintf("%s:%d", host, port))
 
 ```go
 net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+```
+
+## unsupported-marshal
+
+detects json and xml encoding of channels, functions, and other unsupported types
+
+encoding/json and encoding/xml cannot encode channels, functions, complex numbers, and, for json,
+maps whose keys are neither basic types nor text marshalers. Passing a value that is or reaches such
+a type through exported fields returns an error at run time every time. Staticcheck reports the same
+mistake as SA1026, and this rule follows its static model of both encoders: field visibility, tags,
+embedding, Marshaler and TextMarshaler implementations, and pointer receivers that only apply to
+addressable values.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct calls to json.Marshal, json.MarshalIndent, xml.Marshal, xml.MarshalIndent, and the
+  Encode methods of json.Encoder and xml.Encoder are checked, on the static type of the argument.
+- An argument of interface type is not checked, because its dynamic type is unknown.
+- For xml, struct tag errors that encoding/xml would report are not reported here; go vet's
+  structtag check covers them.
+
+### Example: Exclude fields that cannot be encoded
+
+**Incorrect**
+
+```go
+type Job struct {
+	Done chan struct{}
+}
+json.Marshal(job)
+```
+
+**Correct**
+
+```go
+type Job struct {
+	Done chan struct{} `json:"-"`
+}
+json.Marshal(job)
 ```
 
 ## unused-identifier
