@@ -421,7 +421,7 @@ reusable `go-*` modules.
 
 | Rank | Candidate | Clippy source | Group | Estimated hits |
 | ---: | --- | --- | --- | --- |
-| 1 | `regexp-compile-in-loop` exit-path precision | `regex_creation_in_loops` | performance | 0 |
+| 1 | `regexp-compile-in-loop` exit-path precision | `regex_creation_in_loops` | performance | 0; done, see [record](research/regexp-compile-in-loop-exit-paths-2026-12-04.md) |
 | 2 | `case-folded-literal-mismatch` | `match_str_case_mismatch` | correctness | 0 of 86 case-folded comparisons; admitted to suspicious, see [record](research/case-folded-literal-mismatch-rule-admission-2026-12-04.md) |
 | 3 | `mismatched-bit-width` | `mismatched_bit_width_type` | suspicious | 0 |
 | 4 | `manual-hypot` | `imprecise_flops` | suspicious | 0; admitted, see [record](research/manual-hypot-rule-admission-2026-12-04.md) |
