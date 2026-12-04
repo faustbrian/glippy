@@ -542,7 +542,8 @@ this order, with fixtures adapted from Staticcheck's own tests.
 | SA1001, SA1002, SA1005, SA1007, SA1013, SA1020 | invalid constant arguments | correctness | queued |
 | SA1011, SA1023, SA1025, SA1026 | misused standard APIs | correctness | queued |
 | SA3001 | benchmark `b.N` assignment | correctness | queued |
-| SA4001, SA4008, SA4013, SA4015, SA4024, SA4028, SA4032, SA9004 | dead logic and typos | correctness or suspicious | queued |
+| SA4001, SA4008, SA4013, SA4015, SA4032, SA9004 | dead logic and typos | correctness or suspicious | queued |
+| SA4024, SA4028 | `tautological-comparison` | suspicious | covered, see [record](research/tautological-comparison-rule-admission-2026-12-04.md) |
 | SA4009, SA4017 | overwritten argument, discarded pure result | correctness | waits for purity facts |
 | ST1008, ST1011, ST1013, ST1018 | style checks | style | queued |
 
