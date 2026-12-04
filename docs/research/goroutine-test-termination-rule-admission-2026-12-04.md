@@ -23,9 +23,12 @@ of the Staticcheck catch-up for DEVELOP-6521.
 
 ## Existing Coverage
 
-`testing-goroutine-call` wraps the go vet testinggoroutine analyzer. It only
-looks at `go` statements inside function declarations that have a parameter
-written as `*testing.T` or `*testing.B`, and only at calls of the form
+`testing-goroutine-call` wraps the go vet testinggoroutine analyzer. It runs
+only in packages that import `testing`. It looks at `go` statements inside
+function declarations that have a parameter written as `*testing.T` or
+`*testing.B`, and at `go` statements outside any function declaration, such
+as in a package-level function literal. It reads the started function only
+when it can resolve it from syntax, and reports only calls of the form
 `x.Fatal()` with `x` a variable. On Staticcheck's own SA2002 testdata, whose
 three positives sit in a function without parameters, it reports nothing. It
 also misses fuzz targets (`*testing.F`), helpers and suite methods, and

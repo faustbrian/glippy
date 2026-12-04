@@ -47,7 +47,12 @@ func (goroutineTestTerminationRule) Metadata() Metadata {
 }
 
 func (goroutineTestTerminationRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
-	if ctx == nil || ctx.Function() == nil || ctx.Syntax() == nil || ctx.Info() == nil {
+	if ctx == nil ||
+		ctx.Function() == nil ||
+		ctx.Syntax() == nil ||
+		ctx.Info() == nil ||
+		ctx.Package() == nil ||
+		ctx.SSAPackage() == nil {
 		return nil, fmt.Errorf("goroutine-test-termination requires a complete SSA context")
 	}
 	vetScans := importsTesting(ctx.Package()) && testingGoroutineVetScans(ctx.Function())

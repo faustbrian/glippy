@@ -478,6 +478,10 @@ func TestGoroutineTestTerminationAndVetReportEachMistakeOnce(t *testing.T) {
 			"func TestA(t *testing.T) {\n\tvar fn = func() { t.Fatal() }\n\tgo fn()\n}\n",
 			"testing-goroutine-call",
 		},
+		"nested": {
+			"func TestA(t *testing.T) {\n\ts := &suite{t: t}\n\tgo s.run()\n}\n\nfunc (s *suite) run() {\n\tt := s.t\n\tgo func() { t.Fatal() }()\n}\n",
+			"both",
+		},
 		"package": {
 			"var start = func(t *testing.T) {\n\tgo func() { t.Fatal() }()\n}\n",
 			"testing-goroutine-call",
@@ -556,6 +560,13 @@ func TestGoroutineTestTerminationAndVetReportEachMistakeOnce(t *testing.T) {
 					"go func() { t.Fatal() }()",
 				) {
 				t.Fatalf("caller diagnostics = %#v", file.Diagnostics)
+			}
+		case "nested":
+			// Known limitation: the vet analyzer follows run and reads its nested
+			// goroutine, so both rules report this one mistake.
+			if len(file.Diagnostics) != 2 ||
+				file.Diagnostics[0].RuleID == file.Diagnostics[1].RuleID {
+				t.Fatalf("nested diagnostics = %#v", file.Diagnostics)
 			}
 		default:
 			if len(file.Diagnostics) != 1 ||
