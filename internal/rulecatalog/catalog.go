@@ -70,6 +70,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewLockHeldAcrossBlockingCallRule(),
 		rules.NewLockNotReleasedRule(),
 		rules.NewUnlockWithoutLockRule(),
+		rules.NewLogAndReturnErrorRule(),
 		rules.NewLoopCaptureRule(),
 		rules.NewManualBitLengthRule(),
 		rules.NewManualHypotRule(),
