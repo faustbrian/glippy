@@ -97,7 +97,8 @@ that names `jobs`, and nested counting loops reported once.
 Every report is a fixed pool. A pool is a valid design where workers hold
 expensive per-worker state, such as a connection, or must preserve a
 per-worker order; those need a reasoned suppression. Pools started through
-methods or helpers of other packages are not found.
+methods, helpers of other packages, `sync.WaitGroup.Go`, or
+`errgroup.Group.Go` are not found.
 
 ## Preset
 
