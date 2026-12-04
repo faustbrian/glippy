@@ -93,6 +93,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewHTTPStatusLiteralRule(),
 		rules.NewInvisibleCharacterLiteralRule(),
 		rules.NewInvalidUTF8CutsetRule(),
+		rules.NewUnsupportedMarshalRule(),
 		rules.NewWriterModifiesBufferRule(),
 		rules.NewTimerResetResultRule(),
 		rules.NewInvalidTemplateRule(),
