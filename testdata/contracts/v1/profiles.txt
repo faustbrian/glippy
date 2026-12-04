@@ -270,9 +270,11 @@ rule nil-map-write: warn (profile strict)
 rule nilness: warn (profile strict)
 rule non-octal-file-mode: warn (profile strict)
 rule non-slice-sort: warn (profile strict)
+rule numcpu-parallelism: warn (profile strict)
 rule overlapping-encoder-slices: warn (profile strict)
 rule oversized-shift: warn (profile strict)
 rule overwritten-error: warn (profile strict)
+rule pooled-value-escape: warn (profile strict)
 rule printf-arguments: warn (profile strict)
 rule redundant-bool-comparison: warn (profile strict)
 rule redundant-full-slice: warn (profile strict)
@@ -280,6 +282,7 @@ rule regexp-compile-in-loop: warn (profile strict)
 rule resource-not-closed: warn (profile strict)
 rule self-assignment: warn (profile strict)
 rule shadowed-error: warn (profile strict)
+rule shutdown-with-done-context: warn (profile strict)
 rule sql-transaction-not-completed: warn (profile strict)
 rule sql-transaction-used-after-completion: warn (profile strict)
 rule standard-library-version: warn (profile strict)
@@ -291,6 +294,7 @@ rule sync-pool-non-pointer: warn (profile strict)
 rule testing-goroutine-call: warn (profile strict)
 rule time-duration-unit: warn (profile strict)
 rule time-layout: warn (profile strict)
+rule timer-channel-len: warn (profile strict)
 rule too-many-lines: warn (profile strict)
   option maximum=100
   option include-tests=false
@@ -317,8 +321,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/108
-type errors: enabled rules eligible=5/108
+generated files: readable; writes refused; enabled rules eligible=0/112
+type errors: enabled rules eligible=5/112
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -362,6 +366,7 @@ rule deferred-time-since: warn (profile pedantic)
 rule discarded-error: warn (profile pedantic)
   option include-tests=false
 rule duplicate-condition: warn (profile pedantic)
+rule embedded-mutex: warn (profile pedantic)
 rule empty-branch: warn (profile pedantic)
 rule empty-deprecation-notice: warn (profile pedantic)
 rule errors-as-target: warn (profile pedantic)
@@ -420,9 +425,11 @@ rule nil-map-write: warn (profile pedantic)
 rule nilness: warn (profile pedantic)
 rule non-octal-file-mode: warn (profile pedantic)
 rule non-slice-sort: warn (profile pedantic)
+rule numcpu-parallelism: warn (profile pedantic)
 rule overlapping-encoder-slices: warn (profile pedantic)
 rule oversized-shift: warn (profile pedantic)
 rule overwritten-error: warn (profile pedantic)
+rule pooled-value-escape: warn (profile pedantic)
 rule printf-arguments: warn (profile pedantic)
 rule redundant-bool-comparison: warn (profile pedantic)
 rule redundant-closure: warn (profile pedantic)
@@ -434,6 +441,8 @@ rule regexp-compile-in-loop: warn (profile pedantic)
 rule resource-not-closed: warn (profile pedantic)
 rule self-assignment: warn (profile pedantic)
 rule shadowed-error: warn (profile pedantic)
+rule shadowed-predeclared: warn (profile pedantic)
+rule shutdown-with-done-context: warn (profile pedantic)
 rule sql-transaction-not-completed: warn (profile pedantic)
 rule sql-transaction-used-after-completion: warn (profile pedantic)
 rule standard-library-version: warn (profile pedantic)
@@ -449,6 +458,7 @@ rule time-duration-unit: warn (profile pedantic)
 rule time-layout: warn (profile pedantic)
 rule time-since: warn (profile pedantic)
 rule time-until: warn (profile pedantic)
+rule timer-channel-len: warn (profile pedantic)
 rule too-many-lines: warn (profile pedantic)
   option maximum=100
   option include-tests=false
@@ -478,8 +488,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/128
-type errors: enabled rules eligible=5/128
+generated files: readable; writes refused; enabled rules eligible=0/134
+type errors: enabled rules eligible=5/134
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

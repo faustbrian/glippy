@@ -21,6 +21,7 @@ the documented compatibility policy.
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
 - [blank-error-discard](#blank-error-discard)
+- [blank-import-in-library](#blank-import-in-library)
 - [buffer-string-conversion](#buffer-string-conversion)
 - [busy-select-loop](#busy-select-loop)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
@@ -46,6 +47,7 @@ the documented compatibility policy.
 - [discarded-error](#discarded-error)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [duplicate-condition](#duplicate-condition)
+- [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-deprecation-notice](#empty-deprecation-notice)
 - [errors-as-target](#errors-as-target)
@@ -119,11 +121,13 @@ the documented compatibility policy.
 - [nilness](#nilness)
 - [non-octal-file-mode](#non-octal-file-mode)
 - [non-slice-sort](#non-slice-sort)
+- [numcpu-parallelism](#numcpu-parallelism)
 - [observability/dynamic-label-name](#observabilitydynamic-label-name)
 - [observability/high-cardinality-label](#observabilityhigh-cardinality-label)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
+- [pooled-value-escape](#pooled-value-escape)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
 - [redundant-bool-comparison](#redundant-bool-comparison)
@@ -141,11 +145,14 @@ the documented compatibility policy.
 - [security/sensitive-sink](#securitysensitive-sink)
 - [self-assignment](#self-assignment)
 - [shadowed-error](#shadowed-error)
+- [shadowed-predeclared](#shadowed-predeclared)
+- [shutdown-with-done-context](#shutdown-with-done-context)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
 - [standard-method-signature](#standard-method-signature)
 - [string-range-rune-conversion](#string-range-rune-conversion)
+- [string-rune-truncation](#string-rune-truncation)
 - [subsumed-condition](#subsumed-condition)
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
@@ -156,6 +163,7 @@ the documented compatibility policy.
 - [time-layout](#time-layout)
 - [time-since](#time-since)
 - [time-until](#time-until)
+- [timer-channel-len](#timer-channel-len)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
 - [too-many-results](#too-many-results)
@@ -839,6 +847,63 @@ _ = file.Close()
 
 ```go
 if err := file.Close(); err != nil { return err }
+```
+
+## blank-import-in-library
+
+forbids blank imports outside package main and tests
+
+A blank import exists only for the imported package's side effects, such as registering a database
+driver, image decoder, or codec. When a library package does it, every program that imports the
+library inherits that registration whether it wants it or not, and the dependency is invisible at
+the call site. Go Code Review Comments and the Google Go Style Guide keep blank imports in package
+main and in tests, so the program decides which side effects it links in. This restriction rule
+reports the remaining blank imports.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Package main and files whose base name ends in _test.go are allowed, as the guidance permits.
+- The blank import of embed, which //go:embed directives require, is always allowed.
+- A library that deliberately owns a registration, such as a driver adapter package, needs a
+  reasoned suppression.
+- No fix is offered because moving a registration to package main changes every program that relies
+  on it.
+
+### Example: Register the driver in package main
+
+**Incorrect**
+
+```go
+package store
+
+import _ "github.com/lib/pq"
+```
+
+**Correct**
+
+```go
+package main
+
+import _ "github.com/lib/pq"
 ```
 
 ## buffer-string-conversion
@@ -2153,6 +2218,63 @@ if ready { use() } else if ready { retry() }
 
 ```go
 if ready { use() } else if retryable { retry() }
+```
+
+## embedded-mutex
+
+detects structs that embed a mutex or hold one by pointer
+
+Embedding sync.Mutex or sync.RWMutex promotes Lock, Unlock, and their relatives into the struct's
+method set, so every caller can take or release the lock and the locking protocol becomes part of
+the type's API. A pointer field to a mutex is rarely needed, because the zero-value mutex is ready
+to use, and it lets copies of the struct share one lock or leaves a nil mutex that panics on first
+use. Keep the mutex in a named, non-pointer field and use the struct by pointer.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `struct-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only sync.Mutex and sync.RWMutex fields, directly or through an alias, are recognized; a struct
+  that embeds another type containing a mutex is not reported.
+- A pointer field that deliberately shares one lock between several values is reported and needs a
+  reasoned suppression.
+- No fix is offered because renaming an embedded field changes every promoted Lock and Unlock call.
+
+### Example: Keep the mutex in a named field
+
+**Incorrect**
+
+```go
+type Cache struct {
+	sync.Mutex
+	entries map[string]string
+}
+```
+
+**Correct**
+
+```go
+type Cache struct {
+	mu sync.Mutex
+	entries map[string]string
+}
 ```
 
 ## empty-branch
@@ -6128,6 +6250,66 @@ sort.Slice(&values, less)
 sort.Slice(values, less)
 ```
 
+## numcpu-parallelism
+
+detects runtime.NumCPU results that size worker pools, buffers, loops, or GOMAXPROCS
+
+runtime.NumCPU reports the processors visible to the process, not the CPU budget it may use. Since
+Go 1.25 the runtime sets GOMAXPROCS from the cgroup CPU limit, so in a container limited to two CPUs
+on a 32-core node runtime.GOMAXPROCS(0) returns 2 while runtime.NumCPU returns 32. Sizing worker
+counts, buffers, or loops from NumCPU then starts far more parallel work than the process can run,
+and passing it to runtime.GOMAXPROCS turns off the container-aware default. Effective Go sizes
+parallelism from runtime.GOMAXPROCS(0) to honor the user's resource request.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`, `value-spec`, `key-value-expr`, `call-expr`, `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `performance`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A runtime.NumCPU result is followed only through parentheses, conversions, the +, -, *, /, %, <<,
+  and >> operators, and the min and max builtins; a value stored in a variable first, or returned
+  from a helper, is not followed.
+- An assignment, variable declaration, or keyed composite-literal field counts as a worker count
+  only when the destination name contains worker, concurren, parallel, goroutine, pool, thread, or
+  procs, ignoring case, so a metric named that way is reported and a worker count named otherwise is
+  not.
+- Only <, <=, >, and >= loop conditions and range operands count as loop bounds; a != condition is
+  not reported, and a loop that walks per-CPU data is reported like any other loop bound.
+- Call arguments other than the sizes passed to make and the value passed to runtime.GOMAXPROCS are
+  not followed, so limits such as errgroup.Group.SetLimit and semaphore.NewWeighted are not
+  reported.
+- No fix is offered because replacing the value changes how much work the program starts.
+
+### Example: Size workers from GOMAXPROCS
+
+**Incorrect**
+
+```go
+config.Workers = runtime.NumCPU()
+```
+
+**Correct**
+
+```go
+config.Workers = runtime.GOMAXPROCS(0)
+```
+
 ## observability/dynamic-label-name
 
 Attacker-controlled metric label names create unbounded metric schemas and time series.
@@ -6413,6 +6595,78 @@ if err != nil { return err }
 value, err := first()
 if err != nil { return err }
 value, err = second()
+```
+
+## pooled-value-escape
+
+detects values used or returned after they are put back into a sync.Pool
+
+A value passed to (*sync.Pool).Put belongs to the pool: any goroutine may take it with Get, reset
+it, and overwrite it. Returning the pooled value, a slice of it, or the bytes of a pooled
+bytes.Buffer from a function that defers the Put hands the caller memory the pool already owns, and
+so does using the value after an immediate Put. The caller then reads data that a concurrent user of
+the pool can change at any moment, which is a use-after-free in all but name. Copy the data before
+the Put, for example with bytes.Clone or buf.String(), or return the value to the pool only after
+its last use.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a local variable passed directly to (*sync.Pool).Put is tracked, either in a defer statement,
+  in a top-level statement of a deferred function literal that no earlier statement can skip, or in
+  a statement of its own; parameters, named results, and variables a nested function literal assigns
+  or takes the address of are not tracked.
+- An alias is the pooled variable itself when it has a pointer, slice, or map type, a slice
+  expression or dereference of an alias, the result of Bytes or AvailableBuffer on a pooled
+  *bytes.Buffer, or a local variable that is only ever assigned aliases of the same pooled variable
+  after that variable's own assignments; other derived values, such as fields or method results of
+  other types, are not followed.
+- After a deferred Put, only return statements in the same block as the defer, or nested inside it,
+  are checked, and bare returns of named results are not; values stored elsewhere before the
+  function returns are not reported.
+- After an immediate Put, only the following statements of the same block are checked, up to the
+  first assignment of the pooled variable, a return, or a labeled statement; len and cap calls are
+  not uses.
+- No fix is offered because whether to copy the data or move the Put is a program decision.
+
+### Example: Copy the bytes before the deferred Put runs
+
+**Incorrect**
+
+```go
+buf := pool.Get().(*bytes.Buffer)
+defer pool.Put(buf)
+buf.Reset()
+buf.WriteString(value)
+return buf.Bytes()
+```
+
+**Correct**
+
+```go
+buf := pool.Get().(*bytes.Buffer)
+defer pool.Put(buf)
+buf.Reset()
+buf.WriteString(value)
+return bytes.Clone(buf.Bytes())
 ```
 
 ## printf-arguments
@@ -7406,6 +7660,120 @@ for { _, err = reader.Read(buf); if err != nil { break } }
 return err
 ```
 
+## shadowed-predeclared
+
+detects declarations that shadow a predeclared identifier
+
+A variable, constant, type, function, parameter, result, or import named after a predeclared
+identifier such as len, copy, max, error, or string hides that identifier for the rest of its scope.
+Later code that needs the builtin either fails to compile far from the declaration or, when the
+shadowing value happens to fit, silently uses the local instead. Renaming the declaration keeps the
+predeclared meaning available to every reader.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Every shadowing declaration is reported, whether or not the predeclared identifier is needed later
+  in its scope.
+- Struct fields, methods, interface methods, labels, and the receivers, type parameters, and
+  parameters of signatures without a body, such as function types and assembly-backed declarations,
+  are not reported, because they do not hide the predeclared identifier from any code.
+- No fix is offered because choosing a replacement name is a program decision.
+
+### Example: Rename a local that hides a builtin
+
+**Incorrect**
+
+```go
+max := limits.Max
+return min(value, max)
+```
+
+**Correct**
+
+```go
+limit := limits.Max
+return min(value, limit)
+```
+
+## shutdown-with-done-context
+
+detects Shutdown calls that receive an already canceled context
+
+Graceful shutdown usually starts when a signal context is canceled. Passing that same context, or
+one derived from it with context.WithTimeout, WithDeadline, WithCancel, their Cause forms, or
+WithValue, to a Shutdown method hands it a context that is already done, so http.Server.Shutdown and
+similar methods return context.Canceled at once instead of draining in-flight work. Build the
+shutdown context from context.Background or context.WithoutCancel with its own timeout.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Functions containing goto are skipped, and a function literal only inherits contexts the enclosing
+  function never reassigns, because the literal may run later.
+- A context counts as done only inside a select case that receives from its Done channel, after a
+  statement that receives from its Done channel in an enclosing block, or when it is derived from
+  such a context; other proofs of cancellation, such as an Err check, are not followed.
+- Only local variables and parameters are tracked, and not those whose address is taken or that a
+  function literal assigns; contexts stored in fields or package variables, or passed through helper
+  functions, are not followed.
+- Any method or function named Shutdown whose first parameter is a context.Context is checked.
+- No fix is offered because the shutdown timeout is a program decision.
+
+### Example: Give Shutdown a fresh context
+
+**Incorrect**
+
+```go
+<-ctx.Done()
+return server.Shutdown(ctx)
+```
+
+**Correct**
+
+```go
+<-ctx.Done()
+shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+defer cancel()
+return server.Shutdown(shutdownCtx)
+```
+
 ## sql-transaction-not-completed
 
 detects database transactions left without commit or rollback
@@ -7676,6 +8044,79 @@ for _, runeValue := range []rune(text) { use(runeValue) }
 
 ```go
 for _, runeValue := range text { use(runeValue) }
+```
+
+## string-rune-truncation
+
+detects strings truncated to a byte length that can split a UTF-8 character
+
+Slicing a string indexes bytes, not characters. Truncating a string to a maximum length with s[:n]
+after checking len(s) > n cuts at byte n, which can fall inside a multi-byte UTF-8 sequence and
+leave an invalid trailing byte sequence. The broken text then shows as replacement characters, fails
+validation in JSON, protocol, or database layers that require valid UTF-8, or is rejected by a
+carrier or partner API. Truncate at a rune boundary instead, for example by moving the cut back
+while !utf8.RuneStart(s[n]), or count runes when the limit is in characters.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only truncations guarded by a direct len(s) comparison with the same bound are recognized: s[:n]
+  or s[len(s)-n:] inside if len(s) > n, or after an if len(s) <= n that returns or branches, and
+  s[:min(n, len(s))].
+- The bound must be the same constant, variable, field path, or arithmetic over those in the guard
+  and the slice; values that only hold ASCII, such as dates or hexadecimal digests, are still
+  reported and need a reasoned suppression.
+- A truncation whose if body or following statements use the unicode/utf8 package or
+  strings.ToValidUTF8 is not reported, because it may repair the cut, and neither is one guarded by
+  an if whose initializer assigns a strings or bytes index result or whose condition checks that
+  s[n] is an ASCII byte.
+- A truncation that is only compared, as an operand of == or !=, a switch tag with constant cases,
+  or an argument of strings.EqualFold, HasPrefix, or HasSuffix, is not reported, because a split
+  character only makes the comparison false; other uses that validate the cut afterwards are still
+  reported.
+- Package-level initializers are not checked.
+- Scanning stops at the first assignment to the string, the bound, or a variable either is built
+  from; a repair in an enclosing statement list after a nested block is not seen.
+- No fix is offered because whether the limit counts bytes or characters is a program decision.
+
+### Example: Cut at a rune boundary
+
+**Incorrect**
+
+```go
+if len(name) > maxName {
+	name = name[:maxName]
+}
+```
+
+**Correct**
+
+```go
+if len(name) > maxName {
+	cut := maxName
+	for cut > 0 && !utf8.RuneStart(name[cut]) {
+		cut--
+	}
+	name = name[:cut]
+}
 ```
 
 ## subsumed-condition
@@ -8168,6 +8609,62 @@ deadline.Sub(time.Now())
 
 ```go
 time.Until(deadline)
+```
+
+## timer-channel-len
+
+detects len or cap of a time.Timer or time.Ticker channel
+
+Since Go 1.23 the channel of a time.Timer or time.Ticker is unbuffered: a value is delivered only
+when a receiver is ready, so len and cap of t.C always return zero. Code that polls len(t.C) to see
+whether the timer fired, or cap(t.C) to size a drain, never sees a pending tick. Receive from the
+channel in a select with a default case instead.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct len and cap calls on the C field of a time.Timer or time.Ticker are recognized; a
+  channel copied into another variable first is not followed.
+- A program built with GODEBUG asynctimerchan=1 restores the buffered channel of Go 1.22 and
+  earlier; the rule still reports, because that setting is a temporary compatibility switch.
+- No fix is offered because the replacement receive changes the code's control flow.
+
+### Example: Poll the timer with a non-blocking receive
+
+**Incorrect**
+
+```go
+if len(timer.C) > 0 {
+	return expired()
+}
+```
+
+**Correct**
+
+```go
+select {
+case <-timer.C:
+	return expired()
+default:
+}
 ```
 
 ## too-many-lines
