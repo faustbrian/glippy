@@ -168,6 +168,7 @@ type ForbiddenTypePolicy struct {
 type DeniedModulePolicy struct {
 	Module string `toml:"module" json:"module"`
 	Reason string `toml:"reason" json:"reason"`
+	Transitive bool `toml:"transitive" json:"transitive,omitempty"`
 }
 
 // PackageLayoutPolicy declares the files and subpackages of the packages that

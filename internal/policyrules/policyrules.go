@@ -31,6 +31,9 @@ type definition struct {
 	owner string
 	// overlaps names neighboring rules and tools and how the work is split.
 	overlaps string
+	// remediation replaces the ported rule's remediation where Glippy's
+	// policy recommends something else.
+	remediation string
 	documentation string
 	example rules.Example
 	limitations []string
@@ -73,7 +76,11 @@ func Rules() ([]rules.Rule, error) {
 }
 
 func (d definition) metadata() rules.Metadata {
-	documentation := d.rule.Rationale + " " + d.rule.Remediation + "\n\n" + d.documentation
+	remediation := d.rule.Remediation
+	if d.remediation != "" {
+		remediation = d.remediation
+	}
+	documentation := d.rule.Rationale + " " + remediation + "\n\n" + d.documentation
 	if d.overlaps != "" {
 		documentation += "\n\n" + d.overlaps
 	}

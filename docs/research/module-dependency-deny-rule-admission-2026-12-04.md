@@ -55,7 +55,9 @@ a blank reason, overlapping module paths, and more than 1024 entries.
 - **No go.mod checks.** Glippy diagnostics anchor in loaded Go source, so a
   requirement that no package imports, and a "must require" list, have no
   location to report. Both, with transitive denial, are tracked in
-  DEVELOP-6508.
+  DEVELOP-6508. Transitive denial was admitted later, through a complete
+  import graph, in
+  [its own record](transitive-module-dependency-deny-admission-2026-12-04.md).
 
 ## Near Misses
 

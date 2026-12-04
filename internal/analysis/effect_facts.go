@@ -15,7 +15,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 17
+const nativeEffectFactSchemaVersion = 18
 
 type returnStateKey struct {
 	value int
@@ -43,6 +43,7 @@ type nativeEffectFacts struct {
 	blocking map[string]struct{}
 	aliases map[string]map[returnAliasKey]struct{}
 	cleanupManaged map[string]map[int]struct{}
+	pure map[string]struct{}
 }
 
 func newNativeEffectFacts() *nativeEffectFacts {
@@ -60,6 +61,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		blocking: make(map[string]struct{}),
 		aliases: make(map[string]map[returnAliasKey]struct{}),
 		cleanupManaged: make(map[string]map[int]struct{}),
+		pure: make(map[string]struct{}),
 	}
 }
 
@@ -134,6 +136,9 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 			cloned[index] = struct{}{}
 		}
 		result.cleanupManaged[identity] = cloned
+	}
+	for identity := range facts.pure {
+		result.pure[identity] = struct{}{}
 	}
 	return result
 }
@@ -312,6 +317,24 @@ func (f *nativeEffectFacts) CleanupManagedResult(function *types.Func, result in
 		return false
 	}
 	_, found := f.cleanupManaged[stableFunctionIdentity(function)][result]
+	return found
+}
+
+// Pure implements rules.EffectFacts. A function is pure when its own analysis
+// or the curated standard-library table proves it has no side effects;
+// anything else, including functions outside the selected modules, is impure.
+func (f *nativeEffectFacts) Pure(function *types.Func) bool {
+	if function == nil {
+		return false
+	}
+	function = function.Origin()
+	if pureStandardLibraryFunction(function) {
+		return true
+	}
+	if f == nil {
+		return false
+	}
+	_, found := f.pure[stableFunctionIdentity(function)]
 	return found
 }
 
@@ -712,6 +735,30 @@ func (f *nativeEffectFacts) addCleanupManagedResults(analysis *managedResultAnal
 	}
 }
 
+// addPurity exports one wave's purity and returns the identities it found
+// impure in at least one package variant.
+func (f *nativeEffectFacts) addPurity(analysis *purityAnalysis) []string {
+	aggregated := make(map[string]bool)
+	for _, function := range analysis.functions {
+		identity := stableFunctionIdentity(function.Object().(*types.Func))
+		pure := analysis.results[function]
+		if existing, found := aggregated[identity]; found {
+			pure = existing && pure
+		}
+		aggregated[identity] = pure
+	}
+	impure := make([]string, 0)
+	for identity, pure := range aggregated {
+		if pure {
+			f.pure[identity] = struct{}{}
+		} else {
+			delete(f.pure, identity)
+			impure = append(impure, identity)
+		}
+	}
+	return impure
+}
+
 func (f *nativeEffectFacts) digest() cache.Digest {
 	digest := sha256.New()
 	var version [8]byte
@@ -1062,6 +1109,17 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		binary.BigEndian.PutUint64(version[:], uint64(record.index))
 		_, _ = digest.Write(version[:])
 	}
+	pure := make([]string, 0)
+	if f != nil {
+		for identity := range f.pure {
+			pure = append(pure, identity)
+		}
+	}
+	sort.Strings(pure)
+	for _, identity := range pure {
+		_, _ = digest.Write([]byte{18})
+		writeEffectIdentity(digest, version[:], identity)
+	}
 	var result cache.Digest
 	copy(result[:], digest.Sum(nil))
 	return result
@@ -1150,6 +1208,7 @@ func loadNativeEffectFacts(
 		layerOptions.Tests = false
 		layerOptions.LoadDependencySyntax = false
 		layerOptions.LoadEffectFacts = false
+		layerOptions.LoadPurityFacts = false
 		loaded, err := LoadPackages(ctx, layerOptions)
 		if err != nil {
 			return nil, fmt.Errorf("load native effect inputs: %w", err)
@@ -1216,6 +1275,11 @@ func loadNativeEffectFacts(
 		returnStates.buildAll()
 		facts.addReturnStates(returnStates)
 		facts.addResultStates(returnStates)
+		if options.LoadPurityFacts {
+			if err := addPurityFacts(ctx, layers[index], facts); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return facts, nil
 }
