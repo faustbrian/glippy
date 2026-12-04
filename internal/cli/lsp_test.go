@@ -3780,6 +3780,64 @@ func TestLSPWorkspaceInvalidatesPackageWhenSubdirectoriesChange(t *testing.T) {
 	}
 }
 
+// TestLSPWorkspaceDoesNotCacheResultWhenDirectoryChangesDuringAnalysis
+// covers a subdirectory created after the analysis listed the package
+// directory but before the cache captured it: the result is not cached, so
+// the next batch reruns the package.
+func TestLSPWorkspaceDoesNotCacheResultWhenDirectoryChangesDuringAnalysis(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/editor\n\ngo 1.26.0\n",
+	)
+	path := filepath.Join(root, "source.go")
+	sourceText := "package editor\n\nconst Value = 1\n"
+	writeChangedCLIFile(t, path, sourceText)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := 0
+	backend := &lspBackend{
+		registry: registry,
+		runPackageAnalysis: func(
+			ctx context.Context,
+			registry *rules.Registry,
+			task lintPackageTask,
+			overlay map[string][]byte,
+		) (analysis.PackageResult, error) {
+			runs++
+			result, err := runPackageAnalysisWithOverlay(ctx, registry, task, overlay)
+			if runs == 1 {
+				if mkdirErr := os.Mkdir(filepath.Join(root, "model"), 0o755);
+					mkdirErr != nil {
+					t.Error(mkdirErr)
+				}
+			}
+			return result, err
+		},
+	}
+	documents := []lsp.Document{
+		{
+			URI: "file://" + filepath.ToSlash(path),
+			Path: path,
+			Version: 1,
+			Text: []byte(sourceText),
+		},
+	}
+	for range 3 {
+		if _, err := backend.AnalyzeWorkspace(context.Background(), documents); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if runs != 2 {
+		t.Fatalf("package runs = %d, want a rerun after the mid-analysis change only", runs)
+	}
+}
+
 func TestLSPGoDirectoryDigestReturnsListingErrors(t *testing.T) {
 	t.Parallel()
 

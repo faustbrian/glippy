@@ -29,8 +29,11 @@ The listing is read with `os.ReadDir` on the directory of the package's
 first compiled file. Results that hold policy diagnostics are cached in one
 place, the editor's workspace package cache. Its filesystem snapshot already
 digests the Go file names of every source directory; the digest now also
-covers subdirectory names, so creating or removing a subdirectory reruns the
-cached package, and adding a non-Go file still does not. The persistent
+covers subdirectory names, so the next analysis after a subdirectory is
+created or removed reruns the cached package, and adding a non-Go file still
+does not. The package directory is also listed before each analysis, and a
+result whose directory changed while it ran is not cached, so a subdirectory
+created mid-analysis cannot leave a stale finding behind. The persistent
 analysis caches hold native and fact-bearing analyzer results only; policy
 rules use no facts and are not stored there. The package session caches
 loads, not diagnostics, so each check reads the directory afresh.
@@ -52,7 +55,8 @@ requires
 A subdirectory satisfies a pattern with or without Go files of its own, so a
 required `adapter/` may hold only deeper packages. Directories whose names
 begin with a dot or an underscore, and `testdata`, never count, because the
-go command ignores them. In a closed layout, `required-subpackages` patterns
+go command ignores them, and a `required-subpackages` value that names one of
+them literally is rejected, because it could never match. In a closed layout, `required-subpackages` patterns
 are allowed subpackages too. Like `required-files`, the key is rejected on a
 `/...` pattern, and it alone makes a layout enforceable. A directory that
 cannot be listed fails the analysis rather than reporting every pattern as
@@ -64,8 +68,13 @@ missing.
   not exist, so there is nothing to anchor a finding in. Reporting from its
   descendants would repeat the same finding in every child package, and
   choosing one child would need the listings of its siblings in the cache
-  identity. Layouts that want the check should match packages that have a
-  file of their own, which `required-files` can enforce.
+  identity. DEVELOP-6547 tracks checking such directories, which every
+  bounded-context root in the monorepo's domain-first layout is.
+- **Editors notice a directory change at the next analysis.** The language
+  server watches Go and configuration files, so creating or removing a
+  directory that holds no Go file triggers no analysis by itself; the next
+  edit or watched-file change reruns the package. Watching every path would
+  flood the bounded change queue.
 - **An empty directory counts.** Git does not store empty directories, so a
   committed tree never holds one; a local empty directory satisfies the
   pattern until it is removed.
@@ -77,8 +86,9 @@ missing.
 Each has a fixture or unit test: a required subpackage that exists with Go
 files, one reached through `{package}`, one that exists without Go files of
 its own, a plain file named like a required subpackage, ignored dot,
-underscore and `testdata` directories, a required subpackage that a closed
-layout then allows, and an unreadable package directory.
+underscore and `testdata` directories, unsatisfiable literal names, a
+required subpackage that a closed layout then allows, an unreadable package
+directory, and an editor result whose directory changed during analysis.
 
 ## False-Positive Boundary
 

@@ -173,7 +173,7 @@ func TestRequiredSubpackagesListTheDirectory(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	for _, directory := range []string{"model/sub", "_storage", ".cache", "testdata"} {
+	for _, directory := range []string{"model/sub", "_storage", ".storage", "testdata"} {
 		if err := os.MkdirAll(filepath.Join(root, directory), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -188,13 +188,7 @@ func TestRequiredSubpackagesListTheDirectory(t *testing.T) {
 		[]policy.PackageLayoutPolicy{
 			{
 				Pattern: "example.com/a",
-				RequiredSubpackages: []string{
-					"model",
-					"*storage",
-					".cache",
-					"testdata",
-					"api",
-				},
+				RequiredSubpackages: []string{"model", "*storage", "api"},
 			},
 		},
 		func(string) ([]byte, error) {
@@ -210,7 +204,7 @@ func TestRequiredSubpackagesListTheDirectory(t *testing.T) {
 		pattern, _, _ := strings.Cut(rest, ",")
 		missing = append(missing, pattern)
 	}
-	want := []string{"*storage", ".cache", "testdata", "api"}
+	want := []string{"*storage", "api"}
 	if strings.Join(missing, " ") != strings.Join(want, " ") {
 		t.Fatalf("missing = %q, want %q", missing, want)
 	}

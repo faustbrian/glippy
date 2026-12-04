@@ -287,6 +287,8 @@ var definitions = []definition{
 			"Directories whose names begin with a dot or an underscore, and testdata directories, " +
 				"never satisfy required-subpackages, because the go command ignores them; an empty " +
 				"directory does.",
+			"In an editor, creating or removing a directory that holds no Go file is noticed at " +
+				"the next analysis, such as the next edit.",
 			"Only Go files the analysis compiles are checked: test files, files excluded by build " +
 				"constraints, non-Go files, and, with cgo enabled, files that import C are neither " +
 				"required nor reported.",

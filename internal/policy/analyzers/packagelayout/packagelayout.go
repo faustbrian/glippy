@@ -124,7 +124,11 @@ func compileLayout(entry policy.PackageLayoutPolicy) (compiledLayout, error) {
 			)
 		}
 		for _, value := range list.values {
-			if err := validateName(value, pattern, list.goFile); err != nil {
+			err := validateName(value, pattern, list.goFile)
+			if err == nil && list.target == &layout.requiredSubpackages {
+				err = validateRequiredSubpackage(value)
+			}
+			if err != nil {
 				return compiledLayout{}, fmt.Errorf(
 					"%s %q: %w",
 					list.key,
@@ -227,6 +231,17 @@ func validateName(name string, pattern policy.PackagePattern, goFile bool) error
 	return nil
 }
 
+// validateRequiredSubpackage rejects a name that no package directory can
+// have, which would report every matching package forever.
+func validateRequiredSubpackage(name string) error {
+	if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" {
+		return errors.New(
+			"can never match, because the go command ignores directories named testdata or starting with . or _",
+		)
+	}
+	return nil
+}
+
 func packageFiles(pass *analysis.Pass) []packageFile {
 	files := make([]packageFile, 0, len(pass.Files))
 	for _, syntax := range pass.Files {
@@ -324,10 +339,10 @@ func checkLayout(pass *analysis.Pass, layout compiledLayout, files []packageFile
 // checkRequiredSubpackages reports each required-subpackages pattern that
 // matches no subdirectory of the package's directory. Any directory the go
 // command could hold a package in counts, with or without Go files of its
-// own, so a required subpackage may hold only deeper packages. Directory
-// listings are part of the editor's result-cache identity, which is the only
-// cache that holds policy diagnostics, so a new subdirectory reruns the
-// rule.
+// own, so a required subpackage may hold only deeper packages. The editor's
+// workspace cache, the only cache that holds policy diagnostics, includes
+// subdirectory names in its identity, so a cached result is not reused
+// after the listing changes.
 func checkRequiredSubpackages(
 	pass *analysis.Pass,
 	layout compiledLayout,

@@ -194,6 +194,27 @@ func TestNewRejectsInvalidPolicy(t *testing.T) {
 			{
 				policy.PackageLayoutPolicy{
 					Pattern: "a",
+					RequiredSubpackages: []string{".cache"},
+				},
+				`required-subpackages ".cache": can never match`,
+			},
+			{
+				policy.PackageLayoutPolicy{
+					Pattern: "a",
+					RequiredSubpackages: []string{"_internal"},
+				},
+				`required-subpackages "_internal": can never match`,
+			},
+			{
+				policy.PackageLayoutPolicy{
+					Pattern: "a",
+					RequiredSubpackages: []string{"testdata"},
+				},
+				`required-subpackages "testdata": can never match`,
+			},
+			{
+				policy.PackageLayoutPolicy{
+					Pattern: "a",
 					RequiredSubpackages: tooMany,
 				},
 				"required-subpackages accepts at most 1024 entries",
