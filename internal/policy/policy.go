@@ -34,6 +34,7 @@ type Policy struct {
 	SensitiveTypes []NamedTypePolicy `toml:"sensitive-types" json:"sensitive_types,omitempty"`
 	SensitiveSinks []SensitiveSinkPolicy `toml:"sensitive-sinks" json:"sensitive_sinks,omitempty"`
 	ForbiddenAPIs []ForbiddenAPIPolicy `toml:"forbidden-apis" json:"forbidden_apis,omitempty"`
+	ForbiddenTypes []ForbiddenTypePolicy `toml:"forbidden-types" json:"forbidden_types,omitempty"`
 	BackendClients []BackendClientPolicy `toml:"backend-clients" json:"backend_clients,omitempty"`
 	MutableGlobals []MutableGlobalPolicy `toml:"mutable-globals" json:"mutable_globals,omitempty"`
 	InterfaceProviderPackages []string `toml:"interface-provider-packages" json:"interface_provider_packages,omitempty"`
@@ -148,6 +149,14 @@ type ForbiddenAPIPolicy struct {
 	Symbol string `toml:"symbol" json:"symbol"`
 	Replacement string `toml:"replacement" json:"replacement"`
 	AllowedPackages []string `toml:"allowed-packages" json:"allowed_packages,omitempty"`
+}
+
+// ForbiddenTypePolicy forbids named types in the packages that match its
+// structural package patterns. Types are written as import/path.Name.
+type ForbiddenTypePolicy struct {
+	Packages []string `toml:"packages" json:"packages"`
+	Types []string `toml:"types" json:"types"`
+	Reason string `toml:"reason" json:"reason"`
 }
 
 // BackendClientPolicy names a backend package tree and the adapter trees that

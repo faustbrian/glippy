@@ -16,6 +16,7 @@ the documented compatibility policy.
 - [api/interface-placement](#apiinterface-placement)
 - [append-no-values](#append-no-values)
 - [approximate-math-constant](#approximate-math-constant)
+- [architecture/forbidden-type-in-package](#architectureforbidden-type-in-package)
 - [architecture/import-boundary](#architectureimport-boundary)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
@@ -561,6 +562,72 @@ area := 3.14159 * radius * radius
 
 ```go
 area := math.Pi * radius * radius
+```
+
+## architecture/forbidden-type-in-package
+
+Configured types used in matching packages break the agreed package responsibilities.
+
+Configured types used in matching packages break the agreed package responsibilities. Move the state
+or behavior that needs the type into a package where it is allowed.
+
+Each forbidden-types entry lists package patterns, the types forbidden in matching packages, and the
+reason the report quotes. A pattern is an import path whose segments are literal, * (any one
+segment), or {package} (any one segment), optionally ending in /... for the package and every
+package below it. Types are written as import/path.Name. Every reference to a forbidden type is
+reported, directly or through an alias, as is a variable declared without a type whose inferred type
+uses one through pointers, slices, arrays, maps, channels, type arguments, or anonymous struct
+fields.
+
+architecture/import-boundary owns which packages a package may import; this rule owns which types a
+package may use, including types from packages it is allowed to import.
+
+Configured by [lint.policy] `forbidden-types`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Types reached only through the fields of another named type, such as a struct that embeds a
+  forbidden type, are not reported.
+- Variables bound by a type switch guard are not checked for inferred types.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Keep synchronization out of model packages
+
+**Incorrect**
+
+```go
+type User struct {
+	mu sync.Mutex // in example.com/app/users/model
+}
+```
+
+**Correct**
+
+```go
+type User struct {
+	Name string
+}
 ```
 
 ## architecture/import-boundary
