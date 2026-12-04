@@ -280,6 +280,7 @@ rule oversized-shift: warn (profile strict)
 rule overwritten-error: warn (profile strict)
 rule pooled-value-escape: warn (profile strict)
 rule printf-arguments: warn (profile strict)
+rule read-before-finalize: warn (profile strict)
 rule redundant-bool-comparison: warn (profile strict)
 rule redundant-full-slice: warn (profile strict)
 rule regexp-compile-in-loop: warn (profile strict)
@@ -325,8 +326,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/116
-type errors: enabled rules eligible=5/116
+generated files: readable; writes refused; enabled rules eligible=0/117
+type errors: enabled rules eligible=5/117
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -441,6 +442,7 @@ rule overwritten-error: warn (profile pedantic)
 rule pointer-to-reference-type: warn (profile pedantic)
 rule pooled-value-escape: warn (profile pedantic)
 rule printf-arguments: warn (profile pedantic)
+rule read-before-finalize: warn (profile pedantic)
 rule redundant-bool-comparison: warn (profile pedantic)
 rule redundant-closure: warn (profile pedantic)
 rule redundant-else: warn (profile pedantic)
@@ -498,8 +500,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/140
-type errors: enabled rules eligible=5/140
+generated files: readable; writes refused; enabled rules eligible=0/141
+type errors: enabled rules eligible=5/141
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

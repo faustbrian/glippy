@@ -137,6 +137,7 @@ the documented compatibility policy.
 - [pooled-value-escape](#pooled-value-escape)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
+- [read-before-finalize](#read-before-finalize)
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
@@ -7212,6 +7213,69 @@ log.Fatalf("serve: %v", err)
 
 ```go
 return fmt.Errorf("serve: %w", err)
+```
+
+## read-before-finalize
+
+detects buffer reads evaluated before the writer filling the buffer is closed or flushed
+
+Go evaluates the operands of a return statement, an assignment, and a call from left to right. In
+return buf.Bytes(), w.Close(), where w was created over buf, buf.Bytes() runs before Close writes
+its trailer or flushes its pending output into buf, so the caller gets truncated data: a gzip stream
+without its footer, a CSV or bufio writer without its last buffered bytes, or a zip archive without
+its central directory. Close or flush the writer first and read the buffer afterwards.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A writer counts as filling a buffer when it is assigned, in the same function, the result of a
+  call that takes the buffer variable or its address as an argument; writers built in other
+  functions, stored in fields, or wrapped more than once are not followed.
+- The buffer must be a local bytes.Buffer or strings.Builder variable, or a pointer to one, and the
+  read a direct Bytes, String, or Len call on it.
+- Only operands of one return statement, one assignment, or one call's argument list are compared; a
+  read in an earlier statement is not reported.
+- No fix is offered because reordering may change how the finalize error is handled.
+
+### Example: Close the writer before reading the buffer
+
+**Incorrect**
+
+```go
+var buf bytes.Buffer
+zw := gzip.NewWriter(&buf)
+zw.Write(data)
+return buf.Bytes(), zw.Close()
+```
+
+**Correct**
+
+```go
+var buf bytes.Buffer
+zw := gzip.NewWriter(&buf)
+zw.Write(data)
+if err := zw.Close(); err != nil {
+	return nil, err
+}
+return buf.Bytes(), nil
 ```
 
 ## redundant-bool-comparison
