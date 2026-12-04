@@ -1,4 +1,5 @@
 almost-swapped	default=warn	presets=suspicious	tier=types	fixes=none
+api/interface-placement	default=warn	presets=policy	tier=types	fixes=none
 append-no-values	default=warn	presets=correctness	tier=types	fixes=none
 atomic-update-assignment	default=warn	presets=correctness	tier=types	fixes=none
 bad-bit-mask	default=warn	presets=correctness	tier=types	fixes=none
@@ -64,6 +65,7 @@ invalid-strconv-argument	default=warn	presets=correctness	tier=types	fixes=none
 invalid-struct-tag	default=warn	presets=correctness	tier=types	fixes=none
 invalid-test-signature	default=warn	presets=correctness	tier=types	fixes=none
 invalid-unmarshal-target	default=warn	presets=correctness	tier=types	fixes=none
+lifecycle/no-constructor-goroutine	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/no-global-goroutine	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/no-init	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/no-process-control	default=warn	presets=policy	tier=types	fixes=none
