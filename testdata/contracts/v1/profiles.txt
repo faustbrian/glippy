@@ -254,6 +254,7 @@ rule invalid-unmarshal-target: warn (profile strict)
 rule lock-held-across-blocking-call: warn (profile strict)
 rule lock-not-released: warn (profile strict)
 rule loop-capture: warn (profile strict)
+rule mismatched-bit-width: warn (profile strict)
 rule must-use-result: warn (profile strict)
 rule nan-comparison: warn (profile strict)
 rule net-ip-bytes-equal: warn (profile strict)
@@ -311,8 +312,8 @@ rule writer-not-finalized: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/102
-type errors: enabled rules eligible=5/102
+generated files: readable; writes refused; enabled rules eligible=0/103
+type errors: enabled rules eligible=5/103
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -394,6 +395,7 @@ rule lock-held-across-blocking-call: warn (profile pedantic)
 rule lock-not-released: warn (profile pedantic)
 rule loop-capture: warn (profile pedantic)
 rule manual-min-max: warn (profile pedantic)
+rule mismatched-bit-width: warn (profile pedantic)
 rule mixed-receiver-type: warn (profile pedantic)
 rule must-use-result: warn (profile pedantic)
 rule nan-comparison: warn (profile pedantic)
@@ -463,8 +465,8 @@ rule writer-not-finalized: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/119
-type errors: enabled rules eligible=5/119
+generated files: readable; writes refused; enabled rules eligible=0/120
+type errors: enabled rules eligible=5/120
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

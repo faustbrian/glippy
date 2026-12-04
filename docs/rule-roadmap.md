@@ -423,7 +423,7 @@ reusable `go-*` modules.
 | ---: | --- | --- | --- | --- |
 | 1 | `regexp-compile-in-loop` exit-path precision | `regex_creation_in_loops` | performance | 0 |
 | 2 | `case-folded-literal-mismatch` | `match_str_case` | correctness | 0 of 86 case-folded comparisons |
-| 3 | `mismatched-bit-width` | `mismatched_bit_width_type` | suspicious | 0 |
+| 3 | `mismatched-bit-width` | `mismatched_bit_width_type` | suspicious | 0; admitted, see [record](research/mismatched-bit-width-rule-admission-2026-12-04.md) |
 | 4 | `manual-hypot` | `imprecise_flops` | suspicious | 0 |
 | 5 | `test-failure-omits-value` | `assert_is_empty` | pedantic | 68 |
 | 6 | `if-as-logical-operator` | `ifs_as_logical_ops`, `needless_bool` | pedantic | 18 |

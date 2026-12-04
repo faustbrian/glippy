@@ -95,6 +95,7 @@ the documented compatibility policy.
 - [loop-capture](#loop-capture)
 - [manual-min-max](#manual-min-max)
 - [messaging/outbox-only](#messagingoutbox-only)
+- [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-sum-type-case](#missing-sum-type-case)
@@ -4750,6 +4751,55 @@ producer.Publish(ctx, message)
 ```go
 err = writer.Insert(ctx, tx, envelope)
 return tx.Commit(ctx)
+```
+
+## mismatched-bit-width
+
+detects bit-length arithmetic that subtracts leading zeros of a different width
+
+Subtracting bits.LeadingZerosN(x) from a width computes the bit length of x only when the width is
+N. Subtracting it from any other constant width gives a result that is off by the difference,
+usually after the operand type changed. bits.LenN computes the bit length directly.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a constant integer minus a direct math/bits LeadingZeros8, LeadingZeros16, LeadingZeros32, or
+  LeadingZeros64 call is checked; values computed elsewhere are not followed.
+- bits.LeadingZeros on uint is reported only for widths other than 32 and 64, and a width that
+  refers to bits.UintSize is skipped, because the uint width depends on the target platform.
+- No fix is offered because whether the width or the operand type is wrong is a program decision.
+
+### Example: Match the width to the operand
+
+**Incorrect**
+
+```go
+length := 64 - bits.LeadingZeros32(value)
+```
+
+**Correct**
+
+```go
+length := bits.Len32(value)
 ```
 
 ## missing-enum-map-key
