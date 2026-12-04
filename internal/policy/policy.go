@@ -37,6 +37,7 @@ type Policy struct {
 	SensitiveSinks []SensitiveSinkPolicy `toml:"sensitive-sinks" json:"sensitive_sinks,omitempty"`
 	ForbiddenAPIs []ForbiddenAPIPolicy `toml:"forbidden-apis" json:"forbidden_apis,omitempty"`
 	ForbiddenTypes []ForbiddenTypePolicy `toml:"forbidden-types" json:"forbidden_types,omitempty"`
+	PackageLayouts []PackageLayoutPolicy `toml:"package-layouts" json:"package_layouts,omitempty"`
 	DeniedModules []DeniedModulePolicy `toml:"denied-modules" json:"denied_modules,omitempty"`
 	BackendClients []BackendClientPolicy `toml:"backend-clients" json:"backend_clients,omitempty"`
 	MutableGlobals []MutableGlobalPolicy `toml:"mutable-globals" json:"mutable_globals,omitempty"`
@@ -167,6 +168,27 @@ type ForbiddenTypePolicy struct {
 type DeniedModulePolicy struct {
 	Module string `toml:"module" json:"module"`
 	Reason string `toml:"reason" json:"reason"`
+}
+
+// PackageLayoutPolicy declares the files and subpackages of the packages that
+// match a structural package pattern. File and subpackage entries are
+// path.Match patterns in which {package} stands for the segment the pattern
+// captured.
+type PackageLayoutPolicy struct {
+	Pattern string `toml:"pattern" json:"pattern"`
+	RequiredFiles []string `toml:"required-files" json:"required_files,omitempty"`
+	OptionalFiles []string `toml:"optional-files" json:"optional_files,omitempty"`
+	Subpackages []string `toml:"subpackages" json:"subpackages,omitempty"`
+	Closed bool `toml:"closed" json:"closed,omitempty"`
+	Contents []PackageLayoutContentPolicy `toml:"contents" json:"contents,omitempty"`
+}
+
+// PackageLayoutContentPolicy requires or denies text in the files of a
+// package layout that match Files.
+type PackageLayoutContentPolicy struct {
+	Files string `toml:"files" json:"files"`
+	Require []string `toml:"require" json:"require,omitempty"`
+	Deny []string `toml:"deny" json:"deny,omitempty"`
 }
 
 // BackendClientPolicy names a backend package tree and the adapter trees that
