@@ -82,7 +82,7 @@ application and 3 library production copies, as the survey estimated, plus
 copies in track's legacy migration stores and in `go-rabbitmq-queues`'
 `topology_apply.go`; sampled test hits are copies such as `path := path` and
 `fixture := fixture` at the top of table loops. Every hit is a real
-redundant copy. The survey's syntactic test count was higher because it
+redundant copy. The survey's syntactic test count was higher, probably because it
 also counted copies that are not the first statement of the body. Eight local library checkouts had type errors from
 work in progress and were skipped.
 
