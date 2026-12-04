@@ -6354,8 +6354,9 @@ Interface, map, channel, and function values already refer to their underlying d
 pointer to one adds an indirection, a possible nil dereference, and a misleading hint that the
 callee replaces the value. The Uber style guide says a pointer to an interface is almost never
 needed, and Code Review Comments and Ardan Labs recommend passing these types by value. A pointer is
-needed only when the callee assigns a new value through it, such as a decode target or an error
-out-parameter, so a parameter is reported only when every use in the body reads through the pointer.
+needed when the callee assigns a new value through it, such as a decode target or an error
+out-parameter, or when a deferred call reads a value that changes later, so a parameter is reported
+only when every use in the body reads through the pointer and the function is not deferred.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -6382,9 +6383,15 @@ None.
   function types, results, receivers, and struct fields are not.
 - A parameter is not reported when the body assigns through it, takes its address, passes the
   pointer itself on, or compares it with anything but nil.
-- A function or method that a defer statement in the same package calls, and a deferred function
-  literal, are not reported, because a deferred call reads a changing value, such as a named error
-  result, through a pointer; a function deferred only from another package is still reported.
+- A function or method that a defer or go statement in the package calls, directly or through a
+  returned function as in defer trace(&err)(), and a deferred or started function literal, are not
+  reported, because such a call reads a changing value, such as a named error result, through a
+  pointer; a function deferred only from another package or from an in-package test file is still
+  reported.
+- Calling a pointer-receiver method through the dereference, as in (*p).Reset(), counts as a write.
+- A method that implements an interface, a function literal that matches a named function type, and
+  a stub that ignores the parameter are reported like any other function, although their signatures
+  are fixed elsewhere.
 - Pointers to type parameters are not reported, even when every type in the constraint is a
   reference type.
 - No fix is offered because removing the pointer changes the signature for every caller.

@@ -36,11 +36,14 @@ nil.
 A pointer is needed, so the parameter is not reported, when the body assigns
 through it (`*p = v`, including a range target), takes the address of the
 dereference, passes the pointer itself on, as to `json.Unmarshal`, reassigns
-the parameter, or compares it with anything but nil. A function that a
-`defer` statement in the same package calls, and a deferred function
-literal, are also not reported: a deferred call evaluates its arguments when
-the defer statement runs, so a pointer is how it reads a value, such as a
-named error result, that changes before the function returns.
+the parameter, compares it with anything but nil, or calls a
+pointer-receiver method through the dereference, as in `(*p).Reset()`. A
+function that a `defer` or `go` statement in the package calls, directly or
+through a returned function as in `defer trace(&err)()`, including generic
+instantiations, and a deferred or started function literal, are also not
+reported: such a call evaluates its arguments when the statement runs, so a
+pointer is how it reads a value, such as a named error result, that changes
+before the function returns.
 
 ## Near Misses
 
@@ -50,13 +53,18 @@ passing it to a decoder, an error out-parameter written in a deferred
 closure, reassigning the parameter, taking `&*p`, a range target through the
 pointer, pointers to integers, structs, and slices, a pointer to a type
 parameter, a blank parameter, a comparison of two pointers, a function
-deferred by name that reads a named error result, and a deferred literal.
+deferred by name that reads a named error result, a deferred literal, a
+deferred function that returns the deferred closure, a function started with
+`go`, a deferred generic instantiation, and a pointer-receiver method called
+through the dereference.
 
 ## False-Positive Boundary
 
 A report is a pointer that the body never needs. A function deferred only
-from another package, or whose signature another package fixes, would be a
-false positive and needs a reasoned suppression. The survey's syntactic count
+from another package or from an in-package test file, a method that
+implements an interface, a function literal that matches a named function
+type, or a stub that ignores the parameter would be a false positive and
+needs a reasoned suppression. The survey's syntactic count
 of 4 application and 7 library parameters was a lower bound for named
 interfaces and an upper bound for needed pointers; the body check removes the
 decode targets the survey flagged.
@@ -96,5 +104,6 @@ plus one walk of the package for defer statements. The focused benchmark is
 
 ## Compatibility
 
-This is a new rule in the opt-in pedantic preset and does not change the
-default preset or any existing rule, so it is a minor change.
+This is a new rule in the pedantic preset and does not change the default
+preset or any existing rule, so it is a minor change. The curated pedantic
+profile, which enables `pedantic`, now includes it.

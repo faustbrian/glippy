@@ -19,7 +19,7 @@ func (pointerToReferenceTypeRule) Metadata() Metadata {
 	return Metadata{
 		ID: "pointer-to-reference-type",
 		Summary: "detects parameters that point to an interface, map, channel, or function but only read through the pointer",
-		Documentation: "Interface, map, channel, and function values already refer to their underlying data, so passing a pointer to one adds an indirection, a possible nil dereference, and a misleading hint that the callee replaces the value. The Uber style guide says a pointer to an interface is almost never needed, and Code Review Comments and Ardan Labs recommend passing these types by value. A pointer is needed only when the callee assigns a new value through it, such as a decode target or an error out-parameter, so a parameter is reported only when every use in the body reads through the pointer.",
+		Documentation: "Interface, map, channel, and function values already refer to their underlying data, so passing a pointer to one adds an indirection, a possible nil dereference, and a misleading hint that the callee replaces the value. The Uber style guide says a pointer to an interface is almost never needed, and Code Review Comments and Ardan Labs recommend passing these types by value. A pointer is needed when the callee assigns a new value through it, such as a decode target or an error out-parameter, or when a deferred call reads a value that changes later, so a parameter is reported only when every use in the body reads through the pointer and the function is not deferred.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",
@@ -29,7 +29,9 @@ func (pointerToReferenceTypeRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only parameters of functions and function literals with a body are checked; interface methods, function types, results, receivers, and struct fields are not.",
 			"A parameter is not reported when the body assigns through it, takes its address, passes the pointer itself on, or compares it with anything but nil.",
-			"A function or method that a defer statement in the same package calls, and a deferred function literal, are not reported, because a deferred call reads a changing value, such as a named error result, through a pointer; a function deferred only from another package is still reported.",
+			"A function or method that a defer or go statement in the package calls, directly or through a returned function as in defer trace(&err)(), and a deferred or started function literal, are not reported, because such a call reads a changing value, such as a named error result, through a pointer; a function deferred only from another package or from an in-package test file is still reported.",
+			"Calling a pointer-receiver method through the dereference, as in (*p).Reset(), counts as a write.",
+			"A method that implements an interface, a function literal that matches a named function type, and a stub that ignores the parameter are reported like any other function, although their signatures are fixed elsewhere.",
 			"Pointers to type parameters are not reported, even when every type in the constraint is a reference type.",
 			"No fix is offered because removing the pointer changes the signature for every caller.",
 		},
@@ -110,7 +112,8 @@ func (pointerToReferenceTypeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 }
 
 // deferredFunctionSet holds the functions and function literals that a
-// defer statement in the package calls. A deferred call evaluates its
+// defer or go statement in the package calls, including a function whose
+// result is the deferred call, as in defer trace(&err)(). A deferred call evaluates its
 // arguments when the defer runs, so a pointer is how it reads a value, such
 // as a named error result, that changes before the function returns.
 type deferredFunctionSet struct {
@@ -124,25 +127,46 @@ func deferredFunctions(syntax *PackageSyntax, info *types.Info) deferredFunction
 			objects: make(map[types.Object]bool),
 			literals: make(map[*ast.FuncLit]bool),
 		}
+		record := func(call *ast.CallExpr) {
+			for call != nil {
+				function := ast.Unparen(call.Fun)
+				for {
+					switch index := function.(type) {
+					case *ast.IndexExpr:
+						function = ast.Unparen(index.X)
+						continue
+					case *ast.IndexListExpr:
+						function = ast.Unparen(index.X)
+						continue
+					}
+					break
+				}
+				switch value := function.(type) {
+				case *ast.FuncLit:
+					set.literals[value] = true
+					return
+				case *ast.Ident:
+					recordDeferredObject(set, info.ObjectOf(value))
+					return
+				case *ast.SelectorExpr:
+					recordDeferredObject(set, info.ObjectOf(value.Sel))
+					return
+				case *ast.CallExpr:
+					call = value
+				default:
+					return
+				}
+			}
+		}
 		for index := range syntax.Len() {
 			ast.Inspect(
 				syntax.At(index),
 				func(node ast.Node) bool {
-					statement, _ := node.(*ast.DeferStmt)
-					if statement == nil {
-						return true
-					}
-					if literal, ok := ast.Unparen(
-						statement.Call.Fun,
-					).(*ast.FuncLit);
-						ok {
-						set.literals[literal] = true
-					} else if object := restrictionCallObject(
-						info,
-						statement.Call,
-					);
-						object != nil {
-						set.objects[object] = true
+					switch statement := node.(type) {
+					case *ast.DeferStmt:
+						record(statement.Call)
+					case *ast.GoStmt:
+						record(statement.Call)
 					}
 					return true
 				},
@@ -154,6 +178,14 @@ func deferredFunctions(syntax *PackageSyntax, info *types.Info) deferredFunction
 		return build().(deferredFunctionSet)
 	}
 	return syntax.memoized("pointer-to-reference-type/deferred", build).(deferredFunctionSet)
+}
+
+// recordDeferredObject records the generic origin of a deferred function or
+// method, so instantiations match the declaration.
+func recordDeferredObject(set deferredFunctionSet, object types.Object) {
+	if function, ok := object.(*types.Func); ok {
+		set.objects[function.Origin()] = true
+	}
 }
 
 // referenceTypeKind names the reference kind of the pointed-to type, or
@@ -226,6 +258,22 @@ func onlyReadThroughPointer(info *types.Info, body *ast.BlockStmt, object types.
 		body,
 		func(node ast.Node) bool {
 			switch value := node.(type) {
+			case *ast.SelectorExpr:
+				selection := info.Selections[value]
+				if selection != nil && selection.Kind() == types.MethodVal {
+					signature, _ := selection.Obj().Type().(*types.Signature)
+					if signature != nil && signature.Recv() != nil {
+						if _, pointer := signature.Recv().Type().(*types.Pointer);
+							pointer {
+							markDereferenceWrite(
+								info,
+								value.X,
+								object,
+								writes,
+							)
+						}
+					}
+				}
 			case *ast.AssignStmt:
 				for _, target := range value.Lhs {
 					markDereferenceWrite(info, target, object, writes)

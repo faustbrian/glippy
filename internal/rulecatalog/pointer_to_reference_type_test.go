@@ -159,6 +159,30 @@ func finish(operationErr *error) {
 	}
 }
 
+func trace(errp *error) func() { return func() { _ = *errp } }
+
+func traced() (err error) {
+	defer trace(&err)()
+	return nil
+}
+
+func background(values *chan int) { _ = *values }
+
+func started(values chan int) { go background(&values) }
+
+func finishGeneric[T any](result *error, _ T) { _ = *result }
+
+func instantiated() (err error) {
+	defer finishGeneric[int](&err, 1)
+	return nil
+}
+
+type resettable map[string]bool
+
+func (r *resettable) Reset() { *r = resettable{} }
+
+func reset(target *resettable) { (*target).Reset() }
+
 func run() (err error) {
 	defer finish(&err)
 	defer func(result *error) { _ = *result }(&err)
