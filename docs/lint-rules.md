@@ -133,6 +133,7 @@ the documented compatibility policy.
 - [pooled-value-escape](#pooled-value-escape)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
+- [query-in-loop](#query-in-loop)
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
@@ -6965,6 +6966,66 @@ log.Fatalf("serve: %v", err)
 
 ```go
 return fmt.Errorf("serve: %w", err)
+```
+
+## query-in-loop
+
+detects database queries issued once per loop iteration
+
+A database query inside a loop costs one network round trip per iteration: the N+1 query pattern.
+Latency and database load then grow with the size of the input, and a list that is small in tests
+can be large in production. One query that handles the whole set, such as WHERE id = ANY($1), a
+multi-row INSERT, COPY, or a pgx.Batch, does the same work in one round trip.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct calls of Query, QueryContext, QueryRow, QueryRowContext, Exec, and ExecContext on
+  database/sql DB, Tx, Conn, and Stmt, and of Query, QueryRow, and Exec on pgx v5 Conn and Tx and
+  pgxpool Pool, Conn, and Tx, are recognized; queries made through wrappers, interfaces declared
+  elsewhere, or other libraries are not.
+- Loops with a statically small bound are not reported: ranges over composite literals, arrays,
+  integer constants, and package-level variables, and three-clause loops whose condition compares
+  with a constant. Loops without a condition are polling or worker loops and are not reported
+  either. Retry loops, migrations over a dynamic statement list, and other loops whose size is known
+  only at run time are still reported.
+- A query inside a function literal in the loop is not reported, because the literal may run
+  elsewhere.
+- No fix is offered because batching changes the query and its error handling.
+
+### Example: Load the whole set in one query
+
+**Incorrect**
+
+```go
+for _, id := range ids {
+	row := db.QueryRowContext(ctx, "SELECT name FROM users WHERE id = $1", id)
+	// scan row
+}
+```
+
+**Correct**
+
+```go
+rows, err := db.QueryContext(ctx, "SELECT id, name FROM users WHERE id = ANY($1)", ids)
 ```
 
 ## redundant-bool-comparison

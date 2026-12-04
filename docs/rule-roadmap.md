@@ -460,7 +460,7 @@ application monorepo and the reusable `go-*` modules.
 | 9 | `context-grows-in-loop` | Concurrency | 0 |
 | 10 | `unchecked-split-index` | Numeric safety | about 0 |
 | 11 | `string-rune-truncation` | Numeric safety | 11 prod measured; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
-| 12 | `query-in-loop` | Resource lifetimes | 100 |
+| 12 | `query-in-loop` | Resource lifetimes | 19 prod measured; admitted to nursery, see [record](research/query-in-loop-rule-admission-2026-12-04.md) |
 | 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 121, lower bound |
 | 14 | `sleep-in-test` | Code smell | 258, tests only |
 | 15 | `goroutine-without-recover` | Concurrency | 58 |

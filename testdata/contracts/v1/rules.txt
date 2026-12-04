@@ -122,6 +122,7 @@ overwritten-error	default=warn	presets=suspicious	tier=ssa	fixes=none
 pooled-value-escape	default=warn	presets=suspicious	tier=types	fixes=none
 printf-arguments	default=warn	presets=correctness	tier=types	fixes=suggestion
 process-exit	default=warn	presets=restriction	tier=types	fixes=none
+query-in-loop	default=warn	presets=nursery	tier=types	fixes=none
 redundant-bool-comparison	default=warn	presets=style	tier=types	fixes=safe
 redundant-closure	default=warn	presets=pedantic	tier=types	fixes=none
 redundant-else	default=warn	presets=pedantic	tier=syntax	fixes=none
