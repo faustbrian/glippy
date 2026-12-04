@@ -1,0 +1,286 @@
+package policyrules
+
+import (
+	goanalysis "golang.org/x/tools/go/analysis"
+
+	"github.com/faustbrian/glippy/internal/policy"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/constructorgoroutine"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/globalgoroutine"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/httpclienttimeout"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/interfaceplacement"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nobackground"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nodefaulthttp"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/noinit"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/noprocesscontrol"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nostoredcontext"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/nounsafe"
+	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/sensitivesink"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+// definitions lists the ported rules in rule ID order.
+var definitions = []definition{
+	{
+		rule: interfaceplacement.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return interfaceplacement.New(
+				interfaceplacement.Options{
+					Packages: configured.InterfaceProviderPackages,
+				},
+			)
+		},
+		policyKeys: []string{"interface-provider-packages"},
+		owner: "platform-architecture",
+		overlaps: "golangci-lint ireturn keeps return-site interface policy and interfacebloat " +
+			"method-count thresholds; this rule owns configured declaration placement.",
+		documentation: "Exported package-scope interfaces usable as runtime values are reported in " +
+			"the exact packages or trailing /... trees listed in interface-provider-packages. " +
+			"Overlapping entries are rejected. Move the smallest required interface to its consumer.",
+		example: rules.Example{
+			Title: "Declare the interface where it is consumed",
+			Incorrect: "type Client interface { Call() } // in a provider package",
+			Correct: "type client interface { Call() } // in the consumer",
+		},
+		limitations: []string{
+			"Constraint-only interfaces, unexported interfaces, and local declarations are accepted.",
+		},
+	},
+	{
+		rule: nobackground.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return nobackground.New(
+				nobackground.Options{AllowedPackages: configured.Entrypoints},
+			), nil
+		},
+		policyKeys: []string{"entrypoints"},
+		owner: "platform-runtime",
+		overlaps: "The restriction rules context-background and context-todo report the same " +
+			"calls without package exemptions; enable either set, not both. go vet lostcancel " +
+			"remains authoritative for dropped cancellation functions.",
+		documentation: "context.Background, context.TODO, and context.WithoutCancel are resolved through " +
+			"type information, including aliases and dot imports. The exact composition-root packages " +
+			"listed in entrypoints may create root or detached contexts.",
+		example: rules.Example{
+			Title: "Propagate the caller's context",
+			Incorrect: "result, err := load(context.Background())",
+			Correct: "result, err := load(ctx)",
+		},
+		limitations: []string{
+			"Only the exact packages in entrypoints are exempt; package trees are not.",
+		},
+	},
+	{
+		rule: nostoredcontext.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return nostoredcontext.New(
+				nostoredcontext.Options{AllowedPackages: configured.ContextOwners},
+			), nil
+		},
+		policyKeys: []string{"context-owners"},
+		owner: "platform-runtime",
+		documentation: "Embedded, aliased, and context-compatible struct field types are checked. The " +
+			"exact reviewed packages listed in context-owners may retain a context.",
+		example: rules.Example{
+			Title: "Pass context per operation",
+			Incorrect: "type Service struct { ctx context.Context }",
+			Correct: "func (Service) Load(ctx context.Context) error",
+		},
+		limitations: []string{
+			"Only the exact packages in context-owners are exempt; package trees are not.",
+			"A package that does not import context directly is not checked, even when a field uses " +
+				"another package's alias of context.Context.",
+		},
+	},
+	{
+		rule: httpclienttimeout.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return httpclienttimeout.New(
+				httpclienttimeout.Options{
+					AllowedPackages: configured.HTTPTimeoutExceptions,
+				},
+			)
+		},
+		policyKeys: []string{"http-timeout-exceptions"},
+		owner: "platform-runtime",
+		overlaps: "golangci-lint noctx remains authoritative for outbound request context and gosec " +
+			"G114 for HTTP server timeouts; this rule owns explicit http.Client timeout construction.",
+		documentation: "Keyed http.Client literals with a missing or non-positive constant Timeout, " +
+			"new(http.Client), and zero-value client declarations are reported. Construct the client " +
+			"with its timeout; list reviewed streaming packages in http-timeout-exceptions.",
+		example: rules.Example{
+			Title: "Bound the client",
+			Incorrect: "client := &http.Client{}",
+			Correct: "client := &http.Client{Timeout: 10 * time.Second}",
+		},
+		limitations: []string{
+			"Unkeyed literals are left to go vet; later assignments to Timeout are not modeled.",
+			"Only the exact packages in http-timeout-exceptions are exempt; package trees are not.",
+			"An element literal that omits its http.Client type makes the analyzer fail, as upstream.",
+		},
+	},
+	{
+		rule: nodefaulthttp.Rule,
+		construct: fresh(nodefaulthttp.Analyzer),
+		owner: "platform-runtime",
+		overlaps: "golangci-lint noctx remains authoritative for contextless HTTP convenience calls; " +
+			"this rule owns direct use of the shared globals.",
+		documentation: "http.DefaultClient and http.DefaultTransport are resolved as typed package " +
+			"variables. The exact ownership transfer http.DefaultTransport.(*http.Transport).Clone() " +
+			"is accepted.",
+		example: rules.Example{
+			Title: "Inject an owned client",
+			Incorrect: "response, err := http.DefaultClient.Do(request)",
+			Correct: "response, err := client.Do(request)",
+		},
+		limitations: []string{
+			"Convenience functions such as http.Get are left to golangci-lint noctx.",
+		},
+	},
+	{
+		rule: globalgoroutine.Rule,
+		construct: fresh(globalgoroutine.Analyzer),
+		owner: "platform-runtime",
+		documentation: "The analyzer follows only code proven to execute directly from package-level " +
+			"variable initializers, including immediately invoked and deferred function literals.",
+		example: rules.Example{
+			Title: "Start work explicitly",
+			Incorrect: "var ready = func() bool { go serve(); return true }()",
+			Correct: "var callback = func() { go serve() }",
+		},
+		limitations: []string{
+			"Stored callbacks and calls through named helpers are not followed.",
+		},
+	},
+	{
+		rule: constructorgoroutine.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			var policies []constructorgoroutine.Policy
+			for _, constructor := range configured.Constructors {
+				policies = append(
+					policies,
+					constructorgoroutine.Policy(constructor),
+				)
+			}
+			return constructorgoroutine.New(
+				constructorgoroutine.Options{Policies: policies},
+			)
+		},
+		policyKeys: []string{"constructors"},
+		owner: "platform-runtime",
+		documentation: "The constructor functions or Type.Method symbols listed for an exact package in " +
+			"constructors must " +
+			"not start goroutines. Directly executed flow is followed, including immediate and " +
+			"deferred function literals.",
+		example: rules.Example{
+			Title: "Start work explicitly after construction",
+			Incorrect: "func New() *Worker { go run(); return &Worker{} }",
+			Correct: "func New() *Worker { return &Worker{} }",
+		},
+		limitations: []string{
+			"Stored or returned callbacks are ignored because their execution is not established.",
+			"Calls through named helpers and function literals passed to other calls are not followed.",
+			"A trailing /... in a constructors package is accepted but matches nothing, and unknown " +
+				"symbols are ignored.",
+		},
+	},
+	{
+		rule: noinit.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return noinit.New(
+				noinit.Options{AllowedPackages: configured.InitPackages},
+			), nil
+		},
+		policyKeys: []string{"init-packages"},
+		owner: "platform-runtime",
+		documentation: "Every package init function is reported outside the exact reviewed packages " +
+			"listed in init-packages. Move the work into an explicit constructor invoked by the " +
+			"composition root.",
+		example: rules.Example{
+			Title: "Construct explicitly",
+			Incorrect: "func init() { register() }",
+			Correct: "func NewRegistry() *Registry { return register() }",
+		},
+		limitations: []string{
+			"Only the exact packages in init-packages are exempt; package trees are not.",
+			"Any function named init is reported, including a method named init.",
+		},
+	},
+	{
+		rule: noprocesscontrol.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return noprocesscontrol.New(
+				noprocesscontrol.Options{AllowedPackages: configured.Entrypoints},
+			), nil
+		},
+		policyKeys: []string{"entrypoints"},
+		owner: "platform-runtime",
+		overlaps: "The restriction rules direct-panic and process-exit report the same calls " +
+			"without package exemptions; enable either set, not both.",
+		documentation: "panic, the log.Fatal variants, and os.Exit are detected semantically outside " +
+			"the exact packages listed in entrypoints. Return a classified error and let the approved " +
+			"process entrypoint choose the exit code after cleanup.",
+		example: rules.Example{
+			Title: "Return the failure to the caller",
+			Incorrect: "log.Fatal(err)",
+			Correct: "return fmt.Errorf(\"load: %w\", err)",
+		},
+		limitations: []string{
+			"Only the exact packages in entrypoints are exempt; package trees are not.",
+			"Only direct calls are reported: calls through a function value, log.Panic, " +
+				"runtime.Goexit, and syscall.Exit are not.",
+		},
+	},
+	{
+		rule: nounsafe.Rule,
+		construct: fresh(nounsafe.Analyzer),
+		owner: "platform-security",
+		overlaps: "gosec G103 may remain enabled as advisory detail on individual unsafe calls; " +
+			"this rule owns the policy prohibition.",
+		documentation: "Imports of unsafe and cgo and go:linkname directives are reported. Isolate a " +
+			"required bridge behind a narrow, reviewed suppression.",
+		example: rules.Example{
+			Title: "Use a safe representation API",
+			Incorrect: "import \"unsafe\"",
+			Correct: "import \"encoding/binary\"",
+		},
+		limitations: []string{
+			"The rule reports the import or directive, not each unsafe operation.",
+		},
+	},
+	{
+		rule: sensitivesink.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			// The policy element types declare the same fields as the upstream
+			// option types, so each element converts directly.
+			var types []sensitivesink.SensitiveType
+			for _, sensitive := range configured.SensitiveTypes {
+				types = append(types, sensitivesink.SensitiveType(sensitive))
+			}
+			var sinks []sensitivesink.Sink
+			for _, sink := range configured.SensitiveSinks {
+				sinks = append(sinks, sensitivesink.Sink(sink))
+			}
+			return sensitivesink.New(
+				sensitivesink.Options{SensitiveTypes: types, Sinks: sinks},
+			)
+		},
+		policyKeys: []string{"sensitive-types", "sensitive-sinks"},
+		owner: "platform-security",
+		overlaps: "gosec G101 remains authoritative for hardcoded credentials; this rule owns " +
+			"typed values flowing into configured sinks.",
+		documentation: "Configure exact sensitive-types and sink callables with zero-based arguments " +
+			"or variadic-from; the rule reports nothing until both are set. Pointers, arrays, slices, " +
+			"and maps of configured types keep the evidence; messages number arguments from 1.",
+		example: rules.Example{
+			Title: "Log an explicit representation",
+			Incorrect: "slog.Any(\"token\", token) // with Token and slog.Any configured",
+			Correct: "slog.String(\"token\", token.Redacted())",
+		},
+		limitations: []string{
+			"An explicit conversion to an unannotated type removes the evidence; expose reviewed " +
+				"redaction APIs instead.",
+			"Structs that only reference a configured type are not themselves sensitive.",
+			"Values held in interfaces and calls through function values are not tracked.",
+		},
+	},
+}

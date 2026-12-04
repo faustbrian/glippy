@@ -1,0 +1,322 @@
+package policyrules_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/policy"
+	"github.com/faustbrian/glippy/internal/policyrules"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+func registry(t *testing.T) *rules.Registry {
+	t.Helper()
+	ported, err := policyrules.Rules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(ported...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry
+}
+
+func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
+	t.Parallel()
+
+	registry := registry(t)
+	want := []string{
+		"api/interface-placement",
+		"context/no-background",
+		"context/no-stored-context",
+		"http/client-timeout",
+		"http/no-default-client",
+		"lifecycle/no-constructor-goroutine",
+		"lifecycle/no-global-goroutine",
+		"lifecycle/no-init",
+		"lifecycle/no-process-control",
+		"security/no-unsafe",
+		"security/sensitive-sink",
+	}
+	if got := registry.IDs(); !slices.Equal(got, want) {
+		t.Fatalf("IDs() = %v, want %v", got, want)
+	}
+	for _, id := range want {
+		metadata, _ := registry.Metadata(id)
+		if !slices.Equal(metadata.Presets, []rules.Preset{rules.PresetPolicy}) ||
+			metadata.DefaultSeverity != rules.SeverityWarn ||
+			metadata.Requirement != rules.RequireTypes ||
+			!metadata.RunOnGenerated ||
+			len(metadata.Options) != 0 ||
+			!strings.Contains(metadata.Documentation, "[lint.policy]") {
+			t.Fatalf("%s metadata = %#v", id, metadata)
+		}
+	}
+	unsafeMetadata, _ := registry.Metadata("security/no-unsafe")
+	if unsafeMetadata.Categories[0] != rules.CategorySafety {
+		t.Fatalf("security/no-unsafe categories = %v", unsafeMetadata.Categories)
+	}
+	initMetadata, _ := registry.Metadata("lifecycle/no-init")
+	if !strings.Contains(
+		initMetadata.Documentation,
+		"Configured by [lint.policy] `init-packages`.",
+	) {
+		t.Fatalf("lifecycle/no-init documentation = %q", initMetadata.Documentation)
+	}
+}
+
+const policyFixture = `package service
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net/http"
+	"unsafe"
+)
+
+type Token string
+
+type Client interface{ Call() }
+
+func New() *holder {
+	go func() {}()
+	return &holder{}
+}
+
+var client = &http.Client{}
+
+type holder struct{ ctx context.Context }
+
+var started = func() bool { go func() {}(); return true }()
+
+func init() {}
+
+func run() {
+	_ = context.Background()
+	_ = http.DefaultClient
+	_ = unsafe.Sizeof(0)
+	fmt.Println(Token("secret"))
+	log.Fatal("stop")
+}
+`
+
+// TestPolicyKeysReachTheirAnalyzers runs every ported rule over one fixture,
+// first with a base policy and then with each exempting key set to the
+// fixture package, mirroring the go-analysis driver's option mapping.
+func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
+	t.Parallel()
+
+	registry := registry(t)
+	root := t.TempDir()
+	for name, contents := range
+		map[string]string{
+			"go.mod": "module example.com/service\n\ngo 1.26.0\n",
+			"service.go": policyFixture,
+		} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(contents), 0o600);
+			err != nil {
+			t.Fatal(err)
+		}
+	}
+	overrides := make(map[string]rules.Severity)
+	for _, id := range registry.IDs() {
+		overrides[id] = rules.SeverityWarn
+	}
+	run := func(configured policy.Policy) []string {
+		t.Helper()
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: overrides,
+				Policy: configured,
+			},
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"."},
+				ModuleMode: analysis.ModuleReadonly,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.LoadDiagnostics) != 0 || len(result.SourceProblems) != 0 {
+			t.Fatalf("RunPackages() problems = %#v", result)
+		}
+		var reported []string
+		for _, file := range result.Files {
+			for _, diagnostic := range file.Diagnostics {
+				if !strings.HasPrefix(
+					diagnostic.Message,
+					diagnostic.RuleID + ": ",
+				) {
+					t.Fatalf(
+						"message %q does not carry its rule ID",
+						diagnostic.Message,
+					)
+				}
+				reported = append(reported, diagnostic.RuleID)
+			}
+		}
+		slices.Sort(reported)
+		return slices.Compact(reported)
+	}
+
+	variadicFromZero := 0
+	base := func() policy.Policy {
+		return policy.Policy{
+			InterfaceProviderPackages: []string{"example.com/service"},
+			Constructors: []policy.ConstructorPolicy{
+				{Package: "example.com/service", Symbols: []string{"New"}},
+			},
+			SensitiveTypes: []policy.NamedTypePolicy{
+				{Package: "example.com/service", Name: "Token"},
+			},
+			SensitiveSinks: []policy.SensitiveSinkPolicy{
+				{
+					Package: "fmt",
+					Symbol: "Println",
+					VariadicFrom: &variadicFromZero,
+				},
+			},
+		}
+	}
+	if got := run(base()); !slices.Equal(got, registry.IDs()) {
+		t.Fatalf("base policy rules = %v, want every rule", got)
+	}
+	everyRule := registry.IDs()
+	for _, test := range
+		[]struct {
+			name string
+			exempt func(*policy.Policy)
+			exempted []string
+		}{
+			{
+				name: "entrypoints",
+				exempt: func(p *policy.Policy) {
+					p.Entrypoints = []string{"example.com/service"}
+				},
+				exempted: []string{
+					"context/no-background",
+					"lifecycle/no-process-control",
+				},
+			},
+			{
+				name: "context-owners",
+				exempt: func(p *policy.Policy) {
+					p.ContextOwners = []string{"example.com/service"}
+				},
+				exempted: []string{"context/no-stored-context"},
+			},
+			{
+				name: "init-packages",
+				exempt: func(p *policy.Policy) {
+					p.InitPackages = []string{"example.com/service"}
+				},
+				exempted: []string{"lifecycle/no-init"},
+			},
+			{
+				name: "http-timeout-exceptions",
+				exempt: func(p *policy.Policy) {
+					p.HTTPTimeoutExceptions = []string{"example.com/service"}
+				},
+				exempted: []string{"http/client-timeout"},
+			},
+			{
+				name: "sensitive-sinks allowed-packages",
+				exempt: func(p *policy.Policy) {
+					p.SensitiveSinks[0].AllowedPackages = []string{
+						"example.com/service",
+					}
+				},
+				exempted: []string{"security/sensitive-sink"},
+			},
+			{
+				name: "interface-provider-packages",
+				exempt: func(p *policy.Policy) {
+					p.InterfaceProviderPackages = nil
+				},
+				exempted: []string{"api/interface-placement"},
+			},
+			{
+				name: "constructors",
+				exempt: func(p *policy.Policy) {
+					p.Constructors = nil
+				},
+				exempted: []string{"lifecycle/no-constructor-goroutine"},
+			},
+			{
+				name: "sensitive-types",
+				exempt: func(p *policy.Policy) {
+					p.SensitiveTypes = nil
+				},
+				exempted: []string{"security/sensitive-sink"},
+			},
+		} {
+		want := slices.DeleteFunc(
+			slices.Clone(everyRule),
+			func(id string) bool {
+				return slices.Contains(test.exempted, id)
+			},
+		)
+		configured := base()
+		test.exempt(&configured)
+		if got := run(configured); !slices.Equal(got, want) {
+			t.Fatalf(
+				"%s exempts %v, want only %v exempted",
+				test.name,
+				got,
+				test.exempted,
+			)
+		}
+	}
+}
+
+func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
+	t.Parallel()
+
+	validate := analysis.PolicyValidator(registry(t))
+	for _, test := range
+		[]struct {
+			ruleID string
+			configured policy.Policy
+		}{
+			{
+				"http/client-timeout",
+				policy.Policy{HTTPTimeoutExceptions: []string{"a/*"}},
+			},
+			{
+				"api/interface-placement",
+				policy.Policy{InterfaceProviderPackages: []string{"a/...", "a/b"}},
+			},
+			{
+				"lifecycle/no-constructor-goroutine",
+				policy.Policy{
+					Constructors: []policy.ConstructorPolicy{{Package: "a"}},
+				},
+			},
+			{
+				"security/sensitive-sink",
+				policy.Policy{
+					SensitiveSinks: []policy.SensitiveSinkPolicy{
+						{Package: "fmt", Symbol: "Println"},
+					},
+				},
+			},
+		} {
+		err := validate(test.configured)
+		var policyError *analysis.PolicyError
+		if !errors.As(err, &policyError) || policyError.RuleID != test.ruleID {
+			t.Fatalf("PolicyValidator(%s) error = %v", test.ruleID, err)
+		}
+	}
+}
