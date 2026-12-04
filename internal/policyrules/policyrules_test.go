@@ -56,6 +56,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"money/no-float-amount",
 		"observability/dynamic-label-name",
 		"observability/high-cardinality-label",
+		"resilience/idempotent-mutation",
 		"safety/no-mutable-global",
 		"security/no-unsafe",
 		"security/sensitive-sink",
@@ -151,6 +152,10 @@ func commit() error {
 }
 
 type UserID string
+
+func routes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /orders", func(http.ResponseWriter, *http.Request) {})
+}
 
 func fan() {
 	for range 8 {
@@ -271,6 +276,7 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 	base := func() policy.Policy {
 		return policy.Policy{
 			TypedIdentifierPackages: []string{"example.com/..."},
+			IdempotentMutationPackages: []string{"example.com/service"},
 			GoroutineFanout: []policy.GoroutineFanoutPolicy{
 				{Package: "example.com/service", MaxStatic: 4},
 			},
@@ -527,6 +533,15 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"lifecycle/unbounded-goroutine-fanout"},
 			},
 			{
+				name: "idempotent-mutation-packages",
+				exempt: func(p *policy.Policy) {
+					p.IdempotentMutationPackages = []string{
+						"example.com/other/...",
+					}
+				},
+				exempted: []string{"resilience/idempotent-mutation"},
+			},
+			{
 				name: "typed-identifier-allowed-packages",
 				exempt: func(p *policy.Policy) {
 					p.TypedIdentifierAllowedPackages = []string{
@@ -704,6 +719,10 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 						{Package: "a", MaxStatic: 2000},
 					},
 				},
+			},
+			{
+				"resilience/idempotent-mutation",
+				policy.Policy{IdempotentMutationPackages: []string{"a/*"}},
 			},
 			{
 				"domain/typed-identifier",
