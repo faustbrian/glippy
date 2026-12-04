@@ -30,8 +30,9 @@ element and so matches itself literally.
 
 ## Parity With Staticcheck
 
-Staticcheck follows a constant held in a local variable; the rule checks
-only constants passed directly.
+Staticcheck follows a constant held in a local variable and a call through
+a function value; the rule checks only constants passed directly to a
+direct call.
 
 On Staticcheck's SA1002 fixture the rule reports exactly Staticcheck's
 positives.

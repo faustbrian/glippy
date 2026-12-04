@@ -39,8 +39,9 @@ Staticcheck rejects every service name with a hyphen, so it reports
 hyphens, as service names allow. Staticcheck also reports an empty port such
 as `":"`, which Go accepts and resolves to a free port; the rule does not.
 
-Staticcheck follows a constant held in a local variable; the rule checks
-only constants passed directly.
+Staticcheck follows a constant held in a local variable and a call through
+a function value; the rule checks only constants passed directly to a
+direct call.
 
 ## Fix
 

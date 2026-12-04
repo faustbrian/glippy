@@ -167,7 +167,7 @@ func (invalidTimeParseLayoutRule) Metadata() Metadata {
 		"detects constant time.Parse layouts that do not describe Go's reference time",
 		"time.Parse needs a layout written in Go's reference time, Mon Jan 2 15:04:05 MST 2006. A constant layout that cannot parse itself, such as \"2006-01-02 13:04\" with 13 where the 24-hour token 15 belongs, makes every call fail. Staticcheck reports the same mistake as SA1002; time-layout covers only the transposed 2006-02-01 date.",
 		[]string{
-			"Only constant layouts passed directly to time.Parse are checked; a layout held in a local variable, time.ParseInLocation, and Format are not, while Staticcheck follows local variables.",
+			"Only constant layouts passed directly to time.Parse are checked; a layout held in a local variable or a call through a function value, time.ParseInLocation, and Format are not, while Staticcheck follows both.",
 			"A layout is valid when time.Parse accepts it as its own input, after underscores become spaces and Z becomes a minus sign, as in Staticcheck. A layout without any reference element, such as \"YYYY-MM-DD\", matches itself literally and is not reported.",
 		},
 		Example{
@@ -259,7 +259,7 @@ func (invalidURLRule) Metadata() Metadata {
 		"detects constant URLs that url.Parse rejects",
 		"url.Parse returns an error for a constant string that is not a valid URL, such as \":\" or one with a control character, so every call fails. Staticcheck reports the same mistake as SA1007.",
 		[]string{
-			"Only constant strings passed directly to url.Parse are checked; a string held in a local variable and url.ParseRequestURI are not, while Staticcheck follows local variables.",
+			"Only constant strings passed directly to url.Parse are checked; a string held in a local variable, a call through a function value, and url.ParseRequestURI are not, while Staticcheck follows both.",
 		},
 		Example{
 			Title: "Give the URL a scheme before the colon",
@@ -410,7 +410,7 @@ func (invalidListenAddressRule) Metadata() Metadata {
 		"detects constant listen addresses without a valid port or service name",
 		"http.ListenAndServe and ListenAndServeTLS need a host:port address. A constant such as \"localhost\" or \"localhost:8080/\" has no valid port, so the server fails to start. Staticcheck reports the same mistake as SA1020.",
 		[]string{
-			"Only constant addresses passed directly to net/http.ListenAndServe and ListenAndServeTLS are checked; an address held in a local variable is not, while Staticcheck follows local variables.",
+			"Only constant addresses passed directly to net/http.ListenAndServe and ListenAndServeTLS are checked; an address held in a local variable or a call through a function value is not, while Staticcheck follows both.",
 			"An empty address is valid and means :http, and an empty port such as \":\" is valid and picks a free port. The host part is not validated.",
 		},
 		Example{
