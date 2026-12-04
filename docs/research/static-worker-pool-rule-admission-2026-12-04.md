@@ -1,0 +1,121 @@
+# Static Worker Pool Rule Admission, 2026-12-04
+
+## Defect
+
+A static worker pool starts a fixed number of goroutines up front, each
+looping over a shared jobs channel:
+
+```go
+jobs := make(chan job)
+var wait sync.WaitGroup
+wait.Add(workers)
+for range workers {
+	go func() {
+		defer wait.Done()
+		for current := range jobs {
+			process(current)
+		}
+	}()
+}
+for _, item := range items {
+	jobs <- item
+}
+close(jobs)
+wait.Wait()
+```
+
+The pool size, the jobs channel, the close, and the wait have to be kept
+consistent by hand. An early return between starting the pool and closing
+the channel, such as a canceled context while feeding it, leaks every worker.
+Errors need a side channel or a result slice. A bounded spawn per item
+expresses the same limit with less code: `errgroup.Group` with `SetLimit`
+blocks `Go` when the limit is reached and returns the first error from
+`Wait`.
+
+Our concurrency policy, adopted in DEVELOP-6422 from spf13's
+[go-skills](https://github.com/spf13/go-skills/blob/383c2f8/go/SKILL.md)
+("Don't hand-roll a semaphore channel or a rigid worker pool when this
+exists"), prefers the bounded spawn. The
+[expert guidance survey](go-expert-guidance-2026-12-04.md) records that the
+Go team's own [pipelines post](https://go.dev/blog/pipelines#bounded-parallelism)
+and Effective Go use fixed pools, so this is a policy, not a defect class.
+
+## Existing Coverage
+
+The compiler, `go vet`, staticcheck, and the golangci-lint floor do not
+report it. The policy rule `lifecycle/unbounded-goroutine-fanout` currently
+accepts a fixed pool as a valid bound, the opposite direction.
+
+## Contract
+
+The rule checks counting loops: a range over an integer, or a `for` loop
+whose condition compares an integer variable that its post statement
+increments or decrements. For each `go` statement directly in the loop body,
+outside nested loops and function literals, it reports the statement, from
+`go` to the end of the function literal's signature or the callee, when the
+goroutine is a worker:
+
+- a function literal that ranges over a channel declared outside the loop,
+  or receives from one inside a loop, including in a `select`; or
+- a function declared in the same package, called with such a channel as an
+  argument, whose body ranges over that parameter or receives from it inside
+  a loop.
+
+The channel may be a local, a parameter, a package-level variable, or a
+field reached from one. The message names the channel, and the help
+suggests `errgroup.Group` with `SetLimit` or a semaphore.
+
+## Near Misses
+
+These do not report, and each has a fixture: a spawn per item over a range
+of items; a counting loop whose goroutines receive once from a start
+barrier or receive a single job; a channel made inside the loop; producers
+that only send; a worker method `go p.run()`; a worker from a function value;
+a worker loop inside a nested function literal; a loop without a counter,
+such as `for !done()`; and a `go` statement inside a function literal in the
+loop. Positive fixtures cover a range over an integer parameter, a counting
+`for` loop with a `select` worker, a named worker function, a `min` bound,
+a decrementing loop, a field channel, and a package-level channel.
+
+## False-Positive Boundary
+
+Every report is a fixed pool. A pool is a valid design where workers hold
+expensive per-worker state, such as a connection, or must preserve a
+per-worker order; those need a reasoned suppression. Pools started through
+methods or helpers of other packages are not found.
+
+## Preset
+
+The rule joins the opt-in `restriction` preset and is enabled only by exact
+rule ID, as the expert guidance survey recommends, because the Go team's own
+examples use fixed pools and a curated preset would contradict them.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+The rule needs types to identify integer loops, channel types, and the
+variables channels are rooted at. It runs once per loop, plus one walk of a
+same-package worker's body, skips generated files and packages with type
+errors, supports Go 1.25 and later, and honors ordinary suppressions.
+
+## Fix
+
+No fix is offered. Replacing a pool with `errgroup.Group` changes how
+errors, cancellation, and results flow.
+
+## Frequency, Cost, And Dogfood
+
+A read-only run over the private application monorepo's applications and
+the reusable `go-*` modules reports 20 pools: 17 in production code and 3 in
+tests, 8 in the applications and 12 in the modules, including the known
+`go-validation` `async.go` pool and one in Glippy's own CLI runner. A sample
+of eight were all the pattern: `for range workers` around a goroutine that
+ranges over a jobs channel of indexes into a result slice, joined by a
+`sync.WaitGroup`. Each could be an `errgroup.Group` with `SetLimit`. None is
+filed as a defect, because the rule enforces a policy preference.
+
+The focused benchmark is `BenchmarkStaticWorkerPoolPackageAnalysis`.
+
+## Compatibility
+
+This is a new opt-in rule in the restriction preset and does not change the
+default preset or any existing rule, so it is a minor change.
