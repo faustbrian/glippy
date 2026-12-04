@@ -29,6 +29,7 @@ the documented compatibility policy.
 - [busy-select-loop](#busy-select-loop)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [channel-used-after-close](#channel-used-after-close)
+- [commented-out-code](#commented-out-code)
 - [constant-or-unread-parameter](#constant-or-unread-parameter)
 - [context-background](#context-background)
 - [context-cancel-leak](#context-cancel-leak)
@@ -1354,6 +1355,62 @@ updates <- 1
 updates := make(chan int)
 updates <- 1
 close(updates)
+```
+
+## commented-out-code
+
+detects comment blocks that are commented-out Go code
+
+Code kept in comments is dead: the compiler never checks it, so it drifts from the code around it,
+and readers cannot tell whether it is a reminder, an alternative, or an accident. Version control
+already keeps old code. A comment block whose text parses as Go statements or declarations that do
+something, such as calls, assignments, control flow, or declarations, is reported.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Doc comments are not inspected, because their indented blocks are deliberate examples; nor are
+  comments that share a line with code, directive comments, the cgo preamble, or example output.
+- A block counts as code only when all of it parses as Go and it contains a call, assignment,
+  increment, send, declaration, or control-flow statement; bare identifiers and labeled prose such
+  as TODO: notes do not count.
+- No fix is offered because the block may be a deliberate note that only needs rewording.
+
+### Example: Delete commented-out code
+
+**Incorrect**
+
+```go
+func run() {
+	// legacyCleanup(ctx)
+	cleanup(ctx)
+}
+```
+
+**Correct**
+
+```go
+func run() {
+	cleanup(ctx)
+}
 ```
 
 ## constant-or-unread-parameter
