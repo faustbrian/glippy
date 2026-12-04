@@ -43,6 +43,7 @@ duplicated-sentinel-error	default=warn	presets=pedantic	tier=types	fixes=none
 embedded-mutex	default=warn	presets=pedantic	tier=types	fixes=none
 empty-branch	default=warn	presets=pedantic	tier=syntax	fixes=none
 empty-deprecation-notice	default=warn	presets=pedantic	tier=syntax	fixes=none
+error-message-match	default=warn	presets=pedantic	tier=types	fixes=none
 errors-as-target	default=warn	presets=correctness	tier=types	fixes=none
 errors-is-arguments	default=warn	presets=suspicious	tier=types	fixes=none
 exact-suffix-as-cutset	default=warn	presets=nursery	tier=types	fixes=unsafe
@@ -85,6 +86,7 @@ invalid-strconv-argument	default=warn	presets=correctness	tier=types	fixes=none
 invalid-struct-tag	default=warn	presets=correctness	tier=types	fixes=none
 invalid-test-signature	default=warn	presets=correctness	tier=types	fixes=none
 invalid-unmarshal-target	default=warn	presets=correctness	tier=types	fixes=none
+legacy-octal-literal	default=warn	presets=style	tier=syntax	fixes=safe
 lifecycle/cleanup-ownership	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/lock-across-call	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/no-constructor-goroutine	default=warn	presets=policy	tier=types	fixes=none
@@ -106,6 +108,7 @@ missing-enum-map-key	default=warn	presets=restriction	tier=types	fixes=none
 missing-enum-switch-case	default=warn	presets=restriction	tier=types	fixes=none
 missing-sum-type-case	default=warn	presets=restriction	tier=types	fixes=none
 mixed-receiver-type	default=warn	presets=pedantic	tier=types	fixes=none
+modernize	default=warn	presets=migration	tier=types	fixes=suggestion,unsafe
 money/no-float-amount	default=warn	presets=policy	tier=types	fixes=none
 must-use-result	default=warn	presets=correctness	tier=control-flow	fixes=none
 naked-return-in-long-function	default=warn	presets=style	tier=syntax	fixes=none
@@ -131,10 +134,12 @@ pooled-value-escape	default=warn	presets=suspicious	tier=types	fixes=none
 printf-arguments	default=warn	presets=correctness	tier=types	fixes=suggestion
 process-exit	default=warn	presets=restriction	tier=types	fixes=none
 query-in-loop	default=warn	presets=nursery	tier=types	fixes=none
+read-before-finalize	default=warn	presets=suspicious	tier=types	fixes=none
 redundant-bool-comparison	default=warn	presets=style	tier=types	fixes=safe
 redundant-closure	default=warn	presets=pedantic	tier=types	fixes=none
 redundant-else	default=warn	presets=pedantic	tier=syntax	fixes=none
 redundant-full-slice	default=warn	presets=style	tier=types	fixes=safe
+redundant-loop-variable-copy	default=warn	presets=style	tier=types	fixes=safe
 redundant-nil-check	default=warn	presets=pedantic	tier=types	fixes=safe
 redundant-type-declaration	default=warn	presets=pedantic	tier=types	fixes=safe
 regexp-compile-in-loop	default=warn	presets=performance	tier=types	fixes=none
@@ -158,6 +163,7 @@ subsumed-condition	default=warn	presets=suspicious	tier=types	fixes=none
 suspicious-range	default=warn	presets=suspicious	tier=types	fixes=none
 suspicious-string-conversion	default=warn	presets=suspicious	tier=types	fixes=suggestion
 sync-pool-non-pointer	default=warn	presets=performance	tier=types	fixes=none
+test-context-not-t-context	default=warn	presets=pedantic	tier=types	fixes=none
 test-failure-omits-value	default=warn	presets=pedantic	tier=types	fixes=none
 test-pairing	default=warn	presets=restriction	tier=types	fixes=none
 testing-goroutine-call	default=warn	presets=correctness	tier=types	fixes=none

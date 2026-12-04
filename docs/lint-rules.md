@@ -54,6 +54,7 @@ the documented compatibility policy.
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-deprecation-notice](#empty-deprecation-notice)
+- [error-message-match](#error-message-match)
 - [errors-as-target](#errors-as-target)
 - [errors-is-arguments](#errors-is-arguments)
 - [exact-suffix-as-cutset](#exact-suffix-as-cutset)
@@ -96,6 +97,7 @@ the documented compatibility policy.
 - [invalid-struct-tag](#invalid-struct-tag)
 - [invalid-test-signature](#invalid-test-signature)
 - [invalid-unmarshal-target](#invalid-unmarshal-target)
+- [legacy-octal-literal](#legacy-octal-literal)
 - [lifecycle/cleanup-ownership](#lifecyclecleanup-ownership)
 - [lifecycle/lock-across-call](#lifecyclelock-across-call)
 - [lifecycle/no-constructor-goroutine](#lifecycleno-constructor-goroutine)
@@ -117,6 +119,7 @@ the documented compatibility policy.
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-sum-type-case](#missing-sum-type-case)
 - [mixed-receiver-type](#mixed-receiver-type)
+- [modernize](#modernize)
 - [money/no-float-amount](#moneyno-float-amount)
 - [must-use-result](#must-use-result)
 - [naked-return-in-long-function](#naked-return-in-long-function)
@@ -142,10 +145,12 @@ the documented compatibility policy.
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
 - [query-in-loop](#query-in-loop)
+- [read-before-finalize](#read-before-finalize)
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-closure](#redundant-closure)
 - [redundant-else](#redundant-else)
 - [redundant-full-slice](#redundant-full-slice)
+- [redundant-loop-variable-copy](#redundant-loop-variable-copy)
 - [redundant-nil-check](#redundant-nil-check)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
@@ -169,6 +174,7 @@ the documented compatibility policy.
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
+- [test-context-not-t-context](#test-context-not-t-context)
 - [test-failure-omits-value](#test-failure-omits-value)
 - [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
@@ -2644,6 +2650,74 @@ func Open(path string) (*File, error)
 func Open(path string) (*File, error)
 ```
 
+## error-message-match
+
+detects tests that identify an error by comparing or searching its message
+
+An error message is written for people and changes freely: a reworded message, added context from a
+new wrap, or a dependency update silently breaks a test that compares err.Error() with expected
+text, and a test that searches the text with strings.Contains can pass for the wrong error. The
+Google style guide asks tests to check error semantics with errors.Is and errors.As, and Dave Cheney
+warns against inspecting the output of err.Error(). The rule reports err.Error() calls on error
+interface values in _test.go files when they are compared with == or !=, used as a switch tag,
+passed to strings.EqualFold, or passed to a negated strings.Contains, HasPrefix, or HasSuffix call,
+the shape of a test that fails unless the message matches. The Google guide permits checking that a
+message from the package under test has a property, such as naming a parameter; such a check looks
+the same and needs a reasoned suppression.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`, `unary-expr`, `call-expr`, `switch-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked; production code that must match a third-party error with no
+  sentinel or type is out of scope.
+- Only Error calls on values whose static type is an interface are reported, so a test of a concrete
+  error type's Error method is not.
+- A strings.Contains, HasPrefix, or HasSuffix call counts only when negated, with ! or compared with
+  false, as in if !strings.Contains(err.Error(), "x"), so a redaction test that fails when the
+  message does contain a secret is not reported; strings.EqualFold counts like ==.
+- A property check on a message from the package under test, which the Google style guide permits,
+  is reported and needs a reasoned suppression.
+- A comparison with the empty string, which checks that a message exists rather than which error it
+  is, is not reported, and a comparison of two Error() calls is reported once.
+- A test that checks the message in addition to errors.Is, to pin an exact message format, is
+  reported like any other and needs a reasoned suppression.
+- Assertion helpers, such as testify's EqualError and Contains, and messages stored in a variable
+  before comparison are not recognized.
+- No fix is offered because the matching sentinel or error type, if one exists, is a program
+  decision.
+
+### Example: Check the error with errors.Is
+
+**Incorrect**
+
+```go
+if err == nil || err.Error() != "not found" { t.Fatalf("err = %v", err) }
+```
+
+**Correct**
+
+```go
+if !errors.Is(err, ErrNotFound) { t.Fatalf("err = %v, want ErrNotFound", err) }
+```
+
 ## errors-as-target
 
 detects invalid targets passed to errors.As
@@ -4862,6 +4936,53 @@ json.Unmarshal(data, value)
 json.Unmarshal(data, &value)
 ```
 
+## legacy-octal-literal
+
+detects octal integer literals written with a bare leading zero instead of 0o
+
+Since Go 1.13 an octal integer literal can say so with the 0o prefix. The legacy spelling with a
+bare leading zero, such as 0644, reads like a decimal number with padding, so 0100 looks like one
+hundred but is sixty-four. 100 Go Mistakes #17 recommends 0o for every octal literal, and gofumpt
+rewrote these literals until Glippy's formatter replaced it.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `basic-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Categories: `style`
+
+### Fixes
+
+- `use-0o-prefix` (`safe`): insert o after the leading zero
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only integer literals are reported; a leading zero on an imaginary literal such as 0123i is
+  decimal, and floating-point literals are never octal.
+
+### Example: Spell octal literals with 0o
+
+**Incorrect**
+
+```go
+os.WriteFile(path, data, 0644)
+```
+
+**Correct**
+
+```go
+os.WriteFile(path, data, 0o644)
+```
+
 ## lifecycle/cleanup-ownership
 
 Discarding an explicit cleanup result loses resource lifetime ownership.
@@ -6112,6 +6233,97 @@ func (v *Value) Write() {}
 ```go
 func (v *Value) Read() {}
 func (v *Value) Write() {}
+```
+
+## modernize
+
+suggests modern Go forms that the source Go version allows
+
+Newer Go releases add simpler forms for common code: range over an integer, sync.WaitGroup.Go,
+errors.AsType, slices.Sort, min and max, new(expr), any, strings.Cut, maps and slices helpers, and
+the removal of // +build lines and per-iteration loop variable copies. Glippy adapts the upstream
+golang.org/x/tools modernize suite as one migration rule. Each upstream analyzer reports only forms
+that the file's Go version supports, and its name is the diagnostic's message key: any, atomictypes,
+embedlit, errorsastype, forvar, importcomment, mapsloop, minmax, newexpr, omitzero, plusbuild,
+rangeint, reflecttypeassert, reflecttypefor, slicesbackward, slicesclip, slicescontains, slicessort,
+stditerators, stringscut, stringscutprefix, stringsseq, stringsbuilder, testingcontext, unsafefuncs,
+waitgroupgo.
+
+- Default severity: `warn`
+- Presets: `migration`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `migration`, `style`
+
+### Fixes
+
+- `modernize-any` (`suggestion`): apply the upstream any modernization
+- `modernize-atomictypes` (`suggestion`): apply the upstream atomictypes modernization
+- `modernize-embedlit` (`suggestion`): apply the upstream embedlit modernization
+- `modernize-errorsastype` (`suggestion`): apply the upstream errorsastype modernization
+- `modernize-forvar` (`suggestion`): apply the upstream forvar modernization
+- `modernize-importcomment` (`suggestion`): apply the upstream importcomment modernization
+- `modernize-mapsloop` (`suggestion`): apply the upstream mapsloop modernization
+- `modernize-minmax` (`suggestion`): apply the upstream minmax modernization
+- `modernize-newexpr` (`suggestion`): apply the upstream newexpr modernization
+- `modernize-omitzero` (`suggestion`): apply the upstream omitzero modernization
+- `modernize-omitzero-alternative` (`unsafe`): replace omitempty with omitzero, which changes JSON
+  encoding of zero struct values
+- `modernize-plusbuild` (`suggestion`): apply the upstream plusbuild modernization
+- `modernize-rangeint` (`suggestion`): apply the upstream rangeint modernization
+- `modernize-reflecttypeassert` (`suggestion`): apply the upstream reflecttypeassert modernization
+- `modernize-reflecttypefor` (`suggestion`): apply the upstream reflecttypefor modernization
+- `modernize-slicesbackward` (`suggestion`): apply the upstream slicesbackward modernization
+- `modernize-slicesclip` (`suggestion`): apply the upstream slicesclip modernization
+- `modernize-slicescontains` (`suggestion`): apply the upstream slicescontains modernization
+- `modernize-slicessort` (`suggestion`): apply the upstream slicessort modernization
+- `modernize-stditerators` (`suggestion`): apply the upstream stditerators modernization
+- `modernize-stringscut` (`suggestion`): apply the upstream stringscut modernization
+- `modernize-stringscutprefix` (`suggestion`): apply the upstream stringscutprefix modernization
+- `modernize-stringsseq` (`suggestion`): apply the upstream stringsseq modernization
+- `modernize-stringsbuilder` (`suggestion`): apply the upstream stringsbuilder modernization
+- `modernize-testingcontext` (`suggestion`): apply the upstream testingcontext modernization
+- `modernize-unsafefuncs` (`suggestion`): apply the upstream unsafefuncs modernization
+- `modernize-waitgroupgo` (`suggestion`): apply the upstream waitgroupgo modernization
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule runs the upstream modernize suite pinned by Glippy's golang.org/x/tools version, which
+  leaves out bloop, fmtappendf, appendclipped, and slicesdelete because they can change behavior or
+  results.
+- Each fix is the upstream suggested edit, offered as a suggestion; the omitzero alternative that
+  replaces omitempty with omitzero changes JSON encoding and is offered as an unsafe fix.
+- A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files,
+  is dropped and the diagnostic is kept; a diagnostic with more fixes than the adapter declares
+  keeps only the declared ones.
+- Dependency packages run the suite only when their source may declare a new-like function, the one
+  shape whose facts the newexpr analyzer exports.
+
+### Example: Range over an integer
+
+**Incorrect**
+
+```go
+for i := 0; i < n; i++ {
+	use(i)
+}
+```
+
+**Correct**
+
+```go
+for i := range n {
+	use(i)
+}
 ```
 
 ## money/no-float-amount
@@ -7530,6 +7742,71 @@ for _, id := range ids {
 rows, err := db.QueryContext(ctx, "SELECT id, name FROM users WHERE id = ANY($1)", ids)
 ```
 
+## read-before-finalize
+
+detects buffer reads evaluated before the writer filling the buffer is closed or flushed
+
+Go evaluates the function and method calls in a return statement, an assignment, a declaration, a
+call's arguments, or a composite literal in source order. In return buf.Bytes(), w.Close(), where w
+was created over buf, buf.Bytes() runs before Close writes its trailer or flushes its pending output
+into buf, so the caller gets truncated data: a gzip stream without its footer, a bufio writer
+without its last buffered bytes, or a zip archive without its central directory. Close or flush the
+writer first and read the buffer afterwards.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A writer counts as filling a buffer when it is assigned, earlier in the same function, the result
+  of a call that takes the buffer variable or its address as an argument for a parameter with a
+  Write method; readers built over a buffer do not count, and writers built in other functions,
+  stored in fields, or wrapped more than once are not followed.
+- The buffer must be a local bytes.Buffer or strings.Builder variable, or a pointer to one, and the
+  read a direct Bytes, String, or Len call on it.
+- Only operands of one return statement, assignment, var declaration, call argument list, or
+  composite literal are compared; a read in an earlier statement is not reported.
+- No fix is offered because reordering may change how the finalize error is handled.
+
+### Example: Close the writer before reading the buffer
+
+**Incorrect**
+
+```go
+var buf bytes.Buffer
+zw := gzip.NewWriter(&buf)
+zw.Write(data)
+return buf.Bytes(), zw.Close()
+```
+
+**Correct**
+
+```go
+var buf bytes.Buffer
+zw := gzip.NewWriter(&buf)
+zw.Write(data)
+if err := zw.Close(); err != nil {
+	return nil, err
+}
+return buf.Bytes(), nil
+```
+
 ## redundant-bool-comparison
 
 detects comparisons with boolean constants
@@ -7729,6 +8006,63 @@ process(values[:])
 
 ```go
 process(values)
+```
+
+## redundant-loop-variable-copy
+
+detects x := x copies of loop variables that are already per-iteration since Go 1.22
+
+Before Go 1.22 every iteration of a loop shared one variable, so code that captured it in a closure
+or goroutine copied it first with x := x, as the Go wiki's common mistakes page advised. Since Go
+1.22 each iteration declares its own variables, so the copy does nothing except add noise and
+suggest a hazard that no longer exists. The rule reports a copy that is the first statement of a
+loop body in a file whose language version is Go 1.22 or later.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-loop-variable-copy` (`safe`): remove the copy statement
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a copy that is the first statement of the loop body, and copies every name to itself, is
+  reported; a copy later in the body or inside a closure is not.
+- A copy that a later short variable declaration in the body block reuses, as in v, err := f(v), is
+  not reported, because removing the copy would turn that assignment into a new declaration.
+- In a three-clause for loop the copy is reported only when the body never writes to it, takes its
+  address, slices it, or uses it as a selector base, and the condition and post statement never take
+  a loop variable's address, slice it, use it as a selector base, or contain a function literal,
+  because writing to the loop variable itself would change the loop.
+- Files whose language version is before Go 1.22, through a //go:build constraint, are not reported.
+- A diagnostic has no automatic fix when a comment shares a line with the copy or ends on the line
+  above it.
+
+### Example: Use the per-iteration variable directly
+
+**Incorrect**
+
+```go
+for _, item := range items { item := item; go handle(item) }
+```
+
+**Correct**
+
+```go
+for _, item := range items { go handle(item) }
 ```
 
 ## redundant-nil-check
@@ -9075,6 +9409,66 @@ pool.Put(bytes.Buffer{})
 
 ```go
 pool.Put(&bytes.Buffer{})
+```
+
+## test-context-not-t-context
+
+detects context.Background and context.TODO in tests that can use t.Context
+
+Since Go 1.24, testing.T, testing.B, testing.F, and testing.TB provide a Context method whose
+context is canceled just before the test's cleanup functions run. A test that starts work with
+context.Background or context.TODO instead gives that work no cancellation tied to the test, so
+goroutines and requests it starts can outlive the test and leak into the next one. The Google style
+guide asks tests to use the test's context.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked, and only calls inside a function or function literal that can see
+  a named *testing.T, *testing.B, *testing.F, or testing.TB parameter.
+- Calls inside a cleanup callback, a function literal passed to a testing Cleanup method directly or
+  through a local variable, are not reported, nor are calls whose result is stored in a context
+  variable, or a context derived from it, that such a callback in the same test uses, because the
+  test's context is canceled before cleanup runs.
+- Code that runs during cleanup but is not recognized as such is still reported: a helper called
+  from a cleanup callback, a teardown closure returned by another function, and a context stored in
+  a struct field or passed into a client that cleanup uses. The help says to use the test's context
+  unless the code runs during cleanup.
+- Past a function whose testing parameter is blank or unnamed, and for a *testing.F seen from inside
+  a function literal, where F.Context panics in the fuzz target, nothing is reported.
+- No fix is offered because the test's context is canceled when the test ends, which changes
+  behavior for work that must outlive it.
+
+### Example: Use the test's context
+
+**Incorrect**
+
+```go
+func TestFetch(t *testing.T) { item, err := client.Fetch(context.Background(), "id") }
+```
+
+**Correct**
+
+```go
+func TestFetch(t *testing.T) { item, err := client.Fetch(t.Context(), "id") }
 ```
 
 ## test-failure-omits-value
