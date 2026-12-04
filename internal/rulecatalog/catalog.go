@@ -98,6 +98,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewPointerToReferenceTypeRule(),
 		rules.NewPooledValueEscapeRule(),
 		rules.NewReadBeforeFinalizeRule(),
+		rules.NewQueryInLoopRule(),
 		rules.NewProcessExitRule(),
 		rules.NewShadowedErrorRule(),
 		rules.NewShadowedPredeclaredRule(),
