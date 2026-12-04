@@ -65,19 +65,81 @@ func withDefault() int {
 		return 0
 	}
 }
+
+func fallsThrough(ctx context.Context) (int, error) {
+	answer := make(chan int)
+	go func() { answer <- 1 }()
+	go func() { answer <- 2 }()
+	var value int
+	var err error
+	select {
+	case value = <-answer:
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	return value, err
+}
+
+func breaks(ctx context.Context) int {
+	reply := make(chan int)
+	go func() { reply <- compute() }()
+	select {
+	case value := <-reply:
+		return value
+	case <-ctx.Done():
+		break
+	}
+	return 0
+}
+
+func fanOut(ctx context.Context, count int) int {
+	results := make(chan int)
+	for range count {
+		go func() { results <- compute() }()
+	}
+	total := 0
+	for range count {
+		select {
+		case value := <-results:
+			total += value
+		case <-ctx.Done():
+			return total
+		}
+	}
+	return total
+}
+
+var inLiteral = func(ctx context.Context) int {
+	out := make(chan int)
+	go func() { out <- compute() }()
+	select {
+	case value := <-out:
+		return value
+	case <-ctx.Done():
+		return 0
+	}
+}
 `
 	result := runOnePedanticRule(t, "abandoned-unbuffered-send", input)
 	want := [][2]string{
 		{"result := make(chan int)", "make(chan int)"},
 		{"var done = make(chan error, 0)", "make(chan error, 0)"},
 		{"ready := make(chan int)", "make(chan int)"},
+		{"answer := make(chan int)", "make(chan int)"},
+		{"reply := make(chan int)", "make(chan int)"},
+		{"results := make(chan int)", "make(chan int)"},
+		{"out := make(chan int)", "make(chan int)"},
 	}
 	related := []string{
 		"result <- compute()",
 		"done <- errors.New(\"failed\")",
 		"ready <- compute()",
+		"answer <- 1",
+		"reply <- compute()",
+		"results <- compute()",
+		"out <- compute()",
 	}
-	names := []string{"result", "done", "ready"}
+	names := []string{"result", "done", "ready", "answer", "reply", "results", "out"}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
 		t.Fatalf("abandoned-unbuffered-send result = %#v", result)
@@ -227,6 +289,58 @@ func onlyCase() int {
 	case value := <-result:
 		return value
 	}
+}
+
+func nestedSend(ctx context.Context) int {
+	result := make(chan int)
+	go func() {
+		send := func() { result <- compute() }
+		_ = send
+	}()
+	select {
+	case value := <-result:
+		return value
+	case <-ctx.Done():
+		return 0
+	}
+}
+
+func nestedLaunch(ctx context.Context) int {
+	result := make(chan int)
+	launch := func() { go func() { result <- compute() }() }
+	_ = launch
+	select {
+	case value := <-result:
+		return value
+	case <-ctx.Done():
+		return 0
+	}
+}
+
+func receiveInClosure(ctx context.Context) func() int {
+	result := make(chan int)
+	go func() { result <- compute() }()
+	return func() int {
+		select {
+		case value := <-result:
+			return value
+		case <-ctx.Done():
+			return 0
+		}
+	}
+}
+
+func gotoEscape(ctx context.Context) int {
+	result := make(chan int)
+	go func() { result <- compute() }()
+	select {
+	case value := <-result:
+		return value
+	case <-ctx.Done():
+		goto retry
+	}
+retry:
+	return <-result
 }
 
 func sized(ctx context.Context, size int) int {

@@ -33,17 +33,20 @@ where goroutines start, not whether their sends can complete.
 The rule reports the `make` call of a local channel when:
 
 - it is defined with `make(chan T)` or `make(chan T, 0)`;
-- a function literal started by a `go` statement in the same function sends on
-  it with a plain send statement, outside any `select`;
+- a function literal started by a `go` statement of the same function, not
+  of a nested closure, sends on it with a plain send statement directly in its
+  body, outside any `select` and nested closure;
 - every other use of the channel in the function is a receive in a `select`
-  case of the parent function, and at least one such `select` has a default
-  or another communication case whose body returns or panics, so the parent
-  can leave without receiving.
+  case of the parent function, and every such `select` has a default or
+  another communication case through which the parent leaves without
+  receiving: a case whose body returns or panics, or, when the `select` is
+  not inside a loop of the function, any case without `goto`, because a
+  `select` outside a loop runs once and nothing else receives afterwards.
 
 Any other use, such as a plain receive, a range, a close, passing the channel
 to a function, storing it, or capturing it in a literal that is not launched,
 means the receive may be guaranteed and suppresses the report. The
-diagnostic relates the first send.
+diagnostic relates the first send in source order.
 
 ## Near Misses
 
@@ -51,10 +54,14 @@ These do not report, and each has a fixture: a buffered channel; a plain
 receive; a send that selects on the same cancellation; a select in a loop
 whose other case continues; a receive after the select drains the channel;
 passing the channel on; a deferred close in the goroutine; a sending literal
-that is not launched; a select whose only case receives; and a run-time
-buffer size. Positive fixtures cover a context case, a timer case that
-panics, a default case, a `var` declaration with an explicit zero size, and
-several sends in one goroutine.
+that is not launched; a send in a closure inside the goroutine; a `go`
+statement inside a nested closure; a receiving select inside a returned
+closure; an escape case that jumps with `goto`; a select whose only case
+receives; and a run-time buffer size. Positive fixtures cover a context case,
+a timer case that panics, a default case, an escape case that falls through
+or breaks, two goroutines on one channel, a fan-out loop, a function literal,
+a `var` declaration with an explicit zero size, and several sends in one
+goroutine.
 
 ## False-Positive Boundary
 
@@ -87,8 +94,8 @@ No fix is offered. A buffer size or a cancellable send is a program decision.
 The survey prototype matched one test site and no production code with a
 syntactic matcher. Running the implemented rule over every module of the
 private application monorepo's applications and the reusable `go-*` modules
-reported nothing, because the contract also requires an escape case that
-leaves the function and no other use of the channel. The rule is preventive.
+reported nothing, because the contract also requires that the parent can
+leave without receiving and that the channel has no other use. The rule is preventive.
 
 Each function costs one walk to find unbuffered channels and, only when one
 exists, three more walks over its body. The focused benchmark is

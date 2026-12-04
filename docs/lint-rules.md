@@ -236,12 +236,14 @@ None.
 ### Known limitations
 
 - Only a local channel made with make(chan T) or a constant zero size, sent on with a plain send
-  statement inside a function literal started by a go statement in the same function, is checked.
-- The parent must use the channel only for receives in select statements that have a default or
-  another communication case whose body returns or panics, so the parent can leave without
-  receiving; any other use, such as a plain receive, a range, a close, passing the channel on, or
-  storing it, means the receive may be guaranteed and suppresses the report.
-- A send inside a select, or after the literal passes the channel elsewhere, is not reported.
+  statement directly inside a function literal started by a go statement of the same function, is
+  checked; sends in selects or in closures nested in the goroutine are not.
+- The parent must use the channel only for receives in select cases, and every such select must have
+  a default or another communication case through which the parent leaves without receiving: a case
+  that returns or panics, or, when the select is not inside a loop of the function, any case without
+  goto. Any other use, such as a plain receive, a range, a close, passing the channel on, storing
+  it, or capturing it in another closure, means the receive may be guaranteed and suppresses the
+  report.
 - No fix is offered because a buffer size or a cancellable send is a program decision.
 
 ### Example: Buffer the result channel

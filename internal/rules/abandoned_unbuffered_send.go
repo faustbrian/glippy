@@ -29,9 +29,8 @@ func (abandonedUnbufferedSendRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only a local channel made with make(chan T) or a constant zero size, sent on with a plain send statement inside a function literal started by a go statement in the same function, is checked.",
-			"The parent must use the channel only for receives in select statements that have a default or another communication case whose body returns or panics, so the parent can leave without receiving; any other use, such as a plain receive, a range, a close, passing the channel on, or storing it, means the receive may be guaranteed and suppresses the report.",
-			"A send inside a select, or after the literal passes the channel elsewhere, is not reported.",
+			"Only a local channel made with make(chan T) or a constant zero size, sent on with a plain send statement directly inside a function literal started by a go statement of the same function, is checked; sends in selects or in closures nested in the goroutine are not.",
+			"The parent must use the channel only for receives in select cases, and every such select must have a default or another communication case through which the parent leaves without receiving: a case that returns or panics, or, when the select is not inside a loop of the function, any case without goto. Any other use, such as a plain receive, a range, a close, passing the channel on, storing it, or capturing it in another closure, means the receive may be guaranteed and suppresses the report.",
 			"No fix is offered because a buffer size or a cancellable send is a program decision.",
 		},
 		Examples: []Example{
@@ -129,14 +128,18 @@ type unbufferedSendAnalysis struct {
 }
 
 func (a *unbufferedSendAnalysis) collect(body *ast.BlockStmt) {
-	launched := make(map[*ast.FuncLit]bool)
+	// Go statements and makes of this function, in source order, outside
+	// nested function literals, which are functions of their own.
+	var launched []*ast.FuncLit
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
 			switch value := node.(type) {
+			case *ast.FuncLit:
+				return false
 			case *ast.GoStmt:
 				if literal, ok := ast.Unparen(value.Call.Fun).(*ast.FuncLit); ok {
-					launched[literal] = true
+					launched = append(launched, literal)
 				}
 			case *ast.AssignStmt:
 				if value.Tok == token.DEFINE && len(value.Lhs) == len(value.Rhs) {
@@ -157,13 +160,14 @@ func (a *unbufferedSendAnalysis) collect(body *ast.BlockStmt) {
 	if len(a.makes) == 0 {
 		return
 	}
-	// Sends in launched literals, outside any select.
-	for literal := range launched {
+	// Plain sends in the launched literals' own bodies, outside any select
+	// and nested function literal.
+	for _, literal := range launched {
 		ast.Inspect(
 			literal.Body,
 			func(node ast.Node) bool {
 				switch value := node.(type) {
-				case *ast.SelectStmt:
+				case *ast.SelectStmt, *ast.FuncLit:
 					return false
 				case *ast.SendStmt:
 					if object := a.channel(value.Chan); object != nil {
@@ -176,31 +180,37 @@ func (a *unbufferedSendAnalysis) collect(body *ast.BlockStmt) {
 		)
 	}
 	// Receives in select cases of the parent, outside function literals.
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			if _, ok := node.(*ast.FuncLit); ok {
-				return false
-			}
-			statement, ok := node.(*ast.SelectStmt)
-			if !ok || len(statement.Body.List) < 2 {
-				return true
-			}
-			for _, clause := range statement.Body.List {
-				communication, _ := clause.(*ast.CommClause)
-				if communication == nil || communication.Comm == nil {
-					continue
+	var loops []ast.Node
+	var visit func(ast.Node) bool
+	visit = func(node ast.Node) bool {
+		switch value := node.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.ForStmt, *ast.RangeStmt:
+			loops = append(loops, value)
+			ast.Inspect(sendLoopBody(value), visit)
+			loops = loops[:len(loops) - 1]
+			return false
+		case *ast.SelectStmt:
+			if len(value.Body.List) >= 2 {
+				for _, clause := range value.Body.List {
+					communication, _ := clause.(*ast.CommClause)
+					if communication == nil || communication.Comm == nil {
+						continue
+					}
+					object, identifier := a.receivedChannel(communication.Comm)
+					if object == nil ||
+						!a.hasEscapeCase(value, object, len(loops) != 0) {
+						continue
+					}
+					a.escapeReceives[object]++
+					a.allowed[identifier] = true
 				}
-				object, identifier := a.receivedChannel(communication.Comm)
-				if object == nil || !a.hasOtherCase(statement, object) {
-					continue
-				}
-				a.escapeReceives[object]++
-				a.allowed[identifier] = true
 			}
-			return true
-		},
-	)
+		}
+		return true
+	}
+	ast.Inspect(body, visit)
 	// Any other use of the channel, anywhere in the function, suppresses it.
 	ast.Inspect(
 		body,
@@ -217,6 +227,26 @@ func (a *unbufferedSendAnalysis) collect(body *ast.BlockStmt) {
 			return true
 		},
 	)
+	for object, sends := range a.sends {
+		sort.Slice(
+			sends,
+			func(left, right int) bool {
+				return sends[left].Pos() < sends[right].Pos()
+			},
+		)
+		a.sends[object] = sends
+	}
+}
+
+func sendLoopBody(loop ast.Node) *ast.BlockStmt {
+	switch value := loop.(type) {
+	case *ast.ForStmt:
+		return value.Body
+	case *ast.RangeStmt:
+		return value.Body
+	default:
+		return nil
+	}
 }
 
 // recordMake records a local channel defined from an unbuffered make call.
@@ -276,13 +306,23 @@ func (a *unbufferedSendAnalysis) receivedChannel(statement ast.Stmt) (types.Obje
 	return object, ast.Unparen(receive.X).(*ast.Ident)
 }
 
-// hasOtherCase reports whether the select has a default or a communication
-// case that does not receive from the channel and whose body returns or
-// panics, through which the parent leaves without receiving.
-func (a *unbufferedSendAnalysis) hasOtherCase(statement *ast.SelectStmt, object types.Object) bool {
+// hasEscapeCase reports whether the select has a default or a communication
+// case that does not receive from the channel through which the parent
+// leaves without receiving: a case body that returns or panics, or, when the
+// select is not inside a loop of this function, any case body without goto.
+func (a *unbufferedSendAnalysis) hasEscapeCase(
+	statement *ast.SelectStmt,
+	object types.Object,
+	inLoop bool,
+) bool {
 	for _, clause := range statement.Body.List {
 		communication, _ := clause.(*ast.CommClause)
-		if communication == nil || !clauseLeavesFunction(communication.Body) {
+		if communication == nil {
+			continue
+		}
+		leaves := clauseLeavesFunction(communication.Body) ||
+			(!inLoop && !containsGoto(communication.Body))
+		if !leaves {
 			continue
 		}
 		if communication.Comm == nil {
@@ -293,6 +333,23 @@ func (a *unbufferedSendAnalysis) hasOtherCase(statement *ast.SelectStmt, object 
 		}
 	}
 	return false
+}
+
+func containsGoto(statements []ast.Stmt) bool {
+	found := false
+	for _, statement := range statements {
+		ast.Inspect(
+			statement,
+			func(node ast.Node) bool {
+				if branch, ok := node.(*ast.BranchStmt);
+					ok && branch.Tok == token.GOTO {
+					found = true
+				}
+				return !found
+			},
+		)
+	}
+	return found
 }
 
 // clauseLeavesFunction reports whether a case body ends with a return or a
