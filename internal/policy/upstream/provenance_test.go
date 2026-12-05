@@ -31,7 +31,9 @@ const (
 	manifestName = "PROVENANCE"
 )
 
-// ownFiles are Glippy files in this tree that have no upstream counterpart.
+// ownFiles are Glippy files in this tree that have no upstream counterpart
+// and no manifest entry. A fixture that exercises a recorded divergence is
+// also Glippy's own, but the manifest records its digest like any other.
 var ownFiles = []string{"doc.go", "provenance_test.go", manifestName}
 
 type provenanceEntry struct {
@@ -156,7 +158,7 @@ func TestUpstreamProvenance(t *testing.T) {
 		}
 		if got != entry.digest {
 			t.Errorf(
-				"%s no longer matches upstream %s %s",
+				"%s no longer matches its digest recorded from %s %s or a reviewed divergence",
 				entry.path,
 				upstreamModule,
 				upstreamVersion,
