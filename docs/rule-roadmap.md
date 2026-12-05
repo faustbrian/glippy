@@ -602,6 +602,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6622 | `sql-transaction-not-completed` (pgx v5 transactions) | correctness | admitted, see [record](research/sql-transaction-not-completed-pgx-rule-admission-2026-12-05.md) |
 | DEVELOP-6622 | `pgx-rows-not-closed` | correctness | admitted, see [record](research/pgx-rows-not-closed-rule-admission-2026-12-05.md) |
 | DEVELOP-6622 | `pgx-conn-not-released` | correctness | admitted, see [record](research/pgx-conn-not-released-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `pgx-batch-not-closed` | correctness | admitted, see [record](research/pgx-batch-not-closed-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `pgx-batch-result-count` | correctness | admitted, see [record](research/pgx-batch-result-count-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 

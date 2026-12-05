@@ -231,6 +231,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewSQLTransactionNotCompletedRule(),
 		rules.NewPGXRowsNotClosedRule(),
 		rules.NewPGXConnNotReleasedRule(),
+		rules.NewPGXBatchNotClosedRule(),
+		rules.NewPGXBatchResultCountRule(),
 		rules.NewSQLTransactionUsedAfterCompletionRule(),
 		rules.NewUncheckedRowsErrorRule(),
 		rules.NewUncheckedScannerErrorRule(),
