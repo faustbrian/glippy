@@ -113,6 +113,11 @@ func (r *packageAnalyzerRule) runPackageFactGraph(
 			rootsByID[root.ID] = root
 		}
 	}
+	imported := importedPackagePaths(loaded.Packages)
+	limits, err := resolvePackageResourceLimits(rootOptions)
+	if err != nil {
+		return nil, err
+	}
 	diagnostics := make([]rules.Diagnostic, 0)
 	for _, id := range plan.roots {
 		root := rootsByID[id]
@@ -136,6 +141,37 @@ func (r *packageAnalyzerRule) runPackageFactGraph(
 		}
 		owners := plan.owners
 		if !eligible {
+			// Nothing reads the facts of a root that no other package imports.
+			if _, needed := imported[root.PkgPath]; !needed {
+				continue
+			}
+			// A root the dependency fact filter rules out cannot export
+			// facts, so it keeps empty facts the way a dependency does.
+			if r.dependencyFactFilter != nil && len(root.Errors) == 0 {
+				_, components, mayExport, err := r.inspectDependencyFactCandidate(
+					root,
+					PackageSourceSet{},
+					loaded.Sources,
+					rootOptions,
+					limits,
+				)
+				if err != nil {
+					return nil, err
+				}
+				if !mayExport {
+					if err := r.retainEmptyDependencyFacts(
+						root,
+						components,
+						rootOptions,
+						cachePlan,
+						store,
+					);
+						err != nil {
+						return nil, err
+					}
+					continue
+				}
+			}
 			owners = map[string]string{}
 		}
 		produced, err := r.runRetainedFactPackage(
@@ -156,6 +192,35 @@ func (r *packageAnalyzerRule) runPackageFactGraph(
 		}
 	}
 	return diagnostics, nil
+}
+
+// importedPackagePaths returns the path of every package that another package
+// reachable from the roots imports.
+func importedPackagePaths(roots []*packages.Package) map[string]struct{} {
+	imported := make(map[string]struct{})
+	visited := make(map[*types.Package]struct{})
+	var visit func(*types.Package)
+	visit = func(pkg *types.Package) {
+		if pkg == nil {
+			return
+		}
+		if _, seen := visited[pkg]; seen {
+			return
+		}
+		visited[pkg] = struct{}{}
+		for _, dependency := range pkg.Imports() {
+			if dependency != nil && dependency.Path() != pkg.Path() {
+				imported[dependency.Path()] = struct{}{}
+				visit(dependency)
+			}
+		}
+	}
+	for _, root := range roots {
+		if root != nil {
+			visit(root.Types)
+		}
+	}
+	return imported
 }
 
 func (r *packageAnalyzerRule) packageCacheKey(
@@ -199,7 +264,12 @@ func (r *packageAnalyzerRule) packageCacheKey(
 	}
 	key, err := cache.BuildKey(
 		cache.KeyInput{
-			Namespace: "typed-analyzer-v2:" + r.metadata.ID + ":" + pkg.ID,
+			Namespace: "typed-analyzer-v2:" +
+				r.metadata.ID +
+				":" +
+				r.filePolicyIdentity() +
+				":" +
+				pkg.ID,
 			ToolVersion: plan.options.ToolVersion,
 			BuildGoVersion: plan.options.BuildGoVersion,
 			SourceGoVersion: plan.options.SourceGoVersion,
@@ -249,6 +319,17 @@ func (r *packageAnalyzerRule) packageCacheBaseKey(
 		return cache.Key{}, false
 	}
 	return key, true
+}
+
+// filePolicyIdentity records which files the rule reports on, so a cached
+// result is not restored after its generated-file or type-error policy
+// changes.
+func (r *packageAnalyzerRule) filePolicyIdentity() string {
+	return fmt.Sprintf(
+		"generated=%t,type-errors=%t",
+		r.metadata.RunOnGenerated,
+		r.metadata.RunDespiteTypeErrors,
+	)
 }
 
 func (r *packageAnalyzerRule) dependencyFactFilterIdentity() string {
