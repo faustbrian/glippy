@@ -179,6 +179,9 @@ func TestBusinessLocalPackagesOptionScopesZoneRules(t *testing.T) {
 		writeFixture(t, filepath.Join(root, directory, name + ".go"), source(name))
 	}
 	writeFixture(t, filepath.Join(root, "pickup", "external_test.go"), source("pickup_test"))
+	// A regular package whose import path happens to end in _test is not
+	// the external test package of pickup.
+	writeFixture(t, filepath.Join(root, "pickup_test", "lookalike.go"), source("lookalike"))
 	writeFixture(
 		t,
 		filepath.Join(root, "transport", "external_test.go"),

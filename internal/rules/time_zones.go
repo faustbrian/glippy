@@ -46,7 +46,10 @@ func inBusinessLocalPackage(ctx *TypesContext) (bool, error) {
 	if len(patterns) == 0 {
 		return true, nil
 	}
-	path := strings.TrimSuffix(ctx.Package().Path(), "_test")
+	path := ctx.Package().Path()
+	if strings.HasSuffix(ctx.Package().Name(), "_test") {
+		path = strings.TrimSuffix(path, "_test")
+	}
 	for _, pattern := range patterns {
 		if tree, found := strings.CutSuffix(pattern, "/..."); found {
 			if path == tree || strings.HasPrefix(path, tree + "/") {
@@ -217,7 +220,7 @@ func (dateFormatInServerZoneRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		Options: businessLocalPackagesMetadata(),
 		KnownLimitations: []string{
-			"Only a local variable assigned in the same file is followed; a parameter, named result, field, call result or closure capture counts as unconverted, so a helper that formats a time its caller already converted is reported and needs the conversion moved into it or a reasoned suppression.",
+			"Only a local variable assigned in the same file is followed; a parameter, named result, field or call result counts as unconverted, so a helper that formats a time its caller already converted is reported and needs the conversion moved into it, on the receiver or into a new local, or a reasoned suppression; reassigning the parameter does not count.",
 			"Values converted with UTC count as converted, because the conversion states the zone; a business that runs on UTC needs no further change.",
 			"Only direct Format and AppendFormat calls with a constant layout are checked; method expressions such as time.Time.Format(t, layout), a single multi-value argument, and layouts without a padded date element are not. A layout ending in a literal Z is reported, because formatting a time that is not in UTC with a Z suffix is wrong too.",
 			"Generated files and packages with type errors are excluded.",

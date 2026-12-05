@@ -2453,9 +2453,10 @@ None.
 
 ### Known limitations
 
-- Only a local variable assigned in the same file is followed; a parameter, named result, field,
-  call result or closure capture counts as unconverted, so a helper that formats a time its caller
-  already converted is reported and needs the conversion moved into it or a reasoned suppression.
+- Only a local variable assigned in the same file is followed; a parameter, named result, field or
+  call result counts as unconverted, so a helper that formats a time its caller already converted is
+  reported and needs the conversion moved into it, on the receiver or into a new local, or a
+  reasoned suppression; reassigning the parameter does not count.
 - Values converted with UTC count as converted, because the conversion states the zone; a business
   that runs on UTC needs no further change.
 - Only direct Format and AppendFormat calls with a constant layout are checked; method expressions

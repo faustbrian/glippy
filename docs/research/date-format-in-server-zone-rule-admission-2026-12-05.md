@@ -62,8 +62,10 @@ each case.
 ## False-Positive Boundary
 
 A helper that formats a time its caller already converted is reported,
-because parameters are not followed across calls. Moving the conversion
-into the helper fixes the report and the risk. Values converted with `UTC`
+because parameters are not followed across calls. Converting inside the
+helper, on the receiver or into a new local, fixes the report and the
+risk; reassigning the parameter does not, because the parameter also holds
+the caller's value. Values converted with `UTC`
 count as converted, because the conversion states the zone.
 
 ## Preset
