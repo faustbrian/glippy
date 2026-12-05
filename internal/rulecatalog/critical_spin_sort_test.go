@@ -119,12 +119,27 @@ func fn10() {
 	t.Unlock()
 }
 
-type hooks struct{ lock, unlock func() }
+type hooks struct{ Lock, Unlock func() }
+
+type counted struct{}
+
+func (counted) Lock(int) {}
+func (counted) Unlock()  {}
+
+type guard struct {
+	id int
+	sync.Mutex
+}
 
 func nearMisses(a, b *sync.Mutex, rw *sync.RWMutex, f func(), done chan int, h hooks) {
 	<-done
-	h.lock()
-	h.unlock()
+	h.Lock()
+	h.Unlock()
+	var c counted
+	c.Lock(1)
+	c.Unlock()
+	(&guard{id: 1}).Lock()
+	(&guard{id: 2}).Unlock()
 	a.Lock()
 	b.Unlock()
 	rw.RLock()
@@ -308,17 +323,26 @@ func fn9() {
 
 func clean(values []string) []string { return values }
 
+type SS = sort.StringSlice
+
+type names []string
+
 func nearMisses(a []string, b []string, n []int, m map[string][]string) {
 	n = sorting.IntSlice(n)
 	a = StringSlice(a)
+	a = (sort.StringSlice)(a)
+	(a) = sort.StringSlice((a))
+	a = SS(a)
+	a = sort.StringSlice(a /* keep */)
 	a = sort.StringSlice(b)
 	a, b = sort.StringSlice(a), b
 	o := sort.IntSlice(n)
 	_ = o
 	m["x"] = sort.StringSlice(m["x"])
 	a = []string(sort.StringSlice(a))
-	a = (sort.StringSlice)(a)
 	a = clean(a)
+	a = names(a)
+	a = []string(a)
 	a = b
 	var it sort.Interface
 	it = sort.Interface(it)
@@ -334,11 +358,22 @@ func nearMisses(a []string, b []string, n []int, m map[string][]string) {
 		{"d = sort.StringSlice(d)", "StringSlice", "Strings", "sort.Strings(d)"},
 		{"n = sorting.IntSlice(n)", "IntSlice", "Ints", "sorting.Ints(n)"},
 		{"a = StringSlice(a)", "StringSlice", "Strings", ""},
+		{"a = (sort.StringSlice)(a)", "StringSlice", "Strings", "sort.Strings(a)"},
+		{"(a) = sort.StringSlice((a))", "StringSlice", "Strings", "sort.Strings(a)"},
+		{"a = SS(a)", "StringSlice", "Strings", ""},
+		{"a = sort.StringSlice(a /* keep */)", "StringSlice", "Strings", ""},
 	}
-	assertRuleLines(t, input, result, "ineffective-sort-conversion", []int{14, 15, 23, 29, 30})
+	assertRuleLines(
+		t,
+		input,
+		result,
+		"ineffective-sort-conversion",
+		[]int{14, 15, 23, 33, 34, 35, 36, 37, 38},
+	)
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		text := input[diagnostic.Range.Start:diagnostic.Range.End]
 		_, argument, _ := strings.Cut(text, " = ")
+		argument = strings.Replace(argument, " /* keep */", "", 1)
 		message := "sort." +
 			want[index].typeName +
 			" is a type, not a function, and " +
@@ -346,7 +381,7 @@ func nearMisses(a []string, b []string, n []int, m map[string][]string) {
 			" doesn't sort your values; consider using sort." +
 			want[index].function +
 			" instead"
-		variable := text[:1]
+		variable := strings.TrimPrefix(text, "(")[:1]
 		help := "call sort." + want[index].function + "(" + variable + ") to sort the slice"
 		if text != want[index].text ||
 			diagnostic.Message != message ||

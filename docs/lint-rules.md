@@ -3350,11 +3350,13 @@ None.
 
 ### Known limitations
 
-- The two calls must be adjacent statements in one block and call Lock and Unlock, or RLock and
-  RUnlock, methods without parameters or results on receivers written the same way. Any statement
-  between them, even one that does nothing, prevents a report.
-- Receivers are compared as written, so x.m().Lock() followed by x.m().Unlock() is reported even
-  though each call to m may return a different lock, as in Staticcheck.
+- The two calls must be adjacent statements in one block statement and call Lock and Unlock, or
+  RLock and RUnlock, methods or package functions without parameters or results, on receivers
+  written the same way. Any statement between them, even one that does nothing, prevents a report.
+  Statements directly in a case or select clause are not checked, as in Staticcheck.
+- Receivers are compared by their source text, so x.m().Lock() followed by x.m().Unlock() is
+  reported even though each call to m may return a different lock, as in Staticcheck, and receivers
+  that differ only in spacing or comments are not reported.
 - Staticcheck skips the standard library's sync_test package, whose tests use empty critical
   sections on purpose; this rule has no such exception because it never analyzes the standard
   library's tests.
@@ -5834,10 +5836,11 @@ None.
 ### Known limitations
 
 - Only a plain assignment of a variable to the conversion of the same variable is reported, as in
-  Staticcheck. A variable whose type is already the sort type, such as a sort.StringSlice, is not
-  reported.
+  Staticcheck, looking through parentheses and type aliases. A variable whose type is already the
+  sort type, such as a sort.StringSlice, is not reported.
 - The fix is a suggestion because it makes the code sort, which it did not do before. It is offered
-  only when the sort package is referred to through its package name.
+  only when the conversion names the type through the sort package's name, and not when a comment
+  would be lost.
 
 ### Example: Call the sort function
 

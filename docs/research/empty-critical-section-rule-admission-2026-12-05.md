@@ -19,24 +19,29 @@ this case.
 
 ## Contract
 
-In any block, the rule reports a statement that calls `Unlock` (or `RUnlock`)
-directly after a statement that calls `Lock` (or `RLock`) on a receiver
-written the same way. Both must be methods without parameters or results,
-whatever the receiver type, so `sync.Mutex`, `sync.RWMutex`, embedded mutexes
-and `sync.Locker` values all count. The report is on the unlock statement.
+In any block statement, the rule reports a statement that calls `Unlock` (or
+`RUnlock`) directly after a statement that calls `Lock` (or `RLock`) through a
+selector whose operand has the same source text. Both must be methods or
+package functions without parameters or results, whatever the receiver type,
+so `sync.Mutex`, `sync.RWMutex`, embedded mutexes and `sync.Locker` values all
+count. The report is on the unlock statement. Statements directly in a case or
+select clause are not checked, as in Staticcheck.
 
 ## Near Misses
 
 These do not report, and each has a fixture: a statement between the two
-calls, even an empty one; different receivers; `RLock` followed by `Unlock`;
-`Unlock` before `Lock`; a parenthesized method value `(a.Lock)()`; calls
-through function-valued fields named lock and unlock; a receive statement; and
-a `Lock` method that returns a value.
+calls, even an empty one; different receivers, including composite literals
+that differ only inside their braces; `RLock` followed by `Unlock`; `Unlock`
+before `Lock`; a parenthesized method value `(a.Lock)()`; calls through
+function-valued fields named `Lock` and `Unlock`; a receive statement; a
+`Lock` method with a parameter; and a `Lock` method that returns a value.
 
 ## Parity With Staticcheck
 
 On Staticcheck's SA2001 fixture the rule reports exactly Staticcheck's nine
-lines. Staticcheck skips the standard library's `sync_test` package, whose
+lines. Staticcheck compares receivers as printed by its formatter, while the
+rule compares their source text, so receivers that differ only in spacing or
+comments are not reported. Staticcheck skips the standard library's `sync_test` package, whose
 tests use empty critical sections on purpose; Glippy never analyzes the
 standard library's tests, so it has no such exception.
 

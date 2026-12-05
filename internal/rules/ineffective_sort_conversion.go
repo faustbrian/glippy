@@ -44,8 +44,8 @@ func (ineffectiveSortConversionRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"Only a plain assignment of a variable to the conversion of the same variable is reported, as in Staticcheck. A variable whose type is already the sort type, such as a sort.StringSlice, is not reported.",
-			"The fix is a suggestion because it makes the code sort, which it did not do before. It is offered only when the sort package is referred to through its package name.",
+			"Only a plain assignment of a variable to the conversion of the same variable is reported, as in Staticcheck, looking through parentheses and type aliases. A variable whose type is already the sort type, such as a sort.StringSlice, is not reported.",
+			"The fix is a suggestion because it makes the code sort, which it did not do before. It is offered only when the conversion names the type through the sort package's name, and not when a comment would be lost.",
 		},
 		Examples: []Example{
 			{
@@ -67,19 +67,20 @@ func (ineffectiveSortConversionRule) RunTypes(ctx *TypesContext, node ast.Node) 
 	if assignment.Tok != token.ASSIGN || len(assignment.Lhs) != 1 || len(assignment.Rhs) != 1 {
 		return nil, nil
 	}
-	target, ok := assignment.Lhs[0].(*ast.Ident)
+	target, ok := ast.Unparen(assignment.Lhs[0]).(*ast.Ident)
 	if !ok {
 		return nil, nil
 	}
-	call, ok := assignment.Rhs[0].(*ast.CallExpr)
-	if !ok || len(call.Args) != 1 {
+	call, ok := ast.Unparen(assignment.Rhs[0]).(*ast.CallExpr)
+	if !ok || len(call.Args) != 1 || call.Ellipsis.IsValid() {
 		return nil, nil
 	}
-	argument, ok := call.Args[0].(*ast.Ident)
+	argument, ok := ast.Unparen(call.Args[0]).(*ast.Ident)
 	if !ok || argument.Name != target.Name {
 		return nil, nil
 	}
-	typeName, sortFunction := sortSliceType(ctx, call.Fun)
+	conversion := ast.Unparen(call.Fun)
+	typeName, sortFunction := sortSliceType(ctx, conversion)
 	if typeName == "" {
 		return nil, nil
 	}
@@ -95,55 +96,69 @@ func (ineffectiveSortConversionRule) RunTypes(ctx *TypesContext, node ast.Node) 
 		Message: fmt.Sprintf(
 			"sort.%s is a type, not a function, and %s doesn't sort your values; consider using sort.%s instead",
 			typeName,
-			types.ExprString(call),
+			types.ExprString(assignment.Rhs[0]),
 			sortFunction,
 		),
 		Range: range_,
 		Help: fmt.Sprintf("call sort.%s(%s) to sort the slice", sortFunction, target.Name),
 	}
-	if selector, ok := call.Fun.(*ast.SelectorExpr); ok {
-		if packageName, ok := selector.X.(*ast.Ident); ok {
-			finding.Fixes = []Fix{
-				{
-					Name: callSortFunctionFix,
-					Safety: FixSuggestion,
-					Edits: []Edit{
-						{
-							Range: range_,
-							NewText: packageName.Name +
-								"." +
-								sortFunction +
-								"(" +
-								target.Name +
-								")",
-						},
+	packageName := sortPackageName(ctx, conversion)
+	if packageName != "" && !rangeContainsComment(ctx.File().Comments(), range_) {
+		finding.Fixes = []Fix{
+			{
+				Name: callSortFunctionFix,
+				Safety: FixSuggestion,
+				Edits: []Edit{
+					{
+						Range: range_,
+						NewText: packageName +
+							"." +
+							sortFunction +
+							"(" +
+							target.Name +
+							")",
 					},
 				},
-			}
+			},
 		}
 	}
 	return []Finding{finding}, nil
 }
 
 // sortSliceType returns the name of the sort package slice type an
-// expression names, and the function that sorts a plain slice instead.
+// expression denotes, through aliases, and the function that sorts a plain
+// slice instead.
 func sortSliceType(ctx *TypesContext, expression ast.Expr) (string, string) {
-	var name *ast.Ident
-	switch expression := expression.(type) {
-	case *ast.Ident:
-		name = expression
-	case *ast.SelectorExpr:
-		name = expression.Sel
-	default:
+	value := ctx.Info().Types[expression]
+	if !value.IsType() {
 		return "", ""
 	}
-	typeName, ok := ctx.Info().ObjectOf(name).(*types.TypeName)
-	if !ok || typeName.Pkg() == nil || typeName.Pkg().Path() != "sort" {
+	named, ok := types.Unalias(value.Type).(*types.Named)
+	if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != "sort" {
 		return "", ""
 	}
-	sortFunction, found := sortSliceFunctions[typeName.Name()]
+	sortFunction, found := sortSliceFunctions[named.Obj().Name()]
 	if !found {
 		return "", ""
 	}
-	return typeName.Name(), sortFunction
+	return named.Obj().Name(), sortFunction
+}
+
+// sortPackageName returns the name a selector uses for the sort package, or
+// "" when the expression does not qualify a name with it.
+func sortPackageName(ctx *TypesContext, expression ast.Expr) string {
+	selector, ok := expression.(*ast.SelectorExpr)
+	if !ok {
+		return ""
+	}
+	// A selector that names a type is a qualified identifier, so its operand
+	// is a package name, though an alias may name a sort type from another
+	// package.
+	qualifier, _ := selector.X.(*ast.Ident)
+	imported, _ := ctx.Info().ObjectOf(qualifier).(*types.PkgName)
+	name := ""
+	if imported != nil && imported.Imported().Path() == "sort" {
+		name = qualifier.Name
+	}
+	return name
 }

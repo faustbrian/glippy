@@ -19,21 +19,25 @@ No Glippy rule reports it. `sort-wrapper-call` reports the effective
 
 The rule reports a plain `=` assignment of one variable to the conversion of
 the same variable to one of the three sort types, when the variable's type,
-through aliases, is an unnamed slice. A package imported under another name
-or with a dot import is recognized.
+through aliases, is an unnamed slice. It looks through parentheses around the
+target, the conversion, the converted type and the argument, and through type
+aliases of the sort types. A package imported under another name or with a
+dot import is recognized.
 
 ## Near Misses
 
 These do not report, and each has a fixture: a variable that already has the
 sort type; a conversion of a different variable; a multiple assignment; a
 short variable declaration; an index expression target; a conversion wrapped
-in another conversion or written with a parenthesized type; a call that is not
-a conversion; a plain copy; and a conversion to `sort.Interface`.
+in another conversion; conversions to a local slice type or to `[]string`; a
+call that is not a conversion; a plain copy; and a conversion to
+`sort.Interface`.
 
 ## Parity With Staticcheck
 
 On Staticcheck's two SA4029 fixtures the rule reports exactly Staticcheck's
-three assignments, with Staticcheck's message.
+three assignments, with Staticcheck's message. Like Staticcheck, it also
+reports parenthesized forms and conversions through an alias of a sort type.
 
 ## Preset
 
@@ -56,8 +60,10 @@ suppressions.
 The suggestion fix `call-sort-function` replaces the assignment with
 `sort.Strings(x)`, `sort.Ints(x)` or `sort.Float64s(x)`, as Staticcheck does.
 It is a suggestion because the code then sorts, which it did not do before.
-It is offered only when the sort package is referred to by name, not through a
-dot import.
+It is offered only when the conversion names the type through the sort
+package's name, so not after a dot import or through an alias, and not when a
+comment inside the assignment would be lost. Staticcheck always writes
+`sort.X`, which does not compile under a renamed or dot import.
 
 ## Frequency, Cost, And Dogfood
 
