@@ -186,10 +186,12 @@ the documented compatibility policy.
 - [observability/high-cardinality-label](#observabilityhigh-cardinality-label)
 - [obsolete-timer-drain](#obsolete-timer-drain)
 - [odd-pair-argument](#odd-pair-argument)
+- [once-cached-error](#once-cached-error)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
+- [panicking-sync-once](#panicking-sync-once)
 - [partially-typed-const-group](#partially-typed-const-group)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
@@ -10504,6 +10506,69 @@ strings.NewReplacer("a", "b", "c")
 strings.NewReplacer("a", "b", "c", "d")
 ```
 
+## once-cached-error
+
+detects sync.Once functions that keep the first error for every caller
+
+A function passed to sync.Once.Do runs once, so an error it stores in a variable shared with later
+callers is kept forever. When the first call dials a server, loads credentials or fetches remote
+configuration and hits a transient failure, every later request returns that same error until the
+process restarts, although the code reads as if each caller tried. Use sync.OnceValues and decide
+explicitly whether a failure is cached, or retry the initialization while it has not succeeded.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only function literals passed directly to sync.Once.Do are inspected; a named function or method
+  value is not followed.
+- Only initialization is reported: one call whose results are stored in an error variable and in at
+  least one other variable or field. A finalization such as a Close that keeps only its error, which
+  callers are meant to see again, is not reported.
+- The error variable must outlive the function that calls Do, as a package variable or one captured
+  from an outer function, and be read outside the literal in the same file; an error stored through
+  a field or a pointer is not followed.
+- Test files are skipped, because a cached fixture error only affects the test run.
+- A failure that cannot be transient, such as parsing embedded data, is still reported when its
+  error is cached this way, and needs a reasoned suppression.
+
+### Example: Don't cache a failed dial
+
+**Incorrect**
+
+```go
+once.Do(func() {
+	client, dialErr = dial(address)
+})
+return client, dialErr
+```
+
+**Correct**
+
+```go
+connect := sync.OnceValues(func() (*Client, error) {
+	return dial(address)
+})
+```
+
 ## overlapping-encoder-slices
 
 detects overlapping destination and source encoder buffers
@@ -10727,6 +10792,65 @@ func scale(value int) int {
 func scale(value int) int {
 	return value * 2
 }
+```
+
+## panicking-sync-once
+
+detects sync.Once functions that can panic
+
+sync.Once.Do marks the Once done even when its function panics. After a panic during initialization
+every later caller skips the function and sees whatever half-built state it left, and the panic is
+never repeated, so the failure surfaces far from its cause. sync.OnceFunc, sync.OnceValue and
+sync.OnceValues repeat the panic on every call instead, and returning an error from initialization
+makes the failure explicit. This restriction rule reports explicit panic calls, and calls of
+Must-style functions with a non-constant argument, inside a function literal passed to sync.Once.Do.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only function literals passed directly to sync.Once.Do are inspected; a named function or method
+  value is not followed.
+- Only explicit panic calls and calls of functions whose name starts with Must are recognized; other
+  callees that can panic, index or nil dereference panics, and panics in nested function literals
+  are not.
+- A Must call whose arguments are all constants, such as regexp.MustCompile with a literal pattern,
+  is not reported, because it either always or never panics and tests find it.
+
+### Example: Make initialization failure explicit
+
+**Incorrect**
+
+```go
+once.Do(func() {
+	config = template.Must(template.ParseFiles(path))
+})
+```
+
+**Correct**
+
+```go
+loadConfig := sync.OnceValues(func() (*template.Template, error) {
+	return template.ParseFiles(path)
+})
 ```
 
 ## partially-typed-const-group
