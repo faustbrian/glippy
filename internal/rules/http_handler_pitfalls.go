@@ -179,7 +179,12 @@ func (requestContextInGoroutineRule) RunTypes(ctx *TypesContext, node ast.Node) 
 					return !uses
 				},
 			)
-			if !uses || waitsAfter(info, enclosingFunctionBody(ctx.Syntax(), statement), statement.End()) {
+			if !uses ||
+				waitsAfter(
+					info,
+					enclosingFunctionBody(ctx.Syntax(), statement),
+					statement.End(),
+				) {
 				return true
 			}
 			range_, err := ctx.PositionRange(
