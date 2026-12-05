@@ -34,8 +34,8 @@ candidates for reading SQL were:
 The rules need statement kinds, clause positions, ORDER BY terms, and
 function calls, not a full syntax tree or name resolution, so glippy uses a
 scanner. A rule that needs certainty skips a script whose `Incomplete` field
-reports an unterminated constant or comment, or unbalanced parentheses or
-brackets.
+reports an unterminated constant or comment, unbalanced parentheses or
+brackets, a CASE without END, or nesting past the scanner's limit.
 
 ## What the Scanner Recognizes
 
@@ -55,7 +55,12 @@ token's parenthesis and bracket depth. Each statement becomes a tree of query
 levels: the statement itself, each `WITH` common table expression (including
 `RECURSIVE`, column lists, `[NOT] MATERIALIZED`, and `SEARCH` or `CYCLE`
 clauses), each parenthesized subquery, and the unparenthesized query of
-`INSERT ... SELECT`. A level records its kind (SELECT, INSERT, UPDATE,
+`INSERT ... SELECT`. A parenthesized set operation, such as
+`((SELECT a FROM t) UNION (SELECT a FROM u) LIMIT 10)`, is one level whose
+operands are its children. A parenthesis counts as a query only when its
+contents start with SELECT, VALUES, or WITH, or are a parenthesized query
+followed by a set operation, ORDER BY, LIMIT, OFFSET, FETCH, or the closing
+parenthesis, so `((SELECT 1) + 1)` is an expression around one subquery. A level records its kind (SELECT, INSERT, UPDATE,
 DELETE, MERGE, VALUES, or another statement), and for a subquery the
 parenthesis whose preceding token says how it is used, such as `EXISTS`,
 `IN`, `ANY`, or `=`.
@@ -69,8 +74,15 @@ DELETE FROM, USING, MERGE INTO, WHEN, and RETURNING. SELECT, GROUP BY, ORDER
 BY, SET, VALUES, and RETURNING also carry their comma-separated items.
 Clause keywords count only at the level's own depth and outside CASE
 expressions, so `ORDER BY` inside `array_agg(...)` or `OVER (...)`, `FROM`
-in `IS DISTINCT FROM` or `extract(... FROM ...)`, and `WHERE` inside an
-`ON CONFLICT ... DO UPDATE` start no clause.
+inside `extract(... FROM ...)`, and `WHERE` inside an
+`ON CONFLICT ... DO UPDATE` start no clause. `FROM` after `IS [NOT]
+DISTINCT` compares two values in every level kind, so it starts no clause
+in a SELECT, UPDATE SET, or WHERE.
+
+A writing level records its target table, possibly schema-qualified, which
+`Script.TargetName` returns with quoted identifiers resolved, and an INSERT
+records its column list. An ON CONFLICT clause records its conflict target
+columns or `ON CONSTRAINT` name and whether it does NOTHING or UPDATE.
 
 Each level also lists its function calls: the normalized name, argument
 ranges, DISTINCT, a `*` argument, `ORDER BY` items inside the call, `WITHIN
@@ -187,8 +199,11 @@ about 0.1 seconds.
 ## Limits
 
 - The scanner is not a validator. Malformed SQL yields a best-effort
-  structure; `Incomplete` covers only unterminated tokens and unbalanced
-  delimiters.
+  structure; `Incomplete` covers unterminated tokens, unbalanced
+  delimiters, a CASE without END, and nesting past the limit below.
+- Query levels nest at most 1,000 deep, so hostile input cannot exhaust the
+  stack. The level at the limit is recorded empty and the script is marked
+  incomplete.
 - Statements other than SELECT, INSERT, UPDATE, DELETE, MERGE, and VALUES,
   such as `CREATE VIEW ... AS SELECT` or `EXPLAIN`, are not broken into
   clauses and record no calls. Their parenthesized subqueries are still

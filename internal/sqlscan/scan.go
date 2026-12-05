@@ -23,7 +23,8 @@ type Script struct {
 	Comments []Token
 	Statements []*Statement
 	// Incomplete reports an unterminated constant, quoted identifier, or
-	// comment, or unbalanced parentheses or brackets. The structure of an
+	// comment, unbalanced parentheses or brackets, a CASE without END, or
+	// query levels nested past the scanner's limit. The structure of an
 	// incomplete script is a best effort.
 	Incomplete bool
 }
@@ -107,6 +108,12 @@ type Query struct {
 	Calls []*Call
 	// Windows holds the named windows of a WINDOW clause.
 	Windows []*Window
+	// Target is the possibly qualified table name an INSERT, UPDATE,
+	// DELETE, or MERGE level writes, or an empty range. Script.Column
+	// returns its parts.
+	Target Range
+	// Columns holds the column list after an INSERT target, or nil.
+	Columns []Range
 }
 
 // Clause returns the first clause of the kind, or nil.
@@ -226,6 +233,18 @@ type Clause struct {
 	CurrentOf bool
 	// Lock describes a locking clause.
 	Lock *Lock
+	// Conflict describes an ON CONFLICT clause.
+	Conflict *Conflict
+}
+
+// Conflict describes one INSERT ... ON CONFLICT clause.
+type Conflict struct {
+	// Columns holds the conflict target items in parentheses, or nil.
+	Columns []Range
+	// Constraint is the normalized name after ON CONSTRAINT, or empty.
+	Constraint string
+	// Action is NOTHING or UPDATE, or empty when DO is missing.
+	Action string
 }
 
 // Lock describes one FOR UPDATE-style locking clause.
@@ -322,6 +341,17 @@ func (s *Script) Column(r Range) ([]string, bool) {
 	return parts, true
 }
 
+// TargetName returns the normalized parts of the table an INSERT, UPDATE,
+// DELETE, or MERGE level writes, such as ["app", "Orders"] for
+// app."Orders", or nil when the level names no target.
+func (s *Script) TargetName(query *Query) []string {
+	parts, ok := s.Column(query.Target)
+	if !ok {
+		return nil
+	}
+	return parts
+}
+
 // OrderExpression returns the expression of an ORDER BY item without its
 // ASC, DESC, USING operator, and NULLS FIRST or NULLS LAST modifiers.
 func (s *Script) OrderExpression(r Range) Range {
@@ -371,7 +401,16 @@ type scanner struct {
 	// match maps each parenthesis or bracket to its partner, and an
 	// unclosed opening token to len(tokens).
 	match []int
+	// queries memoizes subquery: 1 for a parenthesis that opens a query,
+	// -1 for one that does not, 0 before it is decided.
+	queries []int8
+	// nesting counts the query levels being scanned.
+	nesting int
 }
+
+// maximumNesting bounds query-level nesting so hostile input cannot exhaust
+// the stack. Deeper levels are not scanned and mark the script incomplete.
+const maximumNesting = 1000
 
 // pair matches parentheses and brackets and records each token's depth.
 func (s *scanner) pair() {
@@ -486,6 +525,14 @@ func (s *scanner) query(r Range, role QueryRole, open int, parent *Query, name s
 	if parent != nil {
 		parent.Children = append(parent.Children, query)
 	}
+	if s.nesting >= maximumNesting {
+		s.script.Incomplete = true
+		return query
+	}
+	s.nesting++
+	defer func() {
+		s.nesting--
+	}()
 	position := r.Start
 	if s.is(position, "WITH") {
 		position = s.commonTables(query, position)
@@ -590,10 +637,46 @@ func (s *scanner) commonTables(query *Query, start int) int {
 	return position
 }
 
-// subquery reports whether the parenthesis at index opens a query.
+// subquery reports whether the parenthesis at index opens a query: one
+// whose first token is SELECT, VALUES, or WITH, or a parenthesized query
+// followed by a set operation, ORDER BY, LIMIT, OFFSET, FETCH, or the closing
+// parenthesis, as in ((SELECT a FROM t) UNION (SELECT a FROM u) LIMIT 10).
 func (s *scanner) subquery(index int) bool {
-	return s.kind(index, TokenLeftParen) &&
-		(s.is(index + 1, "SELECT") || s.is(index + 1, "VALUES") || s.is(index + 1, "WITH"))
+	if !s.kind(index, TokenLeftParen) {
+		return false
+	}
+	if s.queries == nil {
+		s.queries = make([]int8, len(s.tokens))
+	}
+	if s.queries[index] != 0 {
+		return s.queries[index] > 0
+	}
+	innermost := index
+	for s.kind(innermost + 1, TokenLeftParen) && s.queries[innermost + 1] == 0 {
+		innermost++
+	}
+	for position := innermost; position >= index; position-- {
+		s.queries[position] = -1
+		switch {
+		case s.is(position + 1, "SELECT") ||
+			s.is(position + 1, "VALUES") ||
+			s.is(position + 1, "WITH"):
+			s.queries[position] = 1
+		case s.kind(position + 1, TokenLeftParen) && s.queries[position + 1] > 0:
+			after := s.match[position + 1] + 1
+			if after == s.match[position] ||
+				s.is(after, "UNION") ||
+				s.is(after, "INTERSECT") ||
+				s.is(after, "EXCEPT") ||
+				s.is(after, "ORDER") ||
+				s.is(after, "LIMIT") ||
+				s.is(after, "OFFSET") ||
+				s.is(after, "FETCH") {
+				s.queries[position] = 1
+			}
+		}
+	}
+	return s.queries[index] > 0
 }
 
 // split returns the non-empty comma-separated items of r at depth.

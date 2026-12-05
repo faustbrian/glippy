@@ -74,6 +74,9 @@ func (w *levelWalker) walk(start int) {
 		}
 	}
 	w.close(end)
+	if w.cases > 0 {
+		s.script.Incomplete = true
+	}
 }
 
 // insertSourceEnd returns where the unparenthesized query of INSERT ...
@@ -113,7 +116,7 @@ func (w *levelWalker) clauseAt(index int) (ClauseKind, int) {
 			return ClauseUpdate, index + 1
 		case s.is(index, "SET"):
 			return ClauseSet, index + 1
-		case s.is(index, "FROM"):
+		case w.from(index):
 			return ClauseFrom, index + 1
 		case s.is(index, "WHERE"):
 			return ClauseWhere, index + 1
@@ -143,6 +146,12 @@ func (w *levelWalker) clauseAt(index int) (ClauseKind, int) {
 	return 0, 0
 }
 
+// from reports whether a FROM clause starts at index. IS [NOT] DISTINCT FROM
+// compares two values; it starts no clause.
+func (w *levelWalker) from(index int) bool {
+	return w.scanner.is(index, "FROM") && !w.scanner.is(index - 1, "DISTINCT")
+}
+
 // selectClauseAt recognizes the clauses of SELECT and VALUES levels.
 func (w *levelWalker) selectClauseAt(index int) (ClauseKind, int) {
 	s := w.scanner
@@ -153,8 +162,7 @@ func (w *levelWalker) selectClauseAt(index int) (ClauseKind, int) {
 		return ClauseValues, index + 1
 	case s.is(index, "INTO"):
 		return ClauseInto, index + 1
-	case s.is(index, "FROM") && !s.is(index - 1, "DISTINCT"):
-		// IS [NOT] DISTINCT FROM compares; it starts no FROM clause.
+	case w.from(index):
 		return ClauseFrom, index + 1
 	case s.is(index, "WHERE"):
 		return ClauseWhere, index + 1
@@ -219,6 +227,10 @@ func (w *levelWalker) close(index int) {
 		clause.Items = s.split(clause.Body, w.depth)
 	case ClauseWhere:
 		clause.CurrentOf = s.is(clause.Body.Start, "CURRENT", "OF")
+	case ClauseInsert, ClauseUpdate, ClauseDelete, ClauseMerge:
+		w.target(clause)
+	case ClauseOnConflict:
+		clause.Conflict = w.conflict(clause.Body)
 	case ClauseWindow:
 		clause.Items = s.split(clause.Body, w.depth)
 		for _, item := range clause.Items {
@@ -238,6 +250,70 @@ func (w *levelWalker) close(index int) {
 			SkipLocked: s.find(clause.Body, w.depth, "SKIP", "LOCKED") >= 0,
 		}
 	}
+}
+
+// target records the table a writing clause names and, after an INSERT
+// target, its column list.
+func (w *levelWalker) target(clause *Clause) {
+	s := w.scanner
+	start := clause.Body.Start
+	if start < clause.End && s.is(start, "ONLY") {
+		start++
+	}
+	end := start
+	for end < clause.End && name(s.tokens[end]) {
+		end++
+		if end + 1 >= clause.End || !s.kind(end, TokenDot) {
+			break
+		}
+		end++
+	}
+	w.query.Target = Range{Start: start, End: end}
+	if clause.Kind != ClauseInsert {
+		return
+	}
+	if s.is(end, "AS") {
+		end += 2
+	}
+	if end < clause.End && s.kind(end, TokenLeftParen) && !s.subquery(end) {
+		w.query.Columns = s.split(
+			Range{Start: end + 1, End: min(s.match[end], clause.End)},
+			w.depth + 1,
+		)
+		if w.query.Columns == nil {
+			w.query.Columns = []Range{}
+		}
+	}
+}
+
+// conflict reads the target and action of an ON CONFLICT clause body.
+func (w *levelWalker) conflict(body Range) *Conflict {
+	s := w.scanner
+	conflict := &Conflict{}
+	position := body.Start
+	switch {
+	case position < body.End && s.kind(position, TokenLeftParen):
+		conflict.Columns = s.split(
+			Range{Start: position + 1, End: min(s.match[position], body.End)},
+			w.depth + 1,
+		)
+		if conflict.Columns == nil {
+			conflict.Columns = []Range{}
+		}
+	case s.is(position, "ON", "CONSTRAINT") &&
+		position + 2 < body.End &&
+		name(s.tokens[position + 2]):
+		conflict.Constraint = Normalize(s.tokens[position + 2])
+	}
+	if do := s.find(body, w.depth, "DO"); do >= 0 && do + 1 < body.End {
+		switch {
+		case s.is(do + 1, "NOTHING"):
+			conflict.Action = "NOTHING"
+		case s.is(do + 1, "UPDATE"):
+			conflict.Action = "UPDATE"
+		}
+	}
+	return conflict
 }
 
 // selectBody moves the body of a SELECT clause past ALL, DISTINCT, or

@@ -51,6 +51,13 @@ func describeQuery(
 		)
 	}
 	output.WriteString("\n")
+	if !query.Target.Empty() {
+		fmt.Fprintf(output, "%s  target %s", prefix, script.Text(query.Target))
+		if query.Columns != nil {
+			fmt.Fprintf(output, " columns%s", texts(script, query.Columns))
+		}
+		output.WriteString("\n")
+	}
 	for _, clause := range query.Clauses {
 		fmt.Fprintf(output, "%s  %s{%s}", prefix, clause.Kind, script.Text(clause.Body))
 		if clause.Items != nil {
@@ -61,6 +68,15 @@ func describeQuery(
 		}
 		if clause.DistinctOn != nil {
 			fmt.Fprintf(output, " on%s", texts(script, clause.DistinctOn))
+		}
+		if clause.Conflict != nil {
+			fmt.Fprintf(
+				output,
+				" conflict%s constraint=%s action=%s",
+				texts(script, clause.Conflict.Columns),
+				clause.Conflict.Constraint,
+				clause.Conflict.Action,
+			)
 		}
 		if clause.CurrentOf {
 			output.WriteString(" current-of")

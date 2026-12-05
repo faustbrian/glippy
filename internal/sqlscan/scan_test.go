@@ -66,6 +66,27 @@ func TestScriptColumn(t *testing.T) {
 	}
 }
 
+func TestScriptTargetName(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string][]string{
+		`INSERT INTO app."Orders" AS o (id) VALUES (1)`: {"app", "Orders"},
+		"INSERT INTO orders SELECT 1": {"orders"},
+		"UPDATE ONLY Orders SET a = 1": {"orders"},
+		"DELETE FROM s.t WHERE a": {"s", "t"},
+		"MERGE INTO t USING s ON true WHEN MATCHED THEN DELETE": {"t"},
+		"SELECT 1": nil,
+		"INSERT INTO": nil,
+	}
+	for source, want := range tests {
+		script := sqlscan.Scan(source)
+		got := script.TargetName(script.Statements[0].Query)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("TargetName(%q) = %q, want %q", source, got, want)
+		}
+	}
+}
+
 func TestScriptOrderExpression(t *testing.T) {
 	t.Parallel()
 
@@ -177,6 +198,34 @@ func TestScanUnclosedCallParts(t *testing.T) {
 			)
 		}
 		checkScript(t, source, script)
+	}
+}
+
+func TestScanNestingLimit(t *testing.T) {
+	t.Parallel()
+
+	const levels = 1500
+	// The root and 999 nested levels are scanned; the 1000th is recorded empty.
+	const maximumNestingLevels = 1000
+	source := strings.Repeat("SELECT (", levels) + "1" + strings.Repeat(")", levels)
+	script := sqlscan.Scan(source)
+	if !script.Incomplete {
+		t.Fatal("deep nesting did not mark the script incomplete")
+	}
+	depth := 0
+	for query := script.Statements[0].Query;
+		len(query.Children) > 0;
+		query = query.Children[0] {
+		depth++
+	}
+	if depth != maximumNestingLevels {
+		t.Fatalf("scanned nesting depth = %d, want %d", depth, maximumNestingLevels)
+	}
+	checkScript(t, source, script)
+
+	shallow := sqlscan.Scan(strings.Repeat("SELECT (", 10) + "1" + strings.Repeat(")", 10))
+	if shallow.Incomplete {
+		t.Fatal("shallow nesting marked the script incomplete")
 	}
 }
 
