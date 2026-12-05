@@ -21,6 +21,7 @@ case-folded-literal-mismatch	default=warn	presets=suspicious	tier=types	fixes=no
 channel-used-after-close	default=warn	presets=correctness	tier=control-flow	fixes=none
 commented-out-code	default=warn	presets=pedantic	tier=syntax	fixes=none
 compare-for-equal	default=warn	presets=style	tier=types	fixes=safe
+constant-negative-zero	default=warn	presets=suspicious	tier=types	fixes=none
 constant-or-unread-parameter	default=warn	presets=restriction	tier=types	fixes=none
 context-background	default=warn	presets=restriction	tier=types	fixes=none
 context-cancel-leak	default=warn	presets=correctness	tier=control-flow	fixes=none
@@ -93,6 +94,7 @@ impossible-type-assertion	default=warn	presets=correctness	tier=types	fixes=none
 inconsistent-receiver-name	default=warn	presets=pedantic	tier=types	fixes=none
 index-for-contains	default=warn	presets=style	tier=types	fixes=safe
 ineffective-assignment	default=warn	presets=nursery	tier=ssa	fixes=none
+ineffective-bitwise-operation	default=warn	presets=suspicious	tier=types	fixes=none
 ineffective-break	default=warn	presets=correctness	tier=syntax	fixes=suggestion
 ineffective-copy	default=warn	presets=suspicious	tier=syntax	fixes=none
 ineffective-recover	default=warn	presets=suspicious	tier=types	fixes=none
@@ -128,6 +130,7 @@ lifecycle/no-init	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/no-process-control	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/transaction-rollback	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/unbounded-goroutine-fanout	default=warn	presets=policy	tier=types	fixes=none
+literal-division-truncates-to-zero	default=warn	presets=suspicious	tier=types	fixes=none
 lock-held-across-blocking-call	default=warn	presets=suspicious	tier=control-flow	fixes=none
 lock-not-released	default=warn	presets=suspicious	tier=control-flow	fixes=none
 log-and-return-error	default=warn	presets=suspicious	tier=types	fixes=none
