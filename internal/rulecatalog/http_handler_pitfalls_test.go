@@ -80,6 +80,7 @@ import (
 	"context"
 	"net/http"
 	"sync"
+	"time"
 )
 
 func record(context.Context, string) {}
@@ -104,6 +105,22 @@ func received(r *http.Request) error {
 	done := make(chan error, 1)
 	go func() { record(r.Context(), "received"); done <- nil }()
 	return <-done
+}
+
+func middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		completed := make(chan struct{})
+		go func() {
+			defer close(completed)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		}()
+		select {
+		case <-completed:
+		case <-ctx.Done():
+		}
+	})
 }
 
 func client(ctx context.Context) {
