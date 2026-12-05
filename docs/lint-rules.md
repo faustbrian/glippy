@@ -7725,9 +7725,9 @@ err) guard whose last statement is return, break, continue, or goto. Returning t
 once transfers ownership to the caller.
 
 golangci-lint sqlclosecheck remains authoritative for rows, statements, named statements, and pgx
-query results. Glippy's sql-transaction-not-completed proves database/sql completion on every path;
-this rule owns the configured immediate-defer contract, so enabling both can report one missing
-rollback twice.
+query results. Glippy's sql-transaction-not-completed proves pgx and database/sql completion on
+every path; this rule owns the configured immediate-defer contract, so enabling both can report one
+missing rollback twice.
 
 Configured by [lint.policy] `transactions`. Owner: platform-runtime.
 
