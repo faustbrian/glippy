@@ -29,6 +29,38 @@ A finding that the two tools report on different lines shows up on both
 sides. The harness only lists differences; DEVELOP-6525 records which are
 fixed in Glippy and which are intended.
 
+## Migrating staticcheck.conf
+
+The config command prints the Glippy configuration that selects the same
+checks as the `staticcheck.conf` files at or below a directory, merged
+from that directory down as Staticcheck merges them, including `inherit`:
+
+```sh
+cd tools/staticcheckparity
+go run . config /path/to/module > /tmp/staticcheck.toml
+```
+
+Merge its tables into the module's `.glippy.toml`, combining them with any
+`[lint.rules]` table already there.
+
+Every setting has an equivalent:
+
+- `checks` becomes `[lint.rules]`: each rule of a covered or partial
+  check is `warn` when one of its checks is enabled and `off` otherwise.
+  A subdirectory's file becomes a `[[lint.overrides]]` entry for that
+  directory, listing what differs from its nearest configured parent.
+- `http_status_code_whitelist` becomes the `allowed-codes` option of
+  `http-status-literal`. Rule options apply to the whole module, so a
+  subdirectory with a different list is reported as not migrated and the
+  command exits 1.
+- `initialisms` and `dot_import_whitelist` configure ST1003 and
+  ST1001, which Glippy leaves out of scope, so they need no equivalent; the
+  command notes them.
+
+Files above the directory are not read. Staticcheck's
+`//lint:ignore` and `//lint:file-ignore` directives keep working; see the
+[suppression documentation](suppressions.md#staticcheck-directives).
+
 ## Correctness (SA)
 
 | Check | Staticcheck | Glippy | Status | Note |
