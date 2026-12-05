@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/analysis"
 
@@ -71,6 +72,9 @@ func New(entries []policy.PackageLayoutPolicy) (*analysis.Analyzer, error) {
 		}
 		layouts = append(layouts, layout)
 	}
+	// Each analysis run constructs its own analyzer, so the memo never
+	// outlives one run's view of the file system.
+	leads := &packageDescent{}
 	return &analysis.Analyzer{
 		Name: "packagelayout",
 		Doc: Rule.Rationale,
@@ -87,7 +91,7 @@ func New(entries []policy.PackageLayoutPolicy) (*analysis.Analyzer, error) {
 					return nil, err
 				}
 				checkSubpackage(pass, layout, files[0])
-				if err := checkAncestorSubpackages(pass, layout, files[0]);
+				if err := checkAncestorSubpackages(pass, layout, files[0], leads);
 					err != nil {
 					return nil, err
 				}
@@ -432,7 +436,12 @@ func listDirectory(directory string) (directoryListing, error) {
 // Only ancestors inside the package's module are checked, because import
 // paths above a module root do not follow directories; without a module,
 // as in GOPATH mode, import paths follow directories throughout.
-func checkAncestorSubpackages(pass *analysis.Pass, layout compiledLayout, first packageFile) error {
+func checkAncestorSubpackages(
+	pass *analysis.Pass,
+	layout compiledLayout,
+	first packageFile,
+	leads *packageDescent,
+) error {
 	if len(layout.requiredSubpackages) == 0 || layout.pattern.Tree() {
 		return nil
 	}
@@ -453,7 +462,11 @@ func checkAncestorSubpackages(pass *analysis.Pass, layout compiledLayout, first 
 		if !ok {
 			continue
 		}
-		listing, anchored, err := firstDescent(directories[depth - 1:], segments[depth:])
+		listing, anchored, err := firstDescent(
+			directories[depth - 1:],
+			segments[depth:],
+			leads,
+		)
 		if err != nil {
 			return err
 		}
@@ -476,7 +489,11 @@ func checkAncestorSubpackages(pass *analysis.Pass, layout compiledLayout, first 
 // every directory between it and the package hold no Go file, and each
 // segment is the first subdirectory of its parent that leads to one. It
 // returns the listing of directories[0].
-func firstDescent(directories []string, segments []string) (directoryListing, bool, error) {
+func firstDescent(
+	directories []string,
+	segments []string,
+	leads *packageDescent,
+) (directoryListing, bool, error) {
 	var top directoryListing
 	for index, segment := range segments {
 		listing, err := listDirectory(directories[index])
@@ -486,47 +503,69 @@ func firstDescent(directories []string, segments []string) (directoryListing, bo
 		if index == 0 {
 			top = listing
 		}
-		if listing.goFiles {
+		if listing.goFiles || !slices.Contains(listing.subdirectories, segment) {
 			return directoryListing{}, false, nil
 		}
 		for _, subdirectory := range listing.subdirectories {
 			if subdirectory == segment {
 				break
 			}
-			leads, err := leadsToPackage(
-				filepath.Join(directories[index], subdirectory),
-			)
+			found, err := leads.reaches(filepath.Join(directories[index], subdirectory))
 			if err != nil {
 				return directoryListing{}, false, err
 			}
-			if leads {
+			if found {
 				return directoryListing{}, false, nil
 			}
-		}
-		if !slices.Contains(listing.subdirectories, segment) {
-			return directoryListing{}, false, nil
 		}
 	}
 	return top, true, nil
 }
 
-// leadsToPackage reports whether directory, or any package subdirectory
-// below it, holds a Go file the go command would build.
-func leadsToPackage(directory string) (bool, error) {
+// LeadsToPackage reports whether directory, or any package subdirectory
+// below it, holds a Go file the go command would build. The editor uses it
+// to notice when an earlier sibling of a reporting package gains or loses
+// such a file.
+func LeadsToPackage(directory string) (bool, error) {
+	return (&packageDescent{}).reaches(directory)
+}
+
+// packageDescent memoizes, for one analysis run, which directories lead to a
+// Go file the go command would build, so the subtrees passed over by every
+// package's descent are walked once.
+type packageDescent struct {
+	mu sync.Mutex
+	known map[string]bool
+}
+
+func (d *packageDescent) reaches(directory string) (bool, error) {
+	d.mu.Lock()
+	found, cached := d.known[directory]
+	d.mu.Unlock()
+	if cached {
+		return found, nil
+	}
 	listing, err := listDirectory(directory)
 	if err != nil {
 		return false, err
 	}
-	if listing.goFiles {
-		return true, nil
-	}
+	found = listing.goFiles
 	for _, subdirectory := range listing.subdirectories {
-		leads, err := leadsToPackage(filepath.Join(directory, subdirectory))
-		if err != nil || leads {
-			return leads, err
+		if found {
+			break
+		}
+		found, err = d.reaches(filepath.Join(directory, subdirectory))
+		if err != nil {
+			return false, err
 		}
 	}
-	return false, nil
+	d.mu.Lock()
+	if d.known == nil {
+		d.known = make(map[string]bool)
+	}
+	d.known[directory] = found
+	d.mu.Unlock()
+	return found, nil
 }
 
 // withinModule reports whether path is the module path or below it.

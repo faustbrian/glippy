@@ -24,6 +24,7 @@ import (
 	"github.com/faustbrian/glippy/internal/goversion"
 	"github.com/faustbrian/glippy/internal/lsp"
 	"github.com/faustbrian/glippy/internal/policy"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
 	glippyreport "github.com/faustbrian/glippy/internal/report"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
@@ -681,9 +682,10 @@ func lspAncestorDirectories(
 
 // lspLayoutDirectoryDigest identifies what architecture/package-layout
 // reads of an ancestor directory: the names of the subdirectories the go
-// command would descend into, and whether a Go file it would build is
-// present. A directory that cannot be listed gets the zero digest, which
-// never matches a listing.
+// command would descend into, whether each leads to a Go file it would build
+// at any depth, and whether such a file is present in the directory itself.
+// A directory that cannot be listed gets the zero digest, which never
+// matches a listing.
 func lspLayoutDirectoryDigest(directory string) cache.Digest {
 	entries, err := os.ReadDir(directory)
 	if err != nil {
@@ -698,7 +700,11 @@ func lspLayoutDirectoryDigest(directory string) cache.Digest {
 		}
 		switch {
 		case entry.IsDir() && name != "testdata":
-			names = append(names, name)
+			leads, err := packagelayout.LeadsToPackage(filepath.Join(directory, name))
+			if err != nil {
+				return cache.Digest{}
+			}
+			names = append(names, name + "\x01" + strconv.FormatBool(leads))
 		case !entry.IsDir() &&
 			strings.HasSuffix(name, ".go") &&
 			!strings.HasSuffix(name, "_test.go"):

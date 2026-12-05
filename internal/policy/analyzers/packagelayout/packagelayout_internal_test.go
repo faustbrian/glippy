@@ -346,3 +346,35 @@ func TestAncestorDescentSkipsSubdirectoriesWithoutPackages(t *testing.T) {
 		)
 	}
 }
+
+// TestAncestorDescentReturnsSiblingListingErrors covers an earlier sibling
+// that cannot be listed, which fails the analysis rather than letting the
+// later package report for the ancestor.
+func TestAncestorDescentReturnsSiblingListingErrors(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root can list unreadable directories")
+	}
+	root := t.TempDir()
+	locked := filepath.Join(root, "a", "x", "arch")
+	if err := os.MkdirAll(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "a", "x", "y"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			_ = os.Chmod(locked, 0o755)
+		},
+	)
+	_, err := runAncestorCheck(t, root, nil, "example.com/a/x")
+	if !errors.Is(err, os.ErrPermission) ||
+		!strings.Contains(err.Error(), "list package directory") {
+		t.Fatalf("Run() = %v", err)
+	}
+}

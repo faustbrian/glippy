@@ -4844,6 +4844,107 @@ func TestLSPWorkspaceRerunsPackageWhenAncestorDirectoryChanges(t *testing.T) {
 	}
 }
 
+// TestLSPWorkspaceRerunsPackageWhenAnEarlierSiblingGainsAPackage covers an
+// earlier sibling of the reporting package that leads to no package: when a
+// Go file appears in it the report moves there, so the cached result reruns,
+// and it reruns again when the file goes.
+func TestLSPWorkspaceRerunsPackageWhenAnEarlierSiblingGainsAPackage(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/editor\n\ngo 1.26.0\n",
+	)
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, ".glippy.toml"),
+		"version = 1\n[lint]\npresets = []\n\n[lint.rules]\n" +
+			"\"architecture/package-layout\" = \"warn\"\n\n" +
+			"[[lint.policy.package-layouts]]\npattern = \"example.com/editor/{package}\"\n" +
+			"required-subpackages = [\"domain\"]\n",
+	)
+	path := filepath.Join(root, "orders", "adapter", "adapter.go")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sourceText := "package adapter\n\nconst Value = 1\n"
+	writeChangedCLIFile(t, path, sourceText)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := 0
+	backend := &lspBackend{
+		registry: registry,
+		runPackageAnalysis: func(
+			ctx context.Context,
+			registry *rules.Registry,
+			task lintPackageTask,
+			overlay map[string][]byte,
+		) (analysis.PackageResult, error) {
+			runs++
+			return runPackageAnalysisWithOverlay(ctx, registry, task, overlay)
+		},
+	}
+	documents := []lsp.Document{
+		{
+			URI: "file://" + filepath.ToSlash(path),
+			Path: path,
+			Version: 1,
+			Text: []byte(sourceText),
+		},
+	}
+	findings := func() int {
+		t.Helper()
+		results, err := backend.AnalyzeWorkspace(context.Background(), documents)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if results[0].Err != nil {
+			t.Fatal(results[0].Err)
+		}
+		return len(results[0].Analysis.Diagnostics)
+	}
+	if got := findings(); got != 1 || runs != 1 {
+		t.Fatalf("initial findings = %d, runs = %d", got, runs)
+	}
+	if got := findings(); got != 1 || runs != 1 {
+		t.Fatalf("unchanged findings = %d, runs = %d, want the cached result", got, runs)
+	}
+	if err := os.Mkdir(filepath.Join(root, "orders", "aaa"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeChangedCLIFile(t, filepath.Join(root, "orders", "aaa", "aaa_test.go"), "package aaa\n")
+	if got := findings(); got != 1 || runs != 2 {
+		t.Fatalf(
+			"findings after a test-only earlier subdirectory = %d, runs = %d",
+			got,
+			runs,
+		)
+	}
+	document := filepath.Join(root, "orders", "aaa", "doc.go")
+	writeChangedCLIFile(t, document, "package aaa\n")
+	if got := findings(); got != 0 || runs != 3 {
+		t.Fatalf(
+			"findings after the earlier subdirectory gains a package = %d, runs = %d",
+			got,
+			runs,
+		)
+	}
+	if err := os.Remove(document); err != nil {
+		t.Fatal(err)
+	}
+	if got := findings(); got != 1 || runs != 4 {
+		t.Fatalf(
+			"findings after the earlier subdirectory loses its package = %d, runs = %d",
+			got,
+			runs,
+		)
+	}
+}
+
 func TestLSPAncestorDirectoriesStopAtTheModuleRoot(t *testing.T) {
 	t.Parallel()
 

@@ -132,3 +132,22 @@ Layouts without `required-subpackages` are unchanged. A layout that sets it
 can gain findings for matching directories without Go files. The key was
 added after v1.2.0 and is unreleased, so this completes its first release
 rather than widening a released boundary.
+
+## Addendum: Package-Less Subdirectories (DEVELOP-6587)
+
+The descent first took the first subdirectory in name order and reached no
+package when that subdirectory held no Go file the go command would build
+and had no subdirectories, such as an empty or test-only directory. In mono,
+`apps/location/internal/architecture` held only a test file, which switched
+off the location layout's `closed` and `required-subpackages` checks until a
+`doc.go` was added.
+
+The descent now passes over subdirectories that lead to no Go file the go
+command would build at any depth and takes the first one that does. Within
+one analysis run, which constructs its own analyzer, which directories lead
+to such a file is memoized by absolute path, so subtrees passed over by many
+packages are walked once. A subdirectory that cannot be listed fails the
+analysis. The editor's ancestor digest records, for each subdirectory,
+whether it leads to such a file, so a Go file appearing in or disappearing
+from an earlier sibling reruns the cached package that reports for the
+ancestor.

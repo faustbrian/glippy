@@ -998,19 +998,19 @@ None.
 ### Known limitations
 
 - A matching directory without Go files is checked through the first subdirectory that holds, at any
-  depth, a Go file that is not a test file. Build constraints and nested module roots are not
+  depth, a Go file the go command would build. Build constraints and nested module roots are not
   considered, so the descent can still end in a directory whose only Go files the build excludes or
   that is another module's root, and then nothing is checked.
 - For a matching directory without Go files, only ancestors inside the analyzed package's module are
-  checked, and the finding moves to another file when an earlier subdirectory appears, so a baseline
-  entry for it goes stale.
+  checked, and the finding moves to another file when an earlier subdirectory gains or loses a Go
+  file the go command would build, at any depth, so a baseline entry for it goes stale.
 - In an editor, an unsaved new Go file in a matching directory without Go files on disk reports the
   directory twice, from itself and from the descent, until it is saved. In GOPATH mode the editor
   does not rerun a package when its ancestors change.
 - Directories whose names begin with a dot or an underscore, and testdata directories, never satisfy
   required-subpackages, because the go command ignores them; an empty directory does.
-- In an editor, creating or removing a directory that holds no Go file is noticed at the next
-  analysis, such as the next edit.
+- In an editor, creating or removing a directory that holds no Go file, or a Go file below an
+  earlier sibling of the reporting package, is noticed at the next analysis, such as the next edit.
 - Only Go files the analysis compiles are checked: test files, files excluded by build constraints,
   non-Go files, and, with cgo enabled, files that import C are neither required nor reported.
 - A pattern names whole path segments, so * and {package} match exactly one segment.
