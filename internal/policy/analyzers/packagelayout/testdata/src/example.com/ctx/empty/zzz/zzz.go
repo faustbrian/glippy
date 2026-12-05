@@ -1,1 +1,1 @@
-package zzz
+package zzz // want `architecture/package-layout: package example.com/ctx/empty has no subpackage directory matching domain, as layout example.com/ctx/\{package\} requires` `architecture/package-layout: package example.com/ctx/empty has no subpackage directory matching application, as layout example.com/ctx/\{package\} requires`

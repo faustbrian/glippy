@@ -36,6 +36,9 @@ jobs:
           - name: fix-coordinator
             package: ./internal/fix
             targets: FuzzCoordinate
+          - name: sql-scanner
+            package: ./internal/sqlscan
+            targets: FuzzScan
           - name: suppressions
             package: ./internal/suppressions
             targets: FuzzParse

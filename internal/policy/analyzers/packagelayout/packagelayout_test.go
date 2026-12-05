@@ -82,7 +82,8 @@ func TestAnalyzerReportsLayoutViolations(t *testing.T) {
 // directory that holds no Go file: the package reached through its first
 // subdirectories reports for it once, a later subdirectory does not, a
 // matching package with Go files still reports itself alone, and a first
-// subdirectory that holds no package anchors nothing.
+// subdirectory that leads to no package, such as one holding only a README,
+// is passed over for the next one.
 func TestAnalyzerReportsForDirectoriesWithoutGoFiles(t *testing.T) {
 	t.Parallel()
 
