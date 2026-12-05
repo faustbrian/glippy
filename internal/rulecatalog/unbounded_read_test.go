@@ -3,6 +3,7 @@ package rulecatalog_test
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
@@ -304,5 +305,274 @@ func header(source io.Reader) string {
 		len(result.Files[0].Diagnostics) != 0 ||
 		len(result.Files[1].Diagnostics) != 0 {
 		t.Fatalf("decompression-without-limit negative result = %#v", result.Files)
+	}
+}
+
+func TestUnboundedBodyReadFollowsFieldPathsAndWrappers(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"bufio"
+	"io"
+	"net/http"
+	"os"
+)
+
+type handlerContext struct{ Request *http.Request }
+
+type session struct{ resp *http.Response }
+
+func fields(c handlerContext, s *session, file *os.File) {
+	_, _ = io.ReadAll(c.Request.Body)
+	_, _ = io.Copy(file, s.resp.Body)
+	_, _ = io.ReadAll(bufio.NewReader(c.Request.Body))
+	_, _ = io.ReadAll(io.NopCloser(s.resp.Body))
+	_, _ = io.ReadAll(io.TeeReader(c.Request.Body, file))
+}
+
+func limitedField(writer http.ResponseWriter, c handlerContext) {
+	c.Request.Body = http.MaxBytesReader(writer, c.Request.Body, 1<<20)
+	_, _ = io.ReadAll(c.Request.Body)
+}
+
+func otherField(writer http.ResponseWriter, c handlerContext, s *session) {
+	c.Request.Body = http.MaxBytesReader(writer, c.Request.Body, 1<<20)
+	_, _ = io.ReadAll(s.resp.Body)
+}
+`
+	result := runUnboundedRead(t, "unbounded-body-read", input, false)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"unbounded-body-read",
+		"unbounded-body-read",
+		[]string{
+			"io.ReadAll(c.Request.Body)",
+			"io.Copy(file, s.resp.Body)",
+			"io.ReadAll(bufio.NewReader(c.Request.Body))",
+			"io.ReadAll(io.NopCloser(s.resp.Body))",
+			"io.ReadAll(io.TeeReader(c.Request.Body, file))",
+			"io.ReadAll(s.resp.Body)",
+		},
+	)
+}
+
+func TestUnboundedBodyReadIgnoresLimitsInEnclosingFunctionsAndStreams(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"io"
+	"net/http"
+)
+
+func enclosing(writer http.ResponseWriter, request *http.Request) {
+	request.Body = http.MaxBytesReader(writer, request.Body, 1<<20)
+	read := func() { _, _ = io.ReadAll(request.Body) }
+	read()
+}
+
+func proxy(writer http.ResponseWriter, response *http.Response) {
+	_, _ = io.Copy(writer, response.Body)
+}
+
+func literalLimit(response *http.Response) {
+	_, _ = io.ReadAll(&io.LimitedReader{R: response.Body, N: 1 << 20})
+}
+`
+	result := runUnboundedRead(t, "unbounded-body-read", input, false)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
+		t.Fatalf("unbounded-body-read negative result = %#v", result.Files)
+	}
+}
+
+func TestUnboundedBodyReadReportsLimitAfterFunctionLiteral(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"io"
+	"net/http"
+)
+
+func late(writer http.ResponseWriter, request *http.Request) {
+	read := func() { _, _ = io.ReadAll(request.Body) }
+	request.Body = http.MaxBytesReader(writer, request.Body, 1<<20)
+	read()
+}
+`
+	result := runUnboundedRead(t, "unbounded-body-read", input, false)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"unbounded-body-read",
+		"unbounded-body-read",
+		[]string{"io.ReadAll(request.Body)"},
+	)
+}
+
+func TestDecompressionWithoutLimitFollowsZipAndWrappers(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"archive/zip"
+	"bufio"
+	"compress/gzip"
+	"io"
+)
+
+func archive(file *zip.File, reader *zip.Reader, target io.Writer) error {
+	entry, err := file.Open()
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(target, entry)
+	named, err := reader.Open("data.json")
+	if err != nil {
+		return err
+	}
+	_, _ = io.ReadAll(named)
+	return err
+}
+
+func wrapped(source io.Reader) {
+	var decoder io.Reader
+	decoder, _ = gzip.NewReader(source)
+	buffered := bufio.NewReader(decoder)
+	_, _ = io.ReadAll(buffered)
+	_, _ = io.ReadAll(io.NopCloser(decoder))
+}
+`
+	result := runUnboundedRead(t, "decompression-without-limit", input, false)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"decompression-without-limit",
+		"decompression-without-limit",
+		[]string{
+			"io.Copy(target, entry)",
+			"io.ReadAll(named)",
+			"io.ReadAll(buffered)",
+			"io.ReadAll(io.NopCloser(decoder))",
+		},
+	)
+	wantMessages := []string{
+		"io.Copy reads a zip stream to the end without a size limit",
+		"io.ReadAll reads a zip stream to the end without a size limit",
+		"io.ReadAll reads a gzip stream to the end without a size limit",
+		"io.ReadAll reads a gzip stream to the end without a size limit",
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message != wantMessages[index] {
+			t.Fatalf(
+				"decompression-without-limit diagnostic[%d] = %#v",
+				index,
+				diagnostic,
+			)
+		}
+	}
+}
+
+const decompressedRequestBodyInput = `package sample
+
+import (
+	"compress/gzip"
+	"compress/zlib"
+	"encoding/json"
+	"io"
+	"net/http"
+)
+
+func direct(request *http.Request) error {
+	reader, err := gzip.NewReader(request.Body)
+	if err != nil {
+		return err
+	}
+	return json.NewDecoder(reader).Decode(new(any))
+}
+
+func local(request *http.Request) {
+	body := request.Body
+	reader, _ := zlib.NewReader(body)
+	_, _ = io.ReadAll(reader)
+}
+
+func limitedInput(writer http.ResponseWriter, request *http.Request) {
+	request.Body = http.MaxBytesReader(writer, request.Body, 1<<20)
+	reader, _ := gzip.NewReader(http.MaxBytesReader(writer, request.Body, 1<<20))
+	_, _ = io.ReadAll(reader)
+}
+
+func limitedOutput(request *http.Request) {
+	reader, _ := gzip.NewReader(request.Body)
+	_, _ = io.ReadAll(io.LimitReader(reader, 1<<20))
+}
+
+func response(response *http.Response) {
+	reader, _ := gzip.NewReader(response.Body)
+	_, _ = io.ReadAll(reader)
+}
+`
+
+func TestDecompressedRequestBodyWithoutLimitReportsRequestBodies(t *testing.T) {
+	t.Parallel()
+
+	result := runUnboundedRead(
+		t,
+		"decompressed-request-body-without-limit",
+		decompressedRequestBodyInput,
+		false,
+	)
+	assertRuleRanges(
+		t,
+		decompressedRequestBodyInput,
+		result,
+		"decompressed-request-body-without-limit",
+		"decompressed-request-body-without-limit",
+		[]string{"json.NewDecoder(reader)", "io.ReadAll(reader)", "io.ReadAll(reader)"},
+	)
+	wantMessages := []string{
+		"json.NewDecoder reads a gzip-compressed request body to the end without a size limit",
+		"io.ReadAll reads a zlib-compressed request body to the end without a size limit",
+		"io.ReadAll reads a gzip-compressed request body to the end without a size limit",
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message != wantMessages[index] ||
+			diagnostic.Help !=
+				"wrap the decompressor with io.LimitReader and treat reaching the limit as an error" {
+			t.Fatalf(
+				"decompressed-request-body-without-limit diagnostic[%d] = %#v",
+				index,
+				diagnostic,
+			)
+		}
+	}
+}
+
+func TestDecompressionWithoutLimitLeavesRequestBodiesToTheNarrowRule(t *testing.T) {
+	t.Parallel()
+
+	result := runUnboundedRead(
+		t,
+		"decompression-without-limit",
+		decompressedRequestBodyInput,
+		false,
+	)
+	diagnostics := result.Files[0].Diagnostics
+	want := strings.LastIndex(decompressedRequestBodyInput, "io.ReadAll(reader)")
+	if len(diagnostics) != 1 ||
+		diagnostics[0].Range.Start != want ||
+		diagnostics[0].Message !=
+			"io.ReadAll reads a gzip stream to the end without a size limit" {
+		t.Fatalf("decompression-without-limit diagnostics = %#v", diagnostics)
 	}
 }

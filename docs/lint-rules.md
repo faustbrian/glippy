@@ -45,6 +45,7 @@ the documented compatibility policy.
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
+- [decompressed-request-body-without-limit](#decompressed-request-body-without-limit)
 - [decompression-without-limit](#decompression-without-limit)
 - [default-case-position](#default-case-position)
 - [defer-before-error-check](#defer-before-error-check)
@@ -2359,15 +2360,82 @@ if err != nil { return err }
 defer os.RemoveAll(directory)
 ```
 
+## decompressed-request-body-without-limit
+
+detects decompressed request bodies read without a size limit
+
+A client controls a request body completely, so a gzip, zlib, flate, bzip2 or LZW request body of a
+few kilobytes can expand into gigabytes when the handler reads the decompressor to the end. Limiting
+the compressed body with http.MaxBytesReader does not bound the decompressed output. Wrap the
+decompressor with io.LimitReader and treat reaching the limit as an error. The rule reports a
+decompressor whose source is the Body field of an *http.Request, read directly or through a local
+variable assigned once from it, whatever wrappers or limits sit between them, when its output is
+read without a limit.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Decompressors are the results of compress/gzip, compress/zlib, compress/flate, compress/bzip2 and
+  compress/lzw NewReader functions, zlib and flate NewReaderDict, and archive/zip File.Open and
+  Reader.Open, used directly, through bufio, NopCloser and TeeReader wrappers, or through a local
+  variable assigned once in the same function. Third-party decompressors such as
+  github.com/klauspost/compress, github.com/andybalholm/brotli and github.com/ulikunitz/xz are not
+  recognized, and archive/tar readers are not decompressors.
+- Reads are io.ReadAll, ioutil.ReadAll, json.NewDecoder, xml.NewDecoder, bytes.Buffer.ReadFrom, and
+  io.Copy or io.CopyBuffer to any destination except io.Discard and an http.ResponseWriter, which
+  streams. A reader wrapped by io.LimitReader, http.MaxBytesReader or an &io.LimitedReader literal
+  is limited; bufio readers, io.NopCloser and io.TeeReader are looked through.
+- Response bodies are not covered: a request-built URL does not make the server untrusted, and
+  proving that a host is controlled by the client needs taint tracking across functions.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Limit the decompressed request body
+
+**Incorrect**
+
+```go
+reader, err := gzip.NewReader(request.Body)
+if err != nil { return err }
+return json.NewDecoder(reader).Decode(&input)
+```
+
+**Correct**
+
+```go
+reader, err := gzip.NewReader(request.Body)
+if err != nil { return err }
+return json.NewDecoder(io.LimitReader(reader, maxBytes)).Decode(&input)
+```
+
 ## decompression-without-limit
 
 detects decompressed streams read without a size limit
 
-A few kilobytes of gzip, zlib, flate, bzip2 or LZW input can expand into gigabytes. Reading a
+A few kilobytes of gzip, zlib, flate, bzip2, LZW or zip input can expand into gigabytes. Reading a
 decompressor to the end with io.Copy, io.ReadAll or a decoder lets the input choose how much memory
 or disk the process uses. Wrap the decompressor with io.LimitReader and treat reaching the limit as
-an error. gosec reports the io.Copy form as G110. It is a restriction rule because decompressing
-trusted data, such as an embedded asset, is not wrong.
+an error. gosec reports io.Copy from compress, archive/zip and archive/tar readers as G110. It is a
+restriction rule because decompressing trusted data, such as an embedded asset, is not wrong; a
+decompressed request body is reported by decompressed-request-body-without-limit instead.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -2392,12 +2460,16 @@ None.
 ### Known limitations
 
 - Decompressors are the results of compress/gzip, compress/zlib, compress/flate, compress/bzip2 and
-  compress/lzw NewReader functions, used directly or through a local variable assigned once from the
-  constructor in the same function.
-- Reads are io.Copy and io.CopyBuffer to any destination except io.Discard, io.ReadAll,
-  ioutil.ReadAll, json.NewDecoder, xml.NewDecoder and bytes.Buffer.ReadFrom applied directly to the
-  decompressor; a decompressor passed to a helper, stored in a field or wrapped by another reader is
-  not followed.
+  compress/lzw NewReader functions, zlib and flate NewReaderDict, and archive/zip File.Open and
+  Reader.Open, used directly, through bufio, NopCloser and TeeReader wrappers, or through a local
+  variable assigned once in the same function. Third-party decompressors such as
+  github.com/klauspost/compress, github.com/andybalholm/brotli and github.com/ulikunitz/xz are not
+  recognized, and archive/tar readers are not decompressors.
+- Reads are io.ReadAll, ioutil.ReadAll, json.NewDecoder, xml.NewDecoder, bytes.Buffer.ReadFrom, and
+  io.Copy or io.CopyBuffer to any destination except io.Discard and an http.ResponseWriter, which
+  streams. A reader wrapped by io.LimitReader, http.MaxBytesReader or an &io.LimitedReader literal
+  is limited; bufio readers, io.NopCloser and io.TeeReader are looked through.
+- A decompressor passed to a helper or stored in a field is not followed.
 - The source of the compressed data is not checked, so trusted input such as an embedded asset is
   reported too.
 - Test files, generated files and packages with type errors are excluded; tests read bodies from
@@ -15007,14 +15079,16 @@ return nil
 
 ## unbounded-body-read
 
-detects HTTP bodies read into memory without a size limit
+detects HTTP bodies read without a size limit
 
 io.ReadAll, a JSON or XML decoder, or io.Copy keeps reading an HTTP body until it ends. A client
-that sends, or a server that returns, a body of gigabytes makes the process allocate all of it, and
-a few such requests exhaust memory. Wrap a request body with http.MaxBytesReader, or any body with
-io.LimitReader, before reading it. The rule reports a read of an *http.Request or *http.Response
-Body field when the function has not assigned a new value to that Body field before the read. It is
-a restriction rule because a limit applied by middleware or by the caller is not visible here.
+that sends, or a server that returns, a body of gigabytes makes the process allocate or write all of
+it, and a few such requests exhaust memory or disk. Wrap a request body with http.MaxBytesReader, or
+any body with io.LimitReader, before reading it. The rule reports a read of the Body field of an
+*http.Request or *http.Response, reached through a variable and any field path such as
+c.Request.Body, when no assignment to that same Body field comes before the read in the function or
+in an enclosing function before the function literal. It is a restriction rule because a limit
+applied by middleware or by the caller is not visible here.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -15039,9 +15113,10 @@ None.
 ### Known limitations
 
 - Reads are io.ReadAll, ioutil.ReadAll, json.NewDecoder, xml.NewDecoder, bytes.Buffer.ReadFrom, and
-  io.Copy or io.CopyBuffer to any destination except io.Discard, applied directly to a Body field.
-  Draining a body into io.Discard before closing it is not reported.
-- Any assignment to the same variable's Body field earlier in the function counts as a limit, as in
+  io.Copy or io.CopyBuffer to any destination except io.Discard and an http.ResponseWriter, which
+  streams. A reader wrapped by io.LimitReader, http.MaxBytesReader or an &io.LimitedReader literal
+  is limited; bufio readers, io.NopCloser and io.TeeReader are looked through.
+- Any assignment to the same Body field earlier in the function counts as a limit, as in
   request.Body = http.MaxBytesReader(writer, request.Body, limit); the assigned value is not checked
   and paths are not distinguished.
 - A limit applied by middleware, by a caller, or by a server-wide setting is not visible, and a body

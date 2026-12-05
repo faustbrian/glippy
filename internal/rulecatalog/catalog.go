@@ -232,6 +232,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewSQLTransactionUsedAfterCompletionRule(),
 		rules.NewUnboundedBodyReadRule(),
 		rules.NewDecompressionWithoutLimitRule(),
+		rules.NewDecompressedRequestBodyWithoutLimitRule(),
 		rules.NewUncheckedRowsErrorRule(),
 		rules.NewUncheckedScannerErrorRule(),
 		rules.NewUncheckedCSVWriterErrorRule(),
