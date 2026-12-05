@@ -344,6 +344,17 @@ func discard(client *http.Client, request *http.Request) error {
 	return response.Body.Close()
 }
 
+func drainChecked(client *http.Client, request *http.Request) error {
+	response, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(io.Discard, response.Body); err != nil {
+		return err
+	}
+	return response.Body.Close()
+}
+
 func stored(client *http.Client, request *http.Request, c *cache) ([]byte, error) {
 	response, err := client.Do(request)
 	if err != nil {
@@ -384,4 +395,40 @@ func helper(client *http.Client, request *http.Request) ([]byte, error) {
 	if len(diagnostics) != 1 || diagnostics[0].Range.Start != want {
 		t.Fatalf("http-response-status-not-checked diagnostics = %#v", diagnostics)
 	}
+}
+
+func TestHTTPResponseStatusNotCheckedReportsBlankCopiesIntoFiles(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"io"
+	"net/http"
+	"os"
+)
+
+func save(client *http.Client, request *http.Request, out *os.File) error {
+	response, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(out, response.Body)
+	return nil
+}
+`
+	result := runHTTPClientResponse(
+		t,
+		"http-response-status-not-checked",
+		map[string]string{"sample.go": input},
+	)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"http-response-status-not-checked",
+		"http-response-status-not-checked",
+		[]string{"io.Copy(out, response.Body)"},
+	)
 }

@@ -35,7 +35,7 @@ func (httpResponseStatusNotCheckedRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Responses are tracked from net/http functions and methods, such as http.Client.Do and http.Get, and from methods named Do or RoundTrip of an interface, followed directly by a returning err != nil guard. Methods of concrete wrapper types, such as a go-http-client client that turns error statuses into errors itself, are not tracked.",
 			"Any read of StatusCode or Status in the function outside defer and go statements counts as a check, whether it comes before or after the body read and whatever is done with it, so code that reads the body first and checks the status afterwards is not reported. Returning the response, passing it to a function or storing it counts too, which keeps pass-through RoundTrippers quiet.",
-			"Draining the body is not a read: a copy into io.Discard or ioutil.Discard, and io.ReadAll, io.Copy or io.CopyBuffer whose results are all discarded. Reads in defer and go statements are not reported.",
+			"Draining the body is not a read: a copy into io.Discard or ioutil.Discard, and an io.ReadAll whose results are all discarded. An io.Copy into a real destination stays reported even when its results are discarded. Reads in defer and go statements are not reported.",
 			"An acquisition is found only as a statement in a block followed by its guard; acquisitions in switch case, select comm clause and other non-block statement lists are not tracked.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
@@ -353,8 +353,8 @@ func trackedResponseCall(info *types.Info, call *ast.CallExpr) bool {
 
 // discardedReads returns calls whose results are all thrown away: an
 // expression statement, or an assignment of every result to blank. For
-// io.ReadAll, io.Copy and io.CopyBuffer that is the drain idiom, which
-// reads the body only to let the connection be reused.
+// io.ReadAll that is the drain idiom, which reads the body only to let the
+// connection be reused; io.Copy is a drain only into io.Discard.
 func discardedReads(body *ast.BlockStmt) map[*ast.CallExpr]bool {
 	result := make(map[*ast.CallExpr]bool)
 	ast.Inspect(
@@ -390,12 +390,5 @@ func discardedReads(body *ast.BlockStmt) map[*ast.CallExpr]bool {
 
 func drainCall(call *ast.CallExpr) bool {
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil {
-		return false
-	}
-	switch selector.Sel.Name {
-	case "ReadAll", "Copy", "CopyBuffer":
-		return true
-	}
-	return false
+	return selector != nil && selector.Sel.Name == "ReadAll"
 }

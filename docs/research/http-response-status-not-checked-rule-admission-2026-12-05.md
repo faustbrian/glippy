@@ -44,9 +44,10 @@ the read, outside defer and go statements.
   `go-http-client` client that turns error statuses into errors before it
   returns, are not, because the wrapper may already check the status.
 - Reads in defer and go statements are not reported. Draining is not a read:
-  a copy into `io.Discard` or `ioutil.Discard`, and an `io.ReadAll`,
-  `io.Copy` or `io.CopyBuffer` used as an expression statement or with every
-  result assigned to blank.
+  a copy into `io.Discard` or `ioutil.Discard`, and an `io.ReadAll` used as
+  an expression statement or with every result assigned to blank. An
+  `io.Copy` into a real destination, such as a file, stays reported even when
+  its results are discarded.
 - An acquisition is found only as a statement in a block followed by its
   guard, so acquisitions in `switch` case, `select` comm clause and other
   non-block statement lists are not tracked.
@@ -66,15 +67,17 @@ the read, outside defer and go statements.
 Positives: a JSON decoder on a `Client.Do` response, an XML decoder after
 only a header check on a response from a doer interface,
 `bytes.Buffer.ReadFrom`, `io.Copy` into a file and `io.ReadAll` on the same
-response, `io.ReadAll` on an `http.Get` response, and `io.ReadAll` after a
-decode helper that receives only the body.
+response, `io.ReadAll` on an `http.Get` response, `io.ReadAll` after a
+decode helper that receives only the body, and `io.Copy` into a file with
+blank results.
 
 Near misses: a decoder after a `StatusCode` check, `io.ReadAll` after a switch
 on `Status`, a read after the response was passed to a checking helper, a
 read followed by a `StatusCode` check, a decode in the same condition as a
 status check, a pass-through `RoundTripper` that reads the body and returns
-the response, a concrete wrapper type's `Do`, drains into `io.Discard` and
-`ioutil.Discard` and with blank results, a response stored in a field, a
+the response, a concrete wrapper type's `Do`, drains into `io.Discard`,
+with blank results and with a checked error, into `ioutil.Discard`, and an
+`io.ReadAll` with blank results, a response stored in a field, a
 status read inside a closure, an unguarded acquisition, a read in a deferred call, and reads in a `_test.go`
 file.
 
