@@ -262,6 +262,7 @@ the documented compatibility policy.
 - [type-switch-reassertion](#type-switch-reassertion)
 - [typed-nil-error-return](#typed-nil-error-return)
 - [unbuffered-signal-channel](#unbuffered-signal-channel)
+- [uncancellable-loop](#uncancellable-loop)
 - [uncatchable-signal](#uncatchable-signal)
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
 - [unchecked-rows-error](#unchecked-rows-error)
@@ -14989,6 +14990,75 @@ signal.Notify(signals, os.Interrupt)
 ```go
 signals := make(chan os.Signal, 1)
 signal.Notify(signals, os.Interrupt)
+```
+
+## uncancellable-loop
+
+detects endless blocking loops that ignore the function's context
+
+A function that takes a context.Context promises to stop when the context is canceled. An endless
+for loop that blocks on each iteration, receiving from a channel, sending, selecting or sleeping,
+but never looks at any context keeps running after cancellation, holds its goroutine and resources
+until the process exits, and makes shutdown wait for a timeout. Check ctx.Done() in a select or
+ctx.Err() on each iteration, or pass the context to the blocking call.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only for loops without a condition, in functions with a context.Context parameter, are checked;
+  range loops, such as ranging over a channel until it is closed, and loops with a condition are
+  not.
+- A loop counts as context-aware when its body uses any value of type context.Context, including
+  passing one to a call that may ignore it.
+- A loop counts as blocking when its body, outside nested function literals, receives from or sends
+  on a channel outside a select with a default case, has a select without a default case, or calls
+  time.Sleep; other blocking calls, such as network reads, are not recognized.
+- No fix is offered because the right cancellation check is a program decision.
+
+### Example: Stop the loop on cancellation
+
+**Incorrect**
+
+```go
+func poll(ctx context.Context, jobs <-chan Job) {
+	for {
+		handle(<-jobs)
+	}
+}
+```
+
+**Correct**
+
+```go
+func poll(ctx context.Context, jobs <-chan Job) {
+	for {
+		select {
+		case job := <-jobs:
+			handle(job)
+		case <-ctx.Done():
+			return
+		}
+	}
+}
 ```
 
 ## uncatchable-signal
