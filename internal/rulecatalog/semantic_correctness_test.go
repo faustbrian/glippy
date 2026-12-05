@@ -260,6 +260,19 @@ func unmarshalled(body []byte) []byte {
 		return body
 	}
 	guarded["key"] = 1
+
+	var panicked map[string]int
+	if panicked == nil {
+		panic("nil")
+	}
+	panicked["key"] = 1
+
+	var elseWrite map[string]int
+	if elseWrite == nil {
+		body = nil
+	} else {
+		elseWrite["key"] = 1
+	}
 	return body
 }
 `
@@ -305,11 +318,20 @@ func reported(stop bool, other map[string]int) {
 		panic("other")
 	}
 	otherChecked["key"] = 1
+
+	var jumped map[string]int
+	if jumped == nil {
+		goto fail
+	}
+	return
+fail:
+	log()
+	jumped["key"] = 1
 }
 `
 	result := runSemanticCorrectnessRules(t, input, []string{"nil-map-write"})
-	if count := countPackageDiagnostics(result); count != 5 {
-		t.Fatalf("nil-map-write count = %d, want 5; result = %#v", count, result)
+	if count := countPackageDiagnostics(result); count != 6 {
+		t.Fatalf("nil-map-write count = %d, want 6; result = %#v", count, result)
 	}
 }
 

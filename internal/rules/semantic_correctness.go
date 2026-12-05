@@ -255,7 +255,13 @@ func nilMapWritesInBlock(
 				return nil, err
 			}
 			findings = append(findings, produced...)
+			// The condition is false on the else path, so every map it compares
+			// with nil in a top-level || chain is non-nil there.
 			elseState := cloneNilMapState(nilMaps)
+			nilChecked := nilCheckedMaps(ctx.Info(), statement.Cond)
+			for _, variable := range nilChecked {
+				elseState[variable] = false
+			}
 			if statement.Else != nil {
 				produced, err = nilMapWritesInBlock(
 					ctx,
@@ -268,13 +274,16 @@ func nilMapWritesInBlock(
 				findings = append(findings, produced...)
 			}
 			if nilMapBlockTerminates(ctx.Info(), statement.Body) {
-				// Only the else path continues, and a nil check that left
-				// through the body proves the map non-nil there.
-				for _, variable := range
-					nilCheckedMaps(ctx.Info(), statement.Cond) {
-					elseState[variable] = false
-				}
+				// Only the else path reaches the following statements.
 				thenState = elseState
+			} else {
+				// A map known to be nil never takes the else path, so that path
+				// does not weaken what the then path leaves.
+				for _, variable := range nilChecked {
+					if nilMaps[variable] {
+						elseState[variable] = thenState[variable]
+					}
+				}
 			}
 			mergeNilMapStates(nilMaps, thenState, elseState)
 		default:
@@ -318,14 +327,15 @@ func invalidateNilMapFactsForStatement(
 	)
 }
 
-// nilMapBlockTerminates reports whether a block always leaves the enclosing
-// statement list through its last statement.
+// nilMapBlockTerminates reports whether a block always leaves the function
+// through its last statement. A goto may land later in the same statement
+// list, so it does not count.
 func nilMapBlockTerminates(info *types.Info, block *ast.BlockStmt) bool {
 	if block == nil || len(block.List) == 0 {
 		return false
 	}
 	switch last := block.List[len(block.List) - 1].(type) {
-	case *ast.ReturnStmt, *ast.BranchStmt:
+	case *ast.ReturnStmt:
 		return true
 	case *ast.ExprStmt:
 		call, _ := ast.Unparen(last.X).(*ast.CallExpr)
