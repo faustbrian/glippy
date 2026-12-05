@@ -8,7 +8,7 @@ import (
 )
 
 // yodaConditionInput adapts Staticcheck's ST1017 fixture
-// CheckYodaConditions (the first four comparisons) and adds operand shapes
+// CheckYodaConditions (all five comparisons) and adds operand shapes
 // and near misses written for this rule.
 const yodaConditionInput = `package sample
 
