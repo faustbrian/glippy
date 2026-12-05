@@ -272,6 +272,7 @@ the documented compatibility policy.
 - [write-only-state](#write-only-state)
 - [writer-modifies-buffer](#writer-modifies-buffer)
 - [writer-not-finalized](#writer-not-finalized)
+- [yoda-condition](#yoda-condition)
 - [zero-regexp-match-limit](#zero-regexp-match-limit)
 - [zero-replace-count](#zero-replace-count)
 
@@ -15595,6 +15596,60 @@ return nil
 writer := gzip.NewWriter(output)
 if _, err := writer.Write(data); err != nil { return err }
 return writer.Close()
+```
+
+## yoda-condition
+
+detects equality comparisons that put a literal constant on the left
+
+A Yoda condition such as if 42 == x puts the constant first. Languages where assignment is an
+expression use it to turn a mistyped if (x = 42) into a compile error, but Go rejects an assignment
+in a condition, so the order only makes the comparison harder to read. Write x == 42 instead.
+Staticcheck reports the same convention as ST1017.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `swap-yoda-operands` (`safe`): swap the operands so the constant is on the right
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only == and != are reported. The left operand must be a constant written without identifiers, such
+  as 0, "", or 1 << 3, and the right operand must not be one; a named constant on the left, such as
+  math.MaxInt or http.StatusOK, is not reported.
+- Ordering comparisons such as 0 > y are not reported, as in Staticcheck, because swapping them also
+  needs the operator reversed.
+- When a reported comparison sits inside the right operand of another, only the inner one offers a
+  fix, because the two swaps would overlap.
+- Generated files and packages with type errors are excluded.
+
+### Example: Put the variable first
+
+**Incorrect**
+
+```go
+if 0 == count { return }
+```
+
+**Correct**
+
+```go
+if count == 0 { return }
 ```
 
 ## zero-regexp-match-limit

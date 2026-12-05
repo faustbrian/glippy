@@ -20,6 +20,7 @@ var staticcheckStyleRuleIDs = []string{
 	"http-status-literal",
 	"invisible-character-literal",
 	"default-case-position",
+	"yoda-condition",
 }
 
 func TestErrorNotLastResultReportsStaticcheckPositives(t *testing.T) {
@@ -368,7 +369,8 @@ func TestStaticcheckStyleRulesHonorSuppressionsGeneratedFilesAndTypeErrors(t *te
 		"var timeoutSecs time.Duration\n\n" +
 		"var text = http.StatusText(422)\n\n" +
 		"var hidden = \"\a\"\n\n" +
-		"func pick(x int) {\n\tswitch x {\n\tcase 1:\n\tdefault:\n\tcase 2:\n\t}\n}\n"
+		"func pick(x int) {\n\tswitch x {\n\tcase 1:\n\tdefault:\n\tcase 2:\n\t}\n}\n\n" +
+		"func zero(y int) bool { return 0 == y }\n"
 	suppressed := strings.
 		NewReplacer(
 			"\nfunc load",
@@ -381,6 +383,8 @@ func TestStaticcheckStyleRulesHonorSuppressionsGeneratedFilesAndTypeErrors(t *te
 			"\n//glippy:ignore invisible-character-literal -- fixture\nvar hidden",
 			"\n\tdefault:",
 			"\n\t//glippy:ignore default-case-position -- fixture\n\tdefault:",
+			"\nfunc zero",
+			"\n//glippy:ignore yoda-condition -- fixture\nfunc zero",
 		).
 		Replace("package sample\n" + body)
 	writeFixture(t, filepath.Join(root, "suppressed.go"), suppressed)
@@ -489,6 +493,11 @@ func TestStaticcheckStyleRulesMetadata(t *testing.T) {
 			rules.RequireSyntax,
 			[]rules.NodeKind{rules.NodeSwitchStmt},
 			nil,
+		},
+		"yoda-condition": {
+			rules.RequireTypes,
+			[]rules.NodeKind{rules.NodeBinaryExpr},
+			[]string{"swap-yoda-operands"},
 		},
 	}
 	for _, ruleID := range staticcheckStyleRuleIDs {

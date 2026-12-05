@@ -569,6 +569,7 @@ and ST1023.
 | ST1013 | `http-status-literal` | style | admitted, see [record](research/http-status-literal-rule-admission-2026-12-04.md) |
 | ST1018 | `invisible-character-literal` | style | admitted, see [record](research/invisible-character-literal-rule-admission-2026-12-04.md) |
 | ST1015 | `default-case-position` | style | admitted, see [record](research/default-case-position-rule-admission-2026-12-05.md) |
+| ST1017 | `yoda-condition` | style | admitted, see [record](research/yoda-condition-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 
