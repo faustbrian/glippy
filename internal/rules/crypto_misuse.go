@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -520,7 +521,7 @@ func aeadReuse(ctx *TypesContext, body *ast.BlockStmt, seal *ast.CallExpr) strin
 	if body == nil {
 		return ""
 	}
-	key := configKey(info, receiver)
+	key := aeadKey(info, receiver)
 	if key == "" {
 		return ""
 	}
@@ -537,7 +538,7 @@ func aeadReuse(ctx *TypesContext, body *ast.BlockStmt, seal *ast.CallExpr) strin
 				len(other.Args) != 4 {
 				return !again
 			}
-			if configKey(info, ast.Unparen(other.Fun).(*ast.SelectorExpr).X) != key ||
+			if aeadKey(info, ast.Unparen(other.Fun).(*ast.SelectorExpr).X) != key ||
 				!fixedNonce(ctx, body, ast.Unparen(other.Args[1])) {
 				return true
 			}
@@ -911,4 +912,38 @@ func refersOutsideAEAD(info *types.Info, expression ast.Expr, nonce *types.Var) 
 		},
 	)
 	return found
+}
+
+// aeadKey names the variable or field chain an expression such as
+// aead, s.cipher, or (*aead) refers to, by object identity, or ""
+// when the expression is not such a chain.
+func aeadKey(info *types.Info, expression ast.Expr) string {
+	switch current := ast.Unparen(expression).(type) {
+	case *ast.Ident:
+		object := info.ObjectOf(current)
+		if object == nil {
+			return ""
+		}
+		return fmt.Sprintf("%p", object)
+	case *ast.StarExpr:
+		return aeadKey(info, current.X)
+	case *ast.UnaryExpr:
+		if current.Op == token.AND {
+			return aeadKey(info, current.X)
+		}
+	case *ast.SelectorExpr:
+		selection := info.Selections[current]
+		if selection == nil || selection.Kind() != types.FieldVal {
+			return ""
+		}
+		base := aeadKey(info, current.X)
+		if base == "" {
+			return ""
+		}
+		for _, index := range selection.Index() {
+			base += "." + strconv.Itoa(index)
+		}
+		return base
+	}
+	return ""
 }
