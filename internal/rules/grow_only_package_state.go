@@ -43,8 +43,8 @@ func (growOnlyPackageStateRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only unexported package variables whose type is a map, a slice, sync.Map or *sync.Map are checked; exported variables may be cleared by other packages.",
 			"Growth is m[key] = value or an assignment operator or ++ on a map element, v = append(v, ...), and sync.Map Store, LoadOrStore and Swap. Shrinking is delete, clear, a range statement that assigns to the variable, any other assignment to the variable, such as v = nil or v = v[:0], and sync.Map Delete, LoadAndDelete, CompareAndDelete and Clear, anywhere in the package's non-test files, including package-level initializers.",
-			"Growth at startup is a registry filled once and is not reported: in init functions, in package-level initializers, and in unexported functions whose every reference is a call from startup code. A function literal that is not called in place, such as a handler registered in init or a goroutine, runs later and is not startup. Growth through exported functions such as Register is still reported.",
-			"Assigning make(...) or a composite literal is initialization, not a shrink, at startup and under an if v == nil guard; elsewhere it replaces the contents and counts as a shrink.",
+			"Growth at startup is a registry filled once and is not reported: in init functions, in package-level initializers, and in unexported functions whose every reference is a direct call from startup code or from a package-level initializer. A function literal that is not called in place, such as a handler registered in init, and a function started with go, run later and are not startup. Growth through exported functions such as Register is still reported.",
+			"Assigning make(...), new(...), a composite literal or its address is initialization, not a shrink, at startup and under an if v == nil or nil == v guard; elsewhere it replaces the contents and counts as a shrink.",
 			"A function that compares len(v) with <, <=, > or >= is treated as bounding the growth it makes.",
 			"A variable that is passed to a function, assigned to another variable, returned, stored in a composite literal, has its address taken or is used as a method value is not reported, because code the rule does not see may shrink it.",
 			"A map whose keys come from a small fixed set, such as an enum, grows only to that size; the rule cannot tell, which is why it is a restriction rule.",
@@ -202,11 +202,20 @@ func buildGrowOnlyState(ctx *TypesContext, files []*ast.File) growOnlyPackageSta
 	return state
 }
 
+// packageInitializer stands for package-level variable initializers as a
+// caller, which run at startup.
+var packageInitializer = types.NewFunc(
+	token.NoPos,
+	nil,
+	"package initializer",
+	types.NewSignatureType(nil, nil, nil, nil, nil, false),
+)
+
 // startupFunctionSet returns the functions that run only at startup: init
 // functions, and unexported package functions whose every reference is a
 // call from a function already in the set, never a function value.
 func startupFunctionSet(info *types.Info, files []*ast.File) map[*types.Func]bool {
-	startup := make(map[*types.Func]bool)
+	startup := map[*types.Func]bool{packageInitializer: true}
 	candidates := make(map[*types.Func]bool)
 	for _, file := range files {
 		for _, declaration := range file.Decls {
@@ -258,10 +267,22 @@ func startupFunctionSet(info *types.Info, files []*ast.File) map[*types.Func]boo
 					return true
 				}
 				var caller *types.Func
-				if len(current) > 0 && len(stack) >= 2 {
+				if len(stack) >= 2 {
 					if call, ok := stack[len(stack) - 2].(*ast.CallExpr);
 						ok && ast.Unparen(call.Fun) == identifier {
-						caller = current[len(current) - 1]
+						// A direct call in a package-level initializer runs at
+						// startup, like a call from init.
+						caller = packageInitializer
+						if len(current) > 0 {
+							caller = current[len(current) - 1]
+						}
+						if len(stack) >= 3 {
+							if launch, ok := stack[len(stack) -
+								3].(*ast.GoStmt);
+								ok && launch.Call == call {
+								caller = nil
+							}
+						}
 						for _, enclosing := range stack {
 							if literal, ok := enclosing.(*ast.FuncLit);
 								ok &&
@@ -446,7 +467,10 @@ func nilGuarded(info *types.Info, stack []ast.Node, object *types.Var) bool {
 		}
 		left, _ := ast.Unparen(comparison.X).(*ast.Ident)
 		right, _ := ast.Unparen(comparison.Y).(*ast.Ident)
-		if left != nil && right != nil && info.Uses[left] == object && right.Name == "nil" {
+		if left != nil &&
+			right != nil &&
+			(info.Uses[left] == object && right.Name == "nil" ||
+				info.Uses[right] == object && left.Name == "nil") {
 			return true
 		}
 	}
@@ -619,12 +643,16 @@ func selfAppend(info *types.Info, expression ast.Expr, identifier *ast.Ident) bo
 // freshCollection reports whether an expression makes a new map or slice:
 // a make call or a composite literal.
 func freshCollection(info *types.Info, expression ast.Expr) bool {
-	switch value := ast.Unparen(expression).(type) {
+	expression = ast.Unparen(expression)
+	if unary, ok := expression.(*ast.UnaryExpr); ok && unary.Op == token.AND {
+		expression = ast.Unparen(unary.X)
+	}
+	switch value := expression.(type) {
 	case *ast.CompositeLit:
 		return true
 	case *ast.CallExpr:
 		builtin, _ := ast.Unparen(value.Fun).(*ast.Ident)
-		if builtin == nil || builtin.Name != "make" {
+		if builtin == nil || (builtin.Name != "make" && builtin.Name != "new") {
 			return false
 		}
 		_, ok := info.Uses[builtin].(*types.Builtin)

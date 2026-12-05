@@ -307,3 +307,52 @@ func forget(key string) { delete(removed, key) }
 		}
 	}
 }
+
+func TestGrowOnlyPackageStateFollowsStartupCallers(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "sync"
+
+var (
+	background = map[string]int{}
+	registry = map[string]int{}
+	registered = register("default")
+	lazy map[string]int
+	pointerCache *sync.Map
+	addressCache *sync.Map
+)
+
+func init() {
+	go collect("started")
+	pointerCache = new(sync.Map)
+	addressCache = &sync.Map{}
+}
+
+func collect(name string) { background[name]++ }
+
+func register(name string) bool {
+	registry[name] = 1
+	return true
+}
+
+func remember(key string) {
+	if nil == lazy {
+		lazy = map[string]int{}
+	}
+	lazy[key] = 1
+	pointerCache.Store(key, true)
+	addressCache.Store(key, true)
+}
+`
+	result := runGrowOnlyPackageState(t, map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"grow-only-package-state",
+		"grow-only-package-state",
+		[]string{"background", "lazy", "pointerCache", "addressCache"},
+	)
+}

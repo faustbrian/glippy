@@ -34,15 +34,16 @@ package's non-test files, including package-level initializers:
 ## Decisions
 
 - Startup code. Growth in `init` functions, in package-level initializers, and
-  in unexported functions whose every reference is a call from startup code
-  fills a registry once and is not reported. A function literal that is not
-  called in place, such as a handler registered in `init` or a goroutine
-  started there, runs later and is not startup code. Growth through an
+  in unexported functions whose every reference is a direct call from
+  startup code or from a package-level initializer fills a registry once and
+  is not reported. A function literal that is not called in place, such as a
+  handler registered in `init`, and a function started there with `go`, run
+  later and are not startup code. Growth through an
   exported function, such as a `Register` that other packages call at their
   own startup, is still reported, because the rule cannot see who calls it.
-- Initialization. Assigning `make(...)` or a composite literal at startup, or
-  under an `if v == nil` guard, creates the collection rather than shrinking
-  it. Elsewhere such an assignment replaces the contents and counts as a
+- Initialization. Assigning `make(...)`, `new(...)`, a composite literal or
+  its address at startup, or under an `if v == nil` or `if nil == v` guard,
+  creates the collection rather than shrinking it. Elsewhere such an assignment replaces the contents and counts as a
   shrink.
 - Bounds. A function that compares `len(v)` with `<`, `<=`, `>` or `>=` is
   treated as checking the size before it adds, so its growth does not count.
@@ -77,13 +78,16 @@ Positives: a map grown by element assignment, a slice grown by append, a map
 grown by `++` and `+=`, a `sync.Map` grown by `Store` and a `*sync.Map` grown
 by `LoadOrStore`, each with only reads elsewhere; a map grown by a handler
 registered in `init`; a slice grown by a goroutine started in `init`; a map
-made in `init` and grown by a login function; and a lazily initialized cache
-under `if cache == nil`. A map cleared only in a test file is still reported.
+made in `init` and grown by a login function; a lazily initialized cache
+under `if cache == nil` and one under `if nil == lazy`; a map grown by a
+helper started with `go` in `init`; and `sync.Map` pointers set with `new` and
+`&sync.Map{}` in `init` and grown later. A map cleared only in a test file is still reported.
 
 Near misses: maps shrunk by `delete`, including from a second non-test file,
 and by `clear`; slices reset to `nil`, re-sliced, and reset with `s[:0]`; a
-map replaced with `make` outside startup; a registry filled in `init` and one
-filled by an unexported helper called only from `init`; a growth guarded by a
+map replaced with `make` outside startup; a registry filled in `init`, one filled by
+an unexported helper called only from `init`, and one filled by a helper
+called from a package-level initializer; a growth guarded by a
 `len` comparison; a map reset by a closure stored in a package variable and a
 slice whose address is stored in one; a map passed to a function, a map
 assigned to another variable, a slice whose address is passed; `sync.Map`s

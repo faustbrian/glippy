@@ -4786,12 +4786,13 @@ None.
   Delete, LoadAndDelete, CompareAndDelete and Clear, anywhere in the package's non-test files,
   including package-level initializers.
 - Growth at startup is a registry filled once and is not reported: in init functions, in
-  package-level initializers, and in unexported functions whose every reference is a call from
-  startup code. A function literal that is not called in place, such as a handler registered in init
-  or a goroutine, runs later and is not startup. Growth through exported functions such as Register
-  is still reported.
-- Assigning make(...) or a composite literal is initialization, not a shrink, at startup and under
-  an if v == nil guard; elsewhere it replaces the contents and counts as a shrink.
+  package-level initializers, and in unexported functions whose every reference is a direct call
+  from startup code or from a package-level initializer. A function literal that is not called in
+  place, such as a handler registered in init, and a function started with go, run later and are not
+  startup. Growth through exported functions such as Register is still reported.
+- Assigning make(...), new(...), a composite literal or its address is initialization, not a shrink,
+  at startup and under an if v == nil or nil == v guard; elsewhere it replaces the contents and
+  counts as a shrink.
 - A function that compares len(v) with <, <=, > or >= is treated as bounding the growth it makes.
 - A variable that is passed to a function, assigned to another variable, returned, stored in a
   composite literal, has its address taken or is used as a method value is not reported, because
