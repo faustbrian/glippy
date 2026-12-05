@@ -73,7 +73,7 @@ var staticcheckRules = map[string][]string{
 	"SA1031": {"overlapping-encoder-slices"},
 	"SA1032": {"errors-is-arguments"},
 	"SA2000": {"waitgroup-misuse"},
-	"SA2002": {"goroutine-test-termination", "testing-goroutine-call"},
+	"SA2002": {"goroutine-test-termination"},
 	"SA2003": {"deferred-lock"},
 	"SA3001": {"benchmark-n-assignment"},
 	"SA4000": {"identical-operands"},
@@ -115,7 +115,6 @@ var staticcheckRules = map[string][]string{
 	"ST1008": {"error-not-last-result"},
 	"ST1011": {"duration-unit-suffix"},
 	"ST1013": {"http-status-literal"},
-	"ST1016": {"inconsistent-receiver-name"},
 	"ST1018": {"invisible-character-literal"},
 	"U1000": {"unused-identifier"},
 }
@@ -204,8 +203,8 @@ func staticcheckNodeLines(file *source.File) map[int]int {
 // comments into Glippy directives. A line ignore owns the line on which the
 // syntax node it annotates starts, as in Staticcheck; a file ignore owns the
 // whole file wherever it appears. They are never reported as unused: a
-// Glippy port may be narrower than its check, report elsewhere, or not be
-// selected, so a waiver Staticcheck still needs can own nothing in Glippy.
+// Glippy rule may be narrower than its check or not be selected, so a waiver
+// Staticcheck still needs can own nothing in Glippy.
 func parseStaticcheckDirectives(
 	file *source.File,
 	known map[string]struct{},

@@ -174,10 +174,10 @@ one it trails. Words are separated by single spaces, and a directive without
 a reason is reported as malformed.
 
 Glippy never reports a Staticcheck directive as an unused suppression. A
-Glippy rule can be narrower than the check it ports, report at another
-position, or not be selected, so a waiver that Staticcheck still needs can
-own nothing in Glippy. Staticcheck reports its own unmatched ignores while it
-still runs.
+Glippy rule can be narrower than the check it ports or not be selected, so a
+waiver that Staticcheck still needs can own nothing in Glippy. Staticcheck
+reports its own unmatched ignores while it still runs.
+
 To have Glippy report an unused waiver, rewrite it as a `//glippy:` directive,
 which is also part of the formatter's ownership check; Staticcheck directives
 are not.
@@ -215,7 +215,7 @@ need their own waivers.
 | SA1031 | [`overlapping-encoder-slices`](lint-rules.md#overlapping-encoder-slices) |
 | SA1032 | [`errors-is-arguments`](lint-rules.md#errors-is-arguments) |
 | SA2000 | [`waitgroup-misuse`](lint-rules.md#waitgroup-misuse) |
-| SA2002 | [`goroutine-test-termination`](lint-rules.md#goroutine-test-termination), [`testing-goroutine-call`](lint-rules.md#testing-goroutine-call) |
+| SA2002 | [`goroutine-test-termination`](lint-rules.md#goroutine-test-termination) |
 | SA2003 | [`deferred-lock`](lint-rules.md#deferred-lock) |
 | SA3001 | [`benchmark-n-assignment`](lint-rules.md#benchmark-n-assignment) |
 | SA4000 | [`identical-operands`](lint-rules.md#identical-operands) |
@@ -289,7 +289,6 @@ need their own waivers.
 | ST1008 | [`error-not-last-result`](lint-rules.md#error-not-last-result) |
 | ST1011 | [`duration-unit-suffix`](lint-rules.md#duration-unit-suffix) |
 | ST1013 | [`http-status-literal`](lint-rules.md#http-status-literal) |
-| ST1016 | [`inconsistent-receiver-name`](lint-rules.md#inconsistent-receiver-name) |
 | ST1018 | [`invisible-character-literal`](lint-rules.md#invisible-character-literal) |
 | U1000 | [`unused-identifier`](lint-rules.md#unused-identifier) |
 
