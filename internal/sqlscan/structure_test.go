@@ -204,6 +204,26 @@ func structureCases() []structureCase {
 			want: "INSERT\n  statement INSERT\n    target t\n    INSERT INTO{t ((SELECT 1))}\n    subquery SELECT after \"t\"\n      subquery SELECT after \"(\"\n        SELECT{1} items[1]\n",
 		},
 		{
+			name: "locked parenthesized operand in FROM",
+			source: "SELECT * FROM ((SELECT a FROM t) FOR UPDATE) s",
+			want: "SELECT\n  statement SELECT\n    SELECT{*} items[*]\n    FROM{((SELECT a FROM t) FOR UPDATE) s}\n    subquery SELECT after \"FROM\"\n      locking clause{} lock=UPDATE nowait=false skip=false\n      subquery SELECT after \"(\"\n        SELECT{a} items[a]\n        FROM{t}\n",
+		},
+		{
+			name: "exists over a parenthesized set operation",
+			source: "SELECT 1 WHERE EXISTS ((SELECT 1) UNION (SELECT 2))",
+			want: "SELECT\n  statement SELECT\n    SELECT{1} items[1]\n    WHERE{EXISTS ((SELECT 1) UNION (SELECT 2))}\n    subquery SELECT after \"EXISTS\"\n      set operation{(SELECT 2)}\n      subquery SELECT after \"(\"\n        SELECT{1} items[1]\n      subquery SELECT after \"UNION\"\n        SELECT{2} items[2]\n",
+		},
+		{
+			name: "array over an ordered parenthesized query",
+			source: "SELECT ARRAY((SELECT a FROM t) ORDER BY a)",
+			want: "SELECT\n  statement SELECT\n    SELECT{ARRAY((SELECT a FROM t) ORDER BY a)} items[ARRAY((SELECT a FROM t) ORDER BY a)]\n    subquery SELECT after \"ARRAY\"\n      ORDER BY{a} items[a]\n      subquery SELECT after \"(\"\n        SELECT{a} items[a]\n        FROM{t}\n",
+		},
+		{
+			name: "keywords before parentheses are not calls",
+			source: "DECLARE c CURSOR FOR (SELECT 1); COPY (SELECT a FROM t) TO STDOUT; SELECT ts AT TIME ZONE (z) FROM t; INSERT INTO t OVERRIDING SYSTEM VALUE (SELECT 1)",
+			want: "DECLARE\n  statement statement\n    subquery SELECT after \"FOR\"\n      SELECT{1} items[1]\nCOPY\n  statement statement\n    subquery SELECT after \"COPY\"\n      SELECT{a} items[a]\n      FROM{t}\nSELECT\n  statement SELECT\n    SELECT{ts AT TIME ZONE (z)} items[ts AT TIME ZONE (z)]\n    FROM{t}\nINSERT\n  statement INSERT\n    target t\n    INSERT INTO{t OVERRIDING SYSTEM VALUE (SELECT 1)}\n    subquery SELECT after \"VALUE\"\n      SELECT{1} items[1]\n",
+		},
+		{
 			name: "column named distinct",
 			source: "SELECT t.distinct FROM t; SELECT 1 AS distinct FROM t WHERE a IS NOT DISTINCT FROM b",
 			want: "SELECT\n  statement SELECT\n    SELECT{t.distinct} items[t.distinct]\n    FROM{t}\nSELECT\n  statement SELECT\n    SELECT{1 AS distinct} items[1 AS distinct]\n    FROM{t}\n    WHERE{a IS NOT DISTINCT FROM b}\n",

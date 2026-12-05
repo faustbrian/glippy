@@ -109,6 +109,29 @@ func TestQueryOperand(t *testing.T) {
 	}
 }
 
+func TestQueryOperandKeepsEachShellsClauses(t *testing.T) {
+	t.Parallel()
+
+	script := sqlscan.Scan("((SELECT a FROM t ORDER BY a) LIMIT 5) OFFSET 2")
+	outer := script.Statements[0].Query
+	operand := outer.Operand()
+	if operand == nil || script.Text(operand.Range) != "SELECT a FROM t ORDER BY a" {
+		t.Fatalf("Operand() = %#v", operand)
+	}
+	inner := operand.Parent
+	if inner == nil || inner == outer || inner.Parent != outer {
+		t.Fatalf("operand parents = %#v", operand)
+	}
+	if operand.Clause(sqlscan.ClauseOrderBy) == nil ||
+		operand.Clause(sqlscan.ClauseLimit) != nil ||
+		inner.Clause(sqlscan.ClauseLimit) == nil ||
+		inner.Clause(sqlscan.ClauseOffset) != nil ||
+		outer.Clause(sqlscan.ClauseOffset) == nil ||
+		outer.Clause(sqlscan.ClauseLimit) != nil {
+		t.Fatalf("shell clauses moved: outer %#v, inner %#v", outer.Clauses, inner.Clauses)
+	}
+}
+
 func TestScriptOrderExpression(t *testing.T) {
 	t.Parallel()
 
