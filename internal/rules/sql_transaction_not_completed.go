@@ -26,7 +26,7 @@ func (sqlTransactionNotCompletedRule) Metadata() Metadata {
 	return Metadata{
 		ID: "sql-transaction-not-completed",
 		Summary: "detects database transactions left without commit or rollback",
-		Documentation: "pgx v5 and database/sql both require every successful transaction to end with Commit or Rollback. A locally owned transaction that reaches a normal return without either call can retain a pooled connection, locks, and transaction state. This rule follows direct pgx Conn.Begin and Conn.BeginTx, pgxpool Pool and Conn Begin and BeginTx, pgx Tx.Begin savepoints, and database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx results through the shared control-flow graph after a conventional acquisition-error guard and consumes versioned helper effects and returned-alias contracts. A deferred Rollback covers every path.",
+		Documentation: "pgx v5 and database/sql both require every successful transaction to end with Commit or Rollback. A locally owned transaction that reaches a normal return without either call can retain a pooled connection, locks, and transaction state. This rule follows the result of any function or method returning (pgx.Tx, error), which covers pgx and pgxpool Begin and BeginTx, savepoints from Tx.Begin, and application wrappers around them, and of database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx, including methods promoted through embedding. It follows the transaction through the shared control-flow graph after a conventional acquisition-error guard and consumes versioned helper effects and returned-alias contracts. A deferred Rollback covers every path.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.25",
@@ -34,11 +34,11 @@ func (sqlTransactionNotCompletedRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
-			"The contract recognizes direct pgx v5 Begin and BeginTx calls whose result is pgx.Tx and direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx assignments or one-spec initialized local var declarations followed immediately by an err != nil guard whose body returns; declarations containing multiple specifications and parallel multi-expression declarations remain conservative.",
+			"The contract recognizes calls returning (pgx.Tx, error) and database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx calls in assignments or one-spec initialized local var declarations followed immediately by an err != nil guard whose body returns; declarations containing multiple specifications and parallel multi-expression declarations remain conservative.",
 			"A statically resolved helper in a selected local-source module that provably borrows the transaction leaves the obligation open; guaranteed Commit, Rollback, or transfer must cover every normally returning helper path.",
 			"An exact returned-alias contract preserves the obligation when the result is assigned back to the same transaction variable; new alias bindings remain outside the tracked ownership identity.",
 			"Dynamic calls, interface dispatch, recursion, wrapper finalizers, and helpers outside selected modules retain the conservative ownership-transfer behavior when no summary is available.",
-			"pgx.BeginFunc and pgx.BeginTxFunc manage completion inside the callback and are not candidates; a pgx.Tx obtained through a type assertion or interface wrapper is not tracked.",
+			"pgx.BeginFunc and pgx.BeginTxFunc manage completion inside the callback and are not candidates. A function returning (pgx.Tx, error) is assumed to start a transaction the caller owns, so an accessor that returns a transaction owned elsewhere is reported; a transaction stored in a field transfers ownership and is not followed further.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -65,9 +65,6 @@ func (sqlTransactionNotCompletedRule) RunControlFlow(ctx *ControlFlowContext) ([
 		return nil, fmt.Errorf(
 			"sql-transaction-not-completed requires a complete control-flow context",
 		)
-	}
-	if !importsDatabaseLifecyclePackage(ctx.Package()) {
-		return nil, nil
 	}
 	findings := make([]Finding, 0)
 	for _, candidate := range sqlTransactionCandidates(ctx.Body(), ctx.Graph(), ctx.Info()) {
@@ -216,6 +213,5 @@ func sqlTransactionCompletionCall(info *types.Info, call *ast.CallExpr, object t
 		function.Name() != "Commit" && function.Name() != "Rollback" {
 		return false
 	}
-	arguments, known := transactionCompletionArguments[function.Pkg().Path()]
-	return known && len(call.Args) == arguments
+	return CompletesTransaction(function.Pkg().Path(), len(call.Args))
 }

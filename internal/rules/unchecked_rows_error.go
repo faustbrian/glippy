@@ -10,12 +10,14 @@ var uncheckedRowsErrorSpecs = []iterationErrorSpec{
 		typeName: "Rows",
 		iterationMethod: "Next",
 		errorMethod: "Err",
+		exemptBorrowedParameters: true,
 	},
 	{
 		packagePath: databaseSQLPackagePath,
 		typeName: "Rows",
 		iterationMethod: "Next",
 		errorMethod: "Err",
+		exemptBorrowedParameters: true,
 	},
 }
 
@@ -37,7 +39,8 @@ func (uncheckedRowsErrorRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"The contract recognizes direct identifier-backed pgx v5 Rows and database/sql Rows Next and Err calls; pgx.CollectRows, pgx.ForEachRow, and other helpers that check the error themselves have no loop to report; aliases stored in fields, containers, or other variables are not tracked.",
+			"A rows value received as a parameter is borrowed when the function never calls Close on it, and its loop is not reported because the owner that closes the rows is expected to check Err; a helper that iterates borrowed rows and is the only place able to check Err is therefore missed.",
+			"The contract recognizes direct identifier-backed pgx v5 Rows and database/sql Rows Next and Err calls, including methods promoted through an embedded Rows; pgx.CollectRows, pgx.ForEachRow, and other helpers that check the error themselves have no loop to report; aliases stored in fields, containers, or other variables are not tracked.",
 			"A direct assignment to the rows variable invalidates later checks against a replacement value; writes through range targets and indirect aliases are not modeled.",
 			"Passing Rows.Err to another call counts as observing the result; the rule does not inspect the callee's behavior.",
 			"The shared CFG propagates no-return behavior through selected local-source modules. Third-party helpers outside those modules remain conservatively returning unless they match an exact standard-library terminal API.",

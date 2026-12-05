@@ -68,7 +68,7 @@ func (pgxConnNotReleasedRule) Metadata() Metadata {
 	return Metadata{
 		ID: "pgx-conn-not-released",
 		Summary: "detects acquired pgxpool connections left unreleased",
-		Documentation: "pgxpool.Pool.Acquire checks a connection out of the pool exclusively for the caller. The connection returns to the pool only when Conn.Release runs, so a path that returns without releasing it shrinks the pool for the life of the process and eventually makes every Acquire wait. This rule follows locally acquired *pgxpool.Conn values through the shared control-flow graph and reports when a normally returning path reaches neither Release nor Hijack. A deferred Release covers every path, and returning the connection or passing it to a helper outside the selected modules transfers ownership.",
+		Documentation: "pgxpool.Pool.Acquire checks a connection out of the pool exclusively for the caller. The connection returns to the pool only when Conn.Release runs, so a path that returns without releasing it shrinks the pool for the life of the process and eventually makes every Acquire wait. This rule follows *pgxpool.Conn values returned with an error by Acquire or any wrapper through the shared control-flow graph and reports when a normally returning path reaches neither Release nor Hijack. A deferred Release covers every path, and returning the connection or passing it to a helper outside the selected modules transfers ownership.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.25",
@@ -76,7 +76,7 @@ func (pgxConnNotReleasedRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
-			"Candidates are identifier-backed local assignments or one-spec initialized local var declarations of a direct pgxpool.Pool.Acquire call; AcquireFunc and AcquireAllIdle manage or return connections differently and are not candidates.",
+			"Candidates are identifier-backed local assignments or one-spec initialized local var declarations of any call returning (*pgxpool.Conn, error), which covers pgxpool.Pool.Acquire and wrappers around it; a function with that result is assumed to hand the caller a connection it must release. AcquireFunc and AcquireAllIdle manage or return connections differently and are not candidates.",
 			"A statically resolved helper in a selected local-source module that provably borrows the connection leaves the obligation open; helpers outside those modules, dynamic calls, and function literals that capture the connection transfer ownership conservatively.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -107,16 +107,10 @@ var pgxRowsResource = pgxResourceSpec{
 var pgxConnResource = pgxResourceSpec{
 	ruleID: "pgx-conn-not-released",
 	acquired: func(info *types.Info, call *ast.CallExpr, result types.Type) bool {
-		selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-		if selector == nil {
-			return false
-		}
-		selection := info.Selections[selector]
-		function, _ := selectionObject(selection).(*types.Func)
-		return function != nil &&
-			function.Name() == "Acquire" &&
-			namedReceiver(selection.Recv(), pgxpoolPackagePath, "Pool") &&
-			namedReceiver(result, pgxpoolPackagePath, "Conn")
+		signature, _ := types.Unalias(info.TypeOf(call.Fun)).(*types.Signature)
+		return namedReceiver(result, pgxpoolPackagePath, "Conn") &&
+			signature.Results().Len() == 2 &&
+			isErrorType(signature.Results().At(1).Type())
 	},
 	released: func(info *types.Info, call *ast.CallExpr, object types.Object) bool {
 		return pgxMethodCallOn(info, call, object, "Release") ||
@@ -142,10 +136,6 @@ func runPGXResourceNotReleased(ctx *ControlFlowContext, spec pgxResourceSpec) ([
 		ctx.Info() == nil ||
 		ctx.Package() == nil {
 		return nil, fmt.Errorf("%s requires a complete control-flow context", spec.ruleID)
-	}
-	if !packageImports(ctx.Package(), pgxPackagePath) &&
-		!packageImports(ctx.Package(), pgxpoolPackagePath) {
-		return nil, nil
 	}
 	info := ctx.Info()
 	findings := make([]Finding, 0)
