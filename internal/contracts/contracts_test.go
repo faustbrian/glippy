@@ -3,6 +3,7 @@ package contracts
 import (
 	"bytes"
 	"errors"
+	"reflect"
 	"fmt"
 	"go/token"
 	"go/types"
@@ -666,4 +667,121 @@ func TestResolveBindsEveryCompatiblePackageVariant(t *testing.T) {
 	if _, found := resolved.Lookup(second); !found {
 		t.Fatal("Resolve() omitted second compatible package variant")
 	}
+}
+
+func TestParseFilesRejectsKeysInTheWrongLetterCase(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		input string
+		wantLine int
+		wantColumn int
+		wantMessage string
+	}{
+		{
+			name: "top-level key",
+			input: "Version = 1\n",
+			wantLine: 1,
+			wantColumn: 1,
+			wantMessage: `unknown field "Version"`,
+		},
+		{
+			name: "array table",
+			input: "version = 1\n[[Functions]]\nsymbol = \"example.com/p.F\"\nnoreturn = true\n",
+			wantLine: 2,
+			wantColumn: 3,
+			wantMessage: `unknown field "Functions"`,
+		},
+		{
+			name: "function key",
+			input: "version = 1\n[[functions]]\nSymbol = \"example.com/p.F\"\nnoreturn = true\n",
+			wantLine: 3,
+			wantColumn: 1,
+			wantMessage: `unknown field "functions.Symbol"`,
+		},
+		{
+			name: "duplicate in two spellings",
+			input: "version = 1\n[[functions]]\nsymbol = \"example.com/p.F\"\nnoreturn = true\nNoReturn = false\n",
+			wantLine: 5,
+			wantColumn: 1,
+			wantMessage: `unknown field "functions.NoReturn"`,
+		},
+		{
+			name: "nested inline table key",
+			input: "version = 1\n[[functions]]\nsymbol = \"example.com/p.F\"\nnil-error = [{ Value = 0, error = 1 }]\n",
+			wantLine: 4,
+			wantColumn: 16,
+			wantMessage: `unknown field "functions.nil-error.Value"`,
+		},
+	}
+	for _, test := range tests {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				_, err := ParseFiles(
+					[]File{{Path: "contract.toml", Bytes: []byte(test.input)}},
+				)
+				var diagnostic *Error
+				if !errors.As(err, &diagnostic) ||
+					diagnostic.Path != "contract.toml" ||
+					diagnostic.Line != test.wantLine ||
+					diagnostic.Column != test.wantColumn ||
+					diagnostic.Message != test.wantMessage {
+					t.Fatalf(
+						"ParseFiles() error = %#v, want %q at %d:%d",
+						diagnostic,
+						test.wantMessage,
+						test.wantLine,
+						test.wantColumn,
+					)
+				}
+			},
+		)
+	}
+}
+
+// TestContractSchemaFieldsNameTheirTOMLKeys keeps the exact-spelling check in
+// step with the decoder: every field of the contract schema names its key in
+// a tag and is neither embedded nor skipped.
+func TestContractSchemaFieldsNameTheirTOMLKeys(t *testing.T) {
+	t.Parallel()
+
+	seen := make(map[reflect.Type]bool)
+	var visit func(reflect.Type)
+	visit = func(current reflect.Type) {
+		for current.Kind() == reflect.Pointer ||
+			current.Kind() == reflect.Slice ||
+			current.Kind() == reflect.Array ||
+			current.Kind() == reflect.Map {
+			current = current.Elem()
+		}
+		if current.Kind() != reflect.Struct || seen[current] {
+			return
+		}
+		seen[current] = true
+		for index := range current.NumField() {
+			field := current.Field(index)
+			if field.Anonymous {
+				t.Errorf("%s embeds %s", current, field.Type)
+				continue
+			}
+			if !field.IsExported() {
+				continue
+			}
+			tag, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
+			if tag == "" || tag == "-" {
+				t.Errorf(
+					"%s.%s has toml tag %q",
+					current,
+					field.Name,
+					field.Tag.Get("toml"),
+				)
+			}
+			visit(field.Type)
+		}
+	}
+	visit(reflect.TypeFor[document]())
 }
