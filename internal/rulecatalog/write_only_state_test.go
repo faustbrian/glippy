@@ -358,6 +358,12 @@ func apply[F ~func(any)](f F) { f(throughParameter{value: 1}) }
 
 func Apply() { apply(func(v any) { fmt.Println(v) }) }
 
+type throughPlain struct{ value int }
+
+func applyPlain[F func(any)](f F) { f(throughPlain{value: 1}) }
+
+func ApplyPlain() { applyPlain(func(any) {}) }
+
 type throughSpread struct{ value int }
 
 func loadThroughSpread() (throughSpread, bool) { return throughSpread{value: 1}, true }
