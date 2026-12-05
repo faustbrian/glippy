@@ -193,5 +193,25 @@ func structureCases() []structureCase {
 			source: "UPDATE ONLY s.t SET a = 1; DELETE FROM ONLY t WHERE a; MERGE INTO t USING s ON true WHEN MATCHED THEN DELETE; UPDATE s. SET a = 1",
 			want: "UPDATE\n  statement UPDATE\n    target s.t\n    UPDATE{ONLY s.t}\n    SET{a = 1} items[a = 1]\nDELETE\n  statement DELETE\n    target t\n    DELETE FROM{ONLY t}\n    WHERE{a}\nMERGE\n  statement MERGE\n    target t\n    MERGE INTO{t}\n    USING{s ON true}\n    WHEN{MATCHED THEN DELETE}\nUPDATE\n  statement UPDATE\n    target s\n    UPDATE{s.}\n    SET{a = 1} items[a = 1]\n",
 		},
+		{
+			name: "parenthesized call arguments",
+			source: "SELECT json_agg((SELECT x FROM u WHERE u.id = t.id) ORDER BY t.id), row_to_json((SELECT a)) FROM t",
+			want: "SELECT\n  statement SELECT\n    SELECT{json_agg((SELECT x FROM u WHERE u.id = t.id) ORDER BY t.id), row_to_json((SELECT a))} items[json_agg((SELECT x FROM u WHERE u.id = t.id) ORDER BY t.id)|row_to_json((SELECT a))]\n    FROM{t}\n    call json_agg[(SELECT x FROM u WHERE u.id = t.id)] order[t.id]\n    call row_to_json[(SELECT a)]\n    subquery SELECT after \"(\"\n      SELECT{x} items[x]\n      FROM{u}\n      WHERE{u.id = t.id}\n    subquery SELECT after \"(\"\n      SELECT{a} items[a]\n",
+		},
+		{
+			name: "insert with doubly parenthesized source",
+			source: "INSERT INTO t ((SELECT 1))",
+			want: "INSERT\n  statement INSERT\n    target t\n    INSERT INTO{t ((SELECT 1))}\n    subquery SELECT after \"t\"\n      subquery SELECT after \"(\"\n        SELECT{1} items[1]\n",
+		},
+		{
+			name: "column named distinct",
+			source: "SELECT t.distinct FROM t; SELECT 1 AS distinct FROM t WHERE a IS NOT DISTINCT FROM b",
+			want: "SELECT\n  statement SELECT\n    SELECT{t.distinct} items[t.distinct]\n    FROM{t}\nSELECT\n  statement SELECT\n    SELECT{1 AS distinct} items[1 AS distinct]\n    FROM{t}\n    WHERE{a IS NOT DISTINCT FROM b}\n",
+		},
+		{
+			name: "locking after parenthesized operand",
+			source: "(SELECT a FROM t ORDER BY a) FOR UPDATE SKIP LOCKED",
+			want: "\n  statement SELECT\n    locking clause{SKIP LOCKED} lock=UPDATE nowait=false skip=true\n    subquery SELECT after \"\"\n      SELECT{a} items[a]\n      FROM{t}\n      ORDER BY{a} items[a]\n",
+		},
 	}
 }

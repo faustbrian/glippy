@@ -35,7 +35,8 @@ The rules need statement kinds, clause positions, ORDER BY terms, and
 function calls, not a full syntax tree or name resolution, so glippy uses a
 scanner. A rule that needs certainty skips a script whose `Incomplete` field
 reports an unterminated constant or comment, unbalanced parentheses or
-brackets, a CASE without END, or nesting past the scanner's limit.
+brackets, a CASE without END at a query level's own depth, or nesting past
+the scanner's limit.
 
 ## What the Scanner Recognizes
 
@@ -59,8 +60,14 @@ clauses), each parenthesized subquery, and the unparenthesized query of
 `((SELECT a FROM t) UNION (SELECT a FROM u) LIMIT 10)`, is one level whose
 operands are its children. A parenthesis counts as a query only when its
 contents start with SELECT, VALUES, or WITH, or are a parenthesized query
-followed by a set operation, ORDER BY, LIMIT, OFFSET, FETCH, or the closing
-parenthesis, so `((SELECT 1) + 1)` is an expression around one subquery. A level records its kind (SELECT, INSERT, UPDATE,
+followed by a set operation, ORDER BY, LIMIT, OFFSET, FETCH, a FOR locking
+clause, or the closing parenthesis, so `((SELECT 1) + 1)` is an expression
+around one subquery. The parentheses of a call's argument list never form a
+level, so in `json_agg((SELECT ...) ORDER BY t.id)` the ORDER BY belongs to
+the aggregate and `row_to_json((SELECT ...))` has one subquery level.
+`Query.Operand` unwraps a parenthesized shell such as
+`(SELECT a FROM t ORDER BY a) LIMIT 10` to the one query its trailing
+clauses apply to. A level records its kind (SELECT, INSERT, UPDATE,
 DELETE, MERGE, VALUES, or another statement), and for a subquery the
 parenthesis whose preceding token says how it is used, such as `EXISTS`,
 `IN`, `ANY`, or `=`.
@@ -77,7 +84,8 @@ expressions, so `ORDER BY` inside `array_agg(...)` or `OVER (...)`, `FROM`
 inside `extract(... FROM ...)`, and `WHERE` inside an
 `ON CONFLICT ... DO UPDATE` start no clause. `FROM` after `IS [NOT]
 DISTINCT` compares two values in every level kind, so it starts no clause
-in a SELECT, UPDATE SET, or WHERE.
+in a SELECT, UPDATE SET, or WHERE; a column or alias named `distinct`
+before `FROM` still ends the SELECT list.
 
 A writing level records its target table, possibly schema-qualified, which
 `Script.TargetName` returns with quoted identifiers resolved, and an INSERT
@@ -201,6 +209,8 @@ about 0.1 seconds.
 - The scanner is not a validator. Malformed SQL yields a best-effort
   structure; `Incomplete` covers unterminated tokens, unbalanced
   delimiters, a CASE without END, and nesting past the limit below.
+- `U&"..."` identifiers decode `\XXXX`, `\+XXXXXX`, and `\\` escapes, but a
+  `UESCAPE` clause that changes the escape character is not applied.
 - Query levels nest at most 1,000 deep, so hostile input cannot exhaust the
   stack. The level at the limit is recorded empty and the script is marked
   incomplete.

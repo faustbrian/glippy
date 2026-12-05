@@ -1,6 +1,10 @@
 package sqlscan
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
 
 // Range is a half-open range [Start, End) of indexes into Script.Tokens.
 type Range struct {
@@ -23,8 +27,9 @@ type Script struct {
 	Comments []Token
 	Statements []*Statement
 	// Incomplete reports an unterminated constant, quoted identifier, or
-	// comment, unbalanced parentheses or brackets, a CASE without END, or
-	// query levels nested past the scanner's limit. The structure of an
+	// comment, unbalanced parentheses or brackets, a CASE without END at a
+	// query level's own depth, or query levels nested past the scanner's
+	// limit. CASE inside parentheses is not tracked. The structure of an
 	// incomplete script is a best effort.
 	Incomplete bool
 }
@@ -134,6 +139,24 @@ func (q *Query) Window(name string) *Window {
 		}
 	}
 	return nil
+}
+
+// Operand returns the query that a parenthesized shell wraps, or nil. A level
+// that starts with a parenthesized query and has no set operation, as in
+// (SELECT a FROM t ORDER BY a) LIMIT 10, is a shell whose ORDER BY, LIMIT,
+// OFFSET, FETCH, and locking clauses apply to that one operand. Operand
+// unwraps nested shells and returns the innermost query.
+func (q *Query) Operand() *Query {
+	current := q
+	for len(current.Children) > 0 &&
+		current.Children[0].Open == current.Start &&
+		current.Clause(ClauseSetOperation) == nil {
+		current = current.Children[0]
+	}
+	if current == q {
+		return nil
+	}
+	return current
 }
 
 // Walk calls visit for the query and each descendant in source order of
@@ -381,14 +404,82 @@ func Normalize(token Token) string {
 		return strings.ToLower(token.Text)
 	}
 	text := token.Text
-	if text[0] != '"' {
+	unicode := text[0] != '"'
+	if unicode {
 		text = text[2:]
 	}
 	text = text[1:]
 	if !token.Unterminated {
 		text = text[:len(text) - 1]
 	}
-	return strings.ReplaceAll(text, `""`, `"`)
+	text = strings.ReplaceAll(text, `""`, `"`)
+	if unicode {
+		text = decodeUnicodeEscapes(text)
+	}
+	return text
+}
+
+// decodeUnicodeEscapes decodes the \XXXX, \+XXXXXX, and \\ escapes of a U&
+// identifier with the default escape character. A UESCAPE clause, which
+// changes the escape character, is not applied, and an invalid escape is
+// kept as written.
+func decodeUnicodeEscapes(text string) string {
+	var decoded strings.Builder
+	for index := 0; index < len(text); index++ {
+		if text[index] != '\\' {
+			decoded.WriteByte(text[index])
+			continue
+		}
+		digits := 4
+		start := index + 1
+		switch {
+		case strings.HasPrefix(text[start:], `\`):
+			decoded.WriteByte('\\')
+			index++
+			continue
+		case strings.HasPrefix(text[start:], "+"):
+			digits = 6
+			start++
+		}
+		value, err := strconv.ParseUint(text[start:min(start + digits, len(text))], 16, 32)
+		if err != nil || start + digits > len(text) || !utf8.ValidRune(rune(value)) {
+			decoded.WriteByte(text[index])
+			continue
+		}
+		decoded.WriteRune(rune(value))
+		index = start + digits - 1
+	}
+	return decoded.String()
+}
+
+// callName reports whether the parenthesis at open starts a function call's
+// argument list and returns the index where the possibly qualified name
+// starts. A keyword such as IN or EXISTS, a type modifier after :: or AS, and
+// a column list after INTO are not calls.
+func (s *scanner) callName(open int) (int, bool) {
+	token := s.at(open - 1)
+	if !s.kind(open, TokenLeftParen) ||
+		!name(token) ||
+		token.Kind == TokenWord && nonCalls[strings.ToUpper(token.Text)] {
+		return 0, false
+	}
+	start := open - 1
+	for s.kind(start - 1, TokenDot) && name(s.at(start - 2)) {
+		start -= 2
+	}
+	previous := s.at(start - 1)
+	if previous.Kind == TokenCast || previous.Is("AS") || previous.Is("INTO") {
+		return 0, false
+	}
+	return start, true
+}
+
+// callParenthesis reports whether the parenthesis at open starts a call's
+// argument list, so a parenthesized argument such as row_to_json((SELECT
+// ...)) is an expression, not a query level.
+func (s *scanner) callParenthesis(open int) bool {
+	_, ok := s.callName(open)
+	return ok
 }
 
 func name(token Token) bool {
@@ -639,8 +730,10 @@ func (s *scanner) commonTables(query *Query, start int) int {
 
 // subquery reports whether the parenthesis at index opens a query: one
 // whose first token is SELECT, VALUES, or WITH, or a parenthesized query
-// followed by a set operation, ORDER BY, LIMIT, OFFSET, FETCH, or the closing
-// parenthesis, as in ((SELECT a FROM t) UNION (SELECT a FROM u) LIMIT 10).
+// followed by a set operation, ORDER BY, LIMIT, OFFSET, FETCH, a FOR locking
+// clause, or the closing parenthesis, as in
+// ((SELECT a FROM t) UNION (SELECT a FROM u) LIMIT 10). The argument list of a
+// call is never a query level.
 func (s *scanner) subquery(index int) bool {
 	if !s.kind(index, TokenLeftParen) {
 		return false
@@ -662,7 +755,9 @@ func (s *scanner) subquery(index int) bool {
 			s.is(position + 1, "VALUES") ||
 			s.is(position + 1, "WITH"):
 			s.queries[position] = 1
-		case s.kind(position + 1, TokenLeftParen) && s.queries[position + 1] > 0:
+		case s.kind(position + 1, TokenLeftParen) &&
+			s.queries[position + 1] > 0 &&
+			!s.callParenthesis(position):
 			after := s.match[position + 1] + 1
 			if after == s.match[position] ||
 				s.is(after, "UNION") ||
@@ -671,7 +766,8 @@ func (s *scanner) subquery(index int) bool {
 				s.is(after, "ORDER") ||
 				s.is(after, "LIMIT") ||
 				s.is(after, "OFFSET") ||
-				s.is(after, "FETCH") {
+				s.is(after, "FETCH") ||
+				s.is(after, "FOR") {
 				s.queries[position] = 1
 			}
 		}
