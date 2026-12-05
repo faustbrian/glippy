@@ -601,6 +601,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6609 | tls-insecure-skip-verify | suspicious | admitted, see [record](research/tls-insecure-skip-verify-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | world-writable-chmod | suspicious | admitted, see [record](research/world-writable-chmod-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | permissive-file-mode | restriction | admitted, see [record](research/permissive-file-mode-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | weak-hash | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | weak-hmac | suspicious | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 

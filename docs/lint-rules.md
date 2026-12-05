@@ -191,6 +191,7 @@ the documented compatibility policy.
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
 - [partially-typed-const-group](#partially-typed-const-group)
+- [permissive-file-mode](#permissive-file-mode)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
 - [pooled-value-escape](#pooled-value-escape)
@@ -284,6 +285,8 @@ the documented compatibility policy.
 - [unused-result](#unused-result)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
+- [weak-hash](#weak-hash)
+- [weak-hmac](#weak-hmac)
 - [world-writable-chmod](#world-writable-chmod)
 - [write-only-state](#write-only-state)
 - [writer-modifies-buffer](#writer-modifies-buffer)
@@ -10790,6 +10793,61 @@ const (
 )
 ```
 
+## permissive-file-mode
+
+detects file modes that grant group or other users access and directory modes wider than 0o750
+
+Some deployments require every file a service writes to be readable only by its owner, so that
+another process or user on the host cannot read keys, exports, or temporary data. This restriction
+rule reports file creation and permission changes whose constant mode grants group or other users
+more than 0o600 allows for a file or 0o750 for a directory, the thresholds gosec uses for G301,
+G302, and G306. Go's own convention passes 0o666 and 0o777 and lets the umask narrow them, so the
+rule is opt-in for code that does not rely on the umask.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- os.WriteFile, os.OpenFile, os.Chmod, (*os.File).Chmod, and the matching (*os.Root) methods are
+  checked against 0o600; os.Mkdir, os.MkdirAll, and the matching (*os.Root) methods against 0o750.
+  os.Create and os.CreateTemp take no mode and are not reported.
+- Only group and other bits are compared, so an owner-only mode such as 0o700 for an executable is
+  not reported. Only constant modes are reported, and the umask is not taken into account.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Create the file for its owner only
+
+**Incorrect**
+
+```go
+err := os.WriteFile(path, data, 0o644)
+```
+
+**Correct**
+
+```go
+err := os.WriteFile(path, data, 0o600)
+```
+
 ## pointer-to-reference-type
 
 detects parameters that point to an interface, map, channel, or function but only read through the pointer
@@ -16384,6 +16442,114 @@ group.Done()
 var group sync.WaitGroup
 group.Add(1)
 group.Done()
+```
+
+## weak-hash
+
+detects uses of the MD5 and SHA-1 hash functions
+
+MD5 and SHA-1 are broken for collision resistance: an attacker can make two inputs with the same
+digest, so neither may protect signatures, certificates, integrity checks against an attacker, or
+passwords. They remain fine for checksums that only detect accidental corruption and for protocols
+that require them, and a call site does not say which use it is. This restriction rule reports every
+reference to md5.New, md5.Sum, sha1.New, and sha1.Sum so that each use is reviewed and suppressed
+with its reason, as gosec does with G401, G501, and G505. The suspicious rule weak-hmac reports the
+narrow case of MD5 or SHA-1 passed directly to hmac.New.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `selector-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only qualified references to New and Sum of crypto/md5 and crypto/sha1 are reported; dot imports
+  and the Size and BlockSize constants are not.
+- Interoperability uses, such as the MD5 content checksums of storage APIs, the SHA-1 HMAC that RFC
+  4226 and RFC 6238 require for HOTP and TOTP, and the SHA-1 prefixes of the Have I Been Pwned range
+  API, are reported and need a suppression with the reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Hash with SHA-256
+
+**Incorrect**
+
+```go
+digest := md5.Sum(data)
+```
+
+**Correct**
+
+```go
+digest := sha256.Sum256(data)
+```
+
+## weak-hmac
+
+detects HMACs built directly on MD5 or SHA-1
+
+hmac.New(md5.New, key) and hmac.New(sha1.New, key) build a message authentication code on a hash
+that is broken for collision resistance. HMAC's construction keeps HMAC-SHA1 unforgeable in practice
+today, but NIST SP 800-131A and most current protocols require SHA-256 or stronger for new MACs, and
+a new MAC on MD5 or SHA-1 is almost always a choice that was not deliberate. Use sha256.New. Where a
+protocol fixes the hash, as RFC 4226 and RFC 6238 do for HOTP and TOTP, suppress with the reason.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only crypto/hmac.New whose hash argument is md5.New or sha1.New, or a function literal that
+  returns md5.New() or sha1.New(), is reported; a hash constructor passed through a variable or a
+  parameter is not.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Build the MAC on SHA-256
+
+**Incorrect**
+
+```go
+mac := hmac.New(sha1.New, key)
+```
+
+**Correct**
+
+```go
+mac := hmac.New(sha256.New, key)
 ```
 
 ## world-writable-chmod

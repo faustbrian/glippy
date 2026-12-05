@@ -69,13 +69,15 @@ func (weakHashRule) Metadata() Metadata {
 func (weakHashRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	selector, ok := node.(*ast.SelectorExpr)
 	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("weak-hash requires a selector expression and type information")
+		return nil, fmt.Errorf(
+			"weak-hash requires a selector expression and type information",
+		)
 	}
 	if isTestSourceFile(ctx) {
 		return nil, nil
 	}
-	if _, qualified := ctx.Info().Uses[selector.Sel].(*types.Func); !qualified ||
-		ctx.Info().Selections[selector] != nil {
+	if _, qualified := ctx.Info().Uses[selector.Sel].(*types.Func);
+		!qualified || ctx.Info().Selections[selector] != nil {
 		return nil, nil
 	}
 	name := weakHashFunction(ctx.Info(), selector)
@@ -86,12 +88,16 @@ func (weakHashRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error
 	if err != nil {
 		return nil, err
 	}
-	return []Finding{{
-		MessageKey: "weak-hash",
-		Message: name + " is broken for collision resistance and must not protect secrets or integrity",
-		Range: range_,
-		Help: "use SHA-256 or stronger, or suppress with the protocol that requires " + name,
-	}}, nil
+	return []Finding{
+		{
+			MessageKey: "weak-hash",
+			Message: name +
+				" is broken for collision resistance and must not protect secrets or integrity",
+			Range: range_,
+			Help: "use SHA-256 or stronger, or suppress with the protocol that requires " +
+				name,
+		},
+	}, nil
 }
 
 type weakHMACRule struct{}
@@ -130,7 +136,9 @@ func (weakHMACRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error
 	}
 	info := ctx.Info()
 	function, _ := typeutil.Callee(info, call).(*types.Func)
-	if function == nil || function.Pkg() == nil || function.Pkg().Path() != "crypto/hmac" ||
+	if function == nil ||
+		function.Pkg() == nil ||
+		function.Pkg().Path() != "crypto/hmac" ||
 		function.Name() != "New" {
 		return nil, nil
 	}
@@ -142,9 +150,12 @@ func (weakHMACRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error
 			name = ""
 		}
 	} else if literal, ok := argument.(*ast.FuncLit); ok && len(literal.Body.List) == 1 {
-		if result, ok := literal.Body.List[0].(*ast.ReturnStmt); ok && len(result.Results) == 1 {
-			if inner, ok := ast.Unparen(result.Results[0]).(*ast.CallExpr); ok && len(inner.Args) == 0 {
-				if selector, ok := ast.Unparen(inner.Fun).(*ast.SelectorExpr); ok && selector.Sel.Name == "New" {
+		if result, ok := literal.Body.List[0].(*ast.ReturnStmt);
+			ok && len(result.Results) == 1 {
+			if inner, ok := ast.Unparen(result.Results[0]).(*ast.CallExpr);
+				ok && len(inner.Args) == 0 {
+				if selector, ok := ast.Unparen(inner.Fun).(*ast.SelectorExpr);
+					ok && selector.Sel.Name == "New" {
 					name = weakHashFunction(info, selector)
 				}
 			}
@@ -157,10 +168,14 @@ func (weakHMACRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error
 	if err != nil {
 		return nil, err
 	}
-	return []Finding{{
-		MessageKey: "weak-hmac",
-		Message: "the HMAC is built on " + name + "; new MACs need SHA-256 or stronger",
-		Range: range_,
-		Help: "use sha256.New, or suppress with the protocol that requires " + name,
-	}}, nil
+	return []Finding{
+		{
+			MessageKey: "weak-hmac",
+			Message: "the HMAC is built on " +
+				name +
+				"; new MACs need SHA-256 or stronger",
+			Range: range_,
+			Help: "use sha256.New, or suppress with the protocol that requires " + name,
+		},
+	}, nil
 }

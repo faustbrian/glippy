@@ -398,6 +398,7 @@ rule unsupported-marshal: warn (profile strict)
 rule unused-result: warn (profile strict)
 rule waitgroup-misuse: warn (profile strict)
 rule waitgroup-negative-counter: warn (profile strict)
+rule weak-hmac: warn (profile strict)
 rule world-writable-chmod: warn (profile strict)
 rule writer-modifies-buffer: warn (profile strict)
 rule writer-not-finalized: warn (profile strict)
@@ -405,8 +406,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/194
-type errors: enabled rules eligible=5/194
+generated files: readable; writes refused; enabled rules eligible=0/195
+type errors: enabled rules eligible=5/195
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -655,6 +656,7 @@ rule unsupported-marshal: warn (profile pedantic)
 rule unused-result: warn (profile pedantic)
 rule waitgroup-misuse: warn (profile pedantic)
 rule waitgroup-negative-counter: warn (profile pedantic)
+rule weak-hmac: warn (profile pedantic)
 rule world-writable-chmod: warn (profile pedantic)
 rule writer-modifies-buffer: warn (profile pedantic)
 rule writer-not-finalized: warn (profile pedantic)
@@ -662,8 +664,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/222
-type errors: enabled rules eligible=5/222
+generated files: readable; writes refused; enabled rules eligible=0/223
+type errors: enabled rules eligible=5/223
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
