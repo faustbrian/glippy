@@ -483,6 +483,9 @@ var definitions = []definition{
 			"Convenience functions such as http.Get are left to golangci-lint noctx.",
 			"A local variable holding the asserted transport is an owned clone only when " +
 				"every use calls Clone on it; passing it anywhere else reports the assertion.",
+			"Only fmt's Printf, Sprintf, Errorf, Fprintf and Appendf with a constant format, " +
+				"no explicit argument indexes and no spread arguments exempt a %T argument; " +
+				"log.Printf, testing's Fatalf and other wrappers still report it.",
 		},
 	},
 	{

@@ -225,31 +225,55 @@ func addTypeOnlyFormatArguments(
 }
 
 // formatVerbs returns the verb that consumes each argument of a fmt format,
-// with '*' for a star width or precision. It reports false for explicit
+// with '*' for a star width or precision. It reads each directive in fmt's
+// order of flags, width, precision and verb, and reports false for explicit
 // argument indexes, which it does not model.
 func formatVerbs(format string) ([]rune, bool) {
 	var verbs []rune
 	runes := []rune(format)
-	for index := 0; index < len(runes); index++ {
-		if runes[index] != '%' {
+	index := 0
+	next := func() (rune, bool) {
+		if index >= len(runes) {
+			return 0, false
+		}
+		character := runes[index]
+		index++
+		return character, true
+	}
+	isDigit := func(character rune) bool {
+		return character >= '0' && character <= '9'
+	}
+	for index < len(runes) {
+		if character, _ := next(); character != '%' {
 			continue
 		}
-		for index++; index < len(runes); index++ {
-			character := runes[index]
-			if character == '[' {
-				return nil, false
-			}
-			if character == '*' {
+		character, ok := next()
+		for ok && strings.ContainsRune("+-# 0", character) {
+			character, ok = next()
+		}
+		readNumber := func() {
+			if ok && character == '*' {
 				verbs = append(verbs, '*')
-				continue
+				character, ok = next()
+				return
 			}
-			if strings.ContainsRune("+-# .0123456789", character) {
-				continue
+			for ok && isDigit(character) {
+				character, ok = next()
 			}
-			if character != '%' {
-				verbs = append(verbs, character)
-			}
+		}
+		readNumber()
+		if ok && character == '.' {
+			character, ok = next()
+			readNumber()
+		}
+		if !ok {
 			break
+		}
+		if character == '[' {
+			return nil, false
+		}
+		if character != '%' {
+			verbs = append(verbs, character)
 		}
 	}
 	return verbs, true

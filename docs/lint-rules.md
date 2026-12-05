@@ -5195,6 +5195,9 @@ None.
 - Convenience functions such as http.Get are left to golangci-lint noctx.
 - A local variable holding the asserted transport is an owned clone only when every use calls Clone
   on it; passing it anywhere else reports the assertion.
+- Only fmt's Printf, Sprintf, Errorf, Fprintf and Appendf with a constant format, no explicit
+  argument indexes and no spread arguments exempt a %T argument; log.Printf, testing's Fatalf and
+  other wrappers still report it.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
