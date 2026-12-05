@@ -38,6 +38,11 @@ type AnalyzerAdapterOptions struct {
 	ReadOnlyAudited bool
 	DependencyFactFilter *AnalyzerDependencyFactFilter
 	ExternalFactExecution *AnalyzerExternalFactExecution
+	// CompiledSyntax gives a policy analyzer every compiled file of a
+	// package, including cgo-processed ones, for an analyzer that builds its
+	// own SSA program from pass.Files. Its diagnostics in compiled files that
+	// are not owned editable files are dropped.
+	CompiledSyntax bool
 }
 
 // AnalyzerDependencyFactFilter proves from exact dependency source bytes that
@@ -96,6 +101,10 @@ type packageAnalyzerRule struct {
 	// policyFactory constructs each runtime graph from [lint.policy]; it is
 	// set only for organization policy rules.
 	policyFactory PolicyAnalyzerFactory
+	// compiledSyntax gives the analyzer every compiled file of a package,
+	// including cgo-processed ones, and drops its diagnostics in compiled
+	// files that are not owned editable files.
+	compiledSyntax bool
 }
 
 type packageAnalyzerStep struct {
@@ -361,6 +370,12 @@ func adaptAnalyzer(
 ) (rules.Rule, error) {
 	if analyzer == nil {
 		return nil, fmt.Errorf("adapt go/analysis: nil analyzer")
+	}
+	if options.CompiledSyntax {
+		return nil, fmt.Errorf(
+			"adapt go/analysis %q: compiled syntax is available only to policy analyzers",
+			analyzer.Name,
+		)
 	}
 	if err := goanalysis.Validate([]*goanalysis.Analyzer{analyzer}); err != nil {
 		return nil, fmt.Errorf("adapt go/analysis: %w", err)
