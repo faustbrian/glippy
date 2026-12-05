@@ -214,6 +214,7 @@ the documented compatibility policy.
 - [shadowed-predeclared](#shadowed-predeclared)
 - [shutdown-with-done-context](#shutdown-with-done-context)
 - [single-case-select](#single-case-select)
+- [single-iteration-loop](#single-iteration-loop)
 - [sleep-in-test](#sleep-in-test)
 - [sort-wrapper-call](#sort-wrapper-call)
 - [split-declaration-assignment](#split-declaration-assignment)
@@ -262,6 +263,7 @@ the documented compatibility policy.
 - [unnecessary-sprintf](#unnecessary-sprintf)
 - [unreachable-code](#unreachable-code)
 - [unreachable-from-main](#unreachable-from-main)
+- [unreachable-type-case](#unreachable-type-case)
 - [unsafe-host-port](#unsafe-host-port)
 - [unsupported-marshal](#unsupported-marshal)
 - [unused-identifier](#unused-identifier)
@@ -12187,6 +12189,72 @@ for job := range jobs {
 }
 ```
 
+## single-iteration-loop
+
+detects loops that exit unconditionally after one iteration
+
+A loop whose body ends in an unconditional break or return runs at most once. When the body also
+branches, the exit was usually meant to sit inside one of the branches, or the loop was meant to be
+an if. Ranging over a map or a function iterator to take one element is a common idiom and is not
+reported. Staticcheck reports the same mistake as SA4004.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a break or return directly in the loop body is an unconditional exit, and only when the body
+  has at least two statements and one of them is an if, for, range, switch, or select statement, as
+  in Staticcheck.
+- A goto anywhere in the loop, an unlabeled continue anywhere in it, even in a nested loop or
+  function literal, or a continue labeled for this loop prevents a report.
+- Range loops are reported only over slices, arrays, pointers to arrays, strings, integers, and
+  channels, including type parameters whose every type is one of those. Ranging over a map or a
+  function iterator to take one element is an idiom.
+- Staticcheck does not look at loops nested in a loop it skips; this rule judges every loop on its
+  own.
+
+### Example: Move the exit into the branch
+
+**Incorrect**
+
+```go
+for _, item := range items {
+	if item.ready {
+		use(item)
+	}
+	break
+}
+```
+
+**Correct**
+
+```go
+for _, item := range items {
+	if item.ready {
+		use(item)
+		break
+	}
+}
+```
+
 ## sleep-in-test
 
 detects tests that wait with time.Sleep
@@ -14960,6 +15028,68 @@ func LegacyLoad() {} // no main package calls it
 ```go
 // internal/store/store.go
 func Load() {}
+```
+
+## unreachable-type-case
+
+detects type switch cases that an earlier interface case always matches first
+
+A type switch tries its cases in source order. When an earlier case names an interface that a later
+case's type implements, every value of the later type matches the earlier case, so the later case
+never runs. case io.Reader before case *os.File, or before case io.ReadCloser, is the usual form;
+two interfaces with the same methods, such as two named error types, are another. Put the more
+specific case first. Staticcheck reports the same mistake as SA4020.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `type-switch-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A case is reported once for each earlier case that always matches first, as in Staticcheck.
+- A case listing several types is reported when an earlier case matches any one of them first, even
+  if another of its types can still reach it, as in Staticcheck.
+- An earlier case whose type is a type parameter is never treated as matching first, because its
+  type is unknown until instantiation.
+
+### Example: Put the specific case first
+
+**Incorrect**
+
+```go
+switch v := value.(type) {
+case io.Reader:
+	read(v)
+case *os.File:
+	stat(v)
+}
+```
+
+**Correct**
+
+```go
+switch v := value.(type) {
+case *os.File:
+	stat(v)
+case io.Reader:
+	read(v)
+}
 ```
 
 ## unsafe-host-port
