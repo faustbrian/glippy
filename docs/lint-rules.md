@@ -5087,8 +5087,11 @@ None.
   check, whether it comes before or after the body read and whatever is done with it, so code that
   reads the body first and checks the status afterwards is not reported. Returning the response,
   passing it to a function or storing it counts too, which keeps pass-through RoundTrippers quiet.
-- Draining the body into io.Discard is not a read, and reads in defer and go statements are not
+- Draining the body is not a read: a copy into io.Discard or ioutil.Discard, and io.ReadAll, io.Copy
+  or io.CopyBuffer whose results are all discarded. Reads in defer and go statements are not
   reported.
+- An acquisition is found only as a statement in a block followed by its guard; acquisitions in
+  switch case, select comm clause and other non-block statement lists are not tracked.
 - Test files, generated files and packages with type errors are excluded.
 
 ### Example: Check the status before decoding

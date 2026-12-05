@@ -43,8 +43,13 @@ the read, outside defer and go statements.
   `RoundTrip` are tracked. Methods of concrete wrapper types, such as a
   `go-http-client` client that turns error statuses into errors before it
   returns, are not, because the wrapper may already check the status.
-- Reads in defer and go statements are not reported, and draining into
-  `io.Discard` is not a read.
+- Reads in defer and go statements are not reported. Draining is not a read:
+  a copy into `io.Discard` or `ioutil.Discard`, and an `io.ReadAll`,
+  `io.Copy` or `io.CopyBuffer` used as an expression statement or with every
+  result assigned to blank.
+- An acquisition is found only as a statement in a block followed by its
+  guard, so acquisitions in `switch` case, `select` comm clause and other
+  non-block statement lists are not tracked.
 - Test files are excluded; tests decode responses from servers they control.
 
 ## Sources
@@ -61,14 +66,16 @@ the read, outside defer and go statements.
 Positives: a JSON decoder on a `Client.Do` response, an XML decoder after
 only a header check on a response from a doer interface,
 `bytes.Buffer.ReadFrom`, `io.Copy` into a file and `io.ReadAll` on the same
-response, and `io.ReadAll` on an `http.Get` response.
+response, `io.ReadAll` on an `http.Get` response, and `io.ReadAll` after a
+decode helper that receives only the body.
 
 Near misses: a decoder after a `StatusCode` check, `io.ReadAll` after a switch
 on `Status`, a read after the response was passed to a checking helper, a
 read followed by a `StatusCode` check, a decode in the same condition as a
 status check, a pass-through `RoundTripper` that reads the body and returns
-the response, a concrete wrapper type's `Do`, a drain into `io.Discard`, an
-unguarded acquisition, a read in a deferred call, and reads in a `_test.go`
+the response, a concrete wrapper type's `Do`, drains into `io.Discard` and
+`ioutil.Discard` and with blank results, a response stored in a field, a
+status read inside a closure, an unguarded acquisition, a read in a deferred call, and reads in a `_test.go`
 file.
 
 ## False-Positive Boundary

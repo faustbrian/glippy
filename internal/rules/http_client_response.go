@@ -13,9 +13,7 @@ import (
 type httpResponseStatusNotCheckedRule struct{}
 
 type clientResponse struct {
-	identifier *ast.Ident
 	object types.Object
-	entry *cfg.Block
 }
 
 // NewHTTPResponseStatusNotCheckedRule constructs the rule for response
@@ -37,7 +35,8 @@ func (httpResponseStatusNotCheckedRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Responses are tracked from net/http functions and methods, such as http.Client.Do and http.Get, and from methods named Do or RoundTrip of an interface, followed directly by a returning err != nil guard. Methods of concrete wrapper types, such as a go-http-client client that turns error statuses into errors itself, are not tracked.",
 			"Any read of StatusCode or Status in the function outside defer and go statements counts as a check, whether it comes before or after the body read and whatever is done with it, so code that reads the body first and checks the status afterwards is not reported. Returning the response, passing it to a function or storing it counts too, which keeps pass-through RoundTrippers quiet.",
-			"Draining the body into io.Discard is not a read, and reads in defer and go statements are not reported.",
+			"Draining the body is not a read: a copy into io.Discard or ioutil.Discard, and io.ReadAll, io.Copy or io.CopyBuffer whose results are all discarded. Reads in defer and go statements are not reported.",
+			"An acquisition is found only as a statement in a block followed by its guard; acquisitions in switch case, select comm clause and other non-block statement lists are not tracked.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -59,6 +58,7 @@ func (httpResponseStatusNotCheckedRule) RunControlFlow(ctx *ControlFlowContext) 
 	}
 	info := ctx.Info()
 	reported := make(map[ast.Node]string)
+	drains := discardedReads(ctx.Body())
 	for _, response := range responses {
 		if responseStatusUsedAnywhere(info, ctx.Body(), response.object) {
 			continue
@@ -68,6 +68,9 @@ func (httpResponseStatusNotCheckedRule) RunControlFlow(ctx *ControlFlowContext) 
 			func(node ast.Node) {
 				call, _ := node.(*ast.CallExpr)
 				if call == nil {
+					return
+				}
+				if drains[call] {
 					return
 				}
 				if body, sink := responseBodyConsumer(info, call);
@@ -221,14 +224,7 @@ func clientResponses(ctx *ControlFlowContext) ([]clientResponse, bool) {
 					) {
 					continue
 				}
-				result = append(
-					result,
-					clientResponse{
-						identifier: response,
-						object: object,
-						entry: entry,
-					},
-				)
+				result = append(result, clientResponse{object: object})
 			}
 			return true
 		},
@@ -301,7 +297,8 @@ func responseBodyConsumer(info *types.Info, call *ast.CallExpr) (ast.Expr, strin
 			if variable, _ := info.ObjectOf(destination.Sel).(*types.Var);
 				variable != nil &&
 					variable.Pkg() != nil &&
-					variable.Pkg().Path() == "io" &&
+					(variable.Pkg().Path() == "io" ||
+						variable.Pkg().Path() == "io/ioutil") &&
 					variable.Name() == "Discard" {
 				return nil, ""
 			}
@@ -352,4 +349,53 @@ func trackedResponseCall(info *types.Info, call *ast.CallExpr) bool {
 	}
 	_, isInterface := types.Unalias(receiver).Underlying().(*types.Interface)
 	return isInterface
+}
+
+// discardedReads returns calls whose results are all thrown away: an
+// expression statement, or an assignment of every result to blank. For
+// io.ReadAll, io.Copy and io.CopyBuffer that is the drain idiom, which
+// reads the body only to let the connection be reused.
+func discardedReads(body *ast.BlockStmt) map[*ast.CallExpr]bool {
+	result := make(map[*ast.CallExpr]bool)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch statement := node.(type) {
+			case *ast.ExprStmt:
+				if call, ok := ast.Unparen(statement.X).(*ast.CallExpr);
+					ok && drainCall(call) {
+					result[call] = true
+				}
+			case *ast.AssignStmt:
+				if len(statement.Rhs) != 1 {
+					return true
+				}
+				call, ok := ast.Unparen(statement.Rhs[0]).(*ast.CallExpr)
+				if !ok || !drainCall(call) {
+					return true
+				}
+				for _, target := range statement.Lhs {
+					if identifier, ok := target.(*ast.Ident);
+						!ok || identifier.Name != "_" {
+						return true
+					}
+				}
+				result[call] = true
+			}
+			return true
+		},
+	)
+	return result
+}
+
+func drainCall(call *ast.CallExpr) bool {
+	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if selector == nil {
+		return false
+	}
+	switch selector.Sel.Name {
+	case "ReadAll", "Copy", "CopyBuffer":
+		return true
+	}
+	return false
 }

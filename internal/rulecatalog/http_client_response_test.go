@@ -3,6 +3,7 @@ package rulecatalog_test
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
@@ -110,7 +111,9 @@ func others(client doer, request *http.Request, file *os.File) error {
 	}
 	var buffer bytes.Buffer
 	_, _ = buffer.ReadFrom(response.Body)
-	_, _ = io.Copy(file, response.Body)
+	if _, err := io.Copy(file, response.Body); err != nil {
+		return err
+	}
 	data, err := io.ReadAll(response.Body)
 	_ = data
 	return err
@@ -312,5 +315,73 @@ func concrete(client wrapper, request *http.Request) ([]byte, error) {
 				file.Diagnostics,
 			)
 		}
+	}
+}
+
+func TestHTTPResponseStatusNotCheckedHandlesDrainsStoresAndHelpers(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"io"
+	"io/ioutil"
+	"net/http"
+)
+
+type cache struct{ last *http.Response }
+
+func decode(io.Reader) error { return nil }
+
+func discard(client *http.Client, request *http.Request) error {
+	response, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(ioutil.Discard, response.Body)
+	_, _ = io.ReadAll(response.Body)
+	io.Copy(io.Discard, response.Body)
+	return response.Body.Close()
+}
+
+func stored(client *http.Client, request *http.Request, c *cache) ([]byte, error) {
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	c.last = response
+	return io.ReadAll(response.Body)
+}
+
+func closure(client *http.Client, request *http.Request) ([]byte, error) {
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	ok := func() bool { return response.StatusCode == http.StatusOK }
+	_ = ok
+	return io.ReadAll(response.Body)
+}
+
+func helper(client *http.Client, request *http.Request) ([]byte, error) {
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	if err := decode(response.Body); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(response.Body)
+}
+`
+	result := runHTTPClientResponse(
+		t,
+		"http-response-status-not-checked",
+		map[string]string{"sample.go": input},
+	)
+	diagnostics := result.Files[0].Diagnostics
+	want := strings.LastIndex(input, "io.ReadAll(response.Body)")
+	if len(diagnostics) != 1 || diagnostics[0].Range.Start != want {
+		t.Fatalf("http-response-status-not-checked diagnostics = %#v", diagnostics)
 	}
 }
