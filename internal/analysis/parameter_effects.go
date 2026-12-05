@@ -566,7 +566,7 @@ func directParameterCompletion(
 	call *ast.CallExpr,
 	parameter types.Object,
 ) rules.ParameterEffectKind {
-	if info == nil || call == nil || len(call.Args) != 0 {
+	if info == nil || call == nil || len(call.Args) > 1 {
 		return 0
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
@@ -580,13 +580,26 @@ func directParameterCompletion(
 	}
 	switch function.Name() {
 	case "Close":
-		return rules.ParameterEffectClose
+		if len(call.Args) == 0 {
+			return rules.ParameterEffectClose
+		}
 	case "Commit", "Rollback":
-		if function.Pkg() != nil && function.Pkg().Path() == "database/sql" {
+		if function.Pkg() != nil &&
+			completesTransaction(function.Pkg().Path(), len(call.Args)) {
 			return rules.ParameterEffectTransactionComplete
 		}
 	}
 	return 0
+}
+
+// transactionCompletionArguments maps each supported transaction package to
+// the argument count of its Commit and Rollback methods. pgx lifecycle
+// methods take a context argument; database/sql methods do not.
+var transactionCompletionArguments = map[string]int{"database/sql": 0, "github.com/jackc/pgx/v5": 1}
+
+func completesTransaction(packagePath string, arguments int) bool {
+	expected, known := transactionCompletionArguments[packagePath]
+	return known && arguments == expected
 }
 
 func directEffectObject(info *types.Info, expression ast.Expr) types.Object {

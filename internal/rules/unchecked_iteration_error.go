@@ -29,7 +29,7 @@ type iterationErrorPathState struct {
 func runUncheckedIterationError(
 	ctx *ControlFlowContext,
 	ruleID string,
-	spec iterationErrorSpec,
+	specs []iterationErrorSpec,
 	messageKey string,
 	message string,
 	help string,
@@ -42,24 +42,26 @@ func runUncheckedIterationError(
 		return nil, fmt.Errorf("%s requires a complete control-flow context", ruleID)
 	}
 	findings := make([]Finding, 0)
-	for _, candidate := range
-		iterationErrorCandidates(ctx.Body(), ctx.Graph(), ctx.Info(), spec) {
-		if !iterationErrorPathReturnsUnchecked(candidate, ctx.Info(), spec) {
-			continue
+	for _, spec := range specs {
+		for _, candidate := range
+			iterationErrorCandidates(ctx.Body(), ctx.Graph(), ctx.Info(), spec) {
+			if !iterationErrorPathReturnsUnchecked(candidate, ctx.Info(), spec) {
+				continue
+			}
+			range_, err := ctx.Range(candidate.call)
+			if err != nil {
+				return nil, err
+			}
+			findings = append(
+				findings,
+				Finding{
+					MessageKey: messageKey,
+					Message: message,
+					Range: range_,
+					Help: help,
+				},
+			)
 		}
-		range_, err := ctx.Range(candidate.call)
-		if err != nil {
-			return nil, err
-		}
-		findings = append(
-			findings,
-			Finding{
-				MessageKey: messageKey,
-				Message: message,
-				Range: range_,
-				Help: help,
-			},
-		)
 	}
 	return findings, nil
 }

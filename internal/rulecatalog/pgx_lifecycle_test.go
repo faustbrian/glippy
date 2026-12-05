@@ -1,0 +1,372 @@
+package rulecatalog_test
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+// pgxLifecycleModule writes a module with stub pgx v5 lifecycle APIs so
+// fixtures can exercise rows and transactions without a network dependency.
+func pgxLifecycleModule(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/pgxlifecycle\n\ngo 1.25.0\n\nrequire github.com/jackc/pgx/v5 v5.0.0\n\nreplace github.com/jackc/pgx/v5 => ./pgx\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "pgx", "go.mod"),
+		"module github.com/jackc/pgx/v5\n\ngo 1.25.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "pgx", "pgx.go"),
+		`package pgx
+
+import "context"
+
+type Rows interface {
+	Close()
+	Err() error
+	Next() bool
+	Scan(...any) error
+}
+
+type TxOptions struct{}
+
+type Conn struct{}
+
+func (*Conn) Query(context.Context, string, ...any) (Rows, error) { return nil, nil }
+func (*Conn) Begin(context.Context) (Tx, error) { return nil, nil }
+func (*Conn) BeginTx(context.Context, TxOptions) (Tx, error) { return nil, nil }
+
+type Tx interface {
+	Begin(context.Context) (Tx, error)
+	Commit(context.Context) error
+	Rollback(context.Context) error
+	Exec(context.Context, string, ...any) (int64, error)
+	Query(context.Context, string, ...any) (Rows, error)
+}
+
+func CollectRows[T any](Rows, func(Rows) (T, error)) ([]T, error) { return nil, nil }
+`,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "pgx", "pgxpool", "pool.go"),
+		`package pgxpool
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type Pool struct{}
+
+func (*Pool) Query(context.Context, string, ...any) (pgx.Rows, error) { return nil, nil }
+func (*Pool) Begin(context.Context) (pgx.Tx, error) { return nil, nil }
+func (*Pool) BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error) { return nil, nil }
+func (*Pool) Acquire(context.Context) (*Conn, error) { return nil, nil }
+
+type Conn struct{}
+
+func (*Conn) Begin(context.Context) (pgx.Tx, error) { return nil, nil }
+func (*Conn) BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error) { return nil, nil }
+func (*Conn) Release() {}
+`,
+	)
+	for name, content := range files {
+		writeFixture(t, filepath.Join(root, name), content)
+	}
+	return root
+}
+
+func runPGXLifecycleRule(t *testing.T, root, ruleID string) analysis.PackageResult {
+	t.Helper()
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./sample/..."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.LoadDiagnostics) != 0 || len(result.SourceProblems) != 0 {
+		t.Fatalf(
+			"%s fixture did not load: %#v %#v",
+			ruleID,
+			result.LoadDiagnostics,
+			result.SourceProblems,
+		)
+	}
+	return result
+}
+
+func TestUncheckedRowsErrorReportsPGXRows(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"database/sql"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func connUnchecked(ctx context.Context, conn *pgx.Conn) error {
+	connRows, err := conn.Query(ctx, "SELECT 1")
+	if err != nil { return err }
+	defer connRows.Close()
+	for connRows.Next() {}
+	return nil
+}
+
+func poolPartial(ctx context.Context, pool *pgxpool.Pool, report bool) error {
+	poolRows, err := pool.Query(ctx, "SELECT 1")
+	if err != nil { return err }
+	defer poolRows.Close()
+	for poolRows.Next() {}
+	if report { return poolRows.Err() }
+	return nil
+}
+
+func txUnchecked(ctx context.Context, tx pgx.Tx) {
+	txRows, _ := tx.Query(ctx, "SELECT 1")
+	for txRows.Next() {}
+}
+
+func sqlUnchecked(rows *sql.Rows) {
+	for sqlRows := rows; sqlRows.Next(); {}
+}
+
+func checked(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, "SELECT 1")
+	if err != nil { return err }
+	defer rows.Close()
+	for rows.Next() {}
+	return rows.Err()
+}
+
+func checkedCondition(rows pgx.Rows) error {
+	for rows.Next() {}
+	if err := rows.Err(); err != nil { return err }
+	return nil
+}
+
+func collected(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "SELECT 1")
+	if err != nil { return nil, err }
+	return pgx.CollectRows(rows, func(pgx.Rows) (int, error) { return 0, nil })
+}
+
+type lookalike struct{}
+func (*lookalike) Next() bool { return false }
+func (*lookalike) Err() error { return nil }
+func unrelated(rows *lookalike) {
+	for rows.Next() {}
+}
+`
+	root := pgxLifecycleModule(t, map[string]string{"sample/sample.go": input})
+	result := runPGXLifecycleRule(t, root, "unchecked-rows-error")
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"unchecked-rows-error",
+		"rows-error-not-checked",
+		[]string{"connRows.Next()", "poolRows.Next()", "txRows.Next()", "sqlRows.Next()"},
+	)
+}
+
+func TestSQLTransactionNotCompletedReportsPGXTransactions(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"errors"
+
+	"example.com/pgxlifecycle/helper"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func poolMissing(ctx context.Context, pool *pgxpool.Pool) error {
+	poolTx, err := pool.Begin(ctx)
+	if err != nil { return err }
+	_, err = poolTx.Exec(ctx, "UPDATE t SET v = 1")
+	return err
+}
+
+func poolTxPartial(ctx context.Context, pool *pgxpool.Pool, commit bool) error {
+	partialTx, err := pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil { return err }
+	if commit { return partialTx.Commit(ctx) }
+	return errors.New("not committed")
+}
+
+func connMissing(ctx context.Context, conn *pgx.Conn) error {
+	connTx, err := conn.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil { return err }
+	_, _ = connTx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
+}
+
+func acquiredMissing(ctx context.Context, conn *pgxpool.Conn) error {
+	acquiredTx, err := conn.Begin(ctx)
+	if err != nil { return err }
+	_, _ = acquiredTx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
+}
+
+func savepointMissing(ctx context.Context, outer pgx.Tx) error {
+	savepointTx, err := outer.Begin(ctx)
+	if err != nil { return err }
+	_, _ = savepointTx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
+}
+
+func borrowedByHelper(ctx context.Context, pool *pgxpool.Pool) error {
+	borrowedTx, err := pool.Begin(ctx)
+	if err != nil { return err }
+	helper.Borrow(ctx, borrowedTx)
+	return nil
+}
+
+func deferredRollback(ctx context.Context, pool *pgxpool.Pool) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil { return err }
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, "UPDATE t SET v = 1"); err != nil { return err }
+	return tx.Commit(ctx)
+}
+
+func completedBranches(ctx context.Context, conn *pgx.Conn, commit bool) error {
+	tx, err := conn.Begin(ctx)
+	if err != nil { return err }
+	if commit { return tx.Commit(ctx) }
+	return tx.Rollback(ctx)
+}
+
+func completedByHelper(ctx context.Context, pool *pgxpool.Pool) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil { return err }
+	helper.Complete(ctx, tx)
+	return nil
+}
+
+func transferred(ctx context.Context, pool *pgxpool.Pool) (pgx.Tx, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil { return nil, err }
+	return tx, nil
+}
+
+func callbackManaged(ctx context.Context, pool *pgxpool.Pool) error {
+	return run(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE t SET v = 1")
+		return err
+	})
+}
+
+func run(context.Context, func(pgx.Tx) error) error { return nil }
+
+type wrapper struct{}
+
+func (*wrapper) Begin(context.Context) (pgx.Tx, error) { return nil, nil }
+
+func lookalike(ctx context.Context, db *wrapper) error {
+	tx, err := db.Begin(ctx)
+	if err != nil { return err }
+	_, _ = tx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
+}
+`
+	root := pgxLifecycleModule(
+		t,
+		map[string]string{
+			"sample/sample.go": input,
+			"helper/helper.go": `package helper
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func Borrow(context.Context, pgx.Tx) {}
+
+func Complete(ctx context.Context, tx pgx.Tx) { _ = tx.Rollback(ctx) }
+`,
+		},
+	)
+	result := runPGXLifecycleRule(t, root, "sql-transaction-not-completed")
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-transaction-not-completed",
+		"transaction-not-completed",
+		[]string{
+			"poolTx",
+			"partialTx",
+			"connTx",
+			"acquiredTx",
+			"savepointTx",
+			"borrowedTx",
+		},
+	)
+}
+
+func TestSQLTransactionNotCompletedCoversPoolOnlyPackages(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func poolOnly(ctx context.Context, pool *pgxpool.Pool) error {
+	poolOnlyTx, err := pool.Begin(ctx)
+	if err != nil { return err }
+	_, err = poolOnlyTx.Exec(ctx, "UPDATE t SET v = 1")
+	return err
+}
+`
+	root := pgxLifecycleModule(t, map[string]string{"sample/sample.go": input})
+	result := runPGXLifecycleRule(t, root, "sql-transaction-not-completed")
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-transaction-not-completed",
+		"transaction-not-completed",
+		[]string{"poolOnlyTx"},
+	)
+}
