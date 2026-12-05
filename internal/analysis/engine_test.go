@@ -546,6 +546,19 @@ func TestRunSyntaxRejectsMalformedRichFindings(t *testing.T) {
 			wantError: "repeats fix \"rewrite\"",
 		},
 		{
+			name: "several safe fixes",
+			finding: rules.Finding{
+				MessageKey: "several-safe",
+				Message: "several safe fixes",
+				Range: source.Range{Start: 0, End: 1},
+				Fixes: []rules.Fix{
+					{Name: "rewrite", Safety: rules.FixSafe},
+					{Name: "alternate", Safety: rules.FixSafe},
+				},
+			},
+			wantError: "offers several safe fixes: alternate, rewrite",
+		},
+		{
 			name: "invalid edit range",
 			finding: rules.Finding{
 				MessageKey: "edit",
@@ -693,6 +706,11 @@ func TestRunSyntaxRejectsMalformedRichFindings(t *testing.T) {
 					{
 						Name: "rewrite",
 						Description: "rewrite the call",
+						Safety: rules.FixSafe,
+					},
+					{
+						Name: "alternate",
+						Description: "rewrite the call another way",
 						Safety: rules.FixSafe,
 					},
 				}

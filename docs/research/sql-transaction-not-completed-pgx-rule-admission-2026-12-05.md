@@ -5,7 +5,7 @@
 Extend `sql-transaction-not-completed` to pgx v5 transactions and keep it
 in the default `correctness` preset at warning severity. The rule now
 treats the result of any function or method whose name starts with
-`Begin` and that returns `(pgx.Tx, error)` as a transaction the caller
+`begin`, in any letter case, and that returns `(pgx.Tx, error)` as a transaction the caller
 owns. That covers `pgx.Conn.Begin` and
 `BeginTx`, `pgxpool.Pool` and `pgxpool.Conn` `Begin` and `BeginTx`,
 savepoints from `pgx.Tx.Begin` and `pgxpool.Tx.Begin`, methods promoted
@@ -72,12 +72,12 @@ on separate branches, an imported helper that calls `Rollback(ctx)`,
 returning the transaction, a callback-managed transaction, a
 `pgx.BeginFunc` callback, a transaction stored into a struct field, a
 `Tx()` getter method, a `txFromContext` function, and a call through a
-function value.
+function value. A lowercase `beginTx` wrapper is a positive.
 The existing `database/sql` and helper-effect fixtures pass unchanged.
 
 ## False-Positive Boundary
 
-A function named `Begin...` that returns `(pgx.Tx, error)` is assumed to
+A function named `Begin...` or `begin...` that returns `(pgx.Tx, error)` is assumed to
 start a transaction the caller owns. The name prefix keeps getters such
 as `Tx()`, `Current()` or `TxFromContext()`, which hand out a
 transaction owned elsewhere, out of this default-preset rule. The cost
