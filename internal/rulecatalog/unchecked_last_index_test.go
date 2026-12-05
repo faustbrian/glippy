@@ -157,6 +157,39 @@ func fieldsInBranch(text string, words []string, split bool) string {
 	}
 	return words[len(words)-1]
 }
+
+func splitAfterContains(header string) string {
+	if !strings.Contains(header, "=") {
+		return ""
+	}
+	parts := strings.Split(header, "=")
+	return parts[len(parts)-2]
+}
+
+func fieldsAfterTrim(text string) string {
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+	words := strings.Fields(text)
+	return words[len(words)-1]
+}
+
+func matchedAfterMatch(text string) string {
+	if !pattern.MatchString(text) {
+		return ""
+	}
+	groups := pattern.FindStringSubmatch(text)
+	return groups[len(groups)-1]
+}
+
+func checkedBeforeChange(header, other string) string {
+	if !strings.Contains(header, "=") {
+		return ""
+	}
+	header = other
+	pieces := strings.Split(header, "=")
+	return pieces[len(pieces)-2]
+}
 `
 
 func TestUncheckedLastIndexReportsUncheckedEndIndexes(t *testing.T) {
@@ -207,6 +240,7 @@ func TestShortResultLastIndexReportsShortResults(t *testing.T) {
 			"parts[len(parts)-2]",
 			"paths[len(paths)-1]",
 			"groups[len(groups)-1]",
+			"pieces[len(pieces)-2]",
 		},
 	)
 	if result.Files[0].Diagnostics[1].Message !=

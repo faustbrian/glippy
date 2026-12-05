@@ -26,6 +26,11 @@ constant `k` of at least 1 on a plain local slice or string unless:
 - between the last assignment to `x` before the index and the index, the
   function compares `len(x)`, a conversion of it such as `int64(len(x))`,
   or `x` with `""` or `nil`;
+- `x` came from splitting or matching a plain variable, and between that
+  input's last assignment and the index the function checks the input with
+  `strings` or `bytes` `Contains`, `Count`, `Index`, `HasPrefix`,
+  `HasSuffix` or `Cut`, compares it or its `TrimSpace` with `""`, or
+  matches it with a `regexp.Regexp` `MatchString` or `Match`;
 - the index sits in a range loop over `x`; or
 - `x` was last set to a value with at least `k` elements, in a statement
   whose block encloses the index with no loop body, branch, case or
@@ -46,7 +51,8 @@ guarantees.
 Each has a fixture: a length check, a range loop, an append, a split result
 indexed at 1, a non-empty literal, a non-constant offset, a struct field, an
 empty-string check, a converted-length check, a nil check, a slice bound, an
-array and an array pointer. An append of one value indexed at 2, a
+array, an array pointer, a `Split` after `Contains`, `Fields` after a
+`TrimSpace` check and `FindStringSubmatch` after `MatchString`. An append of one value indexed at 2, a
 one-element literal indexed at 2, a slice filled by a conditional append in
 a loop, a literal assigned in one branch, and a length checked before a
 later reassignment are positives.
@@ -54,7 +60,8 @@ later reassignment are positives.
 ## Noise
 
 A read-only run over the 12 application monorepo modules, the 139 golib
-modules and Glippy reported 225 sites, 146 of them in tests. Most of the 79
+modules and Glippy reported 225 sites, 146 of them in tests. Counting checks
+on a split or matched input as evidence removed none of them. Most of the 79
 production sites are correct code whose non-emptiness a function-local rule
 cannot see:
 

@@ -12953,7 +12953,10 @@ last set from strings or bytes Fields or FieldsFunc, from strings or bytes Split
 k is at least 2, from filepath.SplitList, or from a regexp.Regexp Find method returning a slice, in
 a statement whose block encloses the index with no loop, branch or function literal between them,
 unless the function compares len(x), a conversion of it, or x with nil between that assignment and
-the index, or the index is inside a range loop over x.
+the index, checks the split or matched input with strings or bytes Contains, Count, Index,
+HasPrefix, HasSuffix or Cut, a comparison of it or its TrimSpace with "", or a regexp.Regexp
+MatchString or Match between that input's last assignment and the index, or the index is inside a
+range loop over x.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -12980,7 +12983,9 @@ None.
 - Only a plain local variable or parameter set in the same top-level function is followed; a result
   passed through a field or another function is not.
 - Any comparison of len(x), a conversion of it, or of x with nil between the assignment and the
-  index counts as a check, whether or not it guards the index.
+  index counts as a check, whether or not it guards the index; so does any check of the split or
+  matched input after its last assignment, although strings.Contains(s, sep) proves only one
+  separator, so parts[len(parts)-3] after it is not reported either.
 - Input the program has validated elsewhere, such as a line already known to hold a word, is not
   seen, so the index is reported; suppress it with a reason.
 - Slice bounds such as parts[:len(parts)-1] are not reported.
@@ -15363,11 +15368,14 @@ detects x[len(x)-k] on a slice or string whose length nothing checks first
 items[len(items)-1] panics with index -1 when items is empty, as it is when a query, a carrier
 response or a filter returns nothing. The rule reports an index x[len(x)-k] with a constant k of at
 least 1 on a local slice or string unless the function, after x was last set and before the index,
-compares len(x), a conversion of it, or x with "" or nil; the index is inside a range loop over x;
-or x was last set, in a statement whose block encloses the index with no loop, branch or function
-literal between them, to a value with at least k elements: an append of at least k values, a literal
-of at least k elements or bytes, or, for k of 1, a strings or bytes Split or SplitAfter result. An
-end index on a result that short-result-last-index reports is left to that rule.
+compares len(x), a conversion of it, or x with "" or nil, or, when x came from splitting or matching
+a variable, checks that input with strings or bytes Contains, Count, Index, HasPrefix, HasSuffix or
+Cut, compares it or its TrimSpace with "", or matches it with a regexp.Regexp MatchString or Match;
+the index is inside a range loop over x; or x was last set, in a statement whose block encloses the
+index with no loop, branch or function literal between them, to a value with at least k elements: an
+append of at least k values, a literal of at least k elements or bytes, or, for k of 1, a strings or
+bytes Split or SplitAfter result. An end index on a result that short-result-last-index reports is
+left to that rule.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -15394,7 +15402,8 @@ None.
 - Only a plain local variable or parameter is followed, within one top-level function, in source
   order; a field such as s.items is not reported.
 - Any comparison of len(x), a conversion of it, or of x with "" or nil between the last assignment
-  to x and the index counts as a check, whether or not it guards the index.
+  to x and the index counts as a check, whether or not it guards the index, and so does any check of
+  a split or matched input between that input's last assignment and the index.
 - Slice bounds such as s[:len(s)-1] and x[len(x)-1:] are not reported, although they panic on an
   empty value too.
 - Most reports in existing code index stacks, heaps and buffers that are non-empty by construction,
