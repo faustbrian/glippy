@@ -289,6 +289,9 @@ func diagnosticForFinding(
 		fixMetadata[fix.Name] = fix
 	}
 	fixes := slices.Clone(finding.Fixes)
+	// Plain --fix applies the only safe fix of a finding without a choice,
+	// so a finding that offers several breaks the rule contract.
+	var safeFixes []string
 	seenFixes := make(map[string]struct{}, len(fixes))
 	for fixIndex := range fixes {
 		fix := &fixes[fixIndex]
@@ -309,6 +312,16 @@ func diagnosticForFinding(
 			return rules.Diagnostic{}, fmt.Errorf("finding repeats fix %q", fix.Name)
 		}
 		seenFixes[fix.Name] = struct{}{}
+		if fix.Safety == rules.FixSafe {
+			safeFixes = append(safeFixes, fix.Name)
+			if len(safeFixes) > 1 {
+				slices.Sort(safeFixes)
+				return rules.Diagnostic{}, fmt.Errorf(
+					"finding offers several safe fixes: %s",
+					strings.Join(safeFixes, ", "),
+				)
+			}
+		}
 		fix.Edits = slices.Clone(fix.Edits)
 		fix.RequiredImports = slices.Clone(fix.RequiredImports)
 		seenImports := make(map[rules.ImportRequirement]struct{}, len(fix.RequiredImports))
