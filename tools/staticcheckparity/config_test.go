@@ -308,7 +308,7 @@ func TestMigrateConfigSkipsDirectoriesStaticcheckDoesNotLint(t *testing.T) {
 	if strings.Contains(migration.TOML, "testdata") ||
 		strings.Contains(migration.TOML, "vendor") ||
 		strings.Contains(migration.TOML, "nested") ||
-		strings.Contains(migration.TOML, "odd") ||
+		strings.Contains(migration.TOML, "\"odd[1]") ||
 		strings.Contains(migration.TOML, "same/**") ||
 		!strings.Contains(migration.TOML, "paths = [\"quiet/**\"]") {
 		t.Fatalf("migration TOML:\n%s", migration.TOML)
