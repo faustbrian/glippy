@@ -154,6 +154,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewWorldWritableChmodRule(),
 		rules.NewSQLValueInterpolationRule(),
 		rules.NewMathRandTokenRule(),
+		rules.NewMathRandUseRule(),
+		rules.NewSQLStringBuildingRule(),
 		rules.NewNonSliceSortRule(),
 		rules.NewNonStrictSortComparatorRule(),
 		rules.NewObsoleteTimerDrainRule(),
