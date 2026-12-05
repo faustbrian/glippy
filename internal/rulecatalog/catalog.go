@@ -97,6 +97,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewInvisibleCharacterLiteralRule(),
 		rules.NewInvalidUTF8CutsetRule(),
 		rules.NewUnsupportedMarshalRule(),
+		rules.NewMarshalWithoutExportedFieldsRule(),
+		rules.NewOddPairArgumentRule(),
 		rules.NewWriterModifiesBufferRule(),
 		rules.NewTimerResetResultRule(),
 		rules.NewInvalidTemplateRule(),

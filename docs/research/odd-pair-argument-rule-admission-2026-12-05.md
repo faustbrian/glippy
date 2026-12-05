@@ -1,0 +1,118 @@
+# Odd Pair Argument Rule Admission, 2026-12-05
+
+## Defect
+
+Some functions take a slice of alternating values and panic when it has an
+odd number of elements. `strings.NewReplacer` takes old and new strings in
+pairs, and structured loggers often take key and value pairs:
+
+```go
+strings.NewReplacer("a", "b", "c") // panics: odd argument count
+```
+
+Staticcheck reports this as SA5012. This is part of the
+[Staticcheck catch-up queue](../rule-roadmap.md#staticcheck-catch-up-queue)
+for DEVELOP-6525.
+
+## Existing Coverage
+
+No Glippy rule tracks which parameters need an even length. go vet's printf
+check covers format strings, not pairs.
+
+## Contract
+
+The rule learns which slice parameters need pairs, in the analyzed packages
+and every dependency, including the standard library, as Staticcheck's
+`evenElements` facts do:
+
+- a parameter needs pairs when a top-level `if` of the function body,
+  reached before any `return` or `goto`, tests `len(p)%2 != 0` or
+  `len(p)%2 == 1`, in either operand order, and its body runs straight to
+  `panic`; and
+- a parameter also needs pairs when a top-level statement reached the same
+  way passes it unchanged to a parameter that needs pairs, within the
+  package or across packages.
+
+It then reports a static call that passes such a parameter a slice whose
+length is known and odd: the variadic elements of a call, a slice literal,
+`make` with a constant length, a slice of an array, a slice expression with
+constant bounds, or a local variable defined once from one of these and
+never reassigned or addressed. Methods, method expressions, generic
+functions, calls in package-level initializers and calls inside function
+literals are covered.
+
+## Near Misses
+
+These do not report, and fixtures pin each: checks reached only after an
+early return, checks in a nested block, checks that return an error
+instead of panicking, checks whose body branches before the panic,
+parameters the function reassigns, forwarding only on the right of `&&` or
+`||` or in a `defer`, calls through interfaces, slices whose length is
+unknown, locals grown with `append` or whose address is taken, and a single
+multi-value argument.
+
+## Parity With Staticcheck
+
+On Staticcheck's SA5012 fixture, which includes `strings.NewReplacer` from
+the standard library's own syntax, the rule reports exactly the 16 lines
+Staticcheck marks. Staticcheck works on its SSA form, so it learns checks in
+any block that dominates every return; Glippy matches the forms above on the
+syntax tree and documents the rest as limitations. Unlike Staticcheck, it
+also knows the length of a slice of a package-level array and of a local
+captured by a function literal, which Staticcheck treats as unknown; both
+lengths are fixed, so these reports are still correct.
+
+## False-Positive Boundary
+
+A report means the callee panics, or calls a function that panics, on every
+path for that length. The argument's length is computed only from
+expressions whose length cannot change, so a report cannot come from a
+length that differs at run time.
+
+## Dependency Syntax And Cost
+
+Learning facts from dependencies needs their syntax, so the rule declares
+`RequiresDependencySyntax`. Each dependency's declarations are scanned once
+per run and the facts are shared by every package of the run. On a
+one-file package that imports `strings`, the focused benchmark
+`BenchmarkOddPairArgumentPackageAnalysis` takes about 1.6 seconds against
+0.6 seconds for a rule without dependency syntax, nearly all of it loading
+the standard library's syntax; `printf-arguments` in the default preset
+already loads dependency syntax for its own facts, so profiles that enable
+both pay that cost once.
+
+A native rule that needs dependency syntax made the in-process run of
+dependency-fact analyzers, such as `printf-arguments`, reject the run:
+reloading the analyzer's roots found fewer sources than the first load,
+which had kept every dependency's. The command line runs those analyzers
+out of process and was not affected. The fact roots are now compared with
+the retained sources at the reloaded paths, and
+`TestOddPairArgumentRunsBesideDependencyFactAnalyzers` pins the combination.
+
+## Preset
+
+The rule joins the `suspicious` preset with the correctness and suspicious
+categories. The call panics, but adding a rule to the default preset is an
+adoption-affecting change under the compatibility policy, so like the other
+correctness ports in this queue it starts in `suspicious`, which the
+`strict` and `pedantic` profiles enable.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+The rule is a package rule on types. It reports only in target files, skips
+generated files and packages with type errors, supports Go 1.25 and later,
+and honors ordinary suppressions.
+
+## Fix
+
+No fix is offered: which element is missing or extra is not knowable.
+
+## Frequency And Dogfood
+
+HITRUN
+
+## Compatibility
+
+This is a new rule in the `suspicious` preset. It does not change the
+`default` preset or the `default` or `recommended` profiles, so it is a minor
+change. The `strict` and `pedantic` profiles now include it.

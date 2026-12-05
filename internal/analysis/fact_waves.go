@@ -10,6 +10,7 @@ import (
 
 	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/rules"
+	"github.com/faustbrian/glippy/internal/source"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -126,10 +127,39 @@ func loadPackageFactRoots(
 		)
 	}
 	statisticsFromContext(ctx).recordPackageLoad(started, loaded)
-	if err := validateReloadedPackageFactSources(retainedSources, loaded.Sources); err != nil {
+	retainedRoots := retainedSources
+	if options.LoadDependencySyntax {
+		// A native rule that needs dependency syntax made the first load keep
+		// every dependency's sources too; the roots must still match.
+		retainedRoots, err = packageSourceSubset(retainedSources, loaded.Sources.paths)
+		if err != nil {
+			return PackageLoadResult{}, PackageLoadOptions{}, err
+		}
+	}
+	if err := validateReloadedPackageFactSources(retainedRoots, loaded.Sources); err != nil {
 		return PackageLoadResult{}, PackageLoadOptions{}, err
 	}
 	return loaded, rootOptions, nil
+}
+
+// packageSourceSubset returns the retained sources at the given paths, failing
+// when the retained set lacks one of them.
+func packageSourceSubset(retained PackageSourceSet, paths []string) (PackageSourceSet, error) {
+	subset := PackageSourceSet{
+		paths: slices.Clone(paths),
+		files: make(map[string]*source.File, len(paths)),
+	}
+	for _, path := range paths {
+		file, found := retained.files[path]
+		if !found {
+			return PackageSourceSet{}, fmt.Errorf(
+				"reloaded package fact root source %q was not retained",
+				path,
+			)
+		}
+		subset.files[path] = file
+	}
+	return subset, nil
 }
 
 func validateReloadedPackageFactSources(
