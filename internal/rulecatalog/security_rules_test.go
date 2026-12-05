@@ -450,13 +450,13 @@ func TestSecurityRuleMetadata(t *testing.T) {
 			{
 				"sql-value-interpolation",
 				[]rules.NodeKind{rules.NodeCallExpr},
-				5,
+				6,
 				rules.PresetSuspicious,
 			},
 			{
 				"math-rand-token",
 				[]rules.NodeKind{rules.NodeIndexExpr},
-				4,
+				5,
 				rules.PresetSuspicious,
 			},
 		} {

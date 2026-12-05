@@ -10,8 +10,13 @@ password, or identifier built from them can be guessed. gosec reports every
 ## Existing Coverage
 
 `invalid-random-bound` checks the bounds passed to `math/rand`, not what the
-numbers are used for. `deprecated-identifier-use` reports `math/rand.Read`,
-the other common way to make random bytes, because it is deprecated.
+numbers are used for. `deprecated-identifier-use` reports the package
+function `math/rand.Read`, because it is deprecated. Nothing reports the
+method `(*math/rand.Rand).Read` or `math/rand/v2`'s `(*ChaCha8).Read`, which
+also fill byte slices; this rule does not cover them either, and the gap is
+listed in its limitations. `ChaCha8` is a cryptographically strong
+generator, but its output is fixed by its seed, so a predictable seed makes
+it as guessable as any other.
 
 ## Choosing The Signal
 

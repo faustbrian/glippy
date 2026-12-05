@@ -26,6 +26,7 @@ func (mathRandTokenRule) Metadata() Metadata {
 		[]string{
 			"Only an index that is a direct call of a bounded math/rand or math/rand/v2 function or Rand method, optionally taken modulo a length, is reported; a random number stored in a variable first is not followed.",
 			"The indexed value must be a string or a slice or array of bytes or runes; picking from a slice of other values, such as servers for load balancing, is not reported.",
+			"Random bytes filled by (*math/rand.Rand).Read or math/rand/v2's (*ChaCha8).Read are not reported; the package function math/rand.Read is deprecated, and deprecated-identifier-use reports it.",
 			"Test files are not reported, because tests often build random fixture strings.",
 			"Generated files and packages with type errors are excluded.",
 		},
