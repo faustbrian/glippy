@@ -179,7 +179,7 @@ func (requestContextInGoroutineRule) RunTypes(ctx *TypesContext, node ast.Node) 
 					return !uses
 				},
 			)
-			if !uses || waitsAfter(info, declaration.Body, statement.End()) {
+			if !uses || waitsAfter(info, enclosingFunctionBody(ctx.Syntax(), statement), statement.End()) {
 				return true
 			}
 			range_, err := ctx.PositionRange(
@@ -211,6 +211,9 @@ func (requestContextInGoroutineRule) RunTypes(ctx *TypesContext, node ast.Node) 
 // waitsAfter reports whether body waits for something after position: a
 // Wait method call, a channel receive, a range over a channel, or a select.
 func waitsAfter(info *types.Info, body *ast.BlockStmt, position token.Pos) bool {
+	if body == nil {
+		return false
+	}
 	found := false
 	ast.Inspect(
 		body,
