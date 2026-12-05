@@ -77,12 +77,15 @@ func (sqlValueInterpolationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 		if err != nil {
 			return nil, err
 		}
-		findings = append(findings, Finding{
-			MessageKey: "sql-value-interpolation",
-			Message: "a string value is spliced into the SQL text, so a quote in it changes the statement",
-			Range: range_,
-			Help: "pass the value as a query parameter, such as $1, instead of building it into the SQL",
-		})
+		findings = append(
+			findings,
+			Finding{
+				MessageKey: "sql-value-interpolation",
+				Message: "a string value is spliced into the SQL text, so a quote in it changes the statement",
+				Range: range_,
+				Help: "pass the value as a query parameter, such as $1, instead of building it into the SQL",
+			},
+		)
 	}
 	return findings, nil
 }
@@ -117,12 +120,7 @@ var sqlInterpolationMethods = map[string]int{
 	"PrepareContext": 0,
 }
 
-var pgxInterpolationMethods = map[string]int{
-	"Query": 0,
-	"QueryRow": 0,
-	"Exec": 0,
-	"Prepare": 1,
-}
+var pgxInterpolationMethods = map[string]int{"Query": 0, "QueryRow": 0, "Exec": 0, "Prepare": 1}
 
 // sqlQueryArgument returns the query argument of a recognized database call.
 func sqlQueryArgument(info *types.Info, call *ast.CallExpr) ast.Expr {
@@ -190,7 +188,8 @@ func (b sqlFragmentBuilder) fragments(
 	partial map[*types.Var][]sqlFragment,
 ) []sqlFragment {
 	expression = ast.Unparen(expression)
-	if value := b.info.Types[expression].Value; value != nil && value.Kind() == constant.String {
+	if value := b.info.Types[expression].Value;
+		value != nil && value.Kind() == constant.String {
 		return []sqlFragment{{text: constant.StringVal(value)}}
 	}
 	if depth > sqlFragmentDepth {
@@ -200,8 +199,8 @@ func (b sqlFragmentBuilder) fragments(
 	case *ast.BinaryExpr:
 		if current.Op == token.ADD && isStringType(b.info.TypeOf(current)) {
 			return append(
-				b.fragments(current.X, depth+1, partial),
-				b.fragments(current.Y, depth+1, partial)...,
+				b.fragments(current.X, depth + 1, partial),
+				b.fragments(current.Y, depth + 1, partial)...,
 			)
 		}
 	case *ast.CallExpr:
@@ -224,12 +223,12 @@ func (b sqlFragmentBuilder) fragments(
 					result = result[:0]
 					continue
 				}
-				scope := make(map[*types.Var][]sqlFragment, len(partial)+1)
+				scope := make(map[*types.Var][]sqlFragment, len(partial) + 1)
 				for key, value := range partial {
 					scope[key] = value
 				}
 				scope[variable] = append([]sqlFragment(nil), result...)
-				next := b.fragments(part.value, depth+1, scope)
+				next := b.fragments(part.value, depth + 1, scope)
 				if part.reset {
 					result = next
 				} else {
@@ -245,8 +244,12 @@ func (b sqlFragmentBuilder) fragments(
 // sprintf returns the constant format and arguments of a fmt.Sprintf call.
 func (b sqlFragmentBuilder) sprintf(call *ast.CallExpr) (string, []ast.Expr, bool) {
 	function, _ := typeutil.Callee(b.info, call).(*types.Func)
-	if function == nil || function.Pkg() == nil || function.Pkg().Path() != "fmt" ||
-		function.Name() != "Sprintf" || len(call.Args) == 0 || call.Ellipsis.IsValid() {
+	if function == nil ||
+		function.Pkg() == nil ||
+		function.Pkg().Path() != "fmt" ||
+		function.Name() != "Sprintf" ||
+		len(call.Args) == 0 ||
+		call.Ellipsis.IsValid() {
 		return "", nil, false
 	}
 	value := b.info.Types[call.Args[0]].Value
@@ -274,7 +277,8 @@ func (b sqlFragmentBuilder) formatFragments(
 			continue
 		}
 		index++
-		for index < len(format) && strings.IndexByte("+-# 0123456789.", format[index]) >= 0 {
+		for index < len(format) &&
+			strings.IndexByte("+-# 0123456789.", format[index]) >= 0 {
 			index++
 		}
 		if index >= len(format) {
@@ -296,7 +300,7 @@ func (b sqlFragmentBuilder) formatFragments(
 		argument := ast.Unparen(arguments[next])
 		next++
 		if verb == 's' || verb == 'v' {
-			inner := b.fragments(argument, depth+1, partial)
+			inner := b.fragments(argument, depth + 1, partial)
 			for position := range inner {
 				if inner[position].hole != nil && inner[position].verb == 'v' {
 					inner[position].verb = verb
@@ -314,8 +318,8 @@ func (b sqlFragmentBuilder) formatFragments(
 // clears the variable, reset replaces its text, and otherwise value is
 // appended.
 type sqlAssignment struct {
-	value  ast.Expr
-	reset  bool
+	value ast.Expr
+	reset bool
 	opaque ast.Expr
 }
 
@@ -324,50 +328,81 @@ type sqlAssignment struct {
 // call. An assignment the builder cannot follow becomes an opaque operand.
 func (b sqlFragmentBuilder) localAssignments(identifier *ast.Ident) (*types.Var, []sqlAssignment) {
 	variable, _ := b.info.Uses[identifier].(*types.Var)
-	if variable == nil || b.body == nil || variable.Pos() < b.body.Pos() ||
-		variable.Pos() > b.body.End() || !isStringType(variable.Type()) {
+	if variable == nil ||
+		b.body == nil ||
+		variable.Pos() < b.body.Pos() ||
+		variable.Pos() > b.body.End() ||
+		!isStringType(variable.Type()) {
 		return variable, nil
 	}
 	assignments := make([]sqlAssignment, 0)
-	ast.Inspect(b.body, func(node ast.Node) bool {
-		if node == nil || node.Pos() >= b.call.Pos() {
-			return false
-		}
-		switch statement := node.(type) {
-		case *ast.ValueSpec:
-			for index, name := range statement.Names {
-				if b.info.Defs[name] != variable {
-					continue
+	ast.Inspect(
+		b.body,
+		func(node ast.Node) bool {
+			if node == nil || node.Pos() >= b.call.Pos() {
+				return false
+			}
+			switch statement := node.(type) {
+			case *ast.ValueSpec:
+				for index, name := range statement.Names {
+					if b.info.Defs[name] != variable {
+						continue
+					}
+					switch {
+					case len(statement.Values) == 0:
+						assignments = append(assignments, sqlAssignment{})
+					case len(statement.Names) == len(statement.Values):
+						assignments = append(
+							assignments,
+							sqlAssignment{
+								value: statement.Values[index],
+								reset: true,
+							},
+						)
+					default:
+						assignments = append(
+							assignments,
+							sqlAssignment{opaque: name},
+						)
+					}
 				}
-				switch {
-				case len(statement.Values) == 0:
-					assignments = append(assignments, sqlAssignment{})
-				case len(statement.Names) == len(statement.Values):
-					assignments = append(assignments, sqlAssignment{value: statement.Values[index], reset: true})
-				default:
-					assignments = append(assignments, sqlAssignment{opaque: name})
+			case *ast.AssignStmt:
+				for index, target := range statement.Lhs {
+					name, ok := ast.Unparen(target).(*ast.Ident)
+					if !ok || b.info.ObjectOf(name) != variable {
+						continue
+					}
+					switch {
+					case len(statement.Lhs) != len(statement.Rhs):
+						assignments = append(
+							assignments,
+							sqlAssignment{opaque: name},
+						)
+					case statement.Tok == token.ADD_ASSIGN:
+						assignments = append(
+							assignments,
+							sqlAssignment{value: statement.Rhs[index]},
+						)
+					case statement.Tok == token.ASSIGN ||
+						statement.Tok == token.DEFINE:
+						assignments = append(
+							assignments,
+							sqlAssignment{
+								value: statement.Rhs[index],
+								reset: true,
+							},
+						)
+					default:
+						assignments = append(
+							assignments,
+							sqlAssignment{opaque: name},
+						)
+					}
 				}
 			}
-		case *ast.AssignStmt:
-			for index, target := range statement.Lhs {
-				name, ok := ast.Unparen(target).(*ast.Ident)
-				if !ok || b.info.ObjectOf(name) != variable {
-					continue
-				}
-				switch {
-				case len(statement.Lhs) != len(statement.Rhs):
-					assignments = append(assignments, sqlAssignment{opaque: name})
-				case statement.Tok == token.ADD_ASSIGN:
-					assignments = append(assignments, sqlAssignment{value: statement.Rhs[index]})
-				case statement.Tok == token.ASSIGN || statement.Tok == token.DEFINE:
-					assignments = append(assignments, sqlAssignment{value: statement.Rhs[index], reset: true})
-				default:
-					assignments = append(assignments, sqlAssignment{opaque: name})
-				}
-			}
-		}
-		return true
-	})
+			return true
+		},
+	)
 	if len(assignments) == 0 {
 		return variable, nil
 	}
@@ -408,16 +443,25 @@ func isStringType(type_ types.Type) bool {
 		return false
 	}
 	basic, ok := type_.Underlying().(*types.Basic)
-	return ok && basic.Info()&types.IsString != 0
+	return ok && basic.Info() & types.IsString != 0
 }
 
-var sqlValueKeywords = []string{"LIKE", "ILIKE", "LIMIT", "OFFSET", "IN (", "VALUES (", "IN(", "VALUES("}
+var sqlValueKeywords = []string{
+	"LIKE",
+	"ILIKE",
+	"LIMIT",
+	"OFFSET",
+	"IN (",
+	"VALUES (",
+	"IN(",
+	"VALUES(",
+}
 
 // sqlValuePosition reports whether SQL text ending with prefix expects a
 // value next: inside an open single-quoted literal, or after a comparison
 // operator or a value keyword.
 func sqlValuePosition(prefix string) bool {
-	if strings.Count(prefix, "'")%2 == 1 {
+	if strings.Count(prefix, "'") % 2 == 1 {
 		return true
 	}
 	trimmed := strings.TrimRight(prefix, " \t\r\n")
@@ -429,8 +473,8 @@ func sqlValuePosition(prefix string) bool {
 	upper := strings.ToUpper(trimmed)
 	for _, keyword := range sqlValueKeywords {
 		if strings.HasSuffix(upper, keyword) {
-			before := upper[:len(upper)-len(keyword)]
-			if before == "" || !isSQLWordByte(before[len(before)-1]) {
+			before := upper[:len(upper) - len(keyword)]
+			if before == "" || !isSQLWordByte(before[len(before) - 1]) {
 				return true
 			}
 		}
@@ -439,6 +483,8 @@ func sqlValuePosition(prefix string) bool {
 }
 
 func isSQLWordByte(character byte) bool {
-	return character == '_' || character >= 'A' && character <= 'Z' ||
-		character >= 'a' && character <= 'z' || character >= '0' && character <= '9'
+	return character == '_' ||
+		character >= 'A' && character <= 'Z' ||
+		character >= 'a' && character <= 'z' ||
+		character >= '0' && character <= '9'
 }

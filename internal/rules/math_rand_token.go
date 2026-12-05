@@ -40,14 +40,16 @@ func (mathRandTokenRule) Metadata() Metadata {
 func (mathRandTokenRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	index, ok := node.(*ast.IndexExpr)
 	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("math-rand-token requires an index expression and type information")
+		return nil, fmt.Errorf(
+			"math-rand-token requires an index expression and type information",
+		)
 	}
 	if isTestSourceFile(ctx) || !isCharacterSequence(ctx.Info().TypeOf(index.X)) {
 		return nil, nil
 	}
 	random := ast.Unparen(index.Index)
-	if conversion, ok := random.(*ast.CallExpr); ok && len(conversion.Args) == 1 &&
-		ctx.Info().Types[conversion.Fun].IsType() {
+	if conversion, ok := random.(*ast.CallExpr);
+		ok && len(conversion.Args) == 1 && ctx.Info().Types[conversion.Fun].IsType() {
 		random = ast.Unparen(conversion.Args[0])
 	}
 	if remainder, ok := random.(*ast.BinaryExpr); ok && remainder.Op == token.REM {
@@ -61,12 +63,14 @@ func (mathRandTokenRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, 
 	if err != nil {
 		return nil, err
 	}
-	return []Finding{{
-		MessageKey: "math-rand-character",
-		Message: "a character is picked with math/rand, so the generated string can be predicted",
-		Range: range_,
-		Help: "build tokens and passwords with crypto/rand, for example crypto/rand.Text",
-	}}, nil
+	return []Finding{
+		{
+			MessageKey: "math-rand-character",
+			Message: "a character is picked with math/rand, so the generated string can be predicted",
+			Range: range_,
+			Help: "build tokens and passwords with crypto/rand, for example crypto/rand.Text",
+		},
+	}, nil
 }
 
 func isCharacterSequence(type_ types.Type) bool {
@@ -79,7 +83,7 @@ func isCharacterSequence(type_ types.Type) bool {
 	var element types.Type
 	switch current := type_.Underlying().(type) {
 	case *types.Basic:
-		return current.Info()&types.IsString != 0
+		return current.Info() & types.IsString != 0
 	case *types.Slice:
 		element = current.Elem()
 	case *types.Array:
@@ -105,5 +109,5 @@ func isMathRandNumber(info *types.Info, call *ast.CallExpr) bool {
 		return false
 	}
 	basic, ok := result.Underlying().(*types.Basic)
-	return ok && basic.Info()&types.IsInteger != 0
+	return ok && basic.Info() & types.IsInteger != 0
 }

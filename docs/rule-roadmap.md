@@ -594,6 +594,19 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA4019 | `duplicate-build-constraint` | suspicious | admitted, see [record](research/duplicate-build-constraint-rule-admission-2026-12-05.md) |
 | SA9009 | `invalid-directive`, key `ineffectual-directive` | correctness | covered, see [record](research/ineffectual-directive-admission-2026-12-05.md) |
 
+## Security Rule Queue
+
+DEVELOP-6609 compares Glippy with the common gosec findings. Each
+candidate has its own record.
+
+| gosec | Rule | Preset | Status |
+| --- | --- | --- | --- |
+| G402 | `tls-insecure-skip-verify` | suspicious | admitted, see [record](research/tls-insecure-skip-verify-rule-admission-2026-12-05.md) |
+| G302 | `world-writable-chmod` | suspicious | admitted for Chmod only, see [record](research/world-writable-chmod-rule-admission-2026-12-05.md) |
+| G401, G501, G505 | weak hashes | | rejected, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
+| G201, G202 | `sql-value-interpolation` | suspicious | admitted for value positions, see [record](research/sql-value-interpolation-rule-admission-2026-12-05.md) |
+| G404 | `math-rand-token` | suspicious | admitted for character picks, see [record](research/math-rand-token-rule-admission-2026-12-05.md) |
+
 ## Admission Evidence
 
 Before implementation, each candidate receives its own record under

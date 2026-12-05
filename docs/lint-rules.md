@@ -158,6 +158,7 @@ the documented compatibility policy.
 - [manual-trim](#manual-trim)
 - [map-key-conversion-not-inlined](#map-key-conversion-not-inlined)
 - [marshal-without-exported-fields](#marshal-without-exported-fields)
+- [math-rand-token](#math-rand-token)
 - [messaging/outbox-only](#messagingoutbox-only)
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
@@ -234,6 +235,7 @@ the documented compatibility policy.
 - [sprintf-of-stringer](#sprintf-of-stringer)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
+- [sql-value-interpolation](#sql-value-interpolation)
 - [standard-library-version](#standard-library-version)
 - [standard-method-signature](#standard-method-signature)
 - [static-worker-pool](#static-worker-pool)
@@ -8799,6 +8801,61 @@ type event struct {
 json.Marshal(event{Name: "start"})
 ```
 
+## math-rand-token
+
+detects characters picked with math/rand, which makes the generated string predictable
+
+Indexing a string or byte or rune slice with a math/rand number, as in
+letters[rand.Intn(len(letters))], is how random tokens, passwords, and identifiers are usually
+assembled. math/rand is not a cryptographic generator: its output can be predicted from earlier
+values or a guessed seed, so a token built this way can be guessed. Use crypto/rand, for example
+rand.Text() or rand.Read with an encoding. gosec reports math/rand use as G404, without telling a
+token apart from jitter or sampling; this rule reports only the character pick.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `index-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only an index that is a direct call of a bounded math/rand or math/rand/v2 function or Rand
+  method, optionally taken modulo a length, is reported; a random number stored in a variable first
+  is not followed.
+- The indexed value must be a string or a slice or array of bytes or runes; picking from a slice of
+  other values, such as servers for load balancing, is not reported.
+- Test files are not reported, because tests often build random fixture strings.
+- Generated files and packages with type errors are excluded.
+
+### Example: Generate tokens with crypto/rand
+
+**Incorrect**
+
+```go
+token[i] = letters[rand.Intn(len(letters))]
+```
+
+**Correct**
+
+```go
+token := rand.Text() // crypto/rand
+```
+
 ## messaging/outbox-only
 
 Publishing to a broker outside the transactional outbox can emit events for state changes that roll back, or lose events for changes that commit.
@@ -13463,6 +13520,68 @@ if err != nil { return err }
 return tx.Commit()
 ```
 
+## sql-value-interpolation
+
+detects string values spliced into SQL text where a query parameter belongs
+
+A string spliced into SQL text with + or fmt.Sprintf becomes part of the statement, so a value
+containing a quote can end the literal and add SQL of its own. Pass values as query parameters ($1
+for pgx, ? or $1 for database/sql) instead. The rule reports a non-constant string operand only
+where the statement expects a value: inside a quoted SQL literal, or right after a comparison
+operator, LIKE, ILIKE, IN (, VALUES (, LIMIT, or OFFSET. Table, schema, and column names spliced
+into the text, which parameters cannot replace, are not reported. gosec reports string-built queries
+as G201 and G202.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Query, QueryContext, QueryRow, QueryRowContext, Exec, ExecContext, Prepare, and PrepareContext on
+  database/sql DB, Tx, and Conn, Query, QueryRow, Exec, and Prepare on pgx v5 Conn and Tx and
+  pgxpool Pool, Conn, and Tx, and pgx Batch.Queue are recognized; wrappers and other libraries are
+  not.
+- The query is followed through +, fmt.Sprintf, and a local variable assigned with =, :=, and += in
+  the same function, in source order; strings.Builder, helper functions, and assignments in other
+  functions are not followed.
+- Operands that are not strings, %d and other numeric verbs, strconv results, pgx
+  Identifier.Sanitize results, and lib/pq QuoteLiteral and QuoteIdentifier results are not reported.
+  A string operand after = that names an identifier, as in SET search_path = schema, is reported.
+- Test files are not reported, because tests build DDL fixtures such as CREATE ROLE ... PASSWORD,
+  which PostgreSQL does not accept as parameters.
+- Generated files and packages with type errors are excluded.
+
+### Example: Pass the value as a parameter
+
+**Incorrect**
+
+```go
+rows, err := conn.Query(ctx, "SELECT id FROM orders WHERE customer = '"+customer+"'")
+```
+
+**Correct**
+
+```go
+rows, err := conn.Query(ctx, "SELECT id FROM orders WHERE customer = $1", customer)
+```
+
 ## standard-library-version
 
 detects standard-library APIs newer than the source Go version
@@ -16423,6 +16542,8 @@ None.
   computed at run time is not.
 - A mode with os.ModeSticky set, as for a shared scratch directory, is not reported. The octal
   0o1000 bit is not os.ModeSticky and os.Chmod ignores it, so 0o1777 is reported.
+- Test files are not reported, because tests reproduce shared mounts such as a writable Kubernetes
+  emptyDir.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Leave out the others-write bit

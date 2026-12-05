@@ -64,11 +64,22 @@ func batched(batch *pgx.Batch, r request) {
 		result,
 		"sql-value-interpolation",
 		"sql-value-interpolation",
-		[]string{"r.Who", "r.Wanted", "r.Pattern", "r.Limit", "r.Region", "r.Codes", "string(r.Value)", "r.ID"},
+		[]string{
+			"r.Who",
+			"r.Wanted",
+			"r.Pattern",
+			"r.Limit",
+			"r.Region",
+			"r.Codes",
+			"string(r.Value)",
+			"r.ID",
+		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.Message != "a string value is spliced into the SQL text, so a quote in it changes the statement" ||
-			diagnostic.Help != "pass the value as a query parameter, such as $1, instead of building it into the SQL" {
+		if diagnostic.Message !=
+			"a string value is spliced into the SQL text, so a quote in it changes the statement" ||
+			diagnostic.Help !=
+				"pass the value as a query parameter, such as $1, instead of building it into the SQL" {
 			t.Fatalf("sql-value-interpolation diagnostic = %#v", diagnostic)
 		}
 	}
@@ -77,7 +88,10 @@ func batched(batch *pgx.Batch, r request) {
 func TestSQLValueInterpolationIgnoresIdentifiersAndSafeOperands(t *testing.T) {
 	t.Parallel()
 
-	result := runSQLValueInterpolation(t, map[string]string{"sample.go": `package sample
+	result := runSQLValueInterpolation(
+		t,
+		map[string]string{
+			"sample.go": `package sample
 
 import (
 	"context"
@@ -122,8 +136,9 @@ func closed(ctx context.Context, conn *pgx.Conn, column string) {
 	_, _ = conn.Query(ctx, "SELECT id FROM t WHERE flag ORDER BY "+column)
 }
 `,
-		"sample_test.go": "package sample\n\nimport (\n\t\"context\"\n\n\t\"github.com/jackc/pgx/v5\"\n)\n\nfunc createRole(ctx context.Context, conn *pgx.Conn, password string) {\n\t_, _ = conn.Exec(ctx, \"CREATE ROLE r LOGIN PASSWORD '\"+password+\"'\")\n}\n",
-	})
+			"sample_test.go": "package sample\n\nimport (\n\t\"context\"\n\n\t\"github.com/jackc/pgx/v5\"\n)\n\nfunc createRole(ctx context.Context, conn *pgx.Conn, password string) {\n\t_, _ = conn.Exec(ctx, \"CREATE ROLE r LOGIN PASSWORD '\"+password+\"'\")\n}\n",
+		},
+	)
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("sql-value-interpolation near misses = %#v", file.Diagnostics)
@@ -136,9 +151,12 @@ func runSQLValueInterpolation(t *testing.T, files map[string]string) analysis.Pa
 	root := queryInLoopModule(t, files)
 	if err := os.WriteFile(
 		filepath.Join(root, "pgx", "batch_identifier.go"),
-		[]byte("package pgx\n\ntype Identifier []string\n\nfunc (Identifier) Sanitize() string { return \"\" }\n"),
+		[]byte(
+			"package pgx\n\ntype Identifier []string\n\nfunc (Identifier) Sanitize() string { return \"\" }\n",
+		),
 		0o600,
-	); err != nil {
+	);
+		err != nil {
 		t.Fatal(err)
 	}
 	registry, err := rulecatalog.NewRegistry()
@@ -150,7 +168,9 @@ func runSQLValueInterpolation(t *testing.T, files map[string]string) analysis.Pa
 		registry,
 		analysis.RunOptions{
 			Presets: []rules.Preset{},
-			Overrides: map[string]rules.Severity{"sql-value-interpolation": rules.SeverityWarn},
+			Overrides: map[string]rules.Severity{
+				"sql-value-interpolation": rules.SeverityWarn,
+			},
 			SourceGoVersion: "go1.25",
 		},
 		analysis.PackageLoadOptions{
@@ -164,7 +184,11 @@ func runSQLValueInterpolation(t *testing.T, files map[string]string) analysis.Pa
 		t.Fatal(err)
 	}
 	if len(result.LoadDiagnostics) != 0 || len(result.SourceProblems) != 0 {
-		t.Fatalf("package load = diagnostics %#v, source problems %#v", result.LoadDiagnostics, result.SourceProblems)
+		t.Fatalf(
+			"package load = diagnostics %#v, source problems %#v",
+			result.LoadDiagnostics,
+			result.SourceProblems,
+		)
 	}
 	return result
 }
@@ -215,8 +239,10 @@ func token(generator *rand.Rand, n int) string {
 		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.Message != "a character is picked with math/rand, so the generated string can be predicted" ||
-			diagnostic.Help != "build tokens and passwords with crypto/rand, for example crypto/rand.Text" {
+		if diagnostic.Message !=
+			"a character is picked with math/rand, so the generated string can be predicted" ||
+			diagnostic.Help !=
+				"build tokens and passwords with crypto/rand, for example crypto/rand.Text" {
 			t.Fatalf("math-rand-token diagnostic = %#v", diagnostic)
 		}
 	}
@@ -225,8 +251,11 @@ func token(generator *rand.Rand, n int) string {
 func TestMathRandTokenIgnoresOtherRandomUse(t *testing.T) {
 	t.Parallel()
 
-	result := runSecurityRule(t, "math-rand-token", map[string]string{
-		"sample.go": `package sample
+	result := runSecurityRule(
+		t,
+		"math-rand-token",
+		map[string]string{
+			"sample.go": `package sample
 
 import (
 	crypto "crypto/rand"
@@ -246,7 +275,7 @@ func pick(servers []string, weights map[int]int) (string, time.Duration, byte) {
 	return server, jitter, letters[position] + letters[value.Int64()]
 }
 `,
-		"sample_test.go": `package sample
+			"sample_test.go": `package sample
 
 import (
 	"math/rand/v2"
@@ -257,7 +286,8 @@ func TestFixture(t *testing.T) {
 	_ = letters[rand.IntN(len(letters))]
 }
 `,
-	})
+		},
+	)
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("math-rand-token near misses = %#v", file.Diagnostics)
