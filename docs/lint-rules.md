@@ -10800,9 +10800,9 @@ A path taken from an HTTP request, or the name of a zip or tar entry, can contai
 absolute, so joining it to a base directory can still name any file on the machine: the request
 reads or deletes files outside the base, and an archive writes outside its extraction directory (zip
 slip). filepath.Join and filepath.Clean do not prevent this. Check the name with filepath.IsLocal or
-filepath.Localize, check the joined path against the base with filepath.Rel or strings.HasPrefix,
-keep only filepath.Base of it, or open it through an os.Root, which confines every path to one
-directory. gosec reports these as G304 and G305.
+filepath.Localize, check the joined and cleaned path against the base with filepath.Rel or
+strings.HasPrefix, keep only filepath.Base of it, or open it through an os.Root, which confines
+every path to one directory. gosec reports these as G304 and G305.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -10828,17 +10828,28 @@ None.
 
 - Request input is read only from the *http.Request parameters of the function or of function
   literals inside it; a request passed through a struct, a helper, or a context value is not
-  followed.
-- Values are followed through assignments, range statements, concatenation, conversions, selectors,
-  methods called on them, and the string functions of fmt, strings, path, path/filepath, and
-  net/url, within one function declaration; values returned from other functions are not.
-- A variable passed anywhere in the function to filepath.IsLocal, filepath.Localize, filepath.Rel,
-  filepath.IsAbs, strings.HasPrefix, or strings.Contains counts as checked, whether or not the check
-  guards the file call; an archive entry's Name or Linkname counts as checked when it is passed to
-  one of them or assigned into a checked variable.
+  followed, nor are router parameters such as gorilla mux.Vars or chi.URLParam. Body and Method are
+  not treated as path input.
+- Values are followed through assignments in source order, range statements, concatenation,
+  conversions, selectors, methods called on them, and the string functions of fmt, strings, path,
+  path/filepath, and net/url, within one function declaration; control flow is not followed, and
+  values stored in struct fields or returned from other functions are not.
+- A check counts when it sits in a condition, or its result is assigned to a variable a condition
+  reads: filepath.IsLocal, filepath.Localize, filepath.Rel, strings.Contains with a constant
+  containing .., and strings.HasPrefix with a constant starting with .. or on a value built by Join,
+  Clean, Rel, Abs, or EvalSymlinks. It covers the checked variable and the variables it was built
+  from everywhere in the function, whether or not the check guards the file call. filepath.IsAbs
+  alone does not count; for a tar Linkname it counts together with a check on a variable built from
+  it.
+- filepath.Base and path.Base end the chain, and so do path.Clean and filepath.Clean of a
+  concatenation that starts with a constant /, the http.Dir idiom. multipart.FileHeader.Filename and
+  (*multipart.Part).FileName are already base names and are not tracked.
 - The file calls are os.Open, OpenFile, Create, ReadFile, WriteFile, ReadDir, Remove, RemoveAll,
-  Mkdir, MkdirAll, Rename, Symlink, Link, Chmod, Chtimes, and Truncate, and the name argument of
-  net/http ServeFile; os.Root methods are not reported.
+  Mkdir, MkdirAll, Rename, Symlink, Link, Chmod, Chown, Lchown, Chtimes, and Truncate, io/ioutil
+  ReadFile, WriteFile, and ReadDir, and the name argument of net/http ServeFile. ServeFile rejects
+  .. in the request's URL path itself, so a name joined onto a constant or untainted base from the
+  URL path or PathValue is not reported there, while ServeFile(w, r, r.URL.Path) is. os.Root methods
+  are not reported, and an untrusted root passed to os.DirFS or http.Dir is not seen.
 - Test files and function literals outside a function declaration are not reported.
 - Generated files and packages with type errors are excluded.
 

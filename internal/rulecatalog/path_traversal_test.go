@@ -89,7 +89,9 @@ func symlinkUnguarded(header *tar.Header, path string) error {
 }
 `
 	result := runSecurityRule(t, "path-traversal", map[string]string{"sample.go": input})
-	want := []struct{ key, text string }{
+	want := []struct {
+		key, text string
+	}{
 		{"request-path", "filepath.Join(base, r.URL.Query().Get(\"file\"))"},
 		{"request-path", "base + \"/\" + cleaned"},
 		{"request-path", "r.URL.Query().Get(\"static\")"},
@@ -107,14 +109,23 @@ func symlinkUnguarded(header *tar.Header, path string) error {
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
 		for _, diagnostic := range diagnostics {
-			t.Logf("%s %q", diagnostic.MessageKey, input[diagnostic.Range.Start:diagnostic.Range.End])
+			t.Logf(
+				"%s %q",
+				diagnostic.MessageKey,
+				input[diagnostic.Range.Start:diagnostic.Range.End],
+			)
 		}
 		t.Fatalf("path-traversal diagnostics = %d, want %d", len(diagnostics), len(want))
 	}
 	for index, diagnostic := range diagnostics {
 		got := input[diagnostic.Range.Start:diagnostic.Range.End]
 		if diagnostic.MessageKey != want[index].key || got != want[index].text {
-			t.Fatalf("path-traversal diagnostic %d = %s %q", index, diagnostic.MessageKey, got)
+			t.Fatalf(
+				"path-traversal diagnostic %d = %s %q",
+				index,
+				diagnostic.MessageKey,
+				got,
+			)
 		}
 		wantMessage := "a file path is built from request input without checking that it stays inside its directory"
 		wantHelp := "check the name with filepath.IsLocal, or open it through an os.Root"
@@ -131,8 +142,11 @@ func symlinkUnguarded(header *tar.Header, path string) error {
 func TestPathTraversalIgnoresCheckedAndTrustedPaths(t *testing.T) {
 	t.Parallel()
 
-	result := runSecurityRule(t, "path-traversal", map[string]string{
-		"sample.go": `package sample
+	result := runSecurityRule(
+		t,
+		"path-traversal",
+		map[string]string{
+			"sample.go": `package sample
 
 import (
 	"archive/tar"
@@ -289,7 +303,7 @@ func tarChecked(reader *tar.Reader, target string) error {
 	return err
 }
 `,
-		"sample_test.go": `package sample
+			"sample_test.go": `package sample
 
 import (
 	"net/http"
@@ -301,10 +315,15 @@ func serve(r *http.Request) { _, _ = os.Open(r.FormValue("name")) }
 
 func TestServe(t *testing.T) {}
 `,
-	})
+		},
+	)
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
-			t.Fatalf("path-traversal near misses in %s = %#v", file.Path, file.Diagnostics)
+			t.Fatalf(
+				"path-traversal near misses in %s = %#v",
+				file.Path,
+				file.Diagnostics,
+			)
 		}
 	}
 }

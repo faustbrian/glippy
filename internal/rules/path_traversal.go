@@ -43,11 +43,24 @@ func (pathTraversalRule) Metadata() Metadata {
 }
 
 var pathTraversalSinks = map[string]bool{
-	"Open": true, "OpenFile": true, "Create": true, "ReadFile": true,
-	"WriteFile": true, "ReadDir": true, "Remove": true, "RemoveAll": true,
-	"Mkdir": true, "MkdirAll": true, "Rename": true, "Symlink": true,
-	"Link": true, "Chmod": true, "Chown": true, "Lchown": true,
-	"Chtimes": true, "Truncate": true,
+	"Open": true,
+	"OpenFile": true,
+	"Create": true,
+	"ReadFile": true,
+	"WriteFile": true,
+	"ReadDir": true,
+	"Remove": true,
+	"RemoveAll": true,
+	"Mkdir": true,
+	"MkdirAll": true,
+	"Rename": true,
+	"Symlink": true,
+	"Link": true,
+	"Chmod": true,
+	"Chown": true,
+	"Lchown": true,
+	"Chtimes": true,
+	"Truncate": true,
 }
 
 var pathTraversalPolicy = taintPolicy{ends: endsPathChain, checks: pathChecks}
@@ -55,7 +68,9 @@ var pathTraversalPolicy = taintPolicy{ends: endsPathChain, checks: pathChecks}
 func (pathTraversalRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	declaration, ok := node.(*ast.FuncDecl)
 	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("path-traversal requires a function declaration and type information")
+		return nil, fmt.Errorf(
+			"path-traversal requires a function declaration and type information",
+		)
 	}
 	if declaration.Body == nil || isTestSourceFile(ctx) {
 		return nil, nil
@@ -64,43 +79,53 @@ func (pathTraversalRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, 
 	if !hasUntrustedSources(info, declaration.Type.Params, declaration.Body) {
 		return nil, nil
 	}
-	input := newUntrustedInput(info, declaration.Type.Params, declaration.Body, pathTraversalPolicy)
+	input := newUntrustedInput(
+		info,
+		declaration.Type.Params,
+		declaration.Body,
+		pathTraversalPolicy,
+	)
 	findings := make([]Finding, 0)
 	var failure error
-	ast.Inspect(declaration.Body, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok || failure != nil {
-			return failure == nil
-		}
-		arguments, serveFile := pathTraversalArguments(info, call)
-		for _, argument := range arguments {
-			kind := input.kind(argument)
-			if serveFile && kind&^taintRequestPath == 0 && joinedOntoBase(input, argument) {
-				kind = 0
+	ast.Inspect(
+		declaration.Body,
+		func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok || failure != nil {
+				return failure == nil
 			}
-			if kind == 0 {
-				continue
+			arguments, serveFile := pathTraversalArguments(info, call)
+			for _, argument := range arguments {
+				kind := input.kind(argument)
+				if serveFile &&
+					kind &^ taintRequestPath == 0 &&
+					joinedOntoBase(input, argument) {
+					kind = 0
+				}
+				if kind == 0 {
+					continue
+				}
+				range_, err := ctx.Range(argument)
+				if err != nil {
+					failure = err
+					return false
+				}
+				finding := Finding{
+					MessageKey: "request-path",
+					Message: "a file path is built from request input without checking that it stays inside its directory",
+					Range: range_,
+					Help: "check the name with filepath.IsLocal, or open it through an os.Root",
+				}
+				if kind & (taintRequest | taintRequestPath) == 0 {
+					finding.MessageKey = "archive-path"
+					finding.Message = "a file path is built from an archive entry name without checking that it stays inside the extraction directory"
+					finding.Help = "reject names that fail filepath.IsLocal, or extract through an os.Root"
+				}
+				findings = append(findings, finding)
 			}
-			range_, err := ctx.Range(argument)
-			if err != nil {
-				failure = err
-				return false
-			}
-			finding := Finding{
-				MessageKey: "request-path",
-				Message: "a file path is built from request input without checking that it stays inside its directory",
-				Range: range_,
-				Help: "check the name with filepath.IsLocal, or open it through an os.Root",
-			}
-			if kind&(taintRequest|taintRequestPath) == 0 {
-				finding.MessageKey = "archive-path"
-				finding.Message = "a file path is built from an archive entry name without checking that it stays inside the extraction directory"
-				finding.Help = "reject names that fail filepath.IsLocal, or extract through an os.Root"
-			}
-			findings = append(findings, finding)
-		}
-		return true
-	})
+			return true
+		},
+	)
 	if failure != nil {
 		return nil, failure
 	}
@@ -124,7 +149,9 @@ func pathTraversalArguments(info *types.Info, call *ast.CallExpr) ([]ast.Expr, b
 			return nil, false
 		}
 		arguments := make([]ast.Expr, 0, 2)
-		for index := 0; index < signature.Params().Len() && index < len(call.Args); index++ {
+		for index := 0;
+			index < signature.Params().Len() && index < len(call.Args);
+			index++ {
 			basic, _ := signature.Params().At(index).Type().(*types.Basic)
 			if basic != nil && basic.Kind() == types.String {
 				arguments = append(arguments, call.Args[index])
@@ -149,7 +176,9 @@ func joinedOntoBase(input *untrustedInput, name ast.Expr) bool {
 	if identifier, ok := expression.(*ast.Ident); ok {
 		list := input.assignments[input.info.Uses[identifier]]
 		for index := len(list) - 1; index >= 0; index-- {
-			if list[index].position < identifier.Pos() && list[index].value != nil && !list[index].add {
+			if list[index].position < identifier.Pos() &&
+				list[index].value != nil &&
+				!list[index].add {
 				expression = ast.Unparen(list[index].value)
 				break
 			}
@@ -178,7 +207,8 @@ func concatenationOperands(expression *ast.BinaryExpr) []ast.Expr {
 	operands := make([]ast.Expr, 0, 4)
 	var walk func(ast.Expr)
 	walk = func(current ast.Expr) {
-		if binary, ok := ast.Unparen(current).(*ast.BinaryExpr); ok && binary.Op == token.ADD {
+		if binary, ok := ast.Unparen(current).(*ast.BinaryExpr);
+			ok && binary.Op == token.ADD {
 			walk(binary.X)
 			walk(binary.Y)
 			return
@@ -244,8 +274,10 @@ func pathChecks(t *untrustedInput, call *ast.CallExpr, function *types.Func) []a
 		if len(call.Args) != 2 {
 			return nil
 		}
-		if value := t.info.Types[call.Args[1]].Value; value != nil && value.Kind() == constant.String &&
-			strings.HasPrefix(constant.StringVal(value), "..") {
+		if value := t.info.Types[call.Args[1]].Value;
+			value != nil &&
+				value.Kind() == constant.String &&
+				strings.HasPrefix(constant.StringVal(value), "..") {
 			return call.Args[:1]
 		}
 		if builtByPathFunction(t, call.Args[0]) {
@@ -257,7 +289,9 @@ func pathChecks(t *untrustedInput, call *ast.CallExpr, function *types.Func) []a
 
 func constantContains(info *types.Info, expression ast.Expr, text string) bool {
 	value := info.Types[expression].Value
-	return value != nil && value.Kind() == constant.String && strings.Contains(constant.StringVal(value), text)
+	return value != nil &&
+		value.Kind() == constant.String &&
+		strings.Contains(constant.StringVal(value), text)
 }
 
 // builtByPathFunction reports whether expression is, or is a variable last
@@ -282,8 +316,13 @@ func builtByPathFunction(t *untrustedInput, expression ast.Expr) bool {
 		return false
 	}
 	switch function.Pkg().Path() + "." + function.Name() {
-	case "path/filepath.Join", "path/filepath.Clean", "path/filepath.Rel", "path/filepath.Abs",
-		"path/filepath.EvalSymlinks", "path.Join", "path.Clean":
+	case "path/filepath.Join",
+		"path/filepath.Clean",
+		"path/filepath.Rel",
+		"path/filepath.Abs",
+		"path/filepath.EvalSymlinks",
+		"path.Join",
+		"path.Clean":
 		return true
 	}
 	return false
