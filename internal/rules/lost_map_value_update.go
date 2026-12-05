@@ -28,8 +28,8 @@ func (lostMapValueUpdateRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only a local variable declared by := or var directly from a map index, including the comma-ok form, is followed, within one top-level function, in source order; a variable whose address is taken, including by a pointer-receiver method call, or that a function literal captures is not reported.",
-			"Any read of the variable after the first write counts as a use, so a copy that is only logged after the write is not reported.",
+			"Only a local variable declared by := or var directly from a map index, including the comma-ok form, is followed, within one top-level function, in source order; a variable whose address is taken, directly or through a field or element such as &value.Stats, including by a pointer-receiver method call, or that a function literal declared outside the variable's scope captures is not reported; a copy declared and changed inside one function literal is followed there.",
+			"Any read of the variable after the statement of the first write counts as a use, so a copy that is only logged after the write is not reported, while value.Count = value.Count + 1 still is.",
 			"A write inside a loop whose variable is read earlier in the loop body, on the next iteration, is still reported.",
 			"Test files are not checked, because tests change copies on purpose to show that a value is isolated.",
 			"No fix is offered, because storing the value back and switching the map to pointer values are different program decisions.",
@@ -66,6 +66,9 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		// writeRoots holds the identifiers that are the root of a field or
 		// element write, which are not reads of the copy.
 		writeRoots := make(map[*ast.Ident]ast.Expr)
+		// writeEnds holds the end of the statement each write root is in, so
+		// a read on the right-hand side of the same statement does not count.
+		writeEnds := make(map[*ast.Ident]token.Pos)
 		var writes []*ast.Ident
 		reads := make(map[types.Object][]token.Pos)
 		// escaped holds variables whose address is taken or that a function
@@ -103,12 +106,14 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 					for _, target := range node.Lhs {
 						if root := writeRoot(info, target); root != nil {
 							writeRoots[root] = target
+							writeEnds[root] = node.End()
 							writes = append(writes, root)
 						}
 					}
 				case *ast.IncDecStmt:
 					if root := writeRoot(info, node.X); root != nil {
 						writeRoots[root] = node.X
+						writeEnds[root] = node.End()
 						writes = append(writes, root)
 					}
 				case *ast.ValueSpec:
@@ -116,7 +121,7 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 						markCopy(node.Names[0], node.Values[0])
 					}
 				case *ast.UnaryExpr:
-					if identifier, _ := ast.Unparen(node.X).(*ast.Ident);
+					if identifier := addressRoot(info, node.X);
 						node.Op == token.AND && identifier != nil {
 						if object := info.Uses[identifier]; object != nil {
 							escaped[object] = true
@@ -134,7 +139,11 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 							if identifier, _ := inner.(*ast.Ident);
 								identifier != nil {
 								if object := info.Uses[identifier];
-									object != nil {
+									object != nil &&
+										(object.Pos() <
+											node.Pos() ||
+											object.Pos() >=
+												node.End()) {
 									escaped[object] = true
 								}
 							}
@@ -162,7 +171,7 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 				continue
 			}
 			reported[object] = true
-			if anyPosition(reads[object], root.End(), function.Body.End()) {
+			if anyPosition(reads[object], writeEnds[root], function.Body.End()) {
 				continue
 			}
 			target := writeRoots[root]

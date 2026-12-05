@@ -165,6 +165,25 @@ func exclusive(prefix []string, flag bool) {
 	}
 	use(left, right)
 }
+
+func branchReset(prefix []string, keep bool) {
+	left := append(prefix, "left")
+	right := append(prefix, "kept")
+	if !keep {
+		left = nil
+	}
+	use(left, right)
+}
+
+func paths(segments []string) {
+	path := []string{}
+	for _, segment := range segments {
+		left := append(path, segment+"L")
+		right := append(path, segment+"R")
+		use(left, right)
+		path = append(path, segment)
+	}
+}
 `
 	result := runOnePedanticRule(t, "shared-append-base", input)
 	assertRuleRanges(
@@ -178,6 +197,8 @@ func exclusive(prefix []string, flag bool) {
 			`append(prefix, "other")`,
 			`append(capped, "second")`,
 			`append(prefix, "b")`,
+			`append(prefix, "kept")`,
+			`append(path, segment+"R")`,
 		},
 	)
 	if result.Files[0].Diagnostics[0].Message !=
@@ -270,6 +291,25 @@ func sameBlock(source []byte, ready bool) []byte {
 		return empty
 	}
 	return nil
+}
+
+func rangeAssigned(source []byte, buffers [][]byte) []byte {
+	destination := make([]byte, 0)
+	for _, destination = range buffers {
+	}
+	copy(destination, source)
+	return destination
+}
+
+type buffer []byte
+
+func (b *buffer) resize(size int) {}
+
+func methodResized(source []byte) []byte {
+	destination := buffer{}
+	destination.resize(len(source))
+	copy(destination, source)
+	return destination
 }
 `
 	result := runOnePedanticRule(t, "copy-into-empty-slice", input)
@@ -392,11 +432,34 @@ func methodAddressed(orders map[string]order, id string) {
 	value.Status = "sent"
 }
 
+type counter struct {
+	Stats [2]int
+	Count int
+}
+
+func statsAddressed(counters map[string]counter, id string, sink func(*[2]int)) {
+	value := counters[id]
+	sink(&value.Stats)
+	value.Count++
+}
+
 func loopRead(orders map[string]order, ids []string) {
 	current := orders["first"]
 	for range ids {
 		_ = current.Status
 		current.Count++
+	}
+}
+
+func selfRead(orders map[string]order, id string) {
+	value := orders[id]
+	value.Count = value.Count + 1
+}
+
+func handler(orders map[string]order) func(string) {
+	return func(id string) {
+		value := orders[id]
+		value.Status = "closed"
 	}
 }
 `
@@ -407,7 +470,14 @@ func loopRead(orders map[string]order, ids []string) {
 		result,
 		"lost-map-value-update",
 		"lost-map-value-update",
-		[]string{"value.Status", "value.Count", "value.Totals[0]", "current.Count"},
+		[]string{
+			"value.Status",
+			"value.Count",
+			"value.Totals[0]",
+			"current.Count",
+			"value.Count",
+			"value.Status",
+		},
 	)
 	if result.Files[0].Diagnostics[0].Message !=
 		"value.Status changes a copy of a map value that is never stored back, so the map keeps the old value" {

@@ -29,8 +29,9 @@ is a plain variable of slice type whose last write before the copy set it to
 `make` with a constant zero length, an empty slice literal, `nil` or a `var`
 declaration without a value, when that write is in the same function or
 function literal as the copy and in a block that encloses the copy. Any
-other assignment, increment or address-of of the variable in between counts
-as a possible resize.
+other assignment, range assignment, increment, address-of, including of a
+field or element, or pointer-receiver method call on the variable in between
+counts as a possible resize.
 
 ## Near Misses
 
@@ -38,7 +39,8 @@ Each has a fixture: a slice made with the source's length, an append before
 the copy, a reslice to the needed length, the variable's address passed to a
 function, a `make` with a non-constant length, an `if`/`else` that sizes the
 slice in one arm and empties it in the other, a copy in a closure that runs
-after a later sizing write, and a loop that empties the slice after the copy.
+after a later sizing write, a loop that empties the slice after the copy, a range loop that assigns the
+slice, and a pointer-receiver method that resizes it.
 An empty `var` in the same block as the copy is reported.
 
 ## False-Positive Boundary

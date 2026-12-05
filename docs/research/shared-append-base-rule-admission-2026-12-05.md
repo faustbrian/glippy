@@ -36,12 +36,18 @@ are assigned to different plain variables, neither is `base`, `base` is a
 variable named directly and not written between the two appends, the first
 result is not reassigned before the second append, and the first result is
 used after the second append and before its next plain assignment, which is
-itself not a use. Assignments, `var` declarations, range assignments,
-address-of, including `grow(&base)`, and calls of pointer-receiver methods
+itself not a use. Such an assignment counts only when it is in the same
+function or function literal as the second append and in a block enclosing
+it, so `if !keep { left = nil }` does not hide the later use. Assignments, `var` declarations, range assignments,
+address-of, including `grow(&base)` and the address of a field or element,
+and calls of pointer-receiver methods, including on a field or element,
 count as writes. A base whose last write before the first append is
 `slices.Clip(...)`, a full slice expression, a slice literal, `make` with a
 length and no capacity, `nil` or a `var` declaration without a value is
-exempt, because its capacity equals its length and both appends allocate.
+exempt, because its capacity equals its length and both appends allocate,
+unless a for or range body enclosing the first append writes the base again
+after it with anything but a clip, which can leave spare capacity for the
+next iteration, as a loop that builds a path does.
 
 ## Near Misses
 
@@ -52,14 +58,16 @@ not used after the second append or overwritten before its next use, a base
 reassigned, range-assigned, passed by address or given to a
 pointer-receiver method between the appends, an append with no values, a
 single append in a loop, and a base that is a struct field. A base made with
-spare capacity is reported.
+spare capacity is reported, as are a first result reset only on one branch
+and a path-building loop that clips the base once before the loop.
 
 ## False-Positive Boundary
 
 Source order stands in for control flow, so appends on exclusive branches
 whose first result is used after both are still reported; a fixture pins
-that. A base that is a parameter or a call result is reported, because its
-capacity cannot be seen. The rule does not report a single append repeated by a loop.
+that. A base that is a parameter, a package variable or a call result is
+reported, because its capacity, or the writes made elsewhere, cannot be
+seen. The rule does not report a single append repeated by a loop.
 
 ## Frequency And Dogfood
 

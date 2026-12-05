@@ -29,7 +29,7 @@ func (copyIntoEmptySliceRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only a destination that is a plain local variable is followed, within one top-level function, in source order; an empty write on one branch, or outside the function literal holding the copy, is not reported.",
-			"Any assignment, increment or address-of of the variable between the zero-length value and the copy counts as a possible resize, as does passing it to a function by pointer.",
+			"Any assignment, range assignment, increment, address-of or pointer-receiver method call on the variable between the zero-length value and the copy counts as a possible resize, as does passing it to a function by pointer.",
 			"No fix is offered, because whether to size the slice or to append is a program decision.",
 		},
 		Examples: []Example{
@@ -90,8 +90,8 @@ func (copyIntoEmptySliceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 				},
 			)
 		}
-		record := func(identifier *ast.Ident, end token.Pos, empty bool) {
-			if object := info.ObjectOf(identifier); object != nil {
+		recordObject := func(object types.Object, end token.Pos, empty bool) {
+			if object != nil {
 				writes[object] = append(
 					writes[object],
 					write{
@@ -112,6 +112,9 @@ func (copyIntoEmptySliceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 					},
 				)
 			}
+		}
+		record := func(identifier *ast.Ident, end token.Pos, empty bool) {
+			recordObject(info.ObjectOf(identifier), end, empty)
 		}
 		ast.Inspect(
 			function.Body,
@@ -151,9 +154,31 @@ func (copyIntoEmptySliceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 						record(identifier, node.End(), false)
 					}
 				case *ast.UnaryExpr:
-					if identifier, _ := ast.Unparen(node.X).(*ast.Ident);
+					if identifier := addressRoot(info, node.X);
 						node.Op == token.AND && identifier != nil {
 						record(identifier, node.Pos(), false)
+					}
+				case *ast.SelectorExpr:
+					recordObject(
+						pointerReceiverVariable(info, node),
+						node.Pos(),
+						false,
+					)
+				case *ast.RangeStmt:
+					if node.Tok == token.ASSIGN {
+						for _, target := range
+							[]ast.Expr{node.Key, node.Value} {
+							if identifier, _ := ast.Unparen(
+								target,
+							).(*ast.Ident);
+								target != nil && identifier != nil {
+								record(
+									identifier,
+									node.Pos(),
+									false,
+								)
+							}
+						}
 					}
 				case *ast.CallExpr:
 					if isBuiltinNamed(info, node, "copy") &&

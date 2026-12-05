@@ -2341,8 +2341,9 @@ None.
 - Only a destination that is a plain local variable is followed, within one top-level function, in
   source order; an empty write on one branch, or outside the function literal holding the copy, is
   not reported.
-- Any assignment, increment or address-of of the variable between the zero-length value and the copy
-  counts as a possible resize, as does passing it to a function by pointer.
+- Any assignment, range assignment, increment, address-of or pointer-receiver method call on the
+  variable between the zero-length value and the copy counts as a possible resize, as does passing
+  it to a function by pointer.
 - No fix is offered, because whether to size the slice or to append is a program decision.
 
 ### Example: Size the destination
@@ -8300,10 +8301,12 @@ None.
 
 - Only a local variable declared by := or var directly from a map index, including the comma-ok
   form, is followed, within one top-level function, in source order; a variable whose address is
-  taken, including by a pointer-receiver method call, or that a function literal captures is not
-  reported.
-- Any read of the variable after the first write counts as a use, so a copy that is only logged
-  after the write is not reported.
+  taken, directly or through a field or element such as &value.Stats, including by a
+  pointer-receiver method call, or that a function literal declared outside the variable's scope
+  captures is not reported; a copy declared and changed inside one function literal is followed
+  there.
+- Any read of the variable after the statement of the first write counts as a use, so a copy that is
+  only logged after the write is not reported, while value.Count = value.Count + 1 still is.
 - A write inside a loop whose variable is read earlier in the loop body, on the next iteration, is
   still reported.
 - Test files are not checked, because tests change copies on purpose to show that a value is
@@ -12945,7 +12948,8 @@ that leave base with spare capacity. The rule reports the second append when bot
 different variables, base is not written or has its address taken in between, the first result is
 still used after the second append and before it is written again, and base was not last set to a
 value whose capacity equals its length: slices.Clip, a full slice expression, a slice literal, make
-without a capacity, or nil. Copy base first, or clip it with slices.Clip or
+without a capacity, or nil, with no later write in an enclosing loop body that could grow it again
+before the next iteration. Copy base first, or clip it with slices.Clip or
 base[:len(base):len(base)], so each append allocates.
 
 - Default severity: `warn`
@@ -12976,9 +12980,13 @@ None.
   variables, and append at least one value; a single append repeated by a loop is not reported.
 - Source order stands in for control flow, so two appends on exclusive branches whose first result
   is used after both are still reported.
-- A base whose capacity equals its length is recognized only from its last write in the function; a
-  base that is a parameter or a call result is still reported, because the rule cannot see its
-  capacity.
+- A base whose capacity equals its length is recognized only from its last write in the function,
+  and not when a later write in an enclosing loop body can give it spare capacity on the next
+  iteration; a base that is a parameter, a package variable or a call result is still reported,
+  because the rule cannot see its capacity or the writes made elsewhere.
+- An assignment to the first result counts as replacing it only when it is in the same function or
+  function literal as the second append and in a block enclosing it, so a reset on one branch does
+  not hide a later use.
 - No fix is offered, because whether the results should share elements is a program decision.
 
 ### Example: Clip the base before appending twice

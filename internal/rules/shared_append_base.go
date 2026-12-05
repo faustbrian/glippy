@@ -20,7 +20,7 @@ func (sharedAppendBaseRule) Metadata() Metadata {
 	return Metadata{
 		ID: "shared-append-base",
 		Summary: "detects two appends to the same base slice whose results are kept in different variables",
-		Documentation: "append writes into the base slice's backing array when it has spare capacity and only allocates when it does not. After first := append(base, x), second := append(base, y) can therefore write y into the element first already holds, so first silently changes when second is built, and only for inputs that leave base with spare capacity. The rule reports the second append when both results go to different variables, base is not written or has its address taken in between, the first result is still used after the second append and before it is written again, and base was not last set to a value whose capacity equals its length: slices.Clip, a full slice expression, a slice literal, make without a capacity, or nil. Copy base first, or clip it with slices.Clip or base[:len(base):len(base)], so each append allocates.",
+		Documentation: "append writes into the base slice's backing array when it has spare capacity and only allocates when it does not. After first := append(base, x), second := append(base, y) can therefore write y into the element first already holds, so first silently changes when second is built, and only for inputs that leave base with spare capacity. The rule reports the second append when both results go to different variables, base is not written or has its address taken in between, the first result is still used after the second append and before it is written again, and base was not last set to a value whose capacity equals its length: slices.Clip, a full slice expression, a slice literal, make without a capacity, or nil, with no later write in an enclosing loop body that could grow it again before the next iteration. Copy base first, or clip it with slices.Clip or base[:len(base):len(base)], so each append allocates.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -31,7 +31,8 @@ func (sharedAppendBaseRule) Metadata() Metadata {
 			"Only a base that is a local variable, parameter or package variable named directly is followed; a field, an index expression or a call result is not.",
 			"The appends must sit in the same top-level function, assign their results directly to plain variables, and append at least one value; a single append repeated by a loop is not reported.",
 			"Source order stands in for control flow, so two appends on exclusive branches whose first result is used after both are still reported.",
-			"A base whose capacity equals its length is recognized only from its last write in the function; a base that is a parameter or a call result is still reported, because the rule cannot see its capacity.",
+			"A base whose capacity equals its length is recognized only from its last write in the function, and not when a later write in an enclosing loop body can give it spare capacity on the next iteration; a base that is a parameter, a package variable or a call result is still reported, because the rule cannot see its capacity or the writes made elsewhere.",
+			"An assignment to the first result counts as replacing it only when it is in the same function or function literal as the second append and in a block enclosing it, so a reset on one branch does not hide a later use.",
 			"No fix is offered, because whether the results should share elements is a program decision.",
 		},
 		Examples: []Example{
@@ -49,6 +50,15 @@ type appendAssignment struct {
 	base types.Object
 	call *ast.CallExpr
 	statement ast.Stmt
+	function ast.Node
+}
+
+// appendKill is a plain assignment to a variable, with the innermost
+// function and block holding it.
+type appendKill struct {
+	end token.Pos
+	function ast.Node
+	block ast.Node
 }
 
 func (sharedAppendBaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
@@ -73,7 +83,36 @@ func (sharedAppendBaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 		targets := make(map[*ast.Ident]bool)
 		// kills maps a variable to the ends of plain assignments to it, after
 		// which its earlier value can no longer be read.
-		kills := make(map[types.Object][]token.Pos)
+		kills := make(map[types.Object][]appendKill)
+		var loopBodies []*ast.BlockStmt
+		var stack []ast.Node
+		innermost := func(match func(ast.Node) bool) ast.Node {
+			for index := len(stack) - 1; index >= 0; index-- {
+				if match(stack[index]) {
+					return stack[index]
+				}
+			}
+			return function
+		}
+		innermostFunction := func() ast.Node {
+			return innermost(
+				func(node ast.Node) bool {
+					_, isLiteral := node.(*ast.FuncLit)
+					return isLiteral
+				},
+			)
+		}
+		innermostBlock := func() ast.Node {
+			return innermost(
+				func(node ast.Node) bool {
+					switch node.(type) {
+					case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause:
+						return true
+					}
+					return false
+				},
+			)
+		}
 		write := func(expression ast.Expr, position token.Pos) {
 			identifier, _ := ast.Unparen(expression).(*ast.Ident)
 			if identifier == nil {
@@ -87,7 +126,16 @@ func (sharedAppendBaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 		ast.Inspect(
 			function.Body,
 			func(node ast.Node) bool {
+				if node == nil {
+					stack = stack[:len(stack) - 1]
+					return true
+				}
+				defer func() {
+					stack = append(stack, node)
+				}()
 				switch node := node.(type) {
+				case *ast.ForStmt:
+					loopBodies = append(loopBodies, node.Body)
 				case *ast.AssignStmt:
 					plain := node.Tok == token.ASSIGN ||
 						node.Tok == token.DEFINE
@@ -105,7 +153,11 @@ func (sharedAppendBaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 								object != nil {
 								kills[object] = append(
 									kills[object],
-									node.End(),
+									appendKill{
+										end: node.End(),
+										function: innermostFunction(),
+										block: innermostBlock(),
+									},
 								)
 							}
 						}
@@ -161,12 +213,14 @@ func (sharedAppendBaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 								base: baseObject,
 								call: call,
 								statement: node,
+								function: innermostFunction(),
 							},
 						)
 					}
 				case *ast.IncDecStmt:
 					write(node.X, node.Pos())
 				case *ast.RangeStmt:
+					loopBodies = append(loopBodies, node.Body)
 					if node.Tok == token.ASSIGN {
 						for _, target := range
 							[]ast.Expr{node.Key, node.Value} {
@@ -196,9 +250,7 @@ func (sharedAppendBaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 					}
 				case *ast.UnaryExpr:
 					if node.Op == token.AND {
-						if identifier, _ := ast.Unparen(
-							node.X,
-						).(*ast.Ident);
+						if identifier := addressRoot(info, node.X);
 							identifier != nil {
 							if object := info.ObjectOf(identifier);
 								object != nil {
@@ -233,7 +285,13 @@ func (sharedAppendBaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 						writes[first.base],
 						clips[first.base],
 						first.statement.Pos(),
-					) ||
+					) &&
+						!loopWriteAfter(
+							loopBodies,
+							writes[first.base],
+							clips[first.base],
+							first.statement,
+						) ||
 					anyPosition(
 						writes[first.base],
 						first.statement.End(),
@@ -248,7 +306,7 @@ func (sharedAppendBaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 						uses[first.result],
 						second.statement.End(),
 						nextPosition(
-							kills[first.result],
+							enclosingKills(kills[first.result], second),
 							second.statement.End(),
 							function.Body.End(),
 						),
@@ -295,6 +353,40 @@ func lastWriteIsClip(writes, clips []token.Pos, position token.Pos) bool {
 	return last.IsValid() && slices.Contains(clips, last)
 }
 
+// loopWriteAfter reports whether a for or range body enclosing statement
+// writes the base after statement with something other than a clip, which
+// can give the base spare capacity on the next iteration.
+func loopWriteAfter(bodies []*ast.BlockStmt, writes, clips []token.Pos, statement ast.Stmt) bool {
+	for _, body := range bodies {
+		if body.Pos() > statement.Pos() || body.End() < statement.End() {
+			continue
+		}
+		for _, write := range writes {
+			if write >= statement.End() &&
+				write < body.End() &&
+				!slices.Contains(clips, write) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// enclosingKills returns the ends of the kills that replace a variable for
+// the code after second: those in the same innermost function whose block
+// encloses the second append.
+func enclosingKills(kills []appendKill, second appendAssignment) []token.Pos {
+	var ends []token.Pos
+	for _, kill := range kills {
+		if kill.function == second.function &&
+			kill.block.Pos() <= second.statement.Pos() &&
+			kill.block.End() >= second.statement.End() {
+			ends = append(ends, kill.end)
+		}
+	}
+	return ends
+}
+
 // clipsCapacity reports whether expression yields a slice whose capacity
 // equals its length: slices.Clip, a full slice expression, a slice
 // composite literal, make with a length and no capacity, or nil.
@@ -336,14 +428,15 @@ func nextPosition(positions []token.Pos, from, limit token.Pos) token.Pos {
 }
 
 // pointerReceiverVariable returns the variable whose address a method value
-// or call such as v.Grow() takes implicitly: a selection of a method with a
-// pointer receiver on an addressable variable of non-pointer type, or nil.
+// or call such as v.Grow() or v.Stats.Add() takes implicitly: a selection of
+// a method with a pointer receiver on an addressable variable of non-pointer
+// type, or on a field or element of one, or nil.
 func pointerReceiverVariable(info *types.Info, selector *ast.SelectorExpr) types.Object {
 	selection := info.Selections[selector]
 	if selection == nil || selection.Kind() != types.MethodVal {
 		return nil
 	}
-	identifier, _ := ast.Unparen(selector.X).(*ast.Ident)
+	identifier := addressRoot(info, selector.X)
 	if identifier == nil {
 		return nil
 	}
@@ -362,6 +455,29 @@ func pointerReceiverVariable(info *types.Info, selector *ast.SelectorExpr) types
 		return nil
 	}
 	return variable
+}
+
+// addressRoot returns the variable identifier whose storage taking the
+// address of expression reaches, through field selections, index
+// expressions and parentheses, such as value in &value.Stats or
+// value.Items[0], or nil.
+func addressRoot(info *types.Info, expression ast.Expr) *ast.Ident {
+	for {
+		switch current := ast.Unparen(expression).(type) {
+		case *ast.SelectorExpr:
+			selection := info.Selections[current]
+			if selection == nil || selection.Kind() != types.FieldVal {
+				return nil
+			}
+			expression = current.X
+		case *ast.IndexExpr:
+			expression = current.X
+		case *ast.Ident:
+			return current
+		default:
+			return nil
+		}
+	}
 }
 
 // anyPosition reports whether a position lies in [from, to).
