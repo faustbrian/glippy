@@ -8431,9 +8431,11 @@ None.
   there.
 - Any read of the variable after the statement of the first write counts as a use, so a copy that is
   only logged after the write is not reported, while value.Count = value.Count + 1 still is.
-- When a loop body holds the write but not the variable's declaration, a read anywhere in that body,
-  its condition or its post statement counts as a later read, because the next iteration runs it
-  after the write.
+- When a loop body holds the write but not the variable's declaration, a read in that body, its
+  condition or its post statement counts as a later read, because the next iteration runs it after
+  the write, when it can observe the written path: a bare use of the variable, or a field or element
+  path that is a prefix or extension of the written one, with any index matching any other. A read
+  inside the write's own statement does not count.
 - Test files are not checked, because tests change copies on purpose to show that a value is
   isolated.
 - No fix is offered, because storing the value back and switching the map to pointer values are

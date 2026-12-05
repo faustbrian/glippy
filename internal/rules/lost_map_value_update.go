@@ -30,7 +30,7 @@ func (lostMapValueUpdateRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only a local variable declared by := or var directly from a map index, including the comma-ok form, is followed, within one top-level function, in source order; a variable whose address is taken, directly or through a field or element such as &value.Stats, including by a pointer-receiver method call, or that a function literal declared outside the variable's scope captures is not reported; a copy declared and changed inside one function literal is followed there.",
 			"Any read of the variable after the statement of the first write counts as a use, so a copy that is only logged after the write is not reported, while value.Count = value.Count + 1 still is.",
-			"When a loop body holds the write but not the variable's declaration, a read anywhere in that body, its condition or its post statement counts as a later read, because the next iteration runs it after the write.",
+			"When a loop body holds the write but not the variable's declaration, a read in that body, its condition or its post statement counts as a later read, because the next iteration runs it after the write, when it can observe the written path: a bare use of the variable, or a field or element path that is a prefix or extension of the written one, with any index matching any other. A read inside the write's own statement does not count.",
 			"Test files are not checked, because tests change copies on purpose to show that a value is isolated.",
 			"No fix is offered, because storing the value back and switching the map to pointer values are different program decisions.",
 		},
@@ -69,6 +69,10 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		// writeEnds holds the end of the statement each write root is in, so
 		// a read on the right-hand side of the same statement does not count.
 		writeEnds := make(map[*ast.Ident]token.Pos)
+		writeStarts := make(map[*ast.Ident]token.Pos)
+		// readPaths holds, for each identifier, the field and element path
+		// of the outermost selector or index expression it is the root of.
+		readPaths := make(map[token.Pos][]string)
 		var writes []*ast.Ident
 		reads := make(map[types.Object][]token.Pos)
 		// escaped holds variables whose address is taken or that a function
@@ -108,6 +112,7 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 						if root := writeRoot(info, target); root != nil {
 							writeRoots[root] = target
 							writeEnds[root] = node.End()
+							writeStarts[root] = node.Pos()
 							writes = append(writes, root)
 						}
 					}
@@ -115,6 +120,7 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 					if root := writeRoot(info, node.X); root != nil {
 						writeRoots[root] = node.X
 						writeEnds[root] = node.End()
+						writeStarts[root] = node.Pos()
 						writes = append(writes, root)
 					}
 				case *ast.ValueSpec:
@@ -133,6 +139,9 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 						object != nil {
 						escaped[object] = true
 					}
+					recordValuePath(node, readPaths)
+				case *ast.IndexExpr:
+					recordValuePath(node, readPaths)
 				case *ast.ForStmt, *ast.RangeStmt:
 					loops = append(loops, node)
 				case *ast.FuncLit:
@@ -175,7 +184,15 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 			}
 			reported[object] = true
 			if anyPosition(reads[object], writeEnds[root], function.Body.End()) ||
-				readInEnclosingLoop(loops, object, reads[object], writeEnds[root]) {
+				readInEnclosingLoop(
+					loops,
+					object,
+					reads[object],
+					readPaths,
+					writeStarts[root],
+					writeEnds[root],
+					valuePathOf(writeRoots[root]),
+				) {
 				continue
 			}
 			target := writeRoots[root]
@@ -201,14 +218,19 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 }
 
 // readInEnclosingLoop reports whether a loop whose body holds the write
-// ending at writeEnd, but not the declaration of object, reads object in
-// its body, condition or post statement, which the next iteration runs
-// after the write.
+// spanning writeStart to writeEnd, but not the declaration of object, reads
+// object in its body, condition or post statement, which the next iteration
+// runs after the write. Only a read that can observe the written path
+// counts: a bare use of object, or a path that is a prefix or an extension
+// of the written one. Reads inside the write's own statement do not count.
 func readInEnclosingLoop(
 	loops []ast.Node,
 	object types.Object,
 	reads []token.Pos,
+	readPaths map[token.Pos][]string,
+	writeStart token.Pos,
 	writeEnd token.Pos,
+	written []string,
 ) bool {
 	within := func(node ast.Node, position token.Pos) bool {
 		return node != nil && node.Pos() <= position && position <= node.End()
@@ -231,6 +253,12 @@ func readInEnclosingLoop(
 			continue
 		}
 		for _, read := range reads {
+			if read >= writeStart && read < writeEnd {
+				continue
+			}
+			if !overlappingPaths(readPaths[read], written) {
+				continue
+			}
 			for _, part := range parts {
 				if within(part, read) {
 					return true
@@ -239,6 +267,59 @@ func readInEnclosingLoop(
 		}
 	}
 	return false
+}
+
+// recordValuePath records the field and element path of expression for its
+// root identifier, unless an enclosing expression, which ast.Inspect visits
+// first, already recorded a longer one.
+func recordValuePath(expression ast.Expr, paths map[token.Pos][]string) {
+	root, path := copyValuePath(expression)
+	if root == nil {
+		return
+	}
+	if _, recorded := paths[root.Pos()]; !recorded {
+		paths[root.Pos()] = path
+	}
+}
+
+// valuePathOf returns the path of a write target, such as [Totals, []] for
+// v.Totals[0].
+func valuePathOf(target ast.Expr) []string {
+	_, path := copyValuePath(target)
+	return path
+}
+
+// copyValuePath returns the root identifier of a chain of field selections and
+// index expressions and the chain's path from the root outward, with "[]"
+// for any element.
+func copyValuePath(expression ast.Expr) (*ast.Ident, []string) {
+	var path []string
+	for {
+		switch current := ast.Unparen(expression).(type) {
+		case *ast.SelectorExpr:
+			path = append([]string{current.Sel.Name}, path...)
+			expression = current.X
+		case *ast.IndexExpr:
+			path = append([]string{"[]"}, path...)
+			expression = current.X
+		case *ast.Ident:
+			return current, path
+		default:
+			return nil, nil
+		}
+	}
+}
+
+// overlappingPaths reports whether a read of path read can observe a write
+// of path written: one is a prefix of the other, counting "[]" as any
+// element. A bare read has the empty path and observes every write.
+func overlappingPaths(read, written []string) bool {
+	for index := 0; index < len(read) && index < len(written); index++ {
+		if read[index] != written[index] && read[index] != "[]" && written[index] != "[]" {
+			return false
+		}
+	}
+	return true
 }
 
 // writeRoot returns the variable at the root of a field or element write

@@ -476,6 +476,24 @@ func handler(orders map[string]order) func(string) {
 		value.Status = "closed"
 	}
 }
+
+func loopObserved(orders map[string]order, ids []string) {
+	tally := orders["first"]
+	for range ids {
+		if tally.Count > 3 {
+			break
+		}
+		tally.Count++
+	}
+}
+
+func loopWhole(orders map[string]order, ids []string, sink func(order)) {
+	whole := orders["first"]
+	for range ids {
+		sink(whole)
+		whole.Count++
+	}
+}
 `
 	result := runOnePedanticRule(t, "lost-map-value-update", input)
 	assertRuleRanges(
@@ -488,6 +506,8 @@ func handler(orders map[string]order) func(string) {
 			"value.Status",
 			"value.Count",
 			"value.Totals[0]",
+			"current.Count",
+			"total.Count",
 			"item.Count",
 			"value.Status",
 		},
