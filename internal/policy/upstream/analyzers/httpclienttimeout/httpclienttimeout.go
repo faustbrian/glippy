@@ -1,7 +1,12 @@
 // Package httpclienttimeout requires explicit timeout ownership for HTTP clients.
 //
 // Use New or Analyzer to inspect typed http.Client literals, new calls and
-// uninitialized declarations. Missing or constant non-positive Timeout values
+// uninitialized declarations.
+//
+// Glippy diverges from go-analysis v1.4.0 here: an element literal whose
+// http.Client or *http.Client type comes from its enclosing slice, array or
+// map is checked like any other client literal and reported at its opening
+// brace, where upstream panics on its missing type expression. Missing or constant non-positive Timeout values
 // are reported; non-constant expressions are accepted without proving
 // positivity. Later assignments or effective transport/request deadlines are not
 // modeled.
@@ -98,7 +103,13 @@ func New(options Options) (*analysis.Analyzer, error) {
 }
 
 func reportComposite(pass *analysis.Pass, literal *ast.CompositeLit) {
-	if !isHTTPClient(pass.TypesInfo.TypeOf(literal)) {
+	literalType := pass.TypesInfo.TypeOf(literal)
+	// An element literal that omits its type takes it from the enclosing
+	// slice, array or map, where *http.Client elements also elide the &.
+	if pointer, ok := types.Unalias(literalType).(*types.Pointer); ok && literal.Type == nil {
+		literalType = pointer.Elem()
+	}
+	if !isHTTPClient(literalType) {
 		return
 	}
 	var timeout ast.Expr
@@ -115,11 +126,11 @@ func reportComposite(pass *analysis.Pass, literal *ast.CompositeLit) {
 		}
 	}
 	if timeout == nil {
-		pass.Reportf(
-			literal.Type.Pos(),
-			"%s: http.Client must declare a positive Timeout",
-			ruleID,
-		)
+		position := literal.Lbrace
+		if literal.Type != nil {
+			position = literal.Type.Pos()
+		}
+		pass.Reportf(position, "%s: http.Client must declare a positive Timeout", ruleID)
 		return
 	}
 	value := pass.TypesInfo.Types[timeout].Value

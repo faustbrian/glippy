@@ -294,6 +294,12 @@ drifts, so any later divergence is a deliberate, reviewed change. Upstream
 `analysistest` fixtures move with their analyzers byte for byte and must pass
 unchanged.
 
+Reviewed divergences since the port: `http/client-timeout` checks element
+literals whose `http.Client` or `*http.Client` type comes from an enclosing
+slice, array or map and reports them at their opening brace, where go-analysis
+v1.4.0 panics on the missing type expression. Its new fixture records the
+cases, and the upstream fixtures still pass unchanged.
+
 Reason: identical code over an identical pass is the lowest-risk route to
 identical findings. A rewrite onto native facts would make every finding a new
 claim that must be re-proven. Importing the go-analysis module as a

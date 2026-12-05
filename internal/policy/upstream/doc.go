@@ -13,8 +13,9 @@
 // edit of the manifest. A digest is upstream's unless the file diverges: a
 // diverged analyzer records its own digest and states the divergence in its
 // package documentation, and a fixture that exercises the divergence is
-// Glippy's own. nodefaulthttp diverges, with its fixture checked.go, so
-// porting it from upstream again would undo the divergence.
+// Glippy's own. nodefaulthttp diverges, with its fixture checked.go, and
+// httpclienttimeout, with its fixture elements.go, so porting either from
+// upstream again would undo its divergence.
 // The port checks the upstream directory against the recorded go.sum hash.
 //
 // Port more packages from a go-analysis v1.4.0 module directory with:
