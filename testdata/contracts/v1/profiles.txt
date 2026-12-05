@@ -254,6 +254,7 @@ rule http-error-without-return: warn (profile strict)
 rule http-response-before-error: warn (profile strict)
 rule http-response-body-not-closed: warn (profile strict)
 rule http-response-body-used-after-close: warn (profile strict)
+rule http-server-timeout: warn (profile strict)
 rule http-status-literal: warn (profile strict)
   option allowed-codes=["200", "400", "404", "500"]
 rule identical-branches: warn (profile strict)
@@ -403,8 +404,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/192
-type errors: enabled rules eligible=5/192
+generated files: readable; writes refused; enabled rules eligible=0/193
+type errors: enabled rules eligible=5/193
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -488,6 +489,7 @@ rule http-error-without-return: warn (profile pedantic)
 rule http-response-before-error: warn (profile pedantic)
 rule http-response-body-not-closed: warn (profile pedantic)
 rule http-response-body-used-after-close: warn (profile pedantic)
+rule http-server-timeout: warn (profile pedantic)
 rule http-status-literal: warn (profile pedantic)
   option allowed-codes=["200", "400", "404", "500"]
 rule identical-branches: warn (profile pedantic)
@@ -658,8 +660,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/220
-type errors: enabled rules eligible=5/220
+generated files: readable; writes refused; enabled rules eligible=0/221
+type errors: enabled rules eligible=5/221
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
