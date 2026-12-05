@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -34,6 +35,56 @@ func TestInvalidDirectiveReportsInvalidGoDebugPackage(t *testing.T) {
 	input := "//go:debug panicnil=1\npackage sample\n\nfunc run() {}\n"
 	result := runAdoptionSyntaxRule(t, "invalid-directive", input)
 	assertSingleSyntaxDiagnostic(t, result, input, "invalid-directive", "//go:debug")
+}
+
+func TestInvalidDirectiveReportsSpacedDirectives(t *testing.T) {
+	t.Parallel()
+
+	// Staticcheck's SA9009 test data, with its expectation markers removed.
+	input := "package pkg\n\n" +
+		"import _ \"unsafe\" // go:linkname\n\n" +
+		"// go:linkname bad1 foo.Bad1\nfunc bad1() {\n}\n\n" +
+		"//\tgo:foobar sdlkfjlaksdj\nfunc bad2() {\n}\n\n" +
+		"/* go:foobar 1234*/\nfunc bad3() {\n}\n\n" +
+		"/*\tgo:foobar 4321*/\nfunc bad4() {\n}\n\n" +
+		" //go:linkname good1 good.One\nfunc good1() {\n}\n\n" +
+		"\t//go:foobar blahblah\nfunc good2() {\n}\n\n" +
+		" /*go:foobar asdf*/\nfunc good3() {\n}\n\n" +
+		"\t/*go:foobar asdf*/\nfunc good4() {\n}\n\n" +
+		"// go: probably just talking about Go\nfunc good5() {\n}\n\n" +
+		"// go:Upper is not a directive name\nfunc good6() {\n}\n\n" +
+		"func good7() {\n\t// go:noinline inside a body is indented\n}\n\n" +
+		"//go:noinline\nfunc good8() {\n}\n\n" +
+		"// The rule names directives such as\n// go:generate.\nfunc good9() {\n}\n\n" +
+		"// go:nosplit\nfunc bad5() {\n}\n"
+	result := runAdoptionSyntaxRule(t, "invalid-directive", input)
+	want := []string{
+		"// go:linkname bad1 foo.Bad1",
+		"//\tgo:foobar sdlkfjlaksdj",
+		"// go:nosplit",
+	}
+	if len(result.Diagnostics) != len(want) {
+		t.Fatalf("invalid-directive result = %#v", result)
+	}
+	for index, diagnostic := range result.Diagnostics {
+		text := input[diagnostic.Range.Start:diagnostic.Range.End]
+		if text != want[index] ||
+			diagnostic.RuleID != "invalid-directive" ||
+			diagnostic.MessageKey != "ineffectual-directive" ||
+			diagnostic.Message !=
+				"ineffectual compiler directive due to whitespace after //: " +
+					strconv.Quote(want[index]) ||
+			diagnostic.Help !=
+				"https://pkg.go.dev/cmd/compile#hdr-Compiler_Directives" ||
+			len(diagnostic.Fixes) != 0 {
+			t.Fatalf(
+				"invalid-directive diagnostic %d = %#v (%q)",
+				index,
+				diagnostic,
+				text,
+			)
+		}
+	}
 }
 
 func TestInvalidTestSignatureReportsGenericTestFunction(t *testing.T) {

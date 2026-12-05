@@ -57,6 +57,7 @@ the documented compatibility policy.
 - [discarded-pure-result](#discarded-pure-result)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [double-negation](#double-negation)
+- [duplicate-build-constraint](#duplicate-build-constraint)
 - [duplicate-condition](#duplicate-condition)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [duration-unit-suffix](#duration-unit-suffix)
@@ -2993,6 +2994,64 @@ if !!ready {
 
 ```go
 if !ready {
+```
+
+## duplicate-build-constraint
+
+detects legacy // +build lines that repeat an earlier line
+
+Every legacy // +build line in a file header must hold for the file to build, and the terms on one
+line are alternatives, so their order does not matter. A line with the same terms as an earlier line
+adds nothing; it usually comes from a merge or a copy that was meant to state a different
+constraint. Staticcheck SA4019 reports the same repetition.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `correctness`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only // +build line comments before the package clause and its doc comment are compared; the go
+  command ignores +build text in block comments, and a repeated //go:build line is a build error
+  that invalid-build-constraint reports.
+- Lines are compared as sets of terms, so // +build linux,amd64 and // +build amd64,linux count as
+  different, as in Staticcheck.
+- Each repeating line is reported once, at that line, rather than once per pair as Staticcheck does.
+- No fix is offered because the repeated line may have been meant to state a different constraint.
+
+### Example: State each constraint once
+
+**Incorrect**
+
+```go
+// +build linux darwin
+// +build darwin linux
+
+package sample
+```
+
+**Correct**
+
+```go
+// +build linux darwin
+
+package sample
 ```
 
 ## duplicate-condition
@@ -6083,7 +6142,9 @@ detects invalid placement or use of Go toolchain directives
 
 Known Go toolchain directives have placement and package contracts that determine whether the
 toolchain honors them. Glippy adapts the standard directive analyzer so invalid //go:debug
-directives are reported through the shared syntax pipeline.
+directives are reported through the shared syntax pipeline. A line comment in the first column that
+would be a directive except for whitespace after //, such as // go:linkname, is reported too,
+because the toolchain ignores it, as in Staticcheck SA9009.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -6109,6 +6170,11 @@ None.
 
 - The upstream analyzer currently validates known //go:debug contracts and intentionally leaves
   unknown future directives alone.
+- A spaced directive is recognized only in a line comment that starts in the first column and
+  continues with a lowercase directive name ended by whitespace or the end of the comment, so
+  indented comments, block comments, and prose such as // go: is fast or a wrapped line //
+  go:generate. are not reported; Staticcheck reports the wrapped line. Prose that wraps to start a
+  line with a directive name and a space, such as // go:embed patterns, is reported.
 - The syntax-tier adapter checks discovered Go files independently; directives in non-Go package
   files are not yet inspected.
 
@@ -6126,6 +6192,22 @@ package library
 ```go
 //go:debug panicnil=1
 package main
+```
+
+### Example: Write directives without a space after the slashes
+
+**Incorrect**
+
+```go
+// go:noinline
+func slow() {}
+```
+
+**Correct**
+
+```go
+//go:noinline
+func slow() {}
 ```
 
 ## invalid-listen-address

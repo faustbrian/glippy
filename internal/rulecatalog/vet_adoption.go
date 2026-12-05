@@ -1,6 +1,11 @@
 package rulecatalog
 
 import (
+	"fmt"
+	"go/token"
+	"strings"
+
+	goanalysis "golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/buildtag"
 	"golang.org/x/tools/go/analysis/passes/directive"
 	"golang.org/x/tools/go/analysis/passes/sigchanyzer"
@@ -42,11 +47,11 @@ func invalidBuildConstraintRule() (rules.Rule, error) {
 
 func invalidDirectiveRule() (rules.Rule, error) {
 	return adaptStandardAnalyzer(
-		directive.Analyzer,
+		directiveAnalyzer(),
 		rules.Metadata{
 			ID: "invalid-directive",
 			Summary: "detects invalid placement or use of Go toolchain directives",
-			Documentation: "Known Go toolchain directives have placement and package contracts that determine whether the toolchain honors them. Glippy adapts the standard directive analyzer so invalid //go:debug directives are reported through the shared syntax pipeline.",
+			Documentation: "Known Go toolchain directives have placement and package contracts that determine whether the toolchain honors them. Glippy adapts the standard directive analyzer so invalid //go:debug directives are reported through the shared syntax pipeline. A line comment in the first column that would be a directive except for whitespace after //, such as // go:linkname, is reported too, because the toolchain ignores it, as in Staticcheck SA9009.",
 			DefaultSeverity: rules.SeverityWarn,
 			Presets: []rules.Preset{rules.PresetCorrectness},
 			MinimumGoVersion: "1.25",
@@ -55,6 +60,7 @@ func invalidDirectiveRule() (rules.Rule, error) {
 			Categories: []rules.Category{rules.CategoryCorrectness},
 			KnownLimitations: []string{
 				"The upstream analyzer currently validates known //go:debug contracts and intentionally leaves unknown future directives alone.",
+				"A spaced directive is recognized only in a line comment that starts in the first column and continues with a lowercase directive name ended by whitespace or the end of the comment, so indented comments, block comments, and prose such as // go: is fast or a wrapped line // go:generate. are not reported; Staticcheck reports the wrapped line. Prose that wraps to start a line with a directive name and a space, such as // go:embed patterns, is reported.",
 				"The syntax-tier adapter checks discovered Go files independently; directives in non-Go package files are not yet inspected.",
 			},
 			Examples: []rules.Example{
@@ -62,6 +68,11 @@ func invalidDirectiveRule() (rules.Rule, error) {
 					Title: "Use go:debug only where the toolchain accepts it",
 					Incorrect: "//go:debug panicnil=1\npackage library",
 					Correct: "//go:debug panicnil=1\npackage main",
+				},
+				{
+					Title: "Write directives without a space after the slashes",
+					Incorrect: "// go:noinline\nfunc slow() {}",
+					Correct: "//go:noinline\nfunc slow() {}",
 				},
 			},
 		},
@@ -165,4 +176,72 @@ func standardLibraryVersionRule() (rules.Rule, error) {
 		},
 		nil,
 	)
+}
+
+// directiveAnalyzer runs the standard directive analyzer and also reports
+// line comments that the toolchain ignores as directives because of the
+// whitespace after //.
+func directiveAnalyzer() *goanalysis.Analyzer {
+	return &goanalysis.Analyzer{
+		Name: directive.Analyzer.Name,
+		Doc: directive.Analyzer.Doc,
+		URL: directive.Analyzer.URL,
+		Requires: directive.Analyzer.Requires,
+		Run: func(pass *goanalysis.Pass) (any, error) {
+			result, err := directive.Analyzer.Run(pass)
+			if err != nil {
+				return nil, err
+			}
+			reportSpacedDirectives(pass)
+			return result, nil
+		},
+	}
+}
+
+func reportSpacedDirectives(pass *goanalysis.Pass) {
+	for _, file := range pass.Files {
+		for _, group := range file.Comments {
+			for _, comment := range group.List {
+				if !spacedDirective(pass, comment.Text, comment.Pos()) {
+					continue
+				}
+				pass.Report(
+					goanalysis.Diagnostic{
+						Pos: comment.Pos(),
+						End: comment.End(),
+						Category: "ineffectual-directive",
+						URL: "https://pkg.go.dev/cmd/compile#hdr-Compiler_Directives",
+						Message: fmt.Sprintf(
+							"ineffectual compiler directive due to whitespace after //: %q",
+							comment.Text,
+						),
+					},
+				)
+			}
+		}
+	}
+}
+
+func spacedDirective(pass *goanalysis.Pass, text string, position token.Pos) bool {
+	body, ok := strings.CutPrefix(text, "//")
+	if !ok || pass.Fset.PositionFor(position, false).Column != 1 {
+		return false
+	}
+	trimmed := strings.TrimLeft(body, " \t")
+	if len(trimmed) == len(body) {
+		return false
+	}
+	rest, ok := strings.CutPrefix(trimmed, "go:")
+	if !ok || rest == "" || rest[0] < 'a' || rest[0] > 'z' {
+		return false
+	}
+	// A directive name ends at whitespace or the end of the comment, so
+	// wrapped prose such as "// go:generate." is not reported.
+	end := strings.IndexFunc(
+		rest,
+		func(r rune) bool {
+			return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_'
+		},
+	)
+	return end < 0 || rest[end] == ' ' || rest[end] == '\t'
 }
