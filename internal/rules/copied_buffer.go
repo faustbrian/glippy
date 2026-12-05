@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 )
 
@@ -18,7 +19,7 @@ func (copiedBufferRule) Metadata() Metadata {
 	return Metadata{
 		ID: "copied-buffer",
 		Summary: "detects strings.Builder and bytes.Buffer values copied by value",
-		Documentation: "A strings.Builder records its own address on first use and panics when a copy of it is written to. A bytes.Buffer is not documented as unsafe to copy, but a copy shares its backing array with the original, so when both are used afterwards, writes through one can overwrite or truncate what the other holds. go vet's copylocks check, which Glippy adapts as copied-lock, covers sync types and noCopy values but not these two. The rule reports these copy sites, including through structs and arrays that hold one by value: the right-hand side of an assignment or declaration to a non-blank target, call arguments except to builtins other than append and to conversions, returns except a local bytes.Buffer returned as a move, sends, composite literal elements, range values, and value receivers and parameters. Pass and store a pointer instead.",
+		Documentation: "A strings.Builder records its own address on first use and panics when a copy of it is written to. A bytes.Buffer is not documented as unsafe to copy, but a copy shares its backing array with the original, so when both are used afterwards, writes through one can overwrite or truncate what the other holds. go vet's copylocks check, which Glippy adapts as copied-lock, covers sync types and noCopy values but not these two. The rule reports these copy sites, including through structs and arrays that hold one by value: the right-hand side of an assignment or declaration to a non-blank target, call arguments except to builtins other than append and to conversions, returns except a value holding only a bytes.Buffer returned from the function's own local or parameter as a move, sends, composite literal elements, range values, variables a three-clause for loop declares, which Go 1.22 copies on every iteration, and value receivers and parameters. Pass and store a pointer instead.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -90,10 +91,40 @@ func (copiedBufferRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, e
 			report(field.Type, info.TypeOf(field.Type), verb)
 		}
 	}
+	functions := make([]ast.Node, 0)
+	stack := make([]ast.Node, 0)
 	ast.Inspect(
 		file,
 		func(node ast.Node) bool {
+			if node == nil {
+				popped := stack[len(stack) - 1]
+				stack = stack[:len(stack) - 1]
+				if len(functions) != 0 && functions[len(functions) - 1] == popped {
+					functions = functions[:len(functions) - 1]
+				}
+				return true
+			}
+			stack = append(stack, node)
+			switch node.(type) {
+			case *ast.FuncDecl, *ast.FuncLit:
+				functions = append(functions, node)
+			}
 			switch value := node.(type) {
+			case *ast.ForStmt:
+				// Since Go 1.22 each iteration gets its own copy of a
+				// variable the loop's init statement declares.
+				if init, ok := value.Init.(*ast.AssignStmt);
+					ok && init.Tok == token.DEFINE {
+					for _, target := range init.Lhs {
+						if !isBlank(target) {
+							report(
+								target,
+								info.TypeOf(target),
+								"this loop variable, copied on every iteration,",
+							)
+						}
+					}
+				}
 			case *ast.FuncDecl:
 				fields(value.Recv, "this receiver")
 				fields(value.Type.Params, "this parameter")
@@ -102,7 +133,7 @@ func (copiedBufferRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, e
 			case *ast.AssignStmt:
 				if len(value.Lhs) == len(value.Rhs) {
 					for index, right := range value.Rhs {
-						if !copiedBufferBlank(value.Lhs[index]) {
+						if !isBlank(value.Lhs[index]) {
 							copied(right, "this assignment")
 						}
 					}
@@ -128,12 +159,17 @@ func (copiedBufferRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, e
 				for _, result := range value.Results {
 					// Returning a local bytes.Buffer moves it: the function's
 					// copy is not used again, so nothing shares its array.
-					if copiedBufferLocal(info, result) &&
-						copiedBufferHeld(
+					if len(functions) != 0 &&
+						copiedBufferLocal(
+							info,
+							result,
+							functions[len(functions) - 1],
+						) &&
+						!copiedBufferHolds(
 							info.TypeOf(result),
+							"strings.Builder",
 							make(map[types.Type]bool),
-						) ==
-							"bytes.Buffer" {
+						) {
 						continue
 					}
 					copied(result, "this return")
@@ -168,13 +204,6 @@ func (copiedBufferRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, e
 	return findings, nil
 }
 
-// copiedBufferBlank reports whether an assignment target is the blank
-// identifier, which discards the value without keeping a copy.
-func copiedBufferBlank(target ast.Expr) bool {
-	identifier, ok := ast.Unparen(target).(*ast.Ident)
-	return ok && identifier.Name == "_"
-}
-
 // copiedBufferSource reports whether evaluating an expression copies an
 // existing value rather than producing a new one.
 func copiedBufferSource(expression ast.Expr) bool {
@@ -189,18 +218,58 @@ func copiedBufferSource(expression ast.Expr) bool {
 	return false
 }
 
-// copiedBufferLocal reports whether an expression is a variable declared in a
-// function, a local or a parameter.
-func copiedBufferLocal(info *types.Info, expression ast.Expr) bool {
+// copiedBufferLocal reports whether an expression is a variable of the
+// function itself, a local or a parameter, not one captured from an
+// enclosing function.
+func copiedBufferLocal(info *types.Info, expression ast.Expr, function ast.Node) bool {
 	identifier, _ := ast.Unparen(expression).(*ast.Ident)
 	if identifier == nil {
 		return false
 	}
 	variable, _ := info.Uses[identifier].(*types.Var)
-	return variable != nil &&
-		!variable.IsField() &&
-		variable.Pkg() != nil &&
-		variable.Parent() != variable.Pkg().Scope()
+	if variable == nil || variable.IsField() {
+		return false
+	}
+	var signature *ast.FuncType
+	switch value := function.(type) {
+	case *ast.FuncDecl:
+		signature = value.Type
+	case *ast.FuncLit:
+		signature = value.Type
+	}
+	own := info.Scopes[signature]
+	for scope := variable.Parent(); scope != nil; scope = scope.Parent() {
+		if scope == own {
+			return true
+		}
+	}
+	return false
+}
+
+// copiedBufferHolds reports whether a value of the type holds the named
+// type by value anywhere, through struct fields and array elements.
+func copiedBufferHolds(type_ types.Type, name string, seen map[types.Type]bool) bool {
+	if type_ == nil || seen[type_] {
+		return false
+	}
+	seen[type_] = true
+	if named, ok := types.Unalias(type_).(*types.Named);
+		ok &&
+			named.Obj().Pkg() != nil &&
+			named.Obj().Pkg().Path() + "." + named.Obj().Name() == name {
+		return true
+	}
+	switch underlying := type_.Underlying().(type) {
+	case *types.Struct:
+		for index := range underlying.NumFields() {
+			if copiedBufferHolds(underlying.Field(index).Type(), name, seen) {
+				return true
+			}
+		}
+	case *types.Array:
+		return underlying.Len() > 0 && copiedBufferHolds(underlying.Elem(), name, seen)
+	}
+	return false
 }
 
 // copiedBufferBuiltin reports calls of builtins that take their operands

@@ -129,6 +129,53 @@ func (h *holder) write(builder *strings.Builder) string {
 	}
 }
 
+func TestCopiedBufferReportsLoopVariablesAndSharedReturns(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"bytes"
+	"strings"
+)
+
+type both struct {
+	buffer  bytes.Buffer
+	builder strings.Builder
+}
+
+func loop(n int) {
+	for out := (strings.Builder{}); out.Len() < n; out.WriteString("x") { //@ diag loop variable
+	}
+}
+
+func captured() func() bytes.Buffer {
+	var shared bytes.Buffer
+	return func() bytes.Buffer {
+		return shared //@ diag captured buffer is not this function's own
+	}
+}
+
+func mixed() both {
+	var value both
+	return value //@ diag holds a builder too
+}
+
+func moved() bytes.Buffer {
+	var local bytes.Buffer
+	return local
+}
+`
+	got, want, messages := runAnnotatedRule(
+		t,
+		"copied-buffer",
+		map[string]string{"sample.go": input},
+	)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("copied-buffer lines = %v, want %v (%v)", got, want, messages)
+	}
+}
+
 func TestCopiedBufferMetadata(t *testing.T) {
 	t.Parallel()
 

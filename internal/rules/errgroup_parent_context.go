@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"strings"
 )
 
 type errgroupParentContextRule struct{}
@@ -19,7 +20,7 @@ func (errgroupParentContextRule) Metadata() Metadata {
 	return Metadata{
 		ID: "errgroup-parent-context",
 		Summary: "detects errgroup.WithContext closures that use the parent context",
-		Documentation: "errgroup.WithContext returns a group and a derived context that is canceled as soon as one of the group's functions returns an error. A function passed to the group's Go or TryGo that keeps using the parent context instead of the derived one is never told that a sibling failed, so it keeps working until it finishes on its own and the group's cancellation does nothing. Use the context WithContext returned inside the group's functions.",
+		Documentation: "errgroup.WithContext returns a group and a derived context that is canceled as soon as one of the group's functions returns an error. A function passed to the group's Go or TryGo that keeps using the parent context instead of the derived one is never told that a sibling failed, so it keeps working until it finishes on its own and the group's cancellation does nothing. Use the context WithContext returned inside the group's functions, and context.WithoutCancel of it for cleanup that must outlive the cancellation.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -30,7 +31,7 @@ func (errgroupParentContextRule) Metadata() Metadata {
 			"Only a group and context defined together by golang.org/x/sync/errgroup.WithContext in one assignment, with a parent context held in a variable, are followed; a group stored in a field or passed to another function is not.",
 			"Only function literals passed directly to the group's Go or TryGo are inspected; a named function or a function value is not.",
 			"A group whose derived context is discarded with the blank identifier is not reported, because no group context is in scope to use instead.",
-			"Uses of the parent after the closure receives from the derived context's Done channel, in source order, are cleanup that must outlive the cancellation and are not reported; any other use of the parent variable inside the closure is, including one wrapped on purpose, such as context.WithoutCancel(ctx), which needs a reasoned suppression.",
+			"Cleanup that has to outlive the group's cancellation is exempt: the rest of a select case that receives from the Done channel of the group's context or a context derived from it, the statements after such a receive in the same block, deferred calls, and a parent passed straight to context.WithoutCancel. Each nested function literal is checked on its own. Any other use of the parent inside the closure is reported.",
 			"The parent is the variable passed to WithContext; a parent reassigned after the call, or another variable holding the same context, is not tracked, and the var g, groupCtx = errgroup.WithContext(ctx) declaration form is not recognized.",
 		},
 		Examples: []Example{
@@ -85,6 +86,7 @@ func (errgroupParentContextRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 	if len(groups) == 0 {
 		return nil, nil
 	}
+	derived := errgroupDerivedContexts(info, file, groups)
 	findings := make([]Finding, 0)
 	reported := make(map[*ast.Ident]bool)
 	var walkErr error
@@ -115,31 +117,19 @@ func (errgroupParentContextRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 			if !ok {
 				return true
 			}
-			// Cleanup that runs after the closure waited for the group's
-			// cancellation needs a context that is not canceled, so uses of
-			// the parent after a receive from the derived Done are intended.
-			cancelled := false
-			ast.Inspect(
-				literal.Body,
-				func(inner ast.Node) bool {
-					if walkErr != nil || cancelled {
-						return false
-					}
-					if errgroupDoneReceive(info, inner, binding.derived) {
-						cancelled = true
-						return false
-					}
-					identifier, ok := inner.(*ast.Ident)
-					if !ok ||
-						info.Uses[identifier] != binding.parent ||
-						reported[identifier] {
-						return true
+			errgroupCheck{
+				info: info,
+				binding: binding,
+				derived: derived,
+				report: func(identifier *ast.Ident) {
+					if walkErr != nil || reported[identifier] {
+						return
 					}
 					reported[identifier] = true
 					range_, err := ctx.Range(identifier)
 					if err != nil {
 						walkErr = err
-						return false
+						return
 					}
 					findings = append(
 						findings,
@@ -151,15 +141,14 @@ func (errgroupParentContextRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 							),
 							Range: range_,
 							Help: fmt.Sprintf(
-								"use %s, the context errgroup.WithContext returned; for cleanup that must outlive the group's cancellation, use context.WithoutCancel(%s) or a fresh context",
+								"use %s, the context errgroup.WithContext returned; for cleanup that must outlive the group's cancellation, use context.WithoutCancel(%s)",
 								binding.derived.Name(),
-								binding.parent.Name(),
+								binding.derived.Name(),
 							),
 						},
 					)
-					return true
 				},
-			)
+			}.block(literal.Body.List)
 			return true
 		},
 	)
@@ -169,10 +158,132 @@ func (errgroupParentContextRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 	return findings, nil
 }
 
-// errgroupDoneReceive reports whether a node receives from the derived
-// context's Done channel, as in <-groupCtx.Done().
-func errgroupDoneReceive(info *types.Info, node ast.Node, derived *types.Var) bool {
-	receive, ok := node.(*ast.UnaryExpr)
+// errgroupCheck reports uses of a group's parent context inside one of the
+// group's function literals. Cleanup that has to outlive the group's
+// cancellation is exempt: the rest of a select case that receives from a
+// group-derived context's Done channel, the statements after such a receive
+// in the same block, deferred calls, and a parent passed straight to
+// context.WithoutCancel. Each nested function literal starts afresh.
+type errgroupCheck struct {
+	info *types.Info
+	binding errgroupBinding
+	derived map[*types.Var]bool
+	report func(*ast.Ident)
+}
+
+func (c errgroupCheck) block(statements []ast.Stmt) {
+	for _, statement := range statements {
+		if c.doneReceiveStatement(statement) {
+			return
+		}
+		c.statement(statement)
+	}
+}
+
+func (c errgroupCheck) statement(statement ast.Stmt) {
+	switch value := statement.(type) {
+	case nil:
+	case *ast.DeferStmt:
+	case *ast.BlockStmt:
+		c.block(value.List)
+	case *ast.LabeledStmt:
+		c.statement(value.Stmt)
+	case *ast.IfStmt:
+		c.statement(value.Init)
+		c.expression(value.Cond)
+		c.block(value.Body.List)
+		c.statement(value.Else)
+	case *ast.ForStmt:
+		c.statement(value.Init)
+		c.expression(value.Cond)
+		c.statement(value.Post)
+		c.block(value.Body.List)
+	case *ast.RangeStmt:
+		c.expression(value.X)
+		c.block(value.Body.List)
+	case *ast.SwitchStmt:
+		c.statement(value.Init)
+		c.expression(value.Tag)
+		for _, clause := range value.Body.List {
+			for _, expression := range clause.(*ast.CaseClause).List {
+				c.expression(expression)
+			}
+			c.block(clause.(*ast.CaseClause).Body)
+		}
+	case *ast.TypeSwitchStmt:
+		c.statement(value.Init)
+		c.statement(value.Assign)
+		for _, clause := range value.Body.List {
+			c.block(clause.(*ast.CaseClause).Body)
+		}
+	case *ast.SelectStmt:
+		for _, clause := range value.Body.List {
+			communication := clause.(*ast.CommClause)
+			if c.doneReceiveStatement(communication.Comm) {
+				continue
+			}
+			c.statement(communication.Comm)
+			c.block(communication.Body)
+		}
+	default:
+		c.expression(statement)
+	}
+}
+
+// expression reports parent uses in a statement or expression without
+// entering function literals, which are checked on their own.
+func (c errgroupCheck) expression(node ast.Node) {
+	if node == nil {
+		return
+	}
+	ast.Inspect(
+		node,
+		func(inner ast.Node) bool {
+			switch value := inner.(type) {
+			case *ast.FuncLit:
+				c.block(value.Body.List)
+				return false
+			case *ast.CallExpr:
+				if errgroupWithoutCancel(c.info, value) {
+					for _, argument := range value.Args {
+						if identifier, ok := ast.Unparen(
+							argument,
+						).(*ast.Ident);
+							ok &&
+								c.info.Uses[identifier] ==
+									c.binding.parent {
+							continue
+						}
+						c.expression(argument)
+					}
+					return false
+				}
+			case *ast.Ident:
+				if c.info.Uses[value] == c.binding.parent {
+					c.report(value)
+				}
+			}
+			return true
+		},
+	)
+}
+
+// doneReceiveStatement reports whether a statement receives from the Done
+// channel of the group's context or a context derived from it, as in
+// <-groupCtx.Done() or v, ok := <-innerCtx.Done().
+func (c errgroupCheck) doneReceiveStatement(statement ast.Stmt) bool {
+	var expression ast.Expr
+	switch value := statement.(type) {
+	case *ast.ExprStmt:
+		expression = value.X
+	case *ast.AssignStmt:
+		if len(value.Rhs) == 1 {
+			expression = value.Rhs[0]
+		}
+	default:
+		return false
+	}
+	receive, ok := ast.Unparen(expression).(*ast.UnaryExpr)
 	if !ok || receive.Op != token.ARROW {
 		return false
 	}
@@ -185,7 +296,102 @@ func errgroupDoneReceive(info *types.Info, node ast.Node, derived *types.Var) bo
 		return false
 	}
 	base, _ := ast.Unparen(selector.X).(*ast.Ident)
-	return base != nil && info.Uses[base] == derived
+	if base == nil {
+		return false
+	}
+	variable, _ := c.info.Uses[base].(*types.Var)
+	return variable != nil && c.derived[variable]
+}
+
+// errgroupDerivedContexts returns the groups' derived contexts and every
+// context the file derives from one of them, through errgroup.WithContext or
+// a context.With function.
+func errgroupDerivedContexts(
+	info *types.Info,
+	file *ast.File,
+	groups map[*types.Var]errgroupBinding,
+) map[*types.Var]bool {
+	derived := make(map[*types.Var]bool)
+	for _, binding := range groups {
+		derived[binding.derived] = true
+	}
+	for changed := true; changed; {
+		changed = false
+		ast.Inspect(
+			file,
+			func(node ast.Node) bool {
+				assign, ok := node.(*ast.AssignStmt)
+				if !ok || len(assign.Rhs) != 1 {
+					return true
+				}
+				call, ok := ast.Unparen(assign.Rhs[0]).(*ast.CallExpr)
+				if !ok ||
+					len(call.Args) == 0 ||
+					!errgroupContextConstructor(info, call) {
+					return true
+				}
+				source, _ := ast.Unparen(call.Args[0]).(*ast.Ident)
+				if source == nil {
+					return true
+				}
+				if variable, _ := info.Uses[source].(*types.Var);
+					variable == nil || !derived[variable] {
+					return true
+				}
+				for _, target := range assign.Lhs {
+					variable := errgroupAssignedVar(info, target)
+					if variable != nil &&
+						errgroupContextType(variable.Type()) &&
+						!derived[variable] {
+						derived[variable] = true
+						changed = true
+					}
+				}
+				return true
+			},
+		)
+	}
+	return derived
+}
+
+// errgroupContextConstructor reports whether a call is errgroup.WithContext
+// or a context package function that derives a cancellable context.
+func errgroupContextConstructor(info *types.Info, call *ast.CallExpr) bool {
+	if errgroupWithContext(info, call) {
+		return true
+	}
+	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	function, _ := info.Uses[selector.Sel].(*types.Func)
+	return function != nil &&
+		function.Pkg() != nil &&
+		function.Pkg().Path() == "context" &&
+		strings.HasPrefix(function.Name(), "With") &&
+		function.Name() != "WithoutCancel" &&
+		function.Name() != "WithValue"
+}
+
+// errgroupWithoutCancel reports whether a call is context.WithoutCancel.
+func errgroupWithoutCancel(info *types.Info, call *ast.CallExpr) bool {
+	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	function, _ := info.Uses[selector.Sel].(*types.Func)
+	return function != nil &&
+		function.Pkg() != nil &&
+		function.Pkg().Path() == "context" &&
+		function.Name() == "WithoutCancel"
+}
+
+func errgroupContextType(type_ types.Type) bool {
+	named, _ := types.Unalias(type_).(*types.Named)
+	return named != nil &&
+		named.Obj().Pkg() != nil &&
+		named.Obj().Pkg().Path() == "context" &&
+		named.Obj().Name() == "Context"
 }
 
 // errgroupWithContext reports whether a call is errgroup.WithContext from

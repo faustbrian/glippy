@@ -37,10 +37,14 @@ elements, at these sites:
 - a call argument, including variadic and interface arguments, except to
   builtins other than `append`, to `unsafe.Sizeof`, `Offsetof` and
   `Alignof`, and to conversions;
-- a returned value, except a local or parameter `bytes.Buffer` returned
-  as a move;
+- a returned value, except a move: a local or parameter of the returning
+  function itself, whose type holds a `bytes.Buffer` and no
+  `strings.Builder`;
 - a sent value and a composite literal element;
 - a range value variable;
+- a variable a three-clause `for` statement declares, which Go 1.22 and
+  later copy into each iteration, so a `strings.Builder` there panics on
+  its second iteration;
 - a value receiver or parameter declaration.
 
 Only expressions that read an existing value count as copies: identifiers,

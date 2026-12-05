@@ -35,35 +35,58 @@ The rule finds an assignment of two variables from
 `golang.org/x/sync/errgroup.WithContext(parent)`, with `:=` or `=`, where
 `parent` is a variable and the derived context is not the blank identifier.
 Inside every function literal passed directly to that group's `Go` or
-`TryGo`, it reports each use of the `parent` variable, once even when
-groups nest, until the literal receives from the derived context's `Done`
-channel. After that receive the function is doing cleanup that has to
-outlive the cancellation, and a use of the parent there is intended. The
-help names the derived context for the group's work and
-`context.WithoutCancel(parent)` or a fresh context for such cleanup.
+`TryGo`, it reports each use of the `parent` variable once, even when
+groups nest.
+
+Cleanup that has to outlive the group's cancellation is exempt:
+
+- the rest of a select case that receives from the `Done` channel of the
+  group's context, or of a context derived from it through
+  `errgroup.WithContext` or a `context.With` function;
+- the statements after such a receive in the same block;
+- deferred calls and deferred function literals;
+- a parent passed straight to `context.WithoutCancel`.
+
+Each nested function literal is checked on its own. A receive inside a
+nested goroutine doesn't exempt the function that starts it. The help names
+the derived context for the group's work, and `context.WithoutCancel` of
+the derived context for cleanup, which the rule doesn't report.
 
 ## Near Misses
 
-Each has a fixture and does not report: the derived context used in the
-closure, a use of the parent outside the closure, a closure that shadows the
-parent with the derived context, a derived context discarded with `_`, a
-zero `errgroup.Group` without `WithContext`, a look-alike `Go` method on
-another type, a named function value passed to `Go`, and a group derived
-from `context.Background()` while an unrelated `ctx` is in scope. Further
-fixtures cover cleanup after `<-groupCtx.Done()`, and
-`group, ctx := errgroup.WithContext(ctx)` both at function level, where it
-reuses the parameter, and in a nested block, where it shadows it.
+Each has a fixture and does not report:
+
+- the derived context used in the closure, and a use of the parent outside
+  the closure;
+- a closure that shadows the parent with the derived context;
+- a derived context discarded with `_`, and a zero `errgroup.Group`
+  without `WithContext`;
+- a look-alike `Go` method on another type, and a named function value
+  passed to `Go`;
+- a group derived from `context.Background()` while an unrelated `ctx` is
+  in scope;
+- `group, ctx := errgroup.WithContext(ctx)`, both at function level, where
+  it reuses the parameter, and in a nested block, where it shadows it;
+- cleanup after `<-groupCtx.Done()`, in the done case of a select written
+  before or after the work case, and after a receive on a nested group's
+  context;
+- `defer release(ctx, lease)`, `defer func() { release(ctx, lease) }()`,
+  and `context.WithoutCancel(ctx)`.
+
+The positive fixtures cover the work case of a select in both case orders,
+and a closure whose nested goroutine waits on `groupCtx.Done()` but which
+itself uses the parent. A test asserts the help text.
 
 ## False-Positive Boundary
 
 Inside the contract a use of the parent ignores the group's cancellation.
-The one intentional case is detaching work on purpose, such as
-`context.WithoutCancel(ctx)` for an audit write that must finish; it is
-still reported and needs a reasoned suppression. Groups stored in fields,
-passed to helpers, or given named functions are not followed. A parent
-reassigned after the call, another variable holding the same context, and
-the `var group, groupCtx = errgroup.WithContext(ctx)` declaration form are
-not tracked either, so the rule misses those rather than guessing.
+Detached work that doesn't follow one of the exempt shapes, such as an
+audit write before the closure waits on the group, is still reported and
+needs a reasoned suppression. Groups stored in fields, passed to helpers,
+or given named functions are not followed. A parent reassigned after the
+call, another variable holding the same context, and the
+`var group, groupCtx = errgroup.WithContext(ctx)` declaration form are not
+tracked either, so the rule misses those rather than guessing.
 
 ## Preset
 

@@ -2266,8 +2266,10 @@ other holds. go vet's copylocks check, which Glippy adapts as copied-lock, cover
 noCopy values but not these two. The rule reports these copy sites, including through structs and
 arrays that hold one by value: the right-hand side of an assignment or declaration to a non-blank
 target, call arguments except to builtins other than append and to conversions, returns except a
-local bytes.Buffer returned as a move, sends, composite literal elements, range values, and value
-receivers and parameters. Pass and store a pointer instead.
+value holding only a bytes.Buffer returned from the function's own local or parameter as a move,
+sends, composite literal elements, range values, variables a three-clause for loop declares, which
+Go 1.22 copies on every iteration, and value receivers and parameters. Pass and store a pointer
+instead.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -3822,7 +3824,8 @@ errgroup.WithContext returns a group and a derived context that is canceled as s
 group's functions returns an error. A function passed to the group's Go or TryGo that keeps using
 the parent context instead of the derived one is never told that a sibling failed, so it keeps
 working until it finishes on its own and the group's cancellation does nothing. Use the context
-WithContext returned inside the group's functions.
+WithContext returned inside the group's functions, and context.WithoutCancel of it for cleanup that
+must outlive the cancellation.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -3853,10 +3856,11 @@ None.
   or a function value is not.
 - A group whose derived context is discarded with the blank identifier is not reported, because no
   group context is in scope to use instead.
-- Uses of the parent after the closure receives from the derived context's Done channel, in source
-  order, are cleanup that must outlive the cancellation and are not reported; any other use of the
-  parent variable inside the closure is, including one wrapped on purpose, such as
-  context.WithoutCancel(ctx), which needs a reasoned suppression.
+- Cleanup that has to outlive the group's cancellation is exempt: the rest of a select case that
+  receives from the Done channel of the group's context or a context derived from it, the statements
+  after such a receive in the same block, deferred calls, and a parent passed straight to
+  context.WithoutCancel. Each nested function literal is checked on its own. Any other use of the
+  parent inside the closure is reported.
 - The parent is the variable passed to WithContext; a parent reassigned after the call, or another
   variable holding the same context, is not tracked, and the var g, groupCtx =
   errgroup.WithContext(ctx) declaration form is not recognized.

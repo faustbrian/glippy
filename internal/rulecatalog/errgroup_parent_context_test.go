@@ -1,6 +1,7 @@
 package rulecatalog_test
 
 import (
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -192,6 +193,121 @@ func background(ctx context.Context) error {
 	)
 	if len(got) != 0 {
 		t.Fatalf("errgroup-parent-context near misses = %v (%v)", got, messages)
+	}
+}
+
+func TestErrgroupParentContextScopesCleanupExemptions(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"golang.org/x/sync/errgroup"
+)
+
+type Job struct{}
+
+func handle(context.Context, Job) error { return nil }
+
+func release(context.Context, int) {}
+
+func doneFirst(ctx context.Context, jobs <-chan Job) error {
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		for {
+			select {
+			case <-groupCtx.Done():
+				release(ctx, 1)
+				return nil
+			case job := <-jobs:
+				_ = handle(ctx, job) //@ diag job case after the done case
+			}
+		}
+	})
+	return group.Wait()
+}
+
+func jobFirst(ctx context.Context, jobs <-chan Job) error {
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		for {
+			select {
+			case job := <-jobs:
+				_ = handle(ctx, job) //@ diag job case before the done case
+			case <-groupCtx.Done():
+				release(ctx, 1)
+				return nil
+			}
+		}
+	})
+	return group.Wait()
+}
+
+func nestedGoroutine(ctx context.Context) error {
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		go func() {
+			<-groupCtx.Done()
+			release(ctx, 1)
+		}()
+		return handle(ctx, Job{}) //@ diag a nested goroutine's receive doesn't exempt the outer function
+	})
+	return group.Wait()
+}
+
+func deferred(ctx context.Context, lease int) error {
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		defer release(ctx, lease)
+		defer func() { release(ctx, lease) }()
+		return handle(groupCtx, Job{})
+	})
+	return group.Wait()
+}
+
+func detached(ctx context.Context) error {
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		_ = groupCtx
+		return handle(context.WithoutCancel(ctx), Job{})
+	})
+	return group.Wait()
+}
+
+func nestedGroups(ctx context.Context) error {
+	outer, outerCtx := errgroup.WithContext(ctx)
+	outer.Go(func() error {
+		inner, innerCtx := errgroup.WithContext(outerCtx)
+		inner.Go(func() error { return handle(innerCtx, Job{}) })
+		<-innerCtx.Done()
+		release(ctx, 1)
+		return inner.Wait()
+	})
+	return outer.Wait()
+}
+`
+	got, want, messages := runAnnotatedRule(
+		t,
+		"errgroup-parent-context",
+		errgroupFixture(map[string]string{"sample.go": input}),
+	)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("errgroup-parent-context lines = %v, want %v (%v)", got, want, messages)
+	}
+	root := t.TempDir()
+	for name, content := range errgroupFixture(map[string]string{"sample.go": input}) {
+		writeFixture(t, filepath.Join(root, name), content)
+	}
+	result := runOneRulePackages(t, root, "errgroup-parent-context")
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			if diagnostic.Help !=
+				"use groupCtx, the context errgroup.WithContext returned; for cleanup that must outlive the group's cancellation, use context.WithoutCancel(groupCtx)" {
+				t.Fatalf("errgroup-parent-context help = %q", diagnostic.Help)
+			}
+		}
 	}
 }
 
