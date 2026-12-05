@@ -452,8 +452,10 @@ var definitions = []definition{
 		overlaps: "golangci-lint noctx remains authoritative for outbound request context and gosec " +
 			"G114 for HTTP server timeouts; this rule owns explicit http.Client timeout construction.",
 		documentation: "Keyed http.Client literals with a missing or non-positive constant Timeout, " +
-			"new(http.Client), and zero-value client declarations are reported. Construct the client " +
-			"with its timeout; list reviewed streaming packages in http-timeout-exceptions.",
+			"new(http.Client), and zero-value client declarations are reported, including element " +
+			"literals whose http.Client or *http.Client type comes from an enclosing slice, array " +
+			"or map, which go-analysis fails on. Construct the client with its timeout; list " +
+			"reviewed streaming packages in http-timeout-exceptions.",
 		example: rules.Example{
 			Title: "Bound the client",
 			Incorrect: "client := &http.Client{}",
@@ -462,7 +464,7 @@ var definitions = []definition{
 		limitations: []string{
 			"Unkeyed literals are left to go vet; later assignments to Timeout are not modeled.",
 			"Only the exact packages in http-timeout-exceptions are exempt; package trees are not.",
-			"An element literal that omits its http.Client type makes the analyzer fail, as upstream.",
+			"Element literals whose element type is a type parameter are not checked.",
 		},
 	},
 	{
