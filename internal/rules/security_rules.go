@@ -63,7 +63,7 @@ func (tlsInsecureSkipVerifyRule) Metadata() Metadata {
 		[]NodeKind{NodeCompositeLit, NodeAssignStmt},
 		[]string{
 			"Only the constant true is reported; a value read from configuration or a flag is a deliberate choice and is not reported.",
-			"A tls.Config that the same function gives a non-nil VerifyConnection or VerifyPeerCertificate is not reported, whether either setting is made in the literal or by assigning the field. The config is identified by the variable or field chain the literal is bound to with =, :=, or var, or the chain the field is assigned through; a config passed through a call, a slice, or a map is not matched.",
+			"The exemption is syntactic: only a tls.Config literal that sets a non-nil VerifyConnection or VerifyPeerCertificate in the same literal is not reported. A verifier assigned to the field before or after the skip is reported on purpose, because the analysis cannot prove it covers the same config.",
 			"Test files are not reported, because tests commonly talk to httptest servers with self-signed certificates.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -115,26 +115,16 @@ func (tlsInsecureSkipVerifyRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 		if skip == nil {
 			return nil, nil
 		}
-		body := enclosingFunctionBody(ctx.Syntax(), node)
-		if key := boundConfigKey(info, body, node);
-			key != "" && setsVerifier(info, body, key) {
-			return nil, nil
-		}
 		reported = append(reported, skip)
 	case *ast.AssignStmt:
 		if node.Tok != token.ASSIGN || len(node.Lhs) != len(node.Rhs) {
 			return nil, nil
 		}
-		body := enclosingFunctionBody(ctx.Syntax(), node)
 		for index, target := range node.Lhs {
 			selector, ok := ast.Unparen(target).(*ast.SelectorExpr)
 			if !ok ||
 				!isTLSConfigField(info, selector, "InsecureSkipVerify") ||
 				!isConstantTrue(info, node.Rhs[index]) {
-				continue
-			}
-			if key := fieldConfigKey(info, selector);
-				key != "" && setsVerifier(info, body, key) {
 				continue
 			}
 			reported = append(reported, target)
@@ -154,7 +144,7 @@ func (tlsInsecureSkipVerifyRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 				MessageKey: "insecure-skip-verify",
 				Message: "TLS certificate verification is switched off, so any certificate is accepted",
 				Range: range_,
-				Help: "trust the server's certificate authority through RootCAs, or verify the peer in VerifyConnection",
+				Help: "trust the server's certificate authority through RootCAs, set VerifyConnection in the same tls.Config literal, or suppress with the reason",
 			},
 		)
 	}
@@ -198,164 +188,6 @@ func isTLSConfigField(info *types.Info, selector *ast.SelectorExpr, name string)
 	}
 	for index := range structure.NumFields() {
 		if structure.Field(index) == field {
-			return true
-		}
-	}
-	return false
-}
-
-// configKey names the variable or field chain an expression such as
-// config, s.client.TLS, or (*config) refers to, by object identity, or ""
-// when the expression is not such a chain.
-func configKey(info *types.Info, expression ast.Expr) string {
-	switch current := ast.Unparen(expression).(type) {
-	case *ast.Ident:
-		object := info.ObjectOf(current)
-		if object == nil {
-			return ""
-		}
-		return fmt.Sprintf("%p", object)
-	case *ast.StarExpr:
-		return configKey(info, current.X)
-	case *ast.UnaryExpr:
-		if current.Op == token.AND {
-			return configKey(info, current.X)
-		}
-	case *ast.SelectorExpr:
-		selection := info.Selections[current]
-		if selection == nil || selection.Kind() != types.FieldVal {
-			return ""
-		}
-		base := configKey(info, current.X)
-		if base == "" {
-			return ""
-		}
-		return fmt.Sprintf("%s.%v", base, selection.Index())
-	}
-	return ""
-}
-
-// fieldConfigKey names the tls.Config that a field selector such as
-// c.tls.InsecureSkipVerify or a promoted c.InsecureSkipVerify belongs to.
-func fieldConfigKey(info *types.Info, selector *ast.SelectorExpr) string {
-	selection := info.Selections[selector]
-	base := configKey(info, selector.X)
-	if selection == nil || base == "" {
-		return ""
-	}
-	index := selection.Index()
-	if len(index) == 1 {
-		return base
-	}
-	return fmt.Sprintf("%s.%v", base, index[:len(index) - 1])
-}
-
-// boundConfigKey names the chain a tls.Config literal is assigned to with
-// =, :=, or var, through an optional &, or "" when it is not bound.
-func boundConfigKey(info *types.Info, body *ast.BlockStmt, literal *ast.CompositeLit) string {
-	if body == nil {
-		return ""
-	}
-	matches := func(value ast.Expr) bool {
-		value = ast.Unparen(value)
-		if unary, ok := value.(*ast.UnaryExpr); ok && unary.Op == token.AND {
-			value = ast.Unparen(unary.X)
-		}
-		return value == literal
-	}
-	key := ""
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			if key != "" {
-				return false
-			}
-			switch current := node.(type) {
-			case *ast.AssignStmt:
-				if len(current.Lhs) != len(current.Rhs) {
-					return true
-				}
-				for index, value := range current.Rhs {
-					if matches(value) {
-						key = configKey(info, current.Lhs[index])
-					}
-				}
-			case *ast.ValueSpec:
-				if len(current.Names) != len(current.Values) {
-					return true
-				}
-				for index, value := range current.Values {
-					if matches(value) {
-						key = configKey(info, current.Names[index])
-					}
-				}
-			}
-			return key == ""
-		},
-	)
-	return key
-}
-
-// setsVerifier reports whether body gives the tls.Config named by key a
-// non-nil VerifyConnection or VerifyPeerCertificate, by assigning the field
-// or by binding a literal that sets it.
-func setsVerifier(info *types.Info, body *ast.BlockStmt, key string) bool {
-	if body == nil {
-		return false
-	}
-	found := false
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			if found {
-				return false
-			}
-			switch current := node.(type) {
-			case *ast.AssignStmt:
-				if len(current.Lhs) != len(current.Rhs) {
-					return true
-				}
-				for index, target := range current.Lhs {
-					field, ok := ast.Unparen(target).(*ast.SelectorExpr)
-					if ok &&
-						!isNilIdentifier(info, current.Rhs[index]) &&
-						(isTLSConfigField(
-							info,
-							field,
-							"VerifyConnection",
-						) ||
-							isTLSConfigField(
-								info,
-								field,
-								"VerifyPeerCertificate",
-							)) &&
-						fieldConfigKey(info, field) == key {
-						found = true
-					}
-				}
-			case *ast.CompositeLit:
-				if isTLSConfigType(info.TypeOf(current)) &&
-					literalSetsVerifier(info, current) &&
-					boundConfigKey(info, body, current) == key {
-					found = true
-				}
-			}
-			return !found
-		},
-	)
-	return found
-}
-
-func literalSetsVerifier(info *types.Info, literal *ast.CompositeLit) bool {
-	for _, element := range literal.Elts {
-		pair, ok := element.(*ast.KeyValueExpr)
-		if !ok {
-			continue
-		}
-		key, ok := pair.Key.(*ast.Ident)
-		if ok &&
-			(key.Name == "VerifyConnection" || key.Name == "VerifyPeerCertificate") &&
-			!isNilIdentifier(info, pair.Value) {
 			return true
 		}
 	}
