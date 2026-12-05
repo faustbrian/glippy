@@ -185,7 +185,7 @@ func TestMigrateConfigReportsWhatGlippyCannotExpress(t *testing.T) {
 	if !reflect.DeepEqual(
 		migration.Unmigrated,
 		[]string{
-			"api/staticcheck.conf: http_status_code_whitelist differs from its parent, and Glippy rule options apply to the whole module",
+			"api/staticcheck.conf: http_status_code_whitelist differs from the module root's, and Glippy rule options apply to the whole module",
 		},
 	) ||
 		strings.Contains(migration.TOML, "overrides") {
@@ -385,5 +385,62 @@ func TestMigrateConfigReportsUnreadableFiles(t *testing.T) {
 	}
 	if _, err := MigrateConfig(root); err == nil {
 		t.Fatal("MigrateConfig(unreadable) error = nil")
+	}
+}
+
+func TestMigrateConfigComparesStatusCodesWithTheRoot(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeConfig(
+		t,
+		root,
+		"x",
+		"checks = [\"inherit\", \"-ST1013\"]\nhttp_status_code_whitelist = [\"422\"]\n",
+	)
+	writeConfig(t, root, "x/y", "checks = [\"inherit\", \"ST1013\"]\n")
+	migration, err := MigrateConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(
+		migration.Unmigrated,
+		[]string{
+			"x/y/staticcheck.conf: http_status_code_whitelist differs from the module root's, and Glippy rule options apply to the whole module",
+		},
+	) {
+		t.Fatalf("unmigrated = %#v", migration.Unmigrated)
+	}
+}
+
+func TestMigrateConfigReportsChildMixesAndChildOnlyOptions(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeConfig(
+		t,
+		root,
+		"child",
+		"checks = [\"inherit\", \"-S1000\", \"ST1020\", \"ST1021\", \"ST1022\"]\n",
+	)
+	migration, err := MigrateConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(
+		migration.Unmigrated,
+		[]string{
+			"child/staticcheck.conf: elaborate-sleep stays on for S1037 and also reports the disabled S1000",
+		},
+	) {
+		t.Fatalf("unmigrated = %#v", migration.Unmigrated)
+	}
+	if got := ruleLine(t, migration.TOML, "[lint.rules]\n", "exported-api-documentation");
+		got != `"exported-api-documentation" = "off"` ||
+			!strings.Contains(
+				migration.TOML,
+				"[lint.rule-options.\"exported-api-documentation\"]\n",
+			) {
+		t.Fatalf("migration TOML:\n%s", migration.TOML)
 	}
 }

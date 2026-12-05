@@ -61,8 +61,8 @@ Each setting maps as follows:
   ST1022, its options are set so it reports only what those checks report.
 - `http_status_code_whitelist` becomes the `allowed-codes` option of
   `http-status-literal`. Rule options apply to the whole module, so a
-  subdirectory where the rule is on with a different list is reported as
-  not migrated. Entries that are not decimal codes never match, in
+  subdirectory where the rule is on with a list different from the module
+  root's is reported as not migrated. Entries that are not decimal codes never match, in
   Staticcheck too, and are dropped with a note.
 - `initialisms` and `dot_import_whitelist` configure ST1003 and
   ST1001, which Glippy leaves out of scope, so they need no equivalent; the

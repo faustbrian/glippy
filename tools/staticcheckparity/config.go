@@ -213,6 +213,9 @@ func migrateConfig(root string, mapping []Check) (Migration, error) {
 	if !slices.Contains(directories, ".") {
 		directories = append([]string{"."}, directories...)
 	}
+	// Rule options apply to the whole module, so every directory where
+	// http-status-literal is on must allow the root's codes.
+	rootCodes := statusCodes(effective(".").HTTPStatusCodeWhitelist)
 	var overrides strings.Builder
 	var rootStates map[string]bool
 	enabledAnywhere := make(map[string]bool)
@@ -246,14 +249,11 @@ func migrateConfig(root string, mapping []Check) (Migration, error) {
 		}
 		parent := effective(parentDirectory(directory))
 		if states["http-status-literal"] &&
-			!slices.Equal(
-				statusCodes(config.HTTPStatusCodeWhitelist),
-				statusCodes(parent.HTTPStatusCodeWhitelist),
-			) {
+			!slices.Equal(statusCodes(config.HTTPStatusCodeWhitelist), rootCodes) {
 			migration.Unmigrated = append(
 				migration.Unmigrated,
 				label +
-					": http_status_code_whitelist differs from its parent, and Glippy rule options apply to the whole module",
+					": http_status_code_whitelist differs from the module root's, and Glippy rule options apply to the whole module",
 			)
 		}
 		parentStates := ruleStates(enabledChecks(parent.Checks, ids), mapping)
@@ -286,10 +286,9 @@ func migrateConfig(root string, mapping []Check) (Migration, error) {
 	for _, rule := range sortedKeysOf(rootStates) {
 		fmt.Fprintf(&output, "%q = %s\n", rule, severity(rootStates[rule]))
 	}
-	codes := statusCodes(effective(".").HTTPStatusCodeWhitelist)
-	if !slices.Equal(codes, statusCodes(defaultStaticcheckConfig.HTTPStatusCodeWhitelist)) {
+	if !slices.Equal(rootCodes, statusCodes(defaultStaticcheckConfig.HTTPStatusCodeWhitelist)) {
 		output.WriteString("\n[lint.rule-options.\"http-status-literal\"]\n")
-		fmt.Fprintf(&output, "allowed-codes = %s\n", tomlStrings(codes))
+		fmt.Fprintf(&output, "allowed-codes = %s\n", tomlStrings(rootCodes))
 	}
 	for _, rule := range sortedKeysOf(parityOptions) {
 		if enabledAnywhere[rule] {

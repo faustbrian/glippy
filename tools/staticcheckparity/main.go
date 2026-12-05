@@ -22,8 +22,9 @@
 // tables that give Glippy the same check selection as the staticcheck.conf
 // files at or below DIR, merged from DIR down as Staticcheck merges them.
 // Settings Glippy needs no equivalent for, such as initialisms, are noted
-// on stderr; a setting it cannot express, a per-directory
-// http_status_code_whitelist, makes it exit 1.
+// on stderr; a setting it cannot express, such as a rule whose checks are
+// partly enabled or a per-directory http_status_code_whitelist, makes it
+// exit 1.
 package main
 
 import (
