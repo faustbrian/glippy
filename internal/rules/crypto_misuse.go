@@ -197,7 +197,7 @@ func (timingUnsafeSecretCompareRule) Metadata() Metadata {
 		"Comparing a token, password, API key, signature, or MAC with == or bytes.Equal takes longer the more leading bytes match, which lets an attacker recover the expected value byte by byte. This restriction rule finds such comparisons by name: an operand whose variable, field, or method name contains token, secret, password, passwd, signature, hmac, mac, csrf, otp, or apikey, compared with another non-constant value. Names are a heuristic, so the rule is opt-in; the suspicious timing-unsafe-mac-compare reports HMAC sums without names. Compare secrets with subtle.ConstantTimeCompare or hmac.Equal.",
 		[]NodeKind{NodeBinaryExpr, NodeCallExpr},
 		[]string{
-			"Comparisons with a constant, such as token == \"\" or kind == \"bearer\", are presence or type checks and are not reported.",
+			"Comparisons with a constant, such as token == \"\" or kind == \"bearer\", are presence or type checks and are not reported, nor are normalization checks that compare a value with a transformation of itself, such as strings.TrimSpace(token) == token or a decode and re-encode round trip through a local variable.",
 			"Only operands of string or byte slice type are reported.",
 			"Name words are split at camel case, digits, and underscores, so tokenCount matches and stockenization does not; a secret held under another name is not seen, and a non-secret named like one, such as a lexer token, is reported.",
 			"Test files are not reported.",
@@ -235,6 +235,10 @@ func (timingUnsafeSecretCompareRule) RunTypes(ctx *TypesContext, node ast.Node) 
 		return nil, nil
 	}
 	if !isSecretOperand(info, left) && !isSecretOperand(info, right) {
+		return nil, nil
+	}
+	body := enclosingFunctionBody(ctx.Syntax(), node)
+	if derivesFrom(info, body, left, right) || derivesFrom(info, body, right, left) {
 		return nil, nil
 	}
 	range_, err := ctx.Range(node)
@@ -464,4 +468,89 @@ func nonceFilled(info *types.Info, body *ast.BlockStmt, seal *ast.CallExpr, nonc
 		return true
 	})
 	return filled
+}
+
+// derivesFrom reports whether expression mentions a variable that other
+// names, directly or through one local assignment, so the comparison checks
+// a value against a transformation of itself.
+func derivesFrom(info *types.Info, body *ast.BlockStmt, expression, other ast.Expr) bool {
+	identifier, ok := ast.Unparen(other).(*ast.Ident)
+	if !ok {
+		if selector, isSelector := ast.Unparen(other).(*ast.SelectorExpr); isSelector {
+			return containsExpression(info, expression, selector)
+		}
+		return false
+	}
+	target := info.Uses[identifier]
+	if target == nil {
+		return false
+	}
+	mentions := func(node ast.Node) bool {
+		found := false
+		ast.Inspect(node, func(inner ast.Node) bool {
+			if name, ok := inner.(*ast.Ident); ok && info.Uses[name] == target {
+				found = true
+			}
+			return !found
+		})
+		return found
+	}
+	if mentions(expression) {
+		return true
+	}
+	if body == nil {
+		return false
+	}
+	found := false
+	ast.Inspect(expression, func(node ast.Node) bool {
+		name, ok := node.(*ast.Ident)
+		if !ok || found {
+			return !found
+		}
+		variable, ok := info.Uses[name].(*types.Var)
+		if !ok || variable == target {
+			return true
+		}
+		ast.Inspect(body, func(inner ast.Node) bool {
+			assignment, ok := inner.(*ast.AssignStmt)
+			if !ok || found {
+				return !found
+			}
+			for _, left := range assignment.Lhs {
+				if assigned, ok := ast.Unparen(left).(*ast.Ident); ok && info.ObjectOf(assigned) == variable {
+					for _, value := range assignment.Rhs {
+						if mentions(value) {
+							found = true
+						}
+					}
+				}
+			}
+			return !found
+		})
+		return !found
+	})
+	return found
+}
+
+// containsExpression reports whether expression contains a selector with
+// the same text and objects as selector.
+func containsExpression(info *types.Info, expression ast.Expr, selector *ast.SelectorExpr) bool {
+	base, ok := ast.Unparen(selector.X).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	found := false
+	ast.Inspect(expression, func(node ast.Node) bool {
+		candidate, ok := node.(*ast.SelectorExpr)
+		if !ok || found {
+			return !found
+		}
+		candidateBase, ok := ast.Unparen(candidate.X).(*ast.Ident)
+		if ok && candidate != selector && candidate.Sel.Name == selector.Sel.Name &&
+			info.Uses[candidateBase] == info.Uses[base] {
+			found = true
+		}
+		return !found
+	})
+	return found
 }

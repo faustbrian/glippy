@@ -135,6 +135,8 @@ func TestTimingUnsafeSecretCompareIgnoresPresenceAndOtherNames(t *testing.T) {
 	result := runSecurityRule(t, "timing-unsafe-secret-compare", map[string]string{
 		"sample.go": `package sample
 
+import "strings"
+
 type credentials struct {
 	Token     string
 	TokenType string
@@ -147,6 +149,14 @@ func check(c credentials, other credentials, stockName string, name string, coun
 		c.Machine == other.Machine ||
 		stockName == name ||
 		tokenCount == count
+}
+
+type request struct{ OwnerToken string }
+
+func normalized(r request, signatureText string) bool {
+	signature := []byte(strings.TrimSpace(signatureText))
+	return strings.TrimSpace(r.OwnerToken) == r.OwnerToken &&
+		string(signature) == signatureText
 }
 `,
 		"sample_test.go": "package sample\n\nfunc same(token, other string) bool { return token == other }\n",
