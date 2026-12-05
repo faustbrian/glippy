@@ -308,6 +308,11 @@ Each setting maps as follows:
   rule as not migrated, naming the disabled checks it still reports, and
   exits 1. A directory name that cannot be written as a path pattern is
   reported the same way.
+- Staticcheck enables SA1019 and SA5012 by default, so the output turns on
+  ` + "`deprecated-identifier-use`" + ` and ` + "`odd-pair-argument`" + `, which load
+  dependency syntax: analysis is slower, every dependency file counts against
+  the package load limits, and editor reloads are not incremental. Disable
+  them in ` + "`[lint.rules]`" + ` if that cost is too high.
 - When ` + "`exported-api-documentation`" + ` is enabled for ST1020, ST1021, or
   ST1022, its options are set so it reports only what those checks report.
 - ` + "`http_status_code_whitelist`" + ` becomes the ` + "`allowed-codes`" + ` option of

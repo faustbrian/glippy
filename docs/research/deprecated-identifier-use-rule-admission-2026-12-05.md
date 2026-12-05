@@ -125,8 +125,9 @@ named, for example, `app` is reported only if the table lists it.
 Every report is a use of an API whose own documentation says not to use
 it. A module that keeps a deprecated API on purpose, such as a successor
 package that delegates to a compatibility one, needs a reasoned
-suppression; Staticcheck's `//lint:ignore` and `//lint:file-ignore`
-directives are not read.
+suppression. Staticcheck's `//lint:ignore SA1019` and
+`//lint:file-ignore SA1019` directives also waive it, since the parity
+table maps SA1019 to this rule.
 
 ## Frequency And Dogfood
 

@@ -197,6 +197,12 @@ directive and is never reported. Where a rule is narrower than its check, a waiv
 Staticcheck made is reported too; remove it or rewrite it as a `//glippy:`
 directive, which is also part of the formatter's ownership check.
 
+A `//lint:ignore SA4019` that Staticcheck ties to the `package` line does not
+reach `duplicate-build-constraint`, which reports the repeated `// +build`
+line, and a `//lint:ignore ST1016` above the first method does not reach
+`inconsistent-receiver-name`, which reports each method that differs. Use
+`//lint:file-ignore` for those two checks.
+
 A `//lint:ignore U1000` hides only the `unused-identifier` diagnostic on its
 line. In Staticcheck it also makes the waived declaration a root, so what only
 that declaration uses is not reported; Glippy still reports those and they
@@ -225,7 +231,7 @@ need their own waivers.
 | SA1020 | [`invalid-listen-address`](lint-rules.md#invalid-listen-address) |
 | SA1021 | [`net-ip-bytes-equal`](lint-rules.md#net-ip-bytes-equal) |
 | SA1023 | [`writer-modifies-buffer`](lint-rules.md#writer-modifies-buffer) |
-| SA1024 | [`duplicate-cutset-character`](lint-rules.md#duplicate-cutset-character) |
+| SA1024 | [`duplicate-cutset-character`](lint-rules.md#duplicate-cutset-character), [`exact-suffix-as-cutset`](lint-rules.md#exact-suffix-as-cutset) |
 | SA1025 | [`timer-reset-result`](lint-rules.md#timer-reset-result) |
 | SA1026 | [`unsupported-marshal`](lint-rules.md#unsupported-marshal) |
 | SA1028 | [`non-slice-sort`](lint-rules.md#non-slice-sort) |
@@ -252,7 +258,7 @@ need their own waivers.
 | SA4013 | [`double-negation`](lint-rules.md#double-negation) |
 | SA4014 | [`duplicate-condition`](lint-rules.md#duplicate-condition) |
 | SA4015 | [`pointless-integer-rounding`](lint-rules.md#pointless-integer-rounding) |
-| SA4016 | [`ineffective-bitwise-operation`](lint-rules.md#ineffective-bitwise-operation) |
+| SA4016 | [`ineffective-bitwise-operation`](lint-rules.md#ineffective-bitwise-operation), [`bad-bit-mask`](lint-rules.md#bad-bit-mask) |
 | SA4017 | [`discarded-pure-result`](lint-rules.md#discarded-pure-result) |
 | SA4018 | [`self-assignment`](lint-rules.md#self-assignment) |
 | SA4019 | [`duplicate-build-constraint`](lint-rules.md#duplicate-build-constraint) |

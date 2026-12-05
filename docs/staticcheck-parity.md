@@ -57,6 +57,11 @@ Each setting maps as follows:
   rule as not migrated, naming the disabled checks it still reports, and
   exits 1. A directory name that cannot be written as a path pattern is
   reported the same way.
+- Staticcheck enables SA1019 and SA5012 by default, so the output turns on
+  `deprecated-identifier-use` and `odd-pair-argument`, which load
+  dependency syntax: analysis is slower, every dependency file counts against
+  the package load limits, and editor reloads are not incremental. Disable
+  them in `[lint.rules]` if that cost is too high.
 - When `exported-api-documentation` is enabled for ST1020, ST1021, or
   ST1022, its options are set so it reports only what those checks report.
 - `http_status_code_whitelist` becomes the `allowed-codes` option of
@@ -129,7 +134,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4013 | Negating a boolean twice (!!b) is the same as writing b. This is either redundant, or a typo. | `double-negation` | covered |  |
 | SA4014 | An if/else if chain has repeated conditions and no side-effects; if the condition didn't match the first time, it won't match the second time, either | `duplicate-condition` | covered |  |
 | SA4015 | Calling functions like math.Ceil on floats converted from integers doesn't do anything useful | `pointless-integer-rounding` | covered |  |
-| SA4016 | Certain bitwise operations, such as x ^ 0, do not do anything useful | `ineffective-bitwise-operation` | partial | x & 0 is left to bad-bit-mask and identical operands to identical-operands, which report those forms under their own checks. |
+| SA4016 | Certain bitwise operations, such as x ^ 0, do not do anything useful | `ineffective-bitwise-operation` | partial | A comparison of x & 0 is left to bad-bit-mask and identical operands to identical-operands (SA4000), and a type parameter whose constraint intersects a non-integer term is not reported. |
 | SA4017 | Discarding the return values of a function without side effects, making the call pointless | `discarded-pure-result` | partial | Purity comes from facts for the selected modules and a standard-library table, so some pure calls go unreported. |
 | SA4018 | Self-assignment of variables | `self-assignment` | partial | Leaves out effectful operands and map index expressions. |
 | SA4019 | Multiple, identical build constraints in the same file | `duplicate-build-constraint` | covered |  |
@@ -148,7 +153,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4032 | Comparing runtime.GOOS or runtime.GOARCH against impossible value | `impossible-platform-comparison` | covered |  |
 | SA5000 | Assignment to nil map | `nil-map-write` | partial | Follows straight-line code only, so a write inside a loop or branch is not reported. |
 | SA5001 | Deferring Close before checking for a possible error | `defer-before-error-check`, `http-response-before-error` | covered |  |
-| SA5002 | The empty for loop ('for {}') spins and can block the scheduler | `empty-spin-loop` | covered |  |
+| SA5002 | The empty for loop ('for {}') spins and can block the scheduler | `empty-spin-loop` | partial | A call inside a type expression in the condition, such as the array length in for [len(arr)]int{} == x {}, counts as a possible change, so that loop is not reported. |
 | SA5003 | Defers in infinite loops will never execute | `defer-in-infinite-loop` | covered |  |
 | SA5004 | 'for { select { ...' with an empty default branch spins | `busy-select-loop` | covered |  |
 | SA5005 | The finalizer references the finalized object, preventing garbage collection | `finalizer-captures-object` | covered |  |
@@ -171,7 +176,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA9006 | Dubious bit shifting of a fixed size integer value | `oversized-shift` | covered |  |
 | SA9007 | Deleting a directory that shouldn't be deleted | `dangerous-remove-all` | covered |  |
 | SA9008 | else branch of a type assertion is probably not reading the right value | `failed-type-assertion-value` | covered |  |
-| SA9009 | Ineffectual Go compiler directive | `invalid-directive` | partial | Requires whitespace after the directive name and skips generated files. |
+| SA9009 | Ineffectual Go compiler directive | `invalid-directive` | partial | Requires whitespace or the end of the comment after the directive name, so wrapped prose such as // go:generate. is not reported. |
 | SA9010 | Returned function should be called in defer | `deferred-function-not-called` | covered |  |
 
 ## Simplifications (S1)
@@ -262,4 +267,4 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 ## Summary
 
-Of 161 checks, 108 are covered, 30 partially covered, 0 gaps and 23 out of scope.
+Of 161 checks, 107 are covered, 31 partially covered, 0 gaps and 23 out of scope.

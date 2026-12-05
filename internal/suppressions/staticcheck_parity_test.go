@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/suppressions"
@@ -13,7 +14,10 @@ import (
 
 // staticcheckMappingExceptions lists checks whose //lint:ignore mapping may
 // differ from the parity table, each with the reason.
-var staticcheckMappingExceptions = map[string]string{}
+var staticcheckMappingExceptions = map[string]string{
+	"SA1024": "exact-suffix-as-cutset reports the HasSuffix-guarded TrimRight calls Staticcheck reports as SA1024; it stays out of the table so staticcheck.conf migration does not toggle a nursery rule.",
+	"SA4016": "bad-bit-mask reports comparisons of x & 0 that Staticcheck reports as SA4016; it stays out of the table because no Staticcheck check owns its other findings.",
+}
 
 // TestStaticcheckRulesMatchTheParityTable keeps the directive mapping and
 // tools/staticcheckparity's table in step: a covered or partial check maps
@@ -53,9 +57,15 @@ func TestStaticcheckRulesMatchTheParityTable(t *testing.T) {
 			t.Errorf("%s is mapped but not in the parity table", check)
 		}
 	}
-	for check := range staticcheckMappingExceptions {
-		if _, listed := table[check]; !listed {
+	for check, reason := range staticcheckMappingExceptions {
+		entry, listed := table[check]
+		switch {
+		case !listed:
 			t.Errorf("exception %s is not in the parity table", check)
+		case strings.TrimSpace(reason) == "":
+			t.Errorf("exception %s gives no reason", check)
+		case sameRules(mapped[check], entry.rules):
+			t.Errorf("exception %s matches the parity table and is stale", check)
 		}
 	}
 }

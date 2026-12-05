@@ -218,7 +218,7 @@ var checks = []Check{
 		ID: "SA4016",
 		Status: Partial,
 		Rules: []string{"ineffective-bitwise-operation"},
-		Note: "x & 0 is left to bad-bit-mask and identical operands to identical-operands, which report those forms under their own checks.",
+		Note: "A comparison of x & 0 is left to bad-bit-mask and identical operands to identical-operands (SA4000), and a type parameter whose constraint intersects a non-integer term is not reported.",
 	},
 	{
 		ID: "SA4017",
@@ -289,7 +289,12 @@ var checks = []Check{
 		Status: Covered,
 		Rules: []string{"defer-before-error-check", "http-response-before-error"},
 	},
-	{ID: "SA5002", Status: Covered, Rules: []string{"empty-spin-loop"}},
+	{
+		ID: "SA5002",
+		Status: Partial,
+		Rules: []string{"empty-spin-loop"},
+		Note: "A call inside a type expression in the condition, such as the array length in for [len(arr)]int{} == x {}, counts as a possible change, so that loop is not reported.",
+	},
 	{ID: "SA5003", Status: Covered, Rules: []string{"defer-in-infinite-loop"}},
 	{ID: "SA5004", Status: Covered, Rules: []string{"busy-select-loop"}},
 	{ID: "SA5005", Status: Covered, Rules: []string{"finalizer-captures-object"}},
@@ -351,7 +356,7 @@ var checks = []Check{
 		ID: "SA9009",
 		Status: Partial,
 		Rules: []string{"invalid-directive"},
-		Note: "Requires whitespace after the directive name and skips generated files.",
+		Note: "Requires whitespace or the end of the comment after the directive name, so wrapped prose such as // go:generate. is not reported.",
 	},
 	{ID: "SA9010", Status: Covered, Rules: []string{"deferred-function-not-called"}},
 	{
