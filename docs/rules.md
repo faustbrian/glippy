@@ -157,7 +157,6 @@ whole group. The `recommended` profile enables some of its rules.
 | [`swapped-seek-arguments`](lint-rules.md#swapped-seek-arguments) | `strict`, `pedantic` | suggestion | detects Seek calls that pass a whence constant as the offset |
 | [`tautological-comparison`](lint-rules.md#tautological-comparison) | `strict`, `pedantic` | none | detects comparisons that are always true or false because of the operand's derived value range |
 | [`time-duration-unit`](lint-rules.md#time-duration-unit) | `recommended`, `strict`, `pedantic` | none | detects nonzero bare integer durations passed to waiting APIs |
-| [`time-equality`](lint-rules.md#time-equality) | `strict`, `pedantic` | suggestion | detects == and != on time.Time values |
 | [`timer-channel-len`](lint-rules.md#timer-channel-len) | `strict`, `pedantic` | none | detects len or cap of a time.Timer or time.Ticker channel |
 | [`timer-reset-result`](lint-rules.md#timer-reset-result) | `strict`, `pedantic` | none | detects draining a timer channel depending on Reset's result |
 | [`typed-nil-error-return`](lint-rules.md#typed-nil-error-return) | `recommended`, `strict`, `pedantic` | none | detects definitely nil concrete values returned as errors |
@@ -318,6 +317,7 @@ rule by its ID in `[lint.rules]`.
 | [`process-exit`](lint-rules.md#process-exit) | none | none | forbids direct process termination through os and log APIs |
 | [`static-worker-pool`](lint-rules.md#static-worker-pool) | none | none | detects fixed pools of worker goroutines that pull from a shared channel |
 | [`test-pairing`](lint-rules.md#test-pairing) | none | none | requires each source file with functions to have a test file of the same name |
+| [`time-equality`](lint-rules.md#time-equality) | none | suggestion | detects == and != on time.Time values |
 | [`time-key-or-struct-equality`](lint-rules.md#time-key-or-struct-equality) | none | none | detects map keys and struct or array comparisons that contain a time.Time |
 | [`undocumented-must-call`](lint-rules.md#undocumented-must-call) | none | none | detects runtime Must calls without a Panic: comment |
 | [`unreachable-from-main`](lint-rules.md#unreachable-from-main) | none | none | detects exported functions, methods, types, fields, constants, and variables in internal packages that no main package reaches or uses |

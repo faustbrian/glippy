@@ -30,7 +30,7 @@ func compare(a, b time.Time, s stamp, e event, boxed any, values []time.Time) {
 	_ = e.At == values[0] //@ diag
 	_ = a == time.Time{} //@ diag zero literal on the right
 	_ = (time.Time{}) != b //@ diag zero literal on the left
-	_ = time.Time{} == time.Time{} //@ diag two zero literals compare as instants
+	_ = time.Time{} == time.Time{} // identical operands
 	_ = boxed == a //@ diag interface on the left
 	_ = a != boxed //@ diag interface on the right
 	_ = a.Equal(b)
@@ -43,11 +43,28 @@ func compare(a, b time.Time, s stamp, e event, boxed any, values []time.Time) {
 	_ = e.At != normalize(e.At)
 	_ = a == b.UTC() //@ diag a different value
 	_ = a == normalize(b) //@ diag
+	_ = a == a
+	_ = e.At.In(time.UTC) != e.At
+	_ = a == a.UTC().Truncate(time.Microsecond)
+	_ = a == a.Add(0).UTC() //@ diag Add breaks the chain
+	_ = a == normalize(a).UTC() //@ diag
+	_ = a != combine(a, b) //@ diag two arguments
+	_ = e.At != e.At.Add(0) //@ diag Add is not a representation change
+	_ = at != c.at.Round(0) //@ diag a different value with the same field name
 	_ = e == event{} // struct equality belongs to time-key-or-struct-equality
 	_ = 1 < 2
 }
 
 func normalize(value time.Time) time.Time { return value.UTC() }
+
+func combine(first, second time.Time) time.Time { return first }
+
+type clock struct{ at time.Time }
+
+var (
+	at time.Time
+	c clock
+)
 `
 	got, want, messages := runAnnotatedRule(
 		t,
@@ -61,8 +78,8 @@ func normalize(value time.Time) time.Time { return value.UTC() }
 		map[string]string{
 			"pkg.go:10": "== on time.Time compares the location and monotonic clock reading as well as the instant | a == b",
 			"pkg.go:11": "!= on time.Time compares the location and monotonic clock reading as well as the instant | a != b",
-			"pkg.go:14": "== time.Time{} is false for a zero time in a location other than UTC | a == time.Time{}",
-			"pkg.go:15": "!= time.Time{} is false for a zero time in a location other than UTC | (time.Time{}) != b",
+			"pkg.go:14": "comparing with time.Time{} using == misses a zero time in a location other than UTC | a == time.Time{}",
+			"pkg.go:15": "comparing with time.Time{} using != misses a zero time in a location other than UTC | (time.Time{}) != b",
 		} {
 		if messages[key] != message {
 			t.Fatalf("time-equality %s = %q, want %q", key, messages[key], message)
@@ -87,7 +104,6 @@ func compare(a, b time.Time, p *time.Time, boxed any) []bool {
 		now() != *p,
 		a == time.Time{},
 		(time.Time{}) != b,
-		time.Time{} == time.Time{},
 		boxed == a,
 	}
 }
@@ -106,18 +122,17 @@ func compare(a, b time.Time, p *time.Time, boxed any) []bool {
 		!now().Equal(*p),
 		a.IsZero(),
 		!b.IsZero(),
-		(time.Time{}).Equal(time.Time{}),
 		boxed == a,
 	}
 }
 `
 	result := runOnePedanticRule(t, "time-equality", input)
-	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 8 {
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 7 {
 		t.Fatalf("time-equality result = %#v", result)
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		wantFixes := 1
-		if index == 7 {
+		if index == 6 {
 			wantFixes = 0
 		}
 		if len(diagnostic.Fixes) != wantFixes {
@@ -302,7 +317,7 @@ func TestTimeEqualityRulesMetadataAndContracts(t *testing.T) {
 		}{
 			{
 				id: "time-equality",
-				preset: rules.PresetSuspicious,
+				preset: rules.PresetRestriction,
 				interests: []rules.NodeKind{rules.NodeBinaryExpr},
 				fixes: 2,
 			},

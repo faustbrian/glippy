@@ -44,9 +44,9 @@ It offers a suggestion fix when both operands are `time.Time`:
 - `a == b` becomes `a.Equal(b)` and `a != b` becomes `!a.Equal(b)`, with
   the receiver parenthesized when it is not a primary expression.
 - A comparison with an empty `time.Time{}` literal becomes `t.IsZero()` or
-  `!t.IsZero()`, with a message that says why: `time.Time{}.In(loc)` is a
-  zero time that is not `== time.Time{}`. Comparing two empty literals
-  falls back to `Equal`.
+  `!t.IsZero()`, with a message that says why: comparing with
+  `time.Time{}` misses `time.Time{}.In(loc)`, a zero time in another
+  location.
 
 The decision on `t == time.Time{}`: it is reported, with the `IsZero`
 fix, because it is a different test from `IsZero` for a zero time in a
@@ -58,11 +58,16 @@ Not reported: `Equal`, `Before` and other method calls; pointer
 comparisons `&a == &b`; interface-to-interface comparisons; comparisons of
 `Unix()` or other derived scalars; struct, array and map-key comparisons,
 which `time-key-or-struct-equality` reports so that no expression is
-reported twice; and a comparison of a value with a call that rebuilds the
-same expression, such as `t == t.UTC()`, `t != t.Round(0)` or
-`x != normalize(x)`. Those check the representation on purpose: they ask
-whether a value is already canonical, and `Equal` would make them always
-true. The fixtures in `internal/rulecatalog/time_equality_test.go` pin each
+reported twice; a comparison of an expression with itself; and a
+comparison of a value with a chain of `UTC`, `Local`, `In`, `Round` or
+`Truncate` calls on the same expression, such as `t == t.UTC()` or
+`t != t.UTC().Truncate(time.Microsecond)`, or with a one-argument call
+that takes it, such as `x != normalize(x)`. Those check the representation
+on purpose: they ask whether a value is already canonical, and `Equal`
+would make them always true. A comparison with a call on a different
+expression that happens to share a name, such as `at != c.at.Round(0)`, is
+reported. A defined type such as `type Stamp time.Time` has no `Equal`
+method and is not reported. The fixtures in `internal/rulecatalog/time_equality_test.go` pin each
 case, and a fixed-source test shows the suggestions type-check.
 
 ## False-Positive Boundary
@@ -78,12 +83,12 @@ needs a suppression.
 
 ## Preset
 
-`suspicious`, with the correctness and suspicious categories. The rule
-reports a real pitfall with a documented fix, and the zero-literal and
-canonical-form exemptions remove the reports that are not wrong. It is not
-in `default`, because existing code that keeps every time canonical uses
-`==` correctly and would need edits on adoption; the `strict` and
-`pedantic` profiles enable it.
+`restriction`, with the correctness and suspicious categories. Every
+report is a comparison that depends on the representation, which is
+correct and detectable, but the hit run below found no production report
+that is a defect: our code keeps times canonical and compares them with
+`==` on purpose. Under the policy for correct but noisy rules it is
+therefore opt-in, for teams that do not normalize every time.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
@@ -103,8 +108,8 @@ comment. No fix is offered for an interface operand.
 
 A read-only run with `--only=time-equality` over every Go module in the
 private application monorepo at `ae64a43e27` (12 modules) and every module
-under the local `go-*` checkouts (253 modules) reported 512 comparisons:
-65 in production code and 447 in tests. Eight `go-*` modules did not load
+under the local `go-*` checkouts (253 modules) reported 516 comparisons:
+65 in production code and 451 in tests. Eight `go-*` modules did not load
 because their local checkouts reference packages missing from sibling
 checkouts; that is checkout drift, not a rule failure.
 
@@ -123,19 +128,18 @@ checkouts; that is checkout drift, not a rule failure.
   compare `created_at` returned by an update with the value read earlier;
   that holds only while both reads use the same session time zone. No
   report is a confirmed defect, and `Equal` would be correct for each.
-- The 447 test reports are assertions such as `if got != want` on times.
+- The 451 test reports are assertions such as `if got != want` on times.
   They pass while both sides come from the same fixture and fail
   spuriously otherwise; `Equal` is the documented comparison.
 
-Before the canonical-form exemption the run reported 26 more, all of the
-`t == t.UTC()` or `x != normalize(x)` kind, which deliberately check the
-representation.
+Before the canonical-form and identical-operand exemptions the run
+reported 22 more, all of the `t == t.UTC()` or `x != normalize(x)` kind,
+which deliberately check the representation.
 
 The rule does one type lookup per operand of each `==` or `!=`. The focused
 benchmark is `BenchmarkTimeEqualityPackageAnalysis`.
 
 ## Compatibility
 
-This is a new rule in the `suspicious` preset. It does not change the
-`default` preset or the `default` or `recommended` profiles, so it is a minor
-change. The `strict` and `pedantic` profiles now include it.
+This is a new opt-in rule in the `restriction` preset. It changes no
+preset or profile that is enabled by default, so it is a minor change.

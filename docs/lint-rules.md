@@ -14428,7 +14428,7 @@ locations. The time package documentation says to use Equal to compare instants 
 for the zero time.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `restriction`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `binary-expr`
@@ -14450,11 +14450,16 @@ None.
 
 ### Known limitations
 
-- A comparison of a value with a call that rebuilds it, such as t == t.UTC() or t != t.Round(0),
-  checks the representation on purpose and is not reported.
+- A comparison of a value with a chain of UTC, Local, In, Round or Truncate calls on that same
+  value, such as t == t.UTC() or t != t.UTC().Truncate(time.Microsecond), or with a one-argument
+  call that takes it, such as t != normalize(t), checks the representation on purpose and is not
+  reported; so is a comparison of an expression with itself.
 - Only == and != whose operands both have the time.Time type, or whose one operand has it and the
-  other is an interface, are reported; switch statements, generic comparable code and helpers such
-  as slices.Contains are not followed.
+  other is an interface, are reported; switch statements, helpers such as slices.Contains, and
+  comparisons in generic code whose operands have a type parameter's type, even one instantiated
+  with time.Time, are not.
+- A defined type such as type Stamp time.Time has no Equal method and is not reported; its == has
+  the same pitfall, so convert to time.Time before comparing.
 - Comparison with an empty time.Time{} literal is reported with an IsZero suggestion, because a zero
   instant in a non-UTC location is not == time.Time{}.
 - Structs, arrays and map keys that contain a time.Time are reported by time-key-or-struct-equality

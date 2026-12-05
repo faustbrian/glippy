@@ -27,7 +27,7 @@ func (timeEqualityRule) Metadata() Metadata {
 		Summary: "detects == and != on time.Time values",
 		Documentation: "A time.Time holds a wall clock reading, an optional monotonic clock reading and a location. The == and != operators compare all three, so two values that denote the same instant compare unequal when one carries a monotonic reading, such as a value from time.Now, or when they are in different locations. The time package documentation says to use Equal to compare instants and IsZero to test for the zero time.",
 		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetSuspicious},
+		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		NodeInterests: []NodeKind{NodeBinaryExpr},
@@ -45,8 +45,9 @@ func (timeEqualityRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"A comparison of a value with a call that rebuilds it, such as t == t.UTC() or t != t.Round(0), checks the representation on purpose and is not reported.",
-			"Only == and != whose operands both have the time.Time type, or whose one operand has it and the other is an interface, are reported; switch statements, generic comparable code and helpers such as slices.Contains are not followed.",
+			"A comparison of a value with a chain of UTC, Local, In, Round or Truncate calls on that same value, such as t == t.UTC() or t != t.UTC().Truncate(time.Microsecond), or with a one-argument call that takes it, such as t != normalize(t), checks the representation on purpose and is not reported; so is a comparison of an expression with itself.",
+			"Only == and != whose operands both have the time.Time type, or whose one operand has it and the other is an interface, are reported; switch statements, helpers such as slices.Contains, and comparisons in generic code whose operands have a type parameter's type, even one instantiated with time.Time, are not.",
+			"A defined type such as type Stamp time.Time has no Equal method and is not reported; its == has the same pitfall, so convert to time.Time before comparing.",
 			"Comparison with an empty time.Time{} literal is reported with an IsZero suggestion, because a zero instant in a non-UTC location is not == time.Time{}.",
 			"Structs, arrays and map keys that contain a time.Time are reported by time-key-or-struct-equality instead.",
 			"Comparing an interface with a time.Time gets no fix, and a fix is withheld when the replacement would remove a comment.",
@@ -84,6 +85,8 @@ func (timeEqualityRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, e
 	if !leftTime && !rightTime ||
 		!leftTime && !types.IsInterface(left) ||
 		!rightTime && !types.IsInterface(right) ||
+		types.ExprString(ast.Unparen(binary.X)) ==
+			types.ExprString(ast.Unparen(binary.Y)) ||
 		representationCheck(binary.X, binary.Y) ||
 		representationCheck(binary.Y, binary.X) {
 		return nil, nil
@@ -113,7 +116,7 @@ func (timeEqualityRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, e
 		argument = nil
 		fixName, method = useTimeIsZeroFix, "IsZero"
 		finding.Message = fmt.Sprintf(
-			"%s time.Time{} is false for a zero time in a location other than UTC",
+			"comparing with time.Time{} using %s misses a zero time in a location other than UTC",
 			binary.Op,
 		)
 		finding.Help = "use IsZero to test for the zero time"
@@ -319,27 +322,41 @@ func containsTimeValue(type_ types.Type, seen map[types.Type]bool) bool {
 	return false
 }
 
-// representationCheck reports whether derived is a call that rebuilds
-// original, as in t == t.UTC() or t != normalize(t). Such a comparison
-// checks the representation on purpose, so Equal would change its meaning.
+// representationCheck reports whether derived rebuilds original with one
+// or more representation changes, as in t == t.UTC() or
+// t != t.UTC().Round(0), or passes
+// original as the only argument of a call, as in t != normalize(t). Such a
+// comparison checks the representation on purpose, so Equal would change
+// its meaning.
 func representationCheck(derived, original ast.Expr) bool {
 	call, ok := ast.Unparen(derived).(*ast.CallExpr)
 	if !ok {
 		return false
 	}
 	target := types.ExprString(ast.Unparen(original))
-	found := false
-	ast.Inspect(
-		call,
-		func(node ast.Node) bool {
-			expression, ok := node.(ast.Expr)
-			if ok && node != ast.Node(call) && types.ExprString(expression) == target {
-				found = true
-			}
-			return !found
-		},
-	)
-	return found
+	if len(call.Args) == 1 && types.ExprString(ast.Unparen(call.Args[0])) == target {
+		return true
+	}
+	// Walk a chain of representation changes, as in t.UTC().Truncate(d),
+	// down to the value it starts from.
+	for {
+		selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+		switch selector.Sel.Name {
+		case "UTC", "Local", "In", "Round", "Truncate":
+		default:
+			return false
+		}
+		receiver := ast.Unparen(selector.X)
+		if types.ExprString(receiver) == target {
+			return true
+		}
+		if call, ok = receiver.(*ast.CallExpr); !ok {
+			return false
+		}
+	}
 }
 
 func zeroTimeLiteral(info *types.Info, expression ast.Expr) bool {
