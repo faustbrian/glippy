@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
@@ -31,12 +30,13 @@ type unusedImportEdit struct {
 func validateRequiredImportBindings(
 	file *source.File,
 	requirements []rules.ImportRequirement,
+	names importNames,
 ) error {
 	if file == nil {
 		return fmt.Errorf("required import validation requires source")
 	}
 	seen := make(map[rules.ImportRequirement]struct{}, len(requirements))
-	names := make(map[string]string, len(requirements))
+	requiredNames := make(map[string]string, len(requirements))
 	paths := make(map[string]string, len(requirements))
 	for _, requirement := range requirements {
 		if err := validateImportRequirement(requirement); err != nil {
@@ -49,7 +49,8 @@ func validateRequiredImportBindings(
 				requirement.Name,
 			)
 		}
-		if path, found := names[requirement.Name]; found && path != requirement.Path {
+		if path, found := requiredNames[requirement.Name];
+			found && path != requirement.Path {
 			return fmt.Errorf(
 				"required import name %q has incompatible paths",
 				requirement.Name,
@@ -62,12 +63,12 @@ func validateRequiredImportBindings(
 			)
 		}
 		seen[requirement] = struct{}{}
-		names[requirement.Name] = requirement.Path
+		requiredNames[requirement.Name] = requirement.Path
 		paths[requirement.Path] = requirement.Name
 	}
 	return file.ReadSyntax(
 		func(syntax *ast.File) error {
-			bindings, paths := importedBindings(syntax)
+			bindings, paths := importedBindings(syntax, names)
 			declared := declaredPackageNames(syntax)
 			for _, requirement := range requirements {
 				if path, found := bindings[requirement.Name]; found {
@@ -104,11 +105,12 @@ func coordinateImports(
 	original *source.File,
 	edited *source.File,
 	requirements []rules.ImportRequirement,
+	names importNames,
 ) ([]byte, []ImportChange, error) {
 	if err := validateNewRequiredSelectorBindings(original, edited, requirements); err != nil {
 		return nil, nil, err
 	}
-	withImports, additions, err := addRequiredImports(edited, requirements)
+	withImports, additions, err := addRequiredImports(edited, requirements, names)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -120,7 +122,12 @@ func coordinateImports(
 	for _, requirement := range requirements {
 		required[importIdentity{name: requirement.Name, path: requirement.Path}] = true
 	}
-	withoutUnused, removals, err := pruneNewlyUnusedImports(original, coordinated, required)
+	withoutUnused, removals, err := pruneNewlyUnusedImports(
+		original,
+		coordinated,
+		required,
+		names,
+	)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -132,6 +139,7 @@ func coordinateImports(
 func addRequiredImports(
 	edited *source.File,
 	requirements []rules.ImportRequirement,
+	names importNames,
 ) ([]byte, []ImportChange, error) {
 	if edited == nil {
 		return nil, nil, fmt.Errorf("required import coordination requires source")
@@ -151,7 +159,7 @@ func addRequiredImports(
 	var grouped *ast.GenDecl
 	err := edited.ReadSyntaxView(
 		func(fileSet *token.FileSet, syntax *ast.File) error {
-			bindings, paths := importedBindings(syntax)
+			bindings, paths := importedBindings(syntax, names)
 			declared := declaredPackageNames(syntax)
 			for _, requirement := range requirements {
 				if path, found := bindings[requirement.Name]; found {
@@ -218,13 +226,13 @@ func addRequiredImports(
 	if grouped != nil {
 		for _, requirement := range missing {
 			addition.WriteString("\t")
-			addition.WriteString(renderImportRequirement(requirement))
+			addition.WriteString(renderImportRequirement(requirement, names))
 			addition.WriteByte('\n')
 		}
 	} else {
 		for _, requirement := range missing {
 			addition.WriteString("\nimport ")
-			addition.WriteString(renderImportRequirement(requirement))
+			addition.WriteString(renderImportRequirement(requirement, names))
 			addition.WriteByte('\n')
 		}
 	}
@@ -244,15 +252,15 @@ func addRequiredImports(
 	return result, changes, nil
 }
 
-func importedBindings(syntax *ast.File) (map[string]string, map[string]string) {
+func importedBindings(syntax *ast.File, names importNames) (map[string]string, map[string]string) {
 	bindings := make(map[string]string)
 	paths := make(map[string]string)
 	for _, specification := range syntax.Imports {
-		path, name, found := rawImportBinding(specification)
+		path, name, _, found := rawImportBinding(specification, names)
 		if found {
 			paths[path] = name
 		}
-		identity, eligible := importSpecIdentity(specification)
+		identity, eligible := importSpecIdentity(specification, names)
 		if !eligible {
 			continue
 		}
@@ -261,60 +269,40 @@ func importedBindings(syntax *ast.File) (map[string]string, map[string]string) {
 	return bindings, paths
 }
 
-func rawImportBinding(specification *ast.ImportSpec) (string, string, bool) {
+// rawImportBinding returns an import's path, the name it binds, and whether
+// that name is certain: written in the import, or recorded by the typed
+// package.
+func rawImportBinding(
+	specification *ast.ImportSpec,
+	names importNames,
+) (path string, name string, certain bool, found bool) {
 	if specification == nil || specification.Path == nil {
-		return "", "", false
+		return "", "", false, false
 	}
 	path, err := strconv.Unquote(specification.Path.Value)
 	if err != nil || path == "" {
-		return "", "", false
+		return "", "", false, false
 	}
-	name := assumedPackageName(path)
 	if specification.Name != nil {
-		name = specification.Name.Name
+		return path, specification.Name.Name, true, true
 	}
-	return path, name, true
+	name, certain = names.name(path)
+	return path, name, certain, true
 }
 
-// assumedPackageName returns the package name an unnamed import of path is
-// assumed to bind, following the convention goimports uses: the last path
-// element, the one before it when that element is a major version such as
-// v2, without a go- prefix and cut at the first character that cannot start
-// or continue an identifier, so math/rand/v2 binds rand, gopkg.in/yaml.v3
-// binds yaml and github.com/x/go-bar binds bar. A package whose name breaks
-// the convention is never counted as used, so its import is kept.
-func assumedPackageName(path string) string {
-	name := pathpkg.Base(path)
-	if majorVersion(name) && pathpkg.Dir(path) != "." {
-		name = pathpkg.Base(pathpkg.Dir(path))
-	}
-	name = strings.TrimPrefix(name, "go-")
-	if end := strings.IndexFunc(
-		name,
-		func(character rune) bool {
-			return !unicode.IsLetter(character) &&
-				!unicode.IsDigit(character) &&
-				character != '_'
-		},
-	);
-		end >= 0 {
-		name = name[:end]
-	}
-	return name
-}
+// importNames maps an import path to the name of the package it imports,
+// as the typed package records it. Without an entry, an unnamed import is
+// taken to bind the last element of its path, and only that binding is
+// trusted.
+type importNames map[string]string
 
-// majorVersion reports whether a path element is a module major version
-// suffix such as v2.
-func majorVersion(element string) bool {
-	if len(element) < 2 || element[0] != 'v' {
-		return false
+// name returns the name an unnamed import of path binds, and whether the
+// typed package recorded it.
+func (n importNames) name(path string) (string, bool) {
+	if name, found := n[path]; found {
+		return name, true
 	}
-	for _, character := range element[1:] {
-		if character < '0' || character > '9' {
-			return false
-		}
-	}
-	return true
+	return pathpkg.Base(path), false
 }
 
 func validateImportRequirement(requirement rules.ImportRequirement) error {
@@ -475,9 +463,11 @@ func fullLineEnd(fileSet *token.FileSet, input []byte, position token.Pos) int {
 	return offset
 }
 
-func renderImportRequirement(requirement rules.ImportRequirement) string {
+// renderImportRequirement writes a required import unnamed only when its name
+// is the one an unnamed import binds.
+func renderImportRequirement(requirement rules.ImportRequirement, names importNames) string {
 	quoted := strconv.Quote(requirement.Path)
-	if requirement.Name == pathpkg.Base(requirement.Path) {
+	if name, _ := names.name(requirement.Path); requirement.Name == name {
 		return quoted
 	}
 	return requirement.Name + " " + quoted
@@ -502,11 +492,12 @@ func pruneNewlyUnusedImports(
 	original *source.File,
 	edited *source.File,
 	required map[importIdentity]bool,
+	names importNames,
 ) ([]byte, []ImportChange, error) {
 	if original == nil || edited == nil {
 		return nil, nil, fmt.Errorf("import coordination requires source versions")
 	}
-	originalUses, err := importUses(original)
+	originalUses, err := importUses(original, names)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -516,12 +507,19 @@ func pruneNewlyUnusedImports(
 		func(fileSet *token.FileSet, syntax *ast.File) error {
 			var candidates []importIdentity
 			for _, specification := range syntax.Imports {
-				identity, eligible := importSpecIdentity(specification)
+				identity, eligible := importSpecIdentity(specification, names)
 				if eligible && !required[identity] && originalUses[identity] {
 					candidates = append(candidates, identity)
 				}
 			}
-			editedUses := editedImportUses(fileSet, syntax, candidates)
+			editedUses, shadowed := editedImportUses(fileSet, syntax, candidates, names)
+			bound := make(map[string]int, len(syntax.Imports))
+			for _, specification := range syntax.Imports {
+				if identity, eligible := importSpecIdentity(specification, names);
+					eligible {
+					bound[identity.name]++
+				}
+			}
 			for _, declaration := range syntax.Decls {
 				imports, ok := declaration.(*ast.GenDecl)
 				if !ok || imports.Tok != token.IMPORT {
@@ -530,11 +528,20 @@ func pruneNewlyUnusedImports(
 				unused := make(map[int]importIdentity)
 				for index, raw := range imports.Specs {
 					specification, _ := raw.(*ast.ImportSpec)
-					identity, eligible := importSpecIdentity(specification)
+					identity, eligible := importSpecIdentity(
+						specification,
+						names,
+					)
+					// Two imports binding one name, or an uncertain binding
+					// that a local declaration shadows, cannot be told
+					// apart from their uses, so neither is pruned.
 					if !eligible ||
 						required[identity] ||
 						!originalUses[identity] ||
-						editedUses[identity] {
+						editedUses[identity] ||
+						bound[identity.name] > 1 ||
+						!certainBinding(specification, names) &&
+							shadowed[identity.name] {
 						continue
 					}
 					unused[index] = identity
@@ -629,13 +636,13 @@ func removableImportDeclarationRange(
 	return fullPhysicalLines(fileSet, input, start, end)
 }
 
-func importUses(file *source.File) (map[importIdentity]bool, error) {
+func importUses(file *source.File, names importNames) (map[importIdentity]bool, error) {
 	result := make(map[importIdentity]bool)
 	err := file.ReadSyntax(
 		func(syntax *ast.File) error {
 			uses := selectorNames(syntax)
 			for _, specification := range syntax.Imports {
-				identity, eligible := importSpecIdentity(specification)
+				identity, eligible := importSpecIdentity(specification, names)
 				if eligible && len(uses[identity.name]) > 0 {
 					result[identity] = true
 				}
@@ -684,7 +691,8 @@ func editedImportUses(
 	fileSet *token.FileSet,
 	syntax *ast.File,
 	candidates []importIdentity,
-) map[importIdentity]bool {
+	names importNames,
+) (map[importIdentity]bool, map[string]bool) {
 	selectors := selectorNames(syntax)
 	result := make(map[importIdentity]bool)
 	var info *types.Info
@@ -700,7 +708,7 @@ func editedImportUses(
 				Implicits: make(map[ast.Node]types.Object),
 			}
 			configuration := types.Config{
-				Importer: standInImporter{},
+				Importer: standInImporter{names: names},
 				Error: func(error) {},
 				FakeImportC: true,
 			}
@@ -711,7 +719,7 @@ func editedImportUses(
 				info,
 			)
 			for _, specification := range syntax.Imports {
-				identity, eligible := importSpecIdentity(specification)
+				identity, eligible := importSpecIdentity(specification, names)
 				if !eligible {
 					continue
 				}
@@ -732,21 +740,84 @@ func editedImportUses(
 			}
 		}
 	}
-	return result
+	return result, declaredNames(syntax)
 }
 
-// standInImporter imports every path as an empty package named after the
-// path's last element.
-type standInImporter struct{}
+// certainBinding reports whether the name an import binds is certain:
+// written in the import, or recorded by the typed package.
+func certainBinding(specification *ast.ImportSpec, names importNames) bool {
+	_, _, certain, _ := rawImportBinding(specification, names)
+	return certain
+}
 
-func (standInImporter) Import(path string) (*types.Package, error) {
-	package_ := types.NewPackage(path, assumedPackageName(path))
+// declaredNames returns every name the file declares other than its
+// imports, including locals and parameters, which can shadow an import.
+func declaredNames(syntax *ast.File) map[string]bool {
+	imported := make(map[*ast.Ident]bool, len(syntax.Imports))
+	for _, specification := range syntax.Imports {
+		if specification.Name != nil {
+			imported[specification.Name] = true
+		}
+	}
+	declared := make(map[string]bool)
+	ast.Inspect(
+		syntax,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.ValueSpec:
+				for _, name := range node.Names {
+					declared[name.Name] = true
+				}
+			case *ast.TypeSpec:
+				declared[node.Name.Name] = true
+			case *ast.FuncDecl:
+				if node.Recv == nil {
+					declared[node.Name.Name] = true
+				}
+			case *ast.Field:
+				for _, name := range node.Names {
+					declared[name.Name] = true
+				}
+			case *ast.AssignStmt:
+				if node.Tok == token.DEFINE {
+					for _, target := range node.Lhs {
+						if name, _ := target.(*ast.Ident); name != nil {
+							declared[name.Name] = true
+						}
+					}
+				}
+			case *ast.RangeStmt:
+				for _, target := range []ast.Expr{node.Key, node.Value} {
+					if name, _ := target.(*ast.Ident);
+						name != nil && node.Tok == token.DEFINE {
+						declared[name.Name] = true
+					}
+				}
+			case *ast.LabeledStmt:
+				declared[node.Label.Name] = true
+			}
+			return true
+		},
+	)
+	return declared
+}
+
+// standInImporter imports every path as an empty package with the name the
+// typed package recorded for it, or the path's last element when it recorded
+// none.
+type standInImporter struct {
+	names importNames
+}
+
+func (importer standInImporter) Import(path string) (*types.Package, error) {
+	name, _ := importer.names.name(path)
+	package_ := types.NewPackage(path, name)
 	package_.MarkComplete()
 	return package_, nil
 }
 
-func importSpecIdentity(specification *ast.ImportSpec) (importIdentity, bool) {
-	path, name, found := rawImportBinding(specification)
+func importSpecIdentity(specification *ast.ImportSpec, names importNames) (importIdentity, bool) {
+	path, name, _, found := rawImportBinding(specification, names)
 	if !found || path == "C" {
 		return importIdentity{}, false
 	}

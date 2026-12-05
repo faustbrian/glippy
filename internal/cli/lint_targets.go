@@ -399,6 +399,9 @@ func mergeTargetFileResults(left, right analysis.Result) (analysis.Result, error
 		right.SuppressionProblems,
 	)
 	left.Abstentions = mergeRuleAbstentions(left.Abstentions, right.Abstentions)
+	if left.ImportNames == nil {
+		left.ImportNames = right.ImportNames
+	}
 	return left, nil
 }
 

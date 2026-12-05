@@ -1324,7 +1324,7 @@ func switched(value any) int {
 				edit(input, `strings.TrimSpace(text)`, "text"),
 			),
 		},
-		fixOptions(),
+		typedFixOptions(map[string]string{"strings": "strings"}),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -1339,7 +1339,45 @@ func switched(value any) int {
 	}
 }
 
-func TestCoordinatePrunesAnImportWhosePackageNameDiffersFromItsPath(t *testing.T) {
+func typedFixOptions(names map[string]string) fixengine.Options {
+	options := fixOptions()
+	options.PackageNames = names
+	return options
+}
+
+// coordinateRemoval applies one fix that replaces use with "4" and returns
+// the import changes and the fixed bytes.
+func coordinateRemoval(
+	t *testing.T,
+	input string,
+	use string,
+	options fixengine.Options,
+) fixengine.Result {
+	t.Helper()
+	file := loadSource(t, input)
+	result, err := fixengine.Coordinate(
+		file,
+		[]fixengine.Selection{
+			selection(
+				file,
+				"remove-use",
+				"rewrite",
+				rules.FixSafe,
+				edit(input, use, "4"),
+			),
+		},
+		options,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Applied) != 1 {
+		t.Fatalf("Coordinate() result = %#v", result)
+	}
+	return result
+}
+
+func TestCoordinatePrunesImportsWithRecordedPackageNames(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -1357,35 +1395,135 @@ func TestCoordinatePrunesAnImportWhosePackageNameDiffersFromItsPath(t *testing.T
 			"\"\n\nfunc roll() any {\n\treturn " +
 			test.use +
 			"\n}\n"
-		file := loadSource(t, input)
-		result, err := fixengine.Coordinate(
-			file,
-			[]fixengine.Selection{
-				selection(
-					file,
-					"remove-use",
-					"rewrite",
-					rules.FixSafe,
-					edit(input, test.use, "4"),
-				),
-			},
-			fixOptions(),
+		typed := coordinateRemoval(
+			t,
+			input,
+			test.use,
+			typedFixOptions(map[string]string{test.path: test.name}),
 		)
-		if err != nil {
-			t.Fatal(err)
-		}
 		want := []fixengine.ImportChange{
 			{Action: fixengine.ImportRemove, Path: test.path, Name: test.name},
 		}
-		if !reflect.DeepEqual(result.ImportChanges, want) ||
-			bytes.Contains(result.Bytes, []byte(test.path)) ||
-			len(result.Applied) != 1 {
+		if !reflect.DeepEqual(typed.ImportChanges, want) ||
+			bytes.Contains(typed.Bytes, []byte(test.path)) {
 			t.Errorf(
-				"Coordinate(%s) result = %#v, bytes %q",
+				"typed Coordinate(%s) = %#v, bytes %q",
 				test.path,
-				result,
-				result.Bytes,
+				typed.ImportChanges,
+				typed.Bytes,
 			)
 		}
+		untyped := coordinateRemoval(t, input, test.use, fixOptions())
+		if len(untyped.ImportChanges) != 0 ||
+			!bytes.Contains(untyped.Bytes, []byte(test.path)) {
+			t.Errorf(
+				"untyped Coordinate(%s) = %#v, bytes %q",
+				test.path,
+				untyped.ImportChanges,
+				untyped.Bytes,
+			)
+		}
+	}
+}
+
+func TestCoordinateKeepsAnImportWhoseUnrecordedNameCollides(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"github.com/gin-gonic/gin"
+	"github.com/zsais/go-gin-prometheus"
+)
+
+func setup() any {
+	_ = ginprometheus.NewPrometheus("app")
+	return gin.Default()
+}
+`
+	result := coordinateRemoval(t, input, "gin.Default()", fixOptions())
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportRemove, Path: "github.com/gin-gonic/gin", Name: "gin"},
+	}
+	if !reflect.DeepEqual(result.ImportChanges, want) ||
+		!bytes.Contains(result.Bytes, []byte("go-gin-prometheus")) {
+		t.Fatalf("Coordinate() = %#v, bytes %q", result.ImportChanges, result.Bytes)
+	}
+}
+
+func TestCoordinateKeepsAnUnrecordedImportBesideALocalOfItsName(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "github.com/example/go-bar"
+
+func use() any {
+	return bar.Do()
+}
+
+func other() int {
+	bar := struct{ X int }{}
+	return bar.X
+}
+`
+	untyped := coordinateRemoval(t, input, "bar.Do()", fixOptions())
+	if len(untyped.ImportChanges) != 0 || !bytes.Contains(untyped.Bytes, []byte("go-bar")) {
+		t.Fatalf(
+			"untyped Coordinate() = %#v, bytes %q",
+			untyped.ImportChanges,
+			untyped.Bytes,
+		)
+	}
+	typed := coordinateRemoval(
+		t,
+		input,
+		"bar.Do()",
+		typedFixOptions(map[string]string{"github.com/example/go-bar": "bar"}),
+	)
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportRemove, Path: "github.com/example/go-bar", Name: "bar"},
+	}
+	if !reflect.DeepEqual(typed.ImportChanges, want) ||
+		bytes.Contains(typed.Bytes, []byte("go-bar")) {
+		t.Fatalf("typed Coordinate() = %#v, bytes %q", typed.ImportChanges, typed.Bytes)
+	}
+}
+
+func TestCoordinateTreatsAVersionElementAsTheNameWhenItIs(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "k8s.io/api/core/v1"
+
+func pod() any {
+	return v1.Pod{}
+}
+
+func keep() any {
+	return v1.Service{}
+}
+`
+	kept := coordinateRemoval(t, input, "v1.Pod{}", fixOptions())
+	if len(kept.ImportChanges) != 0 || !bytes.Contains(kept.Bytes, []byte("core/v1")) {
+		t.Fatalf(
+			"Coordinate() with a remaining use = %#v, bytes %q",
+			kept.ImportChanges,
+			kept.Bytes,
+		)
+	}
+	only := strings.Replace(input, "return v1.Service{}", "return nil", 1)
+	pruned := coordinateRemoval(t, only, "v1.Pod{}", fixOptions())
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportRemove, Path: "k8s.io/api/core/v1", Name: "v1"},
+	}
+	if !reflect.DeepEqual(pruned.ImportChanges, want) ||
+		bytes.Contains(pruned.Bytes, []byte("core/v1")) {
+		t.Fatalf(
+			"Coordinate() of the last use = %#v, bytes %q",
+			pruned.ImportChanges,
+			pruned.Bytes,
+		)
 	}
 }
