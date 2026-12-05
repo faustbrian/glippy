@@ -159,7 +159,7 @@ return value == value
 ```
 
 Each check in the comma-separated list is mapped to the Glippy rules that
-port it, using the table below. Checks match case-insensitively and may be
+report the same defect at the same position, using the table below. Checks match case-insensitively and may be
 glob patterns such as `SA40*`, as in Staticcheck. Checks without a Glippy rule
 are ignored.
 
@@ -214,6 +214,7 @@ need their own waivers.
 | SA1030 | [`invalid-strconv-argument`](lint-rules.md#invalid-strconv-argument) |
 | SA1031 | [`overlapping-encoder-slices`](lint-rules.md#overlapping-encoder-slices) |
 | SA1032 | [`errors-is-arguments`](lint-rules.md#errors-is-arguments) |
+| SA2000 | [`waitgroup-misuse`](lint-rules.md#waitgroup-misuse) |
 | SA2002 | [`goroutine-test-termination`](lint-rules.md#goroutine-test-termination), [`testing-goroutine-call`](lint-rules.md#testing-goroutine-call) |
 | SA2003 | [`deferred-lock`](lint-rules.md#deferred-lock) |
 | SA3001 | [`benchmark-n-assignment`](lint-rules.md#benchmark-n-assignment) |
@@ -247,6 +248,7 @@ need their own waivers.
 | SA6002 | [`sync-pool-non-pointer`](lint-rules.md#sync-pool-non-pointer) |
 | SA6003 | [`string-range-rune-conversion`](lint-rules.md#string-range-rune-conversion) |
 | SA6006 | [`inefficient-io-string-write`](lint-rules.md#inefficient-io-string-write) |
+| SA9001 | [`defer-in-loop`](lint-rules.md#defer-in-loop) |
 | SA9002 | [`non-octal-file-mode`](lint-rules.md#non-octal-file-mode) |
 | SA9004 | [`partially-typed-const-group`](lint-rules.md#partially-typed-const-group) |
 | SA9007 | [`dangerous-remove-all`](lint-rules.md#dangerous-remove-all) |

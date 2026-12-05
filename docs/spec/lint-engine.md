@@ -511,8 +511,8 @@ no diagnostic as unused.
 Staticcheck's `//lint:ignore CHECKS reason` and
 `//lint:file-ignore CHECKS reason` MUST also be honoured for compatibility.
 Each check in the comma-separated, case-insensitive, glob-capable list MUST
-map to the registered Glippy rules that port it; checks without one MUST be
-ignored. Words MUST be split on single spaces, and a reason MUST be present,
+map to the registered Glippy rules that report the same defect at the same
+position; checks without one MUST be ignored. Words MUST be split on single spaces, and a reason MUST be present,
 or the directive is malformed. A directive MUST annotate the node
 `go/ast.NewCommentMap` associates it with: `lint:ignore` MUST target the
 physical line on which that node starts, and `lint:file-ignore` MUST target

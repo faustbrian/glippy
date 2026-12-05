@@ -10,10 +10,10 @@ import (
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-// staticcheckRules maps each Staticcheck check to the Glippy rules whose
-// admission record or documentation names it as the same check or as the
-// rule's reference, so //lint:ignore and //lint:file-ignore directives written for
-// Staticcheck suppress the same findings in Glippy.
+// staticcheckRules maps each Staticcheck check to the Glippy rules that
+// report the same defect at the same position, whether narrower or broader,
+// so //lint:ignore and //lint:file-ignore directives written for Staticcheck
+// suppress the same findings in Glippy.
 var staticcheckRules = map[string][]string{
 	"S1000": {"single-case-select"},
 	"S1001": {"manual-copy-loop"},
@@ -72,6 +72,7 @@ var staticcheckRules = map[string][]string{
 	"SA1030": {"invalid-strconv-argument"},
 	"SA1031": {"overlapping-encoder-slices"},
 	"SA1032": {"errors-is-arguments"},
+	"SA2000": {"waitgroup-misuse"},
 	"SA2002": {"goroutine-test-termination", "testing-goroutine-call"},
 	"SA2003": {"deferred-lock"},
 	"SA3001": {"benchmark-n-assignment"},
@@ -105,6 +106,7 @@ var staticcheckRules = map[string][]string{
 	"SA6002": {"sync-pool-non-pointer"},
 	"SA6003": {"string-range-rune-conversion"},
 	"SA6006": {"inefficient-io-string-write"},
+	"SA9001": {"defer-in-loop"},
 	"SA9002": {"non-octal-file-mode"},
 	"SA9004": {"partially-typed-const-group"},
 	"SA9007": {"dangerous-remove-all"},
