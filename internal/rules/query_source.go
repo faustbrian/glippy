@@ -104,11 +104,7 @@ func querySources(ctx *TypesContext, node ast.Node) []querySource {
 // callQuerySource returns the constant query argument of a recognized
 // database call.
 func callQuerySource(info *types.Info, call *ast.CallExpr) (querySource, bool) {
-	target, ok := resolveMethodCall(info, call)
-	if !ok {
-		return querySource{}, false
-	}
-	index, ok := queryArguments[target.path][target.typeName][target.method]
+	index, method, ok := queryArgument(info, call)
 	if !ok || index >= len(call.Args) {
 		return querySource{}, false
 	}
@@ -120,9 +116,116 @@ func callQuerySource(info *types.Info, call *ast.CallExpr) (querySource, bool) {
 	return querySource{
 		Text: text,
 		Node: argument,
-		Method: target.qualifiedName(),
+		Method: method,
 		Constant: namedConstant(info, argument),
 	}, true
+}
+
+// queryArgument returns the index of the SQL argument of a database call and
+// the call's name: a pgx or database/sql method from queryArguments, or a
+// wrapper whose method has the name and parameters of one.
+func queryArgument(info *types.Info, call *ast.CallExpr) (int, string, bool) {
+	if target, ok := resolveMethodCall(info, call); ok {
+		if index, ok := queryArguments[target.path][target.typeName][target.method]; ok {
+			return index, target.qualifiedName(), true
+		}
+	}
+	return wrapperQueryArgument(info, call)
+}
+
+// wrapperQueryArgument recognizes a method of any interface or concrete type
+// shaped like pgx's or database/sql's query methods: Exec, Query, or
+// QueryRow taking (context.Context, string, ...any) or (string, ...any), or
+// ExecContext, QueryContext, or QueryRowContext taking
+// (context.Context, string, ...any). The string parameter may have any type
+// whose underlying type is string. It returns the SQL argument's index and
+// the method's name.
+func wrapperQueryArgument(info *types.Info, call *ast.CallExpr) (int, string, bool) {
+	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if selector == nil {
+		return 0, "", false
+	}
+	selection := info.Selections[selector]
+	if selection == nil || selection.Kind() != types.MethodVal {
+		return 0, "", false
+	}
+	function := selection.Obj().(*types.Func)
+	if function.Pkg() != nil && nonPostgresQueryPackages[function.Pkg().Path()] {
+		return 0, "", false
+	}
+	signature := function.Signature()
+	parameters := signature.Params()
+	if !signature.Variadic() ||
+		!emptyInterfaceSlice(parameters.At(parameters.Len() - 1).Type()) {
+		return 0, "", false
+	}
+	index := -1
+	switch name := function.Name(); {
+	case parameters.Len() == 3 &&
+		contextType(parameters.At(0).Type()) &&
+		(wrapperMethods[name] || wrapperContextMethods[name]):
+		index = 1
+	case parameters.Len() == 2 && wrapperMethods[name]:
+		index = 0
+	}
+	if index < 0 || !stringType(parameters.At(index).Type()) {
+		return 0, "", false
+	}
+	return index, wrapperName(function), true
+}
+
+// nonPostgresQueryPackages declare query methods shaped like pgx's for
+// languages other than PostgreSQL. Cassandra's CQL scans cleanly as SELECT,
+// so rules about PostgreSQL semantics would misfire on it.
+var nonPostgresQueryPackages = map[string]bool{
+	"github.com/gocql/gocql": true,
+	"github.com/apache/cassandra-gocql-driver/v2": true,
+}
+
+var wrapperMethods = map[string]bool{"Exec": true, "Query": true, "QueryRow": true}
+
+var wrapperContextMethods = map[string]bool{
+	"ExecContext": true,
+	"QueryContext": true,
+	"QueryRowContext": true,
+}
+
+// wrapperName names a wrapper method by its declaring type, such as
+// postgres.Work.Exec, or by the method alone for an unnamed interface.
+func wrapperName(function *types.Func) string {
+	receiver := types.Unalias(function.Signature().Recv().Type())
+	if pointer, ok := receiver.(*types.Pointer); ok {
+		receiver = types.Unalias(pointer.Elem())
+	}
+	if named, ok := receiver.(*types.Named); ok && named.Obj().Pkg() != nil {
+		return named.Obj().Pkg().Name() + "." + named.Obj().Name() + "." + function.Name()
+	}
+	return function.Name()
+}
+
+func contextType(type_ types.Type) bool {
+	named, ok := types.Unalias(type_).(*types.Named)
+	return ok &&
+		named.Obj().Pkg() != nil &&
+		named.Obj().Pkg().Path() == "context" &&
+		named.Obj().Name() == "Context"
+}
+
+func stringType(type_ types.Type) bool {
+	basic, ok := type_.Underlying().(*types.Basic)
+	return ok && basic.Kind() == types.String
+}
+
+// emptyInterfaceSlice reports whether the type of a variadic parameter is
+// []any. A variadic parameter's type is always a slice. A type parameter
+// constrained by any is not the empty interface: its instances are concrete.
+func emptyInterfaceSlice(type_ types.Type) bool {
+	element := types.Unalias(type_.Underlying().(*types.Slice).Elem())
+	if _, parameter := element.(*types.TypeParam); parameter {
+		return false
+	}
+	interface_, ok := element.Underlying().(*types.Interface)
+	return ok && interface_.Empty()
 }
 
 // sqlcQuerySources returns the query constants of a file sqlc generated: the
