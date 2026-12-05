@@ -223,7 +223,7 @@ func (redundantTypeDeclarationRule) Metadata() Metadata {
 	return Metadata{
 		ID: "redundant-type-declaration",
 		Summary: "detects variable types already inferred from their initializer",
-		Documentation: "A variable declaration does not need an explicit type when Go infers the identical static type from its initializer. Removing that duplicate spelling keeps the initializer as the single source of type information without changing the variable's type. This covers Staticcheck's ST1023 and also reports declarations ST1023 leaves alone: package-level variables, blank identifiers, unqualified named untyped constants, untyped comparison and shift results such as var ok bool = a == b, the default type spelled through an alias or as int32 or uint8, and packages that import syscall or unsafe.",
+		Documentation: "A variable declaration does not need an explicit type when Go infers the identical static type from its initializer. Removing that duplicate spelling keeps the initializer as the single source of type information without changing the variable's type. This covers Staticcheck's ST1023 and also reports declarations ST1023 leaves alone: package-level variables, blank identifiers, unqualified named untyped constants, untyped comparison and shift results such as var ok bool = a == b, the default type spelled through an alias or as int32, and packages that import syscall or unsafe.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",

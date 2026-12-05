@@ -11310,7 +11310,7 @@ its initializer. Removing that duplicate spelling keeps the initializer as the s
 information without changing the variable's type. This covers Staticcheck's ST1023 and also reports
 declarations ST1023 leaves alone: package-level variables, blank identifiers, unqualified named
 untyped constants, untyped comparison and shift results such as var ok bool = a == b, the default
-type spelled through an alias or as int32 or uint8, and packages that import syscall or unsafe.
+type spelled through an alias or as int32, and packages that import syscall or unsafe.
 
 - Default severity: `warn`
 - Presets: `pedantic`

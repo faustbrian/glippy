@@ -17,9 +17,9 @@ rule also reports:
 - package-level variables, which Staticcheck leaves alone because an explicit
   type can help godoc readers;
 - blank identifiers such as `var _ int = f()`;
-- unqualified named untyped constants such as `var a int = Y`, which
-  Staticcheck treats as types that aid readability; a qualified one such as
-  `math.Pi` is reported by neither;
+- unqualified named untyped constants such as `var a int = Y`, where
+  Staticcheck notes that the explicit type may aid readability; a qualified
+  one such as `math.Pi` is reported by neither;
 - untyped comparison and shift results such as `var ok bool = a == b` and
   `var n int = 1 << s`;
 - the default type spelled through an alias or a predeclared alias, such as
@@ -47,5 +47,5 @@ it is left to the parity harness to decide.
 SA3000 reports a `TestMain` that calls `m.Run` but not `os.Exit`. Since Go
 1.15, the testing package exits with `m.Run`'s result automatically when
 `TestMain` returns, and Staticcheck itself skips the check from Go 1.15 on, so
-it describes a bug that no supported toolchain has. Glippy supports only Go 1.25 and later, so SA3000 is not applicable and
-is not ported.
+it describes a bug that no supported toolchain has. Glippy supports only Go
+1.25 and later, so SA3000 is not applicable and is not ported.
