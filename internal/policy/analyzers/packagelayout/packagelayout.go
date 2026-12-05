@@ -423,11 +423,12 @@ func listDirectory(directory string) (directoryListing, error) {
 }
 
 // checkAncestorSubpackages checks the required subpackages of each ancestor
-// directory that matches the layout but holds no Go file, so it is not a
-// package that could report itself. One package reports for it: the one
-// reached by descending from the ancestor into the first subdirectory, in
-// name order, until a directory holds a Go file. A descent that ends in a
-// directory without subdirectories reaches no package and reports nothing.
+// directory that matches the layout but holds no Go file the go command
+// would build, so it is not a package that could report itself. One package
+// reports for it: the one reached by descending from the ancestor into the
+// first subdirectory, in name order, until a directory holds such a file. A
+// descent that ends, at any depth, in a directory without such a file and
+// without subdirectories reaches no package and reports nothing.
 // Only ancestors inside the package's module are checked, because import
 // paths above a module root do not follow directories; without a module,
 // as in GOPATH mode, import paths follow directories throughout.

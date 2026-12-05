@@ -23,8 +23,8 @@ import (
 	glippyformat "github.com/faustbrian/glippy/internal/format"
 	"github.com/faustbrian/glippy/internal/goversion"
 	"github.com/faustbrian/glippy/internal/lsp"
-	glippyreport "github.com/faustbrian/glippy/internal/report"
 	"github.com/faustbrian/glippy/internal/policy"
+	glippyreport "github.com/faustbrian/glippy/internal/report"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
