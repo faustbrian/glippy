@@ -18,7 +18,7 @@ func (copiedBufferRule) Metadata() Metadata {
 	return Metadata{
 		ID: "copied-buffer",
 		Summary: "detects strings.Builder and bytes.Buffer values copied by value",
-		Documentation: "A strings.Builder records its own address on first use and panics when a copy of it is written to. A bytes.Buffer copied by value shares its backing array with the original, so writes through one copy can overwrite or truncate what the other holds. go vet's copylocks check, which Glippy adapts as copied-lock, covers sync types and noCopy values but not these two. The rule reports the same copy sites for them: assignments, declarations, call arguments, returns, sends, composite literal elements, range values, and value receivers and parameters, including through structs and arrays that hold one by value. Pass and store a pointer instead.",
+		Documentation: "A strings.Builder records its own address on first use and panics when a copy of it is written to. A bytes.Buffer is not documented as unsafe to copy, but a copy shares its backing array with the original, so when both are used afterwards, writes through one can overwrite or truncate what the other holds. go vet's copylocks check, which Glippy adapts as copied-lock, covers sync types and noCopy values but not these two. The rule reports these copy sites, including through structs and arrays that hold one by value: the right-hand side of an assignment or declaration to a non-blank target, call arguments except to builtins other than append and to conversions, returns except a local bytes.Buffer returned as a move, sends, composite literal elements, range values, and value receivers and parameters. Pass and store a pointer instead.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -126,6 +126,16 @@ func (copiedBufferRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, e
 				}
 			case *ast.ReturnStmt:
 				for _, result := range value.Results {
+					// Returning a local bytes.Buffer moves it: the function's
+					// copy is not used again, so nothing shares its array.
+					if copiedBufferLocal(info, result) &&
+						copiedBufferHeld(
+							info.TypeOf(result),
+							make(map[types.Type]bool),
+						) ==
+							"bytes.Buffer" {
+						continue
+					}
 					copied(result, "this return")
 				}
 			case *ast.SendStmt:
@@ -168,18 +178,42 @@ func copiedBufferBlank(target ast.Expr) bool {
 // copiedBufferSource reports whether evaluating an expression copies an
 // existing value rather than producing a new one.
 func copiedBufferSource(expression ast.Expr) bool {
-	switch ast.Unparen(expression).(type) {
-	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr, *ast.StarExpr:
+	switch value := ast.Unparen(expression).(type) {
+	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr:
 		return true
+	case *ast.StarExpr:
+		// *newBuffer() dereferences a value nothing else holds yet.
+		_, call := ast.Unparen(value.X).(*ast.CallExpr)
+		return !call
 	}
 	return false
+}
+
+// copiedBufferLocal reports whether an expression is a variable declared in a
+// function, a local or a parameter.
+func copiedBufferLocal(info *types.Info, expression ast.Expr) bool {
+	identifier, _ := ast.Unparen(expression).(*ast.Ident)
+	if identifier == nil {
+		return false
+	}
+	variable, _ := info.Uses[identifier].(*types.Var)
+	return variable != nil &&
+		!variable.IsField() &&
+		variable.Pkg() != nil &&
+		variable.Parent() != variable.Pkg().Scope()
 }
 
 // copiedBufferBuiltin reports calls of builtins that take their operands
 // without copying a builder or buffer, such as len or new.
 func copiedBufferBuiltin(info *types.Info, call *ast.CallExpr) bool {
-	identifier, _ := ast.Unparen(call.Fun).(*ast.Ident)
-	if identifier == nil {
+	var identifier *ast.Ident
+	switch fun := ast.Unparen(call.Fun).(type) {
+	case *ast.Ident:
+		identifier = fun
+	case *ast.SelectorExpr:
+		// unsafe.Sizeof, Offsetof and Alignof only inspect their operand.
+		identifier = fun.Sel
+	default:
 		return false
 	}
 	_, builtin := info.Uses[identifier].(*types.Builtin)

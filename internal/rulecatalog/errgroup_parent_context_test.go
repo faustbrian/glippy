@@ -60,6 +60,20 @@ func run(ctx context.Context, ids []int) error {
 	return group.Wait()
 }
 
+func nested(ctx context.Context) error {
+	outer, outerCtx := errgroup.WithContext(ctx)
+	outer.Go(func() error {
+		inner, innerCtx := errgroup.WithContext(ctx) //@ diag parent of the outer group
+		inner.Go(func() error {
+			_ = innerCtx
+			return fetch(ctx, 1) //@ diag reported once for both groups
+		})
+		return inner.Wait()
+	})
+	_ = outerCtx
+	return outer.Wait()
+}
+
 func assigned(parent context.Context) error {
 	var group *errgroup.Group
 	var groupCtx context.Context
@@ -139,6 +153,29 @@ func other(ctx context.Context) {
 	worker := func() error { return fetch(ctx, 2) }
 	group.Go(worker)
 	_ = groupCtx
+}
+
+func cleanup(ctx context.Context) error {
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		<-groupCtx.Done()
+		return fetch(ctx, 1)
+	})
+	return group.Wait()
+}
+
+func redeclared(ctx context.Context) error {
+	group, ctx := errgroup.WithContext(ctx)
+	group.Go(func() error { return fetch(ctx, 1) })
+	return group.Wait()
+}
+
+func shadowedInBlock(ctx context.Context) error {
+	{
+		group, ctx := errgroup.WithContext(ctx)
+		group.Go(func() error { return fetch(ctx, 1) })
+		return group.Wait()
+	}
 }
 
 func background(ctx context.Context) error {

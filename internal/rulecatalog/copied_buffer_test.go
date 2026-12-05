@@ -47,7 +47,10 @@ func copies(builder *strings.Builder, buffer bytes.Buffer, r *report, ch chan by
 	}
 	whole := *r //@ diag struct holding a builder
 	_ = whole
-	return buffer //@ diag return
+	if len(pairs) > 0 {
+		return pairs[0][0] //@ diag return of a shared element
+	}
+	return buffer
 }
 `
 	got, want, messages := runAnnotatedRule(
@@ -77,6 +80,7 @@ func TestCopiedBufferIgnoresPointersAndNewValues(t *testing.T) {
 import (
 	"bytes"
 	"strings"
+	"unsafe"
 )
 
 type holder struct {
@@ -86,6 +90,16 @@ type holder struct {
 }
 
 func newBuffer() bytes.Buffer { return bytes.Buffer{} }
+
+func freshBuffer() *bytes.Buffer { return new(bytes.Buffer) }
+
+func moved() bytes.Buffer {
+	var local bytes.Buffer
+	local.WriteString("x")
+	fresh := *freshBuffer()
+	_ = unsafe.Sizeof(fresh)
+	return local
+}
 
 func (h *holder) write(builder *strings.Builder) string {
 	builder.WriteString("x")
@@ -110,7 +124,7 @@ func (h *holder) write(builder *strings.Builder) string {
 		"copied-buffer",
 		map[string]string{"sample.go": input},
 	)
-	if len(got) != 1 || got[0] != "sample.go:28" {
+	if len(got) != 1 || got[0] != "sample.go:39" {
 		t.Fatalf("copied-buffer near misses = %v (%v)", got, messages)
 	}
 }

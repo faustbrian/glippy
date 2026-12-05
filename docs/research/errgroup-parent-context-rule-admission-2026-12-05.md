@@ -35,7 +35,12 @@ The rule finds an assignment of two variables from
 `golang.org/x/sync/errgroup.WithContext(parent)`, with `:=` or `=`, where
 `parent` is a variable and the derived context is not the blank identifier.
 Inside every function literal passed directly to that group's `Go` or
-`TryGo`, it reports each use of the `parent` variable.
+`TryGo`, it reports each use of the `parent` variable, once even when
+groups nest, until the literal receives from the derived context's `Done`
+channel. After that receive the function is doing cleanup that has to
+outlive the cancellation, and a use of the parent there is intended. The
+help names the derived context for the group's work and
+`context.WithoutCancel(parent)` or a fresh context for such cleanup.
 
 ## Near Misses
 
@@ -44,7 +49,10 @@ closure, a use of the parent outside the closure, a closure that shadows the
 parent with the derived context, a derived context discarded with `_`, a
 zero `errgroup.Group` without `WithContext`, a look-alike `Go` method on
 another type, a named function value passed to `Go`, and a group derived
-from `context.Background()` while an unrelated `ctx` is in scope.
+from `context.Background()` while an unrelated `ctx` is in scope. Further
+fixtures cover cleanup after `<-groupCtx.Done()`, and
+`group, ctx := errgroup.WithContext(ctx)` both at function level, where it
+reuses the parameter, and in a nested block, where it shadows it.
 
 ## False-Positive Boundary
 
@@ -52,8 +60,10 @@ Inside the contract a use of the parent ignores the group's cancellation.
 The one intentional case is detaching work on purpose, such as
 `context.WithoutCancel(ctx)` for an audit write that must finish; it is
 still reported and needs a reasoned suppression. Groups stored in fields,
-passed to helpers, or given named functions are not followed, so the rule
-misses those rather than guessing.
+passed to helpers, or given named functions are not followed. A parent
+reassigned after the call, another variable holding the same context, and
+the `var group, groupCtx = errgroup.WithContext(ctx)` declaration form are
+not tracked either, so the rule misses those rather than guessing.
 
 ## Preset
 

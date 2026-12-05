@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 )
 
@@ -29,7 +30,8 @@ func (errgroupParentContextRule) Metadata() Metadata {
 			"Only a group and context defined together by golang.org/x/sync/errgroup.WithContext in one assignment, with a parent context held in a variable, are followed; a group stored in a field or passed to another function is not.",
 			"Only function literals passed directly to the group's Go or TryGo are inspected; a named function or a function value is not.",
 			"A group whose derived context is discarded with the blank identifier is not reported, because no group context is in scope to use instead.",
-			"Every use of the parent context variable inside the closure is reported, including one wrapped on purpose, such as context.WithoutCancel(ctx), which needs a reasoned suppression.",
+			"Uses of the parent after the closure receives from the derived context's Done channel, in source order, are cleanup that must outlive the cancellation and are not reported; any other use of the parent variable inside the closure is, including one wrapped on purpose, such as context.WithoutCancel(ctx), which needs a reasoned suppression.",
+			"The parent is the variable passed to WithContext; a parent reassigned after the call, or another variable holding the same context, is not tracked, and the var g, groupCtx = errgroup.WithContext(ctx) declaration form is not recognized.",
 		},
 		Examples: []Example{
 			{
@@ -84,6 +86,7 @@ func (errgroupParentContextRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 		return nil, nil
 	}
 	findings := make([]Finding, 0)
+	reported := make(map[*ast.Ident]bool)
 	var walkErr error
 	ast.Inspect(
 		file,
@@ -112,16 +115,27 @@ func (errgroupParentContextRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 			if !ok {
 				return true
 			}
+			// Cleanup that runs after the closure waited for the group's
+			// cancellation needs a context that is not canceled, so uses of
+			// the parent after a receive from the derived Done are intended.
+			cancelled := false
 			ast.Inspect(
 				literal.Body,
 				func(inner ast.Node) bool {
-					if walkErr != nil {
+					if walkErr != nil || cancelled {
+						return false
+					}
+					if errgroupDoneReceive(info, inner, binding.derived) {
+						cancelled = true
 						return false
 					}
 					identifier, ok := inner.(*ast.Ident)
-					if !ok || info.Uses[identifier] != binding.parent {
+					if !ok ||
+						info.Uses[identifier] != binding.parent ||
+						reported[identifier] {
 						return true
 					}
+					reported[identifier] = true
 					range_, err := ctx.Range(identifier)
 					if err != nil {
 						walkErr = err
@@ -137,8 +151,9 @@ func (errgroupParentContextRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 							),
 							Range: range_,
 							Help: fmt.Sprintf(
-								"use %s, the context errgroup.WithContext returned",
+								"use %s, the context errgroup.WithContext returned; for cleanup that must outlive the group's cancellation, use context.WithoutCancel(%s) or a fresh context",
 								binding.derived.Name(),
+								binding.parent.Name(),
 							),
 						},
 					)
@@ -152,6 +167,25 @@ func (errgroupParentContextRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 		return nil, walkErr
 	}
 	return findings, nil
+}
+
+// errgroupDoneReceive reports whether a node receives from the derived
+// context's Done channel, as in <-groupCtx.Done().
+func errgroupDoneReceive(info *types.Info, node ast.Node, derived *types.Var) bool {
+	receive, ok := node.(*ast.UnaryExpr)
+	if !ok || receive.Op != token.ARROW {
+		return false
+	}
+	call, ok := ast.Unparen(receive.X).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "Done" {
+		return false
+	}
+	base, _ := ast.Unparen(selector.X).(*ast.Ident)
+	return base != nil && info.Uses[base] == derived
 }
 
 // errgroupWithContext reports whether a call is errgroup.WithContext from

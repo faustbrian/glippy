@@ -2260,12 +2260,14 @@ value == 1 || value == 2
 detects strings.Builder and bytes.Buffer values copied by value
 
 A strings.Builder records its own address on first use and panics when a copy of it is written to. A
-bytes.Buffer copied by value shares its backing array with the original, so writes through one copy
-can overwrite or truncate what the other holds. go vet's copylocks check, which Glippy adapts as
-copied-lock, covers sync types and noCopy values but not these two. The rule reports the same copy
-sites for them: assignments, declarations, call arguments, returns, sends, composite literal
-elements, range values, and value receivers and parameters, including through structs and arrays
-that hold one by value. Pass and store a pointer instead.
+bytes.Buffer is not documented as unsafe to copy, but a copy shares its backing array with the
+original, so when both are used afterwards, writes through one can overwrite or truncate what the
+other holds. go vet's copylocks check, which Glippy adapts as copied-lock, covers sync types and
+noCopy values but not these two. The rule reports these copy sites, including through structs and
+arrays that hold one by value: the right-hand side of an assignment or declaration to a non-blank
+target, call arguments except to builtins other than append and to conversions, returns except a
+local bytes.Buffer returned as a move, sends, composite literal elements, range values, and value
+receivers and parameters. Pass and store a pointer instead.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -3851,8 +3853,13 @@ None.
   or a function value is not.
 - A group whose derived context is discarded with the blank identifier is not reported, because no
   group context is in scope to use instead.
-- Every use of the parent context variable inside the closure is reported, including one wrapped on
-  purpose, such as context.WithoutCancel(ctx), which needs a reasoned suppression.
+- Uses of the parent after the closure receives from the derived context's Done channel, in source
+  order, are cleanup that must outlive the cancellation and are not reported; any other use of the
+  parent variable inside the closure is, including one wrapped on purpose, such as
+  context.WithoutCancel(ctx), which needs a reasoned suppression.
+- The parent is the variable passed to WithContext; a parent reassigned after the call, or another
+  variable holding the same context, is not tracked, and the var g, groupCtx =
+  errgroup.WithContext(ctx) declaration form is not recognized.
 
 ### Example: Use the group's context in its functions
 
