@@ -10,6 +10,8 @@
 // in broken lists are ignored) or bytes (fixtures), and
 // TestUpstreamProvenance fails when a local file no longer matches it, so any
 // change to ported behavior is a deliberate, reviewed edit of the manifest.
+// A file that deliberately diverges from upstream records its own digest, and
+// its package documentation states the divergence; nodefaulthttp is one.
 // The port checks the upstream directory against the recorded go.sum hash.
 //
 // Port more packages from a go-analysis v1.4.0 module directory with:

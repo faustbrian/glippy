@@ -470,8 +470,10 @@ var definitions = []definition{
 		overlaps: "golangci-lint noctx remains authoritative for contextless HTTP convenience calls; " +
 			"this rule owns direct use of the shared globals.",
 		documentation: "http.DefaultClient and http.DefaultTransport are resolved as typed package " +
-			"variables. The exact ownership transfer http.DefaultTransport.(*http.Transport).Clone() " +
-			"is accepted.",
+			"variables. The ownership transfer http.DefaultTransport.(*http.Transport).Clone() " +
+			"is accepted, also when the assertion first defines a local variable, checked or " +
+			"not, that is only ever cloned. A reference that a constant fmt format prints " +
+			"only with %T names its type and is not reported.",
 		example: rules.Example{
 			Title: "Inject an owned client",
 			Incorrect: "response, err := http.DefaultClient.Do(request)",
@@ -479,6 +481,8 @@ var definitions = []definition{
 		},
 		limitations: []string{
 			"Convenience functions such as http.Get are left to golangci-lint noctx.",
+			"A local variable holding the asserted transport is an owned clone only when " +
+				"every use calls Clone on it; passing it anywhere else reports the assertion.",
 		},
 	},
 	{
