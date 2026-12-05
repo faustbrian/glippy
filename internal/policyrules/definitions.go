@@ -307,8 +307,7 @@ var definitions = []definition{
 				"earlier subdirectory gains or loses a Go file the go command would build, at any " +
 				"depth, so a baseline entry for it goes stale.",
 			"In an editor, an unsaved new Go file in a matching directory without Go files on disk " +
-				"reports the directory twice, from itself and from the descent, until it is saved. " +
-				"In GOPATH mode the editor does not rerun a package when its ancestors change.",
+				"reports the directory twice, from itself and from the descent, until it is saved.",
 			"Directories whose names begin with a dot or an underscore, and testdata directories, " +
 				"never satisfy required-subpackages, because the go command ignores them; an empty " +
 				"directory does.",

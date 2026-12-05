@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"go/ast"
 	"go/parser"
@@ -13,6 +14,7 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 
+	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/policy"
 )
 
@@ -376,5 +378,148 @@ func TestAncestorDescentReturnsSiblingListingErrors(t *testing.T) {
 	if !errors.Is(err, os.ErrPermission) ||
 		!strings.Contains(err.Error(), "list package directory") {
 		t.Fatalf("Run() = %v", err)
+	}
+}
+
+// TestReadSetRecordsExactlyTheListedDirectories covers the analyzer's
+// result: it names every directory the run listed, including an earlier
+// sibling's subtree walked to decide whether it leads to a package, and no
+// directory the descent never reads, such as a later sibling, the module
+// root, or the package's own directory, which the package does not list
+// unless it matches the layout itself.
+func TestReadSetRecordsExactlyTheListedDirectories(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for _, directory := range
+		[]string{
+			filepath.Join(root, "a", "x", "b", "deeper"),
+			filepath.Join(root, "a", "x", "y"),
+			filepath.Join(root, "a", "x", "z", "later"),
+		} {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads := runAncestorReads(t, root)
+	want := []string{
+		filepath.Join(root, "a", "x"),
+		filepath.Join(root, "a", "x", "b"),
+		filepath.Join(root, "a", "x", "b", "deeper"),
+	}
+	got := make([]string, 0, len(reads))
+	for directory, digest := range reads {
+		got = append(got, directory)
+		current, err := ListingDigest(directory)
+		if err != nil || current != digest {
+			t.Fatalf(
+				"ListingDigest(%s) = %v, %v; recorded %v",
+				directory,
+				current,
+				err,
+				digest,
+			)
+		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("read set = %q, want %q", got, want)
+	}
+}
+
+// runAncestorReads analyzes example.com/a/x/y under root with a layout
+// requiring subpackages of example.com/a/x and returns its read set.
+func runAncestorReads(t *testing.T, root string) map[string]cache.Digest {
+	t.Helper()
+	fileSet := token.NewFileSet()
+	file, err := parser.ParseFile(
+		fileSet,
+		filepath.Join(root, "a", "x", "y", "a.go"),
+		"package y\n",
+		0,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	analyzer, err := New(
+		[]policy.PackageLayoutPolicy{
+			{Pattern: "example.com/a/x", RequiredSubpackages: []string{"model"}},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analyzer.Run(
+		&analysis.Pass{
+			Fset: fileSet,
+			Files: []*ast.File{file},
+			Pkg: types.NewPackage("example.com/a/x/y", "y"),
+			Report: func(analysis.Diagnostic) {},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readSet, ok := result.(*ReadSet)
+	if !ok {
+		t.Fatalf("result = %T", result)
+	}
+	return readSet.DirectoryReads()
+}
+
+// TestListingDigestIgnoresWhatTheRuleIgnores covers the entries the go
+// command ignores, which must not change a listing's digest, and the ones
+// the rule reads, which must.
+func TestListingDigestIgnoresWhatTheRuleIgnores(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	digest := func(directory string) cache.Digest {
+		t.Helper()
+		value, err := ListingDigest(directory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	base := digest(directory)
+	for _, name := range
+		[]string{
+			".idea/",
+			"_old/",
+			"testdata/",
+			"a_test.go",
+			"_gen.go",
+			".x.go",
+			"notes.txt",
+		} {
+		path := filepath.Join(directory, name)
+		if strings.HasSuffix(name, "/") {
+			if err := os.Mkdir(path, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(path, []byte("package a\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if digest(directory) != base {
+		t.Fatal("ignored entries changed the digest")
+	}
+	if err := os.WriteFile(filepath.Join(directory, "a.go"), []byte("package a\n"), 0o644);
+		err != nil {
+		t.Fatal(err)
+	}
+	withGo := digest(directory)
+	if withGo == base {
+		t.Fatal("a Go file did not change the digest")
+	}
+	if err := os.Mkdir(filepath.Join(directory, "model"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if digest(directory) == withGo {
+		t.Fatal("a subdirectory did not change the digest")
+	}
+	if _, err := ListingDigest(filepath.Join(directory, "missing")); err == nil {
+		t.Fatal("an unlistable directory did not return an error")
 	}
 }

@@ -8,15 +8,19 @@ import (
 	"fmt"
 	"go/ast"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
 	"golang.org/x/tools/go/analysis"
 
+	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/policy"
 	shared "github.com/faustbrian/glippy/internal/policy/upstream/analysis"
 )
@@ -72,33 +76,65 @@ func New(entries []policy.PackageLayoutPolicy) (*analysis.Analyzer, error) {
 		}
 		layouts = append(layouts, layout)
 	}
-	// Each analysis run constructs its own analyzer, so the memo never
-	// outlives one run's view of the file system.
-	leads := &PackageDescent{}
+	// Each analysis run constructs its own analyzer, so the reader's memo and
+	// read set never outlive one run's view of the file system.
+	reader := &directoryReader{}
 	return &analysis.Analyzer{
 		Name: "packagelayout",
 		Doc: Rule.Rationale,
+		ResultType: reflect.TypeFor[*ReadSet](),
 		Run: func(pass *analysis.Pass) (any, error) {
 			if len(layouts) == 0 {
-				return nil, nil
+				return reader.readSet(), nil
 			}
 			files := packageFiles(pass)
 			if len(files) == 0 {
-				return nil, nil
+				return reader.readSet(), nil
 			}
 			for _, layout := range layouts {
-				if err := checkLayout(pass, layout, files); err != nil {
+				if err := checkLayout(pass, layout, files, reader); err != nil {
 					return nil, err
 				}
 				checkSubpackage(pass, layout, files[0])
-				if err := checkAncestorSubpackages(pass, layout, files[0], leads);
+				if err := checkAncestorSubpackages(pass, layout, files[0], reader);
 					err != nil {
 					return nil, err
 				}
 			}
-			return nil, nil
+			return reader.readSet(), nil
 		},
 	}, nil
+}
+
+// ReadSet is the analyzer's result: every directory the run has listed so
+// far, with a digest of what it read there. The rule's findings, including
+// which package reports for a directory without Go files, depend on the file
+// system only through these listings, so a result stays valid while every
+// listed directory still has the same digest, which [ListingDigest]
+// recomputes. The set covers the whole run, so it includes directories
+// whose subtrees an earlier package's descent walked and a later package
+// reused.
+type ReadSet struct {
+	listings map[string]cache.Digest
+}
+
+// DirectoryReads returns the listed directories and their digests.
+func (r *ReadSet) DirectoryReads() map[string]cache.Digest {
+	if r == nil {
+		return map[string]cache.Digest{}
+	}
+	return maps.Clone(r.listings)
+}
+
+// ListingDigest lists directory as the analyzer does and returns the digest
+// of what it reads there: the sorted package subdirectory names and whether
+// the directory holds a Go file the go command would build.
+func ListingDigest(directory string) (cache.Digest, error) {
+	listing, err := listDirectory(directory)
+	if err != nil {
+		return cache.Digest{}, err
+	}
+	return listing.digest(), nil
 }
 
 func compileLayout(entry policy.PackageLayoutPolicy) (compiledLayout, error) {
@@ -293,7 +329,12 @@ func matchesAny(patterns []string, name string) bool {
 	)
 }
 
-func checkLayout(pass *analysis.Pass, layout compiledLayout, files []packageFile) error {
+func checkLayout(
+	pass *analysis.Pass,
+	layout compiledLayout,
+	files []packageFile,
+	reader *directoryReader,
+) error {
 	captured, ok := layout.pattern.Match(pass.Pkg.Path())
 	if !ok {
 		return nil
@@ -335,7 +376,7 @@ func checkLayout(pass *analysis.Pass, layout compiledLayout, files []packageFile
 	}
 	if len(layout.requiredSubpackages) != 0 {
 		directory := filepath.Dir(files[0].path)
-		listing, err := listDirectory(directory)
+		listing, err := reader.list(directory)
 		if err != nil {
 			return err
 		}
@@ -400,6 +441,12 @@ type directoryListing struct {
 	goFiles bool
 }
 
+// digest identifies a listing; names cannot contain a NUL byte.
+func (l directoryListing) digest() cache.Digest {
+	parts := append(slices.Clone(l.subdirectories), strconv.FormatBool(l.goFiles))
+	return cache.DigestOf([]byte(strings.Join(parts, "\x00")))
+}
+
 // listDirectory lists a directory's package subdirectories, sorted, and
 // whether it holds a Go file the go command would build: one that is not a
 // test file and whose name does not begin with a dot or an underscore.
@@ -440,7 +487,7 @@ func checkAncestorSubpackages(
 	pass *analysis.Pass,
 	layout compiledLayout,
 	first packageFile,
-	leads *PackageDescent,
+	reader *directoryReader,
 ) error {
 	if len(layout.requiredSubpackages) == 0 || layout.pattern.Tree() {
 		return nil
@@ -465,7 +512,7 @@ func checkAncestorSubpackages(
 		listing, anchored, err := firstDescent(
 			directories[depth - 1:],
 			segments[depth:],
-			leads,
+			reader,
 		)
 		if err != nil {
 			return err
@@ -492,11 +539,11 @@ func checkAncestorSubpackages(
 func firstDescent(
 	directories []string,
 	segments []string,
-	leads *PackageDescent,
+	reader *directoryReader,
 ) (directoryListing, bool, error) {
 	var top directoryListing
 	for index, segment := range segments {
-		listing, err := listDirectory(directories[index])
+		listing, err := reader.list(directories[index])
 		if err != nil {
 			return directoryListing{}, false, err
 		}
@@ -510,7 +557,7 @@ func firstDescent(
 			if subdirectory == segment {
 				break
 			}
-			found, err := leads.LeadsToPackage(
+			found, err := reader.leadsToPackage(
 				filepath.Join(directories[index], subdirectory),
 			)
 			if err != nil {
@@ -524,28 +571,50 @@ func firstDescent(
 	return top, true, nil
 }
 
-// PackageDescent memoizes which directories lead to a Go file the go
-// command would build, so the subtrees passed over by every package's
-// descent are walked once. The analyzer keeps one per analysis run, and the
-// editor one per pass over its cached packages; neither outlives the view of
-// the file system it was filled from. The zero value is ready to use.
-type PackageDescent struct {
+// directoryReader lists directories for one analysis run, records each
+// listing for the run's [ReadSet], and memoizes which directories lead to a
+// Go file the go command would build, so the subtrees passed over by every
+// package's descent are walked once. Every listing the memo's answers rest
+// on is recorded, so a memoized answer adds nothing the read set misses.
+type directoryReader struct {
 	mu sync.Mutex
-	known map[string]bool
+	leads map[string]bool
+	listings map[string]cache.Digest
 }
 
-// LeadsToPackage reports whether directory, or any package subdirectory
-// below it, holds a Go file the go command would build. The editor uses it
-// to notice when an earlier sibling of a reporting package gains or loses
-// such a file.
-func (d *PackageDescent) LeadsToPackage(directory string) (bool, error) {
-	d.mu.Lock()
-	found, cached := d.known[directory]
-	d.mu.Unlock()
+// list lists directory and records what was read.
+func (r *directoryReader) list(directory string) (directoryListing, error) {
+	listing, err := listDirectory(directory)
+	if err != nil {
+		return directoryListing{}, err
+	}
+	r.mu.Lock()
+	if r.listings == nil {
+		r.listings = make(map[string]cache.Digest)
+	}
+	r.listings[directory] = listing.digest()
+	r.mu.Unlock()
+	return listing, nil
+}
+
+// readSet returns a snapshot of the directories listed so far.
+func (r *directoryReader) readSet() *ReadSet {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return &ReadSet{listings: maps.Clone(r.listings)}
+}
+
+// leadsToPackage reports whether directory, or any package subdirectory
+// below it, holds a Go file the go command would build. It stops at the
+// first subdirectory, in name order, that does.
+func (r *directoryReader) leadsToPackage(directory string) (bool, error) {
+	r.mu.Lock()
+	found, cached := r.leads[directory]
+	r.mu.Unlock()
 	if cached {
 		return found, nil
 	}
-	listing, err := listDirectory(directory)
+	listing, err := r.list(directory)
 	if err != nil {
 		return false, err
 	}
@@ -554,17 +623,17 @@ func (d *PackageDescent) LeadsToPackage(directory string) (bool, error) {
 		if found {
 			break
 		}
-		found, err = d.LeadsToPackage(filepath.Join(directory, subdirectory))
+		found, err = r.leadsToPackage(filepath.Join(directory, subdirectory))
 		if err != nil {
 			return false, err
 		}
 	}
-	d.mu.Lock()
-	if d.known == nil {
-		d.known = make(map[string]bool)
+	r.mu.Lock()
+	if r.leads == nil {
+		r.leads = make(map[string]bool)
 	}
-	d.known[directory] = found
-	d.mu.Unlock()
+	r.leads[directory] = found
+	r.mu.Unlock()
 	return found, nil
 }
 
