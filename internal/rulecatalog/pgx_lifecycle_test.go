@@ -139,6 +139,7 @@ func TestUncheckedRowsErrorReportsPGXRows(t *testing.T) {
 	input := `package sample
 
 import (
+	"log"
 	"context"
 	"database/sql"
 
@@ -204,7 +205,7 @@ func insertedBreak(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
 	defer insertedRows.Close()
 	var ids []int
 	for insertedRows.Next() {
-		if len(ids) == 1 { break }
+		if len(ids) == 1 { ids = ids[:1]; break }
 		ids = append(ids, 0)
 	}
 	return ids, insertedRows.Err()
@@ -258,6 +259,49 @@ func deferredAfterLoop(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
 	return ids, rows.Err()
 }
 
+func closeBeforeBreak(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "INSERT INTO t (v) VALUES (1), (2) RETURNING id")
+	if err != nil { return nil, err }
+	defer rows.Close()
+	var ids []int
+	for rows.Next() {
+		if len(ids) == 1 { rows.Close(); break }
+		switch len(ids) {
+		case 2:
+			rows.Close()
+			break
+		}
+		ids = append(ids, 0)
+	}
+	return ids, rows.Err()
+}
+
+func reachingSelect(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "INSERT INTO t (v) VALUES (1) RETURNING id")
+	if err != nil { return nil, err }
+	rows.Close()
+	rows, err = pool.Query(ctx, "SELECT id FROM t", "returning")
+	if err != nil { return nil, err }
+	defer rows.Close()
+	var ids []int
+	for rows.Next() { break }
+	if err := rows.Err(); err != nil { return nil, err }
+	rows.Close()
+	rows, err = pool.Query(ctx, "DELETE FROM t RETURNING id")
+	if err != nil { return nil, err }
+	for rows.Next() {}
+	return ids, rows.Err()
+}
+
+func openRows() pgx.Rows { return nil }
+
+func unknownQuery() error {
+	rows := openRows()
+	defer rows.Close()
+	for rows.Next() { break }
+	return rows.Err()
+}
+
 func innerBreakOnly(ctx context.Context, pool *pgxpool.Pool) error {
 	rows, err := pool.Query(ctx, "SELECT 1")
 	if err != nil { return err }
@@ -290,6 +334,16 @@ func returnedAfterLoop(ctx context.Context, pool *pgxpool.Pool) (pgx.Rows, error
 	if err != nil { return nil, err }
 	for rows.Next() {}
 	return rows, nil
+}
+
+func loggedSQL(db *sql.DB, logger *log.Logger) error {
+	loggedRows, err := db.Query("SELECT 1")
+	if err != nil { return err }
+	defer loggedRows.Close()
+	for loggedRows.Next() {}
+	logger.Println(loggedRows)
+	log.Printf("%v", loggedRows)
+	return nil
 }
 
 func checked(ctx context.Context, pool *pgxpool.Pool) error {
@@ -335,6 +389,7 @@ func unrelated(rows *lookalike) {
 			"ownedRows.Next()",
 			"wrappedRows.Next()",
 			"insertedRows.Next()",
+			"loggedRows.Next()",
 		},
 	)
 }
@@ -464,6 +519,15 @@ func wrapped(ctx context.Context, db *wrapper) error {
 	return nil
 }
 
+func beginTx(ctx context.Context, pool *pgxpool.Pool) (pgx.Tx, error) { return pool.Begin(ctx) }
+
+func lowerWrapped(ctx context.Context, pool *pgxpool.Pool) error {
+	lowerTx, err := beginTx(ctx, pool)
+	if err != nil { return err }
+	_, _ = lowerTx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
+}
+
 type beginner interface {
 	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
 }
@@ -564,6 +628,7 @@ func Complete(ctx context.Context, tx pgx.Tx) { _ = tx.Rollback(ctx) }
 			"acquiredBeginTx",
 			"poolSavepointTx",
 			"wrapperTx",
+			"lowerTx",
 			"interfaceTx",
 			"promotedTx",
 		},

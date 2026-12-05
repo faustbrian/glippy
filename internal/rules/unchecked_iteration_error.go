@@ -5,9 +5,11 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/cfg"
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 type iterationErrorSpec struct {
@@ -119,7 +121,7 @@ func iterationErrorCandidates(
 				call: call,
 				receiver: receiver,
 				done: done,
-				breaks: loopBreaks(body, loop),
+				breaks: loopBreaksWithoutClose(info, body, loop, receiver),
 			},
 		)
 	}
@@ -156,7 +158,7 @@ func iterationErrorPathReturnsUnchecked(
 	info := ctx.Info()
 	closeFirst := spec.requireCloseBeforeError &&
 		candidate.breaks &&
-		returningQueryResult(info, ctx.Body(), candidate.receiver)
+		returningQueryResult(info, ctx.Body(), candidate.receiver, candidate.call.Pos())
 	work := []iterationErrorPathState{{block: candidate.done}}
 	seen := make(map[iterationErrorPathState]bool)
 	for len(work) > 0 {
@@ -230,6 +232,9 @@ func iterationReceiverHandedOff(
 						directObject(info, result) == receiver
 				}
 			case *ast.CallExpr:
+				if formattingCall(info, current) {
+					return true
+				}
 				for _, argument := range current.Args {
 					handedOff = handedOff ||
 						directObject(info, argument) == receiver
@@ -240,6 +245,15 @@ func iterationReceiverHandedOff(
 	)
 	return handedOff
 }
+
+// formattingCall reports whether call is a function or method of fmt, log
+// or log/slog, which only format their arguments and never take ownership.
+func formattingCall(info *types.Info, call *ast.CallExpr) bool {
+	callee := typeutil.Callee(info, call)
+	return callee != nil && callee.Pkg() != nil && formattingPackages[callee.Pkg().Path()]
+}
+
+var formattingPackages = map[string]bool{"fmt": true, "log": true, "log/slog": true}
 
 // nodeClosesIterationObject reports whether node calls Close directly on
 // the receiver. A deferred Close runs only at return, after any error
@@ -263,10 +277,16 @@ func nodeClosesIterationObject(info *types.Info, node ast.Node, receiver types.O
 	return closed
 }
 
-// returningQueryResult reports whether object is assigned in body from a
-// call whose first constant string argument contains a RETURNING clause.
-func returningQueryResult(info *types.Info, body *ast.BlockStmt, object types.Object) bool {
-	returning := false
+// returningQueryResult reports whether the last acquisition of object in
+// body before the loop at position is a call whose query argument is a
+// constant containing a RETURNING clause.
+func returningQueryResult(
+	info *types.Info,
+	body *ast.BlockStmt,
+	object types.Object,
+	position token.Pos,
+) bool {
+	var reaching *ast.CallExpr
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
@@ -274,40 +294,59 @@ func returningQueryResult(info *types.Info, body *ast.BlockStmt, object types.Ob
 			acquisition, found := localCallAcquisitionAtStatement(statement)
 			if found &&
 				acquisition.identifiers[0] != nil &&
-				info.ObjectOf(acquisition.identifiers[0]) == object {
-				returning = returning ||
-					callQueryHasReturning(info, acquisition.call)
+				info.ObjectOf(acquisition.identifiers[0]) == object &&
+				acquisition.call.Pos() < position &&
+				(reaching == nil || reaching.Pos() < acquisition.call.Pos()) {
+				reaching = acquisition.call
 			}
-			return !returning
+			return true
 		},
 	)
-	return returning
+	return reaching != nil && callQueryHasReturning(info, reaching)
 }
 
+// callQueryHasReturning reports whether the query argument of call, the
+// string parameter directly before a final variadic parameter, is a
+// constant whose words include RETURNING. The word match does not skip
+// comments or string literals; DEVELOP-6646 moves it onto internal/sqlscan.
 func callQueryHasReturning(info *types.Info, call *ast.CallExpr) bool {
-	for _, argument := range call.Args {
-		if text, constant := constantStringValue(info, argument); constant {
-			for _, word := range
-				strings.FieldsFunc(
-					strings.ToLower(text),
-					func(character rune) bool {
-						return character != '_' &&
-							(character < 'a' || character > 'z')
-					},
-				) {
-				if word == "returning" {
-					return true
-				}
-			}
-			return false
+	signature, _ := types.Unalias(info.TypeOf(call.Fun)).(*types.Signature)
+	if signature == nil ||
+		!signature.Variadic() ||
+		signature.Params().Len() < 2 ||
+		len(call.Args) < signature.Params().Len() - 1 {
+		return false
+	}
+	query := signature.Params().Len() - 2
+	text, constant := constantStringValue(info, call.Args[query])
+	if !constant ||
+		!types.Identical(signature.Params().At(query).Type(), types.Typ[types.String]) {
+		return false
+	}
+	for _, word := range
+		strings.FieldsFunc(
+			strings.ToLower(text),
+			func(character rune) bool {
+				return character != '_' && (character < 'a' || character > 'z')
+			},
+		) {
+		if word == "returning" {
+			return true
 		}
 	}
 	return false
 }
 
-// loopBreaks reports whether body contains a break that leaves loop, either
-// unlabeled at the loop's own level or labeled with the loop's label.
-func loopBreaks(body *ast.BlockStmt, loop *ast.ForStmt) bool {
+// loopBreaksWithoutClose reports whether body contains a break that leaves
+// loop, unlabeled at the loop's own level or labeled with the loop's label,
+// and is not directly preceded in its statement list by a non-deferred
+// Close on the receiver.
+func loopBreaksWithoutClose(
+	info *types.Info,
+	body *ast.BlockStmt,
+	loop *ast.ForStmt,
+	receiver types.Object,
+) bool {
 	label := ""
 	ast.Inspect(
 		body,
@@ -329,12 +368,50 @@ func loopBreaks(body *ast.BlockStmt, loop *ast.ForStmt) bool {
 				branch != nil &&
 					branch.Tok == token.BREAK &&
 					(branch.Label == nil && !breakTargetBetween(stack) ||
-						branch.Label != nil && branch.Label.Name == label)
+						branch.Label != nil &&
+							branch.Label.Name == label) &&
+					!closedBeforeBreak(
+						info,
+						stack[len(stack) - 1],
+						branch,
+						receiver,
+					)
 			_, literal := node.(*ast.FuncLit)
 			return !found && !literal
 		},
 	)
 	return found
+}
+
+// closedBeforeBreak reports whether the statement directly before branch in
+// its enclosing statement list is a call to Close on the receiver.
+func closedBeforeBreak(
+	info *types.Info,
+	parent ast.Node,
+	branch ast.Stmt,
+	receiver types.Object,
+) bool {
+	var statements []ast.Stmt
+	switch parent := parent.(type) {
+	case *ast.BlockStmt:
+		statements = parent.List
+	case *ast.CaseClause:
+		statements = parent.Body
+	}
+	index := slices.Index(statements, branch)
+	if index < 1 {
+		return false
+	}
+	expression, _ := statements[index - 1].(*ast.ExprStmt)
+	call, _ := ast.Unparen(expressionOf(expression)).(*ast.CallExpr)
+	return call != nil && closeCallUsesObject(info, call, receiver)
+}
+
+func expressionOf(statement *ast.ExprStmt) ast.Expr {
+	if statement == nil {
+		return nil
+	}
+	return statement.X
 }
 
 // breakTargetBetween reports whether an unlabeled break under stack would
