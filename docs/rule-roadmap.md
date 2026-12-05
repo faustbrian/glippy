@@ -568,6 +568,7 @@ and ST1023, and records SA3000 as not applicable.
 | ST1011 | `duration-unit-suffix` | style | admitted, see [record](research/duration-unit-suffix-rule-admission-2026-12-04.md) |
 | ST1013 | `http-status-literal` | style | admitted, see [record](research/http-status-literal-rule-admission-2026-12-04.md) |
 | ST1018 | `invisible-character-literal` | style | admitted, see [record](research/invisible-character-literal-rule-admission-2026-12-04.md) |
+| ST1021 | `exported-api-documentation` with `require-documentation = false` | restriction | covered, see [record](research/exported-type-doc-prefix-st1021-2026-12-05.md) |
 | ST1023 | `redundant-type-declaration` | pedantic | covered, see [record](research/staticcheck-st1023-sa3000-coverage-2026-12-05.md) |
 | SA3000 | none | not applicable | Go 1.15 made `os.Exit` in `TestMain` unnecessary, see [record](research/staticcheck-st1023-sa3000-coverage-2026-12-05.md) |
 | ST1015 | `default-case-position` | style | admitted, see [record](research/default-case-position-rule-admission-2026-12-05.md) |

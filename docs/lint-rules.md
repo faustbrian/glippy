@@ -3982,7 +3982,11 @@ requires documentation for exported API declarations
 Exported declarations form a package's user-facing contract. This restriction rule requires
 documentation on exported functions, methods, types, constants, and variables, with optional
 exported struct-field and interface-method coverage. It can also require declaration-specific
-comments to begin with the documented name, following established Go documentation conventions.
+comments to begin with the documented name, following established Go documentation conventions. With
+require-documentation disabled it checks only that existing documentation begins with the name. For
+exported types, which may start with A, An, or The, that covers Staticcheck's ST1021, except that
+any whitespace or punctuation may follow the name where ST1021 needs a space; the same check applies
+to functions, methods, constants, variables, and, unless include-members is disabled, members.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -4010,6 +4014,8 @@ None.
   struct fields and interface methods
 - `require-name-prefix` (`boolean`; optional, default `true`): require declaration-specific
   documentation to begin with the exported name
+- `require-documentation` (`boolean`; optional, default `true`): report exported declarations
+  without documentation; disable it to check only the name prefix of existing documentation
 
 ### Known limitations
 
