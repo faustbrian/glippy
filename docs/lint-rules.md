@@ -45,6 +45,7 @@ the documented compatibility policy.
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
+- [decompression-without-limit](#decompression-without-limit)
 - [default-case-position](#default-case-position)
 - [defer-before-error-check](#defer-before-error-check)
 - [defer-in-infinite-loop](#defer-in-infinite-loop)
@@ -261,6 +262,7 @@ the documented compatibility policy.
 - [too-many-results](#too-many-results)
 - [type-switch-reassertion](#type-switch-reassertion)
 - [typed-nil-error-return](#typed-nil-error-return)
+- [unbounded-body-read](#unbounded-body-read)
 - [unbuffered-signal-channel](#unbuffered-signal-channel)
 - [uncatchable-signal](#uncatchable-signal)
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
@@ -2355,6 +2357,68 @@ defer os.RemoveAll(directory)
 directory, err := os.MkdirTemp("", "project-*")
 if err != nil { return err }
 defer os.RemoveAll(directory)
+```
+
+## decompression-without-limit
+
+detects decompressed streams read without a size limit
+
+A few kilobytes of gzip, zlib, flate, bzip2 or LZW input can expand into gigabytes. Reading a
+decompressor to the end with io.Copy, io.ReadAll or a decoder lets the input choose how much memory
+or disk the process uses. Wrap the decompressor with io.LimitReader and treat reaching the limit as
+an error. gosec reports the io.Copy form as G110. It is a restriction rule because decompressing
+trusted data, such as an embedded asset, is not wrong.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Decompressors are the results of compress/gzip, compress/zlib, compress/flate, compress/bzip2 and
+  compress/lzw NewReader functions, used directly or through a local variable assigned once from the
+  constructor in the same function.
+- Reads are io.Copy and io.CopyBuffer to any destination except io.Discard, io.ReadAll,
+  ioutil.ReadAll, json.NewDecoder, xml.NewDecoder and bytes.Buffer.ReadFrom applied directly to the
+  decompressor; a decompressor passed to a helper, stored in a field or wrapped by another reader is
+  not followed.
+- The source of the compressed data is not checked, so trusted input such as an embedded asset is
+  reported too.
+- Test files, generated files and packages with type errors are excluded; tests read bodies from
+  servers and fixtures they control.
+
+### Example: Limit the decompressed size
+
+**Incorrect**
+
+```go
+reader, err := gzip.NewReader(body)
+if err != nil { return err }
+_, err = io.Copy(file, reader)
+```
+
+**Correct**
+
+```go
+reader, err := gzip.NewReader(body)
+if err != nil { return err }
+_, err = io.Copy(file, io.LimitReader(reader, maxBytes))
 ```
 
 ## default-case-position
@@ -14939,6 +15003,71 @@ return problem
 ```go
 if problem != nil { return problem }
 return nil
+```
+
+## unbounded-body-read
+
+detects HTTP bodies read into memory without a size limit
+
+io.ReadAll, a JSON or XML decoder, or io.Copy keeps reading an HTTP body until it ends. A client
+that sends, or a server that returns, a body of gigabytes makes the process allocate all of it, and
+a few such requests exhaust memory. Wrap a request body with http.MaxBytesReader, or any body with
+io.LimitReader, before reading it. The rule reports a read of an *http.Request or *http.Response
+Body field when the function has not assigned a new value to that Body field before the read. It is
+a restriction rule because a limit applied by middleware or by the caller is not visible here.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Reads are io.ReadAll, ioutil.ReadAll, json.NewDecoder, xml.NewDecoder, bytes.Buffer.ReadFrom, and
+  io.Copy or io.CopyBuffer to any destination except io.Discard, applied directly to a Body field.
+  Draining a body into io.Discard before closing it is not reported.
+- Any assignment to the same variable's Body field earlier in the function counts as a limit, as in
+  request.Body = http.MaxBytesReader(writer, request.Body, limit); the assigned value is not checked
+  and paths are not distinguished.
+- A limit applied by middleware, by a caller, or by a server-wide setting is not visible, and a body
+  copied into another variable first is not followed. Suppress a reviewed read with a reason.
+- Test files, generated files and packages with type errors are excluded; tests read bodies from
+  servers and fixtures they control.
+
+### Example: Limit the request body
+
+**Incorrect**
+
+```go
+func handle(writer http.ResponseWriter, request *http.Request) {
+	var input Input
+	_ = json.NewDecoder(request.Body).Decode(&input)
+}
+```
+
+**Correct**
+
+```go
+func handle(writer http.ResponseWriter, request *http.Request) {
+	request.Body = http.MaxBytesReader(writer, request.Body, 1<<20)
+	var input Input
+	_ = json.NewDecoder(request.Body).Decode(&input)
+}
 ```
 
 ## unbuffered-signal-channel
