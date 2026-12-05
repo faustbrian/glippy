@@ -56,7 +56,14 @@ or passed as a parameter is not followed.
 
 A read-only run over the 10 application modules in the monorepo and the 256
 golib modules, nested modules included, reported nothing with the first
-version of the rule. RESULTS_AFTER_REVIEW
+version of the rule. With the reviewed contract, which also reports bytes and strings reader
+bodies, the rule still reports nothing; it is preventive.
+
+Eight golib modules did not load because their local dependencies are out
+of step and were not checked: `go-identity/apikey/postgres`,
+`go-identity/http/scim`, `go-identity/http/session`, `go-identity/oauth`,
+`go-identity/reference`, `go-identity/risk/postgres`,
+`go-library-tools/release/compatibility-consumer`, and `go-passkey`.
 
 ## Preset
 

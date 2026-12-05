@@ -45,6 +45,7 @@ the documented compatibility policy.
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
+- [debug-endpoint-exposed](#debug-endpoint-exposed)
 - [debug-endpoint-import](#debug-endpoint-import)
 - [default-case-position](#default-case-position)
 - [defer-before-error-check](#defer-before-error-check)
@@ -222,7 +223,7 @@ the documented compatibility policy.
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
-- [retried-request-without-getbody](#retried-request-without-getbody)
+- [retried-request-body-reused](#retried-request-body-reused)
 - [safety/no-mutable-global](#safetyno-mutable-global)
 - [security/no-unsafe](#securityno-unsafe)
 - [security/sensitive-sink](#securitysensitive-sink)
@@ -2364,20 +2365,82 @@ if err != nil { return err }
 defer os.RemoveAll(directory)
 ```
 
+## debug-endpoint-exposed
+
+detects packages that import net/http/pprof or expvar and serve the default mux on a reachable address
+
+Importing net/http/pprof or expvar registers debug handlers on http.DefaultServeMux. When the same
+package serves that mux, with a nil handler or http.DefaultServeMux, on an address that is not a
+loopback address, anyone who can reach the port can read CPU and heap profiles, goroutine stacks,
+command lines, and memory statistics, and can make the process spend CPU on profiling. Serve the
+default mux only on localhost, as the net/http/pprof documentation shows, or register the debug
+handlers on a separate mux behind authentication.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- http.ListenAndServe, ListenAndServeTLS, Serve, and ServeTLS with a nil handler or
+  http.DefaultServeMux, and an http.Server literal whose Handler is nil, omitted, or
+  http.DefaultServeMux, are checked, in a package that imports net/http/pprof or expvar in any file.
+- An address counts as loopback only when it is a constant whose host is localhost or a loopback IP;
+  an empty host such as :6060 listens on every interface and is reported, and so is an address read
+  at run time. Serve and ServeTLS take a listener whose address is not followed, so they are always
+  reported.
+- The default mux served from another package than the one that imports the debug package is not
+  seen.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Serve the default mux only on localhost
+
+**Incorrect**
+
+```go
+import _ "net/http/pprof"
+
+go http.ListenAndServe(":6060", nil)
+```
+
+**Correct**
+
+```go
+import _ "net/http/pprof"
+
+go http.ListenAndServe("localhost:6060", nil)
+```
+
 ## debug-endpoint-import
 
 detects imports of net/http/pprof and expvar, which register debug endpoints on the default mux
 
 Importing net/http/pprof registers /debug/pprof/ handlers on http.DefaultServeMux, and importing
-expvar registers /debug/vars, in the packages' init functions. Any server that uses the default mux,
-including one started with http.ListenAndServe(addr, nil), then exposes CPU and heap profiles,
-goroutine stacks, command lines, and memory statistics to anyone who can reach it. The registration
-happens even when the program only uses pprof.Index or expvar.Handler on its own mux. Serve the
-debug handlers on a separate listener bound to localhost or behind authentication, and never serve
-http.DefaultServeMux. gosec reports the pprof import as G108.
+expvar registers /debug/vars, in the packages' init functions. Any server that serves the default
+mux then exposes CPU and heap profiles, goroutine stacks, command lines, and memory statistics. This
+restriction rule reports every import so that a codebase can keep the debug handlers in one reviewed
+package; the suspicious rule debug-endpoint-exposed reports the case where the same package serves
+the default mux on a reachable address. gosec reports the pprof import as G108.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `restriction`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `file`
@@ -2398,9 +2461,8 @@ None.
 
 ### Known limitations
 
-- Every import of net/http/pprof or expvar in a non-test file is reported, because the registration
-  on the default mux happens in init; a package that serves only its own mux needs a suppression
-  with that reason.
+- Every import of net/http/pprof or expvar in a non-test file is reported, blank or named, because
+  the registration happens in init whether or not the program uses the default mux.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 
@@ -12451,14 +12513,20 @@ None.
 
 ### Known limitations
 
-- The request must be a *http.Request parameter of the function declaration or of a function literal
-  inside it; a request passed through a struct is not followed.
-- A context derived through context.WithCancel, WithCancelCause, WithDeadline, WithDeadlineCause,
-  WithTimeout, WithTimeoutCause, or WithValue, assigned to a local variable, is followed;
-  context.WithoutCancel ends the chain.
-- The handler counts as waiting when, after the go statement, it calls a Wait method, receives from
-  a channel, ranges over a channel, or runs a select statement; whether that wait covers the
-  goroutine is not checked.
+- A handler is a function declaration or literal whose signature takes both an http.ResponseWriter
+  and a *http.Request; RoundTrip and client wrappers that take only a request are not handlers.
+  Package-level handler literals are not checked.
+- A context counts as the request's when it is r.Context() or a local variable whose every
+  assignment derives from it through context.WithCancel, WithCancelCause, WithDeadline,
+  WithDeadlineCause, WithTimeout, WithTimeoutCause, or WithValue; context.WithoutCancel ends the
+  chain.
+- Among the go call's arguments only context.Context values count, so go work(r) is not reported;
+  inside a function literal, reading a value with ctx.Value is not reported. A helper that starts
+  its own goroutine with the request's context is not followed.
+- The handler counts as waiting when, after the go statement, the function that contains it calls a
+  Wait method, receives from a channel, ranges over a channel, or runs a select, or when anywhere in
+  that function a defer calls Wait or runs a literal that waits. Waits inside helper functions are
+  not followed, and whether a wait covers this goroutine is not checked.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 
@@ -12734,15 +12802,16 @@ _, err = file.Read(buffer)
 file.Close()
 ```
 
-## retried-request-without-getbody
+## retried-request-body-reused
 
-detects requests with a one-shot body sent again in a loop
+detects requests with a body sent again in a loop without resetting the body
 
-Sending an *http.Request reads its Body to the end. When the same request is sent again, as in a
-retry loop, the body is empty the second time unless GetBody can produce a new copy. http.NewRequest
-sets GetBody for *bytes.Buffer, *bytes.Reader, and *strings.Reader bodies, but not for other readers
-such as a file, a pipe, or an io.Reader parameter. Build the request inside the loop, set GetBody,
-or pass a body type that http.NewRequest can replay.
+Sending an *http.Request reads its Body to the end and closes it. When the same request value is
+sent again, as in a retry loop, the second send reads the already-drained body: the server receives
+an empty or truncated body, or the send fails. This holds for every body type, bytes and strings
+readers included: Client.Do calls GetBody only to follow redirects, never for a new Do. Build the
+request inside the loop, or reset the body before each send with request.Body, err =
+request.GetBody().
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -12767,13 +12836,14 @@ None.
 ### Known limitations
 
 - Only (*http.Client).Do and RoundTrip of http.RoundTripper or *http.Transport called inside a for
-  or range loop with a local request variable assigned before the loop and not inside it are
-  checked.
-- The request must be created in the same function with http.NewRequest or
-  http.NewRequestWithContext; a nil body, http.NoBody, and *bytes.Buffer, *bytes.Reader, and
-  *strings.Reader bodies are not reported, nor a request whose GetBody or Body is assigned in the
-  function.
-- Whether the loop actually repeats the call, for example because it returns after the first
+  or range loop are checked, for a local request variable last assigned before the loop. A request
+  derived with WithContext or Clone counts as the request it came from.
+- The request's last assignment before the loop must be http.NewRequest or
+  http.NewRequestWithContext with a body other than nil or http.NoBody; a request built by a helper
+  or passed as a parameter is not followed.
+- A send is not reported when the loop rebuilds the request, or assigns its Body before the send, as
+  in request.Body, err = request.GetBody().
+- Whether the loop actually repeats the send, for example because it returns after the first
   success, is not checked.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
@@ -12783,7 +12853,7 @@ None.
 **Incorrect**
 
 ```go
-request, _ := http.NewRequest(http.MethodPost, url, body)
+request, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(payload))
 for attempt := 0; attempt < 3; attempt++ {
 	response, err = client.Do(request)
 }

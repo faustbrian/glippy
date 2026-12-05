@@ -63,7 +63,13 @@ version of the rule: `go-http-middleware`'s `deadline` timeout middleware,
 which runs the next handler in a goroutine and selects on its completion and
 the deadline inside the handler function literal. The wait search now looks
 at the function that contains the `go` statement, and the middleware is a
-fixture. RESULTS_AFTER_REVIEW
+fixture. With the reviewed contract the rule reports nothing.
+
+Eight golib modules did not load because their local dependencies are out
+of step and were not checked: `go-identity/apikey/postgres`,
+`go-identity/http/scim`, `go-identity/http/session`, `go-identity/oauth`,
+`go-identity/reference`, `go-identity/risk/postgres`,
+`go-library-tools/release/compatibility-consumer`, and `go-passkey`.
 
 ## Preset
 

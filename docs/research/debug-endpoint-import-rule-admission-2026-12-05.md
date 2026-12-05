@@ -56,7 +56,13 @@ on a loopback listener.
 
 A read-only run over the 10 application modules in the monorepo and the 256
 golib modules, nested modules included, reported nothing for the import
-form, so neither rule has findings. RESULTS_AFTER_REVIEW
+form, so neither rule has findings. With the reviewed rules, neither reports anything.
+
+Eight golib modules did not load because their local dependencies are out
+of step and were not checked: `go-identity/apikey/postgres`,
+`go-identity/http/scim`, `go-identity/http/session`, `go-identity/oauth`,
+`go-identity/reference`, `go-identity/risk/postgres`,
+`go-library-tools/release/compatibility-consumer`, and `go-passkey`.
 
 ## Presets
 
