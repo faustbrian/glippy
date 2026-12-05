@@ -190,6 +190,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewSprintfOfStringerRule(),
 		rules.NewByteRuneIndexMixRule(),
 		rules.NewUncheckedLastIndexRule(),
+		rules.NewShortResultLastIndexRule(),
 		rules.NewNegativeModuloIndexRule(),
 		rules.NewWrappedUnsignedModuloIndexRule(),
 		rules.NewStaticWorkerPoolRule(),

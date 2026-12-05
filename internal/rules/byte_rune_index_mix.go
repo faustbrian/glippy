@@ -32,7 +32,7 @@ func (byteRuneIndexMixRule) Metadata() Metadata {
 	return Metadata{
 		ID: "byte-rune-index-mix",
 		Summary: "detects byte offsets used to index a rune slice of the same string, and rune counts used to index the string",
-		Documentation: "strings.Index and len(s) count bytes, while []rune(s) and utf8.RuneCountInString(s) count characters. They agree only for ASCII, so []rune(s)[strings.Index(s, \":\")] or s[:utf8.RuneCountInString(s)-1] gives the wrong character, or panics, as soon as the text holds ä, ö or å. The rule reports an index or slice bound on a rune slice converted from a string s whose value is a byte offset into s, a strings Index function on s or len(s), and an index or slice bound on s itself whose value is a rune count of s, utf8.RuneCountInString(s), len([]rune(s)) or the length of a rune slice converted from s. Offsets may add or subtract a constant, and local variables assigned once are followed.",
+		Documentation: "strings.Index and len(s) count bytes, while []rune(s) and utf8.RuneCountInString(s) count characters. They agree only for ASCII, so []rune(s)[strings.Index(s, \":\")] or s[:utf8.RuneCountInString(s)-1] gives the wrong character, or panics, as soon as the text holds ä, ö or å. The rule reports an index or slice bound on a rune slice converted from a string s whose value is a byte offset into s, a strings Index function on s or len(s), and an index or slice bound on s itself whose value is a rune count of s, utf8.RuneCountInString(s), len([]rune(s)) or the length of a rune slice converted from s. Offsets and counts may add or subtract a constant, and a byte offset may also add the byte length of a string. Local variables assigned once are followed.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -40,7 +40,8 @@ func (byteRuneIndexMixRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Strings and rune slices are matched through plain variables within one top-level function; a value passed through a field, a call or a second variable is not followed.",
+			"Strings and rune slices are matched through plain variables within one top-level function; a value passed through a field, a call or a second variable is not followed, and a variable written more than once, through a range assignment or through its address is not followed.",
+			"A rune count is matched to its string only when the string variable is written at most once in the function, so a count taken before the string is reassigned is not reported.",
 			"A string known to be ASCII, such as a validated identifier, is still reported; convert the offset deliberately or suppress it with a reason.",
 			"No fix is offered, because whether to count bytes or characters is a program decision.",
 		},
@@ -69,7 +70,7 @@ func (byteRuneIndexMixRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 		if function == nil || function.Body == nil {
 			continue
 		}
-		singles := singleAssignments(info, function.Body)
+		singles, writes := singleAssignments(info, function.Body)
 		type use struct {
 			operand ast.Expr
 			bound ast.Expr
@@ -108,7 +109,9 @@ func (byteRuneIndexMixRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 				)
 			} else if source := stringVariable(info, current.operand);
 				source != nil &&
-					runeCountOf(info, singles, current.bound) == source {
+					len(writes[source]) <= 1 &&
+					runeCountOf(info, singles, writes, current.bound) ==
+						source {
 				message = fmt.Sprintf(
 					"%s indexes the bytes of %s with a count of its characters",
 					types.ExprString(current.bound),
@@ -137,10 +140,14 @@ func (byteRuneIndexMixRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 }
 
 // singleAssignments maps each local variable assigned exactly once in body,
-// by := or var, to its value.
-func singleAssignments(info *types.Info, body *ast.BlockStmt) map[types.Object]ast.Expr {
+// by := or var, to its value, and records where every variable is written:
+// each assignment, increment, range assignment and address taken.
+func singleAssignments(
+	info *types.Info,
+	body *ast.BlockStmt,
+) (map[types.Object]ast.Expr, map[types.Object][]token.Pos) {
 	values := make(map[types.Object]ast.Expr)
-	counts := make(map[types.Object]int)
+	writes := make(map[types.Object][]token.Pos)
 	record := func(target ast.Expr, value ast.Expr) {
 		identifier, _ := ast.Unparen(target).(*ast.Ident)
 		if identifier == nil {
@@ -150,7 +157,7 @@ func singleAssignments(info *types.Info, body *ast.BlockStmt) map[types.Object]a
 		if object == nil {
 			return
 		}
-		counts[object]++
+		writes[object] = append(writes[object], identifier.Pos())
 		values[object] = value
 	}
 	ast.Inspect(
@@ -168,6 +175,12 @@ func singleAssignments(info *types.Info, body *ast.BlockStmt) map[types.Object]a
 				}
 			case *ast.IncDecStmt:
 				record(node.X, nil)
+			case *ast.RangeStmt:
+				for _, target := range []ast.Expr{node.Key, node.Value} {
+					if target != nil {
+						record(target, nil)
+					}
+				}
 			case *ast.ValueSpec:
 				for index, name := range node.Names {
 					var value ast.Expr
@@ -184,12 +197,12 @@ func singleAssignments(info *types.Info, body *ast.BlockStmt) map[types.Object]a
 			return true
 		},
 	)
-	for object, count := range counts {
-		if count != 1 || values[object] == nil {
+	for object, positions := range writes {
+		if len(positions) != 1 || values[object] == nil {
 			delete(values, object)
 		}
 	}
-	return values
+	return values, writes
 }
 
 // resolve follows a once-assigned local variable to its value.
@@ -259,15 +272,37 @@ func withoutConstantOffset(info *types.Info, expression ast.Expr) ast.Expr {
 	return expression
 }
 
+// withoutByteOffset strips from a byte offset what keeps it one: a constant
+// added on either side or subtracted, and the byte length of a string added.
+func withoutByteOffset(info *types.Info, expression ast.Expr) ast.Expr {
+	expression = withoutConstantOffset(info, expression)
+	binary, _ := expression.(*ast.BinaryExpr)
+	if binary == nil || binary.Op != token.ADD {
+		return expression
+	}
+	if info.Types[ast.Unparen(binary.X)].Value != nil {
+		return ast.Unparen(binary.Y)
+	}
+	if length, _ := ast.Unparen(binary.Y).(*ast.CallExpr);
+		length != nil && len(length.Args) == 1 && isBuiltinNamed(info, length, "len") {
+		if basic, _ := info.TypeOf(length.Args[0]).Underlying().(*types.Basic);
+			basic != nil && basic.Info() & types.IsString != 0 {
+			return ast.Unparen(binary.X)
+		}
+	}
+	return expression
+}
+
 // byteOffsetOf returns the string variable s when expression is a byte
-// offset into s: a strings Index function of s, or len(s).
+// offset into s: a strings Index function of s, or len(s), plus or minus a
+// constant or plus the byte length of a string.
 func byteOffsetOf(
 	info *types.Info,
 	singles map[types.Object]ast.Expr,
 	expression ast.Expr,
 ) types.Object {
-	expression = resolve(info, singles, withoutConstantOffset(info, expression))
-	call, _ := withoutConstantOffset(info, expression).(*ast.CallExpr)
+	expression = resolve(info, singles, withoutByteOffset(info, expression))
+	call, _ := withoutByteOffset(info, expression).(*ast.CallExpr)
 	if call == nil || len(call.Args) == 0 {
 		return nil
 	}
@@ -285,17 +320,35 @@ func byteOffsetOf(
 
 // runeCountOf returns the string variable s when expression counts the
 // characters of s: utf8.RuneCountInString(s), len([]rune(s)), or the length
-// of a rune slice converted from s.
+// of a rune slice converted from s, and s is not written between the count
+// and expression.
 func runeCountOf(
 	info *types.Info,
 	singles map[types.Object]ast.Expr,
+	writes map[types.Object][]token.Pos,
 	expression ast.Expr,
 ) types.Object {
+	use := expression.Pos()
 	expression = resolve(info, singles, withoutConstantOffset(info, expression))
 	call, _ := withoutConstantOffset(info, expression).(*ast.CallExpr)
 	if call == nil || len(call.Args) != 1 {
 		return nil
 	}
+	source := runeCountSource(info, singles, call)
+	for _, position := range writes[source] {
+		if position > call.Pos() && position < use {
+			return nil
+		}
+	}
+	return source
+}
+
+// runeCountSource returns the string variable whose characters call counts.
+func runeCountSource(
+	info *types.Info,
+	singles map[types.Object]ast.Expr,
+	call *ast.CallExpr,
+) types.Object {
 	if exactPackageFunction(
 		restrictionCallObject(info, call),
 		"unicode/utf8",
