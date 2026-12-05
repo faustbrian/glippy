@@ -242,6 +242,13 @@ func nilMapWritesInBlock(
 				}
 				findings = append(findings, produced...)
 			}
+			// A condition such as json.Unmarshal(body, &m) != nil fills the map
+			// through its address before either branch runs.
+			invalidateNilMapFactsForStatement(
+				ctx.Info(),
+				&ast.ExprStmt{X: statement.Cond},
+				nilMaps,
+			)
 			thenState := cloneNilMapState(nilMaps)
 			produced, err := nilMapWritesInBlock(ctx, statement.Body, thenState)
 			if err != nil {
@@ -259,6 +266,15 @@ func nilMapWritesInBlock(
 					return nil, err
 				}
 				findings = append(findings, produced...)
+			}
+			if nilMapBlockTerminates(ctx.Info(), statement.Body) {
+				// Only the else path continues, and a nil check that left
+				// through the body proves the map non-nil there.
+				for _, variable := range
+					nilCheckedMaps(ctx.Info(), statement.Cond) {
+					elseState[variable] = false
+				}
+				thenState = elseState
 			}
 			mergeNilMapStates(nilMaps, thenState, elseState)
 		default:
@@ -300,6 +316,49 @@ func invalidateNilMapFactsForStatement(
 			return true
 		},
 	)
+}
+
+// nilMapBlockTerminates reports whether a block always leaves the enclosing
+// statement list through its last statement.
+func nilMapBlockTerminates(info *types.Info, block *ast.BlockStmt) bool {
+	if block == nil || len(block.List) == 0 {
+		return false
+	}
+	switch last := block.List[len(block.List) - 1].(type) {
+	case *ast.ReturnStmt, *ast.BranchStmt:
+		return true
+	case *ast.ExprStmt:
+		call, _ := ast.Unparen(last.X).(*ast.CallExpr)
+		if call == nil {
+			return false
+		}
+		identifier, _ := ast.Unparen(call.Fun).(*ast.Ident)
+		builtin, _ := info.Uses[identifier].(*types.Builtin)
+		return builtin != nil && builtin.Name() == "panic"
+	}
+	return false
+}
+
+// nilCheckedMaps returns the variables a condition compares with nil as one
+// operand of a top-level || chain, which are non-nil when it is false.
+func nilCheckedMaps(info *types.Info, condition ast.Expr) []*types.Var {
+	binary, _ := ast.Unparen(condition).(*ast.BinaryExpr)
+	if binary == nil {
+		return nil
+	}
+	switch binary.Op {
+	case token.LOR:
+		return append(nilCheckedMaps(info, binary.X), nilCheckedMaps(info, binary.Y)...)
+	case token.EQL:
+		for _, pair := range [][2]ast.Expr{{binary.X, binary.Y}, {binary.Y, binary.X}} {
+			identifier, _ := ast.Unparen(pair[0]).(*ast.Ident)
+			variable, _ := info.ObjectOf(identifier).(*types.Var)
+			if variable != nil && isNilExpression(info, pair[1]) {
+				return []*types.Var{variable}
+			}
+		}
+	}
+	return nil
 }
 
 func mergeNilMapStates(target, left, right map[*types.Var]bool) {
