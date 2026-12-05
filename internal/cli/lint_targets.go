@@ -400,6 +400,9 @@ func mergeTargetFileResults(left, right analysis.Result) (analysis.Result, error
 	)
 	left.Abstentions = mergeRuleAbstentions(left.Abstentions, right.Abstentions)
 	left.ImportNames = mergeImportNames(left.ImportNames, right.ImportNames)
+	if left.ModulePath != right.ModulePath {
+		left.ModulePath = ""
+	}
 	return left, nil
 }
 

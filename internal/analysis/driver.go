@@ -65,6 +65,10 @@ type Result struct {
 	// the package it imports, for fixes that add or remove imports. It is nil
 	// when the file was analyzed without types.
 	ImportNames map[string]string
+	// ModulePath is the path of the module the file's package belongs to,
+	// for fixes that judge whether an import path is in the standard
+	// library. It is empty when the file was analyzed without packages.
+	ModulePath string
 	// Abstentions lists the selected rules that judged nothing in this file's
 	// package, with the targets that abstained once a target matrix tags it.
 	Abstentions []RuleAbstention

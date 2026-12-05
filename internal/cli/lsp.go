@@ -1310,6 +1310,7 @@ func (b *lspBackend) coordinateEditorFixes(
 		AllowUnsafe: allowUnsafe,
 		Format: state.task.options.format,
 		PackageNames: state.result.ImportNames,
+		ModulePath: fixModulePath(state.result, file.Path()),
 	}
 	options.Validate = func(formatted *source.File) error {
 		if state.packageTask != nil {

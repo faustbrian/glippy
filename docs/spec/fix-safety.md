@@ -134,8 +134,11 @@ Import coordination MUST NOT remove blank imports, dot imports, cgo imports,
 pre-existing unused imports, two imports that bind the same name, or one
 import from multiple specifications sharing a physical line. An import's name
 is known when the import writes it, typed analysis recorded the imported
-package's name, or the path is a standard library path, whose first element
-has no dot and whose last element is not a major version such as `v2`.
+package's name, or the path is a standard library path: the file's module
+path is known, the path's first element has no dot and differs from the
+first element of the module path, and its last element is not a major
+version such as `v2`. A module such as `app` has dotless import paths of its
+own, so without a known module path no path counts as standard library.
 Otherwise the coordinator assumes the path's last element and MUST NOT
 remove the import while any selector qualifier in the fixed file stays
 unresolved against that assumption, resolves to a predeclared name, or

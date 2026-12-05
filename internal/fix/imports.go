@@ -290,28 +290,44 @@ func rawImportBinding(
 	return path, name, certain, true
 }
 
-// importNames maps an import path to the name of the package it imports,
-// as the typed package records it. Without an entry, an unnamed import is
-// taken to bind the last element of its path, which is certain only for a
-// standard library path.
-type importNames map[string]string
+// importNames holds the names of the packages a file imports, recorded by
+// the typed package, and the file's module path. An unnamed import without a
+// recorded name is taken to bind the last element of its path, which is
+// certain only for a standard library path.
+type importNames struct {
+	recorded map[string]string
+	module string
+}
+
+// newImportNames combines recorded package names with the module path of the
+// file, either of which may be empty.
+func newImportNames(recorded map[string]string, module string) importNames {
+	return importNames{recorded: recorded, module: module}
+}
 
 // name returns the name an unnamed import of path binds, and whether it is
 // certain: recorded by the typed package, or a standard library path.
 func (n importNames) name(path string) (string, bool) {
-	if name, found := n[path]; found {
+	if name, found := n.recorded[path]; found {
 		return name, true
 	}
-	return pathpkg.Base(path), standardLibraryName(path)
+	return pathpkg.Base(path), standardLibraryName(path, n.module)
 }
 
 // standardLibraryName reports whether an unnamed import of path certainly
 // binds the path's last element: a standard library path, whose first
-// element has no dot, whose last element is not a major version such as
-// v2. Standard library package names equal their last path element.
-func standardLibraryName(path string) bool {
+// element has no dot and differs from the first element of the file's
+// module path, and whose last element is not a major version such as v2.
+// Standard library package names equal their last path element. A module
+// path such as app can have dotless import paths of its own, so without a
+// known module path no path is certain.
+func standardLibraryName(path, module string) bool {
+	if module == "" {
+		return false
+	}
 	first, _, _ := strings.Cut(path, "/")
-	if strings.Contains(first, ".") {
+	moduleFirst, _, _ := strings.Cut(module, "/")
+	if strings.Contains(first, ".") || first == moduleFirst {
 		return false
 	}
 	return !majorVersionElement(pathpkg.Base(path))

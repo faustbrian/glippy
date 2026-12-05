@@ -1396,6 +1396,12 @@ func switched(value any) int {
 	}
 }
 
+func moduleFixOptions(module string) fixengine.Options {
+	options := fixOptions()
+	options.ModulePath = module
+	return options
+}
+
 func typedFixOptions(names map[string]string) fixengine.Options {
 	options := fixOptions()
 	options.PackageNames = names
@@ -1633,12 +1639,50 @@ func value(text string) string {
 	return prefix.Value + strings.TrimSpace(text)
 }
 `
-	result := coordinateRemoval(t, input, "strings.TrimSpace(text)", fixOptions())
+	result := coordinateRemoval(
+		t,
+		input,
+		"strings.TrimSpace(text)",
+		moduleFixOptions("example.com/sample"),
+	)
 	want := []fixengine.ImportChange{
 		{Action: fixengine.ImportRemove, Path: "strings", Name: "strings"},
 	}
 	if !reflect.DeepEqual(result.ImportChanges, want) ||
 		bytes.Contains(result.Bytes, []byte(`"strings"`)) {
+		t.Fatalf("Coordinate() = %#v, bytes %q", result.ImportChanges, result.Bytes)
+	}
+	unknown := coordinateRemoval(t, input, "strings.TrimSpace(text)", fixOptions())
+	if len(unknown.ImportChanges) != 0 || !bytes.Contains(unknown.Bytes, []byte(`"strings"`)) {
+		t.Fatalf(
+			"Coordinate() without a module path = %#v, bytes %q",
+			unknown.ImportChanges,
+			unknown.Bytes,
+		)
+	}
+}
+
+func TestCoordinateKeepsADotlessImportOfTheFilesOwnModule(t *testing.T) {
+	t.Parallel()
+
+	// Module app has dotless import paths of its own: app/models declares
+	// package model, so model.Load is its use, and models.Count reads a
+	// package variable declared in another file. Guessing the name models
+	// would take the removed models.Count for the import's last use.
+	input := `package sample
+
+import "app/models"
+
+func count() int {
+	return models.Count
+}
+
+func other() any {
+	return model.Load()
+}
+`
+	result := coordinateRemoval(t, input, "models.Count", moduleFixOptions("app"))
+	if len(result.ImportChanges) != 0 || !bytes.Contains(result.Bytes, []byte(`"app/models"`)) {
 		t.Fatalf("Coordinate() = %#v, bytes %q", result.ImportChanges, result.Bytes)
 	}
 }
@@ -1734,7 +1778,12 @@ func keep() string {
 	return fmt.Sprint(1)
 }
 `
-	besideStandard := coordinateRemoval(t, beside, "v1.Pod{}", fixOptions())
+	besideStandard := coordinateRemoval(
+		t,
+		beside,
+		"v1.Pod{}",
+		moduleFixOptions("example.com/sample"),
+	)
 	if !reflect.DeepEqual(besideStandard.ImportChanges, want) ||
 		bytes.Contains(besideStandard.Bytes, []byte("core/v1")) ||
 		!bytes.Contains(besideStandard.Bytes, []byte(`"fmt"`)) {

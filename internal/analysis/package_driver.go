@@ -140,6 +140,7 @@ func RunPackages(
 		return result, err
 	}
 	importNamesByPackage := make(map[string]map[string]string, len(packages_))
+	modulePathByPackage := make(map[string]string, len(packages_))
 	for _, pkg := range packages_ {
 		names := make(map[string]string, len(pkg.Imports))
 		for path, imported := range pkg.Imports {
@@ -148,6 +149,9 @@ func RunPackages(
 			}
 		}
 		importNamesByPackage[pkg.ID] = names
+		if pkg.Module != nil {
+			modulePathByPackage[pkg.ID] = pkg.Module.Path
+		}
 	}
 	packageIDsByPath := make(map[string]string, len(files))
 	for _, work := range files {
@@ -315,6 +319,7 @@ func RunPackages(
 				UnusedSuppressions: application.Unused,
 				SuppressionProblems: problems,
 				ImportNames: importNamesByPackage[packageIDsByPath[file.Path()]],
+				ModulePath: modulePathByPackage[packageIDsByPath[file.Path()]],
 				Abstentions: fileAbstentions,
 				AdvisoryWarnings: options.AdvisoryWarnings,
 			},
