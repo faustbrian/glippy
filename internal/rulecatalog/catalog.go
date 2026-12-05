@@ -78,6 +78,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewIneffectiveCopyRule(),
 		rules.NewSingleIterationLoopRule(),
 		rules.NewUnreachableTypeCaseRule(),
+		rules.NewSelectStarByPositionRule(),
+		rules.NewOffsetPagingRule(),
 		rules.NewEmptyCriticalSectionRule(),
 		rules.NewEmptySpinLoopRule(),
 		rules.NewIneffectiveSortConversionRule(),

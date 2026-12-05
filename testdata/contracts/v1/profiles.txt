@@ -349,6 +349,7 @@ rule redundant-range-guard: warn (profile strict)
 rule redundant-type-assertion: warn (profile strict)
 rule regexp-compile-in-loop: warn (profile strict)
 rule resource-not-closed: warn (profile strict)
+rule select-star-by-position: warn (profile strict)
 rule self-assignment: warn (profile strict)
 rule shadowed-error: warn (profile strict)
 rule shutdown-with-done-context: warn (profile strict)
@@ -405,8 +406,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/194
-type errors: enabled rules eligible=5/194
+generated files: readable; writes refused; enabled rules eligible=0/195
+type errors: enabled rules eligible=5/195
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -596,6 +597,7 @@ rule redundant-type-assertion: warn (profile pedantic)
 rule redundant-type-declaration: warn (profile pedantic)
 rule regexp-compile-in-loop: warn (profile pedantic)
 rule resource-not-closed: warn (profile pedantic)
+rule select-star-by-position: warn (profile pedantic)
 rule self-assignment: warn (profile pedantic)
 rule shadowed-error: warn (profile pedantic)
 rule shadowed-predeclared: warn (profile pedantic)
@@ -662,8 +664,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/222
-type errors: enabled rules eligible=5/222
+generated files: readable; writes refused; enabled rules eligible=0/223
+type errors: enabled rules eligible=5/223
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

@@ -1,0 +1,127 @@
+# SELECT * By Position Rule Admission, 2026-12-05
+
+## Defect
+
+`Scan` assigns result columns to its arguments by position, in database/sql
+("the number of values in dest must be the same as the number of columns in
+Rows", [Rows.Scan](https://pkg.go.dev/database/sql#Rows.Scan)) and in pgx,
+whose `RowToStructByPos` maps columns to struct fields in order
+([pgx](https://pkg.go.dev/github.com/jackc/pgx/v5#RowToStructByPos)).
+`SELECT *` returns the table's columns in their current order, which a
+migration changes. Adding a column makes the scan fail with a column-count
+error at run time; dropping one column and adding another of the same type,
+or recreating a table in a different order, silently swaps values between
+fields. pgx's `RowToStructByName` maps by column name and is the fix the
+ticket names.
+
+`select-star-by-position` reports constant SQL whose outermost SELECT list or
+RETURNING list contains `*` or `t.*` when its result is read by position in
+the same function.
+
+## Existing Coverage
+
+No glippy rule read query text before the
+[scanner](sql-scanner-2026-12-05.md). go vet, staticcheck, and gocritic do
+not read SQL. sqlc avoids the defect for its own queries by expanding `*` into
+the column list at generation time, so regenerating after a migration
+updates both the query and the scan.
+
+## Contract
+
+The rule visits calls whose query argument is a constant SQL text, as
+[querySources](sql-scanner-2026-12-05.md#query-sources) recognizes them:
+pgx v5 and database/sql query methods and wrappers with their method shape.
+For a text that contains `*`, it looks at how the result is read:
+
+- `conn.QueryRow(...).Scan(...)`, a chained Scan on the returned row;
+- the variable the call assigns, as in `rows, err := conn.Query(...)` or
+  `var rows, err = ...`, when the enclosing function calls `Scan` on it,
+  including a wrapper's own row type with a Scan method, passes it to
+  `pgx.ForEachRow`, or passes it to `pgx.CollectRows`, `CollectOneRow`,
+  `CollectExactlyOneRow`, or `AppendRows` with `RowToStructByPos`,
+  `RowToAddrOfStructByPos`, `RowTo`, or `RowToAddrOf`, with or without
+  explicit type arguments.
+
+It then reports the first `*` or `name.*` item of the outermost query's
+SELECT or RETURNING lists, unwrapping a parenthesized shell with
+`Query.Operand`, at the query argument. The message names the list, the
+item, and the positional reader.
+
+These are not reported:
+
+- results mapped by name, such as `pgx.RowToStructByName`, or by a custom
+  function;
+- results returned from the function, stored in a field, or passed to
+  another function;
+- `*` inside a call such as `count(*)`;
+- `*` over a common table expression or a derived table, whose columns the
+  query itself lists;
+- non-constant SQL and incomplete scripts;
+- sqlc query constants, which never contain `*`, and call sites inside
+  generated files.
+
+## Near Misses
+
+The fixture in `internal/rulecatalog/select_star_by_position_test.go`
+reports chained Scan, a qualified `u.*` read in a rows loop, a named constant
+collected with `RowToStructByPos`, `RowToAddrOfStructByPos`, `RowTo` through
+a `var` declaration, `AppendRows` with explicit type arguments and
+`RowToAddrOf`, `ForEachRow`, `RETURNING *`, a parenthesized shell, a wrapper's
+row type, and a query inside a function literal. Its near misses are an
+explicit column list, `RowToStructByName`, a custom row function, rows
+passed to another function or not read, `count(*)`, `*` over a CTE and a
+derived table, a non-constant table name, an unterminated literal, a result
+used without Scan or discarded, two-value assignments and declarations, a
+field assignment, a package-level row, a result returned from the function,
+Exec, and an sqlc file whose constant is expanded and whose generated call
+site uses `*`.
+
+## False-Positive Boundary
+
+A report is a query whose scan targets depend on the table's current column
+order. It is wrong even when the targets match today, because the next
+migration breaks it without a compile error. A false positive would need the
+column set to be fixed by something the rule cannot see, such as a view whose
+definition is frozen; listing the columns costs nothing and removes the
+dependence.
+
+## Preset
+
+The defect is a latent data-corruption bug, but adding a rule to the default
+`correctness` preset changes adoption under the
+[compatibility policy](../compatibility-policy.md), so the rule joins the
+opt-in `suspicious` preset with the suspicious category.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+The rule needs types to resolve query methods, constants, and pgx functions,
+and syntax to follow the result within the enclosing function. It skips
+generated files, because sqlc expands `*`, supports Go 1.25 and later, and
+honors ordinary suppressions.
+
+## Fix
+
+No fix is offered. Listing the columns needs the schema, and switching to a
+name-based mapper changes the struct's tags.
+
+## Frequency, Cost, And Dogfood
+
+The read-only hit run covered the ten Go modules in `~/Developer/mono/apps`
+and the 138 `~/Developer/golib` go-* modules, test files included. It
+reported nothing. Every constant query outside tests that contains `*` as a
+select item uses it inside a common table expression, a LATERAL subquery,
+or the source of an INSERT, with an explicit outer column list: go-sequencer's
+claim query, go-organization's directory role and domain proof queries, and
+mono checkout's parcel and method reordering statements. The `*` queries in
+test files are run with Exec, passed to plan logging, or used as tracer
+fixture text, and none is read by position. sqlc's own queries in postal, ship, rate, track, and location use
+`SELECT *` in their `.sql` files, which sqlc expands, so they are safe as the
+rule assumes. The rule is preventive.
+
+The rule computes the enclosing path only for calls whose constant query
+text contains `*`, and then walks the enclosing function body once.
+
+## Compatibility
+
+This is a new opt-in rule in the suspicious preset and does not change the
+default preset or any existing rule, so it is a minor change.
