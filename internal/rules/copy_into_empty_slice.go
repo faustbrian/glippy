@@ -28,7 +28,7 @@ func (copyIntoEmptySliceRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only a destination that is a plain local variable is followed, within one top-level function, in source order; an empty write on one branch, or outside the function literal holding the copy, is not reported.",
+			"Only a destination that is a plain local variable is followed, within one top-level function, in source order; an empty write on one branch, or outside the function literal holding the copy, is not reported, and neither is a copy in a loop that does not hold the empty write but writes the destination in its body, post statement or range assignment, as a sliding window does.",
 			"Any assignment, range assignment, increment, address-of or pointer-receiver method call on the variable between the zero-length value and the copy counts as a possible resize, as does passing it to a function by pointer.",
 			"No fix is offered, because whether to size the slice or to append is a program decision.",
 		},
@@ -61,17 +61,14 @@ func (copyIntoEmptySliceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		// to a zero-length slice; any other write clears it.
 		// Each write and copy remembers its innermost function and the
 		// innermost block, case or communication clause holding it.
-		type write struct {
-			end token.Pos
-			empty bool
-			function ast.Node
-			block ast.Node
-		}
 		type copyCall struct {
 			call *ast.CallExpr
 			function ast.Node
+			// loops are the for and range statements enclosing the copy
+			// within its innermost function.
+			loops []ast.Node
 		}
-		writes := make(map[types.Object][]write)
+		writes := make(map[types.Object][]sliceWrite)
 		var copies []copyCall
 		var stack []ast.Node
 		innermost := func(match func(ast.Node) bool) ast.Node {
@@ -94,7 +91,7 @@ func (copyIntoEmptySliceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 			if object != nil {
 				writes[object] = append(
 					writes[object],
-					write{
+					sliceWrite{
 						end: end,
 						empty: empty,
 						function: innermostFunction(),
@@ -188,6 +185,7 @@ func (copyIntoEmptySliceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 							copyCall{
 								call: node,
 								function: innermostFunction(),
+								loops: enclosingLoops(stack),
 							},
 						)
 					}
@@ -208,7 +206,7 @@ func (copyIntoEmptySliceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 			if _, isSlice := variable.Type().Underlying().(*types.Slice); !isSlice {
 				continue
 			}
-			var last *write
+			var last *sliceWrite
 			for index := range writes[variable] {
 				candidate := writes[variable][index]
 				if candidate.end <= call.Pos() &&
@@ -220,7 +218,8 @@ func (copyIntoEmptySliceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 				!last.empty ||
 				last.function != copied.function ||
 				last.block.Pos() > call.Pos() ||
-				last.block.End() < call.End() {
+				last.block.End() < call.End() ||
+				loopRewrites(copied.loops, writes[variable], last.end) {
 				continue
 			}
 			range_, err := ctx.Range(call)
@@ -243,6 +242,60 @@ func (copyIntoEmptySliceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		}
 	}
 	return findings, nil
+}
+
+// sliceWrite is a write to a slice variable: where its statement ends,
+// whether it sets a zero-length slice, and its innermost function and
+// block, case or communication clause.
+type sliceWrite struct {
+	end token.Pos
+	empty bool
+	function ast.Node
+	block ast.Node
+}
+
+// enclosingLoops returns the for and range statements in stack that lie
+// inside its innermost function literal, if any.
+func enclosingLoops(stack []ast.Node) []ast.Node {
+	var loops []ast.Node
+	for index := len(stack) - 1; index >= 0; index-- {
+		switch stack[index].(type) {
+		case *ast.FuncLit:
+			return loops
+		case *ast.ForStmt, *ast.RangeStmt:
+			loops = append(loops, stack[index])
+		}
+	}
+	return loops
+}
+
+// loopRewrites reports whether one of loops, which do not hold the empty
+// write ending at emptyEnd, writes the variable in its body, post statement
+// or range assignment, so a later iteration copies into a resized slice.
+func loopRewrites(loops []ast.Node, writes []sliceWrite, emptyEnd token.Pos) bool {
+	for _, loop := range loops {
+		if loop.Pos() <= emptyEnd && emptyEnd <= loop.End() {
+			continue
+		}
+		var body *ast.BlockStmt
+		var post ast.Stmt
+		switch loop := loop.(type) {
+		case *ast.ForStmt:
+			body, post = loop.Body, loop.Post
+		case *ast.RangeStmt:
+			body = loop.Body
+		}
+		for _, written := range writes {
+			if written.end == loop.Pos() ||
+				body.Pos() <= written.end && written.end <= body.End() ||
+				post != nil &&
+					post.Pos() <= written.end &&
+					written.end <= post.End() {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // zeroLengthSlice reports whether expression is a slice of length zero: nil,

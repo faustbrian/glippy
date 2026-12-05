@@ -30,7 +30,7 @@ func (sharedAppendBaseRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only a base that is a local variable, parameter or package variable named directly is followed; a field, an index expression or a call result is not.",
 			"The appends must sit in the same top-level function, assign their results directly to plain variables, and append at least one value; a single append repeated by a loop is not reported.",
-			"Source order stands in for control flow, so two appends on exclusive branches whose first result is used after both are still reported.",
+			"The first append's block must enclose the second append, so appends on exclusive branches are not reported, and neither is a first append nested deeper than the second.",
 			"A base whose capacity equals its length is recognized only from its last write in the function, and not when a later write in an enclosing loop body can give it spare capacity on the next iteration; a base that is a parameter, a package variable or a call result is still reported, because the rule cannot see its capacity or the writes made elsewhere.",
 			"An assignment to the first result counts as replacing it only when it is in the same function or function literal as the second append and in a block enclosing it, so a reset on one branch does not hide a later use.",
 			"No fix is offered, because whether the results should share elements is a program decision.",
@@ -51,6 +51,9 @@ type appendAssignment struct {
 	call *ast.CallExpr
 	statement ast.Stmt
 	function ast.Node
+	// block is the innermost block, case or communication clause holding
+	// the statement.
+	block ast.Node
 }
 
 // appendKill is a plain assignment to a variable, with the innermost
@@ -214,6 +217,7 @@ func (sharedAppendBaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 								call: call,
 								statement: node,
 								function: innermostFunction(),
+								block: innermostBlock(),
 							},
 						)
 					}
@@ -280,6 +284,8 @@ func (sharedAppendBaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 			for _, second := range appends[firstIndex + 1:] {
 				if second.base != first.base ||
 					second.result == first.result ||
+					first.block.Pos() > second.statement.Pos() ||
+					first.block.End() < second.statement.End() ||
 					reported[second.call] ||
 					lastWriteIsClip(
 						writes[first.base],

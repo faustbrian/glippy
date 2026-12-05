@@ -57,15 +57,16 @@ set from a slice literal, `make` without a capacity or `nil`, a first result
 not used after the second append or overwritten before its next use, a base
 reassigned, range-assigned, passed by address or given to a
 pointer-receiver method between the appends, an append with no values, a
-single append in a loop, and a base that is a struct field. A base made with
+single append in a loop, appends on exclusive branches, and a base that is
+a struct field. A base made with
 spare capacity is reported, as are a first result reset only on one branch
 and a path-building loop that clips the base once before the loop.
 
 ## False-Positive Boundary
 
-Source order stands in for control flow, so appends on exclusive branches
-whose first result is used after both are still reported; a fixture pins
-that. A base that is a parameter, a package variable or a call result is
+The first append's innermost block must enclose the second append, so
+appends on exclusive branches, and a first append nested deeper than the
+second, are not reported. A base that is a parameter, a package variable or a call result is
 reported, because its capacity, or the writes made elsewhere, cannot be
 seen. The rule does not report a single append repeated by a loop.
 

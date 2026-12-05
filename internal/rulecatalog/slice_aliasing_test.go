@@ -196,7 +196,6 @@ func paths(segments []string) {
 			`append(prefix, "right")`,
 			`append(prefix, "other")`,
 			`append(capped, "second")`,
-			`append(prefix, "b")`,
 			`append(prefix, "kept")`,
 			`append(path, segment+"R")`,
 		},
@@ -304,6 +303,14 @@ func rangeAssigned(source []byte, buffers [][]byte) []byte {
 type buffer []byte
 
 func (b *buffer) resize(size int) {}
+
+func slidingWindow(source []byte, width int) {
+	window := make([]byte, 0, width)
+	for start := 0; start+width <= len(source); start++ {
+		copy(window, source[start:])
+		window = window[:width]
+	}
+}
 
 func methodResized(source []byte) []byte {
 	destination := buffer{}
@@ -451,9 +458,16 @@ func loopRead(orders map[string]order, ids []string) {
 	}
 }
 
+func accumulator(orders map[string]order, amounts []int) {
+	total := orders["all"]
+	for _, amount := range amounts {
+		total.Count = total.Count + amount
+	}
+}
+
 func selfRead(orders map[string]order, id string) {
-	value := orders[id]
-	value.Count = value.Count + 1
+	item := orders[id]
+	item.Count = item.Count + 1
 }
 
 func handler(orders map[string]order) func(string) {
@@ -474,8 +488,7 @@ func handler(orders map[string]order) func(string) {
 			"value.Status",
 			"value.Count",
 			"value.Totals[0]",
-			"current.Count",
-			"value.Count",
+			"item.Count",
 			"value.Status",
 		},
 	)

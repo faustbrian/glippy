@@ -30,7 +30,7 @@ func (lostMapValueUpdateRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only a local variable declared by := or var directly from a map index, including the comma-ok form, is followed, within one top-level function, in source order; a variable whose address is taken, directly or through a field or element such as &value.Stats, including by a pointer-receiver method call, or that a function literal declared outside the variable's scope captures is not reported; a copy declared and changed inside one function literal is followed there.",
 			"Any read of the variable after the statement of the first write counts as a use, so a copy that is only logged after the write is not reported, while value.Count = value.Count + 1 still is.",
-			"A write inside a loop whose variable is read earlier in the loop body, on the next iteration, is still reported.",
+			"When a loop body holds the write but not the variable's declaration, a read anywhere in that body, its condition or its post statement counts as a later read, because the next iteration runs it after the write.",
 			"Test files are not checked, because tests change copies on purpose to show that a value is isolated.",
 			"No fix is offered, because storing the value back and switching the map to pointer values are different program decisions.",
 		},
@@ -74,6 +74,7 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		// escaped holds variables whose address is taken or that a function
 		// literal captures, whose later reads the rule cannot order.
 		escaped := make(map[types.Object]bool)
+		var loops []ast.Node
 		markCopy := func(name *ast.Ident, value ast.Expr) {
 			index, _ := ast.Unparen(value).(*ast.IndexExpr)
 			if index == nil || name.Name == "_" {
@@ -132,6 +133,8 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 						object != nil {
 						escaped[object] = true
 					}
+				case *ast.ForStmt, *ast.RangeStmt:
+					loops = append(loops, node)
 				case *ast.FuncLit:
 					ast.Inspect(
 						node.Body,
@@ -171,7 +174,8 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 				continue
 			}
 			reported[object] = true
-			if anyPosition(reads[object], writeEnds[root], function.Body.End()) {
+			if anyPosition(reads[object], writeEnds[root], function.Body.End()) ||
+				readInEnclosingLoop(loops, object, reads[object], writeEnds[root]) {
 				continue
 			}
 			target := writeRoots[root]
@@ -194,6 +198,47 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		}
 	}
 	return findings, nil
+}
+
+// readInEnclosingLoop reports whether a loop whose body holds the write
+// ending at writeEnd, but not the declaration of object, reads object in
+// its body, condition or post statement, which the next iteration runs
+// after the write.
+func readInEnclosingLoop(
+	loops []ast.Node,
+	object types.Object,
+	reads []token.Pos,
+	writeEnd token.Pos,
+) bool {
+	within := func(node ast.Node, position token.Pos) bool {
+		return node != nil && node.Pos() <= position && position <= node.End()
+	}
+	for _, loop := range loops {
+		var parts []ast.Node
+		switch loop := loop.(type) {
+		case *ast.ForStmt:
+			parts = append(parts, loop.Body)
+			if loop.Cond != nil {
+				parts = append(parts, loop.Cond)
+			}
+			if loop.Post != nil {
+				parts = append(parts, loop.Post)
+			}
+		case *ast.RangeStmt:
+			parts = append(parts, loop.Body)
+		}
+		if !within(parts[0], writeEnd) || within(loop, object.Pos()) {
+			continue
+		}
+		for _, read := range reads {
+			for _, part := range parts {
+				if within(part, read) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // writeRoot returns the variable at the root of a field or element write

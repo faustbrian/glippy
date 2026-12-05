@@ -39,15 +39,18 @@ Each has a fixture: a slice made with the source's length, an append before
 the copy, a reslice to the needed length, the variable's address passed to a
 function, a `make` with a non-constant length, an `if`/`else` that sizes the
 slice in one arm and empties it in the other, a copy in a closure that runs
-after a later sizing write, a loop that empties the slice after the copy, a range loop that assigns the
-slice, and a pointer-receiver method that resizes it.
+after a later sizing write, a loop that empties the slice after the copy,
+a sliding window that resizes the slice later in the loop body, a range
+loop that assigns the slice, and a pointer-receiver method that resizes it.
 An empty `var` in the same block as the copy is reported.
 
 ## False-Positive Boundary
 
-Source order stands in for control flow, so a copy inside a loop whose
-destination grows later in the loop body is reported. That shape is unusual,
-because the grown slice would also need a reslice to receive the copy.
+A copy inside a loop that does not hold the empty write is not reported
+when the loop writes the destination anywhere in its body, post statement or
+range assignment, because a later iteration copies into the resized slice.
+Other control flow is judged by the empty write's block, which must enclose
+the copy in the same function.
 
 ## Frequency And Dogfood
 

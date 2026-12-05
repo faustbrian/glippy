@@ -2340,7 +2340,8 @@ None.
 
 - Only a destination that is a plain local variable is followed, within one top-level function, in
   source order; an empty write on one branch, or outside the function literal holding the copy, is
-  not reported.
+  not reported, and neither is a copy in a loop that does not hold the empty write but writes the
+  destination in its body, post statement or range assignment, as a sliding window does.
 - Any assignment, range assignment, increment, address-of or pointer-receiver method call on the
   variable between the zero-length value and the copy counts as a possible resize, as does passing
   it to a function by pointer.
@@ -8307,8 +8308,9 @@ None.
   there.
 - Any read of the variable after the statement of the first write counts as a use, so a copy that is
   only logged after the write is not reported, while value.Count = value.Count + 1 still is.
-- A write inside a loop whose variable is read earlier in the loop body, on the next iteration, is
-  still reported.
+- When a loop body holds the write but not the variable's declaration, a read anywhere in that body,
+  its condition or its post statement counts as a later read, because the next iteration runs it
+  after the write.
 - Test files are not checked, because tests change copies on purpose to show that a value is
   isolated.
 - No fix is offered, because storing the value back and switching the map to pointer values are
@@ -12978,8 +12980,8 @@ None.
   field, an index expression or a call result is not.
 - The appends must sit in the same top-level function, assign their results directly to plain
   variables, and append at least one value; a single append repeated by a loop is not reported.
-- Source order stands in for control flow, so two appends on exclusive branches whose first result
-  is used after both are still reported.
+- The first append's block must enclose the second append, so appends on exclusive branches are not
+  reported, and neither is a first append nested deeper than the second.
 - A base whose capacity equals its length is recognized only from its last write in the function,
   and not when a later write in an enclosing loop body can give it spare capacity on the next
   iteration; a base that is a parameter, a package variable or a call result is still reported,

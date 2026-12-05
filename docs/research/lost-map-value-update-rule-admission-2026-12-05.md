@@ -47,14 +47,17 @@ pointer, a map of pointers, a value read after the write, a deferred closure
 that stores the value back, a value whose address is passed on, a value
 given to a pointer-receiver method, a field whose address is passed on, and
 a test file. A self-referencing update and a lost update inside a handler
-closure are reported. A write in a loop whose
-value is read earlier in the body is reported.
+closure are reported. A write in a loop whose value, declared outside the
+loop, is read earlier in the body, and an accumulator that reads its own
+field in the loop, are near misses.
 
 ## False-Positive Boundary
 
 Any read after the write counts as a use, so a copy that is only logged
-after the change is not reported. A write inside a loop whose variable is
-read earlier in the loop body on the next iteration is still reported.
+after the change is not reported. When a loop body holds the write but not
+the variable's declaration, a read anywhere in that body, its condition or
+its post statement counts, because the next iteration runs it after the
+write.
 
 ## Frequency And Dogfood
 
