@@ -83,27 +83,28 @@ forms, and a raw segment in a `_test.go` file.
 
 A report is wrong when the operand is already safe for reasons the rule does
 not see: a path parameter whose callers pass constants or escaped values, or
-a string validated elsewhere. Both corpus reports are of that kind, which is
+a string validated elsewhere. All three corpus reports are of that kind, which is
 why the rule is opt-in.
 
 ## Frequency, Cost, And Dogfood
 
 A read-only run over all 12 modules in the application monorepo and all 256
-golib modules, at any depth, found two reports:
+golib modules, at any depth, found three reports:
 
 | Location | Class |
 | --- | --- |
 | `mono/apps/mcp/internal/shipit/client.go:252` | false positive: `path` is built by its callers from constants, with `url.PathEscape` and `url.Values` for the variable parts |
 | `mono/apps/track/cmd/track-rpc-benchmark/main.go:858` | false positive: a benchmark tool's `path` parameter that its callers pass as constants |
+| `golib/go-identity/reference/cmd/identity-baseline/exercise.go:57` | false positive: a baseline exercise tool's `path` parameter, found with `GOWORK=off` |
 
 Eight modules reported
 load errors in that checkout because of in-progress cross-module changes. In
 `go-identity/oauth`, `go-identity/http/scim`, `go-identity/http/session`,
 `go-identity/risk/postgres` and `go-passkey` only the test package failed, so
-production code was analyzed. `go-identity/reference`,
-`go-identity/apikey/postgres` and
-`go-library-tools/release/compatibility-consumer` did not load; none of them
-builds request URLs from variables.
+production code was analyzed. `go-identity/reference` loads with
+`GOWORK=off`, which found the third report. `go-identity/apikey/postgres` and
+`go-library-tools/release/compatibility-consumer` did not load; neither
+builds request URLs.
 
 ## Preset
 
