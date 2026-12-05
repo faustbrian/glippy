@@ -87,15 +87,36 @@ func Returned() error {
 }
 
 func Kept() (any, error) { return loadKept() }
+
+type spread struct{ spread int }
+
+type declared struct{ declared int }
+
+func loadSpread() (spread, bool) { return spread{spread: 1}, true }
+
+func consume(v spread, ok bool) bool { return ok }
+
+func Spread() bool { return consume(loadSpread()) }
+
+func loadDeclared() (declared, declared) {
+	return declared{declared: 1}, declared{declared: 2}
+}
+
+func Declared() {
+	var a, b declared = loadDeclared()
+	_, _ = a, b
+}
 `
 	got := writeOnlyStateMessages(t, map[string]string{"sample.go": input}, false)
 	want := []string{
 		"sample.go: field assigned is assigned but never read",
+		"sample.go: field declared is assigned but never read",
 		"sample.go: field defined is assigned but never read",
 		"sample.go: field label is assigned but never read",
 		"sample.go: field retries is assigned but never read",
 		"sample.go: field returned is assigned but never read",
 		"sample.go: field slots is assigned but never read",
+		"sample.go: field spread is assigned but never read",
 		"sample.go: variable counter is assigned but never read",
 		"sample.go: variable lastError is assigned but never read",
 	}
@@ -271,6 +292,29 @@ func Mapped(v any) (any, any, bool) {
 }
 
 func Asserted() any { return asserted{value: 1} }
+
+type printed2 struct{ value int }
+
+func loadPrinted2() (printed2, error) { return printed2{value: 1}, nil }
+
+func Printed2() { fmt.Println(loadPrinted2()) }
+
+type typedAny struct{ value int }
+
+func loadTypedAny() (typedAny, typedAny) { return typedAny{value: 1}, typedAny{value: 2} }
+
+func TypedAny() (any, any) {
+	var x, y any = loadTypedAny()
+	return x, y
+}
+
+type variadicTail struct{ value int }
+
+func loadVariadicTail() (string, variadicTail) { return "", variadicTail{value: 1} }
+
+func logf(format string, values ...any) {}
+
+func VariadicTail() { logf(loadVariadicTail()) }
 
 func Boxed() bool {
 	ch := make(chan boxed, 1)
