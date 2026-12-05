@@ -354,7 +354,8 @@ rule but not offered for this exact source and currently uses the stable
 `comments` reason when the transformation would discard comment ownership.
 This is distinct from `rejected_fixes`: a withheld fix never entered transaction
 selection, while a rejected fix was selected and then refused by source,
-safety, conflict, or validation checks. The additive field remains in schema
+safety, conflict, or validation checks, or, for the `ambiguous` reason, was left
+unselected because its diagnostic offers several enabled fixes. The additive field remains in schema
 version 1 because version-1 consumers are required to ignore unknown fields.
 
 `suppression_problems` are distinct records with `kind`, source identity,
@@ -443,9 +444,11 @@ ambiguous
 ```
 
 `ambiguous` marks each enabled fix of a diagnostic that offers several, none
-of which is applied.
+of which is applied. A consumer that meets a reason it does not know treats
+the fix as not applied.
 
-A fix record proves selection and transaction disposition; it does not expose
+A fix record proves selection, or for `ambiguous` the lack of one, and
+transaction disposition; it does not expose
 the edits. `possibly_fixed` has the same uncertainty rule as
 `possibly_formatted` and requires a fresh disk read before retry.
 

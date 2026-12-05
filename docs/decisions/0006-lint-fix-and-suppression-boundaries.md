@@ -93,12 +93,16 @@ cannot be inferred reliably from an analyzer function value.
 
 The coordinator accepts explicit diagnostic and fix-name selections; choosing
 among alternative named fixes remains driver policy. The ordinary CLI driver
-selects exactly one safe alternative per diagnostic and treats multiple safe
-alternatives as an invalid rule contract before writing. Suggestion and unsafe
-selections use `--fix-suggestions` and `--fix-unsafe` respectively. The three
-flags compose, but each authorizes only its named class. If the enabled classes
-expose more than one named alternative for one diagnostic, prevalidation fails
-instead of choosing or applying competing fixes. Every selection is bound to
+selects exactly one safe alternative per diagnostic; a rule that offers multiple
+safe alternatives for one finding breaks its contract, and the driver reports
+those alternatives as ambiguous rather than failing the run. Suggestion and unsafe selections use `--fix-suggestions` and
+`--fix-unsafe` respectively. The three flags compose, but each authorizes only
+its named class. If the enabled classes expose more than one named alternative
+for one diagnostic, the driver applies none of them and reports each as an
+`ambiguous` rejection instead of choosing or applying competing fixes. An
+earlier revision of this decision failed the whole prevalidation pass instead,
+which turned a legitimate choice between suggestions, such as the two
+`suspicious-string-conversion` conversions, into an internal error. Every selection is bound to
 the diagnostic path and source digest, and every edit boundary must be a valid
 UTF-8 byte boundary.
 The coordinator refuses an invalid input file rather than treating fixes as a

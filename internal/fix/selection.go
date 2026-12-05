@@ -44,7 +44,7 @@ func Select(diagnostics []rules.Diagnostic, options SelectionOptions) ([]Selecti
 		default:
 			slices.Sort(authorizedNames)
 			message := fmt.Sprintf(
-				"the diagnostic offers several enabled fixes (%s), so none is applied; choose one in an editor code action",
+				"the diagnostic offers several enabled fixes (%s), so none is applied; apply one by hand or through an editor code action",
 				strings.Join(authorizedNames, ", "),
 			)
 			for _, name := range authorizedNames {

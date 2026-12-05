@@ -9577,7 +9577,7 @@ func TestRunLintFixReportsAmbiguousSuggestionsWithoutFailing(t *testing.T) {
 				name +
 				"/ambiguous]: " +
 				"the diagnostic offers several enabled fixes (format-code-point, format-number-decimal), " +
-				"so none is applied; choose one in an editor code action"
+				"so none is applied; apply one by hand or through an editor code action"
 			if !strings.Contains(stdout.String(), want) {
 				t.Errorf("runLintFix(diff %t) lacks %q", diff, want)
 			}
@@ -9593,6 +9593,63 @@ func TestRunLintFixReportsAmbiguousSuggestionsWithoutFailing(t *testing.T) {
 		}
 		if got, err := os.ReadFile(path); err != nil || string(got) != input {
 			t.Fatalf("runLintFix(diff %t) source = %q, error = %v", diff, got, err)
+		}
+	}
+}
+
+func TestRunLintFixReportsAmbiguousSuggestionsInJSON(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/sample\n\ngo 1.26.0\n",
+	)
+	path := filepath.Join(root, "sample.go")
+	writeChangedCLIFile(
+		t,
+		path,
+		"package sample\n\nfunc Convert(n int) string { return string(n) }\n",
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := runLintFix(
+		context.Background(),
+		lintInvocation{
+			fixSuggestions: true,
+			only: []string{"suspicious-string-conversion"},
+			paths: []string{filepath.Join(root, "...")},
+			reporter: glippyreport.JSON,
+		},
+		&stdout,
+		&stderr,
+		registry,
+	)
+	var report glippyreport.LintResult
+	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+		t.Fatalf(
+			"decode report: %v; stdout = %q, stderr = %q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	if exitCode != ExitFindings ||
+		len(report.RejectedFixes) != 2 ||
+		report.Summary.RejectedFixes != 2 ||
+		len(report.Files) != 1 ||
+		report.Files[0].Status != glippyreport.LintFileUnchanged {
+		t.Fatalf("runLintFix(JSON) exit = %d, report = %#v", exitCode, report)
+	}
+	for index, name := range []string{"format-code-point", "format-number-decimal"} {
+		rejected := report.RejectedFixes[index]
+		if rejected.FixName != name || rejected.Reason != fixengine.RejectionAmbiguous {
+			t.Fatalf("runLintFix(JSON) rejected[%d] = %#v", index, rejected)
 		}
 	}
 }

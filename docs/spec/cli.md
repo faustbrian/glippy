@@ -364,8 +364,9 @@ fixes only, `--fix-suggestions` applies suggestion fixes only, and
 `--fix-unsafe` applies unsafe fixes only. The flags are independently
 composable; unsafe authorization MUST NOT implicitly authorize suggestions or
 safe fixes. For each diagnostic, the driver automatically selects only one
-enabled named fix. Multiple enabled alternatives violate the rule contract and
-fail before any write. The built-in `ineffective-break` rule offers
+enabled named fix. When a diagnostic offers multiple enabled alternatives, the
+driver selects none of them, reports each as rejected with the `ambiguous`
+reason, and fixes the rest of the run. The built-in `ineffective-break` rule offers
 `remove-break` only as a suggestion because removal preserves current behavior
 but may conceal an intended return or labeled loop exit.
 The built-in `redundant-bool-comparison` rule offers
