@@ -305,3 +305,44 @@ func TestAncestorChecksReturnListingErrors(t *testing.T) {
 		t.Fatalf("Run() = %v", err)
 	}
 }
+
+// TestAncestorDescentSkipsSubdirectoriesWithoutPackages covers an ancestor
+// whose first subdirectory leads to no buildable package, such as a test-only
+// or empty directory: the descent continues to the first subdirectory that
+// does, so that directory cannot switch the ancestor's check off. A
+// subdirectory that leads to a package deeper down still takes precedence.
+func TestAncestorDescentSkipsSubdirectoriesWithoutPackages(t *testing.T) {
+	t.Parallel()
+
+	write := func(t *testing.T, path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("package p\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := "architecture/package-layout: package example.com/a/x has no subpackage directory matching model, as layout example.com/a/x requires"
+
+	root := t.TempDir()
+	write(t, filepath.Join(root, "a", "x", "arch", "dependencies_test.go"))
+	write(t, filepath.Join(root, "a", "x", "empty", "deeper", "_ignored.go"))
+	write(t, filepath.Join(root, "a", "x", "y", "a.go"))
+	messages, err := runAncestorCheck(t, root, nil, "example.com/a/x")
+	if err != nil || len(messages) != 1 || messages[0] != want {
+		t.Fatalf("descent past package-less subdirectories = %q, %v", messages, err)
+	}
+
+	earlier := t.TempDir()
+	write(t, filepath.Join(earlier, "a", "x", "b", "deeper", "b.go"))
+	write(t, filepath.Join(earlier, "a", "x", "y", "a.go"))
+	messages, err = runAncestorCheck(t, earlier, nil, "example.com/a/x")
+	if err != nil || len(messages) != 0 {
+		t.Fatalf(
+			"an earlier subdirectory with a deeper package reports, not y: %q, %v",
+			messages,
+			err,
+		)
+	}
+}

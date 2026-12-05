@@ -426,9 +426,9 @@ func listDirectory(directory string) (directoryListing, error) {
 // directory that matches the layout but holds no Go file the go command
 // would build, so it is not a package that could report itself. One package
 // reports for it: the one reached by descending from the ancestor into the
-// first subdirectory, in name order, until a directory holds such a file. A
-// descent that ends, at any depth, in a directory without such a file and
-// without subdirectories reaches no package and reports nothing.
+// first subdirectory, in name order, that leads to such a file, until a
+// directory holds one. Subdirectories that lead to no such file, such as
+// empty or test-only directories, are passed over.
 // Only ancestors inside the package's module are checked, because import
 // paths above a module root do not follow directories; without a module,
 // as in GOPATH mode, import paths follow directories throughout.
@@ -474,8 +474,8 @@ func checkAncestorSubpackages(pass *analysis.Pass, layout compiledLayout, first 
 // firstDescent reports whether the package at the end of segments is the
 // one that reports for the directory directories[0]: that directory and
 // every directory between it and the package hold no Go file, and each
-// segment is the first subdirectory of its parent. It returns the
-// listing of directories[0].
+// segment is the first subdirectory of its parent that leads to one. It
+// returns the listing of directories[0].
 func firstDescent(directories []string, segments []string) (directoryListing, bool, error) {
 	var top directoryListing
 	for index, segment := range segments {
@@ -486,13 +486,47 @@ func firstDescent(directories []string, segments []string) (directoryListing, bo
 		if index == 0 {
 			top = listing
 		}
-		if listing.goFiles ||
-			len(listing.subdirectories) == 0 ||
-			listing.subdirectories[0] != segment {
+		if listing.goFiles {
+			return directoryListing{}, false, nil
+		}
+		for _, subdirectory := range listing.subdirectories {
+			if subdirectory == segment {
+				break
+			}
+			leads, err := leadsToPackage(
+				filepath.Join(directories[index], subdirectory),
+			)
+			if err != nil {
+				return directoryListing{}, false, err
+			}
+			if leads {
+				return directoryListing{}, false, nil
+			}
+		}
+		if !slices.Contains(listing.subdirectories, segment) {
 			return directoryListing{}, false, nil
 		}
 	}
 	return top, true, nil
+}
+
+// leadsToPackage reports whether directory, or any package subdirectory
+// below it, holds a Go file the go command would build.
+func leadsToPackage(directory string) (bool, error) {
+	listing, err := listDirectory(directory)
+	if err != nil {
+		return false, err
+	}
+	if listing.goFiles {
+		return true, nil
+	}
+	for _, subdirectory := range listing.subdirectories {
+		leads, err := leadsToPackage(filepath.Join(directory, subdirectory))
+		if err != nil || leads {
+			return leads, err
+		}
+	}
+	return false, nil
 }
 
 // withinModule reports whether path is the module path or below it.

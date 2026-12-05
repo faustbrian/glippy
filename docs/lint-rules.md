@@ -961,13 +961,14 @@ matching packages. required-files lists Go file-name patterns, in path.Match syn
 match a Go file of the package. required-subpackages lists directory-name patterns that must each
 match a subdirectory of the package, with or without Go files of its own. For a matching directory
 that holds no Go file the go command would build, one package reports instead: the one reached by
-descending into the first subdirectory, in name order, until a directory holds such a file. A closed
-layout also reports every Go file that matches neither required-files nor optional-files, and every
-package below a matching package whose next path segment matches no required-subpackages or
-subpackages pattern, even through directories without Go files; that package reports itself. Each
-contents entry selects Go files by pattern and lists text each must contain (require) or must not
-contain (deny). In every file, subpackage, and text value, {package} stands for the segment the
-pattern captured. A /... pattern takes only contents entries.
+descending into the first subdirectory, in name order, that leads to such a file, until a directory
+holds one; empty and test-only subdirectories are passed over. A closed layout also reports every Go
+file that matches neither required-files nor optional-files, and every package below a matching
+package whose next path segment matches no required-subpackages or subpackages pattern, even through
+directories without Go files; that package reports itself. Each contents entry selects Go files by
+pattern and lists text each must contain (require) or must not contain (deny). In every file,
+subpackage, and text value, {package} stands for the segment the pattern captured. A /... pattern
+takes only contents entries.
 
 architecture/import-boundary owns what a package may import; this rule owns which files and
 subpackages a package has and what its files contain.
@@ -996,10 +997,10 @@ None.
 
 ### Known limitations
 
-- A matching directory without Go files is checked only when descending through first subdirectories
-  reaches a package. The descent reaches none when it ends in a directory with no Go file and no
-  subdirectory, such as an empty or test-only directory, or in a directory whose only Go files the
-  build excludes or that is another module's root.
+- A matching directory without Go files is checked through the first subdirectory that holds, at any
+  depth, a Go file that is not a test file. Build constraints and nested module roots are not
+  considered, so the descent can still end in a directory whose only Go files the build excludes or
+  that is another module's root, and then nothing is checked.
 - For a matching directory without Go files, only ancestors inside the analyzed package's module are
   checked, and the finding moves to another file when an earlier subdirectory appears, so a baseline
   entry for it goes stale.
