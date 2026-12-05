@@ -205,7 +205,7 @@ func (b sqlFragmentBuilder) fragments(
 		}
 	case *ast.CallExpr:
 		if format, arguments, ok := b.sprintf(current); ok {
-			return b.formatFragments(format, arguments, depth, partial)
+			return b.formatFragments(current, format, arguments, depth, partial)
 		}
 	case *ast.Ident:
 		variable, assigned := b.localAssignments(current)
@@ -260,9 +260,10 @@ func (b sqlFragmentBuilder) sprintf(call *ast.CallExpr) (string, []ast.Expr, boo
 }
 
 // formatFragments splits a Printf format into text and verb holes. A format
-// with explicit argument indexes or star widths keeps its text but marks
-// every argument as a hole of verb v at the position of its first verb.
+// with explicit argument indexes or star widths is not split: the whole
+// Sprintf call becomes one opaque operand.
 func (b sqlFragmentBuilder) formatFragments(
+	sprintf *ast.CallExpr,
 	format string,
 	arguments []ast.Expr,
 	depth int,
@@ -290,7 +291,7 @@ func (b sqlFragmentBuilder) formatFragments(
 			continue
 		}
 		if verb == '[' || verb == '*' {
-			return []sqlFragment{{hole: b.call, verb: 'v'}}
+			return []sqlFragment{{hole: sprintf, verb: 'v'}}
 		}
 		result = append(result, sqlFragment{text: text.String()})
 		text.Reset()
