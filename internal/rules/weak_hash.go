@@ -32,7 +32,9 @@ func weakHashFunction(info *types.Info, selector *ast.SelectorExpr) string {
 var weakCryptoHashes = map[string]string{"MD5": "MD5", "SHA1": "SHA-1", "MD5SHA1": "MD5+SHA-1"}
 
 var weakX509Algorithms = map[string]string{
-	"MD5WithRSA": "MD5", "SHA1WithRSA": "SHA-1", "DSAWithSHA1": "SHA-1",
+	"MD5WithRSA": "MD5",
+	"SHA1WithRSA": "SHA-1",
+	"DSAWithSHA1": "SHA-1",
 	"ECDSAWithSHA1": "SHA-1",
 }
 
@@ -58,8 +60,11 @@ func weakHashConstant(info *types.Info, selector *ast.SelectorExpr) string {
 func weakCryptoHashValue(info *types.Info, expression ast.Expr) string {
 	typed := info.Types[ast.Unparen(expression)]
 	named, _ := types.Unalias(typed.Type).(*types.Named)
-	if typed.Value == nil || named == nil || named.Obj().Pkg() == nil ||
-		named.Obj().Pkg().Path() != "crypto" || named.Obj().Name() != "Hash" {
+	if typed.Value == nil ||
+		named == nil ||
+		named.Obj().Pkg() == nil ||
+		named.Obj().Pkg().Path() != "crypto" ||
+		named.Obj().Name() != "Hash" {
 		return ""
 	}
 	for name, label := range weakCryptoHashes {
@@ -104,7 +109,9 @@ func (weakHashRule) Metadata() Metadata {
 func (weakHashRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	selector, ok := node.(*ast.SelectorExpr)
 	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("weak-hash requires a selector expression and type information")
+		return nil, fmt.Errorf(
+			"weak-hash requires a selector expression and type information",
+		)
 	}
 	if isTestSourceFile(ctx) {
 		return nil, nil
@@ -120,12 +127,16 @@ func (weakHashRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error
 	if err != nil {
 		return nil, err
 	}
-	return []Finding{{
-		MessageKey: "weak-hash",
-		Message: name + " is broken for collision resistance and must not protect signatures, integrity, or passwords",
-		Range: range_,
-		Help: "use SHA-256 or stronger, or suppress with the protocol that fixes " + name,
-	}}, nil
+	return []Finding{
+		{
+			MessageKey: "weak-hash",
+			Message: name +
+				" is broken for collision resistance and must not protect signatures, integrity, or passwords",
+			Range: range_,
+			Help: "use SHA-256 or stronger, or suppress with the protocol that fixes " +
+				name,
+		},
+	}, nil
 }
 
 type weakHMACRule struct{}
@@ -167,15 +178,19 @@ func (weakHMACRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error
 	}
 	info := ctx.Info()
 	function, _ := typeutil.Callee(info, call).(*types.Func)
-	if function == nil || function.Pkg() == nil || function.Pkg().Path() != "crypto/hmac" ||
+	if function == nil ||
+		function.Pkg() == nil ||
+		function.Pkg().Path() != "crypto/hmac" ||
 		function.Name() != "New" {
 		return nil, nil
 	}
 	argument := ast.Unparen(call.Args[0])
 	constructor, _ := argument.(*ast.SelectorExpr)
 	if literal, ok := argument.(*ast.FuncLit); ok && len(literal.Body.List) == 1 {
-		if result, ok := literal.Body.List[0].(*ast.ReturnStmt); ok && len(result.Results) == 1 {
-			if inner, ok := ast.Unparen(result.Results[0]).(*ast.CallExpr); ok && len(inner.Args) == 0 {
+		if result, ok := literal.Body.List[0].(*ast.ReturnStmt);
+			ok && len(result.Results) == 1 {
+			if inner, ok := ast.Unparen(result.Results[0]).(*ast.CallExpr);
+				ok && len(inner.Args) == 0 {
 				constructor, _ = ast.Unparen(inner.Fun).(*ast.SelectorExpr)
 			}
 		}
@@ -191,12 +206,16 @@ func (weakHMACRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error
 	if err != nil {
 		return nil, err
 	}
-	return []Finding{{
-		MessageKey: "weak-hmac",
-		Message: "the HMAC is built on " + name + "; this codebase requires SHA-256 or stronger for MACs",
-		Range: range_,
-		Help: "use sha256.New, or suppress with the protocol that fixes " + name,
-	}}, nil
+	return []Finding{
+		{
+			MessageKey: "weak-hmac",
+			Message: "the HMAC is built on " +
+				name +
+				"; this codebase requires SHA-256 or stronger for MACs",
+			Range: range_,
+			Help: "use sha256.New, or suppress with the protocol that fixes " + name,
+		},
+	}, nil
 }
 
 type weakSignatureHashRule struct{}
@@ -229,7 +248,9 @@ func (weakSignatureHashRule) Metadata() Metadata {
 func (weakSignatureHashRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	call, ok := node.(*ast.CallExpr)
 	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("weak-signature-hash requires a call expression and type information")
+		return nil, fmt.Errorf(
+			"weak-signature-hash requires a call expression and type information",
+		)
 	}
 	if isTestSourceFile(ctx) {
 		return nil, nil
@@ -245,10 +266,14 @@ func (weakSignatureHashRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	}
 	var hash ast.Expr
 	switch {
-	case function.Pkg().Path() == "crypto/rsa" && signature.Recv() == nil &&
-		(function.Name() == "SignPKCS1v15" || function.Name() == "SignPSS") && len(call.Args) >= 3:
+	case function.Pkg().Path() == "crypto/rsa" &&
+		signature.Recv() == nil &&
+		(function.Name() == "SignPKCS1v15" || function.Name() == "SignPSS") &&
+		len(call.Args) >= 3:
 		hash = call.Args[2]
-	case function.Name() == "Sign" && signature.Recv() != nil && signature.Params().Len() == 3 &&
+	case function.Name() == "Sign" &&
+		signature.Recv() != nil &&
+		signature.Params().Len() == 3 &&
 		isSignerOptsType(signature.Params().At(2).Type()):
 		hash = signerOptsHash(info, call.Args[2])
 	}
@@ -263,17 +288,23 @@ func (weakSignatureHashRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	if err != nil {
 		return nil, err
 	}
-	return []Finding{{
-		MessageKey: "weak-signature-hash",
-		Message: "the signature is generated over a " + name + " digest, whose collisions let an attacker reuse it on another document",
-		Range: range_,
-		Help: "sign SHA-256 or stronger digests",
-	}}, nil
+	return []Finding{
+		{
+			MessageKey: "weak-signature-hash",
+			Message: "the signature is generated over a " +
+				name +
+				" digest, whose collisions let an attacker reuse it on another document",
+			Range: range_,
+			Help: "sign SHA-256 or stronger digests",
+		},
+	}, nil
 }
 
 func isSignerOptsType(type_ types.Type) bool {
 	named, _ := types.Unalias(type_).(*types.Named)
-	return named != nil && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "crypto" &&
+	return named != nil &&
+		named.Obj().Pkg() != nil &&
+		named.Obj().Pkg().Path() == "crypto" &&
 		named.Obj().Name() == "SignerOpts"
 }
 

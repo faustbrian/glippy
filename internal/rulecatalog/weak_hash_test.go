@@ -53,10 +53,24 @@ func sums(data []byte, key *rsa.PrivateKey) {
 			"x509.ECDSAWithSHA1",
 		},
 	)
-	want := []string{"MD5", "SHA-1", "MD5", "SHA-1", "SHA-1", "MD5", "MD5+SHA-1", "SHA-1", "SHA-1"}
+	want := []string{
+		"MD5",
+		"SHA-1",
+		"MD5",
+		"SHA-1",
+		"SHA-1",
+		"MD5",
+		"MD5+SHA-1",
+		"SHA-1",
+		"SHA-1",
+	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.Message != want[index]+" is broken for collision resistance and must not protect signatures, integrity, or passwords" ||
-			diagnostic.Help != "use SHA-256 or stronger, or suppress with the protocol that fixes "+want[index] {
+		if diagnostic.Message !=
+			want[index] +
+				" is broken for collision resistance and must not protect signatures, integrity, or passwords" ||
+			diagnostic.Help !=
+				"use SHA-256 or stronger, or suppress with the protocol that fixes " +
+					want[index] {
 			t.Fatalf("weak-hash diagnostic %d = %#v", index, diagnostic)
 		}
 	}
@@ -65,8 +79,11 @@ func sums(data []byte, key *rsa.PrivateKey) {
 func TestWeakHashIgnoresStrongHashesDotImportsAndTests(t *testing.T) {
 	t.Parallel()
 
-	result := runSecurityRule(t, "weak-hash", map[string]string{
-		"sample.go": `package sample
+	result := runSecurityRule(
+		t,
+		"weak-hash",
+		map[string]string{
+			"sample.go": `package sample
 
 import (
 	"crypto"
@@ -87,9 +104,10 @@ func sums(data []byte) int {
 	return sha1.Size + sha1.BlockSize
 }
 `,
-		"dot.go": "package sample\n\nimport . \"crypto/md5\"\n\nfunc dotted(data []byte) [16]byte { return Sum(data) }\n",
-		"sample_test.go": "package sample\n\nimport (\n\t\"crypto/md5\"\n\t\"testing\"\n)\n\nfunc TestSum(t *testing.T) { _ = md5.Sum(nil) }\n",
-	})
+			"dot.go": "package sample\n\nimport . \"crypto/md5\"\n\nfunc dotted(data []byte) [16]byte { return Sum(data) }\n",
+			"sample_test.go": "package sample\n\nimport (\n\t\"crypto/md5\"\n\t\"testing\"\n)\n\nfunc TestSum(t *testing.T) { _ = md5.Sum(nil) }\n",
+		},
+	)
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("weak-hash near misses = %#v", file.Diagnostics)
@@ -126,8 +144,13 @@ func macs(key []byte) {
 	)
 	want := []string{"SHA-1", "MD5", "SHA-1"}
 	for index, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.Message != "the HMAC is built on "+want[index]+"; this codebase requires SHA-256 or stronger for MACs" ||
-			diagnostic.Help != "use sha256.New, or suppress with the protocol that fixes "+want[index] {
+		if diagnostic.Message !=
+			"the HMAC is built on " +
+				want[index] +
+				"; this codebase requires SHA-256 or stronger for MACs" ||
+			diagnostic.Help !=
+				"use sha256.New, or suppress with the protocol that fixes " +
+					want[index] {
 			t.Fatalf("weak-hmac diagnostic %d = %#v", index, diagnostic)
 		}
 	}
@@ -136,8 +159,11 @@ func macs(key []byte) {
 func TestWeakHMACIgnoresStrongAndIndirectHashes(t *testing.T) {
 	t.Parallel()
 
-	result := runSecurityRule(t, "weak-hmac", map[string]string{
-		"sample.go": `package sample
+	result := runSecurityRule(
+		t,
+		"weak-hmac",
+		map[string]string{
+			"sample.go": `package sample
 
 import (
 	"crypto/hmac"
@@ -157,8 +183,9 @@ func macs(key []byte, algorithm string) {
 	_ = hmac.Equal(key, key)
 }
 `,
-		"sample_test.go": "package sample\n\nimport (\n\t\"crypto/hmac\"\n\t\"crypto/sha1\"\n\t\"testing\"\n)\n\nfunc TestTOTP(t *testing.T) { _ = hmac.New(sha1.New, nil) }\n",
-	})
+			"sample_test.go": "package sample\n\nimport (\n\t\"crypto/hmac\"\n\t\"crypto/sha1\"\n\t\"testing\"\n)\n\nfunc TestTOTP(t *testing.T) { _ = hmac.New(sha1.New, nil) }\n",
+		},
+	)
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("weak-hmac near misses = %#v", file.Diagnostics)
@@ -187,7 +214,9 @@ func sign(key *rsa.PrivateKey, ecKey *ecdsa.PrivateKey, signer crypto.Signer, di
 }
 `
 	result := runSecurityRule(t, "weak-signature-hash", map[string]string{"sample.go": input})
-	want := []struct{ text, name string }{
+	want := []struct {
+		text, name string
+	}{
 		{"crypto.SHA1", "SHA-1"},
 		{"crypto.MD5", "MD5"},
 		{"crypto.MD5SHA1", "MD5+SHA-1"},
@@ -201,7 +230,10 @@ func sign(key *rsa.PrivateKey, ecKey *ecdsa.PrivateKey, signer crypto.Signer, di
 	for index, diagnostic := range diagnostics {
 		if input[diagnostic.Range.Start:diagnostic.Range.End] != want[index].text ||
 			diagnostic.MessageKey != "weak-signature-hash" ||
-			diagnostic.Message != "the signature is generated over a "+want[index].name+" digest, whose collisions let an attacker reuse it on another document" ||
+			diagnostic.Message !=
+				"the signature is generated over a " +
+					want[index].name +
+					" digest, whose collisions let an attacker reuse it on another document" ||
 			diagnostic.Help != "sign SHA-256 or stronger digests" {
 			t.Fatalf("weak-signature-hash diagnostic %d = %#v", index, diagnostic)
 		}
@@ -211,8 +243,11 @@ func sign(key *rsa.PrivateKey, ecKey *ecdsa.PrivateKey, signer crypto.Signer, di
 func TestWeakSignatureHashIgnoresStrongHashesAndVerification(t *testing.T) {
 	t.Parallel()
 
-	result := runSecurityRule(t, "weak-signature-hash", map[string]string{
-		"sample.go": `package sample
+	result := runSecurityRule(
+		t,
+		"weak-signature-hash",
+		map[string]string{
+			"sample.go": `package sample
 
 import (
 	"crypto"
@@ -229,8 +264,9 @@ func sign(key *rsa.PrivateKey, edKey ed25519.PrivateKey, digest []byte, chosen c
 	_ = rsa.VerifyPKCS1v15(&key.PublicKey, crypto.SHA1, digest, nil)
 }
 `,
-		"sample_test.go": "package sample\n\nimport (\n\t\"crypto\"\n\t\"crypto/rand\"\n\t\"crypto/rsa\"\n)\n\nfunc signTest(key *rsa.PrivateKey) { _, _ = rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA1, nil) }\n",
-	})
+			"sample_test.go": "package sample\n\nimport (\n\t\"crypto\"\n\t\"crypto/rand\"\n\t\"crypto/rsa\"\n)\n\nfunc signTest(key *rsa.PrivateKey) { _, _ = rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA1, nil) }\n",
+		},
+	)
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("weak-signature-hash near misses = %#v", file.Diagnostics)

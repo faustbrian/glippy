@@ -459,7 +459,12 @@ func TestSecurityRuleMetadata(t *testing.T) {
 				3,
 				rules.PresetRestriction,
 			},
-			{"weak-signature-hash", []rules.NodeKind{rules.NodeCallExpr}, 3, rules.PresetSuspicious},
+			{
+				"weak-signature-hash",
+				[]rules.NodeKind{rules.NodeCallExpr},
+				3,
+				rules.PresetSuspicious,
+			},
 		} {
 		metadata, found := registry.Metadata(test.id)
 		if !found ||
