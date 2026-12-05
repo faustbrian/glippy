@@ -123,7 +123,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA2003 | Deferred Lock right after locking, likely meant to defer Unlock instead | `deferred-lock` | covered |  |
 | SA3000 | TestMain doesn't call os.Exit, hiding test failures |  | out of scope | Since Go 1.15 TestMain need not call os.Exit; Glippy supports only newer toolchains. |
 | SA3001 | Assigning to b.N in benchmarks distorts the results | `benchmark-n-assignment` | covered |  |
-| SA4000 | Binary operator has identical expressions on both sides | `identical-operands` | partial | Skips operands that contain a function call other than a conversion or a pure builtin, because two evaluations can differ, and operands that may hold a floating-point value. |
+| SA4000 | Binary operator has identical expressions on both sides | `identical-operands` | partial | Skips operands that contain a function call other than a conversion or a pure builtin, or a channel receive, because two evaluations can differ, and also skips complex operands and type parameters whose embedded constraints each admit a float, which Staticcheck reports. |
 | SA4001 | &*x gets simplified to x, it does not copy x | `ineffective-copy` | covered |  |
 | SA4003 | Comparing unsigned values against negative values is pointless | `impossible-comparison` | partial | Reports 8 of Staticcheck's 37 test cases. |
 | SA4004 | The loop exits unconditionally after one iteration | `single-iteration-loop` | partial | A type parameter counts every type named in its constraint unions, so some intersecting constraints are not reported. |

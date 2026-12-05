@@ -280,6 +280,28 @@ func TestMigrateConfigReportsSharedRulesAndSetsParityOptions(t *testing.T) {
 	if strings.Contains(noContext.TOML, "nil-context\"]") {
 		t.Fatalf("migration without SA1012 sets nil-context options:\n%s", noContext.TOML)
 	}
+	// Rule options apply module-wide, so SA1012 enabled only in a
+	// subdirectory still sets include-tests.
+	subdirectoryRoot := t.TempDir()
+	writeConfig(t, subdirectoryRoot, ".", "checks = [\"inherit\", \"-SA1012\"]\n")
+	writeConfig(t, subdirectoryRoot, "svc", "checks = [\"inherit\", \"SA1012\"]\n")
+	subdirectory, err := MigrateConfig(subdirectoryRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ruleLine(t, subdirectory.TOML, "[lint.rules]\n", "nil-context");
+		got != `"nil-context" = "off"` ||
+			!strings.Contains(subdirectory.TOML, "paths = [\"svc/**\"]") ||
+			!strings.Contains(
+				subdirectory.TOML[strings.Index(subdirectory.TOML, "paths = [\"svc/**\"]"):],
+				`"nil-context" = "warn"`,
+			) ||
+			!strings.Contains(
+				subdirectory.TOML,
+				"[lint.rule-options.\"nil-context\"]\ninclude-tests = true\n",
+			) {
+		t.Fatalf("migration with SA1012 only in svc:\n%s", subdirectory.TOML)
+	}
 	// Without any documentation check the options are left out.
 	plain, err := MigrateConfig(t.TempDir())
 	if err != nil {
