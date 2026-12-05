@@ -3,7 +3,9 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
+	"strings"
 
 	"golang.org/x/tools/go/cfg"
 )
@@ -14,19 +16,30 @@ type iterationErrorSpec struct {
 	iterationMethod string
 	errorMethod string
 	// exemptBorrowedParameters skips a receiver that is a parameter the
-	// function never closes; its owner checks the error.
+	// function never closes; its owner checks the error. The same specs
+	// treat passing the receiver to a call or returning it after the loop
+	// as a hand-off to the code that will check the error.
 	exemptBorrowedParameters bool
+	// requireCloseBeforeError accepts an error observation after a loop
+	// that can exit through break only when the receiver was closed
+	// first on that path, because the error of a stream abandoned early
+	// is only final after Close. It applies to rows of a data-modifying
+	// statement with RETURNING, where an error after the last row read
+	// means the write failed.
+	requireCloseBeforeError bool
 }
 
 type iterationErrorCandidate struct {
 	call *ast.CallExpr
 	receiver types.Object
 	done *cfg.Block
+	breaks bool
 }
 
 type iterationErrorPathState struct {
 	block *cfg.Block
 	invalidated bool
+	closed bool
 }
 
 func runUncheckedIterationError(
@@ -50,7 +63,7 @@ func runUncheckedIterationError(
 			iterationErrorCandidates(ctx.Body(), ctx.Graph(), ctx.Info(), spec) {
 			if spec.exemptBorrowedParameters &&
 				borrowedIterationParameter(ctx, candidate.receiver) ||
-				!iterationErrorPathReturnsUnchecked(candidate, ctx.Info(), spec) {
+				!iterationErrorPathReturnsUnchecked(candidate, ctx, spec) {
 				continue
 			}
 			range_, err := ctx.Range(candidate.call)
@@ -102,7 +115,12 @@ func iterationErrorCandidates(
 		}
 		result = append(
 			result,
-			iterationErrorCandidate{call: call, receiver: receiver, done: done},
+			iterationErrorCandidate{
+				call: call,
+				receiver: receiver,
+				done: done,
+				breaks: loopBreaks(body, loop),
+			},
 		)
 	}
 	return result
@@ -132,9 +150,13 @@ func iterationMethodReceiver(
 
 func iterationErrorPathReturnsUnchecked(
 	candidate iterationErrorCandidate,
-	info *types.Info,
+	ctx *ControlFlowContext,
 	spec iterationErrorSpec,
 ) bool {
+	info := ctx.Info()
+	closeFirst := spec.requireCloseBeforeError &&
+		candidate.breaks &&
+		returningQueryResult(info, ctx.Body(), candidate.receiver)
 	work := []iterationErrorPathState{{block: candidate.done}}
 	seen := make(map[iterationErrorPathState]bool)
 	for len(work) > 0 {
@@ -147,7 +169,17 @@ func iterationErrorPathReturnsUnchecked(
 
 		checked := false
 		for _, node := range state.block.Nodes {
+			if spec.exemptBorrowedParameters &&
+				!state.invalidated &&
+				iterationReceiverHandedOff(ctx, node, candidate.receiver) {
+				checked = true
+				break
+			}
+			state.closed = state.closed ||
+				!state.invalidated &&
+					nodeClosesIterationObject(info, node, candidate.receiver)
 			if !state.invalidated &&
+				(!closeFirst || state.closed) &&
 				nodeUsesIterationError(info, node, candidate.receiver, spec) {
 				checked = true
 				break
@@ -168,8 +200,154 @@ func iterationErrorPathReturnsUnchecked(
 				iterationErrorPathState{
 					block: successor,
 					invalidated: state.invalidated,
+					closed: state.closed,
 				},
 			)
+		}
+	}
+	return false
+}
+
+// iterationReceiverHandedOff reports whether node returns the receiver or
+// passes it to a call; the code that receives it is then responsible for
+// checking the error.
+func iterationReceiverHandedOff(
+	ctx *ControlFlowContext,
+	node ast.Node,
+	receiver types.Object,
+) bool {
+	info := ctx.Info()
+	handedOff := false
+	ast.Inspect(
+		node,
+		func(current ast.Node) bool {
+			switch current := current.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ReturnStmt:
+				for _, result := range current.Results {
+					handedOff = handedOff ||
+						directObject(info, result) == receiver
+				}
+			case *ast.CallExpr:
+				for _, argument := range current.Args {
+					handedOff = handedOff ||
+						directObject(info, argument) == receiver
+				}
+			}
+			return !handedOff
+		},
+	)
+	return handedOff
+}
+
+// nodeClosesIterationObject reports whether node calls Close directly on
+// the receiver. A deferred Close runs only at return, after any error
+// check in the function body.
+func nodeClosesIterationObject(info *types.Info, node ast.Node, receiver types.Object) bool {
+	if _, deferred := node.(*ast.DeferStmt); deferred {
+		return false
+	}
+	closed := false
+	ast.Inspect(
+		node,
+		func(current ast.Node) bool {
+			if _, nested := current.(*ast.FuncLit); nested {
+				return false
+			}
+			call, _ := current.(*ast.CallExpr)
+			closed = closed || call != nil && closeCallUsesObject(info, call, receiver)
+			return !closed
+		},
+	)
+	return closed
+}
+
+// returningQueryResult reports whether object is assigned in body from a
+// call whose first constant string argument contains a RETURNING clause.
+func returningQueryResult(info *types.Info, body *ast.BlockStmt, object types.Object) bool {
+	returning := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			statement, _ := node.(ast.Stmt)
+			acquisition, found := localCallAcquisitionAtStatement(statement)
+			if found &&
+				acquisition.identifiers[0] != nil &&
+				info.ObjectOf(acquisition.identifiers[0]) == object {
+				returning = returning ||
+					callQueryHasReturning(info, acquisition.call)
+			}
+			return !returning
+		},
+	)
+	return returning
+}
+
+func callQueryHasReturning(info *types.Info, call *ast.CallExpr) bool {
+	for _, argument := range call.Args {
+		if text, constant := constantStringValue(info, argument); constant {
+			for _, word := range
+				strings.FieldsFunc(
+					strings.ToLower(text),
+					func(character rune) bool {
+						return character != '_' &&
+							(character < 'a' || character > 'z')
+					},
+				) {
+				if word == "returning" {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	return false
+}
+
+// loopBreaks reports whether body contains a break that leaves loop, either
+// unlabeled at the loop's own level or labeled with the loop's label.
+func loopBreaks(body *ast.BlockStmt, loop *ast.ForStmt) bool {
+	label := ""
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			labeled, _ := node.(*ast.LabeledStmt)
+			if labeled != nil && labeled.Stmt == loop {
+				label = labeled.Label.Name
+			}
+			return label == ""
+		},
+	)
+	found := false
+	ast.PreorderStack(
+		loop.Body,
+		nil,
+		func(node ast.Node, stack []ast.Node) bool {
+			branch, _ := node.(*ast.BranchStmt)
+			found = found ||
+				branch != nil &&
+					branch.Tok == token.BREAK &&
+					(branch.Label == nil && !breakTargetBetween(stack) ||
+						branch.Label != nil && branch.Label.Name == label)
+			_, literal := node.(*ast.FuncLit)
+			return !found && !literal
+		},
+	)
+	return found
+}
+
+// breakTargetBetween reports whether an unlabeled break under stack would
+// leave an inner for, range, switch or select statement instead.
+func breakTargetBetween(stack []ast.Node) bool {
+	for _, node := range stack {
+		switch node.(type) {
+		case *ast.ForStmt,
+			*ast.RangeStmt,
+			*ast.SwitchStmt,
+			*ast.TypeSwitchStmt,
+			*ast.SelectStmt:
+			return true
 		}
 	}
 	return false
