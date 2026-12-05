@@ -11,6 +11,7 @@ the documented compatibility policy.
 
 - [abandoned-unbuffered-send](#abandoned-unbuffered-send)
 - [almost-swapped](#almost-swapped)
+- [always-true-filter](#always-true-filter)
 - [api/backend-error-boundary](#apibackend-error-boundary)
 - [api/forbidden-call](#apiforbidden-call)
 - [api/interface-naming](#apiinterface-naming)
@@ -277,6 +278,7 @@ the documented compatibility policy.
 - [unreachable-from-main](#unreachable-from-main)
 - [unreachable-type-case](#unreachable-type-case)
 - [unsafe-host-port](#unsafe-host-port)
+- [unscoped-delete-update](#unscoped-delete-update)
 - [unsupported-marshal](#unsupported-marshal)
 - [unused-identifier](#unused-identifier)
 - [unused-interface-or-generic](#unused-interface-or-generic)
@@ -409,6 +411,68 @@ right = left
 
 ```go
 left, right = right, left
+```
+
+## always-true-filter
+
+detects constant SQL WHERE clauses that are always true
+
+A WHERE clause whose condition is always true, such as `WHERE true` or `WHERE tenant_id = $1 OR 1 =
+1`, keeps every row while looking scoped. On a DELETE or UPDATE it changes the whole table; on a
+SELECT an always-true OR branch defeats the other conditions, such as a tenant filter. The rule
+reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with
+the same method shape, and in sqlc-generated query constants. A condition is always true when it is
+TRUE, NOT FALSE, or a comparison of two equal literals such as 1 = 1 or 'a' = 'a', or when such a
+condition is ORed at the top level or ANDed only with others like it. A SELECT is reported only when
+the always-true condition is ORed with other conditions, because `WHERE true` alone on a SELECT
+changes nothing.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time, where a dynamic WHERE 1 = 1
+  prefix usually lives, are not.
+- SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names
+  and parameter shapes, and sqlc-generated query constants.
+- `WHERE 1 = 1 AND condition` is not reported, because the other condition still filters.
+- A column compared with itself, such as x = x, is not reported: it is false for NULL values, so it
+  filters.
+- Only literal numbers, strings, and TRUE or FALSE are evaluated; parameters, casts, functions, and
+  string ordering are not.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Remove the always-true branch
+
+**Incorrect**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id FROM orders WHERE tenant_id = $1 OR 1 = 1", tenant)
+```
+
+**Correct**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id FROM orders WHERE tenant_id = $1", tenant)
 ```
 
 ## api/backend-error-boundary
@@ -15925,6 +15989,66 @@ net.Dial("tcp", fmt.Sprintf("%s:%d", host, port))
 
 ```go
 net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+```
+
+## unscoped-delete-update
+
+detects constant SQL DELETE and UPDATE statements without a WHERE clause
+
+A DELETE or UPDATE without a WHERE clause changes every row of its table. It usually means a
+condition was dropped while the query was edited, and nothing fails until the statement runs against
+real data. The rule reads compile-time constant SQL passed to pgx v5 and database/sql query methods,
+to wrappers with the same method shape, and in sqlc-generated query constants, including DELETE and
+UPDATE inside WITH clauses. TRUNCATE, WHERE CURRENT OF, statements whose SQL carries a `--
+glippy:allow-unscoped <reason>` comment, and test files, which reset whole tables of disposable
+databases on purpose, are not reported.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- Test files are not checked, so a whole-table write in test code that also runs against a shared
+  database is not reported.
+- SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names
+  and parameter shapes, and sqlc-generated query constants.
+- A WHERE clause that is always true, such as WHERE true, counts as a WHERE clause here;
+  always-true-filter reports it.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+- Findings in sqlc-generated files cannot be suppressed in the Go file; put the opt-out comment
+  inside the query in its .sql file and regenerate.
+
+### Example: Scope the statement
+
+**Incorrect**
+
+```go
+_, err := conn.Exec(ctx, "DELETE FROM sessions")
+```
+
+**Correct**
+
+```go
+_, err := conn.Exec(ctx, "DELETE FROM sessions WHERE expires_at < now()")
 ```
 
 ## unsupported-marshal

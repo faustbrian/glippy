@@ -162,6 +162,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewPrintOfSprintfRule(),
 		rules.NewReadBeforeFinalizeRule(),
 		rules.NewQueryInLoopRule(),
+		rules.NewUnscopedDeleteUpdateRule(),
+		rules.NewAlwaysTrueFilterRule(),
 		rules.NewProcessExitRule(),
 		rules.NewShadowedErrorRule(),
 		rules.NewShadowedPredeclaredRule(),
