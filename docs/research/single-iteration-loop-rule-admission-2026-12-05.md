@@ -39,7 +39,9 @@ anywhere in the loop; and a loop that ends in `continue`.
 On Staticcheck's two SA4004 fixtures the rule reports exactly Staticcheck's
 five exits. Staticcheck does not look at loops nested in a loop it skips; the
 rule judges every loop on its own, so it can report a nested loop Staticcheck
-does not.
+does not, and a fixture shows one. For a type parameter, every type named in
+its constraint's unions counts, even one its other terms exclude, so a few
+intersecting constraints that Staticcheck reports are not reported.
 
 ## Preset
 

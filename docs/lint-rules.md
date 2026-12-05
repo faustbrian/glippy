@@ -12230,6 +12230,9 @@ None.
   function iterator to take one element is an idiom.
 - Staticcheck does not look at loops nested in a loop it skips; this rule judges every loop on its
   own.
+- For a type parameter, every type named in its constraint's unions counts, even one the
+  constraint's other terms exclude, so a constraint such as interface{ ~[]int | ~map[int]int; ~[]int
+  } is treated as allowing a map and is not reported, while Staticcheck computes the exact type set.
 
 ### Example: Move the exit into the branch
 

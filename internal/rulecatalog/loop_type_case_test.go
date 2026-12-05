@@ -262,6 +262,41 @@ func _[C ~chan int](x C) {
 	}
 }
 
+func _[F ~func(func(int) bool)](seq F) {
+	for range seq {
+		if true {
+			println()
+		}
+		break
+	}
+}
+
+func _(array [2]int, pointer *[2]int, ok bool) {
+	for range array {
+		if ok {
+			println()
+		}
+		break
+	}
+	for range pointer {
+		if ok {
+			println()
+		}
+		break
+	}
+	for {
+		if ok {
+			println()
+		}
+		for {
+			if ok {
+				println()
+			}
+			break
+		}
+	}
+}
+
 type maps interface{ ~map[int]int }
 
 func _[M maps](x M) {
@@ -274,7 +309,16 @@ func _[M maps](x M) {
 }
 `
 	result := runOnePedanticRule(t, "single-iteration-loop", input)
-	assertLoopTypeCaseLines(t, input, result, "single-iteration-loop", []int{26, 35, 44})
+	// Staticcheck reports lines 26 and 35 of its fixture, and also 44, 62 and
+	// 68 here. It never looks at the inner loop at line 78, because the outer
+	// loop has no exit; this rule judges each loop on its own.
+	assertLoopTypeCaseLines(
+		t,
+		input,
+		result,
+		"single-iteration-loop",
+		[]int{26, 35, 44, 62, 68, 78},
+	)
 }
 
 func TestUnreachableTypeCaseReportsStaticcheckPositives(t *testing.T) {
