@@ -462,6 +462,7 @@ var definitions = []definition{
 		limitations: []string{
 			"Unkeyed literals are left to go vet; later assignments to Timeout are not modeled.",
 			"Only the exact packages in http-timeout-exceptions are exempt; package trees are not.",
+			"Element literals whose element type is a type parameter are not checked.",
 		},
 	},
 	{

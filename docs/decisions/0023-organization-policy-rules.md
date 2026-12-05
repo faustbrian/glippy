@@ -294,11 +294,16 @@ drifts, so any later divergence is a deliberate, reviewed change. Upstream
 `analysistest` fixtures move with their analyzers byte for byte and must pass
 unchanged.
 
-Reviewed divergences since the port: `http/client-timeout` checks element
-literals whose `http.Client` or `*http.Client` type comes from an enclosing
-slice, array or map and reports them at their opening brace, where go-analysis
-v1.4.0 panics on the missing type expression. Its new fixture records the
-cases, and the upstream fixtures still pass unchanged.
+Reviewed divergences since the port, each recorded with its own fixture while
+the upstream fixtures still pass unchanged:
+
+- `http/no-default-client` accepts an `http.DefaultTransport` assertion into a
+  new local that is only ever cloned, and a reference that a constant `fmt`
+  format prints only with `%T`.
+- `http/client-timeout` checks element literals whose `http.Client` or
+  pointer-to-`http.Client` type comes from an enclosing slice, array or map and
+  reports them at their opening brace, where go-analysis v1.4.0 panics on the
+  missing type expression.
 
 Reason: identical code over an identical pass is the lowest-risk route to
 identical findings. A rewrite onto native facts would make every finding a new
