@@ -117,6 +117,9 @@ type lintFixExecution struct {
 	result analysis.Result
 	outcome glippyreport.LintFixOutcome
 	selections []fixengine.Selection
+	// ambiguous holds the fixes left unselected because their diagnostic
+	// offers several enabled alternatives.
+	ambiguous []fixengine.Rejection
 	task lintTask
 	packageTask *lintPackageTask
 	snapshot *filesystem.Snapshot
@@ -2088,10 +2091,7 @@ func prepareLintPackageFixExecutions(
 				result.Path,
 			)
 		}
-		selections, err := fixengine.Select(result.Diagnostics, selectionOptions)
-		if err != nil {
-			return executions, ExitInternalError, err
-		}
+		selections, ambiguous := fixengine.Select(result.Diagnostics, selectionOptions)
 		if len(selections) > 0 {
 			if err := validateLintPackageFixPrerequisitesForPath(
 				packageResult,
@@ -2124,6 +2124,7 @@ func prepareLintPackageFixExecutions(
 					Status: glippyreport.LintFilePending,
 				},
 				selections: selections,
+				ambiguous: ambiguous,
 				task: lintTask{
 					file: discovery.File{Path: file.Path()},
 					root: task.root,
@@ -2193,10 +2194,7 @@ func refreshLintPackageFixExecutions(
 		if err := filterChangedResult(changedScope, file, &result); err != nil {
 			return ExitInvalidInvocation, err
 		}
-		selections, err := fixengine.Select(result.Diagnostics, selectionOptions)
-		if err != nil {
-			return ExitInternalError, err
-		}
+		selections, ambiguous := fixengine.Select(result.Diagnostics, selectionOptions)
 		if len(selections) > 0 {
 			if err := validateLintPackageFixPrerequisitesForPath(
 				packageResult,
@@ -2224,6 +2222,7 @@ func refreshLintPackageFixExecutions(
 		execution.resultFile = file
 		execution.result = result
 		execution.selections = selections
+		execution.ambiguous = ambiguous
 		execution.snapshot = snapshot
 		execution.outcome = glippyreport.LintFixOutcome{
 			Path: file.Path(),
@@ -2578,14 +2577,12 @@ func prepareLintFixExecutions(
 			err != nil {
 			return executions, ExitInvalidInvocation, err
 		}
-		selections, err := fixengine.Select(
+		selections, ambiguous := fixengine.Select(
 			executions[index].result.Diagnostics,
 			selectionOptions,
 		)
-		if err != nil {
-			return executions, ExitInternalError, err
-		}
 		executions[index].selections = selections
+		executions[index].ambiguous = ambiguous
 	}
 	return executions, ExitSuccess, nil
 }
@@ -2599,7 +2596,7 @@ func recordLintFixTransaction(
 ) {
 	execution.outcome.Applied = append([]fixengine.Applied(nil), transaction.Result.Applied...)
 	execution.outcome.Rejected = append(
-		[]fixengine.Rejection(nil),
+		slices.Clone(execution.ambiguous),
 		transaction.Result.Rejected...,
 	)
 	execution.outcome.ImportChanges = append(

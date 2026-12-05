@@ -359,7 +359,8 @@ approved external adoption keep overall progress at 45%.
 Lint fixing now exposes independently composable `--fix`,
 `--fix-suggestions`, and `--fix-unsafe` modes. Each flag authorizes only safe,
 suggestion, or unsafe fixes respectively; diagnostics with multiple enabled
-named alternatives fail prevalidation instead of receiving an arbitrary fix.
+named alternatives are reported as ambiguous rejections instead of receiving an
+arbitrary fix.
 Every mode retains the existing source-version, conflict, reparse, formatter,
 post-analysis, atomic-replacement, and reporting transaction. This closes the
 explicit fix-class selection item, while Phase 2 naming, release artifacts,
