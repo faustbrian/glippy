@@ -61,6 +61,7 @@ the documented compatibility policy.
 - [discarded-pure-result](#discarded-pure-result)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [double-negation](#double-negation)
+- [dropped-context-cancellation](#dropped-context-cancellation)
 - [duplicate-build-constraint](#duplicate-build-constraint)
 - [duplicate-condition](#duplicate-condition)
 - [duplicate-cutset-character](#duplicate-cutset-character)
@@ -288,6 +289,8 @@ the documented compatibility policy.
 - [unused-identifier](#unused-identifier)
 - [unused-interface-or-generic](#unused-interface-or-generic)
 - [unused-result](#unused-result)
+- [unwrapped-error-cause](#unwrapped-error-cause)
+- [unwrapped-error-format](#unwrapped-error-format)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
 - [write-only-state](#write-only-state)
@@ -3271,6 +3274,92 @@ if !!ready {
 
 ```go
 if !ready {
+```
+
+## dropped-context-cancellation
+
+detects new errors returned where the context is known to be done, dropping ctx.Err()
+
+After <-ctx.Done(), or inside if ctx.Err() != nil or if errors.Is(err, context.Canceled), the
+operation failed because its caller gave up or its deadline passed. Returning errors.New("stopped")
+or a package sentinel there drops that fact: errors.Is(err, context.Canceled) is false up the stack,
+so a client hang-up is logged, counted and alerted on as a server failure, and retry logic cannot
+tell a deadline from a real fault. Return ctx.Err() or context.Cause(ctx), or wrap it with
+fmt.Errorf("...: %w", ctx.Err()).
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the operation's context counts: a context.Context parameter of the function, the Context of
+  an *http.Request parameter, or a local variable assigned once from context.WithCancel,
+  WithCancelCause or WithValue applied to one of those. A context with its own deadline from
+  WithTimeout or WithDeadline does not count, because a function may rightly report the expiry of
+  its own budget as its own timeout, and neither does a then branch whose condition also requires
+  X.Err() == nil for the operation's context. A component's own lifetime context, such as a struct
+  field, does not, because when it is done the component is closed and returning a package error
+  such as ErrClosed is right.
+- A path counts as cancelled only inside the body of a select case that receives from the Done
+  method of context.Context, or inside the then branch of an if whose condition, or one operand of
+  && in it, is X.Err() != nil for a context.Context X, a comparison with context.Canceled or
+  context.DeadlineExceeded, errors.Is with one of them as the target (unless the error tested is
+  Err() of a context other than the operation's), or v != nil where the if's init statement assigns
+  v from X.Err(). Code after such a statement, and branches of || conditions, are not treated as
+  cancelled.
+- Only the last result of a return in a function whose last result is error is checked, and only
+  when it is a new error: a call to errors.New, a call to fmt.Errorf that wraps nothing with %w, or
+  a package-level error variable other than context.Canceled and context.DeadlineExceeded. nil,
+  local variables, other calls and composite literals are not reported, because they may carry the
+  cause.
+- Test files are not checked, because fakes there return made-up errors on purpose.
+- Public boundaries that map every failure to a package-owned error, such as an HTTP handler
+  returning ErrUnavailable, drop the cause on purpose; that is why the rule is opt-in, and such a
+  boundary is worth a suppression that says so.
+- Function literals are checked as functions of their own; a return inside one is not on the
+  enclosing function's cancelled path.
+- No fix is offered: whether to return ctx.Err(), context.Cause(ctx) or a wrapped error is a design
+  decision.
+
+### Example: Return the context's error
+
+**Incorrect**
+
+```go
+select {
+case <-ctx.Done():
+	return errors.New("worker stopped")
+case job := <-jobs:
+	return run(job)
+}
+```
+
+**Correct**
+
+```go
+select {
+case <-ctx.Done():
+	return fmt.Errorf("worker stopped: %w", ctx.Err())
+case job := <-jobs:
+	return run(job)
+}
 ```
 
 ## duplicate-build-constraint
@@ -16704,6 +16793,120 @@ fmt.Sprintf("%s", value)
 
 ```go
 text := fmt.Sprintf("%s", value)
+```
+
+## unwrapped-error-cause
+
+detects fmt.Errorf calls that wrap one value with %w but print an error cause with %v
+
+fmt.Errorf("%w: %v", ErrInvalid, err) wraps the package's own sentinel and keeps the cause only as
+text, so errors.Is(result, ErrInvalid) holds but errors.Is and errors.As cannot reach the cause.
+That is often deliberate, to keep a dependency's errors out of a package's contract, and it is then
+worth a suppression that says so. When the cause should stay reachable, wrap it too: Go 1.20 and
+later accept several %w verbs, as in fmt.Errorf("%w: %w", ErrInvalid, err). This rule is opt-in;
+unwrapped-error-format reports calls that wrap nothing.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+- `use-wrap-verb` (`unsafe`): replace the verb with %w
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only calls to the standard fmt.Errorf with a constant format that has at least one %w directive
+  are checked. Each argument whose type implements error and that a directive other than %w or %T
+  formats is reported once, unless another directive wraps the same argument with %w. A format that
+  fmt cannot parse is skipped.
+- Formatting err.Error(), a string, is the way to drop the cause on purpose and is not reported.
+- The fix is unsafe because errors.Is and errors.As on the result start to find the cause, which may
+  widen a package's error contract. It is offered only for a plain %v or %s without flags, width or
+  precision, written in a single string literal without escape sequences before the verb.
+
+### Example: Wrap both the sentinel and the cause
+
+**Incorrect**
+
+```go
+return fmt.Errorf("%w: %v", ErrInvalidDocument, err)
+```
+
+**Correct**
+
+```go
+return fmt.Errorf("%w: %w", ErrInvalidDocument, err)
+```
+
+## unwrapped-error-format
+
+detects fmt.Errorf calls that format an error with %v or %s instead of %w
+
+fmt.Errorf("load: %v", err) keeps the error's message but not the error: errors.Is and errors.As on
+the result no longer find it, so every caller up the stack loses the difference between, say, a
+not-found and a timeout. %w prints the same text and keeps the error in the chain. When hiding the
+cause is intended, for example at an API boundary, format err.Error() instead, which says so, or
+suppress the finding with a reason. This is the fmt.Errorf check of go-errorlint.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+- `use-wrap-verb` (`unsafe`): replace the verb with %w
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only calls to the standard fmt.Errorf with a constant format and no %w directive are checked; a
+  call that wraps something else, such as fmt.Errorf("%w: %v", ErrInvalid, err), is left to the
+  opt-in unwrapped-error-cause rule. Each argument whose type implements error and that a directive
+  other than %T formats is reported once, including arguments selected with an explicit index such
+  as %[1]v. A format that fmt cannot parse is skipped.
+- Formatting err.Error(), a string, is the way to drop the error on purpose and is not reported.
+- The fix is unsafe because errors.Is and errors.As on the result start to find the wrapped error,
+  which is the intended change but a change in behavior; the printed text stays the same. It is
+  offered only for a plain %v or %s without flags, width or precision, written in a single string
+  literal without escape sequences before the verb. Go 1.20 and later accept several %w verbs in one
+  call, so every reported verb can be fixed.
+
+### Example: Wrap the error
+
+**Incorrect**
+
+```go
+return fmt.Errorf("load config: %v", err)
+```
+
+**Correct**
+
+```go
+return fmt.Errorf("load config: %w", err)
 ```
 
 ## waitgroup-misuse

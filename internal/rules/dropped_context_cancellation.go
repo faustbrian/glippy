@@ -47,7 +47,10 @@ func (droppedContextCancellationRule) Metadata() Metadata {
 	}
 }
 
-func (droppedContextCancellationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+func (droppedContextCancellationRule) RunTypes(
+	ctx *TypesContext,
+	node ast.Node,
+) ([]Finding, error) {
 	if ctx == nil || ctx.Info() == nil {
 		return nil, fmt.Errorf("dropped-context-cancellation requires type information")
 	}
@@ -71,9 +74,11 @@ func (droppedContextCancellationRule) RunTypes(ctx *TypesContext, node ast.Node)
 	}
 	info := ctx.Info()
 	signature, _ := functionType.(*types.Signature)
-	if body == nil || signature == nil || signature.Results().Len() == 0 ||
+	if body == nil ||
+		signature == nil ||
+		signature.Results().Len() == 0 ||
 		!types.Identical(
-			signature.Results().At(signature.Results().Len()-1).Type(),
+			signature.Results().At(signature.Results().Len() - 1).Type(),
 			types.Universe.Lookup("error").Type(),
 		) {
 		return nil, nil
@@ -137,7 +142,7 @@ func (w *cancellationWalker) walk(node ast.Node, cancelled bool) {
 		return
 	case *ast.ReturnStmt:
 		if cancelled && len(node.Results) > 0 {
-			w.check(node.Results[len(node.Results)-1])
+			w.check(node.Results[len(node.Results) - 1])
 		}
 	}
 	ast.Inspect(
@@ -187,7 +192,8 @@ func (w *cancellationWalker) newError(result ast.Expr) string {
 		switch {
 		case isStandardFunction(w.info, result.Fun, "errors", "New"):
 			return "errors.New"
-		case isStandardFunction(w.info, result.Fun, "fmt", "Errorf") && !w.wrapsAnError(result):
+		case isStandardFunction(w.info, result.Fun, "fmt", "Errorf") &&
+			!w.wrapsAnError(result):
 			return "fmt.Errorf without %w"
 		}
 	case *ast.Ident, *ast.SelectorExpr:
@@ -257,14 +263,21 @@ func (w *cancellationWalker) cancelledCondition(init ast.Stmt, condition ast.Exp
 			return w.cancelledCondition(init, condition.X) ||
 				w.cancelledCondition(init, condition.Y)
 		case token.EQL:
-			return w.isContextSentinelExpression(condition.X) && !w.foreignContextErr(condition.Y) ||
-				w.isContextSentinelExpression(condition.Y) && !w.foreignContextErr(condition.X)
+			return w.isContextSentinelExpression(condition.X) &&
+				!w.foreignContextErr(condition.Y) ||
+				w.isContextSentinelExpression(condition.Y) &&
+					!w.foreignContextErr(condition.X)
 		case token.NEQ:
-			for _, pair := range [][2]ast.Expr{{condition.X, condition.Y}, {condition.Y, condition.X}} {
+			for _, pair := range
+				[][2]ast.Expr{
+					{condition.X, condition.Y},
+					{condition.Y, condition.X},
+				} {
 				if !isNilIdentifier(w.info, pair[1]) {
 					continue
 				}
-				if w.isContextMethodCall(pair[0], "Err") || w.assignedFromContextErr(init, pair[0]) {
+				if w.isContextMethodCall(pair[0], "Err") ||
+					w.assignedFromContextErr(init, pair[0]) {
 					return true
 				}
 			}
@@ -291,8 +304,11 @@ func (w *cancellationWalker) foreignContextErr(expression ast.Expr) bool {
 		return false
 	}
 	method, ok := w.info.Uses[selector.Sel].(*types.Func)
-	return ok && method.Pkg() != nil && method.Pkg().Path() == "context" &&
-		method.Name() == "Err" && !w.isOperationContext(selector.X, 0)
+	return ok &&
+		method.Pkg() != nil &&
+		method.Pkg().Path() == "context" &&
+		method.Name() == "Err" &&
+		!w.isOperationContext(selector.X, 0)
 }
 
 // contextLive reports whether a condition is X.Err() == nil for the
@@ -302,7 +318,8 @@ func (w *cancellationWalker) contextLive(condition ast.Expr) bool {
 	if !ok || comparison.Op != token.EQL {
 		return false
 	}
-	return isNilIdentifier(w.info, comparison.Y) && w.isContextMethodCall(comparison.X, "Err") ||
+	return isNilIdentifier(w.info, comparison.Y) &&
+		w.isContextMethodCall(comparison.X, "Err") ||
 		isNilIdentifier(w.info, comparison.X) && w.isContextMethodCall(comparison.Y, "Err")
 }
 
@@ -336,8 +353,11 @@ func (w *cancellationWalker) isContextMethodCall(expression ast.Expr, name strin
 		return false
 	}
 	method, ok := w.info.Uses[selector.Sel].(*types.Func)
-	return ok && method.Pkg() != nil && method.Pkg().Path() == "context" &&
-		method.Name() == name && w.isOperationContext(selector.X, 0)
+	return ok &&
+		method.Pkg() != nil &&
+		method.Pkg().Path() == "context" &&
+		method.Name() == name &&
+		w.isOperationContext(selector.X, 0)
 }
 
 // derivesCancellation lists the context functions whose result is done
@@ -380,9 +400,11 @@ func (w *cancellationWalker) isOperationContext(expression ast.Expr, depth int) 
 			return false
 		}
 		function, ok := referencedObject(w.info, call.Fun).(*types.Func)
-		return ok && function.Pkg() != nil && function.Pkg().Path() == "context" &&
+		return ok &&
+			function.Pkg() != nil &&
+			function.Pkg().Path() == "context" &&
 			derivesCancellation[function.Name()] &&
-			w.isOperationContext(call.Args[0], depth+1)
+			w.isOperationContext(call.Args[0], depth + 1)
 	case *ast.CallExpr:
 		selector, ok := ast.Unparen(expression.Fun).(*ast.SelectorExpr)
 		if !ok || len(expression.Args) != 0 || selector.Sel.Name != "Context" {
@@ -390,8 +412,11 @@ func (w *cancellationWalker) isOperationContext(expression ast.Expr, depth int) 
 		}
 		method, ok := w.info.Uses[selector.Sel].(*types.Func)
 		identifier, isIdentifier := ast.Unparen(selector.X).(*ast.Ident)
-		return ok && isIdentifier && method.Pkg() != nil &&
-			method.Pkg().Path() == "net/http" && w.parameters[w.info.Uses[identifier]]
+		return ok &&
+			isIdentifier &&
+			method.Pkg() != nil &&
+			method.Pkg().Path() == "net/http" &&
+			w.parameters[w.info.Uses[identifier]]
 	}
 	return false
 }
@@ -414,7 +439,9 @@ func sentinelVariable(info *types.Info, expression ast.Expr) *types.Var {
 		return nil
 	}
 	variable, ok := info.Uses[identifier].(*types.Var)
-	if !ok || variable.Pkg() == nil || variable.Parent() != variable.Pkg().Scope() ||
+	if !ok ||
+		variable.Pkg() == nil ||
+		variable.Parent() != variable.Pkg().Scope() ||
 		!isErrorType(variable.Type()) {
 		return nil
 	}
@@ -475,7 +502,9 @@ func singleAssignedValue(info *types.Info, body *ast.BlockStmt, variable *types.
 				record([]ast.Expr{node.Key, node.Value}, nil)
 			case *ast.UnaryExpr:
 				identifier, ok := ast.Unparen(node.X).(*ast.Ident)
-				if ok && node.Op == token.AND && info.ObjectOf(identifier) == variable {
+				if ok &&
+					node.Op == token.AND &&
+					info.ObjectOf(identifier) == variable {
 					count += 2
 				}
 			}

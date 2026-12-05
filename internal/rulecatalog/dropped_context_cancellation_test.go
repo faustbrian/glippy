@@ -159,13 +159,31 @@ func handle(response http.ResponseWriter, request *http.Request) error {
 func TestDroppedContextCancellationReportsNewErrorsOnCancelledPaths(t *testing.T) {
 	t.Parallel()
 
-	result := runOnePedanticRule(t, "dropped-context-cancellation", droppedContextCancellationInput)
-	want := []struct{ text, message string }{
-		{`errors.New("worker stopped")`, "the context is done here, but errors.New drops ctx.Err()"},
-		{`fmt.Errorf("stopped after %d", 3)`, "the context is done here, but fmt.Errorf without %w drops ctx.Err()"},
+	result := runOnePedanticRule(
+		t,
+		"dropped-context-cancellation",
+		droppedContextCancellationInput,
+	)
+	want := []struct {
+		text, message string
+	}{
+		{
+			`errors.New("worker stopped")`,
+			"the context is done here, but errors.New drops ctx.Err()",
+		},
+		{
+			`fmt.Errorf("stopped after %d", 3)`,
+			"the context is done here, but fmt.Errorf without %w drops ctx.Err()",
+		},
 		{"ErrStopped", "the context is done here, but ErrStopped drops ctx.Err()"},
-		{`fmt.Errorf("stopped: %v", ctx.Err())`, "the context is done here, but fmt.Errorf without %w drops ctx.Err()"},
-		{`errors.New("canceled")`, "the context is done here, but errors.New drops ctx.Err()"},
+		{
+			`fmt.Errorf("stopped: %v", ctx.Err())`,
+			"the context is done here, but fmt.Errorf without %w drops ctx.Err()",
+		},
+		{
+			`errors.New("canceled")`,
+			"the context is done here, but errors.New drops ctx.Err()",
+		},
 		{"ErrStopped", "the context is done here, but ErrStopped drops ctx.Err()"},
 		{"ErrStopped", "the context is done here, but ErrStopped drops ctx.Err()"},
 		{`errors.New("gone")`, "the context is done here, but errors.New drops ctx.Err()"},
@@ -175,7 +193,9 @@ func TestDroppedContextCancellationReportsNewErrorsOnCancelledPaths(t *testing.T
 		t.Fatalf("dropped-context-cancellation diagnostics = %#v", diagnostics)
 	}
 	for index, diagnostic := range diagnostics {
-		reported := droppedContextCancellationInput[diagnostic.Range.Start:diagnostic.Range.End]
+		reported := droppedContextCancellationInput[diagnostic.
+			Range.
+			Start:diagnostic.Range.End]
 		if diagnostic.RuleID != "dropped-context-cancellation" ||
 			diagnostic.MessageKey != "dropped-cancellation" ||
 			reported != want[index].text ||

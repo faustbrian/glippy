@@ -71,10 +71,14 @@ func (rule unwrappedErrorFormatRule) Metadata() Metadata {
 func (rule unwrappedErrorFormatRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	call, ok := node.(*ast.CallExpr)
 	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("%s requires a call and type information", rule.Metadata().ID)
+		return nil, fmt.Errorf(
+			"%s requires a call and type information",
+			rule.Metadata().ID,
+		)
 	}
 	info := ctx.Info()
-	if len(call.Args) < 2 || call.Ellipsis.IsValid() ||
+	if len(call.Args) < 2 ||
+		call.Ellipsis.IsValid() ||
 		!isStandardFunction(info, call.Fun, "fmt", "Errorf") {
 		return nil, nil
 	}
@@ -101,8 +105,10 @@ func (rule unwrappedErrorFormatRule) RunTypes(ctx *TypesContext, node ast.Node) 
 		return nil, nil
 	}
 	for _, directive := range directives {
-		if directive.verb == 'w' || directive.verb == 'T' ||
-			directive.argument >= len(arguments) || reported[directive.argument] {
+		if directive.verb == 'w' ||
+			directive.verb == 'T' ||
+			directive.argument >= len(arguments) ||
+			reported[directive.argument] {
 			continue
 		}
 		argument := arguments[directive.argument]
@@ -126,7 +132,7 @@ func (rule unwrappedErrorFormatRule) RunTypes(ctx *TypesContext, node ast.Node) 
 		}
 		if editable && directive.plain && (directive.verb == 'v' || directive.verb == 's') {
 			start := literal.Pos() + 1 + token.Pos(directive.verbOffset)
-			verbRange, err := ctx.PositionRange(start, start+1)
+			verbRange, err := ctx.PositionRange(start, start + 1)
 			if err != nil {
 				return nil, err
 			}
@@ -182,10 +188,12 @@ func formatDirectives(format string) ([]formatDirective, bool) {
 		}
 		if index < len(format) && format[index] == '.' {
 			plain = false
-			if index, argument, ok = formatIndex(format, index+1, argument, &plain); !ok {
+			if index, argument, ok = formatIndex(format, index + 1, argument, &plain);
+				!ok {
 				return nil, false
 			}
-			if index, argument, ok = formatNumber(format, index, argument, &plain); !ok {
+			if index, argument, ok = formatNumber(format, index, argument, &plain);
+				!ok {
 				return nil, false
 			}
 		}
@@ -205,7 +213,12 @@ func formatDirectives(format string) ([]formatDirective, bool) {
 		}
 		directives = append(
 			directives,
-			formatDirective{verb: verb, argument: argument, verbOffset: index, plain: plain},
+			formatDirective{
+				verb: verb,
+				argument: argument,
+				verbOffset: index,
+				plain: plain,
+			},
 		)
 		argument++
 		index += size
@@ -225,11 +238,11 @@ func formatIndex(format string, index, argument int, plain *bool) (int, int, boo
 		return index, argument, false
 	}
 	number := 0
-	for _, digit := range format[index+1 : index+end] {
+	for _, digit := range format[index + 1:index + end] {
 		if digit < '0' || digit > '9' || number > 1e6 {
 			return index, argument, false
 		}
-		number = number*10 + int(digit-'0')
+		number = number * 10 + int(digit - '0')
 	}
 	if number < 1 {
 		return index, argument, false
@@ -259,7 +272,7 @@ func plainStringLiteral(expression ast.Expr, value string) (*ast.BasicLit, bool)
 	if !ok || literal.Kind != token.STRING || len(literal.Value) < 2 {
 		return nil, false
 	}
-	return literal, literal.Value[1:len(literal.Value)-1] == value
+	return literal, literal.Value[1:len(literal.Value) - 1] == value
 }
 
 func unwrappedErrorCauseMetadata() Metadata {

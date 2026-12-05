@@ -398,6 +398,7 @@ rule unreachable-type-case: warn (profile strict)
 rule unsafe-host-port: warn (profile strict)
 rule unsupported-marshal: warn (profile strict)
 rule unused-result: warn (profile strict)
+rule unwrapped-error-format: warn (profile strict)
 rule waitgroup-misuse: warn (profile strict)
 rule waitgroup-negative-counter: warn (profile strict)
 rule writer-modifies-buffer: warn (profile strict)
@@ -406,8 +407,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/195
-type errors: enabled rules eligible=5/195
+generated files: readable; writes refused; enabled rules eligible=0/196
+type errors: enabled rules eligible=5/196
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -656,6 +657,7 @@ rule unreachable-type-case: warn (profile pedantic)
 rule unsafe-host-port: warn (profile pedantic)
 rule unsupported-marshal: warn (profile pedantic)
 rule unused-result: warn (profile pedantic)
+rule unwrapped-error-format: warn (profile pedantic)
 rule waitgroup-misuse: warn (profile pedantic)
 rule waitgroup-negative-counter: warn (profile pedantic)
 rule writer-modifies-buffer: warn (profile pedantic)
@@ -664,8 +666,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/223
-type errors: enabled rules eligible=5/223
+generated files: readable; writes refused; enabled rules eligible=0/224
+type errors: enabled rules eligible=5/224
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

@@ -72,12 +72,13 @@ func TestUnwrappedErrorFormatReportsCallsThatWrapNothing(t *testing.T) {
 	}
 	assertUnwrappedErrors(t, result, "unwrapped-error-format", want)
 	fixed := applyUnwrappedErrorFixes(t, result)
-	for _, line := range []string{
-		`fmt.Errorf("load: %w", err),`,
-		`fmt.Errorf("load %s: %w", name, err),`,
-		`fmt.Errorf("code: %w", code),`,
-		`fmt.Errorf("load: %q and %+v", err, other),`,
-	} {
+	for _, line := range
+		[]string{
+			`fmt.Errorf("load: %w", err),`,
+			`fmt.Errorf("load %s: %w", name, err),`,
+			`fmt.Errorf("code: %w", code),`,
+			`fmt.Errorf("load: %q and %+v", err, other),`,
+		} {
 		if !containsLine(fixed, line) {
 			t.Fatalf("fixed source lacks %q:\n%s", line, fixed)
 		}
@@ -121,14 +122,21 @@ func assertUnwrappedErrors(
 	}
 	for index, diagnostic := range diagnostics {
 		reported := unwrappedErrorFormatInput[diagnostic.Range.Start:diagnostic.Range.End]
-		message := "fmt.Errorf formats an error with %" + string(want[index].verb) +
+		message := "fmt.Errorf formats an error with %" +
+			string(want[index].verb) +
 			", so errors.Is and errors.As cannot find it"
 		if diagnostic.RuleID != ruleID ||
 			diagnostic.MessageKey != "unwrapped-error" ||
 			reported != want[index].text ||
 			diagnostic.Message != message ||
 			(len(diagnostic.Fixes) == 1) != want[index].fix {
-			t.Fatalf("%s diagnostic[%d] = %#v covering %q", ruleID, index, diagnostic, reported)
+			t.Fatalf(
+				"%s diagnostic[%d] = %#v covering %q",
+				ruleID,
+				index,
+				diagnostic,
+				reported,
+			)
 		}
 		if want[index].fix &&
 			(diagnostic.Fixes[0].Name != "use-wrap-verb" ||
@@ -149,7 +157,10 @@ func applyUnwrappedErrorFixes(t *testing.T, result analysis.PackageResult) strin
 		if len(diagnostic.Fixes) == 1 {
 			selections = append(
 				selections,
-				fixengine.Selection{Diagnostic: diagnostic, FixName: diagnostic.Fixes[0].Name},
+				fixengine.Selection{
+					Diagnostic: diagnostic,
+					FixName: diagnostic.Fixes[0].Name,
+				},
 			)
 		}
 	}
@@ -201,10 +212,11 @@ func trimTabs(line string) string {
 func TestUnwrappedErrorRulesRejectUnexpectedInput(t *testing.T) {
 	t.Parallel()
 
-	for _, rule := range []rules.Rule{
-		rules.NewUnwrappedErrorFormatRule(),
-		rules.NewUnwrappedErrorCauseRule(),
-	} {
+	for _, rule := range
+		[]rules.Rule{
+			rules.NewUnwrappedErrorFormatRule(),
+			rules.NewUnwrappedErrorCauseRule(),
+		} {
 		if _, err := rule.(rules.TypesRule).RunTypes(nil, &ast.CallExpr{}); err == nil {
 			t.Fatalf("%s accepted a missing context", rule.Metadata().ID)
 		}
