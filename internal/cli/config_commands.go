@@ -478,9 +478,10 @@ func renderEffectiveConfiguration(
 	}
 	fmt.Fprintf(
 		&output,
-		"suppressions: require-reason=%t expiry-cutoff=%s\n",
+		"suppressions: require-reason=%t expiry-cutoff=%s report-unused-staticcheck=%t\n",
 		loaded.Lint.Suppressions.RequireReason,
 		expiry,
+		loaded.Lint.Suppressions.ReportUnusedStaticcheck,
 	)
 	fmt.Fprintf(
 		&output,

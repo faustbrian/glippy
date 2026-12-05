@@ -81,7 +81,7 @@ analysis: goos=linux goarch=amd64 cgo=false build-tags=none
 analysis targets: 0
 semantic contracts: 0 files; 0 functions
 baseline: unset
-suppressions: require-reason=false expiry-cutoff=unset
+suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
 cache: enabled=false max-entries=4096 max-bytes=536870912
 ## recommended
 project root: <ROOT>
@@ -185,7 +185,7 @@ analysis: goos=linux goarch=amd64 cgo=false build-tags=none
 analysis targets: 0
 semantic contracts: 0 files; 0 functions
 baseline: unset
-suppressions: require-reason=false expiry-cutoff=unset
+suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
 cache: enabled=false max-entries=4096 max-bytes=536870912
 ## strict
 project root: <ROOT>
@@ -412,7 +412,7 @@ analysis: goos=linux goarch=amd64 cgo=false build-tags=none
 analysis targets: 0
 semantic contracts: 0 files; 0 functions
 baseline: unset
-suppressions: require-reason=false expiry-cutoff=unset
+suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
 cache: enabled=false max-entries=4096 max-bytes=536870912
 ## pedantic
 project root: <ROOT>
@@ -667,5 +667,5 @@ analysis: goos=linux goarch=amd64 cgo=false build-tags=none
 analysis targets: 0
 semantic contracts: 0 files; 0 functions
 baseline: unset
-suppressions: require-reason=false expiry-cutoff=unset
+suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
 cache: enabled=false max-entries=4096 max-bytes=536870912

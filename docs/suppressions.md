@@ -101,8 +101,9 @@ unless they suppress a different diagnostic.
 
 Glippy reports every valid `//glippy:` suppression that owns no diagnostic as
 unused. This makes obsolete and redundant waivers visible in `lint` and
-`check` output. [Staticcheck directives](#staticcheck-directives) are never
-reported as unused.
+`check` output. [Staticcheck directives](#staticcheck-directives) are
+reported as unused only when `lint.suppressions.report-unused-staticcheck` is
+enabled.
 
 ## Reasons
 
@@ -173,14 +174,28 @@ map associates it with: usually the statement or declaration below it, or the
 one it trails. Words are separated by single spaces, and a directive without
 a reason is reported as malformed.
 
-Glippy never reports a Staticcheck directive as an unused suppression. A
-Glippy rule can be narrower than the check it ports or not be selected, so a
-waiver that Staticcheck still needs can own nothing in Glippy. Staticcheck
-reports its own unmatched ignores while it still runs.
+By default Glippy never reports a Staticcheck directive as an unused
+suppression. A Glippy rule can be narrower than the check it ports, so a
+waiver that Staticcheck still needs can own nothing in Glippy, and
+Staticcheck reports its own unmatched ignores while it still runs.
 
-To have Glippy report an unused waiver, rewrite it as a `//glippy:` directive,
-which is also part of the formatter's ownership check; Staticcheck directives
-are not.
+Once a project stops running Staticcheck, enable reporting:
+
+```toml
+[lint.suppressions]
+report-unused-staticcheck = true
+```
+
+Glippy then reports each `//lint:ignore` or `//lint:file-ignore` comment once
+as unused when none of the rules it maps to owns a diagnostic, and only when
+at least one of those rules is selected, as Staticcheck reports only ignores
+for enabled checks. A comment counts as used when any of its rules owns a
+diagnostic, even one an earlier directive suppressed. Unlike Staticcheck,
+this also reports unmatched file directives and check lists with globs or
+U1000. A comment that names only checks without a Glippy rule produces no
+directive and is never reported. Where a rule is narrower than its check, a waiver for a finding only
+Staticcheck made is reported too; remove it or rewrite it as a `//glippy:`
+directive, which is also part of the formatter's ownership check.
 
 A `//lint:ignore U1000` hides only the `unused-identifier` diagnostic on its
 line. In Staticcheck it also makes the waived declaration a root, so what only

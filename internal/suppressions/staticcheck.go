@@ -199,12 +199,24 @@ func staticcheckNodeLines(file *source.File) map[int]int {
 	return starts
 }
 
+// markReportableStaticcheck marks the directives of selected rules, so a
+// Staticcheck comment can be reported only when it maps to a selected rule,
+// as Staticcheck reports an unmatched ignore only for an enabled check, and
+// the report names a selected rule. Nil selects every rule.
+func markReportableStaticcheck(directives []Directive, selected []string) {
+	for index := range directives {
+		directives[index].reportUnused = selected == nil ||
+			slices.Contains(selected, directives[index].RuleID)
+	}
+}
+
 // parseStaticcheckDirectives converts //lint:ignore and //lint:file-ignore
 // comments into Glippy directives. A line ignore owns the line on which the
 // syntax node it annotates starts, as in Staticcheck; a file ignore owns the
-// whole file wherever it appears. They are never reported as unused: a
-// Glippy rule may be narrower than its check or not be selected, so a waiver
-// Staticcheck still needs can own nothing in Glippy.
+// whole file wherever it appears. They are reported as unused only when
+// ParseOptions.ReportUnusedStaticcheck asks for it: a Glippy rule may be
+// narrower than its check, so a waiver Staticcheck still needs can own
+// nothing in Glippy while Staticcheck still runs.
 func parseStaticcheckDirectives(
 	file *source.File,
 	known map[string]struct{},

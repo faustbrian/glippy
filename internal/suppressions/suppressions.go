@@ -59,8 +59,11 @@ type Directive struct {
 	Reason string
 	ExpiresOn string
 	// staticcheck marks a directive made from a Staticcheck //lint: comment,
-	// which is never reported as unused.
+	// which is reported as unused only when reportUnused is set.
 	staticcheck bool
+	// reportUnused marks a Staticcheck comment to report once as unused when
+	// none of its directives owns a diagnostic.
+	reportUnused bool
 }
 
 // ParseOptions supplies registry, reason, and deterministic expiry policy.
@@ -68,6 +71,13 @@ type ParseOptions struct {
 	KnownRules []string
 	RequireReason bool
 	ExpiryCutoff string
+	// ReportUnusedStaticcheck reports a Staticcheck //lint:ignore or
+	// //lint:file-ignore comment that suppresses nothing, when it names a
+	// check whose Glippy rule is selected.
+	ReportUnusedStaticcheck bool
+	// SelectedRules lists the rules the run selects; nil selects every known
+	// rule. It only decides which Staticcheck comments can be unused.
+	SelectedRules []string
 }
 
 // Index is an immutable source-ordered suppression set.
@@ -283,6 +293,9 @@ func Parse(file *source.File, options ParseOptions) (Index, []Problem) {
 	}
 
 	staticcheck, staticcheckProblems := parseStaticcheckDirectives(file, known)
+	if options.ReportUnusedStaticcheck {
+		markReportableStaticcheck(staticcheck, options.SelectedRules)
+	}
 	directives = append(directives, staticcheck...)
 	problems = append(problems, staticcheckProblems...)
 	for _, opened := range openRanges {
@@ -359,8 +372,29 @@ func (i Index) Apply(diagnostics []rules.Diagnostic) Application {
 			},
 		)
 	}
+	// A Staticcheck comment is used when any of its directives owns any
+	// diagnostic, even one an earlier directive suppressed, as Staticcheck
+	// marks every matching ignore; it is reported once.
+	usedComments := make(map[source.Range]bool)
+	for _, directive := range i.directives {
+		if !directive.reportUnused || usedComments[directive.Range] {
+			continue
+		}
+		for _, diagnostic := range diagnostics {
+			if i.owns(directive, diagnostic) {
+				usedComments[directive.Range] = true
+				break
+			}
+		}
+	}
 	for index, directive := range i.directives {
-		if !used[index] && !directive.staticcheck {
+		switch {
+		case !directive.staticcheck:
+			if !used[index] {
+				result.Unused = append(result.Unused, directive)
+			}
+		case directive.reportUnused && !usedComments[directive.Range]:
+			usedComments[directive.Range] = true
 			result.Unused = append(result.Unused, directive)
 		}
 	}
