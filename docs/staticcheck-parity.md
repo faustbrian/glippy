@@ -29,6 +29,56 @@ A finding that the two tools report on different lines shows up on both
 sides. The harness only lists differences; DEVELOP-6525 records which are
 fixed in Glippy and which are intended.
 
+## Migrating staticcheck.conf
+
+The config command prints the Glippy configuration that selects the same
+checks as the `staticcheck.conf` files at or below a directory, merged
+from that directory down as Staticcheck merges them, including `inherit`:
+
+```sh
+cd tools/staticcheckparity
+go run . config /path/to/module > /tmp/staticcheck.toml
+```
+
+Merge its tables into the module's `.glippy.toml`, combining them with any
+`[lint.rules]` table already there.
+
+Each setting maps as follows:
+
+- `checks` becomes `[lint.rules]`: each rule of a covered or partial
+  check is `warn` when one of its checks is enabled and `off` otherwise.
+  Every such rule is listed, so Staticcheck's defaults also turn off rules a
+  Glippy profile would enable, such as the ones for ST1016. A subdirectory's
+  file becomes a `[[lint.overrides]]` entry for that directory, listing
+  what differs from its nearest configured parent; put these entries after
+  any existing overrides so they win for those directories.
+- One Glippy rule that covers several checks cannot follow a selection that
+  enables some of them and disables others. The command reports each such
+  rule as not migrated, naming the disabled checks it still reports, and
+  exits 1. A directory name that cannot be written as a path pattern is
+  reported the same way.
+- Staticcheck enables SA1019 and SA5012 by default, so the output turns on
+  `deprecated-identifier-use` and `odd-pair-argument`, which load
+  dependency syntax: analysis is slower, every dependency file counts against
+  the package load limits, and editor reloads are not incremental. Disable
+  them in `[lint.rules]` if that cost is too high.
+- When `exported-api-documentation` is enabled for ST1020, ST1021, or
+  ST1022, its options are set so it reports only what those checks report.
+- `http_status_code_whitelist` becomes the `allowed-codes` option of
+  `http-status-literal`. Rule options apply to the whole module, so a
+  subdirectory where the rule is on with a list different from the module
+  root's is reported as not migrated. Entries that are not decimal codes never match, in
+  Staticcheck too, and are dropped with a note.
+- `initialisms` and `dot_import_whitelist` configure ST1003 and
+  ST1001, which Glippy leaves out of scope, so they need no equivalent; the
+  command notes them, and keys Staticcheck ignores.
+
+The walk skips `testdata`, `vendor`, directories whose name starts with a
+dot or an underscore, and nested modules, as Staticcheck does not lint them
+as part of the module. Files above the directory are not read. Staticcheck's
+`//lint:ignore` and `//lint:file-ignore` directives keep working; see the
+[suppression documentation](suppressions.md#staticcheck-directives).
+
 ## Correctness (SA)
 
 | Check | Staticcheck | Glippy | Status | Note |
@@ -47,15 +97,15 @@ fixed in Glippy and which are intended.
 | SA1012 | A nil context.Context is being passed to a function, consider using context.TODO instead | `nil-context` | covered |  |
 | SA1013 | io.Seeker.Seek is being called with the whence constant as the first argument, but it should be the second | `swapped-seek-arguments` | covered |  |
 | SA1014 | Non-pointer value passed to Unmarshal or Decode | `invalid-unmarshal-target` | covered |  |
-| SA1015 | Using time.Tick in a way that will leak. Consider using time.NewTicker, and only use time.Tick in tests, commands and endless functions |  | gap | No rule reports a leaking time.Tick. |
+| SA1015 | Using time.Tick in a way that will leak. Consider using time.NewTicker, and only use time.Tick in tests, commands and endless functions |  | out of scope | Since Go 1.23 an unstopped ticker is collected, and Staticcheck skips go1.23 and later; Glippy supports only newer toolchains. |
 | SA1016 | Trapping a signal that cannot be trapped | `uncatchable-signal` | covered |  |
 | SA1017 | Channels used with os/signal.Notify should be buffered | `unbuffered-signal-channel` | covered |  |
 | SA1018 | strings.Replace called with n == 0, which does nothing | `zero-replace-count` | covered |  |
-| SA1019 | Using a deprecated function, variable, constant or field |  | gap | No rule reports uses of deprecated APIs; api/forbidden-call reports only symbols a policy lists. |
+| SA1019 | Using a deprecated function, variable, constant or field | `deprecated-identifier-use` | covered |  |
 | SA1020 | Using an invalid host:port pair with a net.Listen-related function | `invalid-listen-address` | covered |  |
 | SA1021 | Using bytes.Equal to compare two net.IP | `net-ip-bytes-equal` | covered |  |
 | SA1023 | Modifying the buffer in an io.Writer implementation | `writer-modifies-buffer` | covered |  |
-| SA1024 | A string cutset contains duplicate characters |  | gap | No rule reports duplicate characters in a cutset. |
+| SA1024 | A string cutset contains duplicate characters | `duplicate-cutset-character` | partial | Checks only cutsets written in direct calls, not a constant held in a local variable or a call through a function variable, and leaves invalid UTF-8 to invalid-utf8-cutset. |
 | SA1025 | It is not possible to use (*time.Timer).Reset's return value correctly | `timer-reset-result` | covered |  |
 | SA1026 | Cannot marshal channels or functions | `unsupported-marshal` | covered |  |
 | SA1027 | Atomic access to 64-bit variable must be 64-bit aligned |  | out of scope | Only 32-bit platforms misalign 64-bit atomics; mono and golib build for 64-bit, and atomic.Int64 avoids it. |
@@ -65,7 +115,7 @@ fixed in Glippy and which are intended.
 | SA1031 | Overlapping byte slices passed to an encoder | `overlapping-encoder-slices` | covered |  |
 | SA1032 | Wrong order of arguments to errors.Is | `errors-is-arguments` | covered |  |
 | SA2000 | (*sync.WaitGroup).Add called inside the goroutine, leading to a race condition | `waitgroup-misuse` | partial | Reported only when the launching function waits on the group afterwards. |
-| SA2001 | Empty critical section, did you mean to defer the unlock? |  | gap | No rule reports an empty critical section. |
+| SA2001 | Empty critical section, did you mean to defer the unlock? | `empty-critical-section` | partial | Compares receivers by source text, so receivers that differ only in spacing or comments are not reported. |
 | SA2002 | Called testing.T.FailNow or SkipNow in a goroutine, which isn't allowed | `goroutine-test-termination` | covered |  |
 | SA2003 | Deferred Lock right after locking, likely meant to defer Unlock instead | `deferred-lock` | covered |  |
 | SA3000 | TestMain doesn't call os.Exit, hiding test failures |  | out of scope | Since Go 1.15 TestMain need not call os.Exit; Glippy supports only newer toolchains. |
@@ -73,37 +123,37 @@ fixed in Glippy and which are intended.
 | SA4000 | Binary operator has identical expressions on both sides | `identical-operands` | covered |  |
 | SA4001 | &*x gets simplified to x, it does not copy x | `ineffective-copy` | covered |  |
 | SA4003 | Comparing unsigned values against negative values is pointless | `impossible-comparison` | partial | Reports 8 of Staticcheck's 37 test cases. |
-| SA4004 | The loop exits unconditionally after one iteration |  | gap | No rule reports a loop that exits after one iteration. |
+| SA4004 | The loop exits unconditionally after one iteration | `single-iteration-loop` | partial | A type parameter counts every type named in its constraint unions, so some intersecting constraints are not reported. |
 | SA4005 | Field assignment that will never be observed. Did you mean to use a pointer receiver? | `ineffective-value-receiver-assignment` | covered |  |
-| SA4006 | A value assigned to a variable is never read before being overwritten. Forgotten error check or dead code? | `ineffective-assignment` | covered |  |
+| SA4006 | A value assigned to a variable is never read before being overwritten. Forgotten error check or dead code? | `ineffective-assignment`, `overwritten-error` | covered |  |
 | SA4008 | The variable in the loop condition never changes, are you incrementing the wrong variable? | `loop-condition-unchanged` | covered |  |
 | SA4009 | A function argument is overwritten before its first use | `overwritten-parameter` | covered |  |
-| SA4010 | The result of append will never be observed anywhere | `ineffective-assignment` | partial | Reports an append result that is assigned and never read, not every unobserved append. |
+| SA4010 | The result of append will never be observed anywhere | `ignored-append-result`, `ineffective-assignment` | partial | Reports an append result that is discarded, or assigned and never read, not every unobserved append. |
 | SA4011 | Break statement with no effect. Did you mean to break out of an outer loop? | `ineffective-break` | covered |  |
 | SA4012 | Comparing a value against NaN even though no value is equal to NaN | `nan-comparison` | partial | Reports == and != against math.NaN() only, not ordered comparisons or NaN held in a variable. |
 | SA4013 | Negating a boolean twice (!!b) is the same as writing b. This is either redundant, or a typo. | `double-negation` | covered |  |
 | SA4014 | An if/else if chain has repeated conditions and no side-effects; if the condition didn't match the first time, it won't match the second time, either | `duplicate-condition` | covered |  |
 | SA4015 | Calling functions like math.Ceil on floats converted from integers doesn't do anything useful | `pointless-integer-rounding` | covered |  |
-| SA4016 | Certain bitwise operations, such as x ^ 0, do not do anything useful |  | gap | No rule reports bitwise operations with no effect, such as x ^ 0. |
+| SA4016 | Certain bitwise operations, such as x ^ 0, do not do anything useful | `ineffective-bitwise-operation` | partial | An equality comparison of x & 0 with a constant is left to bad-bit-mask and identical operands to identical-operands (SA4000), and a type parameter whose constraint intersects a non-integer term is not reported. |
 | SA4017 | Discarding the return values of a function without side effects, making the call pointless | `discarded-pure-result` | partial | Purity comes from facts for the selected modules and a standard-library table, so some pure calls go unreported. |
 | SA4018 | Self-assignment of variables | `self-assignment` | partial | Leaves out effectful operands and map index expressions. |
-| SA4019 | Multiple, identical build constraints in the same file |  | gap | No rule reports duplicate build constraints. |
-| SA4020 | Unreachable case clause in a type switch |  | gap | No rule reports an unreachable type switch case. |
+| SA4019 | Multiple, identical build constraints in the same file | `duplicate-build-constraint` | covered |  |
+| SA4020 | Unreachable case clause in a type switch | `unreachable-type-case` | covered |  |
 | SA4021 | 'x = append(y)' is equivalent to 'x = y' | `append-no-values` | covered |  |
 | SA4022 | Comparing the address of a variable against nil | `nilness` | partial | Reported only where SSA proves the address non-nil. |
 | SA4023 | Impossible comparison of interface value with untyped nil | `impossible-interface-nil-comparison` | partial | Reports 1 of Staticcheck's 24 test cases. |
 | SA4024 | Checking for impossible return value from a builtin function | `tautological-comparison` | covered |  |
-| SA4025 | Integer division of literals that results in zero |  | gap | No rule reports a constant integer division that truncates to zero. |
-| SA4026 | Go constants cannot express negative zero |  | gap | No rule reports a negative zero constant. |
+| SA4025 | Integer division of literals that results in zero | `literal-division-truncates-to-zero`, `integer-division-before-conversion` | covered |  |
+| SA4026 | Go constants cannot express negative zero | `constant-negative-zero` | partial | A conversion to a local type that shadows float64 is not reported. |
 | SA4027 | (*net/url.URL).Query returns a copy, modifying it doesn't change the URL | `ineffective-url-query-mutation` | covered |  |
 | SA4028 | x % 1 is always zero | `tautological-comparison` | partial | Reported inside a comparison only, not as a standalone x % 1. |
-| SA4029 | Ineffective attempt at sorting slice |  | gap | No rule reports an ineffective sort through a sort.Interface conversion. |
+| SA4029 | Ineffective attempt at sorting slice | `ineffective-sort-conversion` | covered |  |
 | SA4030 | Ineffective attempt at generating random number | `invalid-random-bound` | covered |  |
 | SA4031 | Checking never-nil value against nil | `nilness`, `nil-function-comparison` | partial | Reported for functions and where SSA proves the value non-nil. |
 | SA4032 | Comparing runtime.GOOS or runtime.GOARCH against impossible value | `impossible-platform-comparison` | covered |  |
 | SA5000 | Assignment to nil map | `nil-map-write` | partial | Follows straight-line code only, so a write inside a loop or branch is not reported. |
-| SA5001 | Deferring Close before checking for a possible error | `defer-before-error-check` | covered |  |
-| SA5002 | The empty for loop ('for {}') spins and can block the scheduler |  | gap | No rule reports an empty for loop that spins. |
+| SA5001 | Deferring Close before checking for a possible error | `defer-before-error-check`, `http-response-before-error` | covered |  |
+| SA5002 | The empty for loop ('for {}') spins and can block the scheduler | `empty-spin-loop` | partial | A call inside a type expression in the condition, such as the array length in for [len(arr)]int{} == x {}, counts as a possible change, so that loop is not reported. |
 | SA5003 | Defers in infinite loops will never execute | `defer-in-infinite-loop` | covered |  |
 | SA5004 | 'for { select { ...' with an empty default branch spins | `busy-select-loop` | covered |  |
 | SA5005 | The finalizer references the finalized object, preventing garbage collection | `finalizer-captures-object` | covered |  |
@@ -111,9 +161,9 @@ fixed in Glippy and which are intended.
 | SA5008 | Invalid struct tag | `invalid-struct-tag` | partial | The go vet structtag checks; Staticcheck's encoding option checks are not reported. |
 | SA5009 | Invalid Printf call | `printf-arguments` | covered |  |
 | SA5010 | Impossible type assertion | `impossible-type-assertion` | covered |  |
-| SA5012 | Passing odd-sized slice to function expecting even size |  | gap | No rule reports an odd-length slice passed where pairs are expected. |
+| SA5012 | Passing odd-sized slice to function expecting even size | `odd-pair-argument` | partial | Matches length checks on the syntax tree, so checks Staticcheck learns from any dominating block are not all seen. |
 | SA6000 | Using regexp.Match or related in a loop, should use regexp.Compile | `regexp-compile-in-loop` | covered |  |
-| SA6001 | Missing an optimization opportunity when indexing maps by byte slices |  | gap | No rule reports a missed map lookup optimization for byte slice keys. |
+| SA6001 | Missing an optimization opportunity when indexing maps by byte slices | `map-key-conversion-not-inlined` | partial | A type parameter constrained by both comparable and ~string \| []byte is not reported, because its type set holds no byte slice. |
 | SA6002 | Storing non-pointer values in sync.Pool allocates memory | `sync-pool-non-pointer` | covered |  |
 | SA6003 | Converting a string to a slice of runes before ranging over it | `string-range-rune-conversion` | partial | Reports a direct conversion in the range clause only, not a rune slice built first. |
 | SA6005 | Inefficient string comparison with strings.ToLower or strings.ToUpper | `inefficient-string-comparison` | covered |  |
@@ -122,11 +172,11 @@ fixed in Glippy and which are intended.
 | SA9002 | Using a non-octal os.FileMode that looks like it was meant to be in octal. | `non-octal-file-mode` | covered |  |
 | SA9003 | Empty body in an if or else branch | `empty-branch` | partial | Reports direct if and else blocks only, and treats a block holding only a comment as deliberate. |
 | SA9004 | Only the first constant has an explicit type | `partially-typed-const-group` | covered |  |
-| SA9005 | Trying to marshal a struct with no public fields nor custom marshaling |  | gap | No rule reports marshaling a struct without exported fields. |
+| SA9005 | Trying to marshal a struct with no public fields nor custom marshaling | `marshal-without-exported-fields` | partial | Checks the static type, so a struct reached through a local interface variable is not reported. |
 | SA9006 | Dubious bit shifting of a fixed size integer value | `oversized-shift` | covered |  |
 | SA9007 | Deleting a directory that shouldn't be deleted | `dangerous-remove-all` | covered |  |
 | SA9008 | else branch of a type assertion is probably not reading the right value | `failed-type-assertion-value` | covered |  |
-| SA9009 | Ineffectual Go compiler directive |  | gap | invalid-directive covers //go:debug placement only, not misspelled compiler directives. |
+| SA9009 | Ineffectual Go compiler directive | `invalid-directive` | partial | Requires whitespace or the end of the comment after the directive name, so wrapped prose such as // go:generate. is not reported. |
 | SA9010 | Returned function should be called in defer | `deferred-function-not-called` | covered |  |
 
 ## Simplifications (S1)
@@ -217,4 +267,4 @@ fixed in Glippy and which are intended.
 
 ## Summary
 
-Of 161 checks, 102 are covered, 21 partially covered, 16 gaps and 22 out of scope.
+Of 161 checks, 107 are covered, 31 partially covered, 0 gaps and 23 out of scope.

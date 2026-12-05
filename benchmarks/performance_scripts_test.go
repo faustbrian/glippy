@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -887,8 +888,25 @@ func TestProcessTreeRSSFailsWhenProcessSnapshotIsUnavailable(t *testing.T) {
 	}
 }
 
+// writeExecutable writes an executable file while holding syscall.ForkLock
+// for reading. A parallel test that forks a child inherits every open file
+// descriptor until the child execs, so a fork between opening and closing
+// the file leaves a write descriptor in the child, and exec of the file
+// then fails on Linux with ETXTBSY ("text file busy"). Forking takes
+// ForkLock for writing, so no fork can happen while the file is open.
+// Renaming a finished temporary file into place would not help: the
+// inherited descriptor refers to the same inode.
+//
+// On Linux the os package probes for pidfd support once, with a clone that
+// does not take ForkLock. Finding the current process runs that probe to
+// completion first, so it cannot copy the descriptor either.
 func writeExecutable(t *testing.T, path, content string) {
 	t.Helper()
+	if process, err := os.FindProcess(os.Getpid()); err == nil {
+		process.Release()
+	}
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
 	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
 		t.Fatal(err)
 	}

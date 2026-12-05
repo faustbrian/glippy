@@ -15,7 +15,7 @@ import (
 // so //lint:ignore and //lint:file-ignore directives written for Staticcheck
 // suppress the same findings in Glippy.
 var staticcheckRules = map[string][]string{
-	"S1000": {"single-case-select"},
+	"S1000": {"single-case-select", "elaborate-sleep"},
 	"S1001": {"manual-copy-loop"},
 	"S1002": {"redundant-bool-comparison"},
 	"S1003": {"index-for-contains"},
@@ -35,8 +35,9 @@ var staticcheckRules = map[string][]string{
 	"S1021": {"split-declaration-assignment"},
 	"S1023": {"redundant-jump"},
 	"S1024": {"time-until"},
-	"S1025": {"unnecessary-sprintf"},
+	"S1025": {"unnecessary-sprintf", "sprintf-of-stringer"},
 	"S1028": {"errors-new-sprintf"},
+	"S1029": {"string-range-rune-conversion"},
 	"S1030": {"buffer-string-conversion"},
 	"S1031": {"redundant-range-guard"},
 	"S1032": {"sort-wrapper-call"},
@@ -46,6 +47,7 @@ var staticcheckRules = map[string][]string{
 	"S1036": {"redundant-map-access-guard"},
 	"S1037": {"elaborate-sleep"},
 	"S1038": {"print-of-sprintf"},
+	"S1039": {"unnecessary-format"},
 	"S1040": {"redundant-type-assertion"},
 	"SA1000": {"invalid-regexp"},
 	"SA1001": {"invalid-template"},
@@ -53,18 +55,22 @@ var staticcheckRules = map[string][]string{
 	"SA1003": {"invalid-binary-write"},
 	"SA1004": {"time-duration-unit"},
 	"SA1005": {"exec-command-shell-string"},
+	"SA1006": {"printf-arguments"},
 	"SA1007": {"invalid-url"},
 	"SA1008": {"http-canonical-header-key"},
 	"SA1010": {"zero-regexp-match-limit"},
 	"SA1011": {"invalid-utf8-cutset"},
 	"SA1012": {"nil-context"},
 	"SA1013": {"swapped-seek-arguments"},
+	"SA1014": {"invalid-unmarshal-target"},
 	"SA1016": {"uncatchable-signal"},
+	"SA1017": {"unbuffered-signal-channel"},
 	"SA1018": {"zero-replace-count"},
+	"SA1019": {"deprecated-identifier-use"},
 	"SA1020": {"invalid-listen-address"},
 	"SA1021": {"net-ip-bytes-equal"},
 	"SA1023": {"writer-modifies-buffer"},
-	"SA1024": {"exact-suffix-as-cutset"},
+	"SA1024": {"duplicate-cutset-character", "exact-suffix-as-cutset"},
 	"SA1025": {"timer-reset-result"},
 	"SA1026": {"unsupported-marshal"},
 	"SA1028": {"non-slice-sort"},
@@ -73,49 +79,79 @@ var staticcheckRules = map[string][]string{
 	"SA1031": {"overlapping-encoder-slices"},
 	"SA1032": {"errors-is-arguments"},
 	"SA2000": {"waitgroup-misuse"},
+	"SA2001": {"empty-critical-section"},
 	"SA2002": {"goroutine-test-termination"},
 	"SA2003": {"deferred-lock"},
 	"SA3001": {"benchmark-n-assignment"},
 	"SA4000": {"identical-operands"},
 	"SA4001": {"ineffective-copy"},
 	"SA4003": {"impossible-comparison"},
+	"SA4004": {"single-iteration-loop"},
 	"SA4005": {"ineffective-value-receiver-assignment"},
 	"SA4006": {"ineffective-assignment", "overwritten-error"},
 	"SA4008": {"loop-condition-unchanged"},
 	"SA4009": {"overwritten-parameter"},
-	"SA4010": {"ignored-append-result"},
+	"SA4010": {"ignored-append-result", "ineffective-assignment"},
 	"SA4011": {"ineffective-break"},
 	"SA4012": {"nan-comparison"},
 	"SA4013": {"double-negation"},
 	"SA4014": {"duplicate-condition"},
 	"SA4015": {"pointless-integer-rounding"},
+	"SA4016": {"ineffective-bitwise-operation", "bad-bit-mask"},
 	"SA4017": {"discarded-pure-result"},
 	"SA4018": {"self-assignment"},
+	"SA4019": {"duplicate-build-constraint"},
+	"SA4020": {"unreachable-type-case"},
+	"SA4021": {"append-no-values"},
+	"SA4022": {"nilness"},
 	"SA4023": {"impossible-interface-nil-comparison"},
 	"SA4024": {"tautological-comparison"},
+	"SA4025": {"literal-division-truncates-to-zero", "integer-division-before-conversion"},
+	"SA4026": {"constant-negative-zero"},
+	"SA4027": {"ineffective-url-query-mutation"},
 	"SA4028": {"tautological-comparison"},
+	"SA4029": {"ineffective-sort-conversion"},
 	"SA4030": {"invalid-random-bound"},
+	"SA4031": {"nilness", "nil-function-comparison"},
 	"SA4032": {"impossible-platform-comparison"},
 	"SA5000": {"nil-map-write"},
 	"SA5001": {"defer-before-error-check", "http-response-before-error"},
+	"SA5002": {"empty-spin-loop"},
 	"SA5003": {"defer-in-infinite-loop"},
 	"SA5004": {"busy-select-loop"},
 	"SA5005": {"finalizer-captures-object"},
 	"SA5007": {"infinite-recursion"},
+	"SA5008": {"invalid-struct-tag"},
+	"SA5009": {"printf-arguments"},
+	"SA5010": {"impossible-type-assertion"},
+	"SA5012": {"odd-pair-argument"},
 	"SA6000": {"regexp-compile-in-loop"},
+	"SA6001": {"map-key-conversion-not-inlined"},
 	"SA6002": {"sync-pool-non-pointer"},
 	"SA6003": {"string-range-rune-conversion"},
+	"SA6005": {"inefficient-string-comparison"},
 	"SA6006": {"inefficient-io-string-write"},
 	"SA9001": {"defer-in-loop"},
 	"SA9002": {"non-octal-file-mode"},
+	"SA9003": {"empty-branch"},
 	"SA9004": {"partially-typed-const-group"},
+	"SA9005": {"marshal-without-exported-fields"},
+	"SA9006": {"oversized-shift"},
 	"SA9007": {"dangerous-remove-all"},
 	"SA9008": {"failed-type-assertion-value"},
+	"SA9009": {"invalid-directive"},
 	"SA9010": {"deferred-function-not-called"},
 	"ST1008": {"error-not-last-result"},
 	"ST1011": {"duration-unit-suffix"},
 	"ST1013": {"http-status-literal"},
+	"ST1015": {"default-case-position"},
+	"ST1016": {"inconsistent-receiver-name"},
+	"ST1017": {"yoda-condition"},
 	"ST1018": {"invisible-character-literal"},
+	"ST1020": {"exported-api-documentation"},
+	"ST1021": {"exported-api-documentation"},
+	"ST1022": {"exported-api-documentation"},
+	"ST1023": {"redundant-type-declaration"},
 	"U1000": {"unused-identifier"},
 }
 
@@ -199,12 +235,24 @@ func staticcheckNodeLines(file *source.File) map[int]int {
 	return starts
 }
 
+// markReportableStaticcheck marks the directives of selected rules, so a
+// Staticcheck comment can be reported only when it maps to a selected rule,
+// as Staticcheck reports an unmatched ignore only for an enabled check, and
+// the report names a selected rule. Nil selects every rule.
+func markReportableStaticcheck(directives []Directive, selected []string) {
+	for index := range directives {
+		directives[index].reportUnused = selected == nil ||
+			slices.Contains(selected, directives[index].RuleID)
+	}
+}
+
 // parseStaticcheckDirectives converts //lint:ignore and //lint:file-ignore
 // comments into Glippy directives. A line ignore owns the line on which the
 // syntax node it annotates starts, as in Staticcheck; a file ignore owns the
-// whole file wherever it appears. They are never reported as unused: a
-// Glippy rule may be narrower than its check or not be selected, so a waiver
-// Staticcheck still needs can own nothing in Glippy.
+// whole file wherever it appears. They are reported as unused only when
+// ParseOptions.ReportUnusedStaticcheck asks for it: a Glippy rule may be
+// narrower than its check, so a waiver Staticcheck still needs can own
+// nothing in Glippy while Staticcheck still runs.
 func parseStaticcheckDirectives(
 	file *source.File,
 	known map[string]struct{},

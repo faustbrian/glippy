@@ -111,6 +111,14 @@ func (c Config) CanonicalBytes() []byte {
 		encoded = append(encoded, 0)
 	}
 	encoded = appendCanonicalString(encoded, c.Lint.Suppressions.ExpiryCutoff)
+	// Only an enabled setting adds bytes, so configurations written before
+	// it existed keep their identity.
+	if c.Lint.Suppressions.ReportUnusedStaticcheck {
+		encoded = appendCanonicalString(
+			encoded,
+			"lint.suppressions.report-unused-staticcheck",
+		)
+	}
 	encoded = appendCanonicalString(encoded, c.Lint.Baseline.Path)
 	if c.Lint.Baseline.ReportStale {
 		encoded = append(encoded, 1)

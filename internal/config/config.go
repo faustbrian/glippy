@@ -219,6 +219,9 @@ type Baseline struct {
 type Suppressions struct {
 	RequireReason bool
 	ExpiryCutoff string
+	// ReportUnusedStaticcheck reports Staticcheck //lint:ignore and
+	// //lint:file-ignore directives that suppress nothing.
+	ReportUnusedStaticcheck bool
 }
 
 // Cache contains the opt-in persistent analysis-cache lifecycle policy.
@@ -316,6 +319,7 @@ type baselineConfig struct {
 type suppressionConfig struct {
 	RequireReason *bool `toml:"require-reason"`
 	ExpiryCutoff *string `toml:"expiry-cutoff"`
+	ReportUnusedStaticcheck *bool `toml:"report-unused-staticcheck"`
 }
 
 type cacheConfig struct {
@@ -687,6 +691,12 @@ func Parse(path string, input []byte, options ParseOptions) (Config, error) {
 	}
 	if decoded.Lint.Suppressions.RequireReason != nil {
 		result.Lint.Suppressions.RequireReason = *decoded.Lint.Suppressions.RequireReason
+	}
+	if decoded.Lint.Suppressions.ReportUnusedStaticcheck != nil {
+		result.Lint.Suppressions.ReportUnusedStaticcheck = *decoded.
+			Lint.
+			Suppressions.
+			ReportUnusedStaticcheck
 	}
 	if decoded.Lint.Suppressions.ExpiryCutoff != nil {
 		cutoff := *decoded.Lint.Suppressions.ExpiryCutoff

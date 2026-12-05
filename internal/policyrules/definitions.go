@@ -98,7 +98,8 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"forbidden-apis"},
 		owner: "platform-architecture",
-		overlaps: "Staticcheck SA1019 remains authoritative for documented Go deprecations; this " +
+		overlaps: "deprecated-identifier-use, the port of Staticcheck SA1019, owns documented Go " +
+			"deprecations; this " +
 			"rule owns organization-specific migrations.",
 		documentation: "Calls to the exact package functions or Type.Method symbols listed in " +
 			"forbidden-apis are reported with their replacement, outside the reviewed caller " +
