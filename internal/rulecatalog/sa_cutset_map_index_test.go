@@ -39,6 +39,8 @@ func fn(s string, dynamic string, data []byte) {
 	_ = bytes.Trim(data, "cc")
 	_ = bs.TrimLeft(data, "dd")
 	_ = bytes.TrimRight(data, "ee")
+	_ = bytes.Trim(data, "\xfe\xfe")
+	_ = bytes.Trim(data, "\xfd\uFFFD")
 
 	_ = strings.TrimPrefix(s, "http://")
 	_ = strings.TrimSuffix(s, "ff")
@@ -49,7 +51,7 @@ func fn(s string, dynamic string, data []byte) {
 	_ = strings.Trim(s, dynamic)
 	_ = strings.Trim(s, "\xff\xfe")
 	_ = strings.Trim(s, "\xff\xff")
-	_ = bytes.Trim(data, "\xfe\xfe")
+	_ = bytes.Trim(data, "\xfc")
 	_ = strings.Trim(s, "éé")
 	local := "jj"
 	_ = strings.Trim(s, local)
@@ -88,6 +90,8 @@ func calls(f fake, s string) {
 			`"cc"`,
 			`"dd"`,
 			`"ee"`,
+			`"\xfe\xfe"`,
+			`"\xfd\uFFFD"`,
 		},
 	)
 	helps := []string{
@@ -100,6 +104,8 @@ func calls(f fake, s string) {
 		"bytes.Trim",
 		"bytes.TrimLeft",
 		"bytes.TrimRight",
+		"bytes.Trim",
+		"bytes.Trim",
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message != "cutset contains duplicate characters" ||
@@ -148,6 +154,42 @@ func tpMethods[T interface {
 }](t3 T) {
 	var m map[string]int
 	k := string(t3)
+	_ = m[k]
+}
+
+func tpTildeTilde[T interface {
+	~[]byte | ~string
+	~[]byte
+}](t4 T) {
+	var m map[string]int
+	k := string(t4)
+	_ = m[k]
+}
+
+func tpTildeNamed[T interface {
+	~[]byte | ~string
+	Bytes
+}](t5 T) {
+	var m map[string]int
+	k := string(t5)
+	_ = m[k]
+}
+
+func tpNamedTilde[T interface {
+	Bytes | ~string
+	~[]byte
+}](t6 T) {
+	var m map[string]int
+	k := string(t6)
+	_ = m[k]
+}
+
+func tpSameNamed[T interface {
+	[]byte | ~string
+	[]byte | int
+}](t7 T) {
+	var m map[string]int
+	k := string(t7)
 	_ = m[k]
 }
 
@@ -259,6 +301,21 @@ func tpRunes[T interface {
 	_ = m[k]
 }
 
+func tpDistinctNames[T interface {
+	[]byte | string
+	Bytes | string
+}](n6 T) {
+	var m map[string]int
+	k := string(n6)
+	_ = m[k]
+}
+
+func tpPlainRunes[T interface{ []rune }](n7 T) {
+	var m map[string]int
+	k := string(n7)
+	_ = m[k]
+}
+
 func tpPlain[T interface{ string }](n4 T) {
 	var m map[string]int
 	k := string(n4)
@@ -276,6 +333,10 @@ func tpPlain[T interface{ string }](n4 T) {
 			"string(t1)",
 			"string(t2)",
 			"string(t3)",
+			"string(t4)",
+			"string(t5)",
+			"string(t6)",
+			"string(t7)",
 			"string(b)",
 			"string(b1)",
 			"string(b2)",
@@ -478,7 +539,7 @@ func TestDuplicateCutsetCharacterBesideOtherCutsetRules(t *testing.T) {
 	writeFixture(
 		t,
 		filepath.Join(root, "sample.go"),
-		"package sample\n\nimport \"strings\"\n\nfunc trim(v string) string {\n\tif strings.HasSuffix(v, \"ss\") {\n\t\tv = strings.TrimRight(v, \"ss\")\n\t}\n\treturn strings.Trim(v, \"\\xff\\xff\")\n}\n",
+		"package sample\n\nimport \"strings\"\n\nfunc trim(v string) string {\n\tif strings.HasSuffix(v, \"ss\") {\n\t\tv = strings.TrimRight(v, \"ss\")\n\t}\n\treturn strings.Trim(v, \"\\xffaa\")\n}\n",
 	)
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
@@ -511,6 +572,7 @@ func TestDuplicateCutsetCharacterBesideOtherCutsetRules(t *testing.T) {
 	}
 	want := []string{
 		"exact-suffix-as-cutset",
+		"duplicate-cutset-character",
 		"duplicate-cutset-character",
 		"invalid-utf8-cutset",
 	}

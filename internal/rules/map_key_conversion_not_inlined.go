@@ -30,6 +30,7 @@ func (mapKeyConversionNotInlinedRule) Metadata() Metadata {
 			"Inlining the conversion reads the byte slice at each lookup, so the suggestion assumes the slice is not changed between the conversion and the lookups; the rule does not check that, as in Staticcheck.",
 			"Only conversions to the predeclared string type are reported; a conversion to a named string type used as a map key is not, as in Staticcheck.",
 			"A slice of uint8 written without the byte alias is reported, while Staticcheck reports only slices whose element is written as byte or a type defined from it.",
+			"A type parameter whose constraint also embeds comparable holds no byte slice, so its conversion is not reported, while Staticcheck ignores comparable and reports it.",
 			"Package-level variable initializers are not checked.",
 			"No fix is offered because moving the conversion into each lookup changes behavior if the byte slice changes in between.",
 		},
@@ -139,37 +140,93 @@ func typeSetHoldsByteSlice(type_ types.Type) bool {
 	if !ok {
 		return isByteSliceType(type_)
 	}
-	return interfaceAdmitsByteSlice(parameter.Constraint().Underlying().(*types.Interface))
+	terms, restricted := byteSliceTerms(parameter.Constraint().Underlying().(*types.Interface))
+	return restricted && len(terms) > 0
 }
 
-// interfaceAdmitsByteSlice reports whether every type element of the
-// constraint admits a byte slice. Methods do not restrict the element types,
-// and a comparable type set never holds a slice.
-func interfaceAdmitsByteSlice(constraint *types.Interface) bool {
+// byteSliceTerm is one term of a type set, kept only when it is a byte slice.
+type byteSliceTerm struct {
+	tilde bool
+	type_ types.Type
+}
+
+// byteSliceTerms returns the byte slice terms of the constraint's type set
+// and whether its type elements restrict that set at all. Methods do not
+// restrict the terms, the type elements intersect, and a comparable type set
+// never holds a slice.
+func byteSliceTerms(constraint *types.Interface) ([]byteSliceTerm, bool) {
 	if constraint.IsComparable() {
-		return false
+		return nil, true
 	}
+	var terms []byteSliceTerm
+	restricted := false
 	for index := range constraint.NumEmbeddeds() {
-		if !elementAdmitsByteSlice(constraint.EmbeddedType(index)) {
-			return false
+		elementTerms, elementRestricted := elementByteSliceTerms(
+			constraint.EmbeddedType(index),
+		)
+		if !elementRestricted {
+			continue
 		}
+		if !restricted {
+			terms, restricted = elementTerms, true
+			continue
+		}
+		terms = intersectByteSliceTerms(terms, elementTerms)
 	}
-	return true
+	return terms, restricted
 }
 
-func elementAdmitsByteSlice(element types.Type) bool {
+func elementByteSliceTerms(element types.Type) ([]byteSliceTerm, bool) {
 	if union, ok := element.(*types.Union); ok {
+		terms := make([]byteSliceTerm, 0)
 		for index := range union.Len() {
-			if elementAdmitsByteSlice(union.Term(index).Type()) {
-				return true
+			term := union.Term(index)
+			if constraint, ok := term.Type().Underlying().(*types.Interface); ok {
+				inner, _ := byteSliceTerms(constraint)
+				terms = append(terms, inner...)
+			} else if isByteSliceType(term.Type()) {
+				terms = append(
+					terms,
+					byteSliceTerm{tilde: term.Tilde(), type_: term.Type()},
+				)
 			}
 		}
-		return false
+		return terms, true
 	}
 	if constraint, ok := element.Underlying().(*types.Interface); ok {
-		return interfaceAdmitsByteSlice(constraint)
+		return byteSliceTerms(constraint)
 	}
-	return isByteSliceType(element)
+	if isByteSliceType(element) {
+		return []byteSliceTerm{{type_: element}}, true
+	}
+	return nil, true
+}
+
+func intersectByteSliceTerms(first, second []byteSliceTerm) []byteSliceTerm {
+	terms := make([]byteSliceTerm, 0)
+	for _, left := range first {
+		for _, right := range second {
+			if term, ok := intersectByteSliceTerm(left, right); ok {
+				terms = append(terms, term)
+			}
+		}
+	}
+	return terms
+}
+
+// intersectByteSliceTerm intersects two terms. A tilde term's type is its own
+// underlying type, so it holds every type with that underlying type.
+func intersectByteSliceTerm(left, right byteSliceTerm) (byteSliceTerm, bool) {
+	switch {
+	case left.tilde && right.tilde:
+		return left, types.Identical(left.type_, right.type_)
+	case left.tilde:
+		return right, types.Identical(left.type_, right.type_.Underlying())
+	case right.tilde:
+		return left, types.Identical(right.type_, left.type_.Underlying())
+	default:
+		return left, types.Identical(left.type_, right.type_)
+	}
 }
 
 func isByteSliceType(type_ types.Type) bool {

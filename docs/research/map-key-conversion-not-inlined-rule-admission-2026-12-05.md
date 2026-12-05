@@ -59,10 +59,12 @@ written as a plain identifier. The finding covers the conversion
 expression. The message is Staticcheck's: "m[string(key)] would be more
 efficient than k := string(key); m[k]".
 
-For a type parameter, every type element of the constraint must admit a
-byte slice, a union admits one when any term does, and a constraint whose
-type set is comparable never holds a slice. Methods do not restrict the
-element types.
+For a type parameter, the rule computes the byte slice terms of the
+constraint's type set: a union contributes its byte slice terms, the type
+elements of an interface intersect (a `~` term matches any type with that
+underlying type, a plain term only an identical type), methods do not
+restrict the terms, and a constraint whose type set is comparable holds no
+slice. The conversion counts when at least one byte slice term remains.
 
 ## Near Misses
 
@@ -73,8 +75,10 @@ closure capture, a value merged at a branch, an interface-keyed map, string
 indexing, a rune slice, a conversion from an integer, a named string target
 type, a comparison, a `[]byte` conversion from a string, and type
 parameters whose type set holds no byte slice (`~string`, `string`, a
-comparable constraint, an intersection that removes `[]byte`, and a rune
-slice constraint).
+comparable constraint, an intersection that removes `[]byte`, an
+intersection of two different named byte slice types without `~`, and rune
+slice constraints). Positive fixtures cover intersections of `~` and plain
+terms in each combination.
 
 ## Parity With Staticcheck
 
@@ -122,8 +126,12 @@ local dependencies are out of step (`go-identity/apikey/postgres`,
 `go-identity/reference`, `go-identity/risk/postgres`,
 `go-library-tools/release/compatibility-consumer`, and `go-passkey`), so
 they were not fully checked. Selecting the rule turns on SSA debug
-mappings, which other selected SSA rules in the `strict` profile already
-require.
+mappings. The `strict` and `pedantic` profiles already select rules that
+require them, but the `performance` preset on its own previously needed no
+SSA at all and now builds it with debug mappings; that cost applies only to
+configurations that select this rule, and
+`BenchmarkPerformanceRulesPackageAnalysis` now measures it with the other
+performance rules.
 
 ## Compatibility
 

@@ -24,13 +24,16 @@ for DEVELOP-6525.
 Two rules touch the same argument, and neither reports this mistake in
 general.
 
-`invalid-utf8-cutset` (SA1011) reports a constant set that is not valid
-UTF-8. Staticcheck's SA1024 decodes each invalid byte to U+FFFD and so also
-reports a set with two invalid bytes as a repeat. Glippy skips invalid bytes
-when it looks for repeats, so a set such as `"\xff\xfe"` gets only the
-`invalid-utf8-cutset` finding. A set that is both invalid and repeats a
-valid character, such as `"\xffaa"`, gets both findings, because each
-names a separate mistake with a separate remedy.
+`invalid-utf8-cutset` (SA1011) reports a constant `strings` set that is not
+valid UTF-8. Staticcheck's SA1024 decodes each invalid byte to U+FFFD and so
+also reports a set with two invalid bytes as a repeat. For the `strings`
+functions this rule skips invalid bytes when it looks for repeats, so a set
+such as `"\xff\xfe"` gets only the `invalid-utf8-cutset` finding. A set that
+is both invalid and repeats a valid character, such as `"\xffaa"`, gets both
+findings, because each names a separate mistake with a separate remedy; a
+fixture covers it. `invalid-utf8-cutset` does not check the `bytes`
+functions, so for those this rule counts each invalid byte as U+FFFD, as
+Staticcheck does, and `bytes.Trim(data, "\xfe\xfe")` reports here.
 
 `exact-suffix-as-cutset` reports the narrower case where a
 `strings.HasSuffix` guard proves the argument is an exact suffix, and offers
@@ -45,8 +48,9 @@ all three rules on one file. Neither existing rule's findings change.
 The rule reports the second argument of a direct call to `strings.Trim`,
 `strings.TrimLeft`, `strings.TrimRight`, `bytes.Trim`, `bytes.TrimLeft`, or
 `bytes.TrimRight` when the argument is a compile-time string constant in
-which a valid UTF-8 character occurs more than once. Named constants and
-parenthesized constants count. The message is Staticcheck's: "cutset
+which a character occurs more than once. For the `strings` functions,
+invalid UTF-8 bytes are not counted; for the `bytes` functions, each counts
+as U+FFFD. Named constants and parenthesized constants count. The message is Staticcheck's: "cutset
 contains duplicate characters".
 
 ## Near Misses
@@ -54,9 +58,10 @@ contains duplicate characters".
 These do not report, and each has a fixture: the empty set, one character,
 a non-ASCII character alone, distinct characters, `TrimPrefix`,
 `TrimSuffix`, `IndexAny`, `ContainsAny`, `TrimFunc`, a non-constant set, a
-set held in a local variable, invalid bytes only (repeated or not), a
-combining sequence that does not repeat a code point, a function value
-holding `strings.Trim`, and same-named methods and package functions.
+set held in a local variable, invalid bytes only in a `strings` set
+(repeated or not), one invalid byte in a `bytes` set, a combining sequence
+that does not repeat a code point, and same-named methods and package
+functions.
 
 ## Parity With Staticcheck
 
@@ -68,8 +73,11 @@ the differences are deliberate:
   only constants written in the call, like `invalid-utf8-cutset`.
 - Staticcheck checks only the `strings` package; the rule also checks the
   `bytes` functions, which take the same cutset.
-- Staticcheck counts invalid bytes as repeated U+FFFD; the rule leaves them
-  to `invalid-utf8-cutset`.
+- Staticcheck counts invalid bytes in a `strings` set as repeated U+FFFD;
+  the rule leaves them to `invalid-utf8-cutset`.
+- Staticcheck follows a local variable that holds the function, as in
+  `trim := strings.Trim` followed by `trim(s, "aa")`; the rule checks only
+  direct calls, and a fixture records that it does not report this.
 
 ## Preset
 
