@@ -75,6 +75,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewHTTPResponseBodyNotClosedRule(),
 		rules.NewHTTPResponseBodyUsedAfterCloseRule(),
 		rules.NewIneffectiveCopyRule(),
+		rules.NewSingleIterationLoopRule(),
+		rules.NewUnreachableTypeCaseRule(),
 		rules.NewEmptyCriticalSectionRule(),
 		rules.NewEmptySpinLoopRule(),
 		rules.NewIneffectiveSortConversionRule(),

@@ -210,6 +210,7 @@ shadowed-error	default=warn	presets=suspicious	tier=types	fixes=none
 shadowed-predeclared	default=warn	presets=pedantic	tier=types	fixes=none
 shutdown-with-done-context	default=warn	presets=suspicious	tier=types	fixes=none
 single-case-select	default=warn	presets=style	tier=types	fixes=safe
+single-iteration-loop	default=warn	presets=suspicious	tier=types	fixes=none
 sleep-in-test	default=warn	presets=pedantic	tier=types	fixes=none
 sort-wrapper-call	default=warn	presets=style	tier=types	fixes=safe
 split-declaration-assignment	default=warn	presets=style	tier=types	fixes=safe
@@ -258,6 +259,7 @@ unnecessary-format	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unnecessary-sprintf	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unreachable-code	default=warn	presets=correctness	tier=control-flow	fixes=suggestion
 unreachable-from-main	default=warn	presets=restriction	tier=types	fixes=none
+unreachable-type-case	default=warn	presets=suspicious	tier=types	fixes=none
 unsafe-host-port	default=warn	presets=correctness	tier=types	fixes=suggestion
 unsupported-marshal	default=warn	presets=suspicious	tier=types	fixes=none
 unused-identifier	default=warn	presets=restriction	tier=types	fixes=none
