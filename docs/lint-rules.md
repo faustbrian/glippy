@@ -16423,6 +16423,8 @@ None.
   computed at run time is not.
 - A mode with os.ModeSticky set, as for a shared scratch directory, is not reported. The octal
   0o1000 bit is not os.ModeSticky and os.Chmod ignores it, so 0o1777 is reported.
+- Test files are not reported, because tests reproduce shared mounts such as a writable Kubernetes
+  emptyDir.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Leave out the others-write bit

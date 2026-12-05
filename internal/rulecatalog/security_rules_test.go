@@ -226,6 +226,7 @@ func change(path string, mode os.FileMode, info os.FileInfo) {
 	_ = store{}.Chmod(path, 0o777)
 }
 `,
+			"sample_test.go": "package sample\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestShared(t *testing.T) { _ = os.Chmod(t.TempDir(), 0o777) }\n",
 		},
 	)
 	for _, file := range result.Files {
@@ -276,7 +277,7 @@ func TestSecurityRuleMetadata(t *testing.T) {
 				[]rules.NodeKind{rules.NodeCompositeLit, rules.NodeAssignStmt},
 				4,
 			},
-			{"world-writable-chmod", []rules.NodeKind{rules.NodeCallExpr}, 3},
+			{"world-writable-chmod", []rules.NodeKind{rules.NodeCallExpr}, 4},
 		} {
 		metadata, found := registry.Metadata(test.id)
 		if !found ||
