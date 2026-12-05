@@ -1,6 +1,9 @@
 package rulecatalog_test
 
 import (
+	"github.com/faustbrian/glippy/internal/analysis"
+	"path/filepath"
+	"context"
 	"reflect"
 	"testing"
 
@@ -91,7 +94,7 @@ func nested(ctx context.Context, jobs <-chan Job) {
 	}
 	if message := messages["sample.go:13"];
 		message !=
-			"this endless loop blocks on every iteration but never checks a context, so it keeps running after the function's context is canceled | for" {
+			"this endless loop blocks on every iteration and has no way out, so it keeps running after the function's context is canceled | for" {
 		t.Fatalf("uncancellable-loop message = %q", message)
 	}
 }
@@ -254,6 +257,89 @@ func onlyInLiteral(ctx context.Context, jobs <-chan Job, step func()) {
 	}
 }
 
+func quitChannel(ctx context.Context, jobs <-chan Job, quit <-chan struct{}) {
+	for {
+		select {
+		case <-quit:
+			return
+		case <-jobs:
+		}
+	}
+}
+
+func bridged(ctx context.Context, jobs <-chan Job) {
+	quit := make(chan struct{})
+	go func() {
+		<-ctx.Done()
+		close(quit)
+	}()
+	for {
+		select {
+		case <-quit:
+			return
+		case <-jobs:
+		}
+	}
+}
+
+type poller struct{ closed chan struct{} }
+
+func (p *poller) stopped() bool {
+	select {
+	case <-p.closed:
+		return true
+	default:
+		return false
+	}
+}
+
+func (p *poller) run(ctx context.Context, jobs <-chan Job) {
+	for {
+		if p.stopped() {
+			return
+		}
+		<-jobs
+	}
+}
+
+func declaredHelper(ctx context.Context, jobs <-chan Job) {
+	var stopped = func() bool { return ctx.Err() != nil }
+	for {
+		<-jobs
+		if stopped() {
+			continue
+		}
+	}
+}
+
+func oneShot(ctx context.Context, result <-chan Job) {
+	for {
+		select {
+		case <-result:
+			return
+		case <-time.After(time.Second):
+			return
+		}
+	}
+}
+
+func declaredCommaOk(ctx context.Context, jobs <-chan Job) {
+	for {
+		var job, ok = <-jobs
+		_, _ = job, ok
+	}
+}
+
+func breaksOut(ctx context.Context, jobs <-chan Job) {
+loop:
+	for {
+		switch <-jobs {
+		default:
+			break loop
+		}
+	}
+}
+
 func spawned(ctx context.Context, jobs <-chan Job) {
 	go func() {
 		for {
@@ -295,5 +381,66 @@ func TestUncancellableLoopMetadata(t *testing.T) {
 	}
 	if _, found := registry.Lookup("uncancellable-send"); found {
 		t.Fatal("uncancellable-send was rejected and must not be registered")
+	}
+}
+
+func TestUncancellableLoopReportsTestFilesWhenIncluded(t *testing.T) {
+	t.Parallel()
+
+	for _, includeTests := range []bool{false, true} {
+		root := t.TempDir()
+		writeFixture(
+			t,
+			filepath.Join(root, "go.mod"),
+			"module example.com/loops\n\ngo 1.25.0\n",
+		)
+		writeFixture(t, filepath.Join(root, "sample.go"), "package sample\n")
+		writeFixture(
+			t,
+			filepath.Join(root, "sample_test.go"),
+			"package sample\n\nimport \"context\"\n\nfunc drain(ctx context.Context, jobs <-chan int) {\n\tfor {\n\t\t<-jobs\n\t}\n}\n",
+		)
+		registry, err := rulecatalog.NewRegistry()
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: map[string]rules.Severity{
+					"uncancellable-loop": rules.SeverityWarn,
+				},
+				RuleOptions: map[string]rules.OptionSet{
+					"uncancellable-loop": rules.NewOptionSet(
+						map[string]rules.OptionValue{
+							"include-tests": rules.BooleanOption(
+								includeTests,
+							),
+						},
+					),
+				},
+				SourceGoVersion: "go1.25",
+			},
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"./..."},
+				ModuleMode: analysis.ModuleReadonly,
+				Tests: true,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reported := 0
+		for _, file := range result.Files {
+			if filepath.Base(file.Path) == "sample_test.go" {
+				reported += len(file.Diagnostics)
+			}
+		}
+		if (reported == 1) != includeTests {
+			t.Fatalf("include-tests=%v reported %d", includeTests, reported)
+		}
 	}
 }

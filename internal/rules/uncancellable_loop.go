@@ -21,8 +21,8 @@ func (uncancellableLoopRule) Metadata() Metadata {
 	includeTestsDefault := BooleanOption(false)
 	return Metadata{
 		ID: "uncancellable-loop",
-		Summary: "detects endless blocking loops that ignore the function's context",
-		Documentation: "A function that takes a context.Context promises to stop when the context is canceled. An endless for loop that blocks on each iteration, receiving from a channel, sending, selecting or sleeping, but never looks at any context keeps running after cancellation, holds its goroutine and resources until the process exits, and makes shutdown wait for a timeout. Check ctx.Done() in a select or ctx.Err() on each iteration, or pass the context to the blocking call.",
+		Summary: "detects endless blocking loops without an exit that ignore the function's context",
+		Documentation: "A function that takes a context.Context promises to stop when the context is canceled. An endless for loop that blocks on each iteration, receiving from a channel, sending, selecting or sleeping, has no way out and never looks at any context keeps running after cancellation, holds its goroutine and resources until the process exits, and makes shutdown wait for a timeout. Leave the loop when ctx.Done() is closed, in a select or by checking ctx.Err() on each iteration, or pass the context to the blocking call.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -38,10 +38,11 @@ func (uncancellableLoopRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
+			"Only loops with no way out are checked: a return, goto, break that leaves the loop, or call to panic, os.Exit, log.Fatal or log.Panic anywhere in the body, outside nested function literals, excludes the loop, since the exit may observe cancellation through a quit channel or helper the rule doesn't follow.",
 			"Only for loops without a condition, in functions with a context.Context parameter, are checked; range loops, such as ranging over a channel until it is closed, and loops with a condition are not. A loop nested in a reported loop is not reported again.",
-			"A loop counts as context-aware when it uses any value of type context.Context, including passing one to a call that may ignore it, a variable or field assigned from a context's Done method, or a call to a local function variable whose literal uses a context. A function literal inside the loop counts only when the loop calls it directly.",
-			"A loop that receives with the comma-ok form, as in v, ok := <-ch, notices when the channel closes, like a range over it, and is not reported.",
-			"A loop counts as blocking when its body, outside nested function literals, receives from or sends on a channel outside a select with a default case, has a select without a default case, or calls time.Sleep. Statements in a list that always ends in return, panic, goto or a break out of the loop run once and don't count. Other blocking calls, such as network reads, are not recognized.",
+			"A loop counts as context-aware when it uses any value of type context.Context, including passing one to a call that may ignore it, a variable or field assigned from a context's Done method, or a call to a local function variable whose literal uses a context. A function literal inside the loop counts only when the loop calls it directly, and a call the loop starts with a go statement doesn't count.",
+			"A loop that receives with the comma-ok form, as in v, ok := <-ch or var v, ok = <-ch, notices when the channel closes, like a range over it, and is not reported.",
+			"A loop counts as blocking when its body, outside nested function literals, receives from or sends on a channel outside a select with a default case, has a select without a default case, or calls time.Sleep. Statements in a list that ends in a terminating statement run once and don't count. Other blocking calls, such as network reads, are not recognized.",
 			"Test files are excluded by default; include-tests enables the same check for tests.",
 			"No fix is offered because the right cancellation check is a program decision.",
 		},
@@ -70,6 +71,18 @@ func (uncancellableLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		return nil, nil
 	}
 	aware := uncancellableAware(info, ctx.Syntax())
+	labels := make(map[*ast.ForStmt]string)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if labeled, ok := node.(*ast.LabeledStmt); ok {
+				if loop, ok := labeled.Stmt.(*ast.ForStmt); ok {
+					labels[loop] = labeled.Label.Name
+				}
+			}
+			return true
+		},
+	)
 	findings := make([]Finding, 0)
 	var walkErr error
 	ast.Inspect(
@@ -83,6 +96,7 @@ func (uncancellableLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 				return false
 			case *ast.ForStmt:
 				if value.Cond != nil ||
+					uncancellableExits(info, value.Body, labels[value]) ||
 					uncancellableCloseAware(value.Body) ||
 					!uncancellableBlocksList(info, value.Body.List, true) ||
 					uncancellableUsesContext(info, aware, value) {
@@ -97,9 +111,9 @@ func (uncancellableLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 					findings,
 					Finding{
 						MessageKey: "uncancellable-loop",
-						Message: "this endless loop blocks on every iteration but never checks a context, so it keeps running after the function's context is canceled",
+						Message: "this endless loop blocks on every iteration and has no way out, so it keeps running after the function's context is canceled",
 						Range: range_,
-						Help: "check ctx.Done() in a select or ctx.Err() on each iteration",
+						Help: "leave the loop when ctx.Done() is closed, in a select or by checking ctx.Err() on each iteration",
 					},
 				)
 				// A loop nested in this one is part of the same report.
@@ -197,9 +211,22 @@ func uncancellableAware(info *types.Info, file *ast.File) uncancellableAwareSet 
 					}
 				case *ast.ValueSpec:
 					for index, name := range value.Names {
-						if index < len(value.Values) &&
-							doneCall(value.Values[index]) {
+						if index >= len(value.Values) {
+							continue
+						}
+						if doneCall(value.Values[index]) {
 							mark(aware.done, info.Defs[name])
+						}
+						if literal, ok := ast.Unparen(
+							value.Values[index],
+						).(*ast.FuncLit);
+							ok &&
+								uncancellableObserves(
+									info,
+									aware,
+									literal.Body,
+								) {
+							mark(aware.calls, info.Defs[name])
 						}
 					}
 				case *ast.KeyValueExpr:
@@ -249,6 +276,80 @@ func uncancellableObserves(info *types.Info, aware uncancellableAwareSet, node a
 	return found
 }
 
+// uncancellableExits reports whether a loop body has a way out: a return,
+// a panic, a goto, an os.Exit or log.Fatal call, or a break that leaves this
+// loop, anywhere outside nested function literals.
+func uncancellableExits(info *types.Info, body *ast.BlockStmt, label string) bool {
+	exits := false
+	var visit func(node ast.Node, breakable bool) bool
+	visit = func(node ast.Node, breakable bool) bool {
+		if exits {
+			return false
+		}
+		switch value := node.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.ForStmt,
+			*ast.RangeStmt,
+			*ast.SwitchStmt,
+			*ast.TypeSwitchStmt,
+			*ast.SelectStmt:
+			// An unlabeled break inside these leaves them, not the loop.
+			if breakable {
+				ast.Inspect(
+					node,
+					func(inner ast.Node) bool {
+						if inner == node {
+							return true
+						}
+						return visit(inner, false)
+					},
+				)
+				return false
+			}
+		case *ast.ReturnStmt:
+			exits = true
+		case *ast.BranchStmt:
+			switch value.Tok {
+			case token.GOTO:
+				exits = true
+			case token.BREAK:
+				exits = value.Label == nil && breakable ||
+					value.Label != nil && value.Label.Name == label
+			}
+		case *ast.CallExpr:
+			var identifier *ast.Ident
+			switch fun := ast.Unparen(value.Fun).(type) {
+			case *ast.Ident:
+				identifier = fun
+			case *ast.SelectorExpr:
+				identifier = fun.Sel
+			}
+			if identifier != nil {
+				switch object := info.Uses[identifier].(type) {
+				case *types.Builtin:
+					exits = object.Name() == "panic"
+				case *types.Func:
+					if object.Pkg() != nil {
+						name := object.Pkg().Path() + "." + object.Name()
+						exits = name == "os.Exit" ||
+							strings.HasPrefix(name, "log.Fatal") ||
+							strings.HasPrefix(name, "log.Panic")
+					}
+				}
+			}
+		}
+		return !exits
+	}
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			return visit(node, true)
+		},
+	)
+	return exits
+}
+
 // uncancellableCloseAware reports whether a loop body receives with the
 // comma-ok form, which notices that the channel closed.
 func uncancellableCloseAware(body *ast.BlockStmt) bool {
@@ -262,11 +363,18 @@ func uncancellableCloseAware(body *ast.BlockStmt) bool {
 			if _, literal := node.(*ast.FuncLit); literal {
 				return false
 			}
-			assign, ok := node.(*ast.AssignStmt)
-			if !ok || len(assign.Lhs) != 2 || len(assign.Rhs) != 1 {
-				return true
+			var right ast.Expr
+			switch value := node.(type) {
+			case *ast.AssignStmt:
+				if len(value.Lhs) == 2 && len(value.Rhs) == 1 {
+					right = value.Rhs[0]
+				}
+			case *ast.ValueSpec:
+				if len(value.Names) == 2 && len(value.Values) == 1 {
+					right = value.Values[0]
+				}
 			}
-			receive, ok := ast.Unparen(assign.Rhs[0]).(*ast.UnaryExpr)
+			receive, ok := ast.Unparen(right).(*ast.UnaryExpr)
 			found = ok && receive.Op == token.ARROW
 			return !found
 		},
@@ -457,6 +565,10 @@ func uncancellableUsesContext(
 				return false
 			}
 			switch value := node.(type) {
+			case *ast.GoStmt:
+				// A goroutine the loop starts may watch the context, but the
+				// loop itself doesn't.
+				return false
 			case *ast.CallExpr:
 				if literal, ok := ast.Unparen(value.Fun).(*ast.FuncLit); ok {
 					uses = uncancellableObserves(info, aware, literal.Body)

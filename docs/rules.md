@@ -162,7 +162,7 @@ whole group. The `recommended` profile enables some of its rules.
 | [`timer-channel-len`](lint-rules.md#timer-channel-len) | `strict`, `pedantic` | none | detects len or cap of a time.Timer or time.Ticker channel |
 | [`timer-reset-result`](lint-rules.md#timer-reset-result) | `strict`, `pedantic` | none | detects draining a timer channel depending on Reset's result |
 | [`typed-nil-error-return`](lint-rules.md#typed-nil-error-return) | `recommended`, `strict`, `pedantic` | none | detects definitely nil concrete values returned as errors |
-| [`uncancellable-loop`](lint-rules.md#uncancellable-loop) | `strict`, `pedantic` | none | detects endless blocking loops that ignore the function's context |
+| [`uncancellable-loop`](lint-rules.md#uncancellable-loop) | `strict`, `pedantic` | none | detects endless blocking loops without an exit that ignore the function's context |
 | [`unchecked-rows-error`](lint-rules.md#unchecked-rows-error) | `recommended`, `strict`, `pedantic` | none | detects database row iteration without a checked terminal error |
 | [`unchecked-scanner-error`](lint-rules.md#unchecked-scanner-error) | `recommended`, `strict`, `pedantic` | none | detects scanner iteration without a checked terminal error |
 | [`unreachable-type-case`](lint-rules.md#unreachable-type-case) | `strict`, `pedantic` | none | detects type switch cases that an earlier interface case always matches first |

@@ -3,8 +3,8 @@
 ## Defect
 
 A function that takes a `context.Context` promises to stop when the context
-is canceled. An endless loop in it that blocks on every iteration but never
-looks at a context keeps running after cancellation:
+is canceled. An endless loop in it that blocks on every iteration and has
+no way out at all keeps running after cancellation:
 
 ```go
 func poll(ctx context.Context, jobs <-chan Job) {
@@ -16,7 +16,9 @@ func poll(ctx context.Context, jobs <-chan Job) {
 
 The goroutine and everything it references stay alive until the process
 exits, and a graceful shutdown that waits for it runs into its timeout.
-DEVELOP-6611 lists the case together with uncancellable sends, which `uncancellable-send` covers.
+DEVELOP-6611 lists the case together with uncancellable sends. That rule
+was rejected as unsound, see the
+[rejection record](uncancellable-send-rule-rejection-2026-12-05.md).
 
 ## Existing Coverage
 
@@ -31,6 +33,14 @@ In a function declaration or function literal with a `context.Context`
 parameter, the rule reports the `for` keyword of a loop without a condition
 when all of these hold.
 
+**The loop has no way out.** Outside nested function literals, its body
+has no `return`, no `goto`, no `break` that leaves this loop (unlabeled
+outside an inner loop, switch or select, or labeled with this loop's
+label), and no call to `panic`, `os.Exit`, `log.Fatal*` or `log.Panic*`.
+A loop that leaves on a quit channel, on a helper's result or on a timeout
+may observe cancellation through code the rule doesn't follow, so any exit
+excludes it.
+
 **The body can block on every iteration.** Outside nested function
 literals, it does one of these:
 
@@ -38,22 +48,24 @@ literals, it does one of these:
 - has a select without a default case;
 - calls `time.Sleep`.
 
-Statements in a list that always ends in `return`, `panic`, `goto` or a
-`break` out of the loop run at most once, so they don't count.
+Statements in a list that ends in a terminating statement run at most
+once, so they don't count.
 
 **The loop doesn't notice a closed channel.** A receive with the comma-ok
-form, as in `job, ok := <-jobs`, alone or in a select case, sees the
-channel close the way a range over it does.
+form, as in `job, ok := <-jobs` or `var job, ok = <-jobs`, alone or in a
+select case, sees the channel close the way a range over it does.
 
 **The loop ignores every context.** None of these appears in it:
 
 - an expression of type `context.Context`;
 - a variable or field the file assigns from a context's `Done` method, such
   as a hoisted `done := ctx.Done()`;
-- a call to a local function variable whose literal observes a context.
+- a call to a local function variable, assigned or declared with `var`,
+  whose literal observes a context.
 
 A function literal inside the loop counts only when the loop calls it
-directly.
+directly. A call the loop starts with a `go` statement doesn't count: the
+goroutine may watch the context, the loop doesn't.
 
 A loop nested in a reported loop is part of the same report. Test files
 are skipped unless the `include-tests` option is on.
@@ -63,6 +75,13 @@ are skipped unless the `include-tests` option is on.
 Each has a fixture and does not report:
 
 - a select on `ctx.Done()`, a `ctx.Err()` check, or a derived context;
+- a loop that returns on a quit channel, including one a goroutine closes
+  when the context is done;
+- a loop that returns when a method such as `p.stopped()` reports true;
+- a one-shot select that returns on a result or on `time.After`;
+- a loop that leaves through a labeled `break` from a switch;
+- a loop that calls a `var stopped = func() bool { ... }` helper;
+- a `var job, ok = <-jobs` receive;
 - a hoisted `done := ctx.Done()`, and a struct field set from `ctx.Done()`;
 - a comma-ok receive, alone and in a select case;
 - a compare-and-swap loop whose only send sits in a branch that returns;
@@ -73,7 +92,8 @@ Each has a fixture and does not report:
 - a loop with a condition, and a range over a channel;
 - a function without a context parameter, and a goroutine literal that
   only captures the context;
-- a loop in a test file, with `include-tests` off.
+- a loop in a test file, with `include-tests` off. With it on, the same
+  loop reports.
 
 The positive fixtures add a select with a default case that sleeps, a
 helper literal the loop never calls, and nested endless loops, which are
@@ -115,13 +135,14 @@ and every local `go-*` checkout found 0 production hits, and neither does
 Glippy itself. With tests included, an earlier draft reported two test
 fakes, `go-feature-flags/fleet_kubernetes_test.go:27` and
 `go-rabbitmq-queues/producer_test.go:245`. The first is a compare-and-swap
-loop whose send is followed by a return, which the termination rule now
-excludes. The second polls with `time.Sleep` until a deadline. Both end on
-their own and are intended.
+loop whose send is followed by a return, and the second polls with
+`time.Sleep` until a deadline and returns. Both have a way out, so the
+narrowed contract excludes them.
 
 The rule is admitted without a reviewed real occurrence. The defect class
-is argued from the contract: a loop that blocks on every iteration and
-looks at no context cannot stop when its function's context is canceled.
+is argued from the contract: a loop that blocks on every iteration, has no
+exit and looks at no context cannot stop when its function's context is
+canceled.
 
 ## Compatibility
 

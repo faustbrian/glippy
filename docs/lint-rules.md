@@ -15218,13 +15218,14 @@ signal.Notify(signals, os.Interrupt)
 
 ## uncancellable-loop
 
-detects endless blocking loops that ignore the function's context
+detects endless blocking loops without an exit that ignore the function's context
 
 A function that takes a context.Context promises to stop when the context is canceled. An endless
 for loop that blocks on each iteration, receiving from a channel, sending, selecting or sleeping,
-but never looks at any context keeps running after cancellation, holds its goroutine and resources
-until the process exits, and makes shutdown wait for a timeout. Check ctx.Done() in a select or
-ctx.Err() on each iteration, or pass the context to the blocking call.
+has no way out and never looks at any context keeps running after cancellation, holds its goroutine
+and resources until the process exits, and makes shutdown wait for a timeout. Leave the loop when
+ctx.Done() is closed, in a select or by checking ctx.Err() on each iteration, or pass the context to
+the blocking call.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -15249,19 +15250,24 @@ None.
 
 ### Known limitations
 
+- Only loops with no way out are checked: a return, goto, break that leaves the loop, or call to
+  panic, os.Exit, log.Fatal or log.Panic anywhere in the body, outside nested function literals,
+  excludes the loop, since the exit may observe cancellation through a quit channel or helper the
+  rule doesn't follow.
 - Only for loops without a condition, in functions with a context.Context parameter, are checked;
   range loops, such as ranging over a channel until it is closed, and loops with a condition are
   not. A loop nested in a reported loop is not reported again.
 - A loop counts as context-aware when it uses any value of type context.Context, including passing
   one to a call that may ignore it, a variable or field assigned from a context's Done method, or a
   call to a local function variable whose literal uses a context. A function literal inside the loop
-  counts only when the loop calls it directly.
-- A loop that receives with the comma-ok form, as in v, ok := <-ch, notices when the channel closes,
-  like a range over it, and is not reported.
+  counts only when the loop calls it directly, and a call the loop starts with a go statement
+  doesn't count.
+- A loop that receives with the comma-ok form, as in v, ok := <-ch or var v, ok = <-ch, notices when
+  the channel closes, like a range over it, and is not reported.
 - A loop counts as blocking when its body, outside nested function literals, receives from or sends
   on a channel outside a select with a default case, has a select without a default case, or calls
-  time.Sleep. Statements in a list that always ends in return, panic, goto or a break out of the
-  loop run once and don't count. Other blocking calls, such as network reads, are not recognized.
+  time.Sleep. Statements in a list that ends in a terminating statement run once and don't count.
+  Other blocking calls, such as network reads, are not recognized.
 - Test files are excluded by default; include-tests enables the same check for tests.
 - No fix is offered because the right cancellation check is a program decision.
 
