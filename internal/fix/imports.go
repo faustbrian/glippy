@@ -472,7 +472,14 @@ func pruneNewlyUnusedImports(
 	edits := make([]unusedImportEdit, 0)
 	err = edited.ReadSyntaxView(
 		func(fileSet *token.FileSet, syntax *ast.File) error {
-			editedUses := usedImports(fileSet, syntax)
+			var candidates []importIdentity
+			for _, specification := range syntax.Imports {
+				identity, eligible := importSpecIdentity(specification)
+				if eligible && !required[identity] && originalUses[identity] {
+					candidates = append(candidates, identity)
+				}
+			}
+			editedUses := editedImportUses(fileSet, syntax, candidates)
 			for _, declaration := range syntax.Decls {
 				imports, ok := declaration.(*ast.GenDecl)
 				if !ok || imports.Tok != token.IMPORT {
@@ -581,10 +588,16 @@ func removableImportDeclarationRange(
 }
 
 func importUses(file *source.File) (map[importIdentity]bool, error) {
-	var result map[importIdentity]bool
-	err := file.ReadSyntaxView(
-		func(fileSet *token.FileSet, syntax *ast.File) error {
-			result = usedImports(fileSet, syntax)
+	result := make(map[importIdentity]bool)
+	err := file.ReadSyntax(
+		func(syntax *ast.File) error {
+			uses := selectorNames(syntax)
+			for _, specification := range syntax.Imports {
+				identity, eligible := importSpecIdentity(specification)
+				if eligible && len(uses[identity.name]) > 0 {
+					result[identity] = true
+				}
+			}
 			return nil
 		},
 	)
@@ -594,42 +607,87 @@ func importUses(file *source.File) (map[importIdentity]bool, error) {
 	return result, nil
 }
 
-// usedImports returns the named imports that some identifier in the file
-// resolves to. It type-checks the file alone against empty stand-in
-// packages, so scoping decides each use: a local that shadows an import's
-// name is not a use of it. A stand-in package is named after its path's last
-// element, so an import whose package name differs from it is never used.
-func usedImports(fileSet *token.FileSet, syntax *ast.File) map[importIdentity]bool {
-	info := &types.Info{
-		Defs: make(map[*ast.Ident]types.Object),
-		Uses: make(map[*ast.Ident]types.Object),
-		Implicits: make(map[ast.Node]types.Object),
-	}
-	configuration := types.Config{
-		Importer: standInImporter{},
-		Error: func(error) {},
-		FakeImportC: true,
-	}
-	_, _ = configuration.Check(syntax.Name.Name, fileSet, []*ast.File{syntax}, info)
-	identities := make(map[*types.PkgName]importIdentity, len(syntax.Imports))
-	for _, specification := range syntax.Imports {
-		identity, eligible := importSpecIdentity(specification)
-		if !eligible {
+// selectorNames maps each name that qualifies a selector to those qualifying
+// identifiers.
+func selectorNames(syntax *ast.File) map[string][]*ast.Ident {
+	result := make(map[string][]*ast.Ident)
+	ast.Inspect(
+		syntax,
+		func(node ast.Node) bool {
+			selector, ok := node.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			identifier, _ := ast.Unparen(selector.X).(*ast.Ident)
+			if identifier != nil {
+				result[identifier.Name] = append(
+					result[identifier.Name],
+					identifier,
+				)
+			}
+			return true
+		},
+	)
+	return result
+}
+
+// editedImportUses reports which of the candidate imports the edited file
+// still uses. A selector qualified by an import's name is a use unless the
+// file's scopes resolve its qualifier to another object, such as a local
+// that shadows the import. The file is type-checked alone against empty
+// stand-in packages, and only when a candidate's name still qualifies a
+// selector; a qualifier the type checker never resolves, for example inside
+// the type arguments of an unknown generic type, stays a use.
+func editedImportUses(
+	fileSet *token.FileSet,
+	syntax *ast.File,
+	candidates []importIdentity,
+) map[importIdentity]bool {
+	selectors := selectorNames(syntax)
+	result := make(map[importIdentity]bool)
+	var info *types.Info
+	imported := make(map[importIdentity]*types.PkgName)
+	for _, candidate := range candidates {
+		if len(selectors[candidate.name]) == 0 {
 			continue
 		}
-		object := info.Implicits[specification]
-		if specification.Name != nil {
-			object = info.Defs[specification.Name]
+		if info == nil {
+			info = &types.Info{
+				Defs: make(map[*ast.Ident]types.Object),
+				Uses: make(map[*ast.Ident]types.Object),
+				Implicits: make(map[ast.Node]types.Object),
+			}
+			configuration := types.Config{
+				Importer: standInImporter{},
+				Error: func(error) {},
+				FakeImportC: true,
+			}
+			_, _ = configuration.Check(
+				syntax.Name.Name,
+				fileSet,
+				[]*ast.File{syntax},
+				info,
+			)
+			for _, specification := range syntax.Imports {
+				identity, eligible := importSpecIdentity(specification)
+				if !eligible {
+					continue
+				}
+				object := info.Implicits[specification]
+				if specification.Name != nil {
+					object = info.Defs[specification.Name]
+				}
+				if name, ok := object.(*types.PkgName); ok {
+					imported[identity] = name
+				}
+			}
 		}
-		if name, ok := object.(*types.PkgName); ok {
-			identities[name] = identity
-		}
-	}
-	result := make(map[importIdentity]bool)
-	for _, object := range info.Uses {
-		name, ok := object.(*types.PkgName)
-		if identity, imported := identities[name]; ok && imported {
-			result[identity] = true
+		for _, qualifier := range selectors[candidate.name] {
+			object, resolved := info.Uses[qualifier]
+			if !resolved || object == nil || object == imported[candidate] {
+				result[candidate] = true
+				break
+			}
 		}
 	}
 	return result
