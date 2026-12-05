@@ -84,6 +84,7 @@ the documented compatibility policy.
 - [exported-api-documentation](#exported-api-documentation)
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [finalizer-captures-object](#finalizer-captures-object)
+- [fixed-aead-nonce](#fixed-aead-nonce)
 - [for-true-loop](#for-true-loop)
 - [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
@@ -259,6 +260,8 @@ the documented compatibility policy.
 - [time-until](#time-until)
 - [timer-channel-len](#timer-channel-len)
 - [timer-reset-result](#timer-reset-result)
+- [timing-unsafe-mac-compare](#timing-unsafe-mac-compare)
+- [timing-unsafe-secret-compare](#timing-unsafe-secret-compare)
 - [tls-insecure-skip-verify](#tls-insecure-skip-verify)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
@@ -4541,6 +4544,65 @@ runtime.SetFinalizer(value, func(*resource) { value.Close() })
 ```go
 value := &resource{}
 runtime.SetFinalizer(value, func(current *resource) { current.Close() })
+```
+
+## fixed-aead-nonce
+
+detects AEAD encryption with a constant, zero, or package-level nonce
+
+An AEAD such as AES-GCM or ChaCha20-Poly1305 must never encrypt two messages under one key with the
+same nonce. Reusing a GCM nonce reveals the XOR of the two plaintexts and lets an attacker recover
+the authentication key and forge messages. A nonce written as a literal, made with make and never
+filled, or kept in a package-level variable is the same for every message. Fill a fresh nonce from
+crypto/rand for every Seal, or use a counter that never repeats under the key.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the nonce argument of Seal on crypto/cipher.AEAD is checked. It is reported when it is a
+  composite literal, a conversion of a constant, a package-level variable, or a local variable
+  assigned only from make or a composite literal that the function never passes to another call,
+  copies into, writes an element of, or reassigns.
+- A nonce taken from a parameter, a field, or a slice of another buffer is not followed.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Draw a fresh nonce for every message
+
+**Incorrect**
+
+```go
+nonce := make([]byte, aead.NonceSize())
+sealed := aead.Seal(nil, nonce, plaintext, nil)
+```
+
+**Correct**
+
+```go
+nonce := make([]byte, aead.NonceSize())
+if _, err := rand.Read(nonce); err != nil {
+	return nil, err
+}
+sealed := aead.Seal(nil, nonce, plaintext, nil)
 ```
 
 ## for-true-loop
@@ -14847,6 +14909,118 @@ if !timer.Reset(delay) {
 
 ```go
 timer.Reset(delay)
+```
+
+## timing-unsafe-mac-compare
+
+detects HMAC values compared with ==, bytes.Equal, or strings.EqualFold
+
+== and bytes.Equal stop at the first differing byte, so the time a comparison takes tells an
+attacker how many leading bytes of a guessed MAC were right. Repeating the guess byte by byte
+recovers a valid MAC for any message without the key. Compare MACs with hmac.Equal or
+subtle.ConstantTimeCompare, which take the same time whatever the input.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`, `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An operand counts as a MAC when it is the Sum of a hash created with crypto/hmac.New in the same
+  function, possibly through local variables, string or byte slice conversions, and hex or base64
+  encoding.
+- Values from other functions, fields, and parameters are not followed; see the opt-in
+  timing-unsafe-secret-compare for a name-based check.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Compare MACs in constant time
+
+**Incorrect**
+
+```go
+if !bytes.Equal(mac.Sum(nil), received) {
+```
+
+**Correct**
+
+```go
+if !hmac.Equal(mac.Sum(nil), received) {
+```
+
+## timing-unsafe-secret-compare
+
+detects values named like secrets compared with ==, bytes.Equal, or strings.EqualFold
+
+Comparing a token, password, API key, signature, or MAC with == or bytes.Equal takes longer the more
+leading bytes match, which lets an attacker recover the expected value byte by byte. This
+restriction rule finds such comparisons by name: an operand whose variable, field, or method name
+contains token, secret, password, passwd, signature, hmac, mac, csrf, otp, or apikey, compared with
+another non-constant value. Names are a heuristic, so the rule is opt-in; the suspicious
+timing-unsafe-mac-compare reports HMAC sums without names. Compare secrets with
+subtle.ConstantTimeCompare or hmac.Equal.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`, `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Comparisons with a constant, such as token == "" or kind == "bearer", are presence or type checks
+  and are not reported, nor are normalization checks that compare a value with a transformation of
+  itself, such as strings.TrimSpace(token) == token or a decode and re-encode round trip through a
+  local variable.
+- Only operands of string or byte slice type are reported.
+- Name words are split at camel case, digits, and underscores, so tokenCount matches and
+  stockenization does not; a secret held under another name is not seen, and a non-secret named like
+  one, such as a lexer token, is reported.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Compare tokens in constant time
+
+**Incorrect**
+
+```go
+if presented == session.CSRFToken {
+```
+
+**Correct**
+
+```go
+if subtle.ConstantTimeCompare([]byte(presented), []byte(session.CSRFToken)) == 1 {
 ```
 
 ## tls-insecure-skip-verify

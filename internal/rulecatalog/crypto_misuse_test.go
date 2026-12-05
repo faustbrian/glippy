@@ -35,7 +35,11 @@ func verify(key, message, received []byte, header string) bool {
 	return strings.EqualFold(header, encoded)
 }
 `
-	result := runSecurityRule(t, "timing-unsafe-mac-compare", map[string]string{"sample.go": input})
+	result := runSecurityRule(
+		t,
+		"timing-unsafe-mac-compare",
+		map[string]string{"sample.go": input},
+	)
 	assertRuleRanges(
 		t,
 		input,
@@ -49,7 +53,8 @@ func verify(key, message, received []byte, header string) bool {
 		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.Message != "an HMAC is compared in variable time, which leaks how many bytes matched" ||
+		if diagnostic.Message !=
+			"an HMAC is compared in variable time, which leaks how many bytes matched" ||
 			diagnostic.Help != "compare with hmac.Equal or subtle.ConstantTimeCompare" {
 			t.Fatalf("timing-unsafe-mac-compare diagnostic = %#v", diagnostic)
 		}
@@ -59,8 +64,11 @@ func verify(key, message, received []byte, header string) bool {
 func TestTimingUnsafeMACCompareIgnoresConstantTimeAndPlainHashes(t *testing.T) {
 	t.Parallel()
 
-	result := runSecurityRule(t, "timing-unsafe-mac-compare", map[string]string{
-		"sample.go": `package sample
+	result := runSecurityRule(
+		t,
+		"timing-unsafe-mac-compare",
+		map[string]string{
+			"sample.go": `package sample
 
 import (
 	"bytes"
@@ -82,8 +90,9 @@ func verify(key, message, received, stored []byte) bool {
 		len(expected) == len(received)
 }
 `,
-		"sample_test.go": "package sample\n\nimport (\n\t\"bytes\"\n\t\"crypto/hmac\"\n\t\"crypto/sha256\"\n)\n\nfunc check(key []byte) bool {\n\tmac := hmac.New(sha256.New, key)\n\treturn bytes.Equal(mac.Sum(nil), key)\n}\n",
-	})
+			"sample_test.go": "package sample\n\nimport (\n\t\"bytes\"\n\t\"crypto/hmac\"\n\t\"crypto/sha256\"\n)\n\nfunc check(key []byte) bool {\n\tmac := hmac.New(sha256.New, key)\n\treturn bytes.Equal(mac.Sum(nil), key)\n}\n",
+		},
+	)
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("timing-unsafe-mac-compare near misses = %#v", file.Diagnostics)
@@ -108,7 +117,11 @@ func check(presented string, s session, k key, given []byte, otpCode string, exp
 		otpCode != expectedOTP
 }
 `
-	result := runSecurityRule(t, "timing-unsafe-secret-compare", map[string]string{"sample.go": input})
+	result := runSecurityRule(
+		t,
+		"timing-unsafe-secret-compare",
+		map[string]string{"sample.go": input},
+	)
 	assertRuleRanges(
 		t,
 		input,
@@ -122,7 +135,8 @@ func check(presented string, s session, k key, given []byte, otpCode string, exp
 		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.Message != "a value named like a secret is compared in variable time, which leaks how many bytes matched" ||
+		if diagnostic.Message !=
+			"a value named like a secret is compared in variable time, which leaks how many bytes matched" ||
 			diagnostic.Help != "compare with subtle.ConstantTimeCompare or hmac.Equal" {
 			t.Fatalf("timing-unsafe-secret-compare diagnostic = %#v", diagnostic)
 		}
@@ -132,8 +146,11 @@ func check(presented string, s session, k key, given []byte, otpCode string, exp
 func TestTimingUnsafeSecretCompareIgnoresPresenceAndOtherNames(t *testing.T) {
 	t.Parallel()
 
-	result := runSecurityRule(t, "timing-unsafe-secret-compare", map[string]string{
-		"sample.go": `package sample
+	result := runSecurityRule(
+		t,
+		"timing-unsafe-secret-compare",
+		map[string]string{
+			"sample.go": `package sample
 
 import "strings"
 
@@ -159,8 +176,9 @@ func normalized(r request, signatureText string) bool {
 		string(signature) == signatureText
 }
 `,
-		"sample_test.go": "package sample\n\nfunc same(token, other string) bool { return token == other }\n",
-	})
+			"sample_test.go": "package sample\n\nfunc same(token, other string) bool { return token == other }\n",
+		},
+	)
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("timing-unsafe-secret-compare near misses = %#v", file.Diagnostics)
@@ -208,8 +226,10 @@ func shared(aead cipher.AEAD, plaintext []byte) []byte {
 	for index, diagnostic := range diagnostics {
 		if input[diagnostic.Range.Start:diagnostic.Range.End] != want[index] ||
 			diagnostic.MessageKey != "fixed-aead-nonce" ||
-			diagnostic.Message != "the AEAD nonce is the same for every message, which breaks the encryption's secrecy and integrity" ||
-			diagnostic.Help != "fill a fresh nonce from crypto/rand for every Seal, or use a counter that never repeats under the key" {
+			diagnostic.Message !=
+				"the AEAD nonce is the same for every message, which breaks the encryption's secrecy and integrity" ||
+			diagnostic.Help !=
+				"fill a fresh nonce from crypto/rand for every Seal, or use a counter that never repeats under the key" {
 			t.Fatalf("fixed-aead-nonce diagnostic %d = %#v", index, diagnostic)
 		}
 	}
@@ -218,8 +238,11 @@ func shared(aead cipher.AEAD, plaintext []byte) []byte {
 func TestFixedAEADNonceIgnoresFreshAndCounterNonces(t *testing.T) {
 	t.Parallel()
 
-	result := runSecurityRule(t, "fixed-aead-nonce", map[string]string{
-		"sample.go": `package sample
+	result := runSecurityRule(
+		t,
+		"fixed-aead-nonce",
+		map[string]string{
+			"sample.go": `package sample
 
 import (
 	"crypto/cipher"
@@ -265,8 +288,9 @@ func sliced(aead cipher.AEAD, buffer, plaintext []byte) []byte {
 	return aead.Seal(nil, nonce, plaintext, nil)
 }
 `,
-		"sample_test.go": "package sample\n\nimport \"crypto/cipher\"\n\nfunc sealTest(aead cipher.AEAD) []byte { return aead.Seal(nil, make([]byte, 12), nil, nil) }\n",
-	})
+			"sample_test.go": "package sample\n\nimport \"crypto/cipher\"\n\nfunc sealTest(aead cipher.AEAD) []byte { return aead.Seal(nil, make([]byte, 12), nil, nil) }\n",
+		},
+	)
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("fixed-aead-nonce near misses = %#v", file.Diagnostics)
@@ -281,30 +305,50 @@ func TestCryptoMisuseMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, test := range []struct {
-		id string
-		interests []rules.NodeKind
-		preset rules.Preset
-		limitations int
-	}{
-		{"timing-unsafe-mac-compare", []rules.NodeKind{rules.NodeBinaryExpr, rules.NodeCallExpr}, rules.PresetSuspicious, 4},
-		{"timing-unsafe-secret-compare", []rules.NodeKind{rules.NodeBinaryExpr, rules.NodeCallExpr}, rules.PresetRestriction, 5},
-		{"fixed-aead-nonce", []rules.NodeKind{rules.NodeCallExpr}, rules.PresetSuspicious, 4},
-	} {
+	for _, test := range
+		[]struct {
+			id string
+			interests []rules.NodeKind
+			preset rules.Preset
+			limitations int
+		}{
+			{
+				"timing-unsafe-mac-compare",
+				[]rules.NodeKind{rules.NodeBinaryExpr, rules.NodeCallExpr},
+				rules.PresetSuspicious,
+				4,
+			},
+			{
+				"timing-unsafe-secret-compare",
+				[]rules.NodeKind{rules.NodeBinaryExpr, rules.NodeCallExpr},
+				rules.PresetRestriction,
+				5,
+			},
+			{
+				"fixed-aead-nonce",
+				[]rules.NodeKind{rules.NodeCallExpr},
+				rules.PresetSuspicious,
+				4,
+			},
+		} {
 		metadata, found := registry.Metadata(test.id)
 		if !found ||
 			!reflect.DeepEqual(metadata.Presets, []rules.Preset{test.preset}) ||
 			!reflect.DeepEqual(metadata.NodeInterests, test.interests) ||
-			!reflect.DeepEqual(metadata.Categories, []rules.Category{rules.CategorySafety, rules.CategorySuspicious}) ||
+			!reflect.DeepEqual(
+				metadata.Categories,
+				[]rules.Category{rules.CategorySafety, rules.CategorySuspicious},
+			) ||
 			len(metadata.KnownLimitations) != test.limitations {
 			t.Fatalf("%s metadata = %#v, found = %v", test.id, metadata, found)
 		}
 	}
-	for _, rule := range []rules.Rule{
-		rules.NewTimingUnsafeMACCompareRule(),
-		rules.NewTimingUnsafeSecretCompareRule(),
-		rules.NewFixedAEADNonceRule(),
-	} {
+	for _, rule := range
+		[]rules.Rule{
+			rules.NewTimingUnsafeMACCompareRule(),
+			rules.NewTimingUnsafeSecretCompareRule(),
+			rules.NewFixedAEADNonceRule(),
+		} {
 		typed, ok := rule.(rules.TypesRule)
 		if !ok {
 			t.Fatalf("%s is not a types rule", rule.Metadata().ID)

@@ -74,19 +74,22 @@ func (timingUnsafeMACCompareRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 		return nil, nil
 	}
 	body := enclosingFunctionBody(ctx.Syntax(), node)
-	if body == nil || !isMACValue(ctx.Info(), body, left, 0) && !isMACValue(ctx.Info(), body, right, 0) {
+	if body == nil ||
+		!isMACValue(ctx.Info(), body, left, 0) && !isMACValue(ctx.Info(), body, right, 0) {
 		return nil, nil
 	}
 	range_, err := ctx.Range(node)
 	if err != nil {
 		return nil, err
 	}
-	return []Finding{{
-		MessageKey: "timing-unsafe-mac-compare",
-		Message: "an HMAC is compared in variable time, which leaks how many bytes matched",
-		Range: range_,
-		Help: "compare with hmac.Equal or subtle.ConstantTimeCompare",
-	}}, nil
+	return []Finding{
+		{
+			MessageKey: "timing-unsafe-mac-compare",
+			Message: "an HMAC is compared in variable time, which leaks how many bytes matched",
+			Range: range_,
+			Help: "compare with hmac.Equal or subtle.ConstantTimeCompare",
+		},
+	}, nil
 }
 
 // isMACValue reports whether expression is the Sum of an HMAC created in
@@ -98,7 +101,7 @@ func isMACValue(info *types.Info, body *ast.BlockStmt, expression ast.Expr, dept
 	switch current := ast.Unparen(expression).(type) {
 	case *ast.CallExpr:
 		if info.Types[current.Fun].IsType() && len(current.Args) == 1 {
-			return isMACValue(info, body, current.Args[0], depth+1)
+			return isMACValue(info, body, current.Args[0], depth + 1)
 		}
 		selector, ok := ast.Unparen(current.Fun).(*ast.SelectorExpr)
 		if !ok {
@@ -106,15 +109,26 @@ func isMACValue(info *types.Info, body *ast.BlockStmt, expression ast.Expr, dept
 		}
 		if selector.Sel.Name == "Sum" {
 			base, ok := ast.Unparen(selector.X).(*ast.Ident)
-			return ok && assignedFrom(info, body, info.Uses[base], func(value ast.Expr) bool {
-				call, ok := ast.Unparen(value).(*ast.CallExpr)
-				if !ok {
-					return false
-				}
-				function, _ := typeutil.Callee(info, call).(*types.Func)
-				return function != nil && function.Pkg() != nil &&
-					function.Pkg().Path() == "crypto/hmac" && function.Name() == "New"
-			})
+			return ok &&
+				assignedFrom(
+					info,
+					body,
+					info.Uses[base],
+					func(value ast.Expr) bool {
+						call, ok := ast.Unparen(value).(*ast.CallExpr)
+						if !ok {
+							return false
+						}
+						function, _ := typeutil.Callee(
+							info,
+							call,
+						).(*types.Func)
+						return function != nil &&
+							function.Pkg() != nil &&
+							function.Pkg().Path() == "crypto/hmac" &&
+							function.Name() == "New"
+					},
+				)
 		}
 		function, _ := typeutil.Callee(info, current).(*types.Func)
 		if function == nil || function.Pkg() == nil || len(current.Args) != 1 {
@@ -123,62 +137,77 @@ func isMACValue(info *types.Info, body *ast.BlockStmt, expression ast.Expr, dept
 		switch function.Pkg().Path() {
 		case "encoding/hex", "encoding/base64", "encoding/base32":
 			if strings.HasPrefix(function.Name(), "EncodeToString") {
-				return isMACValue(info, body, current.Args[0], depth+1)
+				return isMACValue(info, body, current.Args[0], depth + 1)
 			}
 		}
 	case *ast.Ident:
 		object := info.Uses[current]
-		return assignedFrom(info, body, object, func(value ast.Expr) bool {
-			return isMACValue(info, body, value, depth+1)
-		})
+		return assignedFrom(
+			info,
+			body,
+			object,
+			func(value ast.Expr) bool {
+				return isMACValue(info, body, value, depth + 1)
+			},
+		)
 	}
 	return false
 }
 
 // assignedFrom reports whether object is a local variable of body that is
 // assigned at least once, with every single-value assignment matching.
-func assignedFrom(info *types.Info, body *ast.BlockStmt, object types.Object, matches func(ast.Expr) bool) bool {
+func assignedFrom(
+	info *types.Info,
+	body *ast.BlockStmt,
+	object types.Object,
+	matches func(ast.Expr) bool,
+) bool {
 	variable, ok := object.(*types.Var)
 	if !ok || variable.Pos() < body.Pos() || variable.Pos() > body.End() {
 		return false
 	}
 	assigned := false
 	all := true
-	ast.Inspect(body, func(node ast.Node) bool {
-		switch statement := node.(type) {
-		case *ast.AssignStmt:
-			for index, target := range statement.Lhs {
-				identifier, ok := ast.Unparen(target).(*ast.Ident)
-				if !ok || info.ObjectOf(identifier) != object {
-					continue
-				}
-				assigned = true
-				var value ast.Expr
-				if len(statement.Lhs) == len(statement.Rhs) {
-					value = statement.Rhs[index]
-				} else if len(statement.Rhs) == 1 && index == 0 {
-					value = statement.Rhs[0]
-				}
-				if value == nil || statement.Tok != token.ASSIGN && statement.Tok != token.DEFINE ||
-					!matches(value) {
-					all = false
-				}
-			}
-		case *ast.ValueSpec:
-			for index, name := range statement.Names {
-				if info.Defs[name] != object {
-					continue
-				}
-				if len(statement.Values) == len(statement.Names) {
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch statement := node.(type) {
+			case *ast.AssignStmt:
+				for index, target := range statement.Lhs {
+					identifier, ok := ast.Unparen(target).(*ast.Ident)
+					if !ok || info.ObjectOf(identifier) != object {
+						continue
+					}
 					assigned = true
-					if !matches(statement.Values[index]) {
+					var value ast.Expr
+					if len(statement.Lhs) == len(statement.Rhs) {
+						value = statement.Rhs[index]
+					} else if len(statement.Rhs) == 1 && index == 0 {
+						value = statement.Rhs[0]
+					}
+					if value == nil ||
+						statement.Tok != token.ASSIGN &&
+							statement.Tok != token.DEFINE ||
+						!matches(value) {
 						all = false
 					}
 				}
+			case *ast.ValueSpec:
+				for index, name := range statement.Names {
+					if info.Defs[name] != object {
+						continue
+					}
+					if len(statement.Values) == len(statement.Names) {
+						assigned = true
+						if !matches(statement.Values[index]) {
+							all = false
+						}
+					}
+				}
 			}
-		}
-		return true
-	})
+			return true
+		},
+	)
 	return assigned && all
 }
 
@@ -214,8 +243,15 @@ func (timingUnsafeSecretCompareRule) Metadata() Metadata {
 }
 
 var secretNameWords = map[string]bool{
-	"token": true, "secret": true, "password": true, "passwd": true,
-	"signature": true, "hmac": true, "mac": true, "csrf": true, "otp": true,
+	"token": true,
+	"secret": true,
+	"password": true,
+	"passwd": true,
+	"signature": true,
+	"hmac": true,
+	"mac": true,
+	"csrf": true,
+	"otp": true,
 	"apikey": true,
 }
 
@@ -230,8 +266,11 @@ func (timingUnsafeSecretCompareRule) RunTypes(ctx *TypesContext, node ast.Node) 
 	}
 	info := ctx.Info()
 	left, right, ok := comparedOperands(info, node)
-	if !ok || info.Types[ast.Unparen(left)].Value != nil || info.Types[ast.Unparen(right)].Value != nil ||
-		info.Types[ast.Unparen(left)].IsNil() || info.Types[ast.Unparen(right)].IsNil() {
+	if !ok ||
+		info.Types[ast.Unparen(left)].Value != nil ||
+		info.Types[ast.Unparen(right)].Value != nil ||
+		info.Types[ast.Unparen(left)].IsNil() ||
+		info.Types[ast.Unparen(right)].IsNil() {
 		return nil, nil
 	}
 	if !isSecretOperand(info, left) && !isSecretOperand(info, right) {
@@ -245,17 +284,20 @@ func (timingUnsafeSecretCompareRule) RunTypes(ctx *TypesContext, node ast.Node) 
 	if err != nil {
 		return nil, err
 	}
-	return []Finding{{
-		MessageKey: "timing-unsafe-secret-compare",
-		Message: "a value named like a secret is compared in variable time, which leaks how many bytes matched",
-		Range: range_,
-		Help: "compare with subtle.ConstantTimeCompare or hmac.Equal",
-	}}, nil
+	return []Finding{
+		{
+			MessageKey: "timing-unsafe-secret-compare",
+			Message: "a value named like a secret is compared in variable time, which leaks how many bytes matched",
+			Range: range_,
+			Help: "compare with subtle.ConstantTimeCompare or hmac.Equal",
+		},
+	}, nil
 }
 
 func isSecretOperand(info *types.Info, expression ast.Expr) bool {
 	expression = ast.Unparen(expression)
-	if call, ok := expression.(*ast.CallExpr); ok && info.Types[call.Fun].IsType() && len(call.Args) == 1 {
+	if call, ok := expression.(*ast.CallExpr);
+		ok && info.Types[call.Fun].IsType() && len(call.Args) == 1 {
 		expression = ast.Unparen(call.Args[0])
 	}
 	type_ := info.TypeOf(expression)
@@ -278,7 +320,7 @@ func isSecretOperand(info *types.Info, expression ast.Expr) bool {
 		if secretNameWords[word] {
 			return true
 		}
-		if word == "api" && index+1 < len(words) && words[index+1] == "key" {
+		if word == "api" && index + 1 < len(words) && words[index + 1] == "key" {
 			return true
 		}
 	}
@@ -305,9 +347,9 @@ func nameWords(name string) []string {
 			continue
 		}
 		if index > start && unicode.IsUpper(current) {
-			previousLower := unicode.IsLower(runes[index-1])
-			nextLower := index+1 < len(runes) && unicode.IsLower(runes[index+1])
-			if previousLower || unicode.IsUpper(runes[index-1]) && nextLower {
+			previousLower := unicode.IsLower(runes[index - 1])
+			nextLower := index + 1 < len(runes) && unicode.IsLower(runes[index + 1])
+			if previousLower || unicode.IsUpper(runes[index - 1]) && nextLower {
 				flush(index)
 			}
 		}
@@ -347,7 +389,9 @@ func (fixedAEADNonceRule) Metadata() Metadata {
 func (fixedAEADNonceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	call, ok := node.(*ast.CallExpr)
 	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("fixed-aead-nonce requires a call expression and type information")
+		return nil, fmt.Errorf(
+			"fixed-aead-nonce requires a call expression and type information",
+		)
 	}
 	if isTestSourceFile(ctx) || len(call.Args) != 4 {
 		return nil, nil
@@ -362,7 +406,9 @@ func (fixedAEADNonceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding,
 		return nil, nil
 	}
 	named, _ := types.Unalias(selection.Recv()).(*types.Named)
-	if named == nil || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != "crypto/cipher" ||
+	if named == nil ||
+		named.Obj().Pkg() == nil ||
+		named.Obj().Pkg().Path() != "crypto/cipher" ||
 		named.Obj().Name() != "AEAD" {
 		return nil, nil
 	}
@@ -374,12 +420,14 @@ func (fixedAEADNonceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding,
 	if err != nil {
 		return nil, err
 	}
-	return []Finding{{
-		MessageKey: "fixed-aead-nonce",
-		Message: "the AEAD nonce is the same for every message, which breaks the encryption's secrecy and integrity",
-		Range: range_,
-		Help: "fill a fresh nonce from crypto/rand for every Seal, or use a counter that never repeats under the key",
-	}}, nil
+	return []Finding{
+		{
+			MessageKey: "fixed-aead-nonce",
+			Message: "the AEAD nonce is the same for every message, which breaks the encryption's secrecy and integrity",
+			Range: range_,
+			Help: "fill a fresh nonce from crypto/rand for every Seal, or use a counter that never repeats under the key",
+		},
+	}, nil
 }
 
 func fixedNonce(info *types.Info, body *ast.BlockStmt, seal *ast.CallExpr, nonce ast.Expr) bool {
@@ -387,7 +435,8 @@ func fixedNonce(info *types.Info, body *ast.BlockStmt, seal *ast.CallExpr, nonce
 	case *ast.CompositeLit:
 		return true
 	case *ast.CallExpr:
-		return info.Types[current.Fun].IsType() && len(current.Args) == 1 &&
+		return info.Types[current.Fun].IsType() &&
+			len(current.Args) == 1 &&
 			info.Types[current.Args[0]].Value != nil
 	case *ast.Ident:
 		variable, ok := info.Uses[current].(*types.Var)
@@ -400,17 +449,23 @@ func fixedNonce(info *types.Info, body *ast.BlockStmt, seal *ast.CallExpr, nonce
 		if body == nil {
 			return false
 		}
-		return assignedFrom(info, body, variable, func(value ast.Expr) bool {
-			switch value := ast.Unparen(value).(type) {
-			case *ast.CompositeLit:
-				return true
-			case *ast.CallExpr:
-				identifier, ok := ast.Unparen(value.Fun).(*ast.Ident)
-				builtin, isBuiltin := info.Uses[identifier].(*types.Builtin)
-				return ok && isBuiltin && builtin.Name() == "make"
-			}
-			return false
-		}) && !nonceFilled(info, body, seal, variable)
+		return assignedFrom(
+			info,
+			body,
+			variable,
+			func(value ast.Expr) bool {
+				switch value := ast.Unparen(value).(type) {
+				case *ast.CompositeLit:
+					return true
+				case *ast.CallExpr:
+					identifier, ok := ast.Unparen(value.Fun).(*ast.Ident)
+					builtin, isBuiltin := info.Uses[identifier].(*types.Builtin)
+					return ok && isBuiltin && builtin.Name() == "make"
+				}
+				return false
+			},
+		) &&
+			!nonceFilled(info, body, seal, variable)
 	}
 	return false
 }
@@ -421,52 +476,62 @@ func fixedNonce(info *types.Info, body *ast.BlockStmt, seal *ast.CallExpr, nonce
 func nonceFilled(info *types.Info, body *ast.BlockStmt, seal *ast.CallExpr, nonce *types.Var) bool {
 	refers := func(expression ast.Expr) bool {
 		found := false
-		ast.Inspect(expression, func(node ast.Node) bool {
-			if identifier, ok := node.(*ast.Ident); ok && info.Uses[identifier] == nonce {
-				found = true
-			}
-			return !found
-		})
+		ast.Inspect(
+			expression,
+			func(node ast.Node) bool {
+				if identifier, ok := node.(*ast.Ident);
+					ok && info.Uses[identifier] == nonce {
+					found = true
+				}
+				return !found
+			},
+		)
 		return found
 	}
 	filled := false
-	ast.Inspect(body, func(node ast.Node) bool {
-		if filled {
-			return false
-		}
-		switch current := node.(type) {
-		case *ast.CallExpr:
-			if current == seal || info.Types[current.Fun].IsType() {
-				return true
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if filled {
+				return false
 			}
-			if identifier, ok := ast.Unparen(current.Fun).(*ast.Ident); ok {
-				if builtin, ok := info.Uses[identifier].(*types.Builtin); ok && builtin.Name() != "copy" {
+			switch current := node.(type) {
+			case *ast.CallExpr:
+				if current == seal || info.Types[current.Fun].IsType() {
+					return true
+				}
+				if identifier, ok := ast.Unparen(current.Fun).(*ast.Ident); ok {
+					if builtin, ok := info.Uses[identifier].(*types.Builtin);
+						ok && builtin.Name() != "copy" {
+						return true
+					}
+				}
+				for _, argument := range current.Args {
+					if refers(argument) {
+						filled = true
+					}
+				}
+			case *ast.AssignStmt:
+				for _, target := range current.Lhs {
+					if index, ok := ast.Unparen(target).(*ast.IndexExpr);
+						ok && refers(index.X) {
+						filled = true
+					}
+				}
+				for _, value := range current.Rhs {
+					if slice, ok := ast.Unparen(value).(*ast.SliceExpr);
+						ok && refers(slice.X) {
+						filled = true
+					}
+				}
+			case *ast.RangeStmt:
+				if current.Value == nil && refers(current.X) {
 					return true
 				}
 			}
-			for _, argument := range current.Args {
-				if refers(argument) {
-					filled = true
-				}
-			}
-		case *ast.AssignStmt:
-			for _, target := range current.Lhs {
-				if index, ok := ast.Unparen(target).(*ast.IndexExpr); ok && refers(index.X) {
-					filled = true
-				}
-			}
-			for _, value := range current.Rhs {
-				if slice, ok := ast.Unparen(value).(*ast.SliceExpr); ok && refers(slice.X) {
-					filled = true
-				}
-			}
-		case *ast.RangeStmt:
-			if current.Value == nil && refers(current.X) {
-				return true
-			}
-		}
-		return true
-	})
+			return true
+		},
+	)
 	return filled
 }
 
@@ -487,12 +552,15 @@ func derivesFrom(info *types.Info, body *ast.BlockStmt, expression, other ast.Ex
 	}
 	mentions := func(node ast.Node) bool {
 		found := false
-		ast.Inspect(node, func(inner ast.Node) bool {
-			if name, ok := inner.(*ast.Ident); ok && info.Uses[name] == target {
-				found = true
-			}
-			return !found
-		})
+		ast.Inspect(
+			node,
+			func(inner ast.Node) bool {
+				if name, ok := inner.(*ast.Ident); ok && info.Uses[name] == target {
+					found = true
+				}
+				return !found
+			},
+		)
 		return found
 	}
 	if mentions(expression) {
@@ -502,33 +570,40 @@ func derivesFrom(info *types.Info, body *ast.BlockStmt, expression, other ast.Ex
 		return false
 	}
 	found := false
-	ast.Inspect(expression, func(node ast.Node) bool {
-		name, ok := node.(*ast.Ident)
-		if !ok || found {
-			return !found
-		}
-		variable, ok := info.Uses[name].(*types.Var)
-		if !ok || variable == target {
-			return true
-		}
-		ast.Inspect(body, func(inner ast.Node) bool {
-			assignment, ok := inner.(*ast.AssignStmt)
+	ast.Inspect(
+		expression,
+		func(node ast.Node) bool {
+			name, ok := node.(*ast.Ident)
 			if !ok || found {
 				return !found
 			}
-			for _, left := range assignment.Lhs {
-				if assigned, ok := ast.Unparen(left).(*ast.Ident); ok && info.ObjectOf(assigned) == variable {
-					for _, value := range assignment.Rhs {
-						if mentions(value) {
-							found = true
+			variable, ok := info.Uses[name].(*types.Var)
+			if !ok || variable == target {
+				return true
+			}
+			ast.Inspect(
+				body,
+				func(inner ast.Node) bool {
+					assignment, ok := inner.(*ast.AssignStmt)
+					if !ok || found {
+						return !found
+					}
+					for _, left := range assignment.Lhs {
+						if assigned, ok := ast.Unparen(left).(*ast.Ident);
+							ok && info.ObjectOf(assigned) == variable {
+							for _, value := range assignment.Rhs {
+								if mentions(value) {
+									found = true
+								}
+							}
 						}
 					}
-				}
-			}
+					return !found
+				},
+			)
 			return !found
-		})
-		return !found
-	})
+		},
+	)
 	return found
 }
 
@@ -540,17 +615,22 @@ func containsExpression(info *types.Info, expression ast.Expr, selector *ast.Sel
 		return false
 	}
 	found := false
-	ast.Inspect(expression, func(node ast.Node) bool {
-		candidate, ok := node.(*ast.SelectorExpr)
-		if !ok || found {
+	ast.Inspect(
+		expression,
+		func(node ast.Node) bool {
+			candidate, ok := node.(*ast.SelectorExpr)
+			if !ok || found {
+				return !found
+			}
+			candidateBase, ok := ast.Unparen(candidate.X).(*ast.Ident)
+			if ok &&
+				candidate != selector &&
+				candidate.Sel.Name == selector.Sel.Name &&
+				info.Uses[candidateBase] == info.Uses[base] {
+				found = true
+			}
 			return !found
-		}
-		candidateBase, ok := ast.Unparen(candidate.X).(*ast.Ident)
-		if ok && candidate != selector && candidate.Sel.Name == selector.Sel.Name &&
-			info.Uses[candidateBase] == info.Uses[base] {
-			found = true
-		}
-		return !found
-	})
+		},
+	)
 	return found
 }
