@@ -19,7 +19,8 @@ reports those calls in packages configured as domain code.
 ## Existing Coverage
 
 `api/forbidden-call` reports direct calls to configured package functions
-outside its `allowed-packages`. It resolves aliases and dot imports through
+from every caller package except those its `allowed-packages` lists by
+exact import path. It resolves aliases and dot imports through
 type information and never analyzes test files. `[[lint.overrides]]` sets a
 rule's severity by path, and later entries win.
 
@@ -57,9 +58,10 @@ Every report is a direct wall-clock read in a path the team marked as
 domain code, which is the defect. The recipe has two documented gaps:
 
 - the path overrides scope every `forbidden-apis` entry, not only the
-  clock functions; a team that forbids other APIs everywhere lists the
-  packages that may read the clock in `allowed-packages` instead, which
-  takes exact import paths; and
+  clock functions; a team that forbids other APIs everywhere leaves the
+  overrides out and lists, in each entry's `allowed-packages`, the caller
+  packages that may read the clock. Those are exact import paths, and a
+  trailing `/...` matches nothing, so every such package is listed; and
 - a reference that passes `time.Now` without calling it, such as a
   default clock field, is not reported. In domain code that reference is
   the injection point itself, so this does not hide the defect the
