@@ -72,7 +72,8 @@ var staticcheckRules = map[string][]string{
 	"SA1030": {"invalid-strconv-argument"},
 	"SA1031": {"overlapping-encoder-slices"},
 	"SA1032": {"errors-is-arguments"},
-	"SA2002": {"goroutine-test-termination"},
+	"SA2002": {"goroutine-test-termination", "testing-goroutine-call"},
+	"SA2003": {"deferred-lock"},
 	"SA3001": {"benchmark-n-assignment"},
 	"SA4000": {"identical-operands"},
 	"SA4001": {"ineffective-copy"},
@@ -95,7 +96,8 @@ var staticcheckRules = map[string][]string{
 	"SA4030": {"invalid-random-bound"},
 	"SA4032": {"impossible-platform-comparison"},
 	"SA5000": {"nil-map-write"},
-	"SA5001": {"defer-before-error-check"},
+	"SA5001": {"defer-before-error-check", "http-response-before-error"},
+	"SA5003": {"defer-in-infinite-loop"},
 	"SA5004": {"busy-select-loop"},
 	"SA5005": {"finalizer-captures-object"},
 	"SA5007": {"infinite-recursion"},
@@ -173,7 +175,8 @@ func staticcheckRuleIDs(list string, known map[string]struct{}) []string {
 // directives through ast.CommentMap.
 func staticcheckNodeLines(file *source.File) map[int]int {
 	starts := make(map[int]int)
-	// A loaded source file always parses, so the view cannot fail.
+	// A source file that does not parse has no comment map and produces no
+	// rule diagnostics, so its directives have nothing to suppress.
 	_ = file.ReadSyntaxView(
 		func(fileSet *token.FileSet, syntax *ast.File) error {
 			for node, groups := range

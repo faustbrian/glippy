@@ -505,7 +505,8 @@ The matcher MUST require the normalized source path and exact source digest
 that produced the index, and MUST reject invalid or out-of-bounds diagnostic
 ranges. When multiple same-rule directives match one diagnostic, the first
 source-ordered directive MUST own it. Application MUST preserve diagnostic
-order and MUST report every valid directive that owns no diagnostic as unused.
+order and MUST report every valid `//glippy:` or `//gox:` directive that owns
+no diagnostic as unused.
 
 Staticcheck's `//lint:ignore CHECKS reason` and
 `//lint:file-ignore CHECKS reason` MUST also be honoured for compatibility.

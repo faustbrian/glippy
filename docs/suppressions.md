@@ -99,8 +99,10 @@ When more than one same-rule directive could own a diagnostic, the first valid
 directive in source order owns it. Other matching directives remain unused
 unless they suppress a different diagnostic.
 
-Glippy reports every valid suppression that owns no diagnostic as unused. This
-makes obsolete and redundant waivers visible in `lint` and `check` output.
+Glippy reports every valid `//glippy:` suppression that owns no diagnostic as
+unused. This makes obsolete and redundant waivers visible in `lint` and
+`check` output. [Staticcheck directives](#staticcheck-directives) are never
+reported as unused.
 
 ## Reasons
 
@@ -174,10 +176,16 @@ a reason is reported as malformed.
 Glippy never reports a Staticcheck directive as an unused suppression. A
 Glippy rule can be narrower than the check it ports, report at another
 position, or not be selected, so a waiver that Staticcheck still needs can
-own nothing in Glippy. Staticcheck itself still reports its unmatched ignores.
+own nothing in Glippy. Staticcheck reports its own unmatched ignores while it
+still runs.
 To have Glippy report an unused waiver, rewrite it as a `//glippy:` directive,
 which is also part of the formatter's ownership check; Staticcheck directives
 are not.
+
+A `//lint:ignore U1000` hides only the `unused-identifier` diagnostic on its
+line. In Staticcheck it also makes the waived declaration a root, so what only
+that declaration uses is not reported; Glippy still reports those and they
+need their own waivers.
 
 | Staticcheck check | Glippy rules |
 | --- | --- |
@@ -206,7 +214,8 @@ are not.
 | SA1030 | [`invalid-strconv-argument`](lint-rules.md#invalid-strconv-argument) |
 | SA1031 | [`overlapping-encoder-slices`](lint-rules.md#overlapping-encoder-slices) |
 | SA1032 | [`errors-is-arguments`](lint-rules.md#errors-is-arguments) |
-| SA2002 | [`goroutine-test-termination`](lint-rules.md#goroutine-test-termination) |
+| SA2002 | [`goroutine-test-termination`](lint-rules.md#goroutine-test-termination), [`testing-goroutine-call`](lint-rules.md#testing-goroutine-call) |
+| SA2003 | [`deferred-lock`](lint-rules.md#deferred-lock) |
 | SA3001 | [`benchmark-n-assignment`](lint-rules.md#benchmark-n-assignment) |
 | SA4000 | [`identical-operands`](lint-rules.md#identical-operands) |
 | SA4001 | [`ineffective-copy`](lint-rules.md#ineffective-copy) |
@@ -229,7 +238,8 @@ are not.
 | SA4030 | [`invalid-random-bound`](lint-rules.md#invalid-random-bound) |
 | SA4032 | [`impossible-platform-comparison`](lint-rules.md#impossible-platform-comparison) |
 | SA5000 | [`nil-map-write`](lint-rules.md#nil-map-write) |
-| SA5001 | [`defer-before-error-check`](lint-rules.md#defer-before-error-check) |
+| SA5001 | [`defer-before-error-check`](lint-rules.md#defer-before-error-check), [`http-response-before-error`](lint-rules.md#http-response-before-error) |
+| SA5003 | [`defer-in-infinite-loop`](lint-rules.md#defer-in-infinite-loop) |
 | SA5004 | [`busy-select-loop`](lint-rules.md#busy-select-loop) |
 | SA5005 | [`finalizer-captures-object`](lint-rules.md#finalizer-captures-object) |
 | SA5007 | [`infinite-recursion`](lint-rules.md#infinite-recursion) |
