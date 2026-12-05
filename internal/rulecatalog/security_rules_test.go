@@ -49,6 +49,23 @@ func declared() tls.Config {
 	config.InsecureSkipVerify, config.ServerName = true, "example.com"
 	return config
 }
+
+type endpoints struct{ client, server *tls.Config }
+
+func otherConfigVerified(e *endpoints, check func(tls.ConnectionState) error) {
+	e.client.InsecureSkipVerify = true
+	e.server.VerifyConnection = check
+}
+
+type embedded struct{ *tls.Config }
+
+func promoted(c embedded) {
+	c.InsecureSkipVerify = true
+}
+
+func both(a, b *tls.Config) {
+	a.InsecureSkipVerify, b.InsecureSkipVerify = true, true
+}
 `
 	result := runSecurityRule(
 		t,
@@ -65,9 +82,13 @@ func declared() tls.Config {
 			"InsecureSkipVerify: true",
 			"InsecureSkipVerify: !false",
 			"InsecureSkipVerify: true",
-			"w.tls.InsecureSkipVerify = true",
+			"w.tls.InsecureSkipVerify",
 			"InsecureSkipVerify: true",
-			"config.InsecureSkipVerify, config.ServerName = true, \"example.com\"",
+			"config.InsecureSkipVerify",
+			"e.client.InsecureSkipVerify",
+			"c.InsecureSkipVerify",
+			"a.InsecureSkipVerify",
+			"b.InsecureSkipVerify",
 		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
@@ -123,6 +144,32 @@ func assignedWithVerification(check func(tls.ConnectionState) error) *tls.Config
 	return config
 }
 
+func literalThenVerifier(pin func([][]byte, [][]*x509.Certificate) error) *tls.Config {
+	cfg := &tls.Config{InsecureSkipVerify: true}
+	cfg.VerifyPeerCertificate = pin
+	return cfg
+}
+
+func verifierLiteralThenSkip(check func(tls.ConnectionState) error) *tls.Config {
+	var cfg = &tls.Config{VerifyConnection: check}
+	cfg.InsecureSkipVerify = true
+	return cfg
+}
+
+type holder struct{ tls *tls.Config }
+
+func fieldBound(h *holder, check func(tls.ConnectionState) error) {
+	h.tls = &tls.Config{InsecureSkipVerify: true}
+	h.tls.VerifyConnection = check
+}
+
+type pinned struct{ *tls.Config }
+
+func promotedVerified(p pinned, check func(tls.ConnectionState) error) {
+	p.InsecureSkipVerify = true
+	p.VerifyConnection = check
+}
+
 func otherType() options {
 	value := options{InsecureSkipVerify: true}
 	value.InsecureSkipVerify = true
@@ -172,6 +219,7 @@ func change(path string, file *operating.File, root *operating.Root) {
 	_ = file.Chmod(0o602)
 	_ = root.Chmod("name", fs.FileMode(0o1777))
 	_ = operating.Chmod(path, 0o750|0o002)
+	_ = operating.Chmod("app.conf", operating.ModeSticky|0o666)
 }
 `
 	result := runSecurityRule(t, "world-writable-chmod", map[string]string{"sample.go": input})
@@ -181,7 +229,14 @@ func change(path string, file *operating.File, root *operating.Root) {
 		result,
 		"world-writable-chmod",
 		"world-writable-mode",
-		[]string{"0o777", "shared", "0o602", "fs.FileMode(0o1777)", "0o750|0o002"},
+		[]string{
+			"0o777",
+			"shared",
+			"0o602",
+			"fs.FileMode(0o1777)",
+			"0o750|0o002",
+			"operating.ModeSticky|0o666",
+		},
 	)
 	want := []string{
 		"mode 0o777 lets every user write to the file",
@@ -189,6 +244,7 @@ func change(path string, file *operating.File, root *operating.Root) {
 		"mode 0o602 lets every user write to the file",
 		"mode 0o1777 lets every user write to the file",
 		"mode 0o752 lets every user write to the file",
+		"mode 0o666 lets every user write to the file",
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message != want[index] ||
@@ -241,10 +297,14 @@ func TestPermissiveFileModeReportsWideModes(t *testing.T) {
 
 	input := `package sample
 
-import "os"
+import (
+	"io/ioutil"
+	"os"
+)
 
 func write(path string, root *os.Root, file *os.File) {
 	_ = os.WriteFile(path, nil, 0o644)
+	_ = ioutil.WriteFile(path, nil, 0o640)
 	_, _ = os.OpenFile(path, os.O_CREATE, 0o640)
 	_ = os.Chmod(path, 0o710)
 	_ = file.Chmod(0o666)
@@ -260,8 +320,9 @@ func write(path string, root *os.Root, file *os.File) {
 	}{
 		{"permissive-file-mode", "0o644", "file mode 0o644 grants more than 0o600"},
 		{"permissive-file-mode", "0o640", "file mode 0o640 grants more than 0o600"},
-		{"permissive-file-mode", "0o710", "file mode 0o710 grants more than 0o600"},
-		{"permissive-file-mode", "0o666", "file mode 0o666 grants more than 0o600"},
+		{"permissive-file-mode", "0o640", "file mode 0o640 grants more than 0o600"},
+		{"permissive-mode", "0o710", "mode 0o710 grants more than 0o600"},
+		{"permissive-mode", "0o666", "mode 0o666 grants more than 0o600"},
 		{
 			"permissive-directory-mode",
 			"0o755",
@@ -317,6 +378,8 @@ func write(path string, mode os.FileMode) {
 	_ = os.Chmod(path, mode)
 	_, _ = os.Create(path)
 	_, _ = os.CreateTemp("", "x")
+	_, _ = os.OpenFile(path, os.O_RDONLY, 0o644)
+	_, _ = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o644)
 }
 `,
 			"sample_test.go": "package sample\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestWrite(t *testing.T) { _ = os.WriteFile(\"x\", nil, 0o644) }\n",
@@ -375,25 +438,25 @@ func TestSecurityRuleMetadata(t *testing.T) {
 			{
 				"world-writable-chmod",
 				[]rules.NodeKind{rules.NodeCallExpr},
-				4,
+				5,
 				rules.PresetSuspicious,
 			},
 			{
 				"permissive-file-mode",
 				[]rules.NodeKind{rules.NodeCallExpr},
-				4,
+				7,
 				rules.PresetRestriction,
 			},
 			{
 				"sql-value-interpolation",
 				[]rules.NodeKind{rules.NodeCallExpr},
-				5,
+				6,
 				rules.PresetSuspicious,
 			},
 			{
 				"math-rand-token",
 				[]rules.NodeKind{rules.NodeIndexExpr},
-				4,
+				5,
 				rules.PresetSuspicious,
 			},
 		} {

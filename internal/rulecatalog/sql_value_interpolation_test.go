@@ -294,3 +294,89 @@ func TestFixture(t *testing.T) {
 		}
 	}
 }
+
+func TestSQLValueInterpolationAcceptsPlaceholderLists(t *testing.T) {
+	t.Parallel()
+
+	result := runSQLValueInterpolation(
+		t,
+		map[string]string{
+			"sample.go": `package sample
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func questions(db *sql.DB, ids []any) {
+	_, _ = db.Query("SELECT id FROM t WHERE id IN ("+strings.Repeat("?,", len(ids)-1)+"?)", ids...)
+}
+
+func dollars(ctx context.Context, conn *pgx.Conn, ids []any) {
+	placeholders := make([]string, 0, len(ids))
+	for index := range ids {
+		placeholders = append(placeholders, fmt.Sprintf("$%d", index+1))
+	}
+	_, _ = conn.Query(ctx, fmt.Sprintf("SELECT id FROM t WHERE id IN (%s)", strings.Join(placeholders, ",")), ids...)
+}
+
+func concatenated(ctx context.Context, conn *pgx.Conn, ids []any) {
+	placeholders := make([]string, len(ids))
+	for index := range ids {
+		placeholders[index] = "$" + strconv.Itoa(index+1)
+	}
+	_, _ = conn.Exec(ctx, "DELETE FROM t WHERE id IN ("+strings.Join(placeholders, ", ")+")", ids...)
+}
+`,
+		},
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("placeholder lists = %#v", file.Diagnostics)
+		}
+	}
+}
+
+func TestSQLValueInterpolationReportsUnsafeJoinsOnceAndKeepsLongChains(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type filter struct{ Names []string; A, B, C, D, E, Name string }
+
+func joined(ctx context.Context, conn *pgx.Conn, f filter) {
+	_, _ = conn.Query(ctx, "SELECT id FROM t WHERE name IN ("+strings.Join(f.Names, ",")+")")
+}
+
+func reused(ctx context.Context, conn *pgx.Conn, f filter) {
+	query := "SELECT id FROM t WHERE name = '" + f.Name + "'"
+	_, _ = conn.Query(ctx, query)
+	_, _ = conn.Exec(ctx, query)
+}
+
+func long(ctx context.Context, conn *pgx.Conn, f filter) {
+	_, _ = conn.Query(ctx, "SELECT " + f.A + ", " + f.B + ", " + f.C + ", " + f.D + " FROM t WHERE x = '" + f.E + "'")
+}
+`
+	result := runSQLValueInterpolation(t, map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-value-interpolation",
+		"sql-value-interpolation",
+		[]string{"strings.Join(f.Names, \",\")", "f.Name", "f.E"},
+	)
+}

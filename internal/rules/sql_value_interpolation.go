@@ -27,8 +27,9 @@ func (sqlValueInterpolationRule) Metadata() Metadata {
 		[]NodeKind{NodeCallExpr},
 		[]string{
 			"Query, QueryContext, QueryRow, QueryRowContext, Exec, ExecContext, Prepare, and PrepareContext on database/sql DB, Tx, and Conn, Query, QueryRow, Exec, and Prepare on pgx v5 Conn and Tx and pgxpool Pool, Conn, and Tx, and pgx Batch.Queue are recognized; wrappers and other libraries are not.",
-			"The query is followed through +, fmt.Sprintf, and a local variable assigned with =, :=, and += in the same function, in source order; strings.Builder, helper functions, and assignments in other functions are not followed.",
-			"Operands that are not strings, %d and other numeric verbs, strconv results, pgx Identifier.Sanitize results, and lib/pq QuoteLiteral and QuoteIdentifier results are not reported. A string operand after = that names an identifier, as in SET search_path = schema, is reported.",
+			"The query is followed through +, fmt.Sprintf, and a local variable assigned with =, :=, and += in the same function, in source order; strings.Builder, helper functions, and assignments in other functions are not followed. A Sprintf format with explicit argument indexes such as %[1]s or a * width is kept whole as one operand rather than split.",
+			"A value built into a variable that several queries in one function use is reported once, at the first query.",
+			"Operands that are not strings, %d and other numeric verbs, strconv results, pgx Identifier.Sanitize results, lib/pq QuoteLiteral and QuoteIdentifier results, strings.Repeat of a constant, and strings.Join with a constant separator of a local slice whose every element is placeholder text, such as \"$\" + strconv.Itoa(i), are not reported. A string operand after = that names an identifier, as in SET search_path = schema, is reported.",
 			"Test files are not reported, because tests build DDL fixtures such as CREATE ROLE ... PASSWORD, which PostgreSQL does not accept as parameters.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -68,7 +69,9 @@ func (sqlValueInterpolationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 			text.WriteString(fragment.text)
 			continue
 		}
-		if builder.safeHole(fragment) || !sqlValuePosition(text.String()) {
+		if builder.safeHole(fragment) ||
+			!sqlValuePosition(text.String()) ||
+			builder.reportedEarlier(fragment.hole) {
 			text.WriteString("x")
 			continue
 		}
@@ -198,10 +201,11 @@ func (b sqlFragmentBuilder) fragments(
 	switch current := expression.(type) {
 	case *ast.BinaryExpr:
 		if current.Op == token.ADD && isStringType(b.info.TypeOf(current)) {
-			return append(
-				b.fragments(current.X, depth + 1, partial),
-				b.fragments(current.Y, depth + 1, partial)...,
-			)
+			result := make([]sqlFragment, 0)
+			for _, operand := range flattenConcatenation(current) {
+				result = append(result, b.fragments(operand, depth + 1, partial)...)
+			}
+			return result
 		}
 	case *ast.CallExpr:
 		if format, arguments, ok := b.sprintf(current); ok {
@@ -429,6 +433,15 @@ func (b sqlFragmentBuilder) safeHole(fragment sqlFragment) bool {
 		return false
 	}
 	switch function.Pkg().Path() {
+	case "strings":
+		switch function.Name() {
+		case "Repeat":
+			return len(call.Args) == 2 && b.info.Types[call.Args[0]].Value != nil
+		case "Join":
+			return len(call.Args) == 2 &&
+				b.info.Types[call.Args[1]].Value != nil &&
+				b.placeholderList(call.Args[0])
+		}
 	case "strconv":
 		return strings.HasPrefix(function.Name(), "Format") || function.Name() == "Itoa"
 	case "github.com/jackc/pgx/v5":
@@ -488,4 +501,138 @@ func isSQLWordByte(character byte) bool {
 		character >= 'A' && character <= 'Z' ||
 		character >= 'a' && character <= 'z' ||
 		character >= '0' && character <= '9'
+}
+
+// flattenConcatenation returns the operands of a + chain in order, without
+// recursion, so a long chain keeps its quote state.
+func flattenConcatenation(expression *ast.BinaryExpr) []ast.Expr {
+	operands := make([]ast.Expr, 0, 8)
+	stack := []ast.Expr{expression}
+	for len(stack) > 0 {
+		current := ast.Unparen(stack[len(stack) - 1])
+		stack = stack[:len(stack) - 1]
+		if binary, ok := current.(*ast.BinaryExpr); ok && binary.Op == token.ADD {
+			stack = append(stack, binary.Y, binary.X)
+			continue
+		}
+		operands = append(operands, current)
+	}
+	return operands
+}
+
+// placeholderList reports whether a slice passed to strings.Join holds only
+// placeholder text: every element assigned or appended in the function is
+// constant or built only from safe operands, such as "$" + strconv.Itoa(i)
+// or fmt.Sprintf("$%d", i).
+func (b sqlFragmentBuilder) placeholderList(expression ast.Expr) bool {
+	identifier, ok := ast.Unparen(expression).(*ast.Ident)
+	if !ok || b.body == nil {
+		return false
+	}
+	variable, _ := b.info.Uses[identifier].(*types.Var)
+	if variable == nil || variable.Pos() < b.body.Pos() || variable.Pos() > b.body.End() {
+		return false
+	}
+	safe := func(element ast.Expr) bool {
+		for _, fragment := range b.fragments(element, 0, nil) {
+			if fragment.hole != nil && !b.safeHole(fragment) {
+				return false
+			}
+		}
+		return true
+	}
+	elements := 0
+	all := true
+	ast.Inspect(
+		b.body,
+		func(node ast.Node) bool {
+			assignment, ok := node.(*ast.AssignStmt)
+			if !ok || !all {
+				return all
+			}
+			for index, target := range assignment.Lhs {
+				var value ast.Expr
+				if len(assignment.Lhs) == len(assignment.Rhs) {
+					value = ast.Unparen(assignment.Rhs[index])
+				}
+				switch current := ast.Unparen(target).(type) {
+				case *ast.Ident:
+					if b.info.ObjectOf(current) != variable {
+						continue
+					}
+					switch value := value.(type) {
+					case *ast.CallExpr:
+						builtin, _ := b.
+							info.
+							Uses[sqlCalleeIdentifier(
+							value.Fun,
+						)].(*types.Builtin)
+						switch {
+						case builtin != nil && builtin.Name() == "make":
+						case builtin != nil &&
+							builtin.Name() == "append" &&
+							len(value.Args) > 0:
+							for _, element := range value.Args[1:] {
+								elements++
+								all = all && safe(element)
+							}
+						default:
+							all = false
+						}
+					case *ast.CompositeLit:
+						for _, element := range value.Elts {
+							elements++
+							all = all && safe(element)
+						}
+					default:
+						all = false
+					}
+				case *ast.IndexExpr:
+					if base, ok := ast.Unparen(current.X).(*ast.Ident);
+						ok && b.info.Uses[base] == variable {
+						elements++
+						all = all && value != nil && safe(value)
+					}
+				}
+			}
+			return all
+		},
+	)
+	return all && elements > 0
+}
+
+func sqlCalleeIdentifier(expression ast.Expr) *ast.Ident {
+	identifier, _ := ast.Unparen(expression).(*ast.Ident)
+	return identifier
+}
+
+// reportedEarlier reports whether a hole outside the current call, built
+// into a variable, is also reached by an earlier query call in the same
+// function, which reports it instead.
+func (b sqlFragmentBuilder) reportedEarlier(hole ast.Expr) bool {
+	if b.body == nil || hole.Pos() >= b.call.Pos() && hole.End() <= b.call.End() {
+		return false
+	}
+	found := false
+	ast.Inspect(
+		b.body,
+		func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if found || !ok || call.Pos() >= b.call.Pos() {
+				return !found && (node == nil || node.Pos() < b.call.Pos())
+			}
+			query := sqlQueryArgument(b.info, call)
+			if query == nil {
+				return true
+			}
+			earlier := sqlFragmentBuilder{info: b.info, body: b.body, call: call}
+			for _, fragment := range earlier.fragments(query, 0, nil) {
+				if fragment.hole == hole {
+					found = true
+				}
+			}
+			return !found
+		},
+	)
+	return found
 }

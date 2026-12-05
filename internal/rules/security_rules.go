@@ -63,7 +63,7 @@ func (tlsInsecureSkipVerifyRule) Metadata() Metadata {
 		[]NodeKind{NodeCompositeLit, NodeAssignStmt},
 		[]string{
 			"Only the constant true is reported; a value read from configuration or a flag is a deliberate choice and is not reported.",
-			"A tls.Config literal that also sets VerifyConnection or VerifyPeerCertificate is not reported, nor an assignment when the same function also assigns one of them on the same variable.",
+			"A tls.Config that the same function gives a non-nil VerifyConnection or VerifyPeerCertificate is not reported, whether either setting is made in the literal or by assigning the field. The config is identified by the variable or field chain the literal is bound to with =, :=, or var, or the chain the field is assigned through; a config passed through a call, a slice, or a map is not matched.",
 			"Test files are not reported, because tests commonly talk to httptest servers with self-signed certificates.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -112,22 +112,32 @@ func (tlsInsecureSkipVerifyRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 				}
 			}
 		}
-		if skip != nil {
-			reported = append(reported, skip)
+		if skip == nil {
+			return nil, nil
 		}
+		body := enclosingFunctionBody(ctx.Syntax(), node)
+		if key := boundConfigKey(info, body, node);
+			key != "" && setsVerifier(info, body, key) {
+			return nil, nil
+		}
+		reported = append(reported, skip)
 	case *ast.AssignStmt:
 		if node.Tok != token.ASSIGN || len(node.Lhs) != len(node.Rhs) {
 			return nil, nil
 		}
+		body := enclosingFunctionBody(ctx.Syntax(), node)
 		for index, target := range node.Lhs {
 			selector, ok := ast.Unparen(target).(*ast.SelectorExpr)
 			if !ok ||
 				!isTLSConfigField(info, selector, "InsecureSkipVerify") ||
-				!isConstantTrue(info, node.Rhs[index]) ||
-				assignsCustomVerification(ctx, node, selector) {
+				!isConstantTrue(info, node.Rhs[index]) {
 				continue
 			}
-			reported = append(reported, node)
+			if key := fieldConfigKey(info, selector);
+				key != "" && setsVerifier(info, body, key) {
+				continue
+			}
+			reported = append(reported, target)
 		}
 	default:
 		return nil, fmt.Errorf("tls-insecure-skip-verify does not handle %T", node)
@@ -175,26 +185,121 @@ func isTLSConfigField(info *types.Info, selector *ast.SelectorExpr, name string)
 		return false
 	}
 	field, _ := selection.Obj().(*types.Var)
-	return field != nil &&
-		field.Pkg() != nil &&
-		field.Pkg().Path() == "crypto/tls" &&
-		isTLSConfigType(selection.Recv())
-}
-
-// assignsCustomVerification reports whether the function holding assignment
-// also assigns a non-nil VerifyConnection or VerifyPeerCertificate through
-// the same variable as selector.
-func assignsCustomVerification(
-	ctx *TypesContext,
-	assignment *ast.AssignStmt,
-	selector *ast.SelectorExpr,
-) bool {
-	info := ctx.Info()
-	base := rootIdentifierObject(info, selector.X)
-	if base == nil {
+	if field == nil || field.Pkg() == nil || field.Pkg().Path() != "crypto/tls" {
 		return false
 	}
-	body := enclosingFunctionBody(ctx.Syntax(), assignment)
+	config, _ := field.Pkg().Scope().Lookup("Config").(*types.TypeName)
+	if config == nil {
+		return false
+	}
+	structure, _ := config.Type().Underlying().(*types.Struct)
+	if structure == nil {
+		return false
+	}
+	for index := range structure.NumFields() {
+		if structure.Field(index) == field {
+			return true
+		}
+	}
+	return false
+}
+
+// configKey names the variable or field chain an expression such as
+// config, s.client.TLS, or (*config) refers to, by object identity, or ""
+// when the expression is not such a chain.
+func configKey(info *types.Info, expression ast.Expr) string {
+	switch current := ast.Unparen(expression).(type) {
+	case *ast.Ident:
+		object := info.ObjectOf(current)
+		if object == nil {
+			return ""
+		}
+		return fmt.Sprintf("%p", object)
+	case *ast.StarExpr:
+		return configKey(info, current.X)
+	case *ast.UnaryExpr:
+		if current.Op == token.AND {
+			return configKey(info, current.X)
+		}
+	case *ast.SelectorExpr:
+		selection := info.Selections[current]
+		if selection == nil || selection.Kind() != types.FieldVal {
+			return ""
+		}
+		base := configKey(info, current.X)
+		if base == "" {
+			return ""
+		}
+		return fmt.Sprintf("%s.%v", base, selection.Index())
+	}
+	return ""
+}
+
+// fieldConfigKey names the tls.Config that a field selector such as
+// c.tls.InsecureSkipVerify or a promoted c.InsecureSkipVerify belongs to.
+func fieldConfigKey(info *types.Info, selector *ast.SelectorExpr) string {
+	selection := info.Selections[selector]
+	base := configKey(info, selector.X)
+	if selection == nil || base == "" {
+		return ""
+	}
+	index := selection.Index()
+	if len(index) == 1 {
+		return base
+	}
+	return fmt.Sprintf("%s.%v", base, index[:len(index) - 1])
+}
+
+// boundConfigKey names the chain a tls.Config literal is assigned to with
+// =, :=, or var, through an optional &, or "" when it is not bound.
+func boundConfigKey(info *types.Info, body *ast.BlockStmt, literal *ast.CompositeLit) string {
+	if body == nil {
+		return ""
+	}
+	matches := func(value ast.Expr) bool {
+		value = ast.Unparen(value)
+		if unary, ok := value.(*ast.UnaryExpr); ok && unary.Op == token.AND {
+			value = ast.Unparen(unary.X)
+		}
+		return value == literal
+	}
+	key := ""
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if key != "" {
+				return false
+			}
+			switch current := node.(type) {
+			case *ast.AssignStmt:
+				if len(current.Lhs) != len(current.Rhs) {
+					return true
+				}
+				for index, value := range current.Rhs {
+					if matches(value) {
+						key = configKey(info, current.Lhs[index])
+					}
+				}
+			case *ast.ValueSpec:
+				if len(current.Names) != len(current.Values) {
+					return true
+				}
+				for index, value := range current.Values {
+					if matches(value) {
+						key = configKey(info, current.Names[index])
+					}
+				}
+			}
+			return key == ""
+		},
+	)
+	return key
+}
+
+// setsVerifier reports whether body gives the tls.Config named by key a
+// non-nil VerifyConnection or VerifyPeerCertificate, by assigning the field
+// or by binding a literal that sets it.
+func setsVerifier(info *types.Info, body *ast.BlockStmt, key string) bool {
 	if body == nil {
 		return false
 	}
@@ -202,22 +307,36 @@ func assignsCustomVerification(
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
-			other, ok := node.(*ast.AssignStmt)
-			if found ||
-				!ok ||
-				other.Tok != token.ASSIGN ||
-				len(other.Lhs) != len(other.Rhs) {
-				return !found
+			if found {
+				return false
 			}
-			for index, target := range other.Lhs {
-				field, ok := ast.Unparen(target).(*ast.SelectorExpr)
-				if !ok ||
-					isNilIdentifier(info, other.Rhs[index]) ||
-					rootIdentifierObject(info, field.X) != base {
-					continue
+			switch current := node.(type) {
+			case *ast.AssignStmt:
+				if len(current.Lhs) != len(current.Rhs) {
+					return true
 				}
-				if isTLSConfigField(info, field, "VerifyConnection") ||
-					isTLSConfigField(info, field, "VerifyPeerCertificate") {
+				for index, target := range current.Lhs {
+					field, ok := ast.Unparen(target).(*ast.SelectorExpr)
+					if ok &&
+						!isNilIdentifier(info, current.Rhs[index]) &&
+						(isTLSConfigField(
+							info,
+							field,
+							"VerifyConnection",
+						) ||
+							isTLSConfigField(
+								info,
+								field,
+								"VerifyPeerCertificate",
+							)) &&
+						fieldConfigKey(info, field) == key {
+						found = true
+					}
+				}
+			case *ast.CompositeLit:
+				if isTLSConfigType(info.TypeOf(current)) &&
+					literalSetsVerifier(info, current) &&
+					boundConfigKey(info, body, current) == key {
 					found = true
 				}
 			}
@@ -227,21 +346,20 @@ func assignsCustomVerification(
 	return found
 }
 
-// rootIdentifierObject returns the object of the identifier an expression
-// such as config, config.TLS, or (*config).TLS starts from.
-func rootIdentifierObject(info *types.Info, expression ast.Expr) types.Object {
-	for {
-		switch current := ast.Unparen(expression).(type) {
-		case *ast.Ident:
-			return info.ObjectOf(current)
-		case *ast.SelectorExpr:
-			expression = current.X
-		case *ast.StarExpr:
-			expression = current.X
-		default:
-			return nil
+func literalSetsVerifier(info *types.Info, literal *ast.CompositeLit) bool {
+	for _, element := range literal.Elts {
+		pair, ok := element.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		key, ok := pair.Key.(*ast.Ident)
+		if ok &&
+			(key.Name == "VerifyConnection" || key.Name == "VerifyPeerCertificate") &&
+			!isNilIdentifier(info, pair.Value) {
+			return true
 		}
 	}
+	return false
 }
 
 // enclosingFunctionBody returns the body of the innermost function
@@ -287,7 +405,8 @@ func (worldWritableChmodRule) Metadata() Metadata {
 		[]NodeKind{NodeCallExpr},
 		[]string{
 			"Only os.Chmod, (*os.File).Chmod, and (*os.Root).Chmod with a constant mode are reported; a mode computed at run time is not.",
-			"A mode with os.ModeSticky set, as for a shared scratch directory, is not reported. The octal 0o1000 bit is not os.ModeSticky and os.Chmod ignores it, so 0o1777 is reported.",
+			"A mode with os.ModeSticky and the others-execute bit set, as for a shared scratch directory, is not reported; os.ModeSticky|0o666 on a file is. The octal 0o1000 bit is not os.ModeSticky and os.Chmod ignores it, so 0o1777 is reported.",
+			"The opt-in permissive-file-mode also reports these calls, because a world-writable mode is wider than 0o600; enabling both reports such a call twice.",
 			"Test files are not reported, because tests reproduce shared mounts such as a writable Kubernetes emptyDir.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -333,7 +452,7 @@ func (worldWritableChmodRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		return nil, nil
 	}
 	mode, exact := constant.Uint64Val(constant.ToInt(value))
-	if !exact || mode & 0o002 == 0 || mode & uint64(1 << 20) != 0 {
+	if !exact || mode & 0o002 == 0 || mode & uint64(1 << 20) != 0 && mode & 0o001 != 0 {
 		return nil, nil
 	}
 	range_, err := ctx.Range(argument)
@@ -369,7 +488,10 @@ func (permissiveFileModeRule) Metadata() Metadata {
 		"Some deployments require every file a service writes to be readable only by its owner, so that another process or user on the host cannot read keys, exports, or temporary data. This restriction rule reports file creation and permission changes whose constant mode grants group or other users more than 0o600 allows for a file or 0o750 for a directory, the thresholds gosec uses for G301, G302, and G306. Go's own convention passes 0o666 and 0o777 and lets the umask narrow them, so the rule is opt-in for code that does not rely on the umask.",
 		[]NodeKind{NodeCallExpr},
 		[]string{
-			"os.WriteFile, os.OpenFile, os.Chmod, (*os.File).Chmod, and the matching (*os.Root) methods are checked against 0o600; os.Mkdir, os.MkdirAll, and the matching (*os.Root) methods against 0o750. os.Create and os.CreateTemp take no mode and are not reported.",
+			"os.WriteFile, io/ioutil.WriteFile, os.OpenFile, os.Chmod, (*os.File).Chmod, and the matching (*os.Root) methods are checked against 0o600; os.Mkdir, os.MkdirAll, and the matching (*os.Root) methods against 0o750. os.Create and os.CreateTemp take no mode and are not reported.",
+			"Chmod cannot tell a file from a directory, so it is held to 0o600 like a file; a directory that needs 0o750 needs a suppression.",
+			"OpenFile with a constant flag that lacks os.O_CREATE is not reported, because the mode is used only when the file is created.",
+			"world-writable-chmod also reports a Chmod whose mode has the others-write bit; enabling both reports such a call twice.",
 			"Only group and other bits are compared, so an owner-only mode such as 0o700 for an executable is not reported. Only constant modes are reported, and the umask is not taken into account.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
@@ -404,11 +526,23 @@ func (permissiveFileModeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 	}
 	info := ctx.Info()
 	function, _ := typeutil.Callee(info, call).(*types.Func)
-	if function == nil || function.Pkg() == nil || function.Pkg().Path() != "os" {
+	if function == nil || function.Pkg() == nil {
+		return nil, nil
+	}
+	switch function.Pkg().Path() {
+	case "os":
+	case "io/ioutil":
+		if function.Name() != "WriteFile" {
+			return nil, nil
+		}
+	default:
 		return nil, nil
 	}
 	limit, found := permissiveFileModeLimits[function.Name()]
 	if !found {
+		return nil, nil
+	}
+	if function.Name() == "OpenFile" && !mayCreate(info, function, call) {
 		return nil, nil
 	}
 	signature, _ := function.Type().(*types.Signature)
@@ -434,15 +568,18 @@ func (permissiveFileModeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 	if err != nil {
 		return nil, err
 	}
-	kind := "file"
-	if limit == 0o750 {
-		kind = "directory"
+	key, kind := "permissive-file-mode", "file mode"
+	switch {
+	case limit == 0o750:
+		key, kind = "permissive-directory-mode", "directory mode"
+	case function.Name() == "Chmod":
+		key, kind = "permissive-mode", "mode"
 	}
 	return []Finding{
 		{
-			MessageKey: "permissive-" + kind + "-mode",
+			MessageKey: key,
 			Message: fmt.Sprintf(
-				"%s mode 0o%o grants more than 0o%o",
+				"%s 0o%o grants more than 0o%o",
 				kind,
 				mode & 0o777,
 				limit,
@@ -451,4 +588,21 @@ func (permissiveFileModeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 			Help: fmt.Sprintf("use 0o%o or narrower", limit),
 		},
 	}, nil
+}
+
+// mayCreate reports whether an OpenFile call's flag may include O_CREATE:
+// it does when the flag is not constant or has the bit set.
+func mayCreate(info *types.Info, function *types.Func, call *ast.CallExpr) bool {
+	signature, _ := function.Type().(*types.Signature)
+	if signature == nil || len(call.Args) < 2 {
+		return true
+	}
+	flag := info.Types[call.Args[len(call.Args) - 2]].Value
+	create, _ := function.Pkg().Scope().Lookup("O_CREATE").(*types.Const)
+	if flag == nil || create == nil {
+		return true
+	}
+	flagValue, flagExact := constant.Int64Val(constant.ToInt(flag))
+	createValue, createExact := constant.Int64Val(constant.ToInt(create.Val()))
+	return !flagExact || !createExact || flagValue & createValue != 0
 }

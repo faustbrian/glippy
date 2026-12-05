@@ -54,7 +54,11 @@ verbs; operands that are not strings; `strconv` results; pgx
 `Identifier.Sanitize`; a value already passed as `$1`; a splice after a
 closed literal such as `'a' AS label,`; a splice after `ORDER BY`; a query
 that is a function parameter; SQL built in a function that does not run it;
-and test files.
+placeholder lists built with `strings.Repeat("?,", n)` or with
+`strings.Join` of a local slice of `"$" + strconv.Itoa(i)` or
+`fmt.Sprintf("$%d", i)` elements; and test files. A value built into one
+variable and run by two queries is reported once, at the first query, and
+an eleven-operand `+` chain keeps its quote state.
 
 ## False-Positive Boundary
 
@@ -68,7 +72,8 @@ spliced through `strings.Builder` or a helper function is not seen.
 
 A read-only run over the 10 application modules in the monorepo and the 256
 golib modules, nested modules included, reported five findings before the
-test exemption:
+test exemption; after it, and with placeholder lists accepted, only the
+`go-migrations` finding remains:
 
 | Location | Classification |
 | --- | --- |
@@ -78,6 +83,26 @@ test exemption:
 
 Test files are exempt for that reason. No exploitable injection was found,
 so nothing is filed.
+
+## Frequency, Cost, And Dogfood
+
+The run covered Glippy itself, which is one of the golib modules, and
+reported nothing there. Eight golib modules did not load because their
+local dependencies are out of step, so they were not checked: `go-identity/apikey/postgres`, `go-identity/http/scim`,
+`go-identity/http/session`, `go-identity/oauth`, `go-identity/reference`,
+`go-identity/risk/postgres`, `go-library-tools/release/compatibility-consumer`,
+and `go-passkey`.
+
+Cost probe: on Track, the largest application module, a warm run of
+`glippy lint --only=sql-value-interpolation` took 1.2 to 1.6 seconds against 1.4 to 2.3
+seconds for `--only=yoda-condition` over the same packages, so the rule's
+cost is within run-to-run variation; package loading dominates. The rule builds fragments only for the query argument of a recognized database call, and follows each local variable through the assignments of one function.
+
+## Compiler And Go Vet Boundary
+
+The compiler and `go vet` treat SQL as an ordinary string: neither checks
+what is spliced into a query, on any supported Go version, so there is no
+overlap.
 
 ## Preset
 

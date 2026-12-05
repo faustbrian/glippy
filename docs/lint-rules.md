@@ -8902,6 +8902,8 @@ None.
   is not followed.
 - The indexed value must be a string or a slice or array of bytes or runes; picking from a slice of
   other values, such as servers for load balancing, is not reported.
+- Random bytes filled by (*math/rand.Rand).Read or math/rand/v2's (*ChaCha8).Read are not reported;
+  the package function math/rand.Read is deprecated, and deprecated-identifier-use reports it.
 - Test files are not reported, because tests often build random fixture strings.
 - Generated files and packages with type errors are excluded.
 
@@ -10943,9 +10945,15 @@ None.
 
 ### Known limitations
 
-- os.WriteFile, os.OpenFile, os.Chmod, (*os.File).Chmod, and the matching (*os.Root) methods are
-  checked against 0o600; os.Mkdir, os.MkdirAll, and the matching (*os.Root) methods against 0o750.
-  os.Create and os.CreateTemp take no mode and are not reported.
+- os.WriteFile, io/ioutil.WriteFile, os.OpenFile, os.Chmod, (*os.File).Chmod, and the matching
+  (*os.Root) methods are checked against 0o600; os.Mkdir, os.MkdirAll, and the matching (*os.Root)
+  methods against 0o750. os.Create and os.CreateTemp take no mode and are not reported.
+- Chmod cannot tell a file from a directory, so it is held to 0o600 like a file; a directory that
+  needs 0o750 needs a suppression.
+- OpenFile with a constant flag that lacks os.O_CREATE is not reported, because the mode is used
+  only when the file is created.
+- world-writable-chmod also reports a Chmod whose mode has the others-write bit; enabling both
+  reports such a call twice.
 - Only group and other bits are compared, so an owner-only mode such as 0o700 for an executable is
   not reported. Only constant modes are reported, and the umask is not taken into account.
 - Test files are not reported.
@@ -13678,10 +13686,15 @@ None.
   not.
 - The query is followed through +, fmt.Sprintf, and a local variable assigned with =, :=, and += in
   the same function, in source order; strings.Builder, helper functions, and assignments in other
-  functions are not followed.
+  functions are not followed. A Sprintf format with explicit argument indexes such as %[1]s or a *
+  width is kept whole as one operand rather than split.
+- A value built into a variable that several queries in one function use is reported once, at the
+  first query.
 - Operands that are not strings, %d and other numeric verbs, strconv results, pgx
-  Identifier.Sanitize results, and lib/pq QuoteLiteral and QuoteIdentifier results are not reported.
-  A string operand after = that names an identifier, as in SET search_path = schema, is reported.
+  Identifier.Sanitize results, lib/pq QuoteLiteral and QuoteIdentifier results, strings.Repeat of a
+  constant, and strings.Join with a constant separator of a local slice whose every element is
+  placeholder text, such as "$" + strconv.Itoa(i), are not reported. A string operand after = that
+  names an identifier, as in SET search_path = schema, is reported.
 - Test files are not reported, because tests build DDL fixtures such as CREATE ROLE ... PASSWORD,
   which PostgreSQL does not accept as parameters.
 - Generated files and packages with type errors are excluded.
@@ -15056,8 +15069,11 @@ None.
 
 - Only the constant true is reported; a value read from configuration or a flag is a deliberate
   choice and is not reported.
-- A tls.Config literal that also sets VerifyConnection or VerifyPeerCertificate is not reported, nor
-  an assignment when the same function also assigns one of them on the same variable.
+- A tls.Config that the same function gives a non-nil VerifyConnection or VerifyPeerCertificate is
+  not reported, whether either setting is made in the literal or by assigning the field. The config
+  is identified by the variable or field chain the literal is bound to with =, :=, or var, or the
+  chain the field is assigned through; a config passed through a call, a slice, or a map is not
+  matched.
 - Test files are not reported, because tests commonly talk to httptest servers with self-signed
   certificates.
 - Generated files and packages with type errors are excluded.
@@ -16770,8 +16786,11 @@ None.
 
 - Only os.Chmod, (*os.File).Chmod, and (*os.Root).Chmod with a constant mode are reported; a mode
   computed at run time is not.
-- A mode with os.ModeSticky set, as for a shared scratch directory, is not reported. The octal
-  0o1000 bit is not os.ModeSticky and os.Chmod ignores it, so 0o1777 is reported.
+- A mode with os.ModeSticky and the others-execute bit set, as for a shared scratch directory, is
+  not reported; os.ModeSticky|0o666 on a file is. The octal 0o1000 bit is not os.ModeSticky and
+  os.Chmod ignores it, so 0o1777 is reported.
+- The opt-in permissive-file-mode also reports these calls, because a world-writable mode is wider
+  than 0o600; enabling both reports such a call twice.
 - Test files are not reported, because tests reproduce shared mounts such as a writable Kubernetes
   emptyDir.
 - Generated files and packages with type errors are excluded.

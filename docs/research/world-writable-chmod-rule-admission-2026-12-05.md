@@ -41,7 +41,13 @@ change or replace the file.
 Each has a fixture: modes without the others-write bit such as `0o644` and
 `0o770`; modes computed at run time, such as `info.Mode().Perm() &^ 0o222`;
 `os.ModeSticky|0o777`, the shared scratch directory pattern; the creation
-calls above; a `Chmod` method on another type; and test files.
+calls above; a `Chmod` method on another type; and test files. The sticky
+exemption needs the others-execute bit, so `os.ModeSticky|0o666` on a file
+such as `app.conf` is reported.
+
+The opt-in `permissive-file-mode` reports the same calls, because a
+world-writable mode is wider than `0o600`; a project that enables it gets
+two findings for such a call, and both rules say so in their limitations.
 
 The octal `0o1000` bit is not `os.ModeSticky`, and `os.Chmod` drops it, so
 `0o1777` is world-writable without the sticky bit and is reported.
