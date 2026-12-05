@@ -18,6 +18,7 @@ func TestTLSInsecureSkipVerifyReportsConstantTrue(t *testing.T) {
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"net/http"
 )
 
@@ -66,6 +67,94 @@ func promoted(c embedded) {
 func both(a, b *tls.Config) {
 	a.InsecureSkipVerify, b.InsecureSkipVerify = true, true
 }
+
+func switched(pinned bool, pin func([][]byte, [][]*x509.Certificate) error) *tls.Config {
+	var cfg *tls.Config
+	switch {
+	case pinned:
+		cfg = &tls.Config{InsecureSkipVerify: !false, VerifyPeerCertificate: pin}
+	default:
+		cfg = &tls.Config{InsecureSkipVerify: true}
+	}
+	return cfg
+}
+
+func rebound(check func(tls.ConnectionState) error) *tls.Config {
+	cfg := &tls.Config{VerifyConnection: check}
+	cfg = &tls.Config{InsecureSkipVerify: true}
+	return cfg
+}
+
+func verifierFirst(a, other *tls.Config, check func(tls.ConnectionState) error) {
+	a.VerifyConnection = check
+	a = other
+	a.InsecureSkipVerify = true
+}
+
+type host struct{ tls *tls.Config }
+
+func prefixRebound(h, other *host, check func(tls.ConnectionState) error) {
+	h.tls.VerifyConnection = check
+	h = other
+	h.tls.InsecureSkipVerify = true
+}
+
+func copiedFirst(check func(tls.ConnectionState) error) (tls.Config, tls.Config) {
+	base := tls.Config{InsecureSkipVerify: true}
+	clone := base
+	base.VerifyConnection = check
+	return base, clone
+}
+
+type inner struct{ *tls.Config }
+
+type outer struct{ inner }
+
+func twoLevels(o outer) {
+	o.InsecureSkipVerify = true
+}
+
+type outerPinned struct{ innerPinned }
+
+type innerPinned struct{ *tls.Config }
+
+type pinned struct{ *tls.Config }
+
+type holder struct{ tls *tls.Config }
+
+func assignedWithVerification(check func(tls.ConnectionState) error) *tls.Config {
+	config := &tls.Config{}
+	config.InsecureSkipVerify = true
+	config.VerifyConnection = check
+	return config
+}
+
+func literalThenVerifier(pin func([][]byte, [][]*x509.Certificate) error) *tls.Config {
+	cfg := &tls.Config{InsecureSkipVerify: true}
+	cfg.VerifyPeerCertificate = pin
+	return cfg
+}
+
+func verifierLiteralThenSkip(check func(tls.ConnectionState) error) *tls.Config {
+	var cfg = &tls.Config{VerifyConnection: check}
+	cfg.InsecureSkipVerify = true
+	return cfg
+}
+
+func fieldBound(h *holder, check func(tls.ConnectionState) error) {
+	h.tls = &tls.Config{InsecureSkipVerify: true}
+	h.tls.VerifyConnection = check
+}
+
+func promotedVerified(p pinned, check func(tls.ConnectionState) error) {
+	p.InsecureSkipVerify = true
+	p.VerifyConnection = check
+}
+
+func twoLevelsVerified(o outerPinned, check func(tls.ConnectionState) error) {
+	o.InsecureSkipVerify = true
+	o.VerifyConnection = check
+}
 `
 	result := runSecurityRule(
 		t,
@@ -89,13 +178,25 @@ func both(a, b *tls.Config) {
 			"c.InsecureSkipVerify",
 			"a.InsecureSkipVerify",
 			"b.InsecureSkipVerify",
+			"InsecureSkipVerify: true",
+			"InsecureSkipVerify: true",
+			"a.InsecureSkipVerify",
+			"h.tls.InsecureSkipVerify",
+			"InsecureSkipVerify: true",
+			"o.InsecureSkipVerify",
+			"config.InsecureSkipVerify",
+			"InsecureSkipVerify: true",
+			"cfg.InsecureSkipVerify",
+			"InsecureSkipVerify: true",
+			"p.InsecureSkipVerify",
+			"o.InsecureSkipVerify",
 		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message !=
 			"TLS certificate verification is switched off, so any certificate is accepted" ||
 			diagnostic.Help !=
-				"trust the server's certificate authority through RootCAs, or verify the peer in VerifyConnection" ||
+				"trust the server's certificate authority through RootCAs, set VerifyConnection in the same tls.Config literal, or suppress with the reason" ||
 			len(diagnostic.Fixes) != 0 {
 			t.Fatalf("tls-insecure-skip-verify diagnostic = %#v", diagnostic)
 		}
@@ -135,39 +236,6 @@ func peerVerification() *tls.Config {
 		InsecureSkipVerify: true,
 		VerifyPeerCertificate: func([][]byte, [][]*x509.Certificate) error { return nil },
 	}
-}
-
-func assignedWithVerification(check func(tls.ConnectionState) error) *tls.Config {
-	config := &tls.Config{}
-	config.InsecureSkipVerify = true
-	config.VerifyConnection = check
-	return config
-}
-
-func literalThenVerifier(pin func([][]byte, [][]*x509.Certificate) error) *tls.Config {
-	cfg := &tls.Config{InsecureSkipVerify: true}
-	cfg.VerifyPeerCertificate = pin
-	return cfg
-}
-
-func verifierLiteralThenSkip(check func(tls.ConnectionState) error) *tls.Config {
-	var cfg = &tls.Config{VerifyConnection: check}
-	cfg.InsecureSkipVerify = true
-	return cfg
-}
-
-type holder struct{ tls *tls.Config }
-
-func fieldBound(h *holder, check func(tls.ConnectionState) error) {
-	h.tls = &tls.Config{InsecureSkipVerify: true}
-	h.tls.VerifyConnection = check
-}
-
-type pinned struct{ *tls.Config }
-
-func promotedVerified(p pinned, check func(tls.ConnectionState) error) {
-	p.InsecureSkipVerify = true
-	p.VerifyConnection = check
 }
 
 func otherType() options {
@@ -300,11 +368,16 @@ func TestPermissiveFileModeReportsWideModes(t *testing.T) {
 import (
 	"io/ioutil"
 	"os"
+	"syscall"
 )
+
+const createFlags = os.O_CREATE | os.O_WRONLY
 
 func write(path string, root *os.Root, file *os.File) {
 	_ = os.WriteFile(path, nil, 0o644)
 	_ = ioutil.WriteFile(path, nil, 0o640)
+	_, _ = os.OpenFile(path, createFlags, 0o660)
+	_, _ = os.OpenFile(path, syscall.O_CREAT, 0o662)
 	_, _ = os.OpenFile(path, os.O_CREATE, 0o640)
 	_ = os.Chmod(path, 0o710)
 	_ = file.Chmod(0o666)
@@ -320,6 +393,8 @@ func write(path string, root *os.Root, file *os.File) {
 	}{
 		{"permissive-file-mode", "0o644", "file mode 0o644 grants more than 0o600"},
 		{"permissive-file-mode", "0o640", "file mode 0o640 grants more than 0o600"},
+		{"permissive-file-mode", "0o660", "file mode 0o660 grants more than 0o600"},
+		{"permissive-file-mode", "0o662", "file mode 0o662 grants more than 0o600"},
 		{"permissive-file-mode", "0o640", "file mode 0o640 grants more than 0o600"},
 		{"permissive-mode", "0o710", "mode 0o710 grants more than 0o600"},
 		{"permissive-mode", "0o666", "mode 0o666 grants more than 0o600"},

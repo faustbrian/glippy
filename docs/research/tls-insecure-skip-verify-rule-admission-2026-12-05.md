@@ -31,20 +31,27 @@ Each has a fixture:
 - a value that is not constant, such as `InsecureSkipVerify: insecure` read
   from configuration, because the caller chose it;
 - the constant `false`;
-- a config that the same function gives a non-nil `VerifyConnection` or
-  `VerifyPeerCertificate`, the documented way to replace the default
-  verification with a custom one, in any combination of literal and field
-  assignment: both in one literal, a literal bound to `cfg` followed by
-  `cfg.VerifyPeerCertificate = pin`, a literal setting the verifier
-  followed by `cfg.InsecureSkipVerify = true`, a literal assigned to a field
-  such as `h.tls`, and a promoted field. The config is matched by its whole
-  variable and field chain, so `e.client.InsecureSkipVerify` with
-  `e.server.VerifyConnection` is still reported;
+- a `tls.Config` literal that sets a non-nil `VerifyConnection` or
+  `VerifyPeerCertificate` in the same literal as the skip, the documented
+  way to replace the default verification with a custom one;
 - a field named `InsecureSkipVerify` on another type; and
 - test files, where `httptest` servers with self-signed certificates are the
   normal setup.
 
-A literal that sets `VerifyConnection: nil` is still reported.
+## Why The Exemption Is Syntactic
+
+Three review cycles tried to accept a verifier that is assigned to the
+field elsewhere in the function, matching the config by its variable and
+field chain, and each found another way the check could be fooled: a skip
+set before a rebinding, a `Clone()`, branches that set the verifier on only
+one path, and configs built by constructor helpers. A data-flow proof that
+a field-assigned verifier covers the same config the skip was set on is not
+cheap or reliable enough, so the exemption is syntactic: only the
+single-literal form is accepted. Everything else is reported on purpose,
+including the field-assigned forms in either order, rebinding, switch
+branches, value copies, and promoted fields one and two embedding levels
+deep, each of which has a reported fixture. The finding's help says to set
+the verifier in the same literal, or to suppress with the reason.
 
 ## Difference From gosec
 
