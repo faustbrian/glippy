@@ -374,9 +374,25 @@ var (
 	localBgOnce   sync.Once
 	localBg       *Client
 	localBgErr    error
-	timeoutOnce   sync.Once
-	timed         *Client
-	timeoutErr    error
+	valuedOnce    sync.Once
+	valued        *Client
+	valuedErr     error
+	nestedOnce    sync.Once
+	nested        *Client
+	nestedErr     error
+	innerOnce     sync.Once
+	inner         *Client
+	innerErr      error
+	reOnce        sync.Once
+	reassigned    *Client
+	reErr         error
+	reInOnce      sync.Once
+	reIn          *Client
+	reInErr       error
+	fieldReset    lazyField
+	fieldErr      error
+	pointerReset  pointerOnce
+	pointerErr    error
 	ctxResetOnce  sync.Once
 	ctxReset      *Client
 	ctxResetErr   error
@@ -439,11 +455,79 @@ func LocalBackground(address string) (*Client, error) {
 	return localBg, localBgErr
 }
 
-func Timeout(ctx context.Context, address string) (*Client, error) {
-	timeoutOnce.Do(func() {
-		timed, timeoutErr = dialContext(context.WithValue(ctx, traceKey{}, address), address) //@ context
+func Valued(ctx context.Context, address string) (*Client, error) {
+	valuedOnce.Do(func() {
+		valued, valuedErr = dialContext(context.WithValue(ctx, traceKey{}, address), address) //@ context
 	})
-	return timed, timeoutErr
+	return valued, valuedErr
+}
+
+func NestedValue(ctx context.Context, address string) (*Client, error) {
+	nestedOnce.Do(func() {
+		nested, nestedErr = dialContext(context.WithValue(context.WithValue(ctx, traceKey{}, 1), traceKey{}, 2), address) //@ context
+	})
+	return nested, nestedErr
+}
+
+func Intermediate(address string) func(context.Context) (*Client, error) {
+	return func(ctx context.Context) (*Client, error) {
+		innerOnce.Do(func() { inner, innerErr = dialContext(ctx, address) }) //@ context
+		return inner, innerErr
+	}
+}
+
+func Reassigned(ctx context.Context, address string) (*Client, error) {
+	ctx = context.WithoutCancel(ctx)
+	reOnce.Do(func() { reassigned, reErr = dialContext(ctx, address) }) //@ plain
+	return reassigned, reErr
+}
+
+func ReassignedInside(ctx context.Context, address string) (*Client, error) {
+	reInOnce.Do(func() {
+		ctx = context.Background()
+		reIn, reInErr = dialContext(ctx, address) //@ plain
+	})
+	return reIn, reInErr
+}
+
+type lazyField struct {
+	once   sync.Once
+	client *Client
+}
+
+func FieldReset(address string) (*Client, error) {
+	fieldReset.once.Do(func() { fieldReset.client, fieldErr = dial(address) })
+	if fieldErr != nil {
+		fieldReset = lazyField{}
+	}
+	return fieldReset.client, fieldErr
+}
+
+type svc struct {
+	inner  lazyField
+	client *Client
+}
+
+var svcErr error
+
+func (s *svc) Get(address string) (*Client, error) {
+	s.inner.once.Do(func() { s.client, svcErr = dial(address) })
+	return s.client, svcErr
+}
+
+func (s *svc) Reset() { *s = svc{} }
+
+type pointerOnce struct {
+	once   *sync.Once
+	client *Client
+}
+
+func PointerReset(address string) (*Client, error) {
+	pointerReset.once.Do(func() { pointerReset.client, pointerErr = dial(address) })
+	if pointerErr != nil {
+		pointerReset.once = new(sync.Once)
+	}
+	return pointerReset.client, pointerErr
 }
 
 func ContextReset(ctx context.Context, address string) (*Client, error) {

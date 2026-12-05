@@ -66,18 +66,18 @@ func onceCachedLimitations(narrow bool) []string {
 		"Only function literals passed directly to sync.Once.Do are inspected; a named function or method value is not followed, and sync.OnceValue and sync.OnceValues are out of scope because their cached error is explicit.",
 		"Only initialization is reported: one call whose results are stored in an error variable and in at least one other variable or field. A finalization such as a Close that keeps only its error, which callers are meant to see again, is not reported.",
 		"The error variable must outlive the function that calls Do and live at least as long as the Once value's root, as a package variable or one captured from an outer function, and be read outside the literal in the same file; an error stored through a field or a pointer is not followed.",
-		"A file that resets the Once value, as in once = sync.Once{} or *o = sync.Once{}, retries after a failure, so its Do calls are not reported.",
+		"A file that resets the Once value, as in once = sync.Once{}, *o = sync.Once{}, s.once = new(sync.Once), or by replacing a value that holds it, such as l = lazy{} or *s = svc{}, retries after a failure, so its Do calls are not reported.",
 		"Test files are skipped, because a cached fixture error only affects the test run.",
 	}
 	if narrow {
 		return append(
 			limitations,
-			"Only a cached call that passes the context of the function calling Do is reported: one of its parameters, directly or through a context.With function that derives a cancellable context from it. A detached context, such as context.Background, context.TODO or context.WithoutCancel, and a context stored in a package variable or field are left to once-cached-error.",
+			"Only a cached call that passes the context of the function calling Do is reported: one of its parameters, directly or through an inline context.WithValue of it, that neither the function nor the literal reassigns. A derived context held in a local, such as dialCtx from dialCtx, cancel := context.WithTimeout(ctx, d), a detached context, such as context.Background, context.TODO or context.WithoutCancel, and a context stored in a package variable or field are left to once-cached-error.",
 		)
 	}
 	return append(
 		limitations,
-		"A cached call that passes the caller's context, a parameter of the function calling Do or a cancellable context derived from it, is reported by once-cached-context-error instead.",
+		"A cached call that passes the caller's context, a parameter of the function calling Do or an inline context.WithValue of it, is reported by once-cached-context-error instead.",
 		"A failure that cannot be transient, such as parsing embedded data, is still reported when its error is cached this way, and needs a reasoned suppression.",
 	)
 }
@@ -430,12 +430,18 @@ func syncOnceResets(info *types.Info, file *ast.File) map[types.Object]bool {
 				return true
 			}
 			for _, target := range assign.Lhs {
-				if !syncOnceHeld(info.TypeOf(target), make(map[types.Type]bool)) {
+				kind := info.TypeOf(target)
+				pointer, _ := types.Unalias(kind).(*types.Pointer)
+				newOnce := pointer != nil && syncOnceValue(pointer.Elem())
+				if !newOnce && !syncOnceHeld(kind, make(map[types.Type]bool)) {
 					continue
 				}
 				if key := syncOnceKey(info, target); key != nil {
 					reset[key] = true
 				}
+				// Replacing a value that holds a Once resets every Once it
+				// holds, so mark each field on the way to one.
+				syncOnceFields(kind, reset, make(map[types.Type]bool))
 			}
 			return true
 		},
@@ -449,6 +455,26 @@ func syncOnceValue(type_ types.Type) bool {
 		named.Obj().Pkg() != nil &&
 		named.Obj().Pkg().Path() == "sync" &&
 		named.Obj().Name() == "Once"
+}
+
+// syncOnceFields marks every struct field on a path from the type to a
+// sync.Once it holds by value.
+func syncOnceFields(type_ types.Type, marked map[types.Object]bool, seen map[types.Type]bool) {
+	if type_ == nil || seen[type_] {
+		return
+	}
+	seen[type_] = true
+	structure, ok := type_.Underlying().(*types.Struct)
+	if !ok {
+		return
+	}
+	for index := range structure.NumFields() {
+		field := structure.Field(index)
+		if syncOnceHeld(field.Type(), make(map[types.Type]bool)) {
+			marked[fieldOrigin(field)] = true
+			syncOnceFields(field.Type(), marked, seen)
+		}
+	}
 }
 
 // syncOnceHeld reports whether a value of the type is a sync.Once or holds
@@ -495,10 +521,11 @@ func syncOncePromotedField(info *types.Info, call *ast.CallExpr) types.Object {
 }
 
 // syncOnceCallerContext reports whether a call passes the context of the
-// function that calls Do: one of its parameters, directly or through a
-// context.With function that derives a cancellable context from it. A
-// detached context, such as context.Background or context.WithoutCancel, or
-// a context stored elsewhere is not the caller's.
+// function that calls Do: one of its parameters that neither that function
+// nor the literal reassigns, directly or through an inline
+// context.WithValue. A detached context, such as context.Background or
+// context.WithoutCancel, a context held in a local, or a context stored
+// elsewhere is not the caller's.
 func syncOnceCallerContext(info *types.Info, call *ast.CallExpr, enclosing ast.Node) bool {
 	var signature *ast.FuncType
 	switch function := enclosing.(type) {
@@ -516,14 +543,35 @@ func syncOnceCallerContext(info *types.Info, call *ast.CallExpr, enclosing ast.N
 			parameters[info.Defs[name]] = true
 		}
 	}
+	// A parameter reassigned anywhere in the function, as in
+	// ctx = context.WithoutCancel(ctx), may no longer be the caller's.
+	ast.Inspect(
+		enclosing,
+		func(node ast.Node) bool {
+			if assign, ok := node.(*ast.AssignStmt); ok {
+				for _, target := range assign.Lhs {
+					if identifier, ok := ast.Unparen(target).(*ast.Ident); ok {
+						delete(parameters, info.Uses[identifier])
+					}
+				}
+			}
+			return true
+		},
+	)
 	var callers func(ast.Expr) bool
 	callers = func(expression ast.Expr) bool {
 		switch value := ast.Unparen(expression).(type) {
 		case *ast.Ident:
 			return parameters[info.Uses[value]] && isContextType(info.TypeOf(value))
 		case *ast.CallExpr:
-			return len(value.Args) != 0 &&
-				derivesCancelableContext(info, value) &&
+			selector, _ := ast.Unparen(value.Fun).(*ast.SelectorExpr)
+			return selector != nil &&
+				len(value.Args) != 0 &&
+				exactPackageFunction(
+					info.Uses[selector.Sel],
+					"context",
+					"WithValue",
+				) &&
 				callers(value.Args[0])
 		}
 		return false

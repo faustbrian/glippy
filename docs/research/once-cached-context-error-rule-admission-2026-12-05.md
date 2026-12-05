@@ -32,8 +32,11 @@ two rules.
 
 The contract is `once-cached-error`'s, restricted to a cached call that
 passes the caller's context. That is a parameter of the function that calls
-`Do`, passed directly or through a `context.With` function that derives a
-cancellable context from it, such as `context.WithValue(ctx, key, v)`.
+`Do`, passed directly or through an inline `context.WithValue(ctx, key, v)`,
+nested or not, that neither that function nor the literal reassigns. A
+derived context held in a local, such as `dialCtx` from
+`dialCtx, cancel := context.WithTimeout(ctx, d)`, stays with
+`once-cached-error`.
 Each of these must also hold:
 
 - one call's results are assigned to an `error` variable and at least one
@@ -50,10 +53,17 @@ Each has a fixture and is left to `once-cached-error`:
 
 - `context.Background()`, directly or through a local variable;
 - `context.WithoutCancel(ctx)`;
+- a parameter reassigned before `Do`, as in
+  `ctx = context.WithoutCancel(ctx)`, or inside the literal, as in
+  `ctx = context.Background()`;
 - a context in a package variable;
 - a context in a struct field, `h.ctx`;
 - a context a constructor captured, used from a closure that calls `Do`
   and doesn't take the context itself.
+
+The positive fixtures cover a nested `context.WithValue` and a context
+parameter of a function literal between the declaration and the call to
+`Do`.
 
 Neither rule reports a context call whose Once the file resets, or whose
 error is a local of the calling function.

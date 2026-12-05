@@ -40,9 +40,12 @@ or field, the value being initialized. It reports the error target when:
 
 A file that assigns a new value to the Once, as in `once = sync.Once{}`,
 `*o = sync.Once{}` or `s.once = sync.Once{}`, retries after a failure, so
-its `Do` calls are skipped, and so is a Do whose holding struct the file
-replaces, such as `l = lazy{}` or `l.Once = sync.Once{}` for a promoted
-`Do`. Test files are skipped too. A cached call that passes the context of
+its `Do` calls are skipped. So is a `Do` on a Once inside a value the file
+replaces, such as `l = lazy{}`, `lf = lazyField{}` or a method's
+`*s = svc{}`: every field on the way to a Once the replaced type holds
+counts as reset. Assigning a new `*sync.Once`, as in
+`s.once = new(sync.Once)`, resets it too, and `l.Once = sync.Once{}` resets
+a promoted `Do`. Test files are skipped too. A cached call that passes the context of
 the function calling `Do` is left to the narrow form,
 `once-cached-context-error`, which has its own record; a detached or
 stored context stays here.
@@ -67,7 +70,9 @@ Each has a fixture and does not report:
   fresh for each outer call.
 - **Unread error:** an error that nothing reads outside the literal.
 - **Local error:** an error declared inside the literal.
-- **Reset Once:** a Once the file resets after a failure.
+- **Reset Once:** a Once the file resets after a failure, directly, through
+  a replaced struct variable or `*s` in a method, or by assigning a new
+  `*sync.Once`.
 - **Other Do methods:** a user type's `Do` and a `Do` through an interface.
 - **Test fixture:** a fixture cached in a `_test.go` file.
 

@@ -10548,13 +10548,16 @@ None.
 - The error variable must outlive the function that calls Do and live at least as long as the Once
   value's root, as a package variable or one captured from an outer function, and be read outside
   the literal in the same file; an error stored through a field or a pointer is not followed.
-- A file that resets the Once value, as in once = sync.Once{} or *o = sync.Once{}, retries after a
-  failure, so its Do calls are not reported.
+- A file that resets the Once value, as in once = sync.Once{}, *o = sync.Once{}, s.once =
+  new(sync.Once), or by replacing a value that holds it, such as l = lazy{} or *s = svc{}, retries
+  after a failure, so its Do calls are not reported.
 - Test files are skipped, because a cached fixture error only affects the test run.
 - Only a cached call that passes the context of the function calling Do is reported: one of its
-  parameters, directly or through a context.With function that derives a cancellable context from
-  it. A detached context, such as context.Background, context.TODO or context.WithoutCancel, and a
-  context stored in a package variable or field are left to once-cached-error.
+  parameters, directly or through an inline context.WithValue of it, that neither the function nor
+  the literal reassigns. A derived context held in a local, such as dialCtx from dialCtx, cancel :=
+  context.WithTimeout(ctx, d), a detached context, such as context.Background, context.TODO or
+  context.WithoutCancel, and a context stored in a package variable or field are left to
+  once-cached-error.
 
 ### Example: Don't cache the first caller's cancellation
 
@@ -10631,11 +10634,12 @@ None.
 - The error variable must outlive the function that calls Do and live at least as long as the Once
   value's root, as a package variable or one captured from an outer function, and be read outside
   the literal in the same file; an error stored through a field or a pointer is not followed.
-- A file that resets the Once value, as in once = sync.Once{} or *o = sync.Once{}, retries after a
-  failure, so its Do calls are not reported.
+- A file that resets the Once value, as in once = sync.Once{}, *o = sync.Once{}, s.once =
+  new(sync.Once), or by replacing a value that holds it, such as l = lazy{} or *s = svc{}, retries
+  after a failure, so its Do calls are not reported.
 - Test files are skipped, because a cached fixture error only affects the test run.
-- A cached call that passes the caller's context, a parameter of the function calling Do or a
-  cancellable context derived from it, is reported by once-cached-context-error instead.
+- A cached call that passes the caller's context, a parameter of the function calling Do or an
+  inline context.WithValue of it, is reported by once-cached-context-error instead.
 - A failure that cannot be transient, such as parsing embedded data, is still reported when its
   error is cached this way, and needs a reasoned suppression.
 
