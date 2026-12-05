@@ -34,7 +34,7 @@ func derived(w http.ResponseWriter, r *http.Request) {
 	}()
 }
 
-func chained(r *http.Request) {
+func chained(w http.ResponseWriter, r *http.Request) {
 	base := r.Context()
 	valued := context.WithValue(base, struct{}{}, 1)
 	go record(valued, "chained")
@@ -83,15 +83,37 @@ import (
 	"time"
 )
 
+type key struct{}
+
 func record(context.Context, string) {}
 
-func detached(r *http.Request) {
+func work(*http.Request) {}
+
+func detached(w http.ResponseWriter, r *http.Request) {
 	ctx := context.WithoutCancel(r.Context())
 	go record(ctx, "detached")
+	go record(context.WithoutCancel(r.Context()), "inline")
+	timed, cancel := context.WithTimeout(r.Context(), time.Second)
+	defer cancel()
+	go record(context.WithoutCancel(timed), "derived input")
 	go record(context.Background(), "background")
 }
 
-func waited(r *http.Request) {
+func values(w http.ResponseWriter, r *http.Request) {
+	go func() {
+		_ = r.Context().Value(key{})
+		record(context.Background(), "value only")
+	}()
+	go work(r)
+}
+
+func reassigned(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	ctx = context.Background()
+	go record(ctx, "reassigned")
+}
+
+func waited(w http.ResponseWriter, r *http.Request) {
 	var group sync.WaitGroup
 	group.Add(1)
 	go func() {
@@ -101,7 +123,17 @@ func waited(r *http.Request) {
 	group.Wait()
 }
 
-func received(r *http.Request) error {
+func deferredWait(w http.ResponseWriter, r *http.Request) {
+	var group sync.WaitGroup
+	defer group.Wait()
+	group.Add(1)
+	go func() {
+		defer group.Done()
+		record(r.Context(), "deferred")
+	}()
+}
+
+func received(w http.ResponseWriter, r *http.Request) error {
 	done := make(chan error, 1)
 	go func() { record(r.Context(), "received"); done <- nil }()
 	return <-done
@@ -123,12 +155,14 @@ func middleware(next http.Handler) http.Handler {
 	})
 }
 
-func client(ctx context.Context) {
-	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://example.com", nil)
-	go record(request.Context(), "client")
+type transport struct{}
+
+func (transport) RoundTrip(r *http.Request) (*http.Response, error) {
+	go record(r.Context(), "client")
+	return nil, nil
 }
 `,
-			"sample_test.go": "package sample\n\nimport \"net/http\"\n\nfunc handle(r *http.Request) { go record(r.Context(), \"test\") }\n",
+			"sample_test.go": "package sample\n\nimport \"net/http\"\n\nfunc handle(w http.ResponseWriter, r *http.Request) { go record(r.Context(), \"test\") }\n",
 		},
 	)
 	for _, file := range result.Files {
@@ -138,15 +172,18 @@ func client(ctx context.Context) {
 	}
 }
 
-func TestRetriedRequestWithoutGetBodyReportsOneShotBodies(t *testing.T) {
+func TestRetriedRequestBodyReusedReportsDrainedBodies(t *testing.T) {
 	t.Parallel()
 
 	input := `package sample
 
 import (
+	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"os"
+	"strings"
 )
 
 func retry(client *http.Client, body io.Reader) error {
@@ -164,69 +201,115 @@ func retry(client *http.Client, body io.Reader) error {
 }
 
 func upload(transport http.RoundTripper, file *os.File, targets []string) {
-	request, _ := http.NewRequestWithContext(nil, http.MethodPut, "https://example.com", file)
+	request, _ := http.NewRequestWithContext(context.Background(), http.MethodPut, "https://example.com", file)
 	for range targets {
 		_, _ = transport.RoundTrip(request)
+	}
+}
+
+func buffered(client *http.Client, payload []byte) {
+	request, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
+	for range 3 {
+		_, _ = client.Do(request)
+	}
+}
+
+func withContext(ctx context.Context, client *http.Client) {
+	base, _ := http.NewRequest(http.MethodPost, "https://example.com", strings.NewReader("x"))
+	request := base.WithContext(ctx)
+	for range 3 {
+		_, _ = client.Do(request)
+	}
+}
+
+func reassignedBefore(client *http.Client, body io.Reader) {
+	request, _ := http.NewRequest(http.MethodGet, "https://example.com", nil)
+	request, _ = http.NewRequest(http.MethodPost, "https://example.com", body)
+	for range 3 {
+		_, _ = client.Do(request)
 	}
 }
 `
 	result := runSecurityRule(
 		t,
-		"retried-request-without-getbody",
+		"retried-request-body-reused",
 		map[string]string{"sample.go": input},
 	)
-	assertRuleRanges(
-		t,
-		input,
-		result,
-		"retried-request-without-getbody",
-		"retried-request-without-getbody",
-		[]string{"client.Do(request)", "transport.RoundTrip(request)"},
-	)
-	for _, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.Message !=
-			"the request is sent again in a loop, but its body can be read only once" ||
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != 5 {
+		t.Fatalf("retried-request-body-reused diagnostics = %#v", diagnostics)
+	}
+	for _, diagnostic := range diagnostics {
+		text := input[diagnostic.Range.Start:diagnostic.Range.End]
+		if text != "client.Do(request)" && text != "transport.RoundTrip(request)" ||
+			diagnostic.Message !=
+				"the request is sent again in a loop, but its body was drained by the first send" ||
 			diagnostic.Help !=
-				"build the request inside the loop, set GetBody, or use a bytes or strings reader body" {
-			t.Fatalf("retried-request-without-getbody diagnostic = %#v", diagnostic)
+				"build the request inside the loop, or reset the body with request.GetBody before each send" {
+			t.Fatalf(
+				"retried-request-body-reused diagnostic = %q %#v",
+				text,
+				diagnostic,
+			)
 		}
 	}
 }
 
-func TestRetriedRequestWithoutGetBodyIgnoresReplayableBodies(t *testing.T) {
+func TestRetriedRequestBodyReusedIgnoresRebuiltAndResetBodies(t *testing.T) {
 	t.Parallel()
 
 	result := runSecurityRule(
 		t,
-		"retried-request-without-getbody",
+		"retried-request-body-reused",
 		map[string]string{
 			"sample.go": `package sample
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
-	"strings"
 )
 
-func replayable(client *http.Client, payload []byte, body io.Reader) {
-	buffered, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
-	text, _ := http.NewRequest(http.MethodPost, "https://example.com", strings.NewReader("x"))
-	empty, _ := http.NewRequest(http.MethodGet, "https://example.com", nil)
-	none, _ := http.NewRequest(http.MethodGet, "https://example.com", http.NoBody)
-	withGetBody, _ := http.NewRequest(http.MethodPost, "https://example.com", body)
-	withGetBody.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(payload)), nil }
+func rebuilt(client *http.Client, payload []byte) {
 	for range 3 {
-		_, _ = client.Do(buffered)
-		_, _ = client.Do(text)
-		_, _ = client.Do(empty)
-		_, _ = client.Do(none)
-		_, _ = client.Do(withGetBody)
-		rebuilt, _ := http.NewRequest(http.MethodPost, "https://example.com", body)
-		_, _ = client.Do(rebuilt)
+		request, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
+		_, _ = client.Do(request)
 	}
-	once, _ := http.NewRequest(http.MethodPost, "https://example.com", body)
-	_, _ = client.Do(once)
+}
+
+func reset(client *http.Client, payload []byte) error {
+	request, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
+	for range 3 {
+		body, err := request.GetBody()
+		if err != nil {
+			return err
+		}
+		request.Body = body
+		_, _ = client.Do(request)
+	}
+	return nil
+}
+
+func empty(client *http.Client) {
+	request, _ := http.NewRequest(http.MethodGet, "https://example.com", nil)
+	none, _ := http.NewRequest(http.MethodGet, "https://example.com", http.NoBody)
+	for range 3 {
+		_, _ = client.Do(request)
+		_, _ = client.Do(none)
+	}
+}
+
+func clonedInLoop(ctx context.Context, client *http.Client, body io.Reader) {
+	for range 3 {
+		request, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://example.com", body)
+		_, _ = client.Do(request.WithContext(ctx))
+	}
+}
+
+func once(client *http.Client, body io.Reader) {
+	request, _ := http.NewRequest(http.MethodPost, "https://example.com", body)
+	_, _ = client.Do(request)
 }
 `,
 			"sample_test.go": "package sample\n\nimport (\n\t\"io\"\n\t\"net/http\"\n)\n\nfunc retryTest(client *http.Client, body io.Reader) {\n\trequest, _ := http.NewRequest(http.MethodPost, \"https://example.com\", body)\n\tfor range 2 {\n\t\t_, _ = client.Do(request)\n\t}\n}\n",
@@ -234,10 +317,7 @@ func replayable(client *http.Client, payload []byte, body io.Reader) {
 	)
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
-			t.Fatalf(
-				"retried-request-without-getbody near misses = %#v",
-				file.Diagnostics,
-			)
+			t.Fatalf("retried-request-body-reused near misses = %#v", file.Diagnostics)
 		}
 	}
 }
@@ -281,6 +361,108 @@ var counter = expvar.NewInt("requests")
 	}
 }
 
+func TestDebugEndpointExposedReportsReachableDefaultMux(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"net"
+	"net/http"
+	_ "net/http/pprof"
+)
+
+func serve(address string, listener net.Listener) {
+	go http.ListenAndServe(":6060", nil)
+	go http.ListenAndServeTLS("0.0.0.0:6443", "cert.pem", "key.pem", http.DefaultServeMux)
+	go http.ListenAndServe(address, nil)
+	go http.Serve(listener, nil)
+	server := &http.Server{Addr: ":8080"}
+	_ = server
+}
+`
+	result := runSecurityRule(
+		t,
+		"debug-endpoint-exposed",
+		map[string]string{"sample.go": input},
+	)
+	want := []string{
+		"http.ListenAndServe(\":6060\", nil)",
+		"http.ListenAndServeTLS(\"0.0.0.0:6443\", \"cert.pem\", \"key.pem\", http.DefaultServeMux)",
+		"http.ListenAndServe(address, nil)",
+		"http.Serve(listener, nil)",
+		"http.Server{Addr: \":8080\"}",
+	}
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != len(want) {
+		t.Fatalf("debug-endpoint-exposed diagnostics = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		if input[diagnostic.Range.Start:diagnostic.Range.End] != want[index] ||
+			diagnostic.Message !=
+				"the default mux, which serves /debug/pprof/ from the imported net/http/pprof, is served on an address other hosts can reach" ||
+			diagnostic.Help !=
+				"serve the default mux only on localhost, or put the debug handlers on a separate mux behind authentication" {
+			t.Fatalf("debug-endpoint-exposed diagnostic %d = %#v", index, diagnostic)
+		}
+	}
+}
+
+func TestDebugEndpointExposedIgnoresLocalhostAndOwnMuxes(t *testing.T) {
+	t.Parallel()
+
+	result := runSecurityRule(
+		t,
+		"debug-endpoint-exposed",
+		map[string]string{
+			"debug.go": `package sample
+
+import (
+	"log"
+	"net/http"
+	_ "net/http/pprof"
+)
+
+func profile() {
+	go func() {
+		log.Println(http.ListenAndServe("localhost:6060", nil))
+	}()
+	go http.ListenAndServe("127.0.0.1:6061", nil)
+	go http.ListenAndServe("[::1]:6062", nil)
+}
+`,
+			"server.go": `package sample
+
+import "net/http"
+
+func serve(mux *http.ServeMux) {
+	go http.ListenAndServe(":8080", mux)
+	server := &http.Server{Addr: ":8081", Handler: mux}
+	_ = server
+}
+`,
+		},
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("debug-endpoint-exposed near misses = %#v", file.Diagnostics)
+		}
+	}
+	without := runSecurityRule(
+		t,
+		"debug-endpoint-exposed",
+		map[string]string{
+			"sample.go": "package sample\n\nimport \"net/http\"\n\nfunc serve() { go http.ListenAndServe(\":8080\", nil) }\n",
+		},
+	)
+	if len(without.Files[0].Diagnostics) != 0 {
+		t.Fatalf(
+			"debug-endpoint-exposed without debug import = %#v",
+			without.Files[0].Diagnostics,
+		)
+	}
+}
+
 func TestHTTPHandlerPitfallMetadata(t *testing.T) {
 	t.Parallel()
 
@@ -293,6 +475,7 @@ func TestHTTPHandlerPitfallMetadata(t *testing.T) {
 			id string
 			interests []rules.NodeKind
 			categories []rules.Category
+			preset rules.Preset
 			limitations int
 		}{
 			{
@@ -302,31 +485,38 @@ func TestHTTPHandlerPitfallMetadata(t *testing.T) {
 					rules.CategoryCorrectness,
 					rules.CategorySuspicious,
 				},
-				5,
+				rules.PresetSuspicious,
+				6,
 			},
 			{
-				"retried-request-without-getbody",
+				"retried-request-body-reused",
 				[]rules.NodeKind{rules.NodeFuncDecl},
 				[]rules.Category{
 					rules.CategoryCorrectness,
 					rules.CategorySuspicious,
 				},
-				5,
+				rules.PresetSuspicious,
+				6,
 			},
 			{
 				"debug-endpoint-import",
 				[]rules.NodeKind{rules.NodeFile},
 				[]rules.Category{rules.CategorySafety, rules.CategorySuspicious},
+				rules.PresetRestriction,
 				3,
+			},
+			{
+				"debug-endpoint-exposed",
+				[]rules.NodeKind{rules.NodeCallExpr, rules.NodeCompositeLit},
+				[]rules.Category{rules.CategorySafety, rules.CategorySuspicious},
+				rules.PresetSuspicious,
+				5,
 			},
 		} {
 		metadata, found := registry.Metadata(test.id)
 		if !found ||
 			metadata.DefaultSeverity != rules.SeverityWarn ||
-			!reflect.DeepEqual(
-				metadata.Presets,
-				[]rules.Preset{rules.PresetSuspicious},
-			) ||
+			!reflect.DeepEqual(metadata.Presets, []rules.Preset{test.preset}) ||
 			metadata.Requirement != rules.RequireTypes ||
 			!reflect.DeepEqual(metadata.NodeInterests, test.interests) ||
 			!reflect.DeepEqual(metadata.Categories, test.categories) ||
@@ -338,8 +528,9 @@ func TestHTTPHandlerPitfallMetadata(t *testing.T) {
 	for _, rule := range
 		[]rules.Rule{
 			rules.NewRequestContextInGoroutineRule(),
-			rules.NewRetriedRequestWithoutGetBodyRule(),
+			rules.NewRetriedRequestBodyReusedRule(),
 			rules.NewDebugEndpointImportRule(),
+			rules.NewDebugEndpointExposedRule(),
 		} {
 		typed, ok := rule.(rules.TypesRule)
 		if !ok {

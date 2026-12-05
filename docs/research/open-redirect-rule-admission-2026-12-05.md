@@ -23,25 +23,40 @@ parameters of the function or of function literals inside it, followed
 through assignments, concatenation, `fmt`, `strings`, `path`, and `net/url`
 functions, and methods called on them, within one function declaration.
 
-The URL counts as checked when a variable it is built from is passed to
-`strings.HasPrefix`, `strings.HasSuffix`, or `strings.EqualFold`, or when
-the `Host`, `Hostname`, `IsAbs`, `Scheme`, or `Opaque` of a `*url.URL` read
-anywhere in the function; a checked `*url.URL` also checks the variables it
-was parsed from. The finding is on the URL argument.
+The URL counts as checked only through a check that sits in a condition,
+or whose result a condition reads, as in `path-traversal`:
+
+- `strings.EqualFold` of a variable it is built from against a constant;
+- `strings.HasPrefix` of such a variable against a constant absolute
+  same-origin URL, such as `"https://example.com/"`;
+- `strings.HasPrefix` against `"/"` only when the function also tests the
+  same variable against `"//"` and `"/\"`, because both of those pass a
+  plain `"/"` check and redirect off-site; and
+- a read of the `Host`, `Hostname`, `IsAbs`, `Scheme`, or `Opaque` of a
+  `*url.URL` parsed from it, inside such a condition. A checked `*url.URL`
+  also checks the variables it was parsed from.
+
+`strings.HasSuffix` is not a check. The tracker's chain enders and checks
+come from this rule's own policy. The finding is on the URL argument.
 
 ## Near Misses
 
-Each has a fixture: constant targets; a `next` value checked to start with
-one slash and not two; a parsed URL whose host is checked against an allow
-list; a parsed URL rejected when absolute; the canonical-HTTPS redirect
-that copies `r.URL` and sets its scheme; and test files.
+Each has a fixture: constant targets; a `next` value checked against `/`,
+`//`, and `/\`; a parsed URL whose host is checked against an allow list in
+a condition; a parsed URL rejected when absolute; a target checked with
+`strings.HasPrefix` against `"https://example.com/"`; an exact
+`strings.EqualFold` match; and test files. Positives added by the review: a
+target checked only with `strings.HasPrefix(back, "/")`, and a parsed URL
+whose `Host` is read outside any condition.
 
 ## False-Positive Boundary
 
-Whether a check rejects every external URL is not verified. In particular,
-`strings.HasPrefix(next, "/")` alone still allows `//example.com`, and the
-rule accepts it. A redirect target taken from a stored value, such as a
-session or a database row, is not followed.
+Whether a condition rejects every external URL is not verified, so a check
+of the right shape with the wrong logic is accepted. Because taint follows
+the last assignment in source order, a fallback assigned inside an `if`,
+such as `next = "/"` after a failed check, hides the taint on the path where
+the check passed; that shape is missed. A redirect target taken from stored
+state, such as a session or a database row, is not followed.
 
 ## Frequency And Classification
 

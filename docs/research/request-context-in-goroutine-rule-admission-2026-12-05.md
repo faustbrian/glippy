@@ -19,29 +19,41 @@ request context crossing into a goroutine.
 
 ## Contract
 
-Inside a function declaration, the rule collects the `*http.Request`
-parameters of the function and of function literals inside it, and the
-local variables holding `r.Context()` or a context derived from one through
+A handler is a function declaration or a function literal inside one whose
+signature takes both an `http.ResponseWriter` and a `*http.Request`, so
+`RoundTrip` methods and client wrappers that take only a request are not
+handlers. A context counts as the request's when it is `r.Context()` or a
+local variable whose every assignment derives from one through
 `context.WithCancel`, `WithCancelCause`, `WithDeadline`,
-`WithDeadlineCause`, `WithTimeout`, `WithTimeoutCause`, or `WithValue`. It
-reports a `go` statement whose call or function literal uses such a context,
-unless the function that contains the `go` statement waits after it: it
-calls a `Wait` method, receives from a channel, ranges over a channel, or
-runs a `select`. The finding is on the `go` keyword.
+`WithDeadlineCause`, `WithTimeout`, `WithTimeoutCause`, or `WithValue`;
+`context.WithoutCancel` ends the chain. The rule reports a `go` statement
+that passes such a context as a `context.Context` argument, or whose
+function literal uses one for anything other than reading a value with
+`.Value`, unless the function that contains the `go` statement waits: after
+the `go` statement it calls a `Wait` method, receives from a channel,
+ranges over a channel, or runs a `select`, or anywhere it defers a `Wait`
+call or a literal that waits. The finding is on the `go` keyword.
 
 ## Near Misses
 
-Each has a fixture: `context.WithoutCancel(r.Context())`, the documented way
-to detach work; `context.Background()`; a goroutine joined with a
-`sync.WaitGroup`; one joined by receiving from a channel; a timeout
+Each has a fixture: `context.WithoutCancel(r.Context())`, both bound to a
+variable and passed inline, and `WithoutCancel` of a derived timeout
+context; `context.Background()`; a literal that only reads
+`r.Context().Value(key)`; `go work(r)`, which passes the request rather
+than a context; a variable reassigned to `context.Background()`; a
+goroutine joined with a `sync.WaitGroup`, directly or through
+`defer group.Wait()`; one joined by receiving from a channel; a timeout
 middleware that selects between the goroutine finishing and the deadline;
-`Context()` on a request the function creates as a client; and test files.
+a `RoundTrip` method; and test files.
 
 ## False-Positive Boundary
 
-Any wait after the `go` statement counts, even one for something else, so
-the rule misses some detached goroutines. A request passed through a struct
-or a context stored in a field is not followed.
+Any wait counts, even one for something else, so the rule misses some
+detached goroutines. Not followed: `go work(r)` where `work` reads
+`r.Context()` itself; a helper that receives the request's context and
+starts its own goroutine; waits inside helper functions; handler literals
+assigned to package-level variables; and a request passed through a struct
+or a context stored in a field.
 
 ## Frequency And Classification
 
@@ -49,10 +61,9 @@ A read-only run over the 10 application modules in the monorepo and the 256
 golib modules, nested modules included, reported one finding with the first
 version of the rule: `go-http-middleware`'s `deadline` timeout middleware,
 which runs the next handler in a goroutine and selects on its completion and
-the deadline inside the handler function literal. The wait search looked at
-the enclosing declaration and skipped function literals; it now searches the
-function that contains the `go` statement, and the middleware is a fixture.
-With that change there are no findings.
+the deadline inside the handler function literal. The wait search now looks
+at the function that contains the `go` statement, and the middleware is a
+fixture. RESULTS_AFTER_REVIEW
 
 ## Preset
 
