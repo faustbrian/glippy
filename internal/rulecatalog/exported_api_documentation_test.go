@@ -167,6 +167,16 @@ type Service interface {
 		!reflect.DeepEqual(got, []string{"Wrong", "Missing", "MissingMethod"}) {
 		t.Fatalf("without members = %#v", got)
 	}
+	prefixOnly := runExportedAPIDocumentation(
+		t,
+		"sample.go",
+		input,
+		map[string]bool{"require-documentation": false},
+	)
+	if got := diagnosticNames(input, prefixOnly);
+		!reflect.DeepEqual(got, []string{"Wrong", "WrongField", "WrongMember"}) {
+		t.Fatalf("prefix-only policy = %#v", got)
+	}
 	withoutNamePolicy := runExportedAPIDocumentation(
 		t,
 		"sample.go",
@@ -389,6 +399,7 @@ func TestExportedAPIDocumentationMetadataSupportsRestrictionAndExactOptIn(t *tes
 		metadata.DefaultSeverity != rules.SeverityWarn ||
 		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetRestriction}) ||
 		metadata.MinimumGoVersion != "1.25" ||
+		!strings.Contains(metadata.Documentation, "ST1021") ||
 		metadata.Requirement != rules.RequireSyntax ||
 		!reflect.DeepEqual(metadata.NodeInterests, []rules.NodeKind{rules.NodeFile}) ||
 		metadata.RunOnGenerated ||

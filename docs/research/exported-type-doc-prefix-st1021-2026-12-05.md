@@ -27,15 +27,16 @@ alone would add findings Staticcheck never makes.
 A new `require-documentation` option, enabled by default, controls the
 missing-documentation findings. With it disabled, the rule reports only
 existing documentation that does not begin with the declared name. For
-exported types that is ST1021: a doc comment on the spec, or on a single
+exported types that covers ST1021: a doc comment on the spec, or on a single
 unparenthesized `type` declaration, must begin with the name or with A, An,
 or The followed by it. Grouped comments on several specs or on a
 parenthesized group are not checked, empty comments count as no
 documentation, directive lines are ignored, and test files are skipped, as
-in Staticcheck. Disabling both `require-documentation` and
+in Staticcheck. Package main is skipped unless `include-main` is enabled;
+ST1021 checks it. Disabling both `require-documentation` and
 `require-name-prefix` leaves nothing to check and is rejected.
 
-To match ST1021 exactly, configure:
+To run ST1021's check, configure:
 
 ```toml
 [lint.rules]
@@ -44,7 +45,16 @@ exported-api-documentation = "warn"
 [lint.rule-options."exported-api-documentation"]
 require-documentation = false
 include-members = false
+include-main = true
 ```
+
+One difference remains. ST1021 needs an ASCII space after the name, while
+the rule accepts any whitespace or punctuation, the end of the comment, or a
+line break. So `// Client`, `// Client.`, `// Client's options`,
+`// Client, the ...`, `// Client_v2 is ...`, and `// A Client.` pass here but
+are reported by Staticcheck. Making the check stricter would change the
+rule's default findings, so the difference is documented instead. Accepting
+`_` after the name is a defect of its own, DEVELOP-6558.
 
 The prefix check then still applies to exported functions, methods,
 constants, and variables. That is close to Staticcheck's ST1020 and ST1022,
@@ -52,8 +62,8 @@ which are not part of this ticket and are not claimed here.
 
 ## Near Misses
 
-Staticcheck's ST1021 fixture runs with that configuration and reports
-exactly T2, T4, and T14, as Staticcheck does: unexported types, `T3 is`,
+Staticcheck's ST1021 fixture runs with that configuration and reports T2,
+T4, and T14, the same three as Staticcheck: unexported types, `T3 is`,
 `The T5 type`, grouped comments, empty comments, directive-only comments,
 types declared inside functions, and `A does stuff.` for a type named `A`
 do not report.
