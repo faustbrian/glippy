@@ -246,7 +246,7 @@ import "os"
 func write(path string, root *os.Root, file *os.File) {
 	_ = os.WriteFile(path, nil, 0o644)
 	_, _ = os.OpenFile(path, os.O_CREATE, 0o640)
-	_ = os.Chmod(path, 0o700)
+	_ = os.Chmod(path, 0o710)
 	_ = file.Chmod(0o666)
 	_ = os.Mkdir(path, 0o755)
 	_ = os.MkdirAll(path, 0o777)
@@ -255,14 +255,28 @@ func write(path string, root *os.Root, file *os.File) {
 }
 `
 	result := runSecurityRule(t, "permissive-file-mode", map[string]string{"sample.go": input})
-	want := []struct{ key, text, message string }{
+	want := []struct {
+		key, text, message string
+	}{
 		{"permissive-file-mode", "0o644", "file mode 0o644 grants more than 0o600"},
 		{"permissive-file-mode", "0o640", "file mode 0o640 grants more than 0o600"},
-		{"permissive-file-mode", "0o700", "file mode 0o700 grants more than 0o600"},
+		{"permissive-file-mode", "0o710", "file mode 0o710 grants more than 0o600"},
 		{"permissive-file-mode", "0o666", "file mode 0o666 grants more than 0o600"},
-		{"permissive-directory-mode", "0o755", "directory mode 0o755 grants more than 0o750"},
-		{"permissive-directory-mode", "0o777", "directory mode 0o777 grants more than 0o750"},
-		{"permissive-directory-mode", "0o770", "directory mode 0o770 grants more than 0o750"},
+		{
+			"permissive-directory-mode",
+			"0o755",
+			"directory mode 0o755 grants more than 0o750",
+		},
+		{
+			"permissive-directory-mode",
+			"0o777",
+			"directory mode 0o777 grants more than 0o750",
+		},
+		{
+			"permissive-directory-mode",
+			"0o770",
+			"directory mode 0o770 grants more than 0o750",
+		},
 		{"permissive-file-mode", "0o604", "file mode 0o604 grants more than 0o600"},
 	}
 	diagnostics := result.Files[0].Diagnostics
@@ -286,14 +300,18 @@ func write(path string, root *os.Root, file *os.File) {
 func TestPermissiveFileModeIgnoresNarrowAndUnknownModes(t *testing.T) {
 	t.Parallel()
 
-	result := runSecurityRule(t, "permissive-file-mode", map[string]string{
-		"sample.go": `package sample
+	result := runSecurityRule(
+		t,
+		"permissive-file-mode",
+		map[string]string{
+			"sample.go": `package sample
 
 import "os"
 
 func write(path string, mode os.FileMode) {
 	_ = os.WriteFile(path, nil, 0o600)
 	_ = os.WriteFile(path, nil, 0o400)
+	_ = os.WriteFile(path, nil, 0o700)
 	_ = os.Mkdir(path, 0o750)
 	_ = os.MkdirAll(path, 0o700)
 	_ = os.Chmod(path, mode)
@@ -301,8 +319,9 @@ func write(path string, mode os.FileMode) {
 	_, _ = os.CreateTemp("", "x")
 }
 `,
-		"sample_test.go": "package sample\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestWrite(t *testing.T) { _ = os.WriteFile(\"x\", nil, 0o644) }\n",
-	})
+			"sample_test.go": "package sample\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestWrite(t *testing.T) { _ = os.WriteFile(\"x\", nil, 0o644) }\n",
+		},
+	)
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("permissive-file-mode near misses = %#v", file.Diagnostics)
@@ -353,16 +372,23 @@ func TestSecurityRuleMetadata(t *testing.T) {
 				4,
 				rules.PresetSuspicious,
 			},
-			{"world-writable-chmod", []rules.NodeKind{rules.NodeCallExpr}, 4, rules.PresetSuspicious},
-			{"permissive-file-mode", []rules.NodeKind{rules.NodeCallExpr}, 4, rules.PresetRestriction},
+			{
+				"world-writable-chmod",
+				[]rules.NodeKind{rules.NodeCallExpr},
+				4,
+				rules.PresetSuspicious,
+			},
+			{
+				"permissive-file-mode",
+				[]rules.NodeKind{rules.NodeCallExpr},
+				4,
+				rules.PresetRestriction,
+			},
 		} {
 		metadata, found := registry.Metadata(test.id)
 		if !found ||
 			metadata.DefaultSeverity != rules.SeverityWarn ||
-			!reflect.DeepEqual(
-				metadata.Presets,
-				[]rules.Preset{test.preset},
-			) ||
+			!reflect.DeepEqual(metadata.Presets, []rules.Preset{test.preset}) ||
 			metadata.MinimumGoVersion != "1.25" ||
 			metadata.Requirement != rules.RequireTypes ||
 			!reflect.DeepEqual(metadata.NodeInterests, test.interests) ||
