@@ -155,6 +155,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewPermissiveFileModeRule(),
 		rules.NewWeakHashRule(),
 		rules.NewWeakHMACRule(),
+		rules.NewWeakSignatureHashRule(),
 		rules.NewNonSliceSortRule(),
 		rules.NewNonStrictSortComparatorRule(),
 		rules.NewObsoleteTimerDrainRule(),

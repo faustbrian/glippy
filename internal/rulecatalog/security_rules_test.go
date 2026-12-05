@@ -457,8 +457,9 @@ func TestSecurityRuleMetadata(t *testing.T) {
 				"weak-hmac",
 				[]rules.NodeKind{rules.NodeCallExpr},
 				3,
-				rules.PresetSuspicious,
+				rules.PresetRestriction,
 			},
+			{"weak-signature-hash", []rules.NodeKind{rules.NodeCallExpr}, 3, rules.PresetSuspicious},
 		} {
 		metadata, found := registry.Metadata(test.id)
 		if !found ||
@@ -490,6 +491,7 @@ func TestSecurityRulesRejectMissingInputs(t *testing.T) {
 			rules.NewPermissiveFileModeRule(),
 			rules.NewWeakHashRule(),
 			rules.NewWeakHMACRule(),
+			rules.NewWeakSignatureHashRule(),
 		} {
 		typed, ok := rule.(rules.TypesRule)
 		if !ok {
