@@ -191,6 +191,7 @@ the documented compatibility policy.
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
 - [partially-typed-const-group](#partially-typed-const-group)
+- [path-traversal](#path-traversal)
 - [permissive-file-mode](#permissive-file-mode)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
@@ -10789,6 +10790,75 @@ const (
 	Red Color = 1
 	Green Color = 2
 )
+```
+
+## path-traversal
+
+detects file paths built from request input or archive entry names without a containment check
+
+A path taken from an HTTP request, or the name of a zip or tar entry, can contain .. elements or be
+absolute, so joining it to a base directory can still name any file on the machine: the request
+reads or deletes files outside the base, and an archive writes outside its extraction directory (zip
+slip). filepath.Join and filepath.Clean do not prevent this. Check the name with filepath.IsLocal or
+filepath.Localize, check the joined path against the base with filepath.Rel or strings.HasPrefix,
+keep only filepath.Base of it, or open it through an os.Root, which confines every path to one
+directory. gosec reports these as G304 and G305.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Request input is read only from the *http.Request parameters of the function or of function
+  literals inside it; a request passed through a struct, a helper, or a context value is not
+  followed.
+- Values are followed through assignments, range statements, concatenation, conversions, selectors,
+  methods called on them, and the string functions of fmt, strings, path, path/filepath, and
+  net/url, within one function declaration; values returned from other functions are not.
+- A variable passed anywhere in the function to filepath.IsLocal, filepath.Localize, filepath.Rel,
+  filepath.IsAbs, strings.HasPrefix, or strings.Contains counts as checked, whether or not the check
+  guards the file call; an archive entry's Name or Linkname counts as checked when it is passed to
+  one of them or assigned into a checked variable.
+- The file calls are os.Open, OpenFile, Create, ReadFile, WriteFile, ReadDir, Remove, RemoveAll,
+  Mkdir, MkdirAll, Rename, Symlink, Link, Chmod, Chtimes, and Truncate, and the name argument of
+  net/http ServeFile; os.Root methods are not reported.
+- Test files and function literals outside a function declaration are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Confine the name to the base directory
+
+**Incorrect**
+
+```go
+data, err := os.ReadFile(filepath.Join(base, r.URL.Query().Get("file")))
+```
+
+**Correct**
+
+```go
+root, err := os.OpenRoot(base)
+if err != nil {
+	return err
+}
+defer root.Close()
+file, err := root.Open(r.URL.Query().Get("file"))
 ```
 
 ## permissive-file-mode

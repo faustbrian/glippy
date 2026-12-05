@@ -57,7 +57,9 @@ func untar(header *tar.Header, target string) {
 }
 `
 	result := runSecurityRule(t, "path-traversal", map[string]string{"sample.go": input})
-	want := []struct{ key, text string }{
+	want := []struct {
+		key, text string
+	}{
 		{"request-path", "filepath.Join(base, r.URL.Query().Get(\"file\"))"},
 		{"request-path", "base + \"/\" + cleaned"},
 		{"request-path", "fmt.Sprintf(\"%s/%s\", base, r.PathValue(\"path\"))"},
@@ -74,7 +76,12 @@ func untar(header *tar.Header, target string) {
 	for index, diagnostic := range diagnostics {
 		got := input[diagnostic.Range.Start:diagnostic.Range.End]
 		if diagnostic.MessageKey != want[index].key || got != want[index].text {
-			t.Fatalf("path-traversal diagnostic %d = %s %q", index, diagnostic.MessageKey, got)
+			t.Fatalf(
+				"path-traversal diagnostic %d = %s %q",
+				index,
+				diagnostic.MessageKey,
+				got,
+			)
 		}
 		wantMessage := "a file path is built from request input without checking that it stays inside its directory"
 		wantHelp := "check the name with filepath.IsLocal, or open it through an os.Root"
@@ -91,10 +98,14 @@ func untar(header *tar.Header, target string) {
 func TestPathTraversalIgnoresCheckedAndTrustedPaths(t *testing.T) {
 	t.Parallel()
 
-	result := runSecurityRule(t, "path-traversal", map[string]string{
-		"sample.go": `package sample
+	result := runSecurityRule(
+		t,
+		"path-traversal",
+		map[string]string{
+			"sample.go": `package sample
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"errors"
 	"net/http"
@@ -152,6 +163,22 @@ func checkedArchive(archive *zip.Reader, target string) error {
 	return nil
 }
 
+func symlinkChecked(header *tar.Header, path string) error {
+	target := filepath.Clean(filepath.Join(filepath.Dir(path), header.Linkname))
+	if target == ".." || strings.HasPrefix(target, ".."+string(filepath.Separator)) {
+		return errors.New("escapes")
+	}
+	return os.Symlink(header.Linkname, path)
+}
+
+func absoluteChecked(header *tar.Header, target string) error {
+	if !filepath.IsLocal(header.Name) {
+		return errors.New("unsafe entry")
+	}
+	_, err := os.Create(filepath.Join(target, header.Name))
+	return err
+}
+
 func listing(archive *zip.Reader) []string {
 	names := make([]string, 0)
 	for _, entry := range archive.File {
@@ -160,7 +187,7 @@ func listing(archive *zip.Reader) []string {
 	return names
 }
 `,
-		"sample_test.go": `package sample
+			"sample_test.go": `package sample
 
 import (
 	"net/http"
@@ -172,10 +199,15 @@ func serve(r *http.Request) { _, _ = os.Open(r.FormValue("name")) }
 
 func TestServe(t *testing.T) {}
 `,
-	})
+		},
+	)
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
-			t.Fatalf("path-traversal near misses in %s = %#v", file.Path, file.Diagnostics)
+			t.Fatalf(
+				"path-traversal near misses in %s = %#v",
+				file.Path,
+				file.Diagnostics,
+			)
 		}
 	}
 }
