@@ -41,6 +41,7 @@ defer-in-loop	default=warn	presets=suspicious,performance	tier=syntax	fixes=none
 deferred-function-not-called	default=warn	presets=suspicious	tier=types	fixes=none
 deferred-lock	default=warn	presets=correctness	tier=types	fixes=none
 deferred-time-since	default=warn	presets=correctness	tier=types	fixes=none
+deprecated-identifier-use	default=warn	presets=migration	tier=types	fixes=none
 deprecated-ioutil	default=warn	presets=migration	tier=types	fixes=none
 direct-panic	default=warn	presets=restriction	tier=types	fixes=none
 discarded-error	default=warn	presets=suspicious	tier=types	fixes=none
