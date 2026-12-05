@@ -58,6 +58,9 @@ type Directive struct {
 	Target source.Range
 	Reason string
 	ExpiresOn string
+	// staticcheck marks a directive made from a Staticcheck //lint: comment,
+	// which is never reported as unused.
+	staticcheck bool
 }
 
 // ParseOptions supplies registry, reason, and deterministic expiry policy.
@@ -279,6 +282,9 @@ func Parse(file *source.File, options ParseOptions) (Index, []Problem) {
 		)
 	}
 
+	staticcheck, staticcheckProblems := parseStaticcheckDirectives(file, known)
+	directives = append(directives, staticcheck...)
+	problems = append(problems, staticcheckProblems...)
 	for _, opened := range openRanges {
 		problems = append(
 			problems,
@@ -354,7 +360,7 @@ func (i Index) Apply(diagnostics []rules.Diagnostic) Application {
 		)
 	}
 	for index, directive := range i.directives {
-		if !used[index] {
+		if !used[index] && !directive.staticcheck {
 			result.Unused = append(result.Unused, directive)
 		}
 	}
@@ -362,24 +368,26 @@ func (i Index) Apply(diagnostics []rules.Diagnostic) Application {
 }
 
 func (i Index) matchIndex(diagnostic rules.Diagnostic) (int, bool) {
-	if diagnostic.Path != i.path || diagnostic.Digest != i.digest {
-		return 0, false
-	}
-	if diagnostic.Range.Start < 0 ||
-		diagnostic.Range.End < diagnostic.Range.Start ||
-		diagnostic.Range.End > i.size {
-		return 0, false
-	}
 	for index, directive := range i.directives {
-		if directive.RuleID != diagnostic.RuleID {
-			continue
-		}
-		if diagnostic.Range.Start >= directive.Target.Start &&
-			diagnostic.Range.Start < directive.Target.End {
+		if i.owns(directive, diagnostic) {
 			return index, true
 		}
 	}
 	return 0, false
+}
+
+// owns reports whether the directive suppresses the diagnostic on its own:
+// the same source version and rule, with a valid primary range starting in
+// the directive's target.
+func (i Index) owns(directive Directive, diagnostic rules.Diagnostic) bool {
+	return diagnostic.Path == i.path &&
+		diagnostic.Digest == i.digest &&
+		diagnostic.Range.Start >= 0 &&
+		diagnostic.Range.End >= diagnostic.Range.Start &&
+		diagnostic.Range.End <= i.size &&
+		directive.RuleID == diagnostic.RuleID &&
+		diagnostic.Range.Start >= directive.Target.Start &&
+		diagnostic.Range.Start < directive.Target.End
 }
 
 func knownRuleSet(ruleIDs []string) (map[string]struct{}, *Problem) {
