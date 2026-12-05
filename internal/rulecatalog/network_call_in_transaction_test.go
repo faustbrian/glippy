@@ -487,3 +487,60 @@ func loop(ctx context.Context, conn *pgx.Conn, ids []string) error {
 		}
 	}
 }
+
+func TestNetworkCallInTransactionFollowsCompletionHelpers(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
+)
+
+func commit(ctx context.Context, tx pgx.Tx) error { return tx.Commit(ctx) }
+
+func finish(tx *sql.Tx) error { return tx.Commit() }
+
+func pgxHelper(ctx context.Context, pool *pgxpool.Pool) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	if err := commit(ctx, tx); err != nil {
+		return err
+	}
+	_, err = http.Get("https://example.com")
+	return err
+}
+
+func sqlHelper(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := finish(tx); err != nil {
+		return err
+	}
+	_, err = http.Get("https://example.com")
+	return err
+}
+`
+	root := networkTransactionModule(t, input)
+	result := runNetworkCallInTransaction(t, root)
+	diagnostics := 0
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			if diagnostic.RuleID == "network-call-in-transaction" {
+				diagnostics++
+			}
+		}
+	}
+	if diagnostics != 0 {
+		t.Fatalf("network-call-in-transaction helper result = %#v", result.Files)
+	}
+}
