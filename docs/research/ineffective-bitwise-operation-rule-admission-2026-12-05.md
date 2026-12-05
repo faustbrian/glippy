@@ -11,7 +11,7 @@ const (
 	Write
 )
 
-canRead := flags&Read != 0
+mode := flags & Read
 ```
 
 The usual cause is a wrong mask, or a flag constant declared as `iota`
@@ -47,16 +47,16 @@ declaring it as `1 << iota`.
 ## Near Misses
 
 These do not report, and each has a fixture adapted from Staticcheck's or
-added here: nonzero masks, a zero on the left (`0 | x`), `&^`, shifts such
-as `x << 0`, rune literals such as `'\x00'`, zero-valued expressions such as
-`(2 - 2)`, `^0`, and `-a`, a named constant declared as `= 0`, constants
-that repeat an `iota` group implicitly (`c` after `b = iota`), an `iota`
-constant whose value is not 0, multi-name specs such as `z, w = iota, iota`,
-a parenthesized `(iota)`, the bare predeclared `iota`, a constant
-dot-imported from another package, a package that shadows `iota`, and
-non-integer operands such as `s + ""`.
+added here: nonzero masks, identical operands such as `0 & 0`, a zero on
+the left (`0 | x`), `&^`, shifts such as `x << 0`, rune literals such as
+`'\x00'`, zero-valued expressions such as `(2 - 2)` and `-a`, `^0`, a
+named constant declared as `= 0`, constants that repeat an `iota` group
+implicitly (`c` after `b = iota`), an `iota` constant whose value is not
+0, multi-name specs such as `z, w = iota, iota`, a parenthesized `(iota)`,
+the bare predeclared `iota`, a constant dot-imported from another package,
+a package that shadows `iota`, and non-integer operands such as `s + ""`.
 
-## Overlap With `bad-bit-mask`
+## Overlap With `bad-bit-mask` And `identical-operands`
 
 An `x & 0` that `bad-bit-mask` reports through its comparison with a
 constant, such as `x & 0 == 0`, is left to that rule, so one mistake gets
@@ -66,12 +66,27 @@ that enables this rule also enables. An `x & 0` in an ordered comparison
 such as `x & 0 > 0`, which `bad-bit-mask` does not report, and a constant
 `1 & 0` on the compared side, are still reported here.
 
+An operation whose two operands are the same, such as `0 & 0` or `b | b`
+with `b = iota`, is left to `identical-operands`, which reports it at the
+same range and is in the same `suspicious` preset. Staticcheck reports
+both SA4000 and SA4016 there.
+
+The rule checks whether the other rule would report the expression, not
+whether it is enabled. With `bad-bit-mask` or `identical-operands` turned
+off or suppressed on that line, these cases are not reported at all.
+
 ## Parity With Staticcheck
 
 On Staticcheck's SA4016 fixtures, including the generic, dot-import, and
 shadowed-`iota` packages, the rule reports exactly Staticcheck's positives.
 On the additional probes it reports the same positives except the `x & 0`
-operands that `bad-bit-mask` reports, where Staticcheck reports both.
+operands that `bad-bit-mask` reports and the identical operands that
+`identical-operands` reports, where Staticcheck reports both, and a type
+parameter whose constraint lists a non-integer term that a later embedded
+constraint removes, such as `interface{ ~int | ~string; ~int }`.
+Staticcheck intersects the constraint's terms and reports it; Glippy's
+shared type-set helper counts every listed term, as
+`pointless-integer-rounding` does, and does not.
 
 Shifts are not reported, as in Staticcheck, because `x << 0` is often one
 step of a pattern such as `x<<0 | x<<8 | x<<16`.

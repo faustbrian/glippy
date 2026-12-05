@@ -538,8 +538,8 @@ IDs Glippy's rules cite. None is fully covered by an existing rule; for
 SA2002, `testing-goroutine-call` only reports goroutines started in
 functions with a `*testing.T` or `*testing.B` parameter. Each is ported in
 this order, with fixtures adapted from Staticcheck's own tests.
-DEVELOP-6525 extends the queue with the remaining ST1015, ST1017, ST1021
-and ST1023, and records SA3000 as not applicable.
+DEVELOP-6525 extends the queue with the remaining ST1015, ST1017, ST1021,
+ST1023, SA4016, SA4025 and SA4026, and records SA3000 as not applicable.
 
 | Check | Candidate | Group | Status |
 | --- | --- | --- | --- |

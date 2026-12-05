@@ -48,6 +48,12 @@ gets one diagnostic. Both rules are in the `suspicious` preset. Divisions
 that rule does not report, such as `float64(0 / 2)` and `int64(1 / 2)`, are
 reported here.
 
+The rule checks whether `integer-division-before-conversion` would report
+the conversion, not whether it is enabled. When that rule is turned off,
+suppressed on the line, or not enabled, as when this rule is enabled on
+its own under the `default` or `recommended` profile, a converted division
+such as `float64(2 / 3)` is not reported at all.
+
 ## Parity With Staticcheck
 
 On Staticcheck's SA4025 fixture the rule reports Staticcheck's positives,

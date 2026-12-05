@@ -5586,7 +5586,8 @@ x & 0 is always 0, and x | 0 and x ^ 0 are always x, so the operation does nothi
 usually means the wrong mask was written, or that a flag constant declared as iota has the value 0
 where 1 << iota was meant. Staticcheck reports the same mistake as SA4016. bad-bit-mask reports a
 masked value compared with a constant whose outcome is fixed, such as x & 0 == 0; that comparison is
-left to it, so this rule does not report its x & 0 a second time.
+left to it, so this rule does not report its x & 0 a second time. identical-operands reports an
+operation whose two operands are the same, such as 0 & 0, and that case is left to it as well.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -5616,8 +5617,11 @@ None.
 - Shifts such as x << 0 are not reported, as in Staticcheck, because they are often one step of a
   pattern such as x << 0 | x << 8 | x << 16.
 - A type parameter counts as an integer only when every term of its constraint, including terms of
-  embedded constraints, is an integer type.
-- An x & 0 that bad-bit-mask reports through its comparison with a constant is left to that rule.
+  embedded constraints, is an integer type. Staticcheck intersects the terms, so it also reports a
+  constraint such as interface{ ~int | ~string; ~int }, which this rule does not.
+- An x & 0 that bad-bit-mask reports through its comparison with a constant, and an operation with
+  identical operands that identical-operands reports, such as 0 & 0, are left to those rules. With
+  the other rule turned off or suppressed, they are not reported.
 - No fix is offered: the operation is usually a wrong mask or flag value, and removing it would hide
   that.
 - Generated files and packages with type errors are excluded.
@@ -7485,7 +7489,8 @@ None.
   named constants are not reported, as in Staticcheck, and nor are divisions that truncate to a
   nonzero value, such as 4 / 3.
 - A division that integer-division-before-conversion reports, such as float64(2 / 3), is left to
-  that rule.
+  that rule. When that rule is turned off, suppressed, or not enabled, as when this rule is enabled
+  on its own under the default or recommended profile, the division is not reported.
 - No fix is offered, because the intended value is not known.
 - Generated files and packages with type errors are excluded.
 

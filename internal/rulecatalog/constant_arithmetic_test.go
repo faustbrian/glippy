@@ -128,6 +128,8 @@ func more[T ~int | ~uint8](v T, x int, f Flag, s string) {
 	_ = x | '\x00'
 	_ = x | (2 - 2)
 	_ = x | ^0
+	_ = 0 & 0
+	_ = b | b
 	_ = x | -a
 	_ = f & FlagA
 	_ = f | FlagB
@@ -179,7 +181,7 @@ func more[T ~int | ~uint8](v T, x int, f Flag, s string) {
 	)
 }
 
-func TestIneffectiveBitwiseOperationLeavesMaskedComparisonsToBadBitMask(t *testing.T) {
+func TestIneffectiveBitwiseOperationLeavesOverlapsToOtherRules(t *testing.T) {
 	t.Parallel()
 
 	input := `package sample
@@ -193,6 +195,8 @@ func fn(x int) {
 	_ = x & b == 0
 	_ = (x & 0) == 1 & 0
 	_ = x & 0 > 0
+	_ = 0 & 0
+	_ = b | b
 }
 `
 	root := t.TempDir()
@@ -205,7 +209,7 @@ func fn(x int) {
 	result := runConstantArithmetic(
 		t,
 		root,
-		[]string{"ineffective-bitwise-operation", "bad-bit-mask"},
+		[]string{"ineffective-bitwise-operation", "bad-bit-mask", "identical-operands"},
 	)
 	var got []string
 	for _, diagnostic := range result.Files[0].Diagnostics {
@@ -224,6 +228,8 @@ func fn(x int) {
 		"bad-bit-mask (x & 0) == 1 & 0",
 		"ineffective-bitwise-operation 1 & 0",
 		"ineffective-bitwise-operation x & 0",
+		"identical-operands 0 & 0",
+		"identical-operands b | b",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("masked comparison diagnostics = %q", got)
