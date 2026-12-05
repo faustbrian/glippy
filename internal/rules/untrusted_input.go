@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"sort"
 
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -12,259 +13,364 @@ import (
 type taintKind uint8
 
 const (
+	// taintRequest marks request input other than the URL path.
 	taintRequest taintKind = 1 << iota
+	// taintRequestPath marks the decoded request path: URL.Path,
+	// URL.EscapedPath, and PathValue, which net/http's ServeFile checks
+	// for .. elements itself.
+	taintRequestPath
+	// taintArchive marks archive/zip and archive/tar entry names.
 	taintArchive
 )
 
-// untrustedInput tracks, within one function body, which local variables
-// hold values derived from an untrusted source: the function's own
-// *http.Request parameters, or the names of archive/zip and archive/tar
-// entries. It follows assignments, range statements, string concatenation,
-// selectors, conversions, methods called on an untrusted value, and the
-// string-building functions of fmt, strings, path, path/filepath, and
-// net/url. A variable passed to a validation call is treated as checked.
-type untrustedInput struct {
-	info *types.Info
-	requests map[types.Object]bool
-	tainted map[types.Object]taintKind
-	validated map[types.Object]bool
-	// checkedFields holds archive entry fields, by entry variable and
-	// field name, that a validation call checks directly or through a
-	// validated variable assigned from them.
-	checkedFields map[checkedField]bool
-	validator func(*types.Func) bool
+// taintPolicy is what a rule supplies to untrustedInput: which calls end a
+// chain because their result cannot carry the input, and which calls check
+// a value, returning the arguments they check. Sources are shared: the
+// function's *http.Request parameters and archive entry names.
+type taintPolicy struct {
+	// ends reports whether a call's result carries no taint.
+	ends func(info *types.Info, call *ast.CallExpr, function *types.Func) bool
+	// checks returns the arguments of call that the call checks, or nil.
+	checks func(t *untrustedInput, call *ast.CallExpr, function *types.Func) []ast.Expr
+	// checked returns further variables the function checks in its own
+	// way; they and the variables they are assigned from count as checked.
+	checked func(info *types.Info, body *ast.BlockStmt) []types.Object
 }
 
-// newUntrustedInput analyzes a function. requests are its *http.Request
-// parameters; validator reports whether a call checks its arguments.
-func newUntrustedInput(
-	info *types.Info,
-	parameters *ast.FieldList,
-	body *ast.BlockStmt,
-	validator func(*types.Func) bool,
-) *untrustedInput {
-	tracker := &untrustedInput{
-		info: info,
-		requests: map[types.Object]bool{},
-		tainted: map[types.Object]taintKind{},
-		validated: map[types.Object]bool{},
-		checkedFields: map[checkedField]bool{},
-		validator: validator,
-	}
-	if parameters != nil {
-		for _, field := range parameters.List {
-			for _, name := range field.Names {
-				if object := info.Defs[name];
-					object != nil && isHTTPRequestType(object.Type()) {
-					tracker.requests[object] = true
-				}
-			}
-		}
-	}
-	if body == nil {
-		return tracker
-	}
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			if literal, ok := node.(*ast.FuncLit); ok {
-				for _, field := range literal.Type.Params.List {
-					for _, name := range field.Names {
-						if object := info.Defs[name];
-							object != nil &&
-								isHTTPRequestType(object.Type()) {
-							tracker.requests[object] = true
-						}
-					}
-				}
-			}
-			return true
-		},
-	)
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			function, _ := typeutil.Callee(info, call).(*types.Func)
-			if function == nil || !validator(function) {
-				return true
-			}
-			for _, argument := range call.Args {
-				ast.Inspect(
-					argument,
-					func(inner ast.Node) bool {
-						if identifier, ok := inner.(*ast.Ident); ok {
-							if object, ok := info.Uses[identifier].(*types.Var);
-								ok {
-								tracker.validated[object] = true
-							}
-						}
-						tracker.checkFields(inner)
-						return true
-					},
-				)
-			}
-			return true
-		},
-	)
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			assignment, ok := node.(*ast.AssignStmt)
-			if !ok {
-				return true
-			}
-			for _, target := range assignment.Lhs {
-				identifier, ok := ast.Unparen(target).(*ast.Ident)
-				if !ok || !tracker.validated[info.ObjectOf(identifier)] {
-					continue
-				}
-				for _, value := range assignment.Rhs {
-					ast.Inspect(
-						value,
-						func(inner ast.Node) bool {
-							tracker.checkFields(inner)
-							return true
-						},
-					)
-				}
-			}
-			return true
-		},
-	)
-	for changed := true; changed; {
-		changed = false
-		ast.Inspect(
-			body,
-			func(node ast.Node) bool {
-				switch statement := node.(type) {
-				case *ast.AssignStmt:
-					if len(statement.Lhs) == len(statement.Rhs) {
-						for index, target := range statement.Lhs {
-							changed = tracker.mark(
-								target,
-								tracker.kind(statement.Rhs[index]),
-							) ||
-								changed
-						}
-					} else if len(statement.Rhs) == 1 {
-						kind := tracker.kind(statement.Rhs[0])
-						for _, target := range statement.Lhs {
-							changed = tracker.mark(target, kind) ||
-								changed
-						}
-					}
-				case *ast.ValueSpec:
-					for index, name := range statement.Names {
-						if index < len(statement.Values) &&
-							len(statement.Values) ==
-								len(statement.Names) {
-							changed = tracker.mark(
-								name,
-								tracker.kind(
-									statement.Values[index],
-								),
-							) ||
-								changed
-						} else if len(statement.Values) == 1 {
-							changed = tracker.mark(
-								name,
-								tracker.kind(statement.Values[0]),
-							) ||
-								changed
-						}
-					}
-				case *ast.RangeStmt:
-					kind := tracker.kind(statement.X)
-					if statement.Key != nil {
-						changed = tracker.mark(statement.Key, kind) ||
-							changed
-					}
-					if statement.Value != nil {
-						changed = tracker.mark(statement.Value, kind) ||
-							changed
-					}
-				}
-				return true
-			},
-		)
-	}
-	return tracker
+// untrustedAssignment is one write to a local variable, in source order.
+type untrustedAssignment struct {
+	position token.Pos
+	value    ast.Expr
+	add      bool
+	ranged   bool
+}
+
+// untrustedInput tracks, within one function body, which values derive from
+// an untrusted source. A variable's taint at a use is the taint of its last
+// assignment before the use in source order, so a reassignment such as
+// name = filepath.Base(name) clears it; control flow is not followed. Values
+// are followed through assignments, range statements, concatenation,
+// selectors, conversions, methods called on an untrusted value, and the
+// string-building functions of fmt, strings, path, path/filepath, and
+// net/url, unless the policy ends the chain. A variable passed to a check
+// that guards a condition counts as checked everywhere in the function.
+type untrustedInput struct {
+	info        *types.Info
+	body        *ast.BlockStmt
+	policy      taintPolicy
+	requests    map[types.Object]bool
+	assignments map[types.Object][]untrustedAssignment
+	validated   map[types.Object]bool
+	// fieldChecks records, per archive entry field read through a variable,
+	// whether it is checked directly, checked by IsAbs, or flows into a
+	// checked variable.
+	fieldChecks map[checkedField]fieldCheck
+	conditions  []ast.Expr
+	evaluating  map[ast.Expr]bool
 }
 
 type checkedField struct {
 	entry types.Object
-	name string
+	name  string
 }
 
-// checkFields records node when it reads an archive entry field from a
-// variable.
-func (t *untrustedInput) checkFields(node ast.Node) {
-	selector, ok := node.(*ast.SelectorExpr)
+type fieldCheck struct {
+	direct, absolute, derived bool
+}
+
+// hasUntrustedSources reports whether a function has a *http.Request
+// parameter, directly or in a function literal, or reads an archive entry
+// name, so that building the tracker is worthwhile.
+func hasUntrustedSources(info *types.Info, parameters *ast.FieldList, body *ast.BlockStmt) bool {
+	requests := map[types.Object]bool{}
+	collectRequestParameters(info, parameters, requests)
+	if len(requests) > 0 {
+		return true
+	}
+	found := false
+	ast.Inspect(body, func(node ast.Node) bool {
+		switch current := node.(type) {
+		case *ast.FuncLit:
+			collectRequestParameters(info, current.Type.Params, requests)
+			found = len(requests) > 0
+		case *ast.SelectorExpr:
+			found = isArchiveEntryName(info, current)
+		}
+		return !found
+	})
+	return found
+}
+
+func collectRequestParameters(info *types.Info, fields *ast.FieldList, into map[types.Object]bool) {
+	if fields == nil {
+		return
+	}
+	for _, field := range fields.List {
+		for _, name := range field.Names {
+			if object := info.Defs[name]; object != nil && isHTTPRequestType(object.Type()) {
+				into[object] = true
+			}
+		}
+	}
+}
+
+// newUntrustedInput analyzes one function body under policy.
+func newUntrustedInput(
+	info *types.Info,
+	parameters *ast.FieldList,
+	body *ast.BlockStmt,
+	policy taintPolicy,
+) *untrustedInput {
+	tracker := &untrustedInput{
+		info:        info,
+		body:        body,
+		policy:      policy,
+		requests:    map[types.Object]bool{},
+		assignments: map[types.Object][]untrustedAssignment{},
+		validated:   map[types.Object]bool{},
+		fieldChecks: map[checkedField]fieldCheck{},
+		evaluating:  map[ast.Expr]bool{},
+	}
+	collectRequestParameters(info, parameters, tracker.requests)
+	if body == nil {
+		return tracker
+	}
+	ast.Inspect(body, func(node ast.Node) bool {
+		switch current := node.(type) {
+		case *ast.FuncLit:
+			collectRequestParameters(info, current.Type.Params, tracker.requests)
+		case *ast.IfStmt:
+			tracker.conditions = append(tracker.conditions, current.Cond)
+		case *ast.ForStmt:
+			if current.Cond != nil {
+				tracker.conditions = append(tracker.conditions, current.Cond)
+			}
+		case *ast.SwitchStmt:
+			if current.Tag != nil {
+				tracker.conditions = append(tracker.conditions, current.Tag)
+			}
+		case *ast.CaseClause:
+			tracker.conditions = append(tracker.conditions, current.List...)
+		case *ast.AssignStmt:
+			tracker.recordAssignment(current)
+		case *ast.ValueSpec:
+			for index, name := range current.Names {
+				object := info.Defs[name]
+				if object == nil {
+					continue
+				}
+				var value ast.Expr
+				if len(current.Values) == len(current.Names) {
+					value = current.Values[index]
+				} else if len(current.Values) == 1 {
+					value = current.Values[0]
+				}
+				tracker.assignments[object] = append(tracker.assignments[object],
+					untrustedAssignment{position: name.Pos(), value: value})
+			}
+		case *ast.RangeStmt:
+			for _, target := range []ast.Expr{current.Key, current.Value} {
+				identifier, ok := target.(*ast.Ident)
+				if !ok {
+					continue
+				}
+				if object := info.ObjectOf(identifier); object != nil {
+					tracker.assignments[object] = append(tracker.assignments[object],
+						untrustedAssignment{position: identifier.Pos(), value: current.X, ranged: true})
+				}
+			}
+		}
+		return true
+	})
+	for object := range tracker.assignments {
+		list := tracker.assignments[object]
+		sort.Slice(list, func(left, right int) bool { return list[left].position < list[right].position })
+	}
+	tracker.collectChecks()
+	return tracker
+}
+
+func (t *untrustedInput) recordAssignment(statement *ast.AssignStmt) {
+	for index, target := range statement.Lhs {
+		identifier, ok := ast.Unparen(target).(*ast.Ident)
+		if !ok {
+			continue
+		}
+		object := t.info.ObjectOf(identifier)
+		if object == nil {
+			continue
+		}
+		var value ast.Expr
+		if len(statement.Lhs) == len(statement.Rhs) {
+			value = statement.Rhs[index]
+		} else if len(statement.Rhs) == 1 {
+			value = statement.Rhs[0]
+		}
+		t.assignments[object] = append(t.assignments[object], untrustedAssignment{
+			position: statement.Pos(),
+			value:    value,
+			add:      statement.Tok == token.ADD_ASSIGN,
+		})
+	}
+}
+
+// inCondition reports whether expression sits inside a condition, or its
+// value is assigned to a variable that a condition reads.
+func (t *untrustedInput) inCondition(expression ast.Expr) bool {
+	for _, condition := range t.conditions {
+		if condition.Pos() <= expression.Pos() && expression.End() <= condition.End() {
+			return true
+		}
+	}
+	guarded := false
+	ast.Inspect(t.body, func(node ast.Node) bool {
+		assignment, ok := node.(*ast.AssignStmt)
+		if !ok || guarded {
+			return !guarded
+		}
+		holds := false
+		for _, value := range assignment.Rhs {
+			if value.Pos() <= expression.Pos() && expression.End() <= value.End() {
+				holds = true
+			}
+		}
+		if !holds {
+			return true
+		}
+		for _, target := range assignment.Lhs {
+			identifier, ok := ast.Unparen(target).(*ast.Ident)
+			if !ok || identifier.Name == "_" {
+				continue
+			}
+			object := t.info.ObjectOf(identifier)
+			for _, condition := range t.conditions {
+				ast.Inspect(condition, func(inner ast.Node) bool {
+					if name, ok := inner.(*ast.Ident); ok && t.info.Uses[name] == object {
+						guarded = true
+					}
+					return !guarded
+				})
+			}
+		}
+		return !guarded
+	})
+	return guarded
+}
+
+// collectChecks records the variables and archive fields that the policy's
+// checks cover when they guard a condition.
+func (t *untrustedInput) collectChecks() {
+	ast.Inspect(t.body, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		function, _ := typeutil.Callee(t.info, call).(*types.Func)
+		if function == nil || !t.inCondition(call) {
+			return true
+		}
+		if function.Pkg() != nil && function.Pkg().Path() == "path/filepath" && function.Name() == "IsAbs" &&
+			len(call.Args) == 1 {
+			t.markField(call.Args[0], func(check *fieldCheck) { check.absolute = true })
+		}
+		if t.policy.checks == nil {
+			return true
+		}
+		for _, argument := range t.policy.checks(t, call, function) {
+			t.markField(argument, func(check *fieldCheck) { check.direct = true })
+			ast.Inspect(argument, func(inner ast.Node) bool {
+				if identifier, ok := inner.(*ast.Ident); ok {
+					if object, ok := t.info.Uses[identifier].(*types.Var); ok && !t.requests[object] {
+						t.validated[object] = true
+					}
+				}
+				return true
+			})
+		}
+		return true
+	})
+	if t.policy.checked != nil {
+		for _, object := range t.policy.checked(t.info, t.body) {
+			t.validated[object] = true
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for object, list := range t.assignments {
+			if !t.validated[object] {
+				continue
+			}
+			for _, assignment := range list {
+				if assignment.value == nil {
+					continue
+				}
+				ast.Inspect(assignment.value, func(inner ast.Node) bool {
+					switch current := inner.(type) {
+					case *ast.SelectorExpr:
+						t.markField(current, func(check *fieldCheck) { check.derived = true })
+					case *ast.Ident:
+						if variable, ok := t.info.Uses[current].(*types.Var); ok &&
+							!t.validated[variable] && !t.requests[variable] {
+							t.validated[variable] = true
+							changed = true
+						}
+					}
+					return true
+				})
+			}
+		}
+	}
+}
+
+// markField updates the check of an archive entry field read directly by
+// expression through a variable.
+func (t *untrustedInput) markField(expression ast.Expr, update func(*fieldCheck)) {
+	selector, ok := ast.Unparen(expression).(*ast.SelectorExpr)
 	if !ok || !isArchiveEntryName(t.info, selector) {
 		return
 	}
-	if base, ok := ast.Unparen(selector.X).(*ast.Ident); ok {
-		t.checkedFields[checkedField{t.info.Uses[base], selector.Sel.Name}] = true
+	base, ok := ast.Unparen(selector.X).(*ast.Ident)
+	if !ok {
+		return
 	}
+	key := checkedField{t.info.Uses[base], selector.Sel.Name}
+	check := t.fieldChecks[key]
+	update(&check)
+	t.fieldChecks[key] = check
 }
 
-func (t *untrustedInput) mark(target ast.Expr, kind taintKind) bool {
-	if kind == 0 {
-		return false
-	}
-	identifier, ok := ast.Unparen(target).(*ast.Ident)
+// fieldChecked reports whether an archive entry field counts as checked: a
+// Name checked directly or through a checked variable, or a Linkname checked
+// directly, or through a checked variable together with IsAbs on it.
+func (t *untrustedInput) fieldChecked(selector *ast.SelectorExpr) bool {
+	base, ok := ast.Unparen(selector.X).(*ast.Ident)
 	if !ok {
 		return false
 	}
-	object := t.info.ObjectOf(identifier)
-	if object == nil || t.validated[object] || t.tainted[object] & kind == kind {
-		return false
+	check := t.fieldChecks[checkedField{t.info.Uses[base], selector.Sel.Name}]
+	if selector.Sel.Name == "Linkname" {
+		return check.direct || check.derived && check.absolute
 	}
-	t.tainted[object] |= kind
-	return true
+	return check.direct || check.derived
 }
 
 // kind returns the untrusted sources an expression's value derives from.
 func (t *untrustedInput) kind(expression ast.Expr) taintKind {
-	switch current := ast.Unparen(expression).(type) {
-	case *ast.Ident:
-		object := t.info.Uses[current]
-		if object == nil || t.validated[object] {
-			return 0
-		}
-		return t.tainted[object]
-	case *ast.SelectorExpr:
-		if isArchiveEntryName(t.info, current) {
-			if base, ok := ast.Unparen(current.X).(*ast.Ident);
-				ok &&
-					t.checkedFields[checkedField{
-						t.info.Uses[base],
-						current.Sel.Name,
-					}] {
-				return 0
-			}
-			return taintArchive
-		}
-		if base, ok := ast.Unparen(current.X).(*ast.Ident);
-			ok && t.requests[t.info.Uses[base]] {
-			if current.Sel.Name == "Body" || current.Sel.Name == "Method" {
-				return 0
-			}
-			return taintRequest
-		}
-		if t.info.Selections[current] != nil {
-			return t.kind(current.X)
-		}
+	expression = ast.Unparen(expression)
+	if t.evaluating[expression] {
 		return 0
+	}
+	t.evaluating[expression] = true
+	defer delete(t.evaluating, expression)
+	switch current := expression.(type) {
+	case *ast.Ident:
+		return t.identifierKind(current)
+	case *ast.SelectorExpr:
+		return t.selectorKind(current)
 	case *ast.BinaryExpr:
 		if current.Op == token.ADD {
 			return t.kind(current.X) | t.kind(current.Y)
 		}
-		return 0
 	case *ast.IndexExpr:
 		return t.kind(current.X)
 	case *ast.SliceExpr:
@@ -277,33 +383,100 @@ func (t *untrustedInput) kind(expression ast.Expr) taintKind {
 	return 0
 }
 
+// identifierKind returns the taint of the variable's last assignment before
+// the use, in source order.
+func (t *untrustedInput) identifierKind(identifier *ast.Ident) taintKind {
+	object := t.info.Uses[identifier]
+	if object == nil || t.validated[object] || t.requests[object] {
+		return 0
+	}
+	list := t.assignments[object]
+	last := -1
+	for index, assignment := range list {
+		if assignment.position < identifier.Pos() {
+			last = index
+		}
+	}
+	var kind taintKind
+	for index := last; index >= 0; index-- {
+		assignment := list[index]
+		if assignment.value != nil {
+			kind |= t.kind(assignment.value)
+		}
+		if !assignment.add {
+			break
+		}
+	}
+	return kind
+}
+
+func (t *untrustedInput) selectorKind(selector *ast.SelectorExpr) taintKind {
+	info := t.info
+	if isArchiveEntryName(info, selector) {
+		if t.fieldChecked(selector) {
+			return 0
+		}
+		return taintArchive
+	}
+	if isMultipartFilename(info, selector) {
+		return 0
+	}
+	if base, ok := ast.Unparen(selector.X).(*ast.Ident); ok && t.requests[info.Uses[base]] {
+		switch selector.Sel.Name {
+		case "Body", "Method":
+			return 0
+		}
+		return taintRequest
+	}
+	if inner, ok := ast.Unparen(selector.X).(*ast.SelectorExpr); ok && inner.Sel.Name == "URL" {
+		if base, ok := ast.Unparen(inner.X).(*ast.Ident); ok && t.requests[info.Uses[base]] {
+			if selector.Sel.Name == "Path" || selector.Sel.Name == "RawPath" {
+				return taintRequestPath
+			}
+			return taintRequest
+		}
+	}
+	if info.Selections[selector] != nil {
+		return t.kind(selector.X)
+	}
+	return 0
+}
+
 func (t *untrustedInput) callKind(call *ast.CallExpr) taintKind {
-	if t.info.Types[call.Fun].IsType() {
+	info := t.info
+	if info.Types[call.Fun].IsType() {
 		if len(call.Args) == 1 {
 			return t.kind(call.Args[0])
 		}
 		return 0
 	}
-	function, _ := typeutil.Callee(t.info, call).(*types.Func)
+	function, _ := typeutil.Callee(info, call).(*types.Func)
 	if function == nil {
 		return 0
 	}
+	if t.policy.ends != nil && t.policy.ends(info, call, function) {
+		return 0
+	}
 	if selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
-		if selection := t.info.Selections[selector];
-			selection != nil && selection.Kind() == types.MethodVal {
-			if base, ok := ast.Unparen(selector.X).(*ast.Ident);
-				ok && t.requests[t.info.Uses[base]] {
+		if selection := info.Selections[selector]; selection != nil && selection.Kind() == types.MethodVal {
+			if isMultipartFileNameMethod(function) {
+				return 0
+			}
+			if base, ok := ast.Unparen(selector.X).(*ast.Ident); ok && t.requests[info.Uses[base]] {
 				switch function.Name() {
-				case "Context",
-					"WithContext",
-					"Clone",
-					"ParseForm",
-					"ParseMultipartForm",
-					"Write",
-					"WriteProxy":
+				case "Context", "WithContext", "Clone", "ParseForm", "ParseMultipartForm", "Write", "WriteProxy":
 					return 0
+				case "PathValue":
+					return taintRequestPath
 				}
 				return taintRequest
+			}
+			if function.Name() == "EscapedPath" {
+				if inner, ok := ast.Unparen(selector.X).(*ast.SelectorExpr); ok && inner.Sel.Name == "URL" {
+					if base, ok := ast.Unparen(inner.X).(*ast.Ident); ok && t.requests[info.Uses[base]] {
+						return taintRequestPath
+					}
+				}
 			}
 			return t.kind(selector.X)
 		}
@@ -312,17 +485,11 @@ func (t *untrustedInput) callKind(call *ast.CallExpr) taintKind {
 		return 0
 	}
 	switch function.Pkg().Path() {
-	case "path", "path/filepath":
-		if function.Name() == "Base" {
-			return 0
-		}
 	case "fmt":
-		if function.Name() != "Sprint" &&
-			function.Name() != "Sprintf" &&
-			function.Name() != "Sprintln" {
+		if function.Name() != "Sprint" && function.Name() != "Sprintf" && function.Name() != "Sprintln" {
 			return 0
 		}
-	case "strings", "net/url":
+	case "strings", "net/url", "path", "path/filepath":
 	default:
 		return 0
 	}
@@ -362,4 +529,23 @@ func isArchiveEntryName(info *types.Info, selector *ast.SelectorExpr) bool {
 		return field.Name() == "Name" || field.Name() == "Linkname"
 	}
 	return false
+}
+
+// isMultipartFilename reports whether selector reads
+// multipart.FileHeader.Filename, which mime/multipart already reduces to
+// its base name.
+func isMultipartFilename(info *types.Info, selector *ast.SelectorExpr) bool {
+	selection := info.Selections[selector]
+	if selection == nil || selection.Kind() != types.FieldVal || selector.Sel.Name != "Filename" {
+		return false
+	}
+	field, _ := selection.Obj().(*types.Var)
+	return field != nil && field.Pkg() != nil && field.Pkg().Path() == "mime/multipart"
+}
+
+// isMultipartFileNameMethod reports whether function is (*multipart.Part)
+// .FileName, which returns the base name only.
+func isMultipartFileNameMethod(function *types.Func) bool {
+	return function.Pkg() != nil && function.Pkg().Path() == "mime/multipart" &&
+		function.Name() == "FileName"
 }

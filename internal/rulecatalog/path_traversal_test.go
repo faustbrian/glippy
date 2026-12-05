@@ -16,7 +16,8 @@ func TestPathTraversalReportsRequestAndArchivePaths(t *testing.T) {
 import (
 	"archive/tar"
 	"archive/zip"
-	"fmt"
+	"errors"
+	"io/ioutil"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -31,10 +32,12 @@ func download(w http.ResponseWriter, r *http.Request) {
 	name := r.FormValue("name")
 	cleaned := filepath.Clean(strings.TrimSpace(name))
 	_ = os.Remove(base + "/" + cleaned)
-	http.ServeFile(w, r, fmt.Sprintf("%s/%s", base, r.PathValue("path")))
+	http.ServeFile(w, r, r.URL.Query().Get("static"))
+	http.ServeFile(w, r, r.URL.Path)
 	for _, upload := range r.Form["upload"] {
-		_ = os.WriteFile(filepath.Join(base, upload), nil, 0o600)
+		_ = ioutil.WriteFile(filepath.Join(base, upload), nil, 0o600)
 	}
+	_ = os.Chown(r.PathValue("owned"), 0, 0)
 }
 
 func register(mux *http.ServeMux) {
@@ -44,8 +47,29 @@ func register(mux *http.ServeMux) {
 	})
 }
 
+func absoluteOnly(r *http.Request) error {
+	name := r.FormValue("name")
+	if filepath.IsAbs(name) {
+		return errors.New("absolute")
+	}
+	_, err := os.ReadFile(filepath.Join(base, name))
+	return err
+}
+
+func uncleanedPrefix(r *http.Request) error {
+	name := base + "/" + r.FormValue("name")
+	if !strings.HasPrefix(name, base) {
+		return errors.New("outside")
+	}
+	_, err := os.ReadFile(name)
+	return err
+}
+
 func extract(archive *zip.Reader, target string) {
 	for _, entry := range archive.File {
+		if strings.Contains(entry.Name, "__MACOSX") {
+			continue
+		}
 		destination := filepath.Join(target, entry.Name)
 		_ = os.MkdirAll(filepath.Dir(destination), 0o750)
 		_, _ = os.Create(destination)
@@ -55,33 +79,42 @@ func extract(archive *zip.Reader, target string) {
 func untar(header *tar.Header, target string) {
 	_ = os.Symlink(header.Linkname, filepath.Join(target, "link"))
 }
+
+func symlinkUnguarded(header *tar.Header, path string) error {
+	resolved := filepath.Clean(filepath.Join(filepath.Dir(path), header.Linkname))
+	if strings.HasPrefix(resolved, "..") {
+		return errors.New("escapes")
+	}
+	return os.Symlink(header.Linkname, path)
+}
 `
 	result := runSecurityRule(t, "path-traversal", map[string]string{"sample.go": input})
-	want := []struct {
-		key, text string
-	}{
+	want := []struct{ key, text string }{
 		{"request-path", "filepath.Join(base, r.URL.Query().Get(\"file\"))"},
 		{"request-path", "base + \"/\" + cleaned"},
-		{"request-path", "fmt.Sprintf(\"%s/%s\", base, r.PathValue(\"path\"))"},
+		{"request-path", "r.URL.Query().Get(\"static\")"},
+		{"request-path", "r.URL.Path"},
 		{"request-path", "filepath.Join(base, upload)"},
+		{"request-path", "r.PathValue(\"owned\")"},
 		{"request-path", "request.Header.Get(\"X-File\")"},
+		{"request-path", "filepath.Join(base, name)"},
+		{"request-path", "name"},
 		{"archive-path", "filepath.Dir(destination)"},
 		{"archive-path", "destination"},
+		{"archive-path", "header.Linkname"},
 		{"archive-path", "header.Linkname"},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
-		t.Fatalf("path-traversal diagnostics = %#v", diagnostics)
+		for _, diagnostic := range diagnostics {
+			t.Logf("%s %q", diagnostic.MessageKey, input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+		t.Fatalf("path-traversal diagnostics = %d, want %d", len(diagnostics), len(want))
 	}
 	for index, diagnostic := range diagnostics {
 		got := input[diagnostic.Range.Start:diagnostic.Range.End]
 		if diagnostic.MessageKey != want[index].key || got != want[index].text {
-			t.Fatalf(
-				"path-traversal diagnostic %d = %s %q",
-				index,
-				diagnostic.MessageKey,
-				got,
-			)
+			t.Fatalf("path-traversal diagnostic %d = %s %q", index, diagnostic.MessageKey, got)
 		}
 		wantMessage := "a file path is built from request input without checking that it stays inside its directory"
 		wantHelp := "check the name with filepath.IsLocal, or open it through an os.Root"
@@ -98,18 +131,18 @@ func untar(header *tar.Header, target string) {
 func TestPathTraversalIgnoresCheckedAndTrustedPaths(t *testing.T) {
 	t.Parallel()
 
-	result := runSecurityRule(
-		t,
-		"path-traversal",
-		map[string]string{
-			"sample.go": `package sample
+	result := runSecurityRule(t, "path-traversal", map[string]string{
+		"sample.go": `package sample
 
 import (
 	"archive/tar"
 	"archive/zip"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -134,8 +167,65 @@ func prefixed(r *http.Request) error {
 	return err
 }
 
+func relative(r *http.Request) error {
+	full := filepath.Join(base, r.FormValue("name"))
+	rel, err := filepath.Rel(base, full)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return errors.New("outside")
+	}
+	_, err = os.ReadFile(full)
+	return err
+}
+
+func dotted(r *http.Request) error {
+	name := r.FormValue("name")
+	if strings.Contains(name, "..") {
+		return errors.New("dots")
+	}
+	_, err := os.ReadFile(filepath.Join(base, name))
+	return err
+}
+
 func baseOnly(r *http.Request) {
 	_, _ = os.Open(filepath.Join(base, filepath.Base(r.URL.Path)))
+}
+
+func reassigned(r *http.Request) {
+	name := r.FormValue("name")
+	name = filepath.Base(name)
+	_, _ = os.Open(filepath.Join(base, name))
+}
+
+func rootedClean(r *http.Request) {
+	name := r.FormValue("name")
+	_, _ = os.Open(filepath.Join(base, filepath.FromSlash(path.Clean("/"+name))))
+}
+
+func served(w http.ResponseWriter, r *http.Request) {
+	http.ServeFile(w, r, fmt.Sprintf("%s/%s", base, r.PathValue("path")))
+	http.ServeFile(w, r, filepath.Join(base, r.URL.Path))
+}
+
+func upload(r *http.Request) error {
+	_, header, err := r.FormFile("upload")
+	if err != nil {
+		return err
+	}
+	_, err = os.Create(filepath.Join(base, header.Filename))
+	return err
+}
+
+func parts(r *http.Request) error {
+	reader, err := r.MultipartReader()
+	if err != nil {
+		return err
+	}
+	part, err := reader.NextPart()
+	if err != nil {
+		return err
+	}
+	_, err = os.Create(filepath.Join(base, part.FileName()))
+	return err
 }
 
 func rooted(r *http.Request) {
@@ -159,24 +249,9 @@ func checkedArchive(archive *zip.Reader, target string) error {
 		if !filepath.IsLocal(entry.Name) {
 			return errors.New("unsafe entry")
 		}
+		_, _ = os.Create(filepath.Join(target, entry.Name))
 	}
 	return nil
-}
-
-func symlinkChecked(header *tar.Header, path string) error {
-	target := filepath.Clean(filepath.Join(filepath.Dir(path), header.Linkname))
-	if target == ".." || strings.HasPrefix(target, ".."+string(filepath.Separator)) {
-		return errors.New("escapes")
-	}
-	return os.Symlink(header.Linkname, path)
-}
-
-func absoluteChecked(header *tar.Header, target string) error {
-	if !filepath.IsLocal(header.Name) {
-		return errors.New("unsafe entry")
-	}
-	_, err := os.Create(filepath.Join(target, header.Name))
-	return err
 }
 
 func listing(archive *zip.Reader) []string {
@@ -186,8 +261,35 @@ func listing(archive *zip.Reader) []string {
 	}
 	return names
 }
+
+func symlinkChecked(header *tar.Header, path string) error {
+	if filepath.IsAbs(header.Linkname) {
+		return errors.New("absolute")
+	}
+	target := filepath.Clean(filepath.Join(filepath.Dir(path), header.Linkname))
+	if target == ".." || strings.HasPrefix(target, ".."+string(filepath.Separator)) {
+		return errors.New("escapes")
+	}
+	return os.Symlink(header.Linkname, path)
+}
+
+func tarChecked(reader *tar.Reader, target string) error {
+	header, err := reader.Next()
+	if err != nil {
+		return err
+	}
+	if !filepath.IsLocal(header.Name) {
+		return errors.New("unsafe entry")
+	}
+	file, err := os.Create(filepath.Join(target, header.Name))
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(file, reader)
+	return err
+}
 `,
-			"sample_test.go": `package sample
+		"sample_test.go": `package sample
 
 import (
 	"net/http"
@@ -199,15 +301,10 @@ func serve(r *http.Request) { _, _ = os.Open(r.FormValue("name")) }
 
 func TestServe(t *testing.T) {}
 `,
-		},
-	)
+	})
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
-			t.Fatalf(
-				"path-traversal near misses in %s = %#v",
-				file.Path,
-				file.Diagnostics,
-			)
+			t.Fatalf("path-traversal near misses in %s = %#v", file.Path, file.Diagnostics)
 		}
 	}
 }
@@ -223,7 +320,7 @@ func TestPathTraversalMetadata(t *testing.T) {
 	if !found ||
 		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetSuspicious}) ||
 		!reflect.DeepEqual(metadata.NodeInterests, []rules.NodeKind{rules.NodeFuncDecl}) ||
-		len(metadata.KnownLimitations) != 6 {
+		len(metadata.KnownLimitations) != 7 {
 		t.Fatalf("path-traversal metadata = %#v, found = %v", metadata, found)
 	}
 	typed, ok := rules.NewPathTraversalRule().(rules.TypesRule)
