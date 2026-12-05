@@ -99,6 +99,12 @@ func (r *packageAnalyzerRule) runExternalFactAnalyzer(
 	if r == nil || r.externalFactExecution == nil {
 		return nil, fmt.Errorf("external package fact analyzer is not configured")
 	}
+	// A load with no source files, such as a module without Go packages,
+	// leaves go vet nothing to vet, and it then fails instead of reporting
+	// nothing. No diagnostic could map to a retained source anyway.
+	if len(retainedSources.Paths()) == 0 {
+		return []rules.Diagnostic{}, nil
+	}
 	upstream, err := runner.RunPackageFactAnalyzer(
 		ctx,
 		PackageFactAnalyzerRequest{
