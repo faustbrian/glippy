@@ -29,7 +29,7 @@ const (
 // function's *http.Request parameters and archive entry names.
 type taintPolicy struct {
 	// ends reports whether a call's result carries no taint.
-	ends func(info *types.Info, call *ast.CallExpr, function *types.Func) bool
+	ends func(t *untrustedInput, call *ast.CallExpr, function *types.Func) bool
 	// checks returns the arguments of call that the call checks, or nil.
 	checks func(t *untrustedInput, call *ast.CallExpr, function *types.Func) []ast.Expr
 	// checked returns further variables the function checks in its own
@@ -39,16 +39,25 @@ type taintPolicy struct {
 
 // untrustedAssignment is one write to a local variable, in source order.
 type untrustedAssignment struct {
+	// position is where the assignment takes effect: the end of its
+	// statement, so a use inside its own right-hand side sees the previous
+	// assignment.
 	position token.Pos
 	value ast.Expr
 	add bool
 	ranged bool
+	// block is the innermost block holding the assignment.
+	block *ast.BlockStmt
 }
 
 // untrustedInput tracks, within one function body, which values derive from
 // an untrusted source. A variable's taint at a use is the taint of its last
-// assignment before the use in source order, so a reassignment such as
-// name = filepath.Base(name) clears it; control flow is not followed. Values
+// assignments that can reach the use: the last one before it, in source
+// order, whose block encloses the use, and every later one in a nested block
+// that does not end in a return, branch, or panic. A reassignment such as
+// name = filepath.Base(name) therefore clears it, an assignment inside an if
+// adds to it, and one in an early-return branch does not reach code after
+// the branch; loops are not followed back to their start. Values
 // are followed through assignments, range statements, concatenation,
 // selectors, conversions, methods called on an untrusted value, and the
 // string-building functions of fmt, strings, path, path/filepath, and
@@ -67,6 +76,31 @@ type untrustedInput struct {
 	fieldChecks map[checkedField]fieldCheck
 	conditions []ast.Expr
 	evaluating map[ast.Expr]bool
+	// parents maps each node in the body to its parent, built on first use.
+	parents map[ast.Node]ast.Node
+}
+
+// parent returns the node that syntactically contains node in the body.
+func (t *untrustedInput) parent(node ast.Node) ast.Node {
+	if t.parents == nil {
+		t.parents = map[ast.Node]ast.Node{}
+		var stack []ast.Node
+		ast.Inspect(
+			t.body,
+			func(current ast.Node) bool {
+				if current == nil {
+					stack = stack[:len(stack) - 1]
+					return false
+				}
+				if len(stack) > 0 {
+					t.parents[current] = stack[len(stack) - 1]
+				}
+				stack = append(stack, current)
+				return true
+			},
+		)
+	}
+	return t.parents[node]
 }
 
 type checkedField struct {
@@ -94,9 +128,9 @@ func hasUntrustedSources(info *types.Info, parameters *ast.FieldList, body *ast.
 			switch current := node.(type) {
 			case *ast.FuncLit:
 				collectRequestParameters(info, current.Type.Params, requests)
-				found = len(requests) > 0
+				found = found || len(requests) > 0
 			case *ast.SelectorExpr:
-				found = isArchiveEntryName(info, current)
+				found = found || isArchiveEntryName(info, current)
 			}
 			return !found
 		},
@@ -181,7 +215,7 @@ func newUntrustedInput(
 					tracker.assignments[object] = append(
 						tracker.assignments[object],
 						untrustedAssignment{
-							position: name.Pos(),
+							position: current.End(),
 							value: value,
 						},
 					)
@@ -196,7 +230,7 @@ func newUntrustedInput(
 						tracker.assignments[object] = append(
 							tracker.assignments[object],
 							untrustedAssignment{
-								position: identifier.Pos(),
+								position: current.X.End(),
 								value: current.X,
 								ranged: true,
 							},
@@ -209,6 +243,9 @@ func newUntrustedInput(
 	)
 	for object := range tracker.assignments {
 		list := tracker.assignments[object]
+		for index := range list {
+			list[index].block = innermostBlockAt(body, list[index].position - 1)
+		}
 		sort.Slice(
 			list,
 			func(left, right int) bool {
@@ -239,7 +276,7 @@ func (t *untrustedInput) recordAssignment(statement *ast.AssignStmt) {
 		t.assignments[object] = append(
 			t.assignments[object],
 			untrustedAssignment{
-				position: statement.Pos(),
+				position: statement.End(),
 				value: value,
 				add: statement.Tok == token.ADD_ASSIGN,
 			},
@@ -436,6 +473,10 @@ func (t *untrustedInput) kind(expression ast.Expr) taintKind {
 	}
 	t.evaluating[expression] = true
 	defer delete(t.evaluating, expression)
+	if basic, ok := typeUnderlyingBasic(t.info.TypeOf(expression));
+		ok && basic.Info() & (types.IsNumeric | types.IsBoolean) != 0 {
+		return 0
+	}
 	switch current := expression.(type) {
 	case *ast.Ident:
 		return t.identifierKind(current)
@@ -457,31 +498,64 @@ func (t *untrustedInput) kind(expression ast.Expr) taintKind {
 	return 0
 }
 
-// identifierKind returns the taint of the variable's last assignment before
-// the use, in source order.
+// identifierKind returns the taint a variable can carry at a use: the
+// union of its assignments before the use, in source order, from the last
+// one whose block encloses the use onwards, skipping assignments in a block
+// that ends in a return, panic, or branch statement and does not enclose
+// the use, since those cannot reach it.
 func (t *untrustedInput) identifierKind(identifier *ast.Ident) taintKind {
 	object := t.info.Uses[identifier]
 	if object == nil || t.validated[object] || t.requests[object] {
 		return 0
 	}
 	list := t.assignments[object]
-	last := -1
-	for index, assignment := range list {
-		if assignment.position < identifier.Pos() {
-			last = index
-		}
-	}
 	var kind taintKind
-	for index := last; index >= 0; index-- {
+	for index := len(list) - 1; index >= 0; index-- {
 		assignment := list[index]
+		if assignment.position > identifier.Pos() {
+			continue
+		}
+		encloses := assignment.block == nil ||
+			assignment.block.Pos() <= identifier.Pos() &&
+				identifier.Pos() < assignment.block.End()
+		if !encloses && terminates(assignment.block) {
+			continue
+		}
 		if assignment.value != nil {
 			kind |= t.kind(assignment.value)
 		}
-		if !assignment.add {
+		if encloses && !assignment.add {
 			break
 		}
 	}
 	return kind
+}
+
+// innermostBlockAt returns the innermost block in body that contains
+// position.
+func innermostBlockAt(body *ast.BlockStmt, position token.Pos) *ast.BlockStmt {
+	block := body
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if node == nil || position < node.Pos() || position >= node.End() {
+				return false
+			}
+			if current, ok := node.(*ast.BlockStmt); ok {
+				block = current
+			}
+			return true
+		},
+	)
+	return block
+}
+
+func typeUnderlyingBasic(type_ types.Type) (*types.Basic, bool) {
+	if type_ == nil {
+		return nil, false
+	}
+	basic, ok := type_.Underlying().(*types.Basic)
+	return basic, ok
 }
 
 func (t *untrustedInput) selectorKind(selector *ast.SelectorExpr) taintKind {
@@ -529,7 +603,7 @@ func (t *untrustedInput) callKind(call *ast.CallExpr) taintKind {
 	if function == nil {
 		return 0
 	}
-	if t.policy.ends != nil && t.policy.ends(info, call, function) {
+	if t.policy.ends != nil && t.policy.ends(t, call, function) {
 		return 0
 	}
 	if selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
