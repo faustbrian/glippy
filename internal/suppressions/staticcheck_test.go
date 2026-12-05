@@ -268,3 +268,21 @@ func run() {
 		t.Fatalf("nil selection unused = %#v", unused)
 	}
 }
+
+func TestReportUnusedStaticcheckNamesASelectedRule(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\nfunc run() {\n\t//lint:ignore SA4006 owns nothing\n\tfirst()\n}\n"
+	index, problems := suppressions.Parse(
+		loadFile(t, input),
+		suppressions.ParseOptions{
+			KnownRules: []string{"ineffective-assignment", "overwritten-error"},
+			ReportUnusedStaticcheck: true,
+			SelectedRules: []string{"overwritten-error"},
+		},
+	)
+	unused := index.Apply(nil).Unused
+	if len(problems) != 0 || len(unused) != 1 || unused[0].RuleID != "overwritten-error" {
+		t.Fatalf("unused = %#v, problems = %#v", unused, problems)
+	}
+}

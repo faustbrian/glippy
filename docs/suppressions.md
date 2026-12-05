@@ -192,7 +192,8 @@ at least one of those rules is selected, as Staticcheck reports only ignores
 for enabled checks. A comment counts as used when any of its rules owns a
 diagnostic, even one an earlier directive suppressed. Unlike Staticcheck,
 this also reports unmatched file directives and check lists with globs or
-U1000. Where a rule is narrower than its check, a waiver for a finding only
+U1000. A comment that names only checks without a Glippy rule produces no
+directive and is never reported. Where a rule is narrower than its check, a waiver for a finding only
 Staticcheck made is reported too; remove it or rewrite it as a `//glippy:`
 directive, which is also part of the formatter's ownership check.
 

@@ -199,18 +199,14 @@ func staticcheckNodeLines(file *source.File) map[int]int {
 	return starts
 }
 
-// markReportableStaticcheck marks the directives of each Staticcheck comment
-// that maps to at least one selected rule, as Staticcheck reports an
-// unmatched ignore only for an enabled check. Nil selects every rule.
+// markReportableStaticcheck marks the directives of selected rules, so a
+// Staticcheck comment can be reported only when it maps to a selected rule,
+// as Staticcheck reports an unmatched ignore only for an enabled check, and
+// the report names a selected rule. Nil selects every rule.
 func markReportableStaticcheck(directives []Directive, selected []string) {
-	reportable := make(map[source.Range]bool)
-	for _, directive := range directives {
-		if selected == nil || slices.Contains(selected, directive.RuleID) {
-			reportable[directive.Range] = true
-		}
-	}
 	for index := range directives {
-		directives[index].reportUnused = reportable[directives[index].Range]
+		directives[index].reportUnused = selected == nil ||
+			slices.Contains(selected, directives[index].RuleID)
 	}
 }
 
