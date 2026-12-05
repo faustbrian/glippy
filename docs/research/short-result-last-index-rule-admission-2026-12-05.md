@@ -42,24 +42,53 @@ starts with `Find` and that returns a slice. It skips the index when the
 function compares `len(x)`, a conversion of it, or `x` with `nil` between
 the assignment and the index, or when the index sits in a range loop over
 `x`. A `nil` check counts because a Find result is `nil` exactly when
-nothing matched. It also skips the index when the split or matched input is
-a plain variable that the function checks between its last assignment and
-the index: with `strings` or `bytes` `Contains`, `Count`, `Index`,
-`HasPrefix`, `HasSuffix` or `Cut`, by comparing it or its `TrimSpace` with
-`""`, or by matching it with a `regexp.Regexp` `MatchString` or `Match`.
-Such a check states what the input holds, although `Contains(s, sep)`
-proves only one separator, so a deeper index after it is not reported
-either.
+nothing matched.
+
+It also skips the index when the function checks the split or matched
+input, a plain variable, before the index and on the branch where the
+check holds, with no assignment to the input between the check and the
+split. A check counts as the condition of an `if` statement, combined with
+`&&` or `||` only where the combination still decides it, when the index
+sits in the branch where the check holds, or after the `if` when its other
+branch always returns, breaks, continues, panics or exits. Which check
+counts depends on the producer and on `k`:
+
+- `Split` or `SplitAfter` with `k` of 2: `Contains`, `ContainsRune`,
+  `HasPrefix`, `HasSuffix`, the `ok` result of `Cut`, or an `Index`,
+  `IndexByte`, `IndexRune`, `LastIndex` or `LastIndexByte` result compared
+  to be found, each with the same separator text, so `","` and `','` match;
+- `Split` or `SplitAfter` with any `k` of at least 2: `Count` of the same
+  separator compared to be at least `k-1`;
+- `Fields` with `k` of 1: `TrimSpace` of the input compared to differ from
+  `""`;
+- `filepath.SplitList` with `k` of 1: the input compared with `""` or its
+  length compared to be at least 1;
+- a `regexp.Regexp` Find method: `MatchString` or `Match` on the same
+  regexp and the same input, and for a `FindAll` method only with `k` of 1.
+
+An emptiness check of the input never counts for `Split` with `k` of at
+least 2, because a non-empty input can lack the separator. For a
+`FindSubmatch` or `FindStringSubmatch` result, a match is taken to give
+every group, without comparing `k` with the pattern's group count.
 
 ## Near Misses
 
 Each has a fixture: a `Split` result indexed at 1, which is never empty, a
 `Fields` result whose length is checked, a `FindStringSubmatch` result
 checked against `nil`, a `Split` result indexed at 2 after `Contains` on
-its input, a `Fields` result after a `TrimSpace` check, a
-`FindStringSubmatch` result after `MatchString`, and a `Fields` result
-assigned in one branch only, which `unchecked-last-index` reports instead.
-A `Split` whose input is checked and then reassigned is a positive.
+its input, a `Split` result indexed at 2 after `IndexByte` with the same
+separator as a byte, a `Split` result indexed at 3 after `Count` of at
+least 2, a `Split` inside the branch where `Cut` succeeded, a `Fields`
+result after a `TrimSpace` check, a `SplitList` result after a length
+check, a `FindStringSubmatch` result after `MatchString`, and a `Fields`
+result assigned in one branch only, which `unchecked-last-index` reports
+instead.
+
+These are positives: a `Split` after `Contains` of another separator, a
+`Split` in the branch where `Contains` failed, a `Split` indexed at 3 after
+only `Contains`, a `Split` indexed at 2 after a non-empty check, a
+`FindStringSubmatch` after `MatchString` on another regexp, and a `Split`
+whose input is checked and then reassigned.
 
 ## False-Positive Boundary
 
@@ -71,7 +100,8 @@ is not seen, and the index is reported. Slice bounds such as
 
 A read-only run over the 12 application monorepo modules, the 139 golib
 modules and Glippy found no reports, before and after input checks counted
-as evidence. None of the 176 sites the earlier
+as evidence and after that evidence became producer-specific. None of the
+176 sites the earlier
 `unchecked-last-index` contract reported, and none of the 45 outside tests,
 has this shape, so the narrow form carries none of the broad rule's noise
 and is admitted as preventive. `go-identity/oauth`, `go-identity/reference`
