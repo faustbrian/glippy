@@ -4868,6 +4868,9 @@ func TestAdaptAnalyzerRunsGeneratedOnlyRootImportedOnlyByExternalTest(t *testing
 			"runs = %v, external test diagnostics = %d, want gen run and 1",
 			runs,
 			diagnostics,
+		)
+	}
+}
 
 func TestAdaptAnalyzerRejectsCachedResultAfterGeneratedPolicyChanges(t *testing.T) {
 	t.Parallel()
