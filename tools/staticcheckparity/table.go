@@ -1,0 +1,235 @@
+package main
+
+import (
+	_ "embed"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// Status says how Glippy stands to one Staticcheck check.
+type Status string
+
+const (
+	// Covered means the rules report what the check reports; compare diffs it.
+	Covered Status = "covered"
+	// Partial means the rules report some of what the check reports.
+	Partial Status = "partial"
+	// Pending means a port is in progress under the named ticket.
+	Pending Status = "pending"
+	// Gap means no Glippy rule reports it yet.
+	Gap Status = "gap"
+	// OutOfScope means Glippy deliberately does not report it.
+	OutOfScope Status = "out of scope"
+)
+
+// Check maps one Staticcheck check to Glippy.
+type Check struct {
+	ID string
+	Status Status
+	Rules []string
+	Note string
+}
+
+//go:embed testdata/checks.txt
+var checkList string
+
+// staticcheckTitles reads the pinned Staticcheck check list: one check per
+// line, its ID and title, after a comment line.
+func staticcheckTitles() (map[string]string, []string, error) {
+	titles := make(map[string]string)
+	var order []string
+	for _, line := range strings.Split(strings.TrimSpace(checkList), "\n") {
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		id, title, found := strings.Cut(line, " ")
+		if !found || id == "" || title == "" {
+			return nil, nil, fmt.Errorf("malformed check line %q", line)
+		}
+		if _, duplicate := titles[id]; duplicate {
+			return nil, nil, fmt.Errorf("check %s is listed twice", id)
+		}
+		titles[id] = title
+		order = append(order, id)
+	}
+	return titles, order, nil
+}
+
+// CoveredChecks returns the IDs of the covered checks, which compare diffs.
+func CoveredChecks() []string {
+	return coveredChecks(checks)
+}
+
+func coveredChecks(mapping []Check) []string {
+	var ids []string
+	for _, check := range mapping {
+		if check.Status == Covered {
+			ids = append(ids, check.ID)
+		}
+	}
+	return ids
+}
+
+// CoveredRules maps each rule of a covered check to every covered check it
+// reports.
+func CoveredRules() (map[string][]string, error) {
+	return coveredRules(checks)
+}
+
+func coveredRules(mapping []Check) (map[string][]string, error) {
+	covers := make(map[string][]string)
+	for _, check := range mapping {
+		if check.Status != Covered {
+			continue
+		}
+		if len(check.Rules) == 0 {
+			return nil, fmt.Errorf("covered check %s names no rule", check.ID)
+		}
+		for _, rule := range check.Rules {
+			covers[rule] = append(covers[rule], check.ID)
+		}
+	}
+	return covers, nil
+}
+
+func sortedKeys(values map[string][]string) []string {
+	return slices.Sorted(maps.Keys(values))
+}
+
+var families = []struct {
+	prefix, title string
+}{
+	{"SA", "Correctness (SA)"},
+	{"S1", "Simplifications (S1)"},
+	{"ST", "Style (ST)"},
+	{"QF", "Quick fixes (QF)"},
+	{"U1", "Unused code (U1000)"},
+}
+
+// Table renders docs/staticcheck-parity.md from the mapping, in the order
+// of the pinned check list.
+func Table() (string, error) {
+	return renderTable(checks)
+}
+
+func renderTable(mapping []Check) (string, error) {
+	titles, order, err := staticcheckTitles()
+	if err != nil {
+		return "", err
+	}
+	byID := make(map[string]Check, len(mapping))
+	for _, check := range mapping {
+		if _, duplicate := byID[check.ID]; duplicate {
+			return "", fmt.Errorf("check %s is mapped twice", check.ID)
+		}
+		if _, known := titles[check.ID]; !known {
+			return "", fmt.Errorf(
+				"check %s is not a %s check",
+				check.ID,
+				StaticcheckVersion,
+			)
+		}
+		if (len(check.Rules) == 0) == (check.Status == Covered || check.Status == Partial) {
+			return "", fmt.Errorf(
+				"check %s: covered and partial checks name rules, others do not",
+				check.ID,
+			)
+		}
+		if check.Status != Covered && check.Note == "" {
+			return "", fmt.Errorf(
+				"check %s: a check that is not covered needs a note",
+				check.ID,
+			)
+		}
+		byID[check.ID] = check
+	}
+	var table strings.Builder
+	table.WriteString(tableIntroduction)
+	counts := make(map[Status]int)
+	for _, family := range families {
+		fmt.Fprintf(
+			&table,
+			"\n## %s\n\n| Check | Staticcheck | Glippy | Status | Note |\n| --- | --- | --- | --- | --- |\n",
+			family.title,
+		)
+		for _, id := range order {
+			if !strings.HasPrefix(id, family.prefix) {
+				continue
+			}
+			check, mapped := byID[id]
+			if !mapped {
+				return "", fmt.Errorf("check %s has no mapping", id)
+			}
+			counts[check.Status]++
+			rules := make([]string, len(check.Rules))
+			for index, rule := range check.Rules {
+				rules[index] = "`" + rule + "`"
+			}
+			fmt.Fprintf(
+				&table,
+				"| %s | %s | %s | %s | %s |\n",
+				id,
+				escapeCell(titles[id]),
+				strings.Join(rules, ", "),
+				check.Status,
+				escapeCell(check.Note),
+			)
+		}
+	}
+	fmt.Fprintf(
+		&table,
+		"\n## Summary\n\nOf %d checks, %d are covered, %d partially covered, %d pending, %d gaps and %d out of scope.\n",
+		len(order),
+		counts[Covered],
+		counts[Partial],
+		counts[Pending],
+		counts[Gap],
+		counts[OutOfScope],
+	)
+	return table.String(), nil
+}
+
+func escapeCell(text string) string {
+	return strings.ReplaceAll(text, "|", `\|`)
+}
+
+const tableIntroduction = `# Staticcheck Parity
+
+This table maps every check of Staticcheck ` +
+	StaticcheckVersion +
+	` (2026.2.2) to the Glippy
+rule that reports it, or says why none does. It is generated from
+` +
+	"`tools/staticcheckparity`" +
+	`; run ` +
+	"`go run . table > ../../docs/staticcheck-parity.md`" +
+	` there
+after changing the mapping.
+
+- **covered**: the rules report what the check reports. The parity harness
+  compares these checks.
+- **partial**: the rules report some of what the check reports.
+- **pending**: a port is in progress.
+- **gap**: no Glippy rule reports it yet; DEVELOP-6525 tracks the gaps.
+- **out of scope**: Glippy deliberately does not report it, for the reason
+  given.
+
+The parity harness runs the pinned Staticcheck with the covered checks and
+Glippy with their rules on module directories, normalizes both reports to
+path, line and check, and lists the findings only one tool reports:
+
+` +
+	"```sh" +
+	`
+cd tools/staticcheckparity
+go build -o /tmp/glippy ../../cmd/glippy
+go run . compare -glippy /tmp/glippy testdata/corpus
+` +
+	"```" +
+	`
+
+A finding that the two tools report on different lines shows up on both
+sides; each difference is either fixed in Glippy or explained.
+`
