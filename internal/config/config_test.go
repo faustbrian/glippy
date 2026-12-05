@@ -1489,11 +1489,15 @@ func TestParseSchemaFieldsNameTheirTOMLKeys(t *testing.T) {
 		seen[current] = true
 		for index := range current.NumField() {
 			field := current.Field(index)
+			if field.Anonymous {
+				t.Errorf("%s embeds %s", current, field.Type)
+				continue
+			}
 			if !field.IsExported() {
 				continue
 			}
 			tag, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
-			if field.Anonymous || tag == "" || tag == "-" {
+			if tag == "" || tag == "-" {
 				t.Errorf(
 					"%s.%s has toml tag %q",
 					current,
