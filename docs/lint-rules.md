@@ -45,6 +45,8 @@ the documented compatibility policy.
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
+- [database-pool-per-call](#database-pool-per-call)
+- [database-pool-per-request](#database-pool-per-request)
 - [default-case-position](#default-case-position)
 - [defer-before-error-check](#defer-before-error-check)
 - [defer-in-infinite-loop](#defer-in-infinite-loop)
@@ -2355,6 +2357,126 @@ defer os.RemoveAll(directory)
 directory, err := os.MkdirTemp("", "project-*")
 if err != nil { return err }
 defer os.RemoveAll(directory)
+```
+
+## database-pool-per-call
+
+detects functions that open and close a database pool within one call
+
+A function other than main that opens a database pool or connection with sql.Open, sql.OpenDB,
+pgxpool.New, pgxpool.NewWithConfig, pgx.Connect or pgx.ConnectConfig and closes it before returning
+creates a pool per call. When such a function runs per request or per job, every call pays the
+connection handshake and the process can exceed the server's connection limit. This opt-in rule
+reports such constructors whose result is closed in the same function. One-shot commands that open a
+pool for their single run are correct and report too, which is why the rule is opt-in.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The pool must be assigned to a local variable that the same function closes, directly or with
+  defer; a pool closed by a helper or a cleanup function is not followed.
+- main.main, init functions and test files are excluded; command handlers that open a pool once per
+  invocation are reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Accept the shared pool instead of opening one
+
+**Incorrect**
+
+```go
+func count(ctx context.Context, dsn string) (int, error) {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil { return 0, err }
+	defer pool.Close()
+	return countWith(ctx, pool)
+}
+```
+
+**Correct**
+
+```go
+func count(ctx context.Context, pool *pgxpool.Pool) (int, error) {
+	return countWith(ctx, pool)
+}
+```
+
+## database-pool-per-request
+
+detects database pools opened inside loops or HTTP handlers
+
+sql.Open, sql.OpenDB, pgxpool.New, pgxpool.NewWithConfig, pgx.Connect and pgx.ConnectConfig each
+open new server connections and, for pools, start background maintenance. Calling one inside a loop
+or for every HTTP request multiplies connections by the request rate, pays a TCP, TLS and
+authentication handshake on every call, and under load takes Postgres past max_connections. A pool
+belongs to the process: open it once at startup and share it. This rule reports those constructors
+when they are called inside a for or range loop body, or inside a function or function literal that
+takes an http.ResponseWriter and an *http.Request.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Handlers are recognized by their (http.ResponseWriter, *http.Request) parameters; message and RPC
+  handlers with other signatures, and constructors reached through helpers, are not followed.
+- A loop is the enclosing for or range statement in the same function; a constructor in a function
+  literal that runs inside a loop is checked against the literal's own body only.
+- Generated files and packages with type errors are excluded.
+
+### Example: Share the pool opened at startup
+
+**Incorrect**
+
+```go
+func handle(w http.ResponseWriter, r *http.Request) {
+	pool, err := pgxpool.New(r.Context(), dsn)
+	if err != nil { return }
+	defer pool.Close()
+}
+```
+
+**Correct**
+
+```go
+func (s *server) handle(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.pool.Query(r.Context(), query)
+}
 ```
 
 ## default-case-position
