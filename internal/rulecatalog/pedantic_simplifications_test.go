@@ -409,6 +409,74 @@ func run() {
 	}
 }
 
+func TestUnnecessaryFormatOffersTheConstantOnlyWhereItCompiles(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "fmt"
+
+type label string
+
+func run(text string) int {
+	switch text {
+	case fmt.Sprintf("a"), "a":
+		return 1
+	}
+	keys := map[string]int{fmt.Sprintf("k"): 1, "k2": 2}
+	_ = fmt.Sprintf("idx")[5]
+	_ = fmt.Sprintf("sub")[1:9]
+	_ = label(fmt.Sprintf("named"))
+	_ = fmt.Sprintf("left") + text
+	assigned := fmt.Sprintf("assigned")
+	_ = []string{assigned, fmt.Sprintf("element")}
+	return keys[text] + len(fmt.Sprintf("ab"))
+}
+`
+	result := runOnePedanticRule(t, "unnecessary-format", input)
+	want := []struct {
+		call string
+		fixed bool
+	}{
+		{call: `fmt.Sprintf("a")`},
+		{call: `fmt.Sprintf("k")`},
+		{call: `fmt.Sprintf("idx")`},
+		{call: `fmt.Sprintf("sub")`},
+		{call: `fmt.Sprintf("named")`},
+		{call: `fmt.Sprintf("left")`},
+		{call: `fmt.Sprintf("assigned")`, fixed: true},
+		{call: `fmt.Sprintf("element")`, fixed: true},
+		{call: `fmt.Sprintf("ab")`},
+	}
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != len(want) {
+		t.Fatalf("unnecessary-format context result = %#v", result)
+	}
+	for index, diagnostic := range diagnostics {
+		start := strings.Index(input, want[index].call)
+		if diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(want[index].call) ||
+			len(diagnostic.WithheldFixes) != 0 ||
+			(len(diagnostic.Fixes) == 1) != want[index].fixed {
+			t.Fatalf(
+				"unnecessary-format context diagnostic[%d] = %#v",
+				index,
+				diagnostic,
+			)
+		}
+	}
+	applied := applyAllSuggestedFixes(t, result)
+	if !strings.Contains(applied, `assigned := "assigned"`) ||
+		!strings.Contains(applied, `[]string{assigned, "element"}`) ||
+		!strings.Contains(applied, `case fmt.Sprintf("a"), "a":`) {
+		t.Fatalf("unnecessary-format fixed source = %q", applied)
+	}
+	second := runOnePedanticRule(t, "unnecessary-format", applied)
+	if len(second.Files) != 1 || len(second.Files[0].Diagnostics) != 7 {
+		t.Fatalf("fixed unnecessary-format result = %#v", second)
+	}
+}
+
 func TestInefficientStringComparisonReportsMatchingCaseNormalization(t *testing.T) {
 	t.Parallel()
 

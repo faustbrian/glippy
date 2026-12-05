@@ -952,6 +952,7 @@ func (unnecessaryFormatRule) Metadata() Metadata {
 			"Only the exact standard fmt.Sprintf call is recognized through go/types; logging, testing, error, print, and scan APIs are excluded to keep pedantic noise bounded.",
 			"Calls with arguments, dynamic formats, and percent escapes are excluded.",
 			"The suggestion is withheld when replacing the call would remove a comment.",
+			"The format is a constant while the call is not, so the suggestion is offered only where a constant string behaves like the call's result: an assigned or declared value, a return result, a send value, an argument to a function call other than a built-in or a conversion, or a composite literal element value. Elsewhere, such as a switch case, a map key, an indexed operand, or an argument to len, the call is reported without a fix.",
 			"When the accepted fix makes its qualified fmt import unused, the fix coordinator removes only that fix-owned import; unrelated import organization remains out of scope.",
 		},
 		Examples: []Example{
@@ -990,6 +991,9 @@ func (unnecessaryFormatRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		Message: "formatting call has no formatting directives",
 		Range: range_,
 		Help: "use the constant format operand directly",
+	}
+	if !constantStringFixable(ctx, call) {
+		return []Finding{finding}, nil
 	}
 	operandRange, err := ctx.Range(call.Args[0])
 	if err != nil {
