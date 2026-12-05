@@ -728,6 +728,13 @@ func releaseHandedBack(ctx context.Context, pool *pgxpool.Pool) (*pgx.Conn, func
 	return conn.Conn(), conn.Release, nil
 }
 
+func releasedThroughInterface(ctx context.Context, pool *pgxpool.Pool) error {
+	conn, err := pool.Acquire(ctx)
+	if err != nil { return err }
+	helper.ReleaseThroughInterface(conn)
+	return nil
+}
+
 func returned(ctx context.Context, pool *pgxpool.Pool) (*pgxpool.Conn, error) {
 	conn, err := pool.Acquire(ctx)
 	if err != nil { return nil, err }
@@ -771,6 +778,10 @@ import "github.com/jackc/pgx/v5/pgxpool"
 func BorrowConn(*pgxpool.Conn) {}
 
 func ReleaseConn(conn *pgxpool.Conn) { conn.Release() }
+
+type Releaser interface{ Release() }
+
+func ReleaseThroughInterface(conn Releaser) { conn.Release() }
 `,
 		},
 	)

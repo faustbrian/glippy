@@ -584,9 +584,7 @@ func directParameterCompletion(
 			return rules.ParameterEffectClose
 		}
 	case "Release", "Hijack":
-		if len(call.Args) == 0 &&
-			function.Pkg() != nil &&
-			function.Pkg().Path() == "github.com/jackc/pgx/v5/pgxpool" {
+		if len(call.Args) == 0 && releasesPooledConnection(function) {
 			return rules.ParameterEffectClose
 		}
 	case "Commit", "Rollback":
@@ -596,6 +594,16 @@ func directParameterCompletion(
 		}
 	}
 	return 0
+}
+
+// releasesPooledConnection reports whether a zero-argument Release or Hijack
+// method returns a pgxpool connection to its pool or takes it over. A method
+// declared on an interface counts too, because applications often hold an
+// acquired *pgxpool.Conn behind a narrower local interface.
+func releasesPooledConnection(function *types.Func) bool {
+	return function.Pkg() != nil &&
+		function.Pkg().Path() == "github.com/jackc/pgx/v5/pgxpool" ||
+		types.IsInterface(function.Signature().Recv().Type())
 }
 
 func directEffectObject(info *types.Info, expression ast.Expr) types.Object {

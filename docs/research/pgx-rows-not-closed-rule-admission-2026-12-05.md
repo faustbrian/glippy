@@ -46,7 +46,9 @@ the last statement of an `if` or `else` branch, the statements after the
 guard written after the branches.
 
 These discharge the obligation on a path: a direct or deferred
-`rows.Close()`; the false edge of a `rows.Next()` or `!rows.Next()`
+`Close()` on the rows variable, including when the variable is declared
+with a narrower local interface, because the value still dispatches to
+pgx; the false edge of a `rows.Next()` or `!rows.Next()`
 condition, because pgx closes the rows itself; a selected-module helper
 whose effect summary guarantees `Close`; returning, storing or capturing
 the rows; passing the rows to a helper outside the selected modules,
@@ -67,8 +69,9 @@ rows.Close()`, a loop drained to completion, a single-row `!rows.Next()`
 read followed by `Close`, `pgx.CollectRows`, `pgx.ForEachRow`, a
 selected helper that closes the rows, returning the rows, a shared guard
 after an `if`/`else if`/`else` chain followed by a deferred close, a
-helper that receives the rows and the query error, and a local type with
-`Next` and `Close` methods. Further fixtures pin metadata, generated
+helper that receives the rows and the query error, rows held in a
+variable of a narrower local interface and closed through it, and a
+local type with `Next` and `Close` methods. Further fixtures pin metadata, generated
 files and a `database/sql`-only package.
 
 ## False-Positive Boundary
@@ -82,11 +85,49 @@ no `Close`.
 
 ## Hit Run
 
-HITRUN_ROWS
+A read-only run with this rule and `pgx-conn-not-released` enabled
+covered every module under `~/Developer/mono/apps` at `ae64a43e27` and
+every `~/Developer/golib` `go-*` module. Six modules in `go-scim`,
+`go-passkey` and `go-identity` fail to load for unrelated dependency
+reasons and were not analyzed.
+
+The first run reported 31 rows findings, none of them a leak. They fell
+into three shapes, and the contract above now handles each one:
+
+- A query made in each branch of an `if`/`else` with one error guard
+  after the branches: 16 findings in mono postal's `legacyimport`
+  adapters and go-organization's `dynamic_role.go`. The guard after the
+  branches now applies.
+- Rows passed together with the query error to a reader helper that
+  closes them only when the error is nil: 14 findings in go-scim's
+  `managed_connection_deletion_*` stores and go-organization's
+  `provider_role_grants_write.go`. That hand-off now transfers
+  ownership.
+- Rows held in a narrower local interface (`pgxRows`) and closed
+  through it: part of the postal findings. `Close` on the variable now
+  counts regardless of the declaring package.
+
+The final run reports one finding:
+
+| Location | Classification |
+| --- | --- |
+| `go-identity/postgres/work.go:223` at `fbf8a038` | False positive. `first := native.Next()` stores the result before testing it, and `!first` means pgx already closed the rows. A stored `Next` result is a documented limitation. |
 
 ## Preset
 
-`correctness`. HITRUN_ROWS_PRESET
+`correctness`. A rows leak exhausts the pool and stalls every request, the
+contract reaches the idiomatic shapes without noise, and the final hit
+run has one false positive across all of mono and golib. Mono's policy
+sets `presets = []` and does not select this rule, so its gate is
+unchanged until the policy opts in.
+
+## Compatibility
+
+This is a new rule in the default `correctness` preset, so it can add
+findings to code that passed before and ships in a minor release, never
+a patch. Code that reports adds `defer rows.Close()` after the query
+guard, collects with `pgx.CollectRows`, or suppresses a deliberate
+hand-off with `//glippy:ignore pgx-rows-not-closed`.
 
 ## Cost
 
