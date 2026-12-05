@@ -29,17 +29,24 @@ analyzer reports it.
 `parse-without-location` reports a direct `time.Parse` call whose layout
 is a constant with a date element (year, month number or name, weekday,
 day of month or day of year) and no zone element (`MST`, the `Z07` forms or
-the `-07` forms).
+the `-07` forms), unless the layout ends in a literal `Z`, `UTC` or `GMT`,
+which states that the input is UTC, or the call's time result is assigned
+to the blank identifier, which only validates the input.
 
 The `packages` option lists the import paths of packages that handle
 business-local times; a trailing `/...` selects a package and everything
-below it. When the list is empty the rule checks every package where it is
-enabled. Teams can also scope it with `[[lint.overrides]]` paths.
+below it, and an external test package counts as the package it tests.
+When the list is empty the rule checks every package where it is enabled.
+An entry that is empty, relative, starts or ends with a slash, or has
+`...` anywhere but a trailing `/...` fails the analysis when the rule
+runs, with a message naming the entry. Teams can also scope it with `[[lint.overrides]]` paths.
 
 ## Near Misses
 
 Not reported: layouts with a zone (`time.RFC3339`, `MST`, `-0700`,
-`Z07:00`), time-only layouts such as `15:04`, non-constant layouts,
+`Z07:00`), layouts ending in a literal `Z`, `UTC` or `GMT`, validation
+calls such as `_, err := time.Parse(layout, value)`, time-only layouts
+such as `15:04`, non-constant layouts,
 `time.ParseInLocation`, other `time` functions, and packages outside a
 non-empty `packages` list. The fixtures in
 `internal/rulecatalog/time_zones_test.go` pin each case, including a
@@ -100,6 +107,9 @@ The run also showed why two forms are exempt. Before the exemptions it
 reported 12 more calls in `go-identity` and `go-kafka` whose layout ends in
 a literal `Z`, which states UTC, and 16 calls whose time result is
 discarded because they only validate the input format.
+
+A run over Glippy itself reports 4 calls of the same calendar-date kind:
+suppression, baseline and configuration expiry dates.
 
 None is a confirmed defect. The counts show why the rule must be scoped:
 with `packages` listing only the packages that handle local business times,

@@ -16,7 +16,7 @@ func businessLocalPackagesMetadata() []OptionMetadata {
 	return []OptionMetadata{
 		{
 			Name: businessLocalPackagesOption,
-			Summary: "import paths of packages that handle business-local times; a trailing /... matches a package and everything below it, and an empty list checks every package",
+			Summary: "import paths of packages that handle business-local times; a trailing /... matches a package and everything below it, an external test package counts as the package it tests, and an empty list checks every package; an entry that is empty, relative, starts or ends with a slash, or has ... anywhere but a trailing /... fails the analysis when the rule runs",
 			Kind: OptionStrings,
 			Default: &packagesDefault,
 		},
@@ -24,23 +24,39 @@ func businessLocalPackagesMetadata() []OptionMetadata {
 }
 
 // inBusinessLocalPackage reports whether the analyzed package is one the
-// packages option selects.
-func inBusinessLocalPackage(ctx *TypesContext) bool {
+// packages option selects. An external test package, path_test, belongs to
+// the package it tests. It fails on a pattern that is not an import path or
+// an import path followed by /....
+func inBusinessLocalPackage(ctx *TypesContext) (bool, error) {
 	patterns, _ := ctx.StringsOption(businessLocalPackagesOption)
-	if len(patterns) == 0 {
-		return true
+	for _, pattern := range patterns {
+		tree := strings.TrimSuffix(pattern, "/...")
+		if tree == "" ||
+			strings.HasPrefix(tree, ".") ||
+			strings.HasPrefix(tree, "/") ||
+			strings.HasSuffix(tree, "/") ||
+			strings.Contains(tree, "...") ||
+			strings.Contains(tree, "//") {
+			return false, fmt.Errorf(
+				"packages entry %q is not an import path or an import path followed by /...",
+				pattern,
+			)
+		}
 	}
-	path := ctx.Package().Path()
+	if len(patterns) == 0 {
+		return true, nil
+	}
+	path := strings.TrimSuffix(ctx.Package().Path(), "_test")
 	for _, pattern := range patterns {
 		if tree, found := strings.CutSuffix(pattern, "/..."); found {
 			if path == tree || strings.HasPrefix(path, tree + "/") {
-				return true
+				return true, nil
 			}
 		} else if path == pattern {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // timeLayoutElements lists the date and zone elements of a constant layout.
@@ -55,9 +71,15 @@ func timeLayoutElements(layout string) (date bool, zone bool) {
 			zone = true
 		}
 	}
-	// A literal trailing Z, as in 20060102T150405Z, states that the value is
-	// UTC.
-	return date, zone || strings.HasSuffix(layout, "Z")
+	return date, zone
+}
+
+// statesUTC reports whether a layout ends in a literal Z, UTC or GMT, as in
+// 20060102T150405Z, which tells Parse the input is UTC.
+func statesUTC(layout string) bool {
+	return strings.HasSuffix(layout, "Z") ||
+		strings.HasSuffix(layout, "UTC") ||
+		strings.HasSuffix(layout, "GMT")
 }
 
 type parseWithoutLocationRule struct{}
@@ -72,7 +94,7 @@ func (parseWithoutLocationRule) Metadata() Metadata {
 	return Metadata{
 		ID: "parse-without-location",
 		Summary: "detects time.Parse of a date layout without a zone in business-local code",
-		Documentation: "time.Parse interprets a value without a zone or offset as UTC. A pickup date, billing period or carrier timestamp written in the business's local time is then off by the zone offset, and lands on the previous or next day near midnight. time.ParseInLocation takes the intended location. The rule reports time.Parse with a constant layout that has date elements but no zone element (MST, Z07 or -07 forms, or a literal trailing Z that states UTC), in the packages the packages option selects, or in every package where the rule is enabled when the option is empty.",
+		Documentation: "time.Parse interprets a value without a zone or offset as UTC. A pickup date, billing period or carrier timestamp written in the business's local time is then off by the zone offset, and lands on the previous or next day near midnight. time.ParseInLocation takes the intended location. The rule reports time.Parse with a constant layout that has date elements but no zone element (MST, Z07 or -07 forms), and does not end in a literal Z, UTC or GMT that states the input is UTC, in the packages the packages option selects, or in every package where the rule is enabled when the option is empty.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -81,7 +103,7 @@ func (parseWithoutLocationRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		Options: businessLocalPackagesMetadata(),
 		KnownLimitations: []string{
-			"Only direct time.Parse calls with a constant layout are checked; a layout without a year, month, weekday or day element, such as 15:04, is not reported, and neither is a call whose time result is assigned to the blank identifier, which only validates the input.",
+			"Only direct time.Parse calls with a constant layout are checked, not method values or other wrappers; a layout without a year, month, weekday or day element, such as 15:04, is not reported, and neither is a call whose time result is assigned to the blank identifier, which only validates the input. Date elements are the padded forms and names (2006, 06, Jan, Mon, 01, 02, _2, 002), so an unpadded layout such as 1/2 without a year is not recognized.",
 			"Inputs that are UTC by contract, such as a provider's documented UTC timestamps, are reported in the selected packages and need time.ParseInLocation(layout, value, time.UTC) or a reasoned suppression, which also documents the contract.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -110,8 +132,11 @@ func (parseWithoutLocationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	if !ok {
 		return nil, nil
 	}
-	if date, zone := timeLayoutElements(layout); !date || zone || !inBusinessLocalPackage(ctx) {
+	if date, zone := timeLayoutElements(layout); !date || zone || statesUTC(layout) {
 		return nil, nil
+	}
+	if selected, err := inBusinessLocalPackage(ctx); err != nil || !selected {
+		return nil, err
 	}
 	discarded := ctx.memoized(
 		"parse-without-location/discarded",
@@ -183,7 +208,7 @@ func (dateFormatInServerZoneRule) Metadata() Metadata {
 	return Metadata{
 		ID: "date-format-in-server-zone",
 		Summary: "detects date-only formatting of a time not converted to a business location",
-		Documentation: "Format and AppendFormat write a time in its own location. A value from time.Now, or one read without a location, is in time.Local, which is UTC in most containers, so a billing period, pickup date or invoice date for a customer in Helsinki falls on the previous day between midnight and 02:00 or 03:00 local time. The rule reports Format and AppendFormat with a constant layout that has date elements but no zone element or literal trailing Z, in the packages the packages option selects, or in every package where the rule is enabled when the option is empty, unless the time comes from In, UTC, time.Date with a location other than time.Local, time.Parse, which keeps the input's own zone or UTC, or time.ParseInLocation, directly, through Add, AddDate, Truncate or Round, or through a local variable that every assignment gives such a value.",
+		Documentation: "Format and AppendFormat write a time in its own location. A value from time.Now, or one read without a location, is in time.Local, which is UTC in most containers, so a billing period, pickup date or invoice date for a customer in Helsinki falls on the previous day between midnight and 02:00 or 03:00 local time. The rule reports Format and AppendFormat with a constant layout that has date elements but no zone element, in the packages the packages option selects, or in every package where the rule is enabled when the option is empty, unless the time comes from In, UTC, time.Date with a location other than time.Local, time.Parse, which keeps the input's own zone or UTC, or time.ParseInLocation, directly, through Add, AddDate, Truncate or Round, or through a local variable that every assignment gives such a value.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -192,9 +217,9 @@ func (dateFormatInServerZoneRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		Options: businessLocalPackagesMetadata(),
 		KnownLimitations: []string{
-			"Only a local variable assigned in the same file is followed; a parameter, field, result or closure capture counts as unconverted, so a helper that formats a time its caller already converted is reported and needs the conversion moved into it or a reasoned suppression.",
+			"Only a local variable assigned in the same file is followed; a parameter, named result, field, call result or closure capture counts as unconverted, so a helper that formats a time its caller already converted is reported and needs the conversion moved into it or a reasoned suppression.",
 			"Values converted with UTC count as converted, because the conversion states the zone; a business that runs on UTC needs no further change.",
-			"Only direct Format and AppendFormat calls with a constant layout are checked; a layout without a year, month, weekday or day element is not reported.",
+			"Only direct Format and AppendFormat calls with a constant layout are checked; method expressions such as time.Time.Format(t, layout), a single multi-value argument, and layouts without a padded date element are not. A layout ending in a literal Z is reported, because formatting a time that is not in UTC with a Z suffix is wrong too.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -223,12 +248,20 @@ func (dateFormatInServerZoneRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 	default:
 		return nil, nil
 	}
+	// A single multi-value argument, as in t.AppendFormat(parts()), has no
+	// layout expression of its own.
+	if len(call.Args) != layoutIndex + 1 {
+		return nil, nil
+	}
 	layout, ok := constantString(ctx.Info(), call.Args[layoutIndex])
 	if !ok {
 		return nil, nil
 	}
-	if date, zone := timeLayoutElements(layout); !date || zone || !inBusinessLocalPackage(ctx) {
+	if date, zone := timeLayoutElements(layout); !date || zone {
 		return nil, nil
+	}
+	if selected, err := inBusinessLocalPackage(ctx); err != nil || !selected {
+		return nil, err
 	}
 	assignments := ctx.memoized(
 		"date-format-in-server-zone/assignments",
@@ -302,6 +335,19 @@ func localAssignments(info *types.Info, file *ast.File) map[types.Object][]ast.E
 		file,
 		func(node ast.Node) bool {
 			switch typed := node.(type) {
+			case *ast.FuncType:
+				// A parameter or named result holds whatever the caller or the
+				// return statement supplies.
+				for _, list := range []*ast.FieldList{typed.Params, typed.Results} {
+					if list == nil {
+						continue
+					}
+					for _, field := range list.List {
+						for _, name := range field.Names {
+							record(name, nil)
+						}
+					}
+				}
 			case *ast.AssignStmt:
 				for index, target := range typed.Lhs {
 					var value ast.Expr
@@ -434,6 +480,7 @@ func (addDateMonthOverflowRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"Every AddDate with a month or year offset is reported, including calls on dates that can never be a month end, such as the first of a month; those need a reasoned suppression.",
+			"AddDate called with a single multi-value argument is not reported, because its offsets cannot be read.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -453,7 +500,8 @@ func (addDateMonthOverflowRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 			"add-date-month-overflow requires a call expression and type information",
 		)
 	}
-	if _, method := timeMethodCall(ctx.Info(), call); method != "AddDate" {
+	if _, method := timeMethodCall(ctx.Info(), call);
+		method != "AddDate" || len(call.Args) != 3 {
 		return nil, nil
 	}
 	if constantZeroValue(ctx.Info(), call.Args[0]) &&

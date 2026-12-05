@@ -34,6 +34,8 @@ func parse(input, layout string, helsinki *clock.Location) {
 	_ = must(clock.Parse("2006-01-02T15:04:05-0700", input))
 	_ = must(clock.Parse("2006-01-02T15:04:05Z07:00", input))
 	_ = must(clock.Parse("20060102T150405Z", input)) // literal UTC marker
+	_ = must(clock.Parse("2006-01-02 15:04 UTC", input))
+	_ = must(clock.Parse("2006-01-02 15:04 GMT", input))
 	_ = must(clock.Parse("15:04", input))
 	_ = must(clock.Parse(layout, input))
 	_ = must(clock.ParseInLocation("2006-01-02", input, helsinki))
@@ -116,7 +118,7 @@ func format(t time.Time, s stamp, helsinki *time.Location, items []time.Time, in
 	_ = t.Format(time.RFC3339)
 	_ = t.Format("15:04")
 	_ = t.Format("2006-01-02 MST")
-	_ = t.Format("2006-01-02T15:04:05.000000000Z")
+	_ = t.Format("2006-01-02T15:04:05.000000000Z") //@ diag a Z suffix does not convert
 	_ = t.String()
 	layout := "2006-01-02"
 	_ = t.Format(layout)
@@ -124,17 +126,32 @@ func format(t time.Time, s stamp, helsinki *time.Location, items []time.Time, in
 	_ = time.Since(t).String()
 	s.At = t
 	_ = s
+	_ = t.AppendFormat(appendParts())
+	_ = started.Format("2006-01-02") //@ diag assigned in another file
 	_ = format
+}
+
+func reassigned(t time.Time, helsinki *time.Location) (named time.Time) {
+	t = t.In(helsinki)
+	_ = t.Format("2006-01-02") //@ diag the parameter also holds the caller's value
+	named = named.In(helsinki)
+	_ = named.Format("2006-01-02") //@ diag named result
+	return named
 }
 
 func locations() []*time.Location { return nil }
 
 func pair() (time.Time, time.Time) { return time.Time{}, time.Time{} }
+
+func appendParts() ([]byte, string) { return nil, "2006-01-02" }
 `
 	got, want, messages := runAnnotatedRule(
 		t,
 		"date-format-in-server-zone",
-		map[string]string{"pkg.go": input},
+		map[string]string{
+			"pkg.go": input,
+			"other.go": "package pkg\n\nimport \"time\"\n\nvar started = time.Now().In(time.UTC)\n",
+		},
 	)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("date-format-in-server-zone lines = %v, want %v (%v)", got, want, messages)
@@ -161,6 +178,12 @@ func TestBusinessLocalPackagesOptionScopesZoneRules(t *testing.T) {
 		name := filepath.Base(directory)
 		writeFixture(t, filepath.Join(root, directory, name + ".go"), source(name))
 	}
+	writeFixture(t, filepath.Join(root, "pickup", "external_test.go"), source("pickup_test"))
+	writeFixture(
+		t,
+		filepath.Join(root, "transport", "external_test.go"),
+		source("transport_test"),
+	)
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
@@ -190,6 +213,7 @@ func TestBusinessLocalPackagesOptionScopesZoneRules(t *testing.T) {
 		analysis.PackageLoadOptions{
 			Dir: root,
 			Patterns: []string{"./..."},
+			Tests: true,
 			ModuleMode: analysis.ModuleReadonly,
 		},
 	)
@@ -212,11 +236,75 @@ func TestBusinessLocalPackagesOptionScopesZoneRules(t *testing.T) {
 		"billing/billing.go parse-without-location",
 		"billing/invoice/invoice.go date-format-in-server-zone",
 		"billing/invoice/invoice.go parse-without-location",
+		"pickup/external_test.go date-format-in-server-zone",
+		"pickup/external_test.go parse-without-location",
 		"pickup/pickup.go date-format-in-server-zone",
 		"pickup/pickup.go parse-without-location",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("scoped zone diagnostics = %v, want %v", got, want)
+	}
+}
+
+func TestBusinessLocalPackagesOptionRejectsInvalidEntries(t *testing.T) {
+	t.Parallel()
+
+	for _, entry := range
+		[]string{
+			"",
+			"./billing",
+			"/billing",
+			"example.com/zones/",
+			"example.com/.../billing",
+			"example.com//billing",
+			"...",
+		} {
+		for _, ruleID := range
+			[]string{"parse-without-location", "date-format-in-server-zone"} {
+			root := t.TempDir()
+			writeFixture(
+				t,
+				filepath.Join(root, "go.mod"),
+				"module example.com/zones\n\ngo 1.25.0\n",
+			)
+			writeFixture(
+				t,
+				filepath.Join(root, "billing", "billing.go"),
+				"package billing\n\nimport \"time\"\n\nfunc Run(input string) string {\n\tparsed, _ := time.Parse(\"2006-01-02\", input)\n\t_ = parsed\n\treturn time.Now().Format(\"2006-01-02\")\n}\n",
+			)
+			registry, err := rulecatalog.NewRegistry()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = analysis.RunPackages(
+				t.Context(),
+				registry,
+				analysis.RunOptions{
+					Presets: []rules.Preset{},
+					Overrides: map[string]rules.Severity{
+						ruleID: rules.SeverityWarn,
+					},
+					RuleOptions: map[string]rules.OptionSet{
+						ruleID: rules.NewOptionSet(
+							map[string]rules.OptionValue{
+								"packages": rules.StringsOption(
+									[]string{entry},
+								),
+							},
+						),
+					},
+					SourceGoVersion: "go1.25",
+				},
+				analysis.PackageLoadOptions{
+					Dir: root,
+					Patterns: []string{"./..."},
+					ModuleMode: analysis.ModuleReadonly,
+				},
+			)
+			if err == nil || !strings.Contains(err.Error(), "is not an import path") {
+				t.Fatalf("%s packages %q error = %v", ruleID, entry, err)
+			}
+		}
 	}
 }
 
@@ -231,6 +319,8 @@ type period struct{ start time.Time }
 
 func (p period) AddDate(years, months, days int) period { return p }
 
+func offsets() (int, int, int) { return 0, 1, 0 }
+
 func shift(t time.Time, p period, months int) {
 	_ = t.AddDate(0, 1, 0) //@ diag
 	_ = t.AddDate(1, 0, 0) //@ diag
@@ -241,6 +331,7 @@ func shift(t time.Time, p period, months int) {
 	_ = t.AddDate(0, 0, -months)
 	_ = t.AddDate(0x0, 0, 7)
 	_ = p.AddDate(0, 1, 0)
+	_ = t.AddDate(offsets())
 	_ = t.Add(time.Hour)
 }
 `
@@ -252,7 +343,7 @@ func shift(t time.Time, p period, months int) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("add-date-month-overflow lines = %v, want %v (%v)", got, want, messages)
 	}
-	if message := messages["pkg.go:10"];
+	if message := messages["pkg.go:12"];
 		!strings.HasPrefix(
 			message,
 			"AddDate with a month or year offset normalizes a day past the month end",

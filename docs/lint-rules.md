@@ -399,6 +399,8 @@ None.
 
 - Every AddDate with a month or year offset is reported, including calls on dates that can never be
   a month end, such as the first of a month; those need a reasoned suppression.
+- AddDate called with a single multi-value argument is not reported, because its offsets cannot be
+  read.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Clamp to the end of the shorter month
@@ -2419,11 +2421,11 @@ Format and AppendFormat write a time in its own location. A value from time.Now,
 a location, is in time.Local, which is UTC in most containers, so a billing period, pickup date or
 invoice date for a customer in Helsinki falls on the previous day between midnight and 02:00 or
 03:00 local time. The rule reports Format and AppendFormat with a constant layout that has date
-elements but no zone element or literal trailing Z, in the packages the packages option selects, or
-in every package where the rule is enabled when the option is empty, unless the time comes from In,
-UTC, time.Date with a location other than time.Local, time.Parse, which keeps the input's own zone
-or UTC, or time.ParseInLocation, directly, through Add, AddDate, Truncate or Round, or through a
-local variable that every assignment gives such a value.
+elements but no zone element, in the packages the packages option selects, or in every package where
+the rule is enabled when the option is empty, unless the time comes from In, UTC, time.Date with a
+location other than time.Local, time.Parse, which keeps the input's own zone or UTC, or
+time.ParseInLocation, directly, through Add, AddDate, Truncate or Round, or through a local variable
+that every assignment gives such a value.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -2444,18 +2446,22 @@ None.
 ### Configuration
 
 - `packages` (`strings`; optional, default `[]`): import paths of packages that handle
-  business-local times; a trailing /... matches a package and everything below it, and an empty list
-  checks every package
+  business-local times; a trailing /... matches a package and everything below it, an external test
+  package counts as the package it tests, and an empty list checks every package; an entry that is
+  empty, relative, starts or ends with a slash, or has ... anywhere but a trailing /... fails the
+  analysis when the rule runs
 
 ### Known limitations
 
-- Only a local variable assigned in the same file is followed; a parameter, field, result or closure
-  capture counts as unconverted, so a helper that formats a time its caller already converted is
-  reported and needs the conversion moved into it or a reasoned suppression.
+- Only a local variable assigned in the same file is followed; a parameter, named result, field,
+  call result or closure capture counts as unconverted, so a helper that formats a time its caller
+  already converted is reported and needs the conversion moved into it or a reasoned suppression.
 - Values converted with UTC count as converted, because the conversion states the zone; a business
   that runs on UTC needs no further change.
-- Only direct Format and AppendFormat calls with a constant layout are checked; a layout without a
-  year, month, weekday or day element is not reported.
+- Only direct Format and AppendFormat calls with a constant layout are checked; method expressions
+  such as time.Time.Format(t, layout), a single multi-value argument, and layouts without a padded
+  date element are not. A layout ending in a literal Z is reported, because formatting a time that
+  is not in UTC with a Z suffix is wrong too.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Convert to the business location before formatting a date
@@ -10852,8 +10858,9 @@ time.Parse interprets a value without a zone or offset as UTC. A pickup date, bi
 carrier timestamp written in the business's local time is then off by the zone offset, and lands on
 the previous or next day near midnight. time.ParseInLocation takes the intended location. The rule
 reports time.Parse with a constant layout that has date elements but no zone element (MST, Z07 or
--07 forms, or a literal trailing Z that states UTC), in the packages the packages option selects, or
-in every package where the rule is enabled when the option is empty.
+-07 forms), and does not end in a literal Z, UTC or GMT that states the input is UTC, in the
+packages the packages option selects, or in every package where the rule is enabled when the option
+is empty.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -10874,14 +10881,18 @@ None.
 ### Configuration
 
 - `packages` (`strings`; optional, default `[]`): import paths of packages that handle
-  business-local times; a trailing /... matches a package and everything below it, and an empty list
-  checks every package
+  business-local times; a trailing /... matches a package and everything below it, an external test
+  package counts as the package it tests, and an empty list checks every package; an entry that is
+  empty, relative, starts or ends with a slash, or has ... anywhere but a trailing /... fails the
+  analysis when the rule runs
 
 ### Known limitations
 
-- Only direct time.Parse calls with a constant layout are checked; a layout without a year, month,
-  weekday or day element, such as 15:04, is not reported, and neither is a call whose time result is
-  assigned to the blank identifier, which only validates the input.
+- Only direct time.Parse calls with a constant layout are checked, not method values or other
+  wrappers; a layout without a year, month, weekday or day element, such as 15:04, is not reported,
+  and neither is a call whose time result is assigned to the blank identifier, which only validates
+  the input. Date elements are the padded forms and names (2006, 06, Jan, Mon, 01, 02, _2, 002), so
+  an unpadded layout such as 1/2 without a year is not recognized.
 - Inputs that are UTC by contract, such as a provider's documented UTC timestamps, are reported in
   the selected packages and need time.ParseInLocation(layout, value, time.UTC) or a reasoned
   suppression, which also documents the contract.

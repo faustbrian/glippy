@@ -32,12 +32,19 @@ with a date element and no zone element, unless `t` has a location the
 code chose:
 
 - a call to `In` or `UTC`;
+- `time.Parse`, whose result keeps the input's own zone or UTC, so a
+  round trip such as `parsed.Format(time.DateOnly) == value` writes back
+  the date that was read;
 - `time.ParseInLocation`, or `time.Date` with a location other than
   `time.Local`;
 - `Add`, `AddDate`, `Truncate` or `Round` on such a value; or
 - a local variable that every assignment in the file gives such a value,
   where an update from itself, as in `local = local.Add(d)`, keeps the
-  location.
+  location. Parameters and named results always count as unconverted,
+  because the caller or the return statement supplies them.
+
+A layout ending in a literal `Z` is reported too: the `Z` claims UTC, so
+formatting a time that is not in UTC with it is wrong as well.
 
 `Local()` counts as the server zone and is reported. The `packages` option
 scopes the rule as it does `parse-without-location`.
@@ -78,30 +85,33 @@ None: the location to convert to is a business decision.
 
 A read-only run with `--only` and an empty `packages` list, so every
 package counts as business-local, over every Go module in the private
-application monorepo at `ae64a43e27` (12 modules) and every module under the
-local `go-*` checkouts (253 modules) reported 83 calls: 66 in production code and 17 in tests. Eight `go-*` modules did not load because their local checkouts reference
+application monorepo at `ae64a43e27` (12 modules) and every module under
+the local `go-*` checkouts (253 modules) reported 102 calls: 78 in
+production code and 24 in tests. Eight `go-*` modules did not load because their local checkouts reference
 packages missing from sibling checkouts; that is checkout drift, not a rule
 failure.
 
-- 32 are in the monorepo's `ship` carrier adapters, which format
+- 34 are in the monorepo's `ship` carrier adapters, which format
   `time.Now()` or a request time with `time.DateOnly` or `02.01.2006` as a
   shipping, pickup or manifest date. In UTC containers the date is the
   previous day between midnight and 02:00 or 03:00 Helsinki time. These
   are unconfirmed suspicions: whether the carrier expects the Finnish date
   depends on each API contract.
-- 14 are in `document` templates that print shipment, invoice and receipt
+- 15 are in `document` templates that print shipment, invoice and receipt
   dates, 10 in `checkout` delivery presentation, and the rest in
   `location`, `rate`, `track` and `go-config`, where the time comes from a
   parameter or field the rule does not follow.
+- 8 are in `go-identity`'s session store, which formats stored times with
+  a layout ending in a literal `Z`. They are correct when every caller
+  passes a UTC time, which the rule cannot see across the call.
 - One report in `ship`'s Bring pickup adapter is a confirmed defect of a
   different kind: `request.ReadyAt.Format("15:01:05")` uses `01`, the
   month, where `04`, the minute, was meant. The rule reports it because the
   layout has a date element.
 
-Before `time.Parse` results counted as having a chosen location, 14
-more reports were round-trip validators such as
-`parsed.Format(time.DateOnly) == value`, and 16 reports in `go-identity`
-used a layout ending in a literal `Z`; both are exempt now.
+Before `time.Parse` results counted as having a chosen location, 14 more
+reports were round-trip validators such as
+`parsed.Format(time.DateOnly) == value`; they are exempt now.
 
 The focused benchmark is `BenchmarkDateFormatInServerZonePackageAnalysis`.
 
