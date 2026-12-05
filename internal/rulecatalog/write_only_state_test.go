@@ -257,6 +257,21 @@ func pair() (bool, paired) { return true, paired{value: 1} }
 
 type boxed struct{ value int }
 
+type mapped struct{ value int }
+
+type asserted struct{ value int }
+
+func Mapped(v any) (any, any, bool) {
+	m := map[int]mapped{0: {value: 1}}
+	var x, y any
+	var ok bool
+	x, ok = m[0]
+	y, ok = v.(asserted)
+	return x, y, ok
+}
+
+func Asserted() any { return asserted{value: 1} }
+
 func Boxed() bool {
 	ch := make(chan boxed, 1)
 	ch <- boxed{value: 1}
