@@ -1396,12 +1396,6 @@ func switched(value any) int {
 	}
 }
 
-func moduleFixOptions(module string) fixengine.Options {
-	options := fixOptions()
-	options.ModulePath = module
-	return options
-}
-
 func typedFixOptions(names map[string]string) fixengine.Options {
 	options := fixOptions()
 	options.PackageNames = names
@@ -1443,12 +1437,16 @@ func coordinateRemoval(
 func TestCoordinatePrunesImportsWithRecordedPackageNames(t *testing.T) {
 	t.Parallel()
 
+	// math/rand/v2 resolves inside GOROOT, whose package clause names it
+	// rand, so it is pruned without recorded names too; the other paths
+	// need them.
 	tests := []struct {
 		path string
 		use string
 		name string
+		standard bool
 	}{
-		{path: "math/rand/v2", use: "rand.IntN(6)", name: "rand"},
+		{path: "math/rand/v2", use: "rand.IntN(6)", name: "rand", standard: true},
 		{path: "gopkg.in/yaml.v3", use: "yaml.Marshal(nil)", name: "yaml"},
 		{path: "github.com/example/go-dice", use: "dice.Roll()", name: "dice"},
 	}
@@ -1477,6 +1475,17 @@ func TestCoordinatePrunesImportsWithRecordedPackageNames(t *testing.T) {
 			)
 		}
 		untyped := coordinateRemoval(t, input, test.use, fixOptions())
+		if test.standard {
+			if !reflect.DeepEqual(untyped.ImportChanges, want) {
+				t.Errorf(
+					"untyped Coordinate(%s) = %#v, bytes %q",
+					test.path,
+					untyped.ImportChanges,
+					untyped.Bytes,
+				)
+			}
+			continue
+		}
 		if len(untyped.ImportChanges) != 0 ||
 			!bytes.Contains(untyped.Bytes, []byte(test.path)) {
 			t.Errorf(
@@ -1631,34 +1640,28 @@ func largest() int {
 func TestCoordinatePrunesAStandardLibraryImportBesideAnUnresolvedQualifier(t *testing.T) {
 	t.Parallel()
 
+	// A package-less file: prefix is declared in another file and stays
+	// unresolved, and fmt and strings resolve inside GOROOT, so both names
+	// are certain without type information.
 	input := `package sample
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 func value(text string) string {
-	return prefix.Value + strings.TrimSpace(text)
+	return fmt.Sprint(prefix.Value) + strings.TrimSpace(text)
 }
 `
-	result := coordinateRemoval(
-		t,
-		input,
-		"strings.TrimSpace(text)",
-		moduleFixOptions("example.com/sample"),
-	)
+	result := coordinateRemoval(t, input, "strings.TrimSpace(text)", fixOptions())
 	want := []fixengine.ImportChange{
 		{Action: fixengine.ImportRemove, Path: "strings", Name: "strings"},
 	}
 	if !reflect.DeepEqual(result.ImportChanges, want) ||
-		bytes.Contains(result.Bytes, []byte(`"strings"`)) {
+		bytes.Contains(result.Bytes, []byte(`"strings"`)) ||
+		!bytes.Contains(result.Bytes, []byte(`"fmt"`)) {
 		t.Fatalf("Coordinate() = %#v, bytes %q", result.ImportChanges, result.Bytes)
-	}
-	unknown := coordinateRemoval(t, input, "strings.TrimSpace(text)", fixOptions())
-	if len(unknown.ImportChanges) != 0 || !bytes.Contains(unknown.Bytes, []byte(`"strings"`)) {
-		t.Fatalf(
-			"Coordinate() without a module path = %#v, bytes %q",
-			unknown.ImportChanges,
-			unknown.Bytes,
-		)
 	}
 }
 
@@ -1681,7 +1684,7 @@ func other() any {
 	return model.Load()
 }
 `
-	result := coordinateRemoval(t, input, "models.Count", moduleFixOptions("app"))
+	result := coordinateRemoval(t, input, "models.Count", fixOptions())
 	if len(result.ImportChanges) != 0 || !bytes.Contains(result.Bytes, []byte(`"app/models"`)) {
 		t.Fatalf("Coordinate() = %#v, bytes %q", result.ImportChanges, result.Bytes)
 	}
@@ -1778,12 +1781,7 @@ func keep() string {
 	return fmt.Sprint(1)
 }
 `
-	besideStandard := coordinateRemoval(
-		t,
-		beside,
-		"v1.Pod{}",
-		moduleFixOptions("example.com/sample"),
-	)
+	besideStandard := coordinateRemoval(t, beside, "v1.Pod{}", fixOptions())
 	if !reflect.DeepEqual(besideStandard.ImportChanges, want) ||
 		bytes.Contains(besideStandard.Bytes, []byte("core/v1")) ||
 		!bytes.Contains(besideStandard.Bytes, []byte(`"fmt"`)) {

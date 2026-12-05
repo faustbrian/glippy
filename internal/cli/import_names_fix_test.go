@@ -15,14 +15,15 @@ import (
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-// versionedImportFixture imports a package whose path ends in a version
-// element, so only the recorded package name, rand, shows that the fix
-// removes its last use.
+// versionedImportFixture imports a module package whose path ends in
+// go-dice while it declares package dice, beside prefix, which another file
+// declares and so stays unresolved in this file alone. Only the recorded
+// package name shows that the fix removes the import's last use.
 const versionedImportFixture = `package sample
 
-import "math/rand/v2"
+import "example.com/versioned/go-dice"
 
-func run() int { return target(rand.IntN(6)) }
+func run() int { return prefix.Value + target(dice.Roll()) }
 
 func target(int) int { return 0 }
 
@@ -38,6 +39,19 @@ func writeVersionedImportModule(t *testing.T) string {
 		"module example.com/versioned\n\ngo 1.26.0\n",
 	)
 	writeChangedCLIFile(t, filepath.Join(root, "sample.go"), versionedImportFixture)
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "other.go"),
+		"package sample\n\nvar prefix struct{ Value int }\n",
+	)
+	if err := os.MkdirAll(filepath.Join(root, "go-dice"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go-dice", "dice.go"),
+		"package dice\n\nfunc Roll() int { return 4 }\n",
+	)
 	return root
 }
 
@@ -65,8 +79,8 @@ func TestRunLintFixRemovesAnImportByItsRecordedPackageName(t *testing.T) {
 	}
 	if exitCode != ExitSuccess ||
 		stderr.Len() != 0 ||
-		bytes.Contains(got, []byte("math/rand/v2")) ||
-		!bytes.Contains(got, []byte("return primary()")) {
+		bytes.Contains(got, []byte("go-dice")) ||
+		!bytes.Contains(got, []byte("prefix.Value + primary()")) {
 		t.Fatalf(
 			"runLintFix() = exit %d, stdout %q, stderr %q, source %q",
 			exitCode,
@@ -106,8 +120,8 @@ func TestLSPFixRemovesAnImportByItsRecordedPackageName(t *testing.T) {
 		t.Fatalf("CodeActions() = no actions for %#v", analyzed.Diagnostics)
 	}
 	for _, action := range actions {
-		if bytes.Contains(action.NewText, []byte("math/rand/v2")) ||
-			!bytes.Contains(action.NewText, []byte("return primary()")) {
+		if bytes.Contains(action.NewText, []byte("go-dice")) ||
+			!bytes.Contains(action.NewText, []byte("prefix.Value + primary()")) {
 			t.Fatalf("CodeActions() action %q = %q", action.Title, action.NewText)
 		}
 	}
@@ -152,7 +166,8 @@ func TestMergeTargetFileResultsUnitesImportNames(t *testing.T) {
 
 // standardImportFixture removes the last strings use through a syntax rule
 // while prefix, declared in another file, stays unresolved in this one, so
-// only the module path shows that strings is the standard library package.
+// only the standard library check shows that strings binds its last path
+// element.
 const standardImportFixture = `package sample
 
 import "strings"
@@ -179,7 +194,7 @@ func writeStandardImportModule(t *testing.T) string {
 	return root
 }
 
-func TestRunLintFixPassesTheModulePathForStandardImports(t *testing.T) {
+func TestRunLintFixPrunesAStandardImportBesideAnUnresolvedQualifier(t *testing.T) {
 	t.Parallel()
 
 	root := writeStandardImportModule(t)
@@ -215,7 +230,7 @@ func TestRunLintFixPassesTheModulePathForStandardImports(t *testing.T) {
 	}
 }
 
-func TestLSPFixPassesTheModulePathForStandardImports(t *testing.T) {
+func TestLSPFixPrunesAStandardImportBesideAnUnresolvedQualifier(t *testing.T) {
 	t.Parallel()
 
 	root := writeStandardImportModule(t)
@@ -248,22 +263,5 @@ func TestLSPFixPassesTheModulePathForStandardImports(t *testing.T) {
 			!bytes.Contains(action.NewText, []byte("prefix.Value + primary()")) {
 			t.Fatalf("CodeActions() action %q = %q", action.Title, action.NewText)
 		}
-	}
-}
-
-func TestFixModulePathPrefersTheRecordedModule(t *testing.T) {
-	t.Parallel()
-
-	root := writeStandardImportModule(t)
-	path := filepath.Join(root, "sample.go")
-	if got := fixModulePath(analysis.Result{}, path); got != "example.com/standard" {
-		t.Fatalf("fixModulePath(go.mod) = %q", got)
-	}
-	recorded := analysis.Result{ModulePath: "example.com/recorded"}
-	if got := fixModulePath(recorded, path); got != "example.com/recorded" {
-		t.Fatalf("fixModulePath(recorded) = %q", got)
-	}
-	if got := fixModulePath(analysis.Result{}, filepath.Join(t.TempDir(), "x.go")); got != "" {
-		t.Fatalf("fixModulePath(no module) = %q", got)
 	}
 }

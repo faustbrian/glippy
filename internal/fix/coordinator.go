@@ -50,10 +50,6 @@ type Options struct {
 	// of the package it imports, from the typed package. Without it, an
 	// unnamed import is pruned only when its binding is unambiguous.
 	PackageNames map[string]string
-	// ModulePath is the path of the module the file belongs to. Without it,
-	// no unnamed import counts as a standard library import whose name is
-	// certain, because a module can have dotless import paths of its own.
-	ModulePath string
 }
 
 // Applied records one complete named fix included in the result.
@@ -176,7 +172,7 @@ func Coordinate(file *source.File, selections []Selection, options Options) (Res
 		file,
 		editedFile,
 		requiredImports,
-		newImportNames(options.PackageNames, options.ModulePath),
+		newImportNames(options.PackageNames),
 	)
 	if err != nil {
 		return rejectedTransaction(
@@ -284,7 +280,7 @@ func prepareCandidate(
 	if err := validateRequiredImportBindings(
 		file,
 		base.fix.RequiredImports,
-		newImportNames(options.PackageNames, options.ModulePath),
+		newImportNames(options.PackageNames),
 	);
 		err != nil {
 		rejection := reject(base, RejectionValidation, err.Error())

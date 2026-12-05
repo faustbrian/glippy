@@ -1732,7 +1732,6 @@ func runLintFix(
 			AllowUnsafe: invocation.fixUnsafe,
 			Format: execution.task.options.format,
 			PackageNames: execution.result.ImportNames,
-			ModulePath: fixModulePath(execution.result, execution.file.Path()),
 		}
 		options.Validate = func(formatted *source.File) error {
 			if changedScope != nil {

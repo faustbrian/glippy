@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -11,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
@@ -291,61 +293,54 @@ func rawImportBinding(
 }
 
 // importNames holds the names of the packages a file imports, recorded by
-// the typed package, and the file's module path. An unnamed import without a
-// recorded name is taken to bind the last element of its path, which is
-// certain only for a standard library path.
+// the typed package. An unnamed import without a recorded name is taken to
+// bind the last element of its path, which is certain only for a standard
+// library package, whose name is read from GOROOT.
 type importNames struct {
 	recorded map[string]string
-	module string
 }
 
-// newImportNames combines recorded package names with the module path of the
-// file, either of which may be empty.
-func newImportNames(recorded map[string]string, module string) importNames {
-	return importNames{recorded: recorded, module: module}
+// newImportNames wraps the recorded package names, which may be nil.
+func newImportNames(recorded map[string]string) importNames {
+	return importNames{recorded: recorded}
 }
 
 // name returns the name an unnamed import of path binds, and whether it is
-// certain: recorded by the typed package, or a standard library path.
+// certain: recorded by the typed package, or read from the standard library
+// package the path resolves to inside GOROOT.
 func (n importNames) name(path string) (string, bool) {
 	if name, found := n.recorded[path]; found {
 		return name, true
 	}
-	return pathpkg.Base(path), standardLibraryName(path, n.module)
+	if name, found := standardLibraryName(path); found {
+		return name, true
+	}
+	return pathpkg.Base(path), false
 }
 
-// standardLibraryName reports whether an unnamed import of path certainly
-// binds the path's last element: a standard library path, whose first
-// element has no dot and differs from the first element of the file's
-// module path, and whose last element is not a major version such as v2.
-// Standard library package names equal their last path element. A module
-// path such as app can have dotless import paths of its own, so without a
-// known module path no path is certain.
-func standardLibraryName(path, module string) bool {
-	if module == "" {
-		return false
-	}
-	first, _, _ := strings.Cut(path, "/")
-	moduleFirst, _, _ := strings.Cut(module, "/")
-	if strings.Contains(first, ".") || first == moduleFirst {
-		return false
-	}
-	return !majorVersionElement(pathpkg.Base(path))
-}
+// standardLibraryNames caches, per import path, the package name of a
+// standard library path, or an empty string for any other path.
+var standardLibraryNames sync.Map
 
-// majorVersionElement reports whether element has the form v followed by
-// digits.
-func majorVersionElement(element string) bool {
-	digits, found := strings.CutPrefix(element, "v")
-	if !found || digits == "" {
-		return false
+// standardLibraryName returns the package name of path when it resolves to
+// a standard library package inside GOROOT. The shape of a path proves
+// nothing: a module such as app can have dotless import paths of its own,
+// and math/rand/v2 declares package rand.
+func standardLibraryName(path string) (string, bool) {
+	if cached, found := standardLibraryNames.Load(path); found {
+		name := cached.(string)
+		return name, name != ""
 	}
-	for _, character := range digits {
-		if character < '0' || character > '9' {
-			return false
+	name := ""
+	located, err := build.Default.Import(path, "", build.FindOnly)
+	if err == nil && located.Goroot {
+		imported, err := build.Default.ImportDir(located.Dir, 0)
+		if err == nil && imported.Goroot && imported.Name != "" {
+			name = imported.Name
 		}
 	}
-	return true
+	standardLibraryNames.Store(path, name)
+	return name, name != ""
 }
 
 func validateImportRequirement(requirement rules.ImportRequirement) error {
