@@ -107,7 +107,9 @@ creates a symlink from `header.Linkname` after checking it with
 `filepath.IsAbs` and checking the resolved target with
 `strings.HasPrefix(target, ".."+separator)`. The target comes from
 `filepath.Clean`, so that check counts, and together with the direct
-`IsAbs` check the `Linkname` counts as checked. RESULTS_AFTER_REVIEW
+`IsAbs` check the `Linkname` counts as checked. A run with the
+reviewed rule, per-assignment taint and the stricter checks, reports
+nothing; no handler in the scanned code opens a request-supplied path.
 
 ## Preset
 
