@@ -40,9 +40,12 @@ or field, the value being initialized. It reports the error target when:
 
 A file that assigns a new value to the Once, as in `once = sync.Once{}`,
 `*o = sync.Once{}` or `s.once = sync.Once{}`, retries after a failure, so
-its `Do` calls are skipped. Test files are skipped too. A cached call with
-a `context.Context` argument is left to the narrow form,
-`once-cached-context-error`, which has its own record.
+its `Do` calls are skipped, and so is a Do whose holding struct the file
+replaces, such as `l = lazy{}` or `l.Once = sync.Once{}` for a promoted
+`Do`. Test files are skipped too. A cached call that passes the context of
+the function calling `Do` is left to the narrow form,
+`once-cached-context-error`, which has its own record; a detached or
+stored context stays here.
 
 `sync.OnceValue` and `sync.OnceValues` are out of scope: they also cache an
 error, but they return it explicitly, so the caching is visible.
@@ -82,10 +85,11 @@ the error, and a variable that outlives the call, removed all of them.
 
 Both findings in the corpus are intended, and the
 [roadmap](../rule-roadmap.md) admits a rule to `suspicious` only with
-reviewed real occurrences of the defect. The rule asks for a discipline,
-not caching a failure without deciding to, so it is admitted to the opt-in
-`restriction` preset with the correctness category. The narrow form for
-context errors, where caching is almost never intended, is admitted to
+reviewed real occurrences of the defect. Whether a cached failure is a
+defect depends on whether it can be transient, which the rule can't see,
+so it is admitted to the opt-in `restriction` preset with the correctness
+category. The part of the class where caching is a defect by construction,
+a call that takes the calling function's own context, is admitted to
 `suspicious` as `once-cached-context-error`.
 
 ## Tier, Generated Files, Versions, And Suppressions

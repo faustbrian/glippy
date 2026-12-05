@@ -24,13 +24,17 @@ caller's cancellation is almost never intended.
 ## Existing Coverage
 
 The compiler, `go vet`, and Staticcheck accept the code. `once-cached-error`
-reports the same shape for calls without a context and leaves this one to
-this rule, so enabling both reports each site once.
+reports the same shape for every other initializing call, including one
+with a detached or stored context. Each site falls under exactly one of the
+two rules.
 
 ## Contract
 
 The contract is `once-cached-error`'s, restricted to a cached call that
-takes a `context.Context` argument:
+passes the caller's context. That is a parameter of the function that calls
+`Do`, passed directly or through a `context.With` function that derives a
+cancellable context from it, such as `context.WithValue(ctx, key, v)`.
+Each of these must also hold:
 
 - one call's results are assigned to an `error` variable and at least one
   other variable or field;
@@ -42,28 +46,37 @@ takes a `context.Context` argument:
 
 ## Near Misses
 
-The fixtures shared with `once-cached-error` apply. In particular, a call
-without a context argument is not reported by this rule, and a context call
-is not reported by `once-cached-error`.
+Each has a fixture and is left to `once-cached-error`:
+
+- `context.Background()`, directly or through a local variable;
+- `context.WithoutCancel(ctx)`;
+- a context in a package variable;
+- a context in a struct field, `h.ctx`;
+- a context a constructor captured, used from a closure that calls `Do`
+  and doesn't take the context itself.
+
+Neither rule reports a context call whose Once the file resets, or whose
+error is a local of the calling function.
 
 ## False-Positive Boundary
 
-A context the initialization owns, such as one from
-`context.WithoutCancel(ctx)` or `context.Background()`, still has type
-`context.Context` and is reported. Its error is then not the caller's, and
-the report needs a reasoned suppression.
+Every finding passes one caller's cancellation into a value every later
+caller shares, so an early cancellation or deadline is cached for all of
+them. A program whose every caller shares one long-lived context, passed as
+a parameter, still matches. Its cancellation is the process's own, and the
+report needs a reasoned suppression.
 
 ## Preset
 
-Caching one caller's cancellation for every other caller is wrong whenever
-callers have different contexts, which is the common case for a shared
-client. The rule is admitted to the opt-in `suspicious` preset with the
-correctness category, under the
+The rule reports only the call that takes the calling function's own
+context, the case where a single request's cancellation breaks a shared
+value for everyone. Detached and stored contexts, where caching may be
+intended, stay with the restriction rule. That makes every finding the
+defect in its contract, so the rule is admitted to the opt-in `suspicious`
+preset with the correctness category, under the
 [compatibility policy](../compatibility-policy.md). It has no reviewed real
-occurrence yet: the corpus has no Once that initializes from a context
-call. It is admitted anyway because every finding in its contract is the
-defect, unless the context is detached, which the false-positive boundary
-describes.
+occurrence yet: the corpus has no Once that initializes from its caller's
+context.
 
 ## Tier, Generated Files, Versions, And Suppressions
 

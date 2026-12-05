@@ -3,6 +3,7 @@ package rulecatalog_test
 import (
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -359,6 +360,122 @@ func ConnectOwn(address string) (*Client, error) {
 	return own, ownErr
 }
 
+var (
+	bgOnce        sync.Once
+	bgClient      *Client
+	bgErr         error
+	detachedOnce  sync.Once
+	detached      *Client
+	detachedErr   error
+	rootCtx       = context.Background()
+	rootOnce      sync.Once
+	rooted        *Client
+	rootErr       error
+	localBgOnce   sync.Once
+	localBg       *Client
+	localBgErr    error
+	timeoutOnce   sync.Once
+	timed         *Client
+	timeoutErr    error
+	ctxResetOnce  sync.Once
+	ctxReset      *Client
+	ctxResetErr   error
+	promotedReset lazy
+	lazyErr       error
+	wholeReset    lazy
+	wholeErr      error
+)
+
+type lazy struct {
+	sync.Once
+	client *Client
+}
+
+type traceKey struct{}
+
+type holder struct {
+	ctx    context.Context
+	once   sync.Once
+	client *Client
+}
+
+var holderErr error
+
+func Background(address string) (*Client, error) {
+	bgOnce.Do(func() { bgClient, bgErr = dialContext(context.Background(), address) }) //@ plain
+	return bgClient, bgErr
+}
+
+func Detached(ctx context.Context, address string) (*Client, error) {
+	detachedOnce.Do(func() { detached, detachedErr = dialContext(context.WithoutCancel(ctx), address) }) //@ plain
+	return detached, detachedErr
+}
+
+func Rooted(address string) (*Client, error) {
+	rootOnce.Do(func() { rooted, rootErr = dialContext(rootCtx, address) }) //@ plain
+	return rooted, rootErr
+}
+
+func (h *holder) Get(address string) (*Client, error) {
+	h.once.Do(func() { h.client, holderErr = dialContext(h.ctx, address) }) //@ plain
+	return h.client, holderErr
+}
+
+func newLazyClient(ctx context.Context, address string) func() (*Client, error) {
+	var (
+		once      sync.Once
+		client    *Client
+		clientErr error
+	)
+	return func() (*Client, error) {
+		once.Do(func() { client, clientErr = dialContext(ctx, address) }) //@ plain
+		return client, clientErr
+	}
+}
+
+func LocalBackground(address string) (*Client, error) {
+	background := context.Background()
+	localBgOnce.Do(func() { localBg, localBgErr = dialContext(background, address) }) //@ plain
+	return localBg, localBgErr
+}
+
+func Timeout(ctx context.Context, address string) (*Client, error) {
+	timeoutOnce.Do(func() {
+		timed, timeoutErr = dialContext(context.WithValue(ctx, traceKey{}, address), address) //@ context
+	})
+	return timed, timeoutErr
+}
+
+func ContextReset(ctx context.Context, address string) (*Client, error) {
+	ctxResetOnce.Do(func() { ctxReset, ctxResetErr = dialContext(ctx, address) })
+	if ctxResetErr != nil {
+		ctxResetOnce = sync.Once{}
+	}
+	return ctxReset, ctxResetErr
+}
+
+func PromotedReset(address string) (*Client, error) {
+	promotedReset.Do(func() { promotedReset.client, lazyErr = dial(address) })
+	if lazyErr != nil {
+		promotedReset.Once = sync.Once{}
+	}
+	return promotedReset.client, lazyErr
+}
+
+func WholeReset(address string) (*Client, error) {
+	wholeReset.Do(func() { wholeReset.client, wholeErr = dial(address) })
+	if wholeErr != nil {
+		wholeReset = lazy{}
+	}
+	return wholeReset.client, wholeErr
+}
+
+func ContextLocalError(ctx context.Context, address string) (*Client, error) {
+	var err error
+	packageOnce.Do(func() { shared, err = dialContext(ctx, address) })
+	return shared, err
+}
+
 var packageOnce sync.Once
 
 var shared *Client
@@ -385,6 +502,7 @@ func ConnectLocalError(address string) (*Client, error) {
 				want = append(want, fmt.Sprintf("sample.go:%d", index + 1))
 			}
 		}
+		sort.Strings(want)
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s lines = %v, want %v (%v)", rule, got, want, messages)
 		}

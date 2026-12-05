@@ -72,12 +72,12 @@ func onceCachedLimitations(narrow bool) []string {
 	if narrow {
 		return append(
 			limitations,
-			"Only a cached call with a context.Context argument is reported; once-cached-error covers the others.",
+			"Only a cached call that passes the context of the function calling Do is reported: one of its parameters, directly or through a context.With function that derives a cancellable context from it. A detached context, such as context.Background, context.TODO or context.WithoutCancel, and a context stored in a package variable or field are left to once-cached-error.",
 		)
 	}
 	return append(
 		limitations,
-		"A cached call with a context.Context argument is reported by once-cached-context-error instead.",
+		"A cached call that passes the caller's context, a parameter of the function calling Do or a cancellable context derived from it, is reported by once-cached-context-error instead.",
 		"A failure that cannot be transient, such as parsing embedded data, is still reported when its error is cached this way, and needs a reasoned suppression.",
 	)
 }
@@ -221,7 +221,8 @@ func onceCachedErrors(
 	findings := make([]Finding, 0)
 	for _, once := range syncOnceCalls(info, file) {
 		root := syncOnceRoot(info, once.operand)
-		if key := syncOnceKey(info, once.operand); key != nil && reset[key] {
+		if key := syncOnceKey(info, once.operand);
+			key != nil && reset[key] || once.promoted != nil && reset[once.promoted] {
 			continue
 		}
 		literal := once.literal
@@ -238,7 +239,9 @@ func onceCachedErrors(
 					return true
 				}
 				call, ok := ast.Unparen(assign.Rhs[0]).(*ast.CallExpr)
-				if !ok || syncOnceTakesContext(info, call) != contextual {
+				if !ok ||
+					syncOnceCallerContext(info, call, once.enclosing) !=
+						contextual {
 					return true
 				}
 				// An initialization stores a value beside its error; a
@@ -316,6 +319,8 @@ func onceCachedErrors(
 type syncOnceCall struct {
 	literal *ast.FuncLit
 	operand ast.Expr
+	// promoted is the embedded sync.Once field a promoted Do runs on.
+	promoted types.Object
 	enclosing ast.Node
 }
 
@@ -356,6 +361,7 @@ func syncOnceCalls(info *types.Info, file *ast.File) []syncOnceCall {
 						operand: ast.Unparen(
 							call.Fun,
 						).(*ast.SelectorExpr).X,
+						promoted: syncOncePromotedField(info, call),
 						enclosing: functions[len(functions) - 1],
 					},
 				)
@@ -412,7 +418,8 @@ func syncOnceOutlives(variable, root *types.Var) bool {
 }
 
 // syncOnceResets returns the Once values a file assigns a new value to, such
-// as once = sync.Once{} or *o = sync.Once{}.
+// as once = sync.Once{} or *o = sync.Once{}, or whose holding struct it
+// replaces, such as l = lazy{}.
 func syncOnceResets(info *types.Info, file *ast.File) map[types.Object]bool {
 	reset := make(map[types.Object]bool)
 	ast.Inspect(
@@ -423,7 +430,7 @@ func syncOnceResets(info *types.Info, file *ast.File) map[types.Object]bool {
 				return true
 			}
 			for _, target := range assign.Lhs {
-				if !syncOnceValue(info.TypeOf(target)) {
+				if !syncOnceHeld(info.TypeOf(target), make(map[types.Type]bool)) {
 					continue
 				}
 				if key := syncOnceKey(info, target); key != nil {
@@ -444,14 +451,85 @@ func syncOnceValue(type_ types.Type) bool {
 		named.Obj().Name() == "Once"
 }
 
-// syncOnceTakesContext reports whether a call passes a context.Context.
-func syncOnceTakesContext(info *types.Info, call *ast.CallExpr) bool {
+// syncOnceHeld reports whether a value of the type is a sync.Once or holds
+// one by value through struct fields.
+func syncOnceHeld(type_ types.Type, seen map[types.Type]bool) bool {
+	if type_ == nil || seen[type_] {
+		return false
+	}
+	seen[type_] = true
+	if syncOnceValue(type_) {
+		return true
+	}
+	if structure, ok := type_.Underlying().(*types.Struct); ok {
+		for index := range structure.NumFields() {
+			if syncOnceHeld(structure.Field(index).Type(), seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// syncOncePromotedField returns the embedded sync.Once field a promoted Do
+// call runs on, such as l.Once for l.Do.
+func syncOncePromotedField(info *types.Info, call *ast.CallExpr) types.Object {
+	selection := info.Selections[ast.Unparen(call.Fun).(*ast.SelectorExpr)]
+	if selection == nil || len(selection.Index()) < 2 {
+		return nil
+	}
+	current := selection.Recv()
+	var field *types.Var
+	for _, index := range selection.Index()[:len(selection.Index()) - 1] {
+		if pointer, ok := current.Underlying().(*types.Pointer); ok {
+			current = pointer.Elem()
+		}
+		structure, ok := current.Underlying().(*types.Struct)
+		if !ok || index >= structure.NumFields() {
+			return nil
+		}
+		field = structure.Field(index)
+		current = field.Type()
+	}
+	return fieldOrigin(field)
+}
+
+// syncOnceCallerContext reports whether a call passes the context of the
+// function that calls Do: one of its parameters, directly or through a
+// context.With function that derives a cancellable context from it. A
+// detached context, such as context.Background or context.WithoutCancel, or
+// a context stored elsewhere is not the caller's.
+func syncOnceCallerContext(info *types.Info, call *ast.CallExpr, enclosing ast.Node) bool {
+	var signature *ast.FuncType
+	switch function := enclosing.(type) {
+	case *ast.FuncDecl:
+		signature = function.Type
+	case *ast.FuncLit:
+		signature = function.Type
+	}
+	if signature == nil || signature.Params == nil {
+		return false
+	}
+	parameters := make(map[types.Object]bool)
+	for _, field := range signature.Params.List {
+		for _, name := range field.Names {
+			parameters[info.Defs[name]] = true
+		}
+	}
+	var callers func(ast.Expr) bool
+	callers = func(expression ast.Expr) bool {
+		switch value := ast.Unparen(expression).(type) {
+		case *ast.Ident:
+			return parameters[info.Uses[value]] && isContextType(info.TypeOf(value))
+		case *ast.CallExpr:
+			return len(value.Args) != 0 &&
+				derivesCancelableContext(info, value) &&
+				callers(value.Args[0])
+		}
+		return false
+	}
 	for _, argument := range call.Args {
-		named, _ := types.Unalias(info.TypeOf(argument)).(*types.Named)
-		if named != nil &&
-			named.Obj().Pkg() != nil &&
-			named.Obj().Pkg().Path() == "context" &&
-			named.Obj().Name() == "Context" {
+		if callers(argument) {
 			return true
 		}
 	}

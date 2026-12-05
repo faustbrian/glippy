@@ -10551,8 +10551,10 @@ None.
 - A file that resets the Once value, as in once = sync.Once{} or *o = sync.Once{}, retries after a
   failure, so its Do calls are not reported.
 - Test files are skipped, because a cached fixture error only affects the test run.
-- Only a cached call with a context.Context argument is reported; once-cached-error covers the
-  others.
+- Only a cached call that passes the context of the function calling Do is reported: one of its
+  parameters, directly or through a context.With function that derives a cancellable context from
+  it. A detached context, such as context.Background, context.TODO or context.WithoutCancel, and a
+  context stored in a package variable or field are left to once-cached-error.
 
 ### Example: Don't cache the first caller's cancellation
 
@@ -10632,7 +10634,8 @@ None.
 - A file that resets the Once value, as in once = sync.Once{} or *o = sync.Once{}, retries after a
   failure, so its Do calls are not reported.
 - Test files are skipped, because a cached fixture error only affects the test run.
-- A cached call with a context.Context argument is reported by once-cached-context-error instead.
+- A cached call that passes the caller's context, a parameter of the function calling Do or a
+  cancellable context derived from it, is reported by once-cached-context-error instead.
 - A failure that cannot be transient, such as parsing embedded data, is still reported when its
   error is cached this way, and needs a reasoned suppression.
 
