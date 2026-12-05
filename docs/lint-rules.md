@@ -63,6 +63,7 @@ the documented compatibility policy.
 - [duplicate-condition](#duplicate-condition)
 - [duplicate-cutset-character](#duplicate-cutset-character)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
+- [duration-times-duration](#duration-times-duration)
 - [duration-unit-suffix](#duration-unit-suffix)
 - [elaborate-sleep](#elaborate-sleep)
 - [embedded-mutex](#embedded-mutex)
@@ -269,6 +270,7 @@ the documented compatibility policy.
 - [unchecked-split-index](#unchecked-split-index)
 - [unchecked-writer-error](#unchecked-writer-error)
 - [undocumented-must-call](#undocumented-must-call)
+- [unix-time-unit-mismatch](#unix-time-unit-mismatch)
 - [unlock-without-lock](#unlock-without-lock)
 - [unnecessary-conversion](#unnecessary-conversion)
 - [unnecessary-format](#unnecessary-format)
@@ -3358,6 +3360,60 @@ func find() error { return errors.New("not found") }
 var ErrNotFound = errors.New("not found")
 
 func find() error { return ErrNotFound }
+```
+
+## duration-times-duration
+
+detects a time.Duration multiplied by another time.Duration
+
+Multiplying two time.Duration values compiles, because both operands have the same type, but
+multiplies their units as well: a timeout already read as 30 * time.Second and multiplied by
+time.Second again is 30 billion seconds, so the timer or deadline never fires. One operand of a
+duration product should be a count: an untyped constant, a value of an integer type, or a
+time.Duration conversion of one. This is the durationcheck linter's check.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An operand counts as a count when every identifier and selector in it has a non-duration type, as
+  an untyped constant or an integer variable has, when it converts such an expression with
+  time.Duration, or when it divides by a duration, as in (d + time.Second - 1) / time.Second *
+  time.Second; a time.Duration conversion of a duration is not a count.
+- A count stored in a time.Duration variable, such as retries := time.Duration(3), is reported when
+  multiplied by a duration, as in durationcheck; convert at the multiplication instead.
+- Generated files and packages with type errors are excluded.
+
+### Example: Multiply a duration by a count
+
+**Incorrect**
+
+```go
+timeout := cfg.Timeout * time.Second // cfg.Timeout is a time.Duration
+```
+
+**Correct**
+
+```go
+timeout := cfg.Timeout
 ```
 
 ## duration-unit-suffix
@@ -15426,6 +15482,65 @@ pattern := regexp.MustCompile(config.Pattern)
 ```go
 // Panic: Config.Validate already compiled this pattern.
 pattern := regexp.MustCompile(config.Pattern)
+```
+
+## unix-time-unit-mismatch
+
+detects milliseconds passed to time.Unix and seconds passed to time.UnixMilli
+
+Carrier and payment APIs often send epoch timestamps in milliseconds. time.Unix(ms, 0) with a
+millisecond value gives a date tens of thousands of years ahead, and time.UnixMilli with a second
+value gives a date in January 1970; either then sorts, expires or schedules wrongly without an
+error. The rule reports time.Unix with a zero nanosecond argument whose seconds argument is named or
+tagged as milliseconds or comes from UnixMilli, and time.UnixMilli whose argument is named or tagged
+as seconds or comes from Unix.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+- `use-matching-unix-constructor` (`suggestion`): call the constructor that matches the value's unit
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The unit is read from the argument's last name, the JSON tag of a struct field, or a direct Unix
+  or UnixMilli method call; a conversion such as int64(v) is looked through, but arithmetic and
+  other calls are not.
+- Names count as milliseconds when they are ms, millis, milli or milliseconds, or end in Ms, MS,
+  Millis, Milli, Milliseconds or the snake-case forms; they count as seconds when they are sec, secs
+  or seconds, or end in Sec, Secs, Seconds or Unix or the snake-case forms. JSON tags ending in _ms,
+  _millis or _milliseconds, and _sec, _secs or _seconds, count the same way.
+- time.Unix with a nonzero or non-constant nanosecond argument is not reported, and time.UnixMicro
+  is not checked.
+- The suggestion is withheld when the replacement would remove a comment.
+- Generated files and packages with type errors are excluded.
+
+### Example: Read millisecond timestamps with UnixMilli
+
+**Incorrect**
+
+```go
+at := time.Unix(event.TimestampMs, 0)
+```
+
+**Correct**
+
+```go
+at := time.UnixMilli(event.TimestampMs)
 ```
 
 ## unlock-without-lock

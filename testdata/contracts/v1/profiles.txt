@@ -230,6 +230,7 @@ rule double-negation: warn (profile strict)
 rule duplicate-build-constraint: warn (profile strict)
 rule duplicate-condition: warn (profile strict)
 rule duplicate-cutset-character: warn (profile strict)
+rule duration-times-duration: warn (profile strict)
 rule duration-unit-suffix: warn (profile strict)
 rule elaborate-sleep: warn (profile strict)
 rule empty-critical-section: warn (profile strict)
@@ -389,6 +390,7 @@ rule unchecked-csv-writer-error: warn (profile strict)
 rule unchecked-rows-error: warn (profile strict)
 rule unchecked-scanner-error: warn (profile strict)
 rule unchecked-writer-error: warn (profile strict)
+rule unix-time-unit-mismatch: warn (profile strict)
 rule unlock-without-lock: warn (profile strict)
 rule unreachable-code: warn (profile strict)
 rule unreachable-type-case: warn (profile strict)
@@ -403,8 +405,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/192
-type errors: enabled rules eligible=5/192
+generated files: readable; writes refused; enabled rules eligible=0/194
+type errors: enabled rules eligible=5/194
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -460,6 +462,7 @@ rule duplicate-build-constraint: warn (profile pedantic)
 rule duplicate-condition: warn (profile pedantic)
 rule duplicate-cutset-character: warn (profile pedantic)
 rule duplicated-sentinel-error: warn (profile pedantic)
+rule duration-times-duration: warn (profile pedantic)
 rule duration-unit-suffix: warn (profile pedantic)
 rule elaborate-sleep: warn (profile pedantic)
 rule embedded-mutex: warn (profile pedantic)
@@ -641,6 +644,7 @@ rule unchecked-csv-writer-error: warn (profile pedantic)
 rule unchecked-rows-error: warn (profile pedantic)
 rule unchecked-scanner-error: warn (profile pedantic)
 rule unchecked-writer-error: warn (profile pedantic)
+rule unix-time-unit-mismatch: warn (profile pedantic)
 rule unlock-without-lock: warn (profile pedantic)
 rule unnecessary-conversion: warn (profile pedantic)
 rule unnecessary-format: warn (profile pedantic)
@@ -658,8 +662,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/220
-type errors: enabled rules eligible=5/220
+generated files: readable; writes refused; enabled rules eligible=0/222
+type errors: enabled rules eligible=5/222
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

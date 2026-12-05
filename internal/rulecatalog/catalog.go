@@ -113,6 +113,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewOddPairArgumentRule(),
 		rules.NewWriterModifiesBufferRule(),
 		rules.NewTimerResetResultRule(),
+		rules.NewDurationTimesDurationRule(),
+		rules.NewUnixTimeUnitMismatchRule(),
 		rules.NewInvalidTemplateRule(),
 		rules.NewInvalidTimeParseLayoutRule(),
 		rules.NewExecCommandShellStringRule(),
