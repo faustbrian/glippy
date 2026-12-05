@@ -10,7 +10,6 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -149,7 +148,9 @@ func TestUnitcheckerFactAnalyzerRunnerUsesBoundedExactGoInvocation(t *testing.T)
 		"\" > \"$GLIPPY_TEST_ENVIRONMENT\"\n" +
 		"printf '{\"example.com/sample\":{\"printf\":[{\"posn\":\"%s:2:6\",\"end\":\"%s:2:9\",\"message\":\"external diagnostic\"}]}}' \"$GLIPPY_TEST_SOURCE\" \"$GLIPPY_TEST_SOURCE\"\n" +
 		"exit 1\n"
-	writeExecutable(t, goBinary, []byte(script))
+	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	runner, err := NewUnitcheckerFactAnalyzerRunner(
 		UnitcheckerFactAnalyzerRunnerOptions{
 			Executable: "/opt//glippy",
@@ -216,11 +217,14 @@ func TestUnitcheckerFactAnalyzerRunnerTranslatesFileQueryForGoVet(t *testing.T) 
 	root := t.TempDir()
 	argumentsPath := filepath.Join(root, "arguments")
 	goBinary := filepath.Join(root, "go")
-	writeExecutable(
-		t,
+	if err := os.WriteFile(
 		goBinary,
 		[]byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$GLIPPY_TEST_ARGUMENTS\"\n"),
-	)
+		0o700,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
 	runner, err := NewUnitcheckerFactAnalyzerRunner(
 		UnitcheckerFactAnalyzerRunnerOptions{Executable: "/opt/glippy", GoBinary: goBinary},
 	)
@@ -483,22 +487,5 @@ func TestUnitcheckerFactAnalyzerRunnerExecutesExactPrintfFacts(t *testing.T) {
 	if len(diagnostics[1].SuggestedFixes) != 1 ||
 		diagnostics[1].SuggestedFixes[0].Message != "Insert \"%s\" format string" {
 		t.Fatalf("printf suggestion = %#v", diagnostics[1].SuggestedFixes)
-	}
-}
-
-// writeExecutable writes an executable file while holding syscall.ForkLock
-// for reading. A parallel test that forks a child inherits every open file
-// descriptor until the child execs, so a fork between opening and closing
-// the file leaves a write descriptor in the child, and exec of the file
-// then fails on Linux with ETXTBSY ("text file busy"). Forking takes
-// ForkLock for writing, so no fork can happen while the file is open.
-// Renaming a finished temporary file into place would not help: the
-// inherited descriptor refers to the same inode.
-func writeExecutable(t *testing.T, path string, content []byte) {
-	t.Helper()
-	syscall.ForkLock.RLock()
-	defer syscall.ForkLock.RUnlock()
-	if err := os.WriteFile(path, content, 0o700); err != nil {
-		t.Fatal(err)
 	}
 }

@@ -271,8 +271,15 @@ func fakeTool(t *testing.T, name, body string) string {
 // ForkLock for writing, so no fork can happen while the file is open.
 // Renaming a finished temporary file into place would not help: the
 // inherited descriptor refers to the same inode.
+//
+// On Linux the os package probes for pidfd support once, with a clone that
+// does not take ForkLock. Finding the current process runs that probe to
+// completion first, so it cannot copy the descriptor either.
 func writeExecutable(t *testing.T, path string, content []byte) {
 	t.Helper()
+	if process, err := os.FindProcess(os.Getpid()); err == nil {
+		process.Release()
+	}
 	syscall.ForkLock.RLock()
 	defer syscall.ForkLock.RUnlock()
 	if err := os.WriteFile(path, content, 0o700); err != nil {
