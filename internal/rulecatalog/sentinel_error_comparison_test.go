@@ -20,6 +20,7 @@ const sentinelErrorComparisonInput = `package sample
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/xml"
@@ -172,6 +173,42 @@ func looped(row pgx.Row, read func() error) {
 		err = read()
 	}
 }
+
+type embeddedReader struct{ io.Reader }
+
+func literalScopes(reader io.Reader, buffer []byte, read func() error) []func(error) bool {
+	var text bytes.Buffer
+	_, textErr := text.ReadString('\n')
+	_ = textErr == io.EOF
+	var embedded embeddedReader
+	_, embeddedErr := embedded.Read(buffer)
+	_ = embeddedErr == io.EOF
+	task := func() error {
+		err := read()
+		if err != nil {
+			return err
+		}
+		_, err = reader.Read(buffer)
+		if err == io.EOF {
+			return nil
+		}
+		return err
+	}
+	_ = task
+	classify := func(err error) bool {
+		if err == nil {
+			_, err = reader.Read(buffer)
+		}
+		return err == io.EOF
+	}
+	pick := func(known error) bool {
+		if known == nil {
+			known = ErrNotFound
+		}
+		return known == ErrOther
+	}
+	return []func(error) bool{classify, pick}
+}
 `
 
 const pgxStubSource = `package pgx
@@ -192,8 +229,9 @@ func runSentinelErrorComparison(t *testing.T, input string) analysis.PackageResu
 		t,
 		filepath.Join(root, "go.mod"),
 		"module example.com/sentinel\n\ngo 1.25.0\n\n" +
-			"require github.com/jackc/pgx/v5 v5.0.0\n\n" +
-			"replace github.com/jackc/pgx/v5 => ./pgx\n",
+			"require (\n\tgithub.com/jackc/pgx/v5 v5.0.0\n\tgithub.com/pkg/errors v0.9.1\n)\n\n" +
+			"replace github.com/jackc/pgx/v5 => ./pgx\n\n" +
+			"replace github.com/pkg/errors => ./pkgerrors\n",
 	)
 	writeFixture(
 		t,
@@ -201,6 +239,16 @@ func runSentinelErrorComparison(t *testing.T, input string) analysis.PackageResu
 		"module github.com/jackc/pgx/v5\n\ngo 1.25.0\n",
 	)
 	writeFixture(t, filepath.Join(root, "pgx", "pgx.go"), pgxStubSource)
+	writeFixture(
+		t,
+		filepath.Join(root, "pkgerrors", "go.mod"),
+		"module github.com/pkg/errors\n\ngo 1.25.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "pkgerrors", "errors.go"),
+		"package errors\n\nimport stderrors \"errors\"\n\nfunc New(text string) error { return stderrors.New(text) }\n",
+	)
 	writeFixture(t, filepath.Join(root, "sample.go"), input)
 	result := runOneRulePackages(t, root, "sentinel-error-comparison")
 	if len(result.LoadDiagnostics) != 0 || len(result.SourceProblems) != 0 {
@@ -231,6 +279,8 @@ func TestSentinelErrorComparisonReportsComparisonsThatMissWrapping(t *testing.T)
 		{"sentinel-comparison", "err == ErrNotFound"},
 		{"sentinel-comparison", "err == pgx.ErrNoRows"},
 		{"sentinel-comparison", "err == pgx.ErrNoRows"},
+		{"sentinel-comparison", "err == io.EOF"},
+		{"sentinel-comparison", "known == ErrOther"},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -330,6 +380,21 @@ func TestSentinelErrorComparisonFixUsesErrorsIs(t *testing.T) {
 			input: "package sample\n\nimport (\n\tstderrors \"errors\"\n\t\"io\"\n)\n\nvar errBad = stderrors.New(\"bad\")\n\nfunc f(err error) bool { return err != errBad && err == io.EOF }\n",
 			fixed: "package sample\n\nimport (\n\tstderrors \"errors\"\n\t\"io\"\n)\n\nvar errBad = stderrors.New(\"bad\")\n\nfunc f(err error) bool {\n\treturn !stderrors.Is(err, errBad) && stderrors.Is(err, io.EOF)\n}\n",
 			fixes: 2,
+		},
+		{
+			name: "withholds when errors names another package",
+			input: "package sample\n\nimport (\n\t\"io\"\n\n\t\"github.com/pkg/errors\"\n)\n\nvar errWrapped = errors.New(\"wrapped\")\n\nfunc f(err error) bool { return err == io.EOF || err == errWrapped }\n",
+			fixes: 0,
+		},
+		{
+			name: "withholds for a dot errors import",
+			input: "package sample\n\nimport (\n\t. \"errors\"\n\t\"io\"\n)\n\nvar errDot = New(\"dot\")\n\nfunc f(err error) bool { return err == io.EOF || err == errDot }\n",
+			fixes: 0,
+		},
+		{
+			name: "withholds for a blank errors import",
+			input: "package sample\n\nimport (\n\t_ \"errors\"\n\t\"io\"\n)\n\nfunc f(err error) bool { return err == io.EOF || err != io.ErrUnexpectedEOF }\n",
+			fixes: 0,
 		},
 		{
 			name: "withholds when errors is shadowed or commented",

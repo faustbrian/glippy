@@ -69,7 +69,11 @@ func isErrorAsMethod(info *types.Info, declaration *ast.FuncDecl) bool {
 	return ok && parameter.Empty()
 }
 
-func declaredMethodSignature(info *types.Info, declaration *ast.FuncDecl, name string) *types.Signature {
+func declaredMethodSignature(
+	info *types.Info,
+	declaration *ast.FuncDecl,
+	name string,
+) *types.Signature {
 	if declaration.Recv == nil || declaration.Name.Name != name {
 		return nil
 	}
@@ -219,7 +223,8 @@ func returnsSentinelUnwrapped(
 		return false
 	}
 	for _, call := range calls {
-		if !allowed[calledFunctionName(info, call)] {
+		names := calledFunctionNames(info, call)
+		if !allowed[names[0]] && !allowed[names[1]] {
 			return false
 		}
 	}
@@ -275,7 +280,10 @@ func variableSources(
 	body *ast.BlockStmt,
 	variable *types.Var,
 ) ([]ast.Expr, bool) {
-	if !body.Pos().IsValid() || variable.Pos() < body.Pos() || variable.Pos() >= body.End() {
+	if !body.Pos().IsValid() ||
+		variable.Pos() < body.Pos() ||
+		variable.Pos() >= body.End() ||
+		isFunctionLiteralSignatureVariable(info, body, variable) {
 		return nil, false
 	}
 	sources := make([]ast.Expr, 0)
@@ -331,21 +339,29 @@ func variableSources(
 	return sources, known
 }
 
-// calledFunctionName names a call's function as go-errorlint's allow list
+// calledFunctionNames names a call's function as go-errorlint's allow list
 // does: "(receiver).Method" for methods and "path.Function" for functions.
-func calledFunctionName(info *types.Info, call *ast.CallExpr) string {
+// For a method it gives both the name through the receiver's static type and
+// the method's own full name, so (*bytes.Buffer).ReadString matches when the
+// receiver is an addressable bytes.Buffer, and (io.Reader).Read matches when
+// it is promoted from an embedded io.Reader.
+func calledFunctionNames(info *types.Info, call *ast.CallExpr) [2]string {
 	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok {
-		return ""
+		return [2]string{}
 	}
 	if selection, ok := info.Selections[selector]; ok && selection.Kind() == types.MethodVal {
-		return fmt.Sprintf("(%s).%s", selection.Recv(), selection.Obj().Name())
+		names := [2]string{fmt.Sprintf("(%s).%s", selection.Recv(), selection.Obj().Name())}
+		if method, ok := selection.Obj().(*types.Func); ok {
+			names[1] = method.FullName()
+		}
+		return names
 	}
 	function, ok := info.Uses[selector.Sel].(*types.Func)
 	if !ok || function.Pkg() == nil {
-		return ""
+		return [2]string{}
 	}
-	return function.Pkg().Path() + "." + function.Name()
+	return [2]string{function.Pkg().Path() + "." + function.Name()}
 }
 
 // reachingSource returns the expression assigned to a local variable by the
@@ -420,8 +436,14 @@ func reachingAnalysable(info *types.Info, body *ast.BlockStmt, variable *types.V
 						node.Op == token.AND &&
 						info.ObjectOf(identifier) == variable)
 			case *ast.FuncLit:
+				// A literal that declares the variable, such as an errgroup
+				// task, owns it; only literals that capture it from outside
+				// can assign it behind the straight-line order.
+				declaresVariable := node.Pos() <= variable.Pos() &&
+					variable.Pos() < node.End()
 				analysable = analysable &&
-					!assignsVariable(info, node.Body, variable)
+					(declaresVariable ||
+						!assignsVariable(info, node.Body, variable))
 			}
 			return analysable
 		},
@@ -653,4 +675,37 @@ func assignedOutsideRange(info *types.Info, body *ast.BlockStmt, variable *types
 		},
 	)
 	return assigned
+}
+
+// isFunctionLiteralSignatureVariable reports whether a variable is a
+// parameter or result of a function literal in the body, whose value comes
+// from the literal's caller rather than from assignments in the body.
+func isFunctionLiteralSignatureVariable(
+	info *types.Info,
+	body *ast.BlockStmt,
+	variable *types.Var,
+) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			literal, ok := node.(*ast.FuncLit)
+			if !ok || found {
+				return !found
+			}
+			for _, list := range
+				[]*ast.FieldList{literal.Type.Params, literal.Type.Results} {
+				if list == nil {
+					continue
+				}
+				for _, field := range list.List {
+					for _, name := range field.Names {
+						found = found || info.Defs[name] == variable
+					}
+				}
+			}
+			return !found
+		},
+	)
+	return found
 }

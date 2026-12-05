@@ -3909,9 +3909,10 @@ None.
 ### Known limitations
 
 - The asserted value must have the static type error, and the asserted type must implement error.
-  Assertions to interfaces without an Error method, such as interface{ Timeout() bool }, check a
-  behavior of the outermost error and are not reported; assertions to error interfaces such as
-  net.Error are, because errors.As accepts an interface target too.
+  Assertions and cases of the type error itself, which match any non-nil error, are not reported
+  either. Assertions to interfaces without an Error method, such as interface{ Timeout() bool },
+  check a behavior of the outermost error and are not reported; assertions to error interfaces such
+  as net.Error are, because errors.As accepts an interface target too.
 - Test files are not checked: a test that asserts an error's type fails loudly when wrapping is
   added, and many tests check on purpose that an error is returned unwrapped.
 - Assertions inside an Is(error) bool or As(any) bool method, including function literals in it, are
@@ -13000,8 +13001,9 @@ None.
   sentinel unwrapped, such as io.Reader.Read, (*xml.Decoder).Token, (*sql.Row).Scan, pgx.Row.Scan or
   context.Context.Err. A local variable counts when the assignment that reaches the comparison in
   straight-line code is such a call, or, when that assignment cannot be determined because of a
-  loop, a branch, a closure or a goto, when every assignment to it in the function is; a parameter
-  or a variable whose address is taken never counts. The list follows go-errorlint v1.8.0, with pgx
+  loop, a branch, a closure or a goto, when every assignment to it in the function is; a parameter,
+  including one of a function literal, counts only through a reaching assignment in the function,
+  and a variable whose address is taken never counts. The list follows go-errorlint v1.8.0, with pgx
   v5, encoding/xml, x/net/html and bufio.ErrBufferFull added.
 - The fix is unsafe because errors.Is also matches wrapped errors and errors whose Is method accepts
   the sentinel, which is the intended change but a change in behavior. It is offered only for == and

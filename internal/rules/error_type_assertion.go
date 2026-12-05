@@ -27,7 +27,7 @@ func (errorTypeAssertionRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"The asserted value must have the static type error, and the asserted type must implement error. Assertions to interfaces without an Error method, such as interface{ Timeout() bool }, check a behavior of the outermost error and are not reported; assertions to error interfaces such as net.Error are, because errors.As accepts an interface target too.",
+			"The asserted value must have the static type error, and the asserted type must implement error. Assertions and cases of the type error itself, which match any non-nil error, are not reported either. Assertions to interfaces without an Error method, such as interface{ Timeout() bool }, check a behavior of the outermost error and are not reported; assertions to error interfaces such as net.Error are, because errors.As accepts an interface target too.",
 			"Test files are not checked: a test that asserts an error's type fails loudly when wrapping is added, and many tests check on purpose that an error is returned unwrapped.",
 			"Assertions inside an Is(error) bool or As(any) bool method, including function literals in it, are not reported, because those methods implement errors.Is and errors.As.",
 			"No fix is offered: errors.As needs a target variable, and turning a type switch into a chain of errors.As calls changes which case wins when several match.",
@@ -86,7 +86,11 @@ func (errorTypeAssertionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 					case *ast.TypeAssertExpr:
 						if node.Type != nil &&
 							hasErrorInterfaceType(info, node.X) &&
-							isErrorType(info.TypeOf(node.Type)) {
+							isErrorType(info.TypeOf(node.Type)) &&
+							!types.Identical(
+								info.TypeOf(node.Type),
+								errorInterfaceType(),
+							) {
 							report(
 								node,
 								"error-type-assertion",
@@ -127,7 +131,10 @@ func checkErrorTypeSwitch(
 		}
 		for _, expression := range clause.List {
 			type_ := info.TypeOf(expression)
-			if type_ == nil || isUntypedNil(type_) || !isErrorType(type_) {
+			if type_ == nil ||
+				isUntypedNil(type_) ||
+				!isErrorType(type_) ||
+				types.Identical(type_, errorInterfaceType()) {
 				continue
 			}
 			report(

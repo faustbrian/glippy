@@ -69,6 +69,10 @@ func positives(err error) string {
 }
 
 func nearMisses(err error, value any, found *NotFoundError) {
+	_, _ = err.(error)
+	switch err.(type) {
+	case error:
+	}
 	_, _ = err.(timeout)
 	_, _ = err.(interface{ Unwrap() error })
 	_, _ = value.(*NotFoundError)
