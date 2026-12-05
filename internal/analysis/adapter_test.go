@@ -4597,6 +4597,37 @@ func TestAdaptAnalyzerRejectsImportGraphWithFacts(t *testing.T) {
 	}
 }
 
+// readingResult is an analyzer result that reports directory reads.
+type readingResult struct{}
+
+func (*readingResult) DirectoryReads() map[string]cache.Digest {
+	return map[string]cache.Digest{}
+}
+
+func TestAdaptAnalyzerRejectsDirectoryReadsWithFacts(t *testing.T) {
+	t.Parallel()
+
+	analyzer := &goanalysis.Analyzer{
+		Name: "readingfacts",
+		Doc: "lists directories and exports facts",
+		ResultType: reflect.TypeFor[*readingResult](),
+		Run: func(*goanalysis.Pass) (any, error) {
+			return &readingResult{}, nil
+		},
+		FactTypes: []goanalysis.Fact{new(adapterFact)},
+	}
+	options := adapterOptions("reading-facts")
+	options.Metadata.Requirement = rules.RequireTypes
+	_, err := analysis.AdaptAnalyzer(analyzer, options)
+	if err == nil ||
+		!strings.Contains(
+			err.Error(),
+			"directory reads are not available to analyzers with facts",
+		) {
+		t.Fatalf("AdaptAnalyzer() error = %v", err)
+	}
+}
+
 func TestAdaptAnalyzerRejectsCompiledSyntaxOutsidePolicyRules(t *testing.T) {
 	t.Parallel()
 
