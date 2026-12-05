@@ -1138,3 +1138,203 @@ func fixOptions() fixengine.Options {
 		Format: glippyformat.Options{Width: 100, TabWidth: 8, FitBudget: 1_000},
 	}
 }
+
+func TestCoordinatePrunesAnImportWhoseNameALocalShadows(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"net/http"
+	web "net/http"
+)
+
+func shadow(header http.Header) string {
+	return header.Get(web.CanonicalHeaderKey("x"))
+}
+
+func other() int {
+	web := struct{ X int }{}
+	return web.X
+}
+`
+	file := loadSource(t, input)
+	result, err := fixengine.Coordinate(
+		file,
+		[]fixengine.Selection{
+			selection(
+				file,
+				"remove-web-use",
+				"rewrite",
+				rules.FixSafe,
+				edit(input, `web.CanonicalHeaderKey("x")`, `"X"`),
+			),
+		},
+		fixOptions(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportRemove, Path: "net/http", Name: "web"},
+	}
+	if !reflect.DeepEqual(result.ImportChanges, want) ||
+		bytes.Contains(result.Bytes, []byte(`web "net/http"`)) ||
+		!bytes.Contains(result.Bytes, []byte(`"net/http"`)) ||
+		len(result.Applied) != 1 ||
+		len(result.Rejected) != 0 {
+		t.Fatalf(
+			"Coordinate() shadowed import result = %#v, bytes %q",
+			result,
+			result.Bytes,
+		)
+	}
+}
+
+func TestCoordinateKeepsAnImportUsedOnlyWhereALocalDoesNotShadowIt(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "strings"
+
+func run(text string) string {
+	if strings := []string{text}; len(strings) > 0 {
+		return strings[0]
+	}
+	return strings.TrimSpace(text) + strings.ToUpper(text)
+}
+`
+	file := loadSource(t, input)
+	result, err := fixengine.Coordinate(
+		file,
+		[]fixengine.Selection{
+			selection(
+				file,
+				"remove-one-use",
+				"rewrite",
+				rules.FixSafe,
+				edit(input, `strings.TrimSpace(text)`, "text"),
+			),
+		},
+		fixOptions(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.ImportChanges) != 0 ||
+		!bytes.Contains(result.Bytes, []byte(`import "strings"`)) ||
+		len(result.Applied) != 1 {
+		t.Fatalf("Coordinate() kept import result = %#v, bytes %q", result, result.Bytes)
+	}
+}
+
+func TestCoordinateKeepsImportsUsedWhereTheTypeCheckerCannotResolve(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{
+		"type argument": "var client atomic.Pointer[http.Client]\n",
+		"literal key": "var table = routeTable{http.MethodGet: 1}\n",
+		"sibling generic": "var headers Set[http.Header]\n",
+	}
+	for name, kept := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				input := "package sample\n\nimport (\n\t\"net/http\"\n\t\"sync/atomic\"\n)\n\n" +
+					"var _ atomic.Int64\n\n" +
+					kept +
+					"\nfunc run() string { return http.CanonicalHeaderKey(\"x\") }\n"
+				file := loadSource(t, input)
+				result, err := fixengine.Coordinate(
+					file,
+					[]fixengine.Selection{
+						selection(
+							file,
+							"remove-call",
+							"rewrite",
+							rules.FixSafe,
+							edit(
+								input,
+								`http.CanonicalHeaderKey("x")`,
+								`"X"`,
+							),
+						),
+					},
+					fixOptions(),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(result.ImportChanges) != 0 ||
+					!bytes.Contains(result.Bytes, []byte(`"net/http"`)) ||
+					len(result.Applied) != 1 {
+					t.Fatalf(
+						"Coordinate() result = %#v, bytes %q",
+						result,
+						result.Bytes,
+					)
+				}
+			},
+		)
+	}
+}
+
+func TestCoordinatePrunesImportsShadowedByParametersAndBindings(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "strings"
+
+type box struct{ Builder int }
+
+func run(text string) string {
+	return strings.TrimSpace(text)
+}
+
+func parameter(strings box) int { return strings.Builder }
+
+func ranged(values []box) int {
+	for _, strings := range values {
+		return strings.Builder
+	}
+	return 0
+}
+
+func switched(value any) int {
+	switch strings := value.(type) {
+	case box:
+		return strings.Builder
+	}
+	return 0
+}
+`
+	file := loadSource(t, input)
+	result, err := fixengine.Coordinate(
+		file,
+		[]fixengine.Selection{
+			selection(
+				file,
+				"remove-strings-use",
+				"rewrite",
+				rules.FixSafe,
+				edit(input, `strings.TrimSpace(text)`, "text"),
+			),
+		},
+		fixOptions(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportRemove, Path: "strings", Name: "strings"},
+	}
+	if !reflect.DeepEqual(result.ImportChanges, want) ||
+		bytes.Contains(result.Bytes, []byte(`import "strings"`)) ||
+		len(result.Applied) != 1 {
+		t.Fatalf("Coordinate() shadowed result = %#v, bytes %q", result, result.Bytes)
+	}
+}
