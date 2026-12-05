@@ -150,6 +150,9 @@ func wrapperQueryArgument(info *types.Info, call *ast.CallExpr) (int, string, bo
 		return 0, "", false
 	}
 	function := selection.Obj().(*types.Func)
+	if function.Pkg() != nil && nonPostgresQueryPackages[function.Pkg().Path()] {
+		return 0, "", false
+	}
 	signature := function.Signature()
 	parameters := signature.Params()
 	if !signature.Variadic() ||
@@ -169,6 +172,14 @@ func wrapperQueryArgument(info *types.Info, call *ast.CallExpr) (int, string, bo
 		return 0, "", false
 	}
 	return index, wrapperName(function), true
+}
+
+// nonPostgresQueryPackages declare query methods shaped like pgx's for
+// languages other than PostgreSQL. Cassandra's CQL scans cleanly as SELECT,
+// so rules about PostgreSQL semantics would misfire on it.
+var nonPostgresQueryPackages = map[string]bool{
+	"github.com/gocql/gocql": true,
+	"github.com/apache/cassandra-gocql-driver/v2": true,
 }
 
 var wrapperMethods = map[string]bool{"Exec": true, "Query": true, "QueryRow": true}
@@ -206,10 +217,15 @@ func stringType(type_ types.Type) bool {
 }
 
 // emptyInterfaceSlice reports whether the type of a variadic parameter is
-// []any. A variadic parameter's type is always a slice.
+// []any. A variadic parameter's type is always a slice. A type parameter
+// constrained by any is not the empty interface: its instances are concrete.
 func emptyInterfaceSlice(type_ types.Type) bool {
-	element, ok := type_.Underlying().(*types.Slice).Elem().Underlying().(*types.Interface)
-	return ok && element.Empty()
+	element := types.Unalias(type_.Underlying().(*types.Slice).Elem())
+	if _, parameter := element.(*types.TypeParam); parameter {
+		return false
+	}
+	interface_, ok := element.Underlying().(*types.Interface)
+	return ok && interface_.Empty()
 }
 
 // sqlcQuerySources returns the query constants of a file sqlc generated: the
