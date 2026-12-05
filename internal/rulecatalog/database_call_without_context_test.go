@@ -138,6 +138,7 @@ func runDatabaseCallWithoutContext(t *testing.T, root string) analysis.PackageRe
 			Dir: root,
 			Patterns: []string{"./sample/..."},
 			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
 		},
 	)
 	if err != nil {
@@ -492,6 +493,9 @@ func helper(ctx context.Context, db *sql.DB) {
 		map[string]string{"sample/sample.go": input, "sample/sample_test.go": testInput},
 	)
 	result := runDatabaseCallWithoutContext(t, root)
+	if len(result.Files) != 2 {
+		t.Fatalf("loaded %d files, want the source and test files", len(result.Files))
+	}
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf(
