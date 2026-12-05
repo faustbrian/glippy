@@ -38,7 +38,11 @@ On Staticcheck's SA5002 fixture the rule reports exactly Staticcheck's five
 loops. Staticcheck reports a loop with a condition twice, once for the
 condition and once for the spinning; the rule reports it once with both
 reasons in the message. `for true {}` is also reported by `for-true-loop`,
-which is about the spelling rather than the spinning.
+which is about the spelling rather than the spinning. The rule also treats a call
+inside a type expression in the condition, such as the length in
+`for [len(arr)]int{} == x {}`, as a possible change, where Staticcheck's
+side-effect check does not look inside types; such a loop is reported only by
+Staticcheck.
 
 ## Preset
 

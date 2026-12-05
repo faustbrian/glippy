@@ -37,7 +37,12 @@ call that is not a conversion; a plain copy; and a conversion to
 
 On Staticcheck's two SA4029 fixtures the rule reports exactly Staticcheck's
 three assignments, with Staticcheck's message. Like Staticcheck, it also
-reports parenthesized forms and conversions through an alias of a sort type.
+reports parenthesized forms and conversions through an alias of a sort type. It
+also follows aliases declared inside a function, where Staticcheck follows
+only package-level ones, so `type S = sort.StringSlice` inside a function
+followed by `a = S(a)` is reported only by Glippy. An alias from another
+package, such as `other.SS(a)`, is reported without a fix, because the
+qualifier is not the sort package.
 
 ## Preset
 

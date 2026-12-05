@@ -608,3 +608,27 @@ func TestCriticalSpinSortRulesRejectUnexpectedInput(t *testing.T) {
 		}
 	}
 }
+
+func TestIneffectiveSortConversionWithholdsFixForAnotherPackagesAlias(t *testing.T) {
+	t.Parallel()
+
+	result := runAdoptionVetRule(
+		t,
+		"ineffective-sort-conversion",
+		"go1.25",
+		map[string]string{
+			"other/other.go": "package other\n\nimport \"sort\"\n\ntype SS = sort.StringSlice\n",
+			"sample.go": "package sample\n\nimport \"example.com/vetadoption/other\"\n\n" +
+				"func run(a []string) {\n\ta = other.SS(a)\n\t_ = a\n}\n",
+		},
+	)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 1 {
+		t.Fatalf("ineffective-sort-conversion result = %#v", result)
+	}
+	diagnostic := result.Files[0].Diagnostics[0]
+	if diagnostic.Message !=
+		"sort.StringSlice is a type, not a function, and other.SS(a) doesn't sort your values; consider using sort.Strings instead" ||
+		len(diagnostic.Fixes) != 0 {
+		t.Fatalf("ineffective-sort-conversion diagnostic = %#v", diagnostic)
+	}
+}
