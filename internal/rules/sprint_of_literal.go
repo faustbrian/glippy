@@ -77,7 +77,7 @@ func (sprintOfLiteralRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 		Range: callRange,
 		Help: "use the string literal directly",
 	}
-	if dotImportedCall(call.Fun) || !sprintOfLiteralFixable(ctx, call) {
+	if dotImportedCall(call.Fun) || !constantStringFixable(ctx, call) {
 		return []Finding{finding}, nil
 	}
 	literalRange, err := ctx.Range(literal)
@@ -101,9 +101,11 @@ func (sprintOfLiteralRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 	return []Finding{finding}, nil
 }
 
-// sprintOfLiteralFixable reports whether the call sits where a constant
+// constantStringFixable reports whether the call sits where a constant
 // string compiles and behaves exactly like the string the call returns.
-func sprintOfLiteralFixable(ctx *TypesContext, call *ast.CallExpr) bool {
+// Elsewhere a constant can be a duplicate switch case or map key, an
+// out-of-range constant index, or make len a constant.
+func constantStringFixable(ctx *TypesContext, call *ast.CallExpr) bool {
 	path, _ := astutil.PathEnclosingInterval(ctx.Syntax(), call.Pos(), call.End())
 	var child ast.Node = call
 	index := 1
