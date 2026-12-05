@@ -209,7 +209,7 @@ func installStaticcheck() (string, error) {
 		return "", err
 	}
 	install := exec.Command("go", "install", "honnef.co/go/tools/cmd/staticcheck@"+StaticcheckVersion)
-	install.Env = append(os.Environ(), "GOBIN="+bin, "GOWORK=off", "GOFLAGS=", "GOOS=", "GOARCH=")
+	install.Env = append(os.Environ(), "GOBIN="+bin, "GOWORK=off", "GOFLAGS=", "GOOS=", "GOARCH=", "GOTOOLCHAIN=local")
 	if output, err := install.CombinedOutput(); err != nil {
 		os.RemoveAll(bin)
 		return "", fmt.Errorf("install staticcheck %s: %w: %s", StaticcheckVersion, err, bytes.TrimSpace(output))

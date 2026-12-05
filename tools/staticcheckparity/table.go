@@ -12,9 +12,11 @@ import (
 type Status string
 
 const (
-	// Covered means the rules report what the check reports; compare diffs it.
+	// Covered means the rules are designed to report what the check
+	// reports; compare lists the remaining differences.
 	Covered Status = "covered"
-	// Partial means the rules report some of what the check reports.
+	// Partial means the rules' documented scope is narrower than the
+	// check's; the note says how. compare does not diff it.
 	Partial Status = "partial"
 	// Pending means a port is in progress under the named ticket.
 	Pending Status = "pending"

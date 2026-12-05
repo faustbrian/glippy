@@ -121,7 +121,7 @@ fixed in Glippy and which are intended.
 | SA6006 | Using io.WriteString to write []byte | `inefficient-io-string-write` | covered |  |
 | SA9001 | Defers in range loops may not run when you expect them to | `defer-in-loop` | covered |  |
 | SA9002 | Using a non-octal os.FileMode that looks like it was meant to be in octal. | `non-octal-file-mode` | covered |  |
-| SA9003 | Empty body in an if or else branch | `empty-branch` | covered |  |
+| SA9003 | Empty body in an if or else branch | `empty-branch` | partial | Reports direct if and else blocks only, and treats a block holding only a comment as deliberate. |
 | SA9004 | Only the first constant has an explicit type | `partially-typed-const-group` | covered |  |
 | SA9005 | Trying to marshal a struct with no public fields nor custom marshaling |  | gap | No rule reports marshaling a struct without exported fields. |
 | SA9006 | Dubious bit shifting of a fixed size integer value | `oversized-shift` | covered |  |
@@ -155,7 +155,7 @@ fixed in Glippy and which are intended.
 | S1021 | Merge variable declaration and assignment | `split-declaration-assignment` | covered |  |
 | S1023 | Omit redundant control flow | `redundant-jump` | covered |  |
 | S1024 | Replace x.Sub(time.Now()) with time.Until(x) | `time-until` | covered |  |
-| S1025 | Don't use fmt.Sprintf("%s", x) unnecessarily | `unnecessary-sprintf` | covered |  |
+| S1025 | Don't use fmt.Sprintf("%s", x) unnecessarily | `unnecessary-sprintf`, `sprintf-of-stringer` | partial | Together the rules leave out spread argument lists and generated files, and unnecessary-sprintf leaves out rune slices and the wider formatting cases it documents. |
 | S1028 | Simplify error construction with fmt.Errorf | `errors-new-sprintf` | covered |  |
 | S1029 | Range over the string directly | `string-range-rune-conversion` | partial | Reports a direct conversion in the range clause only, not a rune slice built first. |
 | S1030 | Use bytes.Buffer.String or bytes.Buffer.Bytes | `buffer-string-conversion` | covered |  |
@@ -183,15 +183,15 @@ fixed in Glippy and which are intended.
 | ST1011 | Poorly chosen name for variable of type time.Duration | `duration-unit-suffix` | covered |  |
 | ST1012 | Poorly chosen name for error variable |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
 | ST1013 | Should use constants for HTTP error codes, not magic numbers | `http-status-literal` | covered |  |
-| ST1015 | A switch's default case should be the first or last case |  | pending | Port in progress under DEVELOP-6525; default-case-position reports it on main. |
+| ST1015 | A switch's default case should be the first or last case | `default-case-position` | covered |  |
 | ST1016 | Use consistent method receiver names | `inconsistent-receiver-name` | covered |  |
-| ST1017 | Don't use Yoda conditions |  | pending | Port in progress under DEVELOP-6525. |
+| ST1017 | Don't use Yoda conditions | `yoda-condition` | covered |  |
 | ST1018 | Avoid zero-width and control characters in string literals | `invisible-character-literal` | covered |  |
 | ST1019 | Importing the same package multiple times |  | out of scope | Importing one package under two names is a style choice the compiler accepts; DEVELOP-6521 left it out. |
 | ST1020 | The documentation of an exported function should start with the function's name |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
-| ST1021 | The documentation of an exported type should start with type's name |  | pending | Port in progress under DEVELOP-6525. |
+| ST1021 | The documentation of an exported type should start with type's name | `exported-api-documentation` | partial | Needs require-documentation disabled, and accepts punctuation or a line break after the name where Staticcheck requires a space. |
 | ST1022 | The documentation of an exported variable or constant should start with variable's name |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
-| ST1023 | Redundant type in variable declaration |  | pending | Port in progress under DEVELOP-6525; redundant-type-declaration reports it on main. |
+| ST1023 | Redundant type in variable declaration | `redundant-type-declaration` | partial | Also reports package-level and blank variables; leaves out specs with several names and typed constant expressions other than a literal, a constant name or a conversion. |
 
 ## Quick fixes (QF)
 
@@ -218,4 +218,4 @@ fixed in Glippy and which are intended.
 
 ## Summary
 
-Of 161 checks, 102 are covered, 15 partially covered, 4 pending, 16 gaps and 24 out of scope.
+Of 161 checks, 102 are covered, 19 partially covered, 0 pending, 16 gaps and 24 out of scope.

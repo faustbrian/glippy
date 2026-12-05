@@ -88,7 +88,7 @@ var checks = []Check{
 	{ID: "S1021", Status: Covered, Rules: []string{"split-declaration-assignment"}},
 	{ID: "S1023", Status: Covered, Rules: []string{"redundant-jump"}},
 	{ID: "S1024", Status: Covered, Rules: []string{"time-until"}},
-	{ID: "S1025", Status: Covered, Rules: []string{"unnecessary-sprintf"}},
+	{ID: "S1025", Status: Partial, Rules: []string{"unnecessary-sprintf", "sprintf-of-stringer"}, Note: "Together the rules leave out spread argument lists and generated files, and unnecessary-sprintf leaves out rune slices and the wider formatting cases it documents."},
 	{ID: "S1028", Status: Covered, Rules: []string{"errors-new-sprintf"}},
 	{ID: "S1029", Status: Partial, Rules: []string{"string-range-rune-conversion"}, Note: "Reports a direct conversion in the range clause only, not a rune slice built first."},
 	{ID: "S1030", Status: Covered, Rules: []string{"buffer-string-conversion"}},
@@ -262,7 +262,7 @@ var checks = []Check{
 	{ID: "SA6006", Status: Covered, Rules: []string{"inefficient-io-string-write"}},
 	{ID: "SA9001", Status: Covered, Rules: []string{"defer-in-loop"}},
 	{ID: "SA9002", Status: Covered, Rules: []string{"non-octal-file-mode"}},
-	{ID: "SA9003", Status: Covered, Rules: []string{"empty-branch"}},
+	{ID: "SA9003", Status: Partial, Rules: []string{"empty-branch"}, Note: "Reports direct if and else blocks only, and treats a block holding only a comment as deliberate."},
 	{ID: "SA9004", Status: Covered, Rules: []string{"partially-typed-const-group"}},
 	{
 		ID: "SA9005",
@@ -311,13 +311,9 @@ var checks = []Check{
 		Note: "Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out.",
 	},
 	{ID: "ST1013", Status: Covered, Rules: []string{"http-status-literal"}},
-	{
-		ID: "ST1015",
-		Status: Pending,
-		Note: "Port in progress under DEVELOP-6525; default-case-position reports it on main.",
-	},
+	{ID: "ST1015", Status: Covered, Rules: []string{"default-case-position"}},
 	{ID: "ST1016", Status: Covered, Rules: []string{"inconsistent-receiver-name"}},
-	{ID: "ST1017", Status: Pending, Note: "Port in progress under DEVELOP-6525."},
+	{ID: "ST1017", Status: Covered, Rules: []string{"yoda-condition"}},
 	{ID: "ST1018", Status: Covered, Rules: []string{"invisible-character-literal"}},
 	{ID: "ST1019", Status: OutOfScope, Note: "Importing one package under two names is a style choice the compiler accepts; DEVELOP-6521 left it out."},
 	{
@@ -325,16 +321,12 @@ var checks = []Check{
 		Status: OutOfScope,
 		Note: "Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out.",
 	},
-	{ID: "ST1021", Status: Pending, Note: "Port in progress under DEVELOP-6525."},
+	{ID: "ST1021", Status: Partial, Rules: []string{"exported-api-documentation"}, Note: "Needs require-documentation disabled, and accepts punctuation or a line break after the name where Staticcheck requires a space."},
 	{
 		ID: "ST1022",
 		Status: OutOfScope,
 		Note: "Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out.",
 	},
-	{
-		ID: "ST1023",
-		Status: Pending,
-		Note: "Port in progress under DEVELOP-6525; redundant-type-declaration reports it on main.",
-	},
+	{ID: "ST1023", Status: Partial, Rules: []string{"redundant-type-declaration"}, Note: "Also reports package-level and blank variables; leaves out specs with several names and typed constant expressions other than a literal, a constant name or a conversion."},
 	{ID: "U1000", Status: Covered, Rules: []string{"unused-identifier"}},
 }
