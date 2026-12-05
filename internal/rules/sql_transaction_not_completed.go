@@ -26,7 +26,7 @@ func (sqlTransactionNotCompletedRule) Metadata() Metadata {
 	return Metadata{
 		ID: "sql-transaction-not-completed",
 		Summary: "detects database transactions left without commit or rollback",
-		Documentation: "database/sql requires every successful transaction to end with Tx.Commit or Tx.Rollback. A locally owned transaction that reaches a normal return without either call can retain a connection, locks, and transaction state. This rule follows direct DB.Begin, DB.BeginTx, and Conn.BeginTx results through the shared control-flow graph after a conventional acquisition-error guard and consumes versioned helper effects and returned-alias contracts.",
+		Documentation: "pgx v5 and database/sql both require every successful transaction to end with Commit or Rollback. A locally owned transaction that reaches a normal return without either call can retain a pooled connection, locks, and transaction state. This rule follows the result of any function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx, error), which covers pgx and pgxpool Begin and BeginTx, savepoints from Tx.Begin, and application wrappers around them, and of database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx, including methods promoted through embedding. It follows the transaction through the shared control-flow graph after a conventional acquisition-error guard and consumes versioned helper effects and returned-alias contracts. A deferred Rollback covers every path.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.25",
@@ -34,13 +34,20 @@ func (sqlTransactionNotCompletedRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
-			"The initial contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx assignments or one-spec initialized local var declarations followed immediately by an err != nil guard whose body returns; declarations containing multiple specifications and parallel multi-expression declarations remain conservative.",
+			"The contract recognizes calls to a function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx, error), and database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx calls, in assignments or one-spec initialized local var declarations followed immediately by an err != nil guard whose body returns; declarations containing multiple specifications and parallel multi-expression declarations remain conservative.",
 			"A statically resolved helper in a selected local-source module that provably borrows the transaction leaves the obligation open; guaranteed Commit, Rollback, or transfer must cover every normally returning helper path.",
 			"An exact returned-alias contract preserves the obligation when the result is assigned back to the same transaction variable; new alias bindings remain outside the tracked ownership identity.",
 			"Dynamic calls, interface dispatch, recursion, wrapper finalizers, and helpers outside selected modules retain the conservative ownership-transfer behavior when no summary is available.",
+			"pgx.BeginFunc and pgx.BeginTxFunc manage completion inside the callback and are not candidates. A function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx, error) is assumed to start a transaction the caller owns; getters such as Tx, Current or TxFromContext are not candidates, and wrappers named otherwise, such as StartTx or NewTx, are missed. A transaction stored in a field transfers ownership and is not followed further.",
+			"database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx, including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are not followed.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
+			{
+				Title: "Roll back an uncommitted pgx transaction",
+				Incorrect: "tx, err := pool.Begin(ctx)\nif err != nil { return err }\n_, err = tx.Exec(ctx, query)\nreturn err",
+				Correct: "tx, err := pool.Begin(ctx)\nif err != nil { return err }\ndefer tx.Rollback(ctx)\nif _, err = tx.Exec(ctx, query); err != nil { return err }\nreturn tx.Commit(ctx)",
+			},
 			{
 				Title: "Rollback an uncommitted transaction",
 				Incorrect: "tx, err := db.Begin()\nif err != nil { return err }\n_, err = tx.Exec(query)\nreturn err",
@@ -59,9 +66,6 @@ func (sqlTransactionNotCompletedRule) RunControlFlow(ctx *ControlFlowContext) ([
 		return nil, fmt.Errorf(
 			"sql-transaction-not-completed requires a complete control-flow context",
 		)
-	}
-	if !packageImports(ctx.Package(), databaseSQLPackagePath) {
-		return nil, nil
 	}
 	findings := make([]Finding, 0)
 	for _, candidate := range sqlTransactionCandidates(ctx.Body(), ctx.Graph(), ctx.Info()) {
@@ -160,8 +164,7 @@ func sqlBeginAcquisition(
 		errorIdentifier == nil ||
 		errorIdentifier.Name == "_" ||
 		call == nil ||
-		!sqlBeginCall(info, call) ||
-		!namedReceiver(info.TypeOf(transaction), databaseSQLPackagePath, "Tx") {
+		!databaseBeginCall(info, call, info.TypeOf(transaction)) {
 		return nil, nil, nil, false
 	}
 	transactionObject := info.ObjectOf(transaction)
@@ -170,30 +173,6 @@ func sqlBeginAcquisition(
 		return nil, nil, nil, false
 	}
 	return transaction, transactionObject, errorObject, true
-}
-
-func sqlBeginCall(info *types.Info, call *ast.CallExpr) bool {
-	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil {
-		return false
-	}
-	selection := info.Selections[selector]
-	function, _ := selectionObject(selection).(*types.Func)
-	if function == nil ||
-		function.Pkg() == nil ||
-		function.Pkg().Path() != databaseSQLPackagePath {
-		return false
-	}
-	databaseReceiver := namedReceiver(selection.Recv(), databaseSQLPackagePath, "DB")
-	connectionReceiver := namedReceiver(selection.Recv(), databaseSQLPackagePath, "Conn")
-	switch function.Name() {
-	case "Begin":
-		return databaseReceiver && len(call.Args) == 0
-	case "BeginTx":
-		return (databaseReceiver || connectionReceiver) && len(call.Args) == 2
-	default:
-		return false
-	}
 }
 
 func sqlTransactionReturnsOpen(candidate sqlTransactionCandidate, ctx *ControlFlowContext) bool {
@@ -222,20 +201,18 @@ func sqlTransactionReturnsOpen(candidate sqlTransactionCandidate, ctx *ControlFl
 }
 
 func sqlTransactionCompletionCall(info *types.Info, call *ast.CallExpr, object types.Object) bool {
-	if call == nil || len(call.Args) != 0 {
+	if call == nil || len(call.Args) > 1 {
 		return false
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if selector == nil || directObject(info, selector.X) != object {
 		return false
 	}
-	selection := info.Selections[selector]
-	function, _ := selectionObject(selection).(*types.Func)
+	function, _ := selectionObject(info.Selections[selector]).(*types.Func)
 	if function == nil ||
 		function.Pkg() == nil ||
-		function.Pkg().Path() != databaseSQLPackagePath ||
-		!namedReceiver(selection.Recv(), databaseSQLPackagePath, "Tx") {
+		function.Name() != "Commit" && function.Name() != "Rollback" {
 		return false
 	}
-	return function.Name() == "Commit" || function.Name() == "Rollback"
+	return CompletesTransaction(function.Pkg().Path(), len(call.Args))
 }
