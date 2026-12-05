@@ -14772,13 +14772,10 @@ None.
 
 - Only the constant true is reported; a value read from configuration or a flag is a deliberate
   choice and is not reported.
-- A tls.Config that the same function gives a non-nil VerifyConnection or VerifyPeerCertificate is
-  not reported, whether either setting is made in the literal or by assigning the field. The config
-  is identified by the variable or field chain the literal is bound to with =, :=, or var, or the
-  chain the field is assigned through; a config passed through a call, a slice, or a map is not
-  matched. The exemption is refused when the chain or any prefix of it is bound more than once in
-  the function, when the verifier is assigned before the binding, or when the config is copied
-  before the verifier is set, so rebinding and switch branches are reported.
+- The exemption is syntactic: only a tls.Config literal that sets a non-nil VerifyConnection or
+  VerifyPeerCertificate in the same literal is not reported. A verifier assigned to the field before
+  or after the skip is reported on purpose, because the analysis cannot prove it covers the same
+  config.
 - Test files are not reported, because tests commonly talk to httptest servers with self-signed
   certificates.
 - Generated files and packages with type errors are excluded.
