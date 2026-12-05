@@ -1268,3 +1268,43 @@ func TestParseAnalysisTargetReadsTargetIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestReportUnusedStaticcheckIsOptInAndEntersIdentityWhenEnabled(t *testing.T) {
+	t.Parallel()
+
+	parse := func(input string) config.Config {
+		t.Helper()
+		parsed, err := config.Parse(
+			"project/.glippy.toml",
+			[]byte("version = 1\n" + input),
+			config.ParseOptions{},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return parsed
+	}
+	if config.Defaults().Lint.Suppressions.ReportUnusedStaticcheck {
+		t.Fatal("Defaults() reports unused Staticcheck directives")
+	}
+	unset := parse("")
+	off := parse("[lint.suppressions]\nreport-unused-staticcheck = false\n")
+	on := parse("[lint.suppressions]\nreport-unused-staticcheck = true\n")
+	if unset.Lint.Suppressions.ReportUnusedStaticcheck ||
+		off.Lint.Suppressions.ReportUnusedStaticcheck ||
+		!on.Lint.Suppressions.ReportUnusedStaticcheck {
+		t.Fatalf("parsed settings = %v %v %v", unset, off, on)
+	}
+	if !bytes.Equal(unset.CanonicalBytes(), off.CanonicalBytes()) ||
+		bytes.Equal(unset.CanonicalBytes(), on.CanonicalBytes()) {
+		t.Fatal("only an enabled setting may change configuration identity")
+	}
+	if _, err := config.Parse(
+		"project/.glippy.toml",
+		[]byte("version = 1\n[lint.suppressions]\nreport-unused-staticcheck = \"yes\"\n"),
+		config.ParseOptions{},
+	);
+		err == nil {
+		t.Fatal("Parse() accepted a non-boolean report-unused-staticcheck")
+	}
+}

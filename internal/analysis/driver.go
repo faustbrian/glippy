@@ -35,6 +35,9 @@ type RunOptions struct {
 	Except []string
 	RequireSuppressionReason bool
 	SuppressionExpiryCutoff string
+	// ReportUnusedStaticcheckSuppressions reports Staticcheck //lint:
+	// directives that suppress nothing.
+	ReportUnusedStaticcheckSuppressions bool
 	// Policy is the resolved [lint.policy] table that constructs policy rules.
 	Policy policy.Policy
 	Cache *PackageCacheOptions
@@ -122,6 +125,8 @@ func Run(
 			KnownRules: registry.IDs(),
 			RequireReason: options.RequireSuppressionReason,
 			ExpiryCutoff: options.SuppressionExpiryCutoff,
+			ReportUnusedStaticcheck: options.ReportUnusedStaticcheckSuppressions,
+			SelectedRules: selectedRuleIDs(selection),
 		},
 	)
 	diagnostics, err := RunSyntax(ctx, file, registry, selection)
@@ -283,4 +288,13 @@ func cloneLintLevelDirectives(directives []rules.LintLevelDirective) []rules.Lin
 		}
 	}
 	return result
+}
+
+// selectedRuleIDs returns the IDs of the selected rules, never nil.
+func selectedRuleIDs(selection []rules.Selection) []string {
+	ruleIDs := make([]string, 0, len(selection))
+	for _, selected := range selection {
+		ruleIDs = append(ruleIDs, selected.ID)
+	}
+	return ruleIDs
 }

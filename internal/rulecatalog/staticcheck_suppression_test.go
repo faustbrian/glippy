@@ -8,6 +8,9 @@ import (
 
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/suppressions"
+	"context"
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
 func TestStaticcheckSuppressionRulesAreRegistered(t *testing.T) {
@@ -80,5 +83,49 @@ func kept() {}
 		file.Diagnostics[0].RuleID != "identical-operands" ||
 		len(file.UnusedSuppressions) != 0 {
 		t.Fatalf("identical-operands result = %#v", file)
+	}
+}
+
+func TestStaticcheckUnusedReportingFollowsPackageSelection(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/unusedstaticcheck\n\ngo 1.25.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "sample.go"),
+		"package sample\n\nfunc clean(a, b int) bool {\n\t//lint:ignore SA4000 nothing to suppress\n\treturn a == b\n}\n\nfunc other(a, b int) bool {\n\t//lint:ignore S1000 single-case-select is not selected\n\treturn a != b\n}\n",
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"identical-operands": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+			ReportUnusedStaticcheckSuppressions: true,
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unused := result.Files[0].UnusedSuppressions
+	if len(unused) != 1 || unused[0].Reason != "nothing to suppress" {
+		t.Fatalf("unused = %#v", unused)
 	}
 }

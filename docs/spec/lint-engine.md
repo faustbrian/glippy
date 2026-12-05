@@ -516,9 +516,12 @@ position; checks without one MUST be ignored. Words MUST be split on single spac
 or the directive is malformed. A directive MUST annotate the node
 `go/ast.NewCommentMap` associates it with: `lint:ignore` MUST target the
 physical line on which that node starts, and `lint:file-ignore` MUST target
-the complete file. Staticcheck directives MUST NOT be reported as unused,
-because a port may be narrower than its check, and they are not part of the
-formatter ownership check.
+the complete file. Staticcheck directives MUST NOT be reported as unused
+unless `lint.suppressions.report-unused-staticcheck` is enabled, because a
+port may be narrower than its check. When it is enabled, a comment MUST be
+reported once as unused when none of its directives owns any diagnostic and
+at least one of its rules is selected. Staticcheck directives are not part of
+the formatter ownership check.
 
 `--` introduces a reason. When `lint.suppressions.require-reason` is `true`,
 starts and direct scopes MUST carry a non-empty reason. A missing or empty

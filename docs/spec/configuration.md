@@ -73,6 +73,7 @@ fail-on = "warn"
 
 [lint.suppressions]
 require-reason = false
+report-unused-staticcheck = false
 
 [lint.baseline]
 path = ".glippy-baseline.json"
@@ -223,6 +224,13 @@ and the invalid directive MUST NOT suppress diagnostics. The policy MUST apply
 equally to syntax-only and package-aware lint, combined check, and syntax fix
 planning. Range ends remain reasonless because the matching start owns the
 waiver.
+
+`lint.suppressions.report-unused-staticcheck` MUST be a boolean and MUST
+default to `false`. When it is `true`, a Staticcheck `//lint:ignore` or
+`//lint:file-ignore` comment that suppresses nothing MUST be reported as an
+unused suppression under the
+[suppression contract](../suppressions.md#staticcheck-directives). Only an
+enabled setting contributes to configuration and cache identity.
 
 `lint.suppressions.expiry-cutoff` MAY be omitted. When present, it MUST be a
 quoted, valid `YYYY-MM-DD` calendar date. Glippy MUST NOT read the wall clock to

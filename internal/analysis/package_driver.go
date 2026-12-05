@@ -266,6 +266,8 @@ func RunPackages(
 				KnownRules: registry.IDs(),
 				RequireReason: options.RequireSuppressionReason,
 				ExpiryCutoff: options.SuppressionExpiryCutoff,
+				ReportUnusedStaticcheck: options.ReportUnusedStaticcheckSuppressions,
+				SelectedRules: selectedRuleIDs(fileSelection),
 			},
 		)
 		diagnostics = preferSpecificDiagnostics(diagnostics)
