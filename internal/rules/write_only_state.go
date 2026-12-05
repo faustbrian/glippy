@@ -467,7 +467,9 @@ func (s *writeOnlyAnalysis) callReads(call *ast.CallExpr) {
 		s.interfaceRead(target, call.Args[0])
 		return
 	}
-	signature, ok := s.info.TypeOf(call.Fun).Underlying().(*types.Signature)
+	// A callee of type-parameter type, such as f in
+	// func apply[F ~func(any)](f F), calls through its constraint's core type.
+	signature, ok := unusedCoreType(s.info.TypeOf(call.Fun)).(*types.Signature)
 	if !ok {
 		return
 	}
