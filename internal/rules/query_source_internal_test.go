@@ -297,3 +297,88 @@ func TestQuerySourcesIgnoreOtherFiles(t *testing.T) {
 		t.Fatalf("querySourceNodes = %v", querySourceNodes)
 	}
 }
+
+func TestQuerySourcesThroughWrappers(t *testing.T) {
+	t.Parallel()
+
+	ctx := checkQueryFixture(
+		t,
+		`package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type SQL string
+
+type Work struct{ tx pgx.Tx }
+
+func (w *Work) Exec(ctx context.Context, sql string, args ...any) (int64, error) { return 0, nil }
+
+func (w Work) Query(ctx context.Context, sql SQL, args ...interface{}) error { return nil }
+
+type Database interface {
+	QueryRow(ctx context.Context, sql string, args ...any) error
+	ExecContext(ctx context.Context, sql string, args ...any) error
+	Exec(sql string, args ...any) error
+}
+
+type Embedding struct{ Database }
+
+type near struct{}
+
+func (near) Exec(ctx context.Context, sql string) {}
+func (near) Query(ctx context.Context, sql string, args ...string) {}
+func (near) QueryRow(id int, sql string, args ...any) {}
+func (near) Run(ctx context.Context, sql string, args ...any) {}
+func (near) ExecContext(sql string, args ...any) {}
+func (near) QueryContext(ctx context.Context, id int, args ...any) {}
+func (near) Exec2(ctx context.Context, sql string, args ...any) {}
+
+func use(
+	ctx context.Context,
+	w *Work,
+	database Database,
+	embedding Embedding,
+	anonymous interface{ Query(context.Context, string, ...any) },
+	n near,
+	dynamic string,
+) {
+	w.Exec(ctx, "DELETE FROM a")
+	w.Query(ctx, "SELECT 1")
+	database.QueryRow(ctx, "SELECT 2")
+	database.ExecContext(ctx, "SELECT 3")
+	database.Exec("SELECT 4")
+	embedding.Exec("SELECT 5")
+	anonymous.Query(ctx, "SELECT 6")
+
+	w.Exec(ctx, dynamic)
+	n.Exec(ctx, "SELECT 'not variadic'")
+	n.Query(ctx, "SELECT 'string arguments'")
+	n.QueryRow(1, "SELECT 'no context'")
+	n.Run(ctx, "SELECT 'other name'")
+	n.ExecContext("SELECT 'context name without context'")
+	n.QueryContext(ctx, 1)
+	n.Exec2(ctx, "SELECT 'suffix'")
+}
+`,
+	)
+	want := []string{
+		`query passed to sample.Work.Exec: "DELETE FROM a"`,
+		`query passed to sample.Work.Query: "SELECT 1"`,
+		`query passed to sample.Database.QueryRow: "SELECT 2"`,
+		`query passed to sample.Database.ExecContext: "SELECT 3"`,
+		`query passed to sample.Database.Exec: "SELECT 4"`,
+		`query passed to sample.Database.Exec: "SELECT 5"`,
+		`query passed to Query: "SELECT 6"`,
+	}
+	if got := collectQuerySources(ctx); !reflect.DeepEqual(got, want) {
+		t.Fatalf(
+			"wrapper sources =\n%s\nwant\n%s",
+			strings.Join(got, "\n"),
+			strings.Join(want, "\n"),
+		)
+	}
+}

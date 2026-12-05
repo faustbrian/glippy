@@ -118,6 +118,38 @@ method table or findings:
 database/sql `Stmt` and pgx prepared-statement execution take no SQL text,
 so they supply none; their SQL is the `Prepare` call's.
 
+## Wrapper Sources
+
+Most code in these trees does not call pgx directly. Mono's repositories
+declare their own interfaces that copy pgx's methods so tests can fake them,
+and golib's postgres packages pass concrete work types whose `Exec` and
+`Query` methods run the statement in the caller's transaction. The helper
+therefore also recognizes a method of any interface or concrete type,
+named or not, whose signature has the shape of a pgx or database/sql query
+method:
+
+- `Exec`, `Query`, or `QueryRow` taking `(context.Context, string, ...any)`,
+  with the SQL second, as pgx does;
+- `Exec`, `Query`, or `QueryRow` taking `(string, ...any)`, with the SQL
+  first, as database/sql does;
+- `ExecContext`, `QueryContext`, or `QueryRowContext` taking
+  `(context.Context, string, ...any)`, with the SQL second.
+
+The SQL parameter may have any type whose underlying type is `string`, the
+variadic element must be the empty interface, and the results do not matter,
+since wrappers return their own row and count types. Methods promoted
+through embedding count. The exact names and parameters keep unrelated
+methods out: a method that takes no variadic `...any`, takes `...string`,
+lacks the context parameter, or has another name, such as `Run` or a
+`Query(ctx, audit.Query)` lookup, is not a source. A wrapper is named by its
+declaring type, such as `postgres.Work.Exec`, or by the bare method name for
+an unnamed interface.
+
+A wrapper's own body, which forwards its `sql` parameter to pgx, is not a
+constant and supplies nothing, so a query is never counted twice.
+query-in-loop keeps its own method table and does not recognize wrappers, so
+its findings do not change.
+
 ## sqlc
 
 Mono's location, postal, rate, ship, and track apps use sqlc. sqlc generates
@@ -158,26 +190,27 @@ files unless stated.
 
 | Source | mono | golib | total |
 | --- | --- | --- | --- |
-| Constant SQL at a recognized call | 394 | 392 | 786 |
+| Constant SQL at a pgx or database/sql call | 394 | 392 | 786 |
+| Constant SQL at a wrapper call | 237 | 612 | 849 |
 | sqlc query constants | 172 | 0 | 172 |
-| Non-constant SQL at a recognized call | 33 | 105 | 138 |
-| Constant SQL through an unrecognized wrapper | 237 | 613 | 850 |
+| Non-constant SQL at a recognized or wrapper call | 112 | 360 | 472 |
 
-Of the 958 constant queries the helper finds, 82% are at call sites and 18%
-are sqlc constants; in mono alone the split is 70% and 30%. Test files add
-669 recognized constant calls in mono and 60 in golib. The sqlc constants
-are in postal (65), ship (81), rate (13), track (10), and location (3).
+Without wrapper recognition, the helper finds 958 constant queries: 82% at
+call sites and 18% sqlc constants, or 70% and 30% in mono alone. With it,
+the helper finds 1,807: 43% at pgx and database/sql calls, 47% at wrappers,
+and 10% sqlc constants. Test files add 669 pgx and database/sql calls and 42
+wrapper calls in mono, and 60 and 46 in golib. The sqlc constants are in
+postal (65), ship (81), rate (13), track (10), and location (3).
 
-The wrapper row counts constant SQL passed to methods named `Exec`, `Query`,
-`QueryRow`, their `Context` variants, or `Queue` on receivers the helper
-does not recognize. In mono, 227 of the 237 go through repository-local
-interfaces that mirror pgx's methods; in golib, 569 of the 613 go through
-concrete work types whose own `Exec` and `Query` methods wrap a transaction.
-The recognized calls therefore reach about half of the constant SQL in these
-trees. Recognizing interface methods whose signature matches pgx's or
-database/sql's would add about 271 sites at no precision cost; concrete
-wrappers would need a configured list of wrapper methods. Both are left for
-a later change, as the rule PRs measure their own coverage.
+In mono, 227 of the 237 wrapper calls go through repository-local
+interfaces and 10 through concrete types; in golib, 568 of the 612 go
+through concrete work types and 44 through interfaces. Outside tests, one
+constant SQL argument to a method with a query method's name remains
+unrecognized: go-passkey's `w.Query(bounded, p, sql, ...)` takes an extra
+parameter before the SQL. Every wrapper text outside tests is a SELECT,
+INSERT, UPDATE, DELETE, or `SET` statement; the few non-SQL strings, such as
+`page` and `boundary`, are labels passed to fakes in mono test files and scan
+as statements of another kind, which the content rules ignore.
 
 Across all 2,607 constant texts found, including tests and wrapper calls, the
 scanner reported no incomplete script, and every one of the 4,187 query
