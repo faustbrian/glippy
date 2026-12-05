@@ -15,7 +15,8 @@ import (
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-// RejectionReason is one stable reason a selected fix was not applied.
+// RejectionReason is one stable reason a fix was not applied: a selected fix
+// that a check refused, or an ambiguous one the driver left unselected.
 type RejectionReason string
 
 const (
@@ -28,6 +29,9 @@ const (
 	RejectionInvalidText RejectionReason = "invalid-text"
 	RejectionConflict RejectionReason = "conflict"
 	RejectionValidation RejectionReason = "validation"
+	// RejectionAmbiguous marks a fix that was not selected because its
+	// diagnostic offers several enabled alternatives.
+	RejectionAmbiguous RejectionReason = "ambiguous"
 )
 
 // Selection chooses one named fix from one source-versioned diagnostic.

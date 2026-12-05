@@ -61,9 +61,26 @@ type Result struct {
 	Suppressed []suppressions.SuppressedDiagnostic
 	UnusedSuppressions []suppressions.Directive
 	SuppressionProblems []suppressions.Problem
+	// Abstentions lists the selected rules that judged nothing in this file's
+	// package, with the targets that abstained once a target matrix tags it.
+	Abstentions []RuleAbstention
 	// AdvisoryWarnings records the outcome policy that produced this result:
 	// when true, visible warn diagnostics are reported but are not findings.
 	AdvisoryWarnings bool
+}
+
+// RuleAbstention records that a rule could not judge a file's package under
+// the listed targets, so a target matrix merge judges the rule's findings in
+// that package by the other targets alone.
+type RuleAbstention struct {
+	RuleID string
+	Targets []string
+}
+
+// packageAbstention records that a package rule abstained from a package.
+type packageAbstention struct {
+	PackageID string
+	RuleID string
 }
 
 // Run resolves, schedules, and suppresses native syntax diagnostics.

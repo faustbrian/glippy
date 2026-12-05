@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -499,6 +500,203 @@ func TestRunLintTargetMatrixIntersectsUnreachableCode(t *testing.T) {
 			exitCode,
 			stdout,
 			stderr,
+		)
+	}
+}
+
+// writeWindowsMainModule writes an application whose only main package
+// builds only on Windows, so a Linux target loads no main package.
+func writeWindowsMainModule(t *testing.T) (string, string) {
+	t.Helper()
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module example.com/app\n\ngo 1.26.0\n",
+		"cmd/app/main_windows.go": "package main\n\nimport \"example.com/app/internal/helper\"\n\nfunc main() { helper.Run() }\n",
+		"internal/helper/helper.go": "package helper\n\nfunc Run() {}\n\nfunc Dead() {}\n",
+	}
+	for name, content := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeChangedCLIFile(t, path, content)
+	}
+	helper := filepath.Join(root, "internal", "helper", "helper.go")
+	want := helper +
+		":1:9: warn[unreachable-from-main][windows/amd64]: " +
+		`configured root "example.com/app/internal/helper.Missing" matches no function in this package` +
+		"\n  help: correct or remove the entry in the rule's roots option\n" +
+		helper +
+		":5:6: warn[unreachable-from-main][windows/amd64]: " +
+		"function Dead is not reachable from any main package" +
+		"\n  help: remove the unreachable function, or list it in the rule's roots option when it is reached another way\n"
+	return root, want
+}
+
+const windowsMainRules = "\n[lint.rules]\nunreachable-from-main = \"warn\"\n\n" +
+	"[lint.rule-options.unreachable-from-main]\n" +
+	"roots = [\"example.com/app/internal/helper.Missing\"]\n"
+
+func TestRunLintTargetMatrixIgnoresTargetsWithoutMainPackage(t *testing.T) {
+	t.Parallel()
+
+	root, want := writeWindowsMainModule(t)
+	linux := "\n[[analysis.targets]]\ngoos = \"linux\"\ngoarch = \"amd64\"\n"
+	windows := "\n[[analysis.targets]]\ngoos = \"windows\"\ngoarch = \"amd64\"\n"
+	for _, targets := range []string{windows, linux + windows} {
+		exitCode, stdout, stderr := runDeadCodeMatrixLint(
+			t,
+			root,
+			"version = 1\n" + targets + windowsMainRules,
+		)
+		if exitCode != ExitFindings || stdout != want || stderr != "" {
+			t.Fatalf(
+				"runLintCheck(targets %q) = exit %d\nstdout:\n%q\nwant:\n%q\nstderr %q",
+				targets,
+				exitCode,
+				stdout,
+				want,
+				stderr,
+			)
+		}
+	}
+}
+
+func TestRunLintTargetMatrixKeepsAbstentionsOfFilesWithTheRuleOff(t *testing.T) {
+	t.Parallel()
+
+	root, want := writeWindowsMainModule(t)
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "internal", "helper", "other.go"),
+		"package helper\n",
+	)
+	configurationPath := filepath.Join(root, ".glippy.toml")
+	writeChangedCLIFile(
+		t,
+		configurationPath,
+		"version = 1\n\n[[analysis.targets]]\ngoos = \"linux\"\ngoarch = \"amd64\"\n" +
+			"\n[[analysis.targets]]\ngoos = \"windows\"\ngoarch = \"amd64\"\n" +
+			windowsMainRules +
+			"\n[[lint.overrides]]\npaths = [\"internal/helper/other.go\"]\n" +
+			"[lint.overrides.rules]\nunreachable-from-main = \"off\"\n",
+	)
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	runLintCheck(
+		context.Background(),
+		lintInvocation{
+			configPath: configurationPath,
+			paths: []string{filepath.Join(root, "...")},
+			reporter: glippyreport.Short,
+		},
+		&stdout,
+		&stderr,
+		newDeadCodeMatrixRegistry(t),
+	)
+	for _, line := range strings.SplitAfter(strings.TrimSuffix(want, "\n"), "\n") {
+		if !strings.Contains(stdout.String(), strings.TrimSuffix(line, "\n")) {
+			t.Errorf(
+				"runLintCheck(rule off in a sibling file) lacks %q\nstdout:\n%s\nstderr %q",
+				line,
+				stdout.String(),
+				stderr.String(),
+			)
+		}
+	}
+}
+
+func TestRunLintTargetMatrixCachesTargetsWithoutMainPackage(t *testing.T) {
+	root, want := writeWindowsMainModule(t)
+	configurationPath := filepath.Join(root, ".glippy.toml")
+	writeChangedCLIFile(
+		t,
+		configurationPath,
+		"version = 1\n\n[[analysis.targets]]\ngoos = \"linux\"\ngoarch = \"amd64\"\n" +
+			"\n[[analysis.targets]]\ngoos = \"windows\"\ngoarch = \"amd64\"\n" +
+			"\n[cache]\nenabled = true\n" +
+			windowsMainRules,
+	)
+	t.Setenv("GLIPPY_CACHE_DIR", filepath.Join(t.TempDir(), "analysis-cache"))
+	for run := 0; run < 2; run++ {
+		var stdout bytes.Buffer
+		var stderr bytes.Buffer
+		exitCode := runLintCheck(
+			context.Background(),
+			lintInvocation{
+				configPath: configurationPath,
+				only: []string{"unreachable-from-main"},
+				paths: []string{filepath.Join(root, "...")},
+				reporter: glippyreport.Short,
+				statistics: lintStatisticsJSON,
+			},
+			&stdout,
+			&stderr,
+			newDeadCodeMatrixRegistry(t),
+		)
+		var statistics glippyreport.LintStatistics
+		if err := json.Unmarshal(stderr.Bytes(), &statistics); err != nil {
+			t.Fatalf(
+				"decode statistics on run %d: %v; output = %q",
+				run,
+				err,
+				stderr.String(),
+			)
+		}
+		if exitCode != ExitFindings || stdout.String() != want {
+			t.Fatalf(
+				"runLintCheck(cache run %d) = exit %d\nstdout:\n%q\nwant:\n%q",
+				run,
+				exitCode,
+				stdout.String(),
+				want,
+			)
+		}
+		if run == 1 && statistics.Cache.Hits < 2 {
+			t.Fatalf("warm cache statistics = %#v", statistics.Cache)
+		}
+	}
+}
+
+// TestRunLintTargetMatrixTypeErrorsDoNotAbstain pins that a target whose
+// load has type errors judges nothing yet still counts, so the matrix does
+// not report code that target may use.
+func TestRunLintTargetMatrixTypeErrorsDoNotAbstain(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module example.com/app\n\ngo 1.26.0\n",
+		"cmd/app/main.go": "package main\n\nimport \"example.com/app/internal/helper\"\n\nfunc main() { helper.Run() }\n",
+		"cmd/app/main_windows.go": "package main\n\nimport \"example.com/app/internal/helper\"\n\n" +
+			"func init() {\n\thelper.WindowsOnly()\n\tvar broken int = \"x\"\n\t_ = broken\n}\n",
+		"internal/helper/helper.go": "package helper\n\nfunc Run() {}\n\nfunc WindowsOnly() {}\n",
+	}
+	for name, content := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeChangedCLIFile(t, path, content)
+	}
+	linux := "\n[[analysis.targets]]\ngoos = \"linux\"\ngoarch = \"amd64\"\n"
+	windows := "\n[[analysis.targets]]\ngoos = \"windows\"\ngoarch = \"amd64\"\n"
+	rulesConfiguration := "\n[lint.rules]\nunreachable-from-main = \"warn\"\n"
+	finding := "function WindowsOnly is not reachable from any main package"
+	_, stdout, _ := runDeadCodeMatrixLint(t, root, "version = 1\n" + linux + rulesConfiguration)
+	if !strings.Contains(stdout, finding) {
+		t.Fatalf("linux-only lint lacks %q\nstdout:\n%s", finding, stdout)
+	}
+	_, stdout, _ = runDeadCodeMatrixLint(
+		t,
+		root,
+		"version = 1\n" + linux + windows + rulesConfiguration,
+	)
+	if strings.Contains(stdout, finding) {
+		t.Fatalf(
+			"matrix lint reports %q although windows has type errors\nstdout:\n%s",
+			finding,
+			stdout,
 		)
 	}
 }

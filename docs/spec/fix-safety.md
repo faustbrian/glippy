@@ -31,9 +31,10 @@ under `--fix-suggestions`, and unsafe fixes only under `--fix-unsafe`. The flags
 MAY be combined, but one flag MUST NOT implicitly authorize another safety
 class. For each diagnostic, the driver selects a fix only when the enabled
 classes expose exactly one named alternative. It selects none when no enabled
-fix exists and MUST fail the complete prevalidation pass when multiple enabled
-alternatives exist. That ambiguity is a rule-contract error, not a
-deterministic first-choice policy.
+fix exists. When multiple enabled alternatives exist it MUST select none of
+them and MUST report each as rejected with the `ambiguous` reason, because
+choosing one is a review decision an editor code action makes, not a
+deterministic first-choice policy. The rest of the run proceeds.
 
 ## Edit Identity
 

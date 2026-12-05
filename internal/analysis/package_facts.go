@@ -126,8 +126,17 @@ func (r *packageAnalyzerRule) runPackageFactGraph(
 		if root.IllTyped && !metadata.RunDespiteTypeErrors {
 			continue
 		}
-		if !packageAnalyzerOwnsEligibleFile(root.ID, files, plan.owners, metadata) {
+		// A root with no eligible reporting file, such as one made only of
+		// generated files, still produces facts for its importers, exactly as
+		// a dependency does: it runs without reporting owners and its
+		// diagnostics are discarded.
+		eligible := packageAnalyzerOwnsEligibleFile(root.ID, files, plan.owners, metadata)
+		if !eligible && root.IllTyped {
 			continue
+		}
+		owners := plan.owners
+		if !eligible {
+			owners = map[string]string{}
 		}
 		produced, err := r.runRetainedFactPackage(
 			ctx,
@@ -135,14 +144,16 @@ func (r *packageAnalyzerRule) runPackageFactGraph(
 			loaded,
 			rootOptions,
 			cachePlan,
-			plan.owners,
+			owners,
 			severity,
 			store,
 		)
 		if err != nil {
 			return nil, err
 		}
-		diagnostics = append(diagnostics, produced...)
+		if eligible {
+			diagnostics = append(diagnostics, produced...)
+		}
 	}
 	return diagnostics, nil
 }

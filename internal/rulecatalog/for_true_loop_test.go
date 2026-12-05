@@ -247,9 +247,9 @@ func applySafeFixes(t *testing.T, result analysis.PackageResult) string {
 	if !found {
 		t.Fatalf("source %q is missing", path)
 	}
-	selections, err := fixengine.SelectSafe(result.Files[0].Diagnostics)
-	if err != nil {
-		t.Fatal(err)
+	selections, ambiguous := fixengine.SelectSafe(result.Files[0].Diagnostics)
+	if len(ambiguous) != 0 {
+		t.Fatalf("SelectSafe() ambiguous = %#v", ambiguous)
 	}
 	applied, err := fixengine.Coordinate(
 		file,

@@ -1218,3 +1218,60 @@ func writeTypesFixture(t *testing.T, path, contents string) {
 		t.Fatal(err)
 	}
 }
+
+func TestRunTypesRejectsFindingsFromAbstainingPackageRule(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(t, filepath.Join(root, "project.go"), "package project\n")
+	loaded, err := analysis.LoadPackages(
+		context.Background(),
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			Requirement: rules.RequireTypes,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(
+		packageRule{
+			metadata: packageMetadata("abstaining-finding"),
+			run: func(ctx *rules.PackageContext) ([]rules.PackageFinding, error) {
+				ctx.Abstain()
+				file := ctx.Files()[0]
+				range_, err := file.Range(file.Syntax().Name)
+				if err != nil {
+					return nil, err
+				}
+				return []rules.PackageFinding{
+					{
+						File: file,
+						Finding: rules.Finding{
+							MessageKey: "abstain",
+							Message: "abstain",
+							Range: range_,
+						},
+					},
+				}, nil
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(rules.PresetCorrectness, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = analysis.RunTypes(context.Background(), loaded, registry, selection)
+	if err == nil || !strings.Contains(err.Error(), "must report no findings") {
+		t.Fatalf("RunTypes() abstaining finding error = %v", err)
+	}
+}
