@@ -456,7 +456,6 @@ None.
 - Tracing visits at most 256 values per returned error and stops silently beyond that.
 - Exported functions containing a defer statement, and errors read back through pointers, closures,
   or address-taken locals, are not traced.
-- With cgo enabled, a boundary package with cgo files fails analysis, as in go-analysis.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
@@ -9365,8 +9364,6 @@ None.
   field or global still counts once it is the loaded value.
 - Local variables, unnamed parameters and results, maps, embedded fields, names ending in a currency
   code such as PriceUSD, integer amounts, and floats that never reach go-money are not reported.
-- With cgo enabled, a package that has cgo files and refers to go-money fails the whole run, as it
-  does in go-analysis.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.

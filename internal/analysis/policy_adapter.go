@@ -98,6 +98,7 @@ func AdaptPolicyAnalyzerFactory(
 		)
 	}
 	packageRule.policyFactory = factory
+	packageRule.compiledSyntax = true
 	// Admission is over; runtime graphs come only from policyInstance. The
 	// admission closure, which records errors in shared state, must not run
 	// again.

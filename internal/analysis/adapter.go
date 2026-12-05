@@ -96,6 +96,10 @@ type packageAnalyzerRule struct {
 	// policyFactory constructs each runtime graph from [lint.policy]; it is
 	// set only for organization policy rules.
 	policyFactory PolicyAnalyzerFactory
+	// compiledSyntax gives the analyzer every compiled file of a package,
+	// including cgo-processed ones, and drops its diagnostics outside the
+	// owned editable files. Organization policy rules set it.
+	compiledSyntax bool
 }
 
 type packageAnalyzerStep struct {

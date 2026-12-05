@@ -954,3 +954,69 @@ func TestTransitiveDeniedModulesSeeBodyOnlyImports(t *testing.T) {
 		t.Fatalf("direct-only messages = %q, want none", got)
 	}
 }
+
+// TestPolicyRulesAnalyzeCgoPackages covers a package with a cgo file. Policy
+// analyzers that build SSA from their pass need every compiled file, or the
+// package's cgo variables have no SSA member and the analyzer panics.
+func TestPolicyRulesAnalyzeCgoPackages(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for name, contents := range
+		map[string]string{
+			"go.mod": "module example.com/cg\n\ngo 1.26.0\n",
+			"svc/a.go": "package svc\n\nfunc Fetch() error { return nil }\n\n" +
+				"func Load() error { return Fetch() }\n",
+			"svc/c.go": "package svc\n\n/*\nstatic int one(void) { return 1; }\n*/\n" +
+				"import \"C\"\n\nvar Y = C.one()\n",
+		} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte(contents), 0o600);
+			err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry(t),
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"api/backend-error-boundary": rules.SeverityWarn,
+			},
+			Policy: policy.Policy{
+				BackendErrorBoundaries: []string{"example.com/cg/svc"},
+				BackendErrorSources: []policy.BackendErrorFlowPolicy{
+					{Package: "example.com/cg/svc", Symbol: "Fetch", Result: 0},
+				},
+			},
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			ModuleMode: analysis.ModuleReadonly,
+			Env: append(os.Environ(), "CGO_ENABLED=1"),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var messages []string
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			messages = append(
+				messages,
+				filepath.Base(file.Path) + ": " + diagnostic.Message,
+			)
+		}
+	}
+	want := []string{
+		"a.go: api/backend-error-boundary: example.com/cg/svc.Fetch result 1 " +
+			"crosses exported boundary example.com/cg/svc.Load",
+	}
+	if !slices.Equal(messages, want) {
+		t.Fatalf("cgo package messages = %q, want %q", messages, want)
+	}
+}

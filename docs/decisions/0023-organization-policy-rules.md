@@ -328,6 +328,14 @@ Glippy upgrades `golang.org/x/tools` to v0.53.0, the version go-analysis
 v1.4.0 is built with, with its own corpus regression evidence, so SSA
 construction and type-checker behavior cannot differ between the engines.
 
+Policy analyzers receive every compiled file of a package in `pass.Files`,
+including cgo-processed files, as the `go/analysis` checker provides, and
+their diagnostics outside the package's owned editable files are dropped.
+This deliberately improves on parity: with only the editable files, a cgo
+file's package variables had no SSA member and the two SSA analyzers
+panicked, aborting the run, while go-analysis v1.4.0 also fails on such
+packages.
+
 Policy rule metadata maps from go-analysis metadata: rationale becomes the
 summary, remediation and the catalog entry in go-analysis `docs/rules.md`
 become documentation and examples, the configuration schema becomes the
