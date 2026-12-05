@@ -24,6 +24,16 @@ when replacement would remove a comment. It does not organize imports: when
 the call is the final `fmt` use, complete-file typed validation rejects the edit
 and preserves the original source.
 
+Update, 2026-12-05 (DEVELOP-6555): the reason above for suggestion-only does
+not hold, because a constant of a defined string type cannot be passed to
+`fmt.Sprintf` at all. The fix coordinator now removes a qualified `fmt`
+import the fix leaves unused, but not a dot import, so a call through a dot
+import is reported without a fix. The suggestion is also offered only where
+a constant string behaves like the call's result, as in `sprint-of-literal`:
+elsewhere, such as a duplicate switch case, a map key, an out-of-range index
+or an argument to `len`, the constant would not compile or would change
+meaning.
+
 ## Admission Evidence
 
 The initial focused test failed because the rule was absent; the later noise
