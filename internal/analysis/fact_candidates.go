@@ -88,6 +88,7 @@ func (r *packageAnalyzerRule) prepareDependencyFactCandidates(
 		files, components, mayExport, err := r.inspectDependencyFactCandidate(
 			pkg,
 			retainedSources,
+			PackageSourceSet{},
 			options,
 			limits,
 		)
@@ -126,9 +127,14 @@ func resolvedMaxPackages(options PackageLoadOptions) int {
 	return DefaultMaxPackages
 }
 
+// inspectDependencyFactCandidate asks the dependency fact filter whether a
+// package may export facts. A path that known already holds, such as a root's
+// digest-checked source, is read from there; any other path, such as a cgo
+// output, comes from the overlay or disk.
 func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 	pkg *packages.Package,
 	retainedSources PackageSourceSet,
+	known PackageSourceSet,
 	options PackageLoadOptions,
 	limits packageResourceLimits,
 ) ([]string, []cache.Component, bool, error) {
@@ -163,7 +169,9 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 			)
 		}
 		input, found := options.Overlay[path]
-		if found {
+		if file, retained := known.files[path]; retained {
+			input = slices.Clone(file.Bytes())
+		} else if found {
 			input = slices.Clone(input)
 		} else {
 			var err error
