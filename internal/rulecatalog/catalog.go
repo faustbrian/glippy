@@ -233,6 +233,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewUndocumentedMustCallRule(),
 		rules.NewSQLTransactionNotCompletedRule(),
 		rules.NewSQLTransactionUsedAfterCompletionRule(),
+		rules.NewGrowOnlyPackageStateRule(),
 		rules.NewUnboundedBodyReadRule(),
 		rules.NewDecompressionWithoutLimitRule(),
 		rules.NewDecompressedRequestBodyWithoutLimitRule(),

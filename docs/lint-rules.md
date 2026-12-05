@@ -89,6 +89,7 @@ the documented compatibility policy.
 - [for-true-loop](#for-true-loop)
 - [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
+- [grow-only-package-state](#grow-only-package-state)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-error-without-return](#http-error-without-return)
 - [http-response-before-error](#http-response-before-error)
@@ -4883,6 +4884,82 @@ go func() {
 	}()
 	process(job)
 }()
+```
+
+## grow-only-package-state
+
+detects package-level maps, slices and sync.Maps that are only ever added to
+
+A package-level map, slice or sync.Map that code adds to while the program runs, and that nothing in
+the package ever deletes from, clears or replaces, grows for the life of the process. Keyed by
+request, user or message, it is a memory leak that passes every test and runs the process out of
+memory under real traffic. The rule reports an unexported package variable when a function other
+than init inserts into it, appends to it or stores in it, no code in the package deletes, clears or
+reassigns it, and it never leaves the package's direct uses.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only unexported package variables whose type is a map, a slice, sync.Map or *sync.Map are checked;
+  exported variables may be cleared by other packages.
+- Growth is m[key] = value or an assignment operator or ++ on a map element, v = append(v, ...), and
+  sync.Map Store, LoadOrStore and Swap. Shrinking is delete, clear, a range statement that assigns
+  to the variable, any other assignment to the variable, such as v = nil or v = v[:0], and sync.Map
+  Delete, LoadAndDelete, CompareAndDelete and Clear, anywhere in the package's non-test files,
+  including package-level initializers.
+- Growth at startup is a registry filled once and is not reported: in init functions, in
+  package-level initializers, and in unexported functions whose every reference is a direct call
+  from startup code or from a package-level initializer. A function literal that is not called in
+  place, such as a handler registered in init, and a function started with go, run later and are not
+  startup. Growth through exported functions such as Register is still reported.
+- Assigning make(...), new(...), a composite literal or its address is initialization, not a shrink,
+  at startup and under an if v == nil or nil == v guard; elsewhere it replaces the contents and
+  counts as a shrink.
+- A function that compares len(v) with <, <=, > or >= is treated as bounding the growth it makes.
+- A variable that is passed to a function, assigned to another variable, returned, stored in a
+  composite literal, has its address taken or is used as a method value is not reported, because
+  code the rule does not see may shrink it.
+- A map whose keys come from a small fixed set, such as an enum, grows only to that size; the rule
+  cannot tell, which is why it is a restriction rule.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Evict entries from a package cache
+
+**Incorrect**
+
+```go
+var sessions = map[string]Session{}
+
+func login(id string, session Session) { sessions[id] = session }
+```
+
+**Correct**
+
+```go
+var sessions = map[string]Session{}
+
+func login(id string, session Session) { sessions[id] = session }
+
+func logout(id string) { delete(sessions, id) }
 ```
 
 ## http-canonical-header-key
