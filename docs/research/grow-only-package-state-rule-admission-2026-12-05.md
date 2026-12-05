@@ -18,26 +18,38 @@ whether or not they grow. No rule looks at growth.
 
 The rule `grow-only-package-state` reports an unexported package variable
 whose type is a map, a slice, `sync.Map` or `*sync.Map` when, across the
-package's non-test files:
+package's non-test files, including package-level initializers:
 
-- a function other than `init` grows it: `m[key] = value`, an assignment
+- code that is not startup code grows it: `m[key] = value`, an assignment
   operator or `++` on a map element, `v = append(v, ...)`, or `sync.Map`
-  `Store`, `LoadOrStore` or `Swap`;
-- nothing shrinks it: `delete`, `clear`, any other assignment to the
-  variable, such as `v = nil` or `v = v[1:]`, or `sync.Map` `Delete`,
-  `LoadAndDelete`, `CompareAndDelete` or `Clear`;
+  `Store`, `LoadOrStore` or `Swap`, in a function that does not compare
+  `len(v)`;
+- nothing shrinks it: `delete`, `clear`, a range statement that assigns to the
+  variable, any other assignment such as `v = nil` or `v = v[:0]`, or
+  `sync.Map` `Delete`, `LoadAndDelete`, `CompareAndDelete` or `Clear`;
 - it never escapes direct use: it is not passed to a function, assigned to
   another variable, returned, stored in a composite literal, addressed or used
   as a method value.
 
 ## Decisions
 
-- Registries. Growth in `init` functions and package-level initializers fills
-  a registry once at startup and is not reported, the boundary the ticket
-  asks for.
+- Startup code. Growth in `init` functions, in package-level initializers, and
+  in unexported functions whose every reference is a call from startup code
+  fills a registry once and is not reported. A function literal that is not
+  called in place, such as a handler registered in `init` or a goroutine
+  started there, runs later and is not startup code. Growth through an
+  exported function, such as a `Register` that other packages call at their
+  own startup, is still reported, because the rule cannot see who calls it.
+- Initialization. Assigning `make(...)` or a composite literal at startup, or
+  under an `if v == nil` guard, creates the collection rather than shrinking
+  it. Elsewhere such an assignment replaces the contents and counts as a
+  shrink.
+- Bounds. A function that compares `len(v)` with `<`, `<=`, `>` or `>=` is
+  treated as checking the size before it adds, so its growth does not count.
 - Escapes. A variable that leaves the package's direct uses may be shrunk by
-  code the rule does not see, so it is not reported. This keeps the rule
-  sound at the cost of missing leaks through helpers.
+  code the rule does not see, so it is not reported. Package-level
+  initializers count too: a closure stored in a package variable that resets
+  the state, or a pointer to the state, are seen.
 - Exported variables are skipped, because another package may clear them.
 - Test files do not count. A test that clears a cache between cases does not
   bound the cache in production, so shrinking in a `_test.go` file is
@@ -49,6 +61,7 @@ package's non-test files:
   queues. A channel's buffer is fixed when it is made, so a channel cannot
   grow; a queue that grows is a slice or map, which this rule already covers.
   No channel form is added.
+- `sync.Map` method names count only when the receiver is a `sync.Map`.
 
 ## Sources
 
@@ -62,14 +75,22 @@ package's non-test files:
 
 Positives: a map grown by element assignment, a slice grown by append, a map
 grown by `++` and `+=`, a `sync.Map` grown by `Store` and a `*sync.Map` grown
-by `LoadOrStore`, each with only reads elsewhere.
+by `LoadOrStore`, each with only reads elsewhere; a map grown by a handler
+registered in `init`; a slice grown by a goroutine started in `init`; a map
+made in `init` and grown by a login function; and a lazily initialized cache
+under `if cache == nil`. A map cleared only in a test file is still reported.
 
-Near misses: maps shrunk by `delete` and `clear`, slices reset to `nil` and
-re-sliced, a registry filled in `init`, a map passed to a function, a map
-assigned to another variable, a slice whose address is passed, a `sync.Map`
-with `Delete`, a read-only map literal, an exported map, and slice element
-assignment, which does not grow the slice. A map cleared only in a test file
-is still reported.
+Near misses: maps shrunk by `delete`, including from a second non-test file,
+and by `clear`; slices reset to `nil`, re-sliced, and reset with `s[:0]`; a
+map replaced with `make` outside startup; a registry filled in `init` and one
+filled by an unexported helper called only from `init`; a growth guarded by a
+`len` comparison; a map reset by a closure stored in a package variable and a
+slice whose address is stored in one; a map passed to a function, a map
+assigned to another variable, a slice whose address is passed; `sync.Map`s
+shrunk by `Delete`, `LoadAndDelete`, `CompareAndDelete`, `Clear` and a
+`Range` that deletes; a range statement that assigns to the variable; a
+read-only map literal; an exported map; and slice element assignment, which
+does not grow the slice.
 
 ## False-Positive Boundary
 
@@ -78,17 +99,22 @@ when the keys come from a bounded set, which is why the rule is opt-in.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 12 modules in the application monorepo and the 139
-golib modules found one report:
+A read-only run over all 12 modules in the application monorepo and all 256
+golib modules, at any depth, found one report:
 
 | Location | Class |
 | --- | --- |
 | `golib/go-jsonrpc/server.go:24` `parameterNames` | intended: a `sync.Map` cache keyed by the program's parameter types, a bounded set |
 
-Three golib modules did not load in that checkout because of in-progress
-cross-module changes: `go-identity/oauth`, `go-identity/reference` and
-`go-passkey`. The package analysis is built once per package and walks each
-function body once.
+Eight modules reported load errors in that checkout because of in-progress
+cross-module changes. In `go-identity/oauth`, `go-identity/http/scim`,
+`go-identity/http/session`, `go-identity/risk/postgres` and `go-passkey` only
+the test package failed, so production code was analyzed.
+`go-identity/reference` loads with `GOWORK=off` and reports nothing. `go-identity/apikey/postgres` and
+`go-library-tools/release/compatibility-consumer` do not load; read by hand,
+neither declares a package-level map, slice or `sync.Map` that grows. The
+package analysis is built once per package and walks each function body and
+initializer once.
 
 ## Preset
 

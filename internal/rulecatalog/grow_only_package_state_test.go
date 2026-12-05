@@ -91,7 +91,7 @@ func lookup(id string) (session, int, bool) {
 	)
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Help !=
-			"evict entries when they are no longer needed, bound the size, or move the state into an owned value with a lifetime" ||
+			"evict entries when they are no longer needed, check the size before adding, or move the state into an owned value with a lifetime" ||
 			len(diagnostic.Fixes) != 0 {
 			t.Fatalf("grow-only-package-state diagnostic[%d] = %#v", index, diagnostic)
 		}
@@ -190,5 +190,120 @@ func TestReset(t *testing.T) { clear(testReset) }
 			len(result.Files),
 			diagnostics,
 		)
+	}
+}
+
+func TestGrowOnlyPackageStateReportsDeferredStartupGrowth(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "net/http"
+
+var (
+	hits = map[string]int{}
+	events []string
+	sessions map[string]string
+	cache map[string]string
+)
+
+func init() {
+	http.HandleFunc("/", func(writer http.ResponseWriter, request *http.Request) {
+		hits[request.URL.Path]++
+	})
+	go func() { events = append(events, "started") }()
+	sessions = make(map[string]string)
+}
+
+func login(id string) { sessions[id] = "active" }
+
+func remember(key, value string) {
+	if cache == nil {
+		cache = map[string]string{}
+	}
+	cache[key] = value
+}
+`
+	result := runGrowOnlyPackageState(t, map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"grow-only-package-state",
+		"grow-only-package-state",
+		[]string{"hits", "events", "sessions", "cache"},
+	)
+}
+
+func TestGrowOnlyPackageStateIgnoresBoundedStartupAndShrunkState(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "sync"
+
+var (
+	cache = map[string]int{}
+	resetCache = func() { cache = nil }
+	events []string
+	eventsRef = &events
+	recent []string
+	registry = map[string]int{}
+	buffer []string
+	table = map[string]int{}
+	removed = map[string]int{}
+	loaded sync.Map
+	compared sync.Map
+	cleared sync.Map
+	ranged sync.Map
+	assignedRange []string
+)
+
+func add(key string) {
+	cache[key] = 1
+	events = append(events, key)
+	if len(recent) < 100 {
+		recent = append(recent, key)
+	}
+	buffer = append(buffer, key)
+	table[key] = 1
+	removed[key] = 1
+	loaded.Store(key, true)
+	compared.Store(key, true)
+	cleared.Store(key, true)
+	ranged.Store(key, true)
+	assignedRange = append(assignedRange, key)
+}
+
+func init() { register("a") }
+
+func register(name string) { registry[name] = 1 }
+
+func reset() {
+	buffer = buffer[:0]
+	table = make(map[string]int)
+	_, _ = loaded.LoadAndDelete("a")
+	_ = compared.CompareAndDelete("a", true)
+	cleared.Clear()
+	ranged.Range(func(key, _ any) bool {
+		ranged.Delete(key)
+		return true
+	})
+	for _, assignedRange = range [][]string{nil} {
+	}
+}
+`
+	second := `package sample
+
+func forget(key string) { delete(removed, key) }
+`
+	result := runGrowOnlyPackageState(
+		t,
+		map[string]string{"sample.go": input, "second.go": second},
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("grow-only-package-state negative result = %#v", file.Diagnostics)
+		}
 	}
 }
