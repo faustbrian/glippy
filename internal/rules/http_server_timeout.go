@@ -40,7 +40,7 @@ func (httpServerTimeoutRule) Metadata() Metadata {
 		Categories: []Category{CategorySafety, CategorySuspicious},
 		KnownLimitations: []string{
 			"A composite literal that sets ReadHeaderTimeout or ReadTimeout to any non-constant value is accepted. A non-zero constant ReadHeaderTimeout decides alone by its sign, so a negative one is reported even with a positive ReadTimeout; otherwise a missing field or a constant zero or negative value is reported.",
-			"A zero server, or a literal stored in a variable or field path such as s.srv or an embedded http.Server, is accepted when the same function assigns its ReadHeaderTimeout or ReadTimeout through the same path; assignments in other functions, and servers copied before the assignment, are not followed.",
+			"A zero server, or a literal stored in a variable or field path such as s.srv or an embedded http.Server, is accepted when the same function assigns its ReadHeaderTimeout or ReadTimeout through the same path. A zero server replaced by a whole-value assignment of a non-zero server, or whose address is passed to a call, is also accepted; assignments in other functions, and servers copied before the assignment, are not followed.",
 			"WriteTimeout and IdleTimeout are not required. A missing IdleTimeout falls back to ReadTimeout, and a streaming handler may need no WriteTimeout.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
@@ -66,7 +66,7 @@ func (errgroupWithoutLimitRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategorySafety, CategoryPerformance},
 		KnownLimitations: []string{
-			"Only groups declared in the function without a value, or as new(errgroup.Group), an errgroup.Group literal or its address, or errgroup.WithContext, are checked; a group received as a parameter, copied from a field or returned by a helper may have its limit set elsewhere. A group declared inside the loop is a group per item and is reported only for a deeper loop.",
+			"Only groups declared in the function without a value and not as a pointer, or as new(errgroup.Group), an errgroup.Group literal or its address, or errgroup.WithContext, are checked; a group received as a parameter, copied from a field or returned by a helper may have its limit set elsewhere. A group declared inside the loop is a group per item and is reported only for a deeper loop.",
 			"sync.WaitGroup.Go, added in Go 1.25, also starts a goroutine per call and is not covered.",
 			"Any SetLimit call on the group in the function counts, whatever its argument and position.",
 			"A loop over a constant integer range, a constant string or an array, slice or map literal is treated as bounded; every other loop, including a three-clause for loop, is treated as runtime-sized.",
@@ -318,6 +318,14 @@ func zeroServers(info *types.Info, body *ast.BlockStmt) ([]ast.Node, []ast.Node)
 				return false
 			}
 			switch value := node.(type) {
+			case *ast.UnaryExpr:
+				// A server whose address is passed on may be configured there.
+				if value.Op == token.AND &&
+					namedReceiver(info.TypeOf(value.X), "net/http", "Server") {
+					if key := serverPathKey(info, value.X); key != "" {
+						assigned[key] = true
+					}
+				}
 			case *ast.ValueSpec:
 				if len(value.Values) == 0 {
 					for _, name := range value.Names {
@@ -369,8 +377,18 @@ func zeroServers(info *types.Info, body *ast.BlockStmt) ([]ast.Node, []ast.Node)
 					}
 					key := serverPathKey(info, target)
 					recordLiteral(key, value.Rhs[index])
-					if key != "" && newServerCall(info, value.Rhs[index]) {
+					switch {
+					case key == "":
+					case newServerCall(info, value.Rhs[index]):
 						created[key] = value.Rhs[index]
+					case namedReceiver(
+						info.TypeOf(target),
+						"net/http",
+						"Server",
+					) &&
+						!zeroServerValue(info, value.Rhs[index]):
+						// A whole-value assignment replaces the zero server.
+						delete(created, key)
 					}
 				}
 			}
@@ -390,6 +408,20 @@ func zeroServers(info *types.Info, body *ast.BlockStmt) ([]ast.Node, []ast.Node)
 		}
 	}
 	return result, configured
+}
+
+// zeroServerValue reports whether an expression is a zero http.Server: an
+// empty literal, its address, or new(http.Server).
+func zeroServerValue(info *types.Info, expression ast.Expr) bool {
+	if newServerCall(info, expression) {
+		return true
+	}
+	expression = ast.Unparen(expression)
+	if unary, ok := expression.(*ast.UnaryExpr); ok && unary.Op == token.AND {
+		expression = ast.Unparen(unary.X)
+	}
+	literal, ok := expression.(*ast.CompositeLit)
+	return ok && len(literal.Elts) == 0
 }
 
 func newServerCall(info *types.Info, expression ast.Expr) bool {
@@ -512,6 +544,10 @@ func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallEx
 			return
 		}
 		if hasValue && !freshErrgroup(info, value) {
+			return
+		}
+		if !hasValue && pointerType(object.Type()) {
+			// A nil pointer declaration is filled in later from elsewhere.
 			return
 		}
 		declaredDepth[object] = len(loops)

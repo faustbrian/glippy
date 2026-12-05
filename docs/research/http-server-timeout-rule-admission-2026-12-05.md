@@ -30,7 +30,8 @@ The rule `http-server-timeout` reports, outside test files:
   not reported when the same function later assigns `ReadHeaderTimeout` or
   `ReadTimeout` through that path;
 - a zero `http.Server` declared with `var` or allocated with `new` whose read
-  timeouts the same function never assigns;
+  timeouts the same function never assigns, never replaces with a whole
+  non-zero server value, and never hands to a call by address;
 - a call to the package functions `http.ListenAndServe`,
   `http.ListenAndServeTLS`, `http.Serve` and `http.ServeTLS`.
 
@@ -69,7 +70,9 @@ field path with a negative constant `ReadHeaderTimeout` and a positive
 
 Near misses: literals with `ReadHeaderTimeout`, with `ReadTimeout`, and with a
 configured non-constant value; a literal stored in `s.srv` and one in an
-embedded `http.Server` whose timeouts are assigned through that path; a literal whose `ReadHeaderTimeout` is assigned
+embedded `http.Server` whose timeouts are assigned through that path; a
+zero server replaced on both branches of an if/else and one replaced through
+`*srv`; a zero server whose address is passed to a configuring call; a literal whose `ReadHeaderTimeout` is assigned
 afterwards; `var` and `new` servers whose read timeouts are assigned; a nil
 `*http.Server` declaration; method calls `Server.Serve` and
 `Server.ListenAndServe`; and a package serving call in a `_test.go` file.

@@ -438,3 +438,61 @@ func copied(ctx context.Context, w worker, ids []string) {
 		}
 	}
 }
+
+func TestServerLimitsIgnoreReplacedServersAndBorrowedPointers(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+)
+
+type worker struct{ group *errgroup.Group }
+
+func configure(*http.Server) {}
+
+func fetch(context.Context, string) error { return nil }
+
+func branches(secure bool, timeout time.Duration) *http.Server {
+	var srv http.Server
+	if secure {
+		srv = http.Server{ReadHeaderTimeout: timeout}
+	} else {
+		srv = http.Server{ReadTimeout: timeout}
+	}
+	return &srv
+}
+
+func replaced(timeout time.Duration) *http.Server {
+	srv := new(http.Server)
+	*srv = http.Server{ReadHeaderTimeout: timeout}
+	return srv
+}
+
+func handedOff() {
+	var srv http.Server
+	configure(&srv)
+}
+
+func borrowed(ctx context.Context, w worker, ids []string) {
+	var group *errgroup.Group
+	group = w.group
+	for _, id := range ids {
+		group.Go(func() error { return fetch(ctx, id) })
+	}
+}
+`
+	for _, ruleID := range []string{"http-server-timeout", "errgroup-without-limit"} {
+		result := runServerLimits(t, ruleID, map[string]string{"sample/sample.go": input})
+		for _, file := range result.Files {
+			if len(file.Diagnostics) != 0 {
+				t.Fatalf("%s negative result = %#v", ruleID, file.Diagnostics)
+			}
+		}
+	}
+}

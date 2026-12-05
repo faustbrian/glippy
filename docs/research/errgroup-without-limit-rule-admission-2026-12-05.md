@@ -25,8 +25,8 @@ a call site is reported by at most one rule.
 ## Contract
 
 The rule `errgroup-without-limit` reports a `Go` or `TryGo` call on a
-`golang.org/x/sync/errgroup` group declared in the same function, without a
-value or as `new(errgroup.Group)`, an `errgroup.Group` literal or its
+`golang.org/x/sync/errgroup` group declared in the same function, as a
+value without an initializer or as `new(errgroup.Group)`, an `errgroup.Group` literal or its
 address, or `errgroup.WithContext`, when the call is inside a runtime-sized
 loop that encloses the group's declaration from outside, and the function
 never calls `SetLimit` on the group.
@@ -66,8 +66,8 @@ nested in a counting loop on a `new` group.
 
 Near misses: a group limited before the loop; ranges over a slice literal, a
 constant integer and an array value; a `Go` outside any loop; groups received
-as a parameter, stored in a field, copied from a field and returned by a
-helper; a group declared inside the loop with two `Go` calls per item; a `Go`
+as a parameter, stored in a field, copied from a field, declared as a nil
+pointer and filled from a field, and returned by a helper; a group declared inside the loop with two `Go` calls per item; a `Go`
 inside a nested function literal; and an unlimited loop in a `_test.go` file.
 
 ## Fix

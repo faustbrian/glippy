@@ -3786,10 +3786,11 @@ None.
 
 ### Known limitations
 
-- Only groups declared in the function without a value, or as new(errgroup.Group), an errgroup.Group
-  literal or its address, or errgroup.WithContext, are checked; a group received as a parameter,
-  copied from a field or returned by a helper may have its limit set elsewhere. A group declared
-  inside the loop is a group per item and is reported only for a deeper loop.
+- Only groups declared in the function without a value and not as a pointer, or as
+  new(errgroup.Group), an errgroup.Group literal or its address, or errgroup.WithContext, are
+  checked; a group received as a parameter, copied from a field or returned by a helper may have its
+  limit set elsewhere. A group declared inside the loop is a group per item and is reported only for
+  a deeper loop.
 - sync.WaitGroup.Go, added in Go 1.25, also starts a goroutine per call and is not covered.
 - Any SetLimit call on the group in the function counts, whatever its argument and position.
 - A loop over a constant integer range, a constant string or an array, slice or map literal is
@@ -5155,8 +5156,9 @@ None.
   negative value is reported.
 - A zero server, or a literal stored in a variable or field path such as s.srv or an embedded
   http.Server, is accepted when the same function assigns its ReadHeaderTimeout or ReadTimeout
-  through the same path; assignments in other functions, and servers copied before the assignment,
-  are not followed.
+  through the same path. A zero server replaced by a whole-value assignment of a non-zero server, or
+  whose address is passed to a call, is also accepted; assignments in other functions, and servers
+  copied before the assignment, are not followed.
 - WriteTimeout and IdleTimeout are not required. A missing IdleTimeout falls back to ReadTimeout,
   and a streaming handler may need no WriteTimeout.
 - Test files, generated files and packages with type errors are excluded.
