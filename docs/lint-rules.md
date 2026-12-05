@@ -85,6 +85,7 @@ the documented compatibility policy.
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [finalizer-captures-object](#finalizer-captures-object)
 - [fixed-aead-nonce](#fixed-aead-nonce)
+- [fixed-aead-nonce-local](#fixed-aead-nonce-local)
 - [for-true-loop](#for-true-loop)
 - [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
@@ -4548,13 +4549,17 @@ runtime.SetFinalizer(value, func(current *resource) { current.Close() })
 
 ## fixed-aead-nonce
 
-detects AEAD encryption with a constant, zero, or package-level nonce
+detects AEAD encryption that reuses a fixed nonce under one key
 
 An AEAD such as AES-GCM or ChaCha20-Poly1305 must never encrypt two messages under one key with the
 same nonce. Reusing a GCM nonce reveals the XOR of the two plaintexts and lets an attacker recover
-the authentication key and forge messages. A nonce written as a literal, made with make and never
-filled, or kept in a package-level variable is the same for every message. Fill a fresh nonce from
-crypto/rand for every Seal, or use a counter that never repeats under the key.
+the authentication key and forge messages. This rule reports a fixed nonce (a literal, a zero nonce
+made with make and never filled, or an unchanging package-level variable) when the key provably
+seals more than one message with it: the AEAD lives beyond the call, as a field, a package-level
+variable, or a parameter, or the same nonce reaches Seal in a loop or in more than one Seal. Fill a
+fresh nonce from crypto/rand for every Seal, or use a counter that never repeats under the key. A
+fixed nonce with an AEAD built in the same function for a single-use key is left to the opt-in
+fixed-aead-nonce-local.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -4578,11 +4583,13 @@ None.
 
 ### Known limitations
 
-- Only the nonce argument of Seal on crypto/cipher.AEAD is checked. It is reported when it is a
-  composite literal, a conversion of a constant, a package-level variable, or a local variable
-  assigned only from make or a composite literal that the function never passes to another call,
-  copies into, writes an element of, or reassigns.
-- A nonce taken from a parameter, a field, or a slice of another buffer is not followed.
+- Only the nonce argument of Seal on crypto/cipher.AEAD is checked. A nonce is fixed when it is a
+  composite literal of constants, a conversion of a constant, a package-level variable that no
+  function in the package passes to a call, copies into, writes an element of, increments, or
+  reassigns, or a local variable assigned only from make or a composite literal that its function
+  treats the same way. Seal and Open on an AEAD do not count as filling it.
+- A nonce taken from a parameter or a field is not followed, and a nonce that is sliced into another
+  variable counts as filled, so a fixed nonce reached through a slice is missed.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 
@@ -4591,18 +4598,79 @@ None.
 **Incorrect**
 
 ```go
-nonce := make([]byte, aead.NonceSize())
-sealed := aead.Seal(nil, nonce, plaintext, nil)
+nonce := make([]byte, s.aead.NonceSize())
+sealed := s.aead.Seal(nil, nonce, plaintext, nil)
 ```
 
 **Correct**
 
 ```go
-nonce := make([]byte, aead.NonceSize())
+nonce := make([]byte, s.aead.NonceSize())
 if _, err := rand.Read(nonce); err != nil {
 	return nil, err
 }
-sealed := aead.Seal(nil, nonce, plaintext, nil)
+sealed := s.aead.Seal(nil, nonce, plaintext, nil)
+```
+
+## fixed-aead-nonce-local
+
+detects a fixed nonce used with an AEAD built in the same function
+
+An AEAD such as AES-GCM or ChaCha20-Poly1305 must never encrypt two messages under one key with the
+same nonce. When the AEAD is built in the same function and seals once with a fixed nonce, the code
+is safe only if its key is used for exactly one message, as with age's per-file keys or HPKE-style
+one-shot keys; reusing the key with that nonce reveals the XOR of the plaintexts and, for GCM, the
+authentication key. AES-GCM-SIV tolerates a repeated nonce but is not in the standard library. This
+restriction rule reports these single-use cases so a codebase can review each key's lifetime; the
+suspicious fixed-aead-nonce reports the cases where reuse is provable.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the nonce argument of Seal on crypto/cipher.AEAD is checked. A nonce is fixed when it is a
+  composite literal of constants, a conversion of a constant, a package-level variable that no
+  function in the package passes to a call, copies into, writes an element of, increments, or
+  reassigns, or a local variable assigned only from make or a composite literal that its function
+  treats the same way. Seal and Open on an AEAD do not count as filling it.
+- A nonce taken from a parameter or a field is not followed, and a nonce that is sliced into another
+  variable counts as filled, so a fixed nonce reached through a slice is missed.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Draw a fresh nonce unless the key is single-use
+
+**Incorrect**
+
+```go
+aead, _ := chacha20poly1305.New(key)
+sealed := aead.Seal(nil, make([]byte, aead.NonceSize()), plaintext, nil)
+```
+
+**Correct**
+
+```go
+// The key is derived for this one file and never reused.
+aead, _ := chacha20poly1305.New(fileKey)
+sealed := aead.Seal(nil, make([]byte, aead.NonceSize()), plaintext, nil)
 ```
 
 ## for-true-loop
@@ -14956,8 +15024,10 @@ None.
 ### Known limitations
 
 - An operand counts as a MAC when it is the Sum of a hash created with crypto/hmac.New in the same
-  function, possibly through local variables, string or byte slice conversions, and hex or base64
-  encoding.
+  function, possibly through local variables, string or byte slice conversions, and hex, base64, or
+  base32 encoding.
+- A comparison with a constant or nil is not reported, nor one where both operands are HMAC sums, as
+  in double-HMAC verification, whose timing reveals nothing about the key.
 - Values from other functions, fields, and parameters are not followed; see the opt-in
   timing-unsafe-secret-compare for a name-based check.
 - Test files are not reported.
@@ -15018,7 +15088,7 @@ None.
 - Only operands of string or byte slice type are reported.
 - Name words are split at camel case, digits, and underscores, so tokenCount matches and
   stockenization does not; a secret held under another name is not seen, and a non-secret named like
-  one, such as a lexer token, is reported.
+  one, such as a lexer token or a macAddr network address, is reported.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 

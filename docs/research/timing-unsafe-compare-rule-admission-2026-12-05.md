@@ -74,7 +74,8 @@ named `tokenCount`, normalization checks, and test files.
 A read-only run over the 10 application modules in the monorepo and the 256
 golib modules, nested modules included:
 
-- `timing-unsafe-mac-compare` reported nothing.
+- `timing-unsafe-mac-compare` reported nothing, before and after the
+  review fixes.
 - `timing-unsafe-secret-compare` reported 94 findings before normalization
   checks were excluded. About a third were `strings.TrimSpace(x) != x`
   validation in Postal's legacy import and `go-search`'s cursor encoding
@@ -86,6 +87,9 @@ golib modules, nested modules included:
   and `go-identity/http` configuration checks (8). No comparison of an
   unguessable secret against attacker input was found, so nothing is
   filed.
+
+Eight golib modules did not load and were not checked; the
+`fixed-aead-nonce` record lists them.
 
 ## Presets
 
