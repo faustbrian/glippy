@@ -604,6 +604,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6622 | `database-pool-per-call` | restriction | admitted, see [record](research/database-pool-per-call-rule-admission-2026-12-05.md) |
 | DEVELOP-6622 | `statement-outside-transaction` | suspicious | admitted, see [record](research/statement-outside-transaction-rule-admission-2026-12-05.md) |
 | DEVELOP-6622 | `database-pool-cap-unset` | restriction | admitted, see [record](research/database-pool-cap-unset-rule-admission-2026-12-05.md) |
+| DEVELOP-6615 | `json-number-precision-loss` | nursery | admitted, see [record](research/json-number-precision-loss-rule-admission-2026-12-05.md) |
+| DEVELOP-6615 | `promoted-json-marshaler` | suspicious | admitted, see [record](research/promoted-json-marshaler-rule-admission-2026-12-05.md) |
+| DEVELOP-6615 | `ineffective-array-omitempty` | suspicious | admitted, see [record](research/ineffective-array-omitempty-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 

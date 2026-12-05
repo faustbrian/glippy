@@ -40,7 +40,7 @@ func databaseBeginCall(info *types.Info, call *ast.CallExpr, result types.Type) 
 	signature, _ := types.Unalias(info.TypeOf(call.Fun)).(*types.Signature)
 	if signature != nil &&
 		pgxTransactionResults(signature.Results()) &&
-		strings.HasPrefix(calledName(call), "Begin") {
+		strings.HasPrefix(strings.ToLower(calledName(call)), "begin") {
 		return namedReceiver(result, pgxPackagePath, "Tx")
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
