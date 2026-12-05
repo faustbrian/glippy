@@ -599,6 +599,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
 | DEVELOP-6601 | `grow-only-package-state` | restriction | admitted, see [record](research/grow-only-package-state-rule-admission-2026-12-05.md) |
+| DEVELOP-6601 | `unbounded-body-read` | restriction | admitted, see [record](research/unbounded-body-read-rule-admission-2026-12-05.md) |
+| DEVELOP-6601 | `decompression-without-limit` | restriction | admitted, see [record](research/decompression-without-limit-rule-admission-2026-12-05.md) |
+| DEVELOP-6601 | `decompressed-request-body-without-limit` | suspicious | admitted, see [record](research/decompression-without-limit-rule-admission-2026-12-05.md) |
 | DEVELOP-6604 | wall-clock reads in domain code | policy | rejected, covered by an `api/forbidden-call` recipe, see [record](research/wall-clock-in-domain-rule-admission-2026-12-05.md) |
 | DEVELOP-6622 | `unchecked-rows-error` (pgx v5 rows) | suspicious | admitted, see [record](research/unchecked-rows-error-pgx-rule-admission-2026-12-05.md) |
 | DEVELOP-6622 | `sql-transaction-not-completed` (pgx v5 transactions) | correctness | admitted, see [record](research/sql-transaction-not-completed-pgx-rule-admission-2026-12-05.md) |
