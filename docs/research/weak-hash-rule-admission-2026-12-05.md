@@ -66,16 +66,27 @@ dot import is not reported.
 ## `weak-signature-hash` (suspicious)
 
 The narrow, default-reachable form is signature generation, whose purpose
-the API fixes. SP 800-131A Rev. 2 Table 8 disallows SHA-1 for digital
-signature generation, and an MD5 or SHA-1 collision lets an attacker get one
-document signed and present the signature on another. The rule reports a
+the API fixes. SP 800-131A Rev. 2 Table 8 lists SHA-1 for digital signature
+generation as "Disallowed, except where specifically allowed by NIST
+protocol-specific guidance", and an MD5 or SHA-1 collision lets an attacker
+get one document signed and present the signature on another. Signatures
+that a legacy protocol mandates, such as TLS 1.0's MD5SHA1 handshake
+signatures or OpenPGP and X.509 tooling that must emit SHA-1 signatures,
+are still reported: they are the protocol-specific exception, so a
+suppression has to name the protocol that requires them. The rule reports a
 constant `crypto.MD5`, `crypto.SHA1`, or `crypto.MD5SHA1` passed as the hash
-to `rsa.SignPKCS1v15` or `rsa.SignPSS`, or as the `crypto.SignerOpts` of any
-`Sign` method, such as `crypto.Signer.Sign` or `(*ecdsa.PrivateKey).Sign`,
-including the `Hash` field of an `rsa.PSSOptions` literal. Verification is
+to `rsa.SignPKCS1v15` or `rsa.SignPSS`, or as the `crypto.SignerOpts` of a
+three-parameter `Sign` method on a type that also has `Public`, as
+`crypto.Signer` requires, such as `(*ecdsa.PrivateKey).Sign`, including the
+`Hash` field of an `rsa.PSSOptions` literal. For `SignPSS`, a constant
+non-zero `Hash` in its `rsa.PSSOptions` literal overrides the hash
+argument, as the function does, so that `Hash` is checked instead. Verification is
 legacy use that the standard still allows and is not reported. Near misses
 with fixtures: SHA-256 and SHA-512, a hash chosen at run time, an Ed25519
-key, `rsa.VerifyPKCS1v15` with SHA-1, and test files.
+key, `rsa.VerifyPKCS1v15` with SHA-1, `SignPSS` with `crypto.SHA1`
+overridden to SHA-256 by its options, a `Sign` method on a type without
+`Public`, and test files. `SignPSS` with `crypto.SHA256` overridden to
+SHA-1 by its options is a positive.
 
 ## Why Password Hashing Is Not Admitted
 

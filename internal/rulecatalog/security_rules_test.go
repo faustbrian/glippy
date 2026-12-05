@@ -537,7 +537,7 @@ func TestSecurityRuleMetadata(t *testing.T) {
 			{
 				"weak-signature-hash",
 				[]rules.NodeKind{rules.NodeCallExpr},
-				3,
+				4,
 				rules.PresetSuspicious,
 			},
 		} {

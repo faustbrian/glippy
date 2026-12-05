@@ -211,6 +211,7 @@ func sign(key *rsa.PrivateKey, ecKey *ecdsa.PrivateKey, signer crypto.Signer, di
 	_, _ = signer.Sign(rand.Reader, digest, crypto.MD5SHA1)
 	_, _ = key.Sign(rand.Reader, digest, &rsa.PSSOptions{Hash: crypto.SHA1})
 	_, _ = ecKey.Sign(rand.Reader, digest, crypto.SHA1)
+	_, _ = rsa.SignPSS(rand.Reader, key, crypto.SHA256, digest, &rsa.PSSOptions{Hash: crypto.SHA1})
 }
 `
 	result := runSecurityRule(t, "weak-signature-hash", map[string]string{"sample.go": input})
@@ -220,6 +221,7 @@ func sign(key *rsa.PrivateKey, ecKey *ecdsa.PrivateKey, signer crypto.Signer, di
 		{"crypto.SHA1", "SHA-1"},
 		{"crypto.MD5", "MD5"},
 		{"crypto.MD5SHA1", "MD5+SHA-1"},
+		{"crypto.SHA1", "SHA-1"},
 		{"crypto.SHA1", "SHA-1"},
 		{"crypto.SHA1", "SHA-1"},
 	}
@@ -254,6 +256,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
+	"io"
 )
 
 func sign(key *rsa.PrivateKey, edKey ed25519.PrivateKey, digest []byte, chosen crypto.Hash) {
@@ -262,7 +265,13 @@ func sign(key *rsa.PrivateKey, edKey ed25519.PrivateKey, digest []byte, chosen c
 	_, _ = key.Sign(rand.Reader, digest, &rsa.PSSOptions{Hash: crypto.SHA512})
 	_, _ = edKey.Sign(rand.Reader, digest, crypto.Hash(0))
 	_ = rsa.VerifyPKCS1v15(&key.PublicKey, crypto.SHA1, digest, nil)
+	_, _ = rsa.SignPSS(rand.Reader, key, crypto.SHA1, digest, &rsa.PSSOptions{Hash: crypto.SHA256})
+	_, _ = notSigner{}.Sign(rand.Reader, digest, crypto.SHA1)
 }
+
+type notSigner struct{}
+
+func (notSigner) Sign(io.Reader, []byte, crypto.SignerOpts) ([]byte, error) { return nil, nil }
 `,
 			"sample_test.go": "package sample\n\nimport (\n\t\"crypto\"\n\t\"crypto/rand\"\n\t\"crypto/rsa\"\n)\n\nfunc signTest(key *rsa.PrivateKey) { _, _ = rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA1, nil) }\n",
 		},

@@ -88,7 +88,7 @@ func (weakHashRule) Metadata() Metadata {
 	metadata := securityMetadata(
 		"weak-hash",
 		"detects uses of the MD5 and SHA-1 hash functions",
-		"MD5 and SHA-1 are broken for collision resistance: an attacker can make two inputs with the same digest, so neither may protect signatures, certificates, or integrity checks against an attacker. Like every fast hash they are also unfit for passwords, which need a slow password hash such as Argon2id or bcrypt. They remain fine for checksums that only detect accidental corruption and for protocols that fix them, and a reference does not say which use it is. This restriction rule reports every reference to md5.New, md5.Sum, sha1.New, and sha1.Sum, to the crypto.MD5, crypto.SHA1, and crypto.MD5SHA1 hash identifiers, and to the x509 MD5WithRSA, SHA1WithRSA, DSAWithSHA1, and ECDSAWithSHA1 signature algorithms, so that each use is reviewed and suppressed with its reason, as gosec does with G401, G501, and G505. The suspicious rule weak-signature-hash reports the narrow case of signing with these hashes.",
+		"MD5 and SHA-1 are broken for collision resistance: an attacker can make two inputs with the same digest, so neither may protect signatures, certificates, or integrity checks against an attacker. Like every fast hash they are also unfit for passwords, which need a slow password hash such as Argon2id or bcrypt. They remain fine for checksums that only detect accidental corruption and for protocols that fix them, and a reference does not say which use it is. This restriction rule reports every reference to md5.New, md5.Sum, sha1.New, and sha1.Sum, to the crypto.MD5, crypto.SHA1, and crypto.MD5SHA1 hash identifiers, and to the x509 MD5WithRSA, SHA1WithRSA, DSAWithSHA1, and ECDSAWithSHA1 signature algorithms, so that each use is reviewed and suppressed with its reason, as gosec does with G401. The suspicious rule weak-signature-hash reports the narrow case of signing with these hashes.",
 		[]NodeKind{NodeSelectorExpr},
 		[]string{
 			"Only package-qualified references are reported; a dot import of crypto/md5, crypto/sha1, crypto, or crypto/x509 is not, nor are the Size and BlockSize constants or an import with no reference. gosec G501 and G505 report the import itself.",
@@ -230,10 +230,11 @@ func (weakSignatureHashRule) Metadata() Metadata {
 	return securityMetadata(
 		"weak-signature-hash",
 		"detects signatures generated over MD5 or SHA-1 digests",
-		"A signature over an MD5 or SHA-1 digest is only as strong as the hash's collision resistance, which is broken: an attacker can prepare two documents with the same digest, get one signed, and present the signature on the other. NIST SP 800-131A Rev. 2 disallows SHA-1 for digital signature generation. Sign with SHA-256 or stronger. Verifying an existing SHA-1 signature is legacy use that the standard still allows, so verification is not reported.",
+		"A signature over an MD5 or SHA-1 digest is only as strong as the hash's collision resistance, which is broken: an attacker can prepare two documents with the same digest, get one signed, and present the signature on the other. NIST SP 800-131A Rev. 2 Table 8 lists SHA-1 for digital signature generation as \"Disallowed, except where specifically allowed by NIST protocol-specific guidance\", so a signature a legacy protocol mandates is still reported and its suppression must name the protocol. Sign with SHA-256 or stronger. Verifying an existing SHA-1 signature is legacy use that the standard still allows, so verification is not reported.",
 		[]NodeKind{NodeCallExpr},
 		[]string{
-			"The hash argument of crypto/rsa SignPKCS1v15 and SignPSS, and the SignerOpts argument of any Sign method whose last parameter is crypto.SignerOpts, such as crypto.Signer.Sign, are checked, including an rsa.PSSOptions literal's Hash field; a hash held in a variable or chosen at run time is not.",
+			"The hash argument of crypto/rsa SignPKCS1v15 and SignPSS, where a constant non-zero Hash in SignPSS's rsa.PSSOptions literal overrides it as the function does, and the SignerOpts argument of a three-parameter Sign method whose last parameter is crypto.SignerOpts on a type that also has Public, as crypto.Signer requires, are checked, including an rsa.PSSOptions literal's Hash field; a hash held in a variable or chosen at run time is not.",
+			"Signatures that a legacy protocol mandates, such as TLS 1.0 MD5SHA1 handshakes or OpenPGP and X.509 tooling that must produce SHA-1 signatures, are still reported; SP 800-131A allows them only \"where specifically allowed by NIST protocol-specific guidance\", so a suppression has to name that protocol.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -271,10 +272,20 @@ func (weakSignatureHashRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		(function.Name() == "SignPKCS1v15" || function.Name() == "SignPSS") &&
 		len(call.Args) >= 3:
 		hash = call.Args[2]
+		if function.Name() == "SignPSS" && len(call.Args) == 5 {
+			if override := signerOptsHash(info, call.Args[4]);
+				override != nil && override != call.Args[4] {
+				if value := info.Types[override].Value;
+					value != nil && constant.Sign(value) != 0 {
+					hash = override
+				}
+			}
+		}
 	case function.Name() == "Sign" &&
 		signature.Recv() != nil &&
 		signature.Params().Len() == 3 &&
-		isSignerOptsType(signature.Params().At(2).Type()):
+		isSignerOptsType(signature.Params().At(2).Type()) &&
+		implementsSigner(signature.Recv().Type()):
 		hash = signerOptsHash(info, call.Args[2])
 	}
 	if hash == nil {
@@ -329,4 +340,12 @@ func signerOptsHash(info *types.Info, argument ast.Expr) ast.Expr {
 		}
 	}
 	return nil
+}
+
+// implementsSigner reports whether type_ has a Public method, as
+// crypto.Signer requires alongside Sign.
+func implementsSigner(type_ types.Type) bool {
+	object, _, _ := types.LookupFieldOrMethod(type_, true, nil, "Public")
+	function, ok := object.(*types.Func)
+	return ok && function != nil
 }
