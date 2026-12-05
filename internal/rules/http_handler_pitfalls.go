@@ -31,7 +31,8 @@ func httpRequestParameters(info *types.Info, fields *ast.FieldList, into map[typ
 	}
 	for _, field := range fields.List {
 		for _, name := range field.Names {
-			if object := info.Defs[name]; object != nil && isHTTPRequestType(object.Type()) {
+			if object := info.Defs[name];
+				object != nil && isHTTPRequestType(object.Type()) {
 				into[object] = true
 			}
 		}
@@ -68,8 +69,12 @@ func (requestContextInGoroutineRule) Metadata() Metadata {
 }
 
 var requestContextDerivers = map[string]bool{
-	"WithCancel": true, "WithCancelCause": true, "WithDeadline": true,
-	"WithDeadlineCause": true, "WithTimeout": true, "WithTimeoutCause": true,
+	"WithCancel": true,
+	"WithCancelCause": true,
+	"WithDeadline": true,
+	"WithDeadlineCause": true,
+	"WithTimeout": true,
+	"WithTimeoutCause": true,
 	"WithValue": true,
 }
 
@@ -86,12 +91,15 @@ func (requestContextInGoroutineRule) RunTypes(ctx *TypesContext, node ast.Node) 
 	info := ctx.Info()
 	requests := map[types.Object]bool{}
 	httpRequestParameters(info, declaration.Type.Params, requests)
-	ast.Inspect(declaration.Body, func(node ast.Node) bool {
-		if literal, ok := node.(*ast.FuncLit); ok {
-			httpRequestParameters(info, literal.Type.Params, requests)
-		}
-		return true
-	})
+	ast.Inspect(
+		declaration.Body,
+		func(node ast.Node) bool {
+			if literal, ok := node.(*ast.FuncLit); ok {
+				httpRequestParameters(info, literal.Type.Params, requests)
+			}
+			return true
+		},
+	)
 	if len(requests) == 0 {
 		return nil, nil
 	}
@@ -104,9 +112,10 @@ func (requestContextInGoroutineRule) RunTypes(ctx *TypesContext, node ast.Node) 
 			}
 			return false
 		}
-		if selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok &&
-			selector.Sel.Name == "Context" && len(call.Args) == 0 {
-			if base, ok := ast.Unparen(selector.X).(*ast.Ident); ok && requests[info.Uses[base]] {
+		if selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr);
+			ok && selector.Sel.Name == "Context" && len(call.Args) == 0 {
+			if base, ok := ast.Unparen(selector.X).(*ast.Ident);
+				ok && requests[info.Uses[base]] {
 				return true
 			}
 		}
@@ -114,64 +123,85 @@ func (requestContextInGoroutineRule) RunTypes(ctx *TypesContext, node ast.Node) 
 	}
 	for changed := true; changed; {
 		changed = false
-		ast.Inspect(declaration.Body, func(node ast.Node) bool {
-			assignment, ok := node.(*ast.AssignStmt)
-			if !ok || len(assignment.Rhs) != 1 {
-				return true
-			}
-			value := ast.Unparen(assignment.Rhs[0])
-			source := isRequestContext(value)
-			if call, ok := value.(*ast.CallExpr); ok && !source && len(call.Args) > 0 {
-				function, _ := typeutil.Callee(info, call).(*types.Func)
-				if function != nil && function.Pkg() != nil && function.Pkg().Path() == "context" &&
-					requestContextDerivers[function.Name()] && isRequestContext(call.Args[0]) {
-					source = true
+		ast.Inspect(
+			declaration.Body,
+			func(node ast.Node) bool {
+				assignment, ok := node.(*ast.AssignStmt)
+				if !ok || len(assignment.Rhs) != 1 {
+					return true
 				}
-			}
-			if !source {
+				value := ast.Unparen(assignment.Rhs[0])
+				source := isRequestContext(value)
+				if call, ok := value.(*ast.CallExpr);
+					ok && !source && len(call.Args) > 0 {
+					function, _ := typeutil.Callee(info, call).(*types.Func)
+					if function != nil &&
+						function.Pkg() != nil &&
+						function.Pkg().Path() == "context" &&
+						requestContextDerivers[function.Name()] &&
+						isRequestContext(call.Args[0]) {
+						source = true
+					}
+				}
+				if !source {
+					return true
+				}
+				identifier, ok := ast.Unparen(assignment.Lhs[0]).(*ast.Ident)
+				if !ok {
+					return true
+				}
+				if object := info.ObjectOf(identifier);
+					object != nil && !derived[object] {
+					derived[object] = true
+					changed = true
+				}
 				return true
-			}
-			identifier, ok := ast.Unparen(assignment.Lhs[0]).(*ast.Ident)
-			if !ok {
-				return true
-			}
-			if object := info.ObjectOf(identifier); object != nil && !derived[object] {
-				derived[object] = true
-				changed = true
-			}
-			return true
-		})
+			},
+		)
 	}
 	findings := make([]Finding, 0)
 	var failure error
-	ast.Inspect(declaration.Body, func(node ast.Node) bool {
-		statement, ok := node.(*ast.GoStmt)
-		if !ok || failure != nil {
-			return failure == nil
-		}
-		uses := false
-		ast.Inspect(statement.Call, func(inner ast.Node) bool {
-			if expression, ok := inner.(ast.Expr); ok && isRequestContext(expression) {
-				uses = true
+	ast.Inspect(
+		declaration.Body,
+		func(node ast.Node) bool {
+			statement, ok := node.(*ast.GoStmt)
+			if !ok || failure != nil {
+				return failure == nil
 			}
-			return !uses
-		})
-		if !uses || waitsAfter(info, declaration.Body, statement.End()) {
+			uses := false
+			ast.Inspect(
+				statement.Call,
+				func(inner ast.Node) bool {
+					if expression, ok := inner.(ast.Expr);
+						ok && isRequestContext(expression) {
+						uses = true
+					}
+					return !uses
+				},
+			)
+			if !uses || waitsAfter(info, declaration.Body, statement.End()) {
+				return true
+			}
+			range_, err := ctx.PositionRange(
+				statement.Go,
+				statement.Go + token.Pos(len("go")),
+			)
+			if err != nil {
+				failure = err
+				return false
+			}
+			findings = append(
+				findings,
+				Finding{
+					MessageKey: "request-context-in-goroutine",
+					Message: "the goroutine uses the request's context, which is canceled when the handler returns",
+					Range: range_,
+					Help: "pass context.WithoutCancel(r.Context()) with its own deadline, or wait for the goroutine before returning",
+				},
+			)
 			return true
-		}
-		range_, err := ctx.PositionRange(statement.Go, statement.Go+token.Pos(len("go")))
-		if err != nil {
-			failure = err
-			return false
-		}
-		findings = append(findings, Finding{
-			MessageKey: "request-context-in-goroutine",
-			Message: "the goroutine uses the request's context, which is canceled when the handler returns",
-			Range: range_,
-			Help: "pass context.WithoutCancel(r.Context()) with its own deadline, or wait for the goroutine before returning",
-		})
-		return true
-	})
+		},
+	)
 	if failure != nil {
 		return nil, failure
 	}
@@ -182,32 +212,36 @@ func (requestContextInGoroutineRule) RunTypes(ctx *TypesContext, node ast.Node) 
 // Wait method call, a channel receive, a range over a channel, or a select.
 func waitsAfter(info *types.Info, body *ast.BlockStmt, position token.Pos) bool {
 	found := false
-	ast.Inspect(body, func(node ast.Node) bool {
-		if found || node == nil {
-			return false
-		}
-		if _, ok := node.(*ast.FuncLit); ok {
-			return false
-		}
-		if node.Pos() < position {
-			return node.End() > position
-		}
-		switch current := node.(type) {
-		case *ast.SelectStmt:
-			found = true
-		case *ast.UnaryExpr:
-			found = current.Op == token.ARROW
-		case *ast.RangeStmt:
-			if type_ := info.TypeOf(current.X); type_ != nil {
-				_, found = type_.Underlying().(*types.Chan)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if found || node == nil {
+				return false
 			}
-		case *ast.CallExpr:
-			if selector, ok := ast.Unparen(current.Fun).(*ast.SelectorExpr); ok && selector.Sel.Name == "Wait" {
+			if _, ok := node.(*ast.FuncLit); ok {
+				return false
+			}
+			if node.Pos() < position {
+				return node.End() > position
+			}
+			switch current := node.(type) {
+			case *ast.SelectStmt:
 				found = true
+			case *ast.UnaryExpr:
+				found = current.Op == token.ARROW
+			case *ast.RangeStmt:
+				if type_ := info.TypeOf(current.X); type_ != nil {
+					_, found = type_.Underlying().(*types.Chan)
+				}
+			case *ast.CallExpr:
+				if selector, ok := ast.Unparen(current.Fun).(*ast.SelectorExpr);
+					ok && selector.Sel.Name == "Wait" {
+					found = true
+				}
 			}
-		}
-		return !found
-	})
+			return !found
+		},
+	)
 	return found
 }
 
@@ -240,7 +274,10 @@ func (retriedRequestWithoutGetBodyRule) Metadata() Metadata {
 	)
 }
 
-func (retriedRequestWithoutGetBodyRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+func (retriedRequestWithoutGetBodyRule) RunTypes(
+	ctx *TypesContext,
+	node ast.Node,
+) ([]Finding, error) {
 	declaration, ok := node.(*ast.FuncDecl)
 	if !ok || ctx == nil || ctx.Info() == nil {
 		return nil, fmt.Errorf(
@@ -263,14 +300,15 @@ func (retriedRequestWithoutGetBodyRule) RunTypes(ctx *TypesContext, node ast.Nod
 		case *ast.ForStmt, *ast.RangeStmt:
 			loops = append(loops, current)
 			ast.Inspect(retryLoopBody(current), visit)
-			loops = loops[:len(loops)-1]
+			loops = loops[:len(loops) - 1]
 			return false
 		case *ast.CallExpr:
 			if len(loops) == 0 {
 				return true
 			}
 			request := sentRequest(info, current)
-			if request == nil || !oneShotRequest(info, declaration.Body, request, loops[0]) {
+			if request == nil ||
+				!oneShotRequest(info, declaration.Body, request, loops[0]) {
 				return true
 			}
 			range_, err := ctx.Range(current)
@@ -278,12 +316,15 @@ func (retriedRequestWithoutGetBodyRule) RunTypes(ctx *TypesContext, node ast.Nod
 				failure = err
 				return false
 			}
-			findings = append(findings, Finding{
-				MessageKey: "retried-request-without-getbody",
-				Message: "the request is sent again in a loop, but its body can be read only once",
-				Range: range_,
-				Help: "build the request inside the loop, set GetBody, or use a bytes or strings reader body",
-			})
+			findings = append(
+				findings,
+				Finding{
+					MessageKey: "retried-request-without-getbody",
+					Message: "the request is sent again in a loop, but its body can be read only once",
+					Range: range_,
+					Help: "build the request inside the loop, set GetBody, or use a bytes or strings reader body",
+				},
+			)
 		}
 		return true
 	}
@@ -307,7 +348,9 @@ func retryLoopBody(loop ast.Node) *ast.BlockStmt {
 // sentRequest returns the request variable a call sends, or nil.
 func sentRequest(info *types.Info, call *ast.CallExpr) types.Object {
 	function, _ := typeutil.Callee(info, call).(*types.Func)
-	if function == nil || function.Pkg() == nil || function.Pkg().Path() != "net/http" ||
+	if function == nil ||
+		function.Pkg() == nil ||
+		function.Pkg().Path() != "net/http" ||
 		len(call.Args) != 1 {
 		return nil
 	}
@@ -339,38 +382,54 @@ func sentRequest(info *types.Info, call *ast.CallExpr) types.Object {
 // oneShotRequest reports whether request is created before loop with a body
 // that http.NewRequest cannot replay, and is neither recreated inside the
 // loop nor given a GetBody or Body anywhere in body.
-func oneShotRequest(info *types.Info, body *ast.BlockStmt, request types.Object, loop ast.Node) bool {
+func oneShotRequest(
+	info *types.Info,
+	body *ast.BlockStmt,
+	request types.Object,
+	loop ast.Node,
+) bool {
 	var created *ast.CallExpr
 	rebuilt := false
-	ast.Inspect(body, func(node ast.Node) bool {
-		assignment, ok := node.(*ast.AssignStmt)
-		if !ok || rebuilt {
-			return !rebuilt
-		}
-		for index, target := range assignment.Lhs {
-			switch current := ast.Unparen(target).(type) {
-			case *ast.Ident:
-				if info.ObjectOf(current) != request {
-					continue
-				}
-				if assignment.Pos() >= loop.Pos() && assignment.End() <= loop.End() {
-					rebuilt = true
-					continue
-				}
-				if len(assignment.Rhs) == 1 {
-					created, _ = ast.Unparen(assignment.Rhs[0]).(*ast.CallExpr)
-				} else if index < len(assignment.Rhs) {
-					created, _ = ast.Unparen(assignment.Rhs[index]).(*ast.CallExpr)
-				}
-			case *ast.SelectorExpr:
-				if base, ok := ast.Unparen(current.X).(*ast.Ident); ok && info.Uses[base] == request &&
-					(current.Sel.Name == "GetBody" || current.Sel.Name == "Body") {
-					rebuilt = true
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			assignment, ok := node.(*ast.AssignStmt)
+			if !ok || rebuilt {
+				return !rebuilt
+			}
+			for index, target := range assignment.Lhs {
+				switch current := ast.Unparen(target).(type) {
+				case *ast.Ident:
+					if info.ObjectOf(current) != request {
+						continue
+					}
+					if assignment.Pos() >= loop.Pos() &&
+						assignment.End() <= loop.End() {
+						rebuilt = true
+						continue
+					}
+					if len(assignment.Rhs) == 1 {
+						created, _ = ast.Unparen(
+							assignment.Rhs[0],
+						).(*ast.CallExpr)
+					} else if index < len(assignment.Rhs) {
+						created, _ = ast.Unparen(
+							assignment.Rhs[index],
+						).(*ast.CallExpr)
+					}
+				case *ast.SelectorExpr:
+					if base, ok := ast.Unparen(current.X).(*ast.Ident);
+						ok &&
+							info.Uses[base] == request &&
+							(current.Sel.Name == "GetBody" ||
+								current.Sel.Name == "Body") {
+						rebuilt = true
+					}
 				}
 			}
-		}
-		return !rebuilt
-	})
+			return !rebuilt
+		},
+	)
 	if rebuilt || created == nil {
 		return false
 	}
@@ -392,8 +451,10 @@ func oneShotRequest(info *types.Info, body *ast.BlockStmt, request types.Object,
 	if bodyArgument == nil || info.Types[ast.Unparen(bodyArgument)].IsNil() {
 		return false
 	}
-	if selector, ok := ast.Unparen(bodyArgument).(*ast.SelectorExpr); ok && selector.Sel.Name == "NoBody" {
-		if object := info.Uses[selector.Sel]; object != nil && object.Pkg() != nil && object.Pkg().Path() == "net/http" {
+	if selector, ok := ast.Unparen(bodyArgument).(*ast.SelectorExpr);
+		ok && selector.Sel.Name == "NoBody" {
+		if object := info.Uses[selector.Sel];
+			object != nil && object.Pkg() != nil && object.Pkg().Path() == "net/http" {
 			return false
 		}
 	}
@@ -433,7 +494,7 @@ func (debugEndpointImportRule) Metadata() Metadata {
 		[]string{
 			"Every import of net/http/pprof or expvar in a non-test file is reported, because the registration on the default mux happens in init; a package that serves only its own mux needs a suppression with that reason.",
 			"Test files are not reported.",
-			"Generated files are excluded.",
+			"Generated files and packages with type errors are excluded.",
 		},
 		Example{
 			Title: "Keep profiling off the default mux",
@@ -441,11 +502,10 @@ func (debugEndpointImportRule) Metadata() Metadata {
 			Correct: "// Serve runtime/pprof data from a separate, localhost-only listener.",
 		},
 	)
-	metadata.Requirement = RequireSyntax
 	return metadata
 }
 
-func (debugEndpointImportRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, error) {
+func (debugEndpointImportRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	file, ok := node.(*ast.File)
 	if !ok || ctx == nil {
 		return nil, fmt.Errorf("debug-endpoint-import requires a file")
@@ -467,16 +527,19 @@ func (debugEndpointImportRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding
 		if path == "expvar" {
 			endpoint = "/debug/vars"
 		}
-		findings = append(findings, Finding{
-			MessageKey: "debug-endpoint-import",
-			Message: fmt.Sprintf(
-				"importing %s registers %s on http.DefaultServeMux",
-				path,
-				endpoint,
-			),
-			Range: range_,
-			Help: "serve debug handlers on a separate localhost-only listener and never serve http.DefaultServeMux",
-		})
+		findings = append(
+			findings,
+			Finding{
+				MessageKey: "debug-endpoint-import",
+				Message: fmt.Sprintf(
+					"importing %s registers %s on http.DefaultServeMux",
+					path,
+					endpoint,
+				),
+				Range: range_,
+				Help: "serve debug handlers on a separate localhost-only listener and never serve http.DefaultServeMux",
+			},
+		)
 	}
 	return findings, nil
 }
