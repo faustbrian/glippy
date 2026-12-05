@@ -231,6 +231,8 @@ rule duplicate-build-constraint: warn (profile strict)
 rule duplicate-condition: warn (profile strict)
 rule duration-unit-suffix: warn (profile strict)
 rule elaborate-sleep: warn (profile strict)
+rule empty-critical-section: warn (profile strict)
+rule empty-spin-loop: warn (profile strict)
 rule error-not-last-result: warn (profile strict)
 rule errors-as-target: warn (profile strict)
 rule errors-is-arguments: warn (profile strict)
@@ -265,6 +267,7 @@ rule ineffective-bitwise-operation: warn (profile strict)
 rule ineffective-break: warn (profile strict)
 rule ineffective-copy: warn (profile strict)
 rule ineffective-recover: warn (profile strict)
+rule ineffective-sort-conversion: warn (profile strict)
 rule ineffective-url-query-mutation: warn (profile strict)
 rule ineffective-value-receiver-assignment: warn (profile strict)
 rule inefficient-io-string-write: warn (profile strict)
@@ -394,8 +397,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/184
-type errors: enabled rules eligible=5/184
+generated files: readable; writes refused; enabled rules eligible=0/187
+type errors: enabled rules eligible=5/187
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -454,7 +457,9 @@ rule duration-unit-suffix: warn (profile pedantic)
 rule elaborate-sleep: warn (profile pedantic)
 rule embedded-mutex: warn (profile pedantic)
 rule empty-branch: warn (profile pedantic)
+rule empty-critical-section: warn (profile pedantic)
 rule empty-deprecation-notice: warn (profile pedantic)
+rule empty-spin-loop: warn (profile pedantic)
 rule error-message-match: warn (profile pedantic)
 rule error-not-last-result: warn (profile pedantic)
 rule errors-as-target: warn (profile pedantic)
@@ -492,6 +497,7 @@ rule ineffective-bitwise-operation: warn (profile pedantic)
 rule ineffective-break: warn (profile pedantic)
 rule ineffective-copy: warn (profile pedantic)
 rule ineffective-recover: warn (profile pedantic)
+rule ineffective-sort-conversion: warn (profile pedantic)
 rule ineffective-url-query-mutation: warn (profile pedantic)
 rule ineffective-value-receiver-assignment: warn (profile pedantic)
 rule inefficient-io-string-write: warn (profile pedantic)
@@ -640,8 +646,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/212
-type errors: enabled rules eligible=5/212
+generated files: readable; writes refused; enabled rules eligible=0/215
+type errors: enabled rules eligible=5/215
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

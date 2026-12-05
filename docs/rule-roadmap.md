@@ -576,6 +576,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA3000 | none | not applicable | Go 1.15 made `os.Exit` in `TestMain` unnecessary, see [record](research/staticcheck-st1023-sa3000-coverage-2026-12-05.md) |
 | ST1015 | `default-case-position` | style | admitted, see [record](research/default-case-position-rule-admission-2026-12-05.md) |
 | ST1017 | `yoda-condition` | style | admitted, see [record](research/yoda-condition-rule-admission-2026-12-05.md) |
+| SA2001 | `empty-critical-section` | suspicious | admitted, see [record](research/empty-critical-section-rule-admission-2026-12-05.md) |
+| SA5002 | `empty-spin-loop` | suspicious | admitted, see [record](research/empty-spin-loop-rule-admission-2026-12-05.md) |
+| SA4029 | `ineffective-sort-conversion` | suspicious | admitted, see [record](research/ineffective-sort-conversion-rule-admission-2026-12-05.md) |
 | SA4016 | `ineffective-bitwise-operation` | suspicious | admitted, see [record](research/ineffective-bitwise-operation-rule-admission-2026-12-05.md) |
 | SA4025 | `literal-division-truncates-to-zero` | suspicious | admitted, see [record](research/literal-division-truncates-to-zero-rule-admission-2026-12-05.md) |
 | SA4026 | `constant-negative-zero` | suspicious | admitted, see [record](research/constant-negative-zero-rule-admission-2026-12-05.md) |

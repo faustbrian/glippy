@@ -54,7 +54,9 @@ duration-unit-suffix	default=warn	presets=style	tier=types	fixes=none
 elaborate-sleep	default=warn	presets=style	tier=types	fixes=safe
 embedded-mutex	default=warn	presets=pedantic	tier=types	fixes=none
 empty-branch	default=warn	presets=pedantic	tier=syntax	fixes=none
+empty-critical-section	default=warn	presets=suspicious	tier=types	fixes=none
 empty-deprecation-notice	default=warn	presets=pedantic	tier=syntax	fixes=none
+empty-spin-loop	default=warn	presets=suspicious	tier=types	fixes=none
 error-message-match	default=warn	presets=pedantic	tier=types	fixes=none
 error-not-last-result	default=warn	presets=style	tier=types	fixes=none
 errors-as-target	default=warn	presets=correctness	tier=types	fixes=none
@@ -96,6 +98,7 @@ ineffective-bitwise-operation	default=warn	presets=suspicious	tier=types	fixes=n
 ineffective-break	default=warn	presets=correctness	tier=syntax	fixes=suggestion
 ineffective-copy	default=warn	presets=suspicious	tier=syntax	fixes=none
 ineffective-recover	default=warn	presets=suspicious	tier=types	fixes=none
+ineffective-sort-conversion	default=warn	presets=suspicious	tier=types	fixes=suggestion
 ineffective-url-query-mutation	default=warn	presets=correctness	tier=types	fixes=none
 ineffective-value-receiver-assignment	default=warn	presets=suspicious	tier=types	fixes=none
 inefficient-io-string-write	default=warn	presets=performance	tier=types	fixes=none
