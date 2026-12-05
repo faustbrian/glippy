@@ -77,9 +77,11 @@ per run and the facts are shared by every package of the run. On a
 one-file package that imports `strings`, the focused benchmark
 `BenchmarkOddPairArgumentPackageAnalysis` takes about 1.6 seconds against
 0.6 seconds for a rule without dependency syntax, nearly all of it loading
-the standard library's syntax; `printf-arguments` in the default preset
-already loads dependency syntax for its own facts, so profiles that enable
-both pay that cost once.
+the standard library's syntax. No curated profile rule loads dependency
+syntax, so enabling this one loads every dependency's syntax for the whole
+run: those files count against the 20,000-file and 256 MiB load limits,
+and incremental session reload is turned off. That cost is why the rule
+stays out of every profile.
 
 A native rule that needs dependency syntax made the in-process run of
 dependency-fact analyzers reject the run: reloading the analyzer's roots
@@ -94,17 +96,26 @@ rules.
 
 ## Preset
 
-The rule joins the `suspicious` preset with the correctness and suspicious
-categories. The call panics, but adding a rule to the default preset is an
-adoption-affecting change under the compatibility policy, so like the other
-correctness ports in this queue it starts in `suspicious`, which the
-`strict` and `pedantic` profiles enable.
+The rule joins the opt-in `restriction` preset with the correctness and
+suspicious categories, like `unused-interface-or-generic` and
+`unreachable-from-main`, which also load dependency syntax. The call
+panics, but no profile enables it, because the dependency syntax it needs
+would raise every run's load cost and disable incremental reload; teams
+enable it by ID.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
 The rule is a package rule on types. It reports only in target files, skips
 generated files and packages with type errors, supports Go 1.25 and later,
 and honors ordinary suppressions.
+
+## Message
+
+The message differs from Staticcheck's. Staticcheck says `argument "x" is
+expected to have even number of elements, but has 3 elements`; Glippy
+names the callee, as in `argument "oldnew" of strings.NewReplacer needs an
+even number of elements, but has 3`, so a finding reads on its own without
+the call.
 
 ## Fix
 
@@ -121,6 +132,5 @@ committed code that has run.
 
 ## Compatibility
 
-This is a new rule in the `suspicious` preset. It does not change the
-`default` preset or the `default` or `recommended` profiles, so it is a minor
-change. The `strict` and `pedantic` profiles now include it.
+This is a new opt-in rule in the `restriction` preset. No preset or profile
+that is enabled by default changes, so it is a minor change.

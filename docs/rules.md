@@ -133,7 +133,6 @@ whole group. The `recommended` profile enables some of its rules.
 | [`non-octal-file-mode`](lint-rules.md#non-octal-file-mode) | `strict`, `pedantic` | suggestion | detects decimal file modes that look unintentionally non-octal |
 | [`non-strict-sort-comparator`](lint-rules.md#non-strict-sort-comparator) | `strict`, `pedantic` | none | detects sort less functions that compare with <= or >= |
 | [`numcpu-parallelism`](lint-rules.md#numcpu-parallelism) | `strict`, `pedantic` | none | detects runtime.NumCPU results that size worker pools, buffers, loops, or GOMAXPROCS |
-| [`odd-pair-argument`](lint-rules.md#odd-pair-argument) | `strict`, `pedantic` | none | detects odd-length slices passed to parameters that must hold pairs |
 | [`overwritten-error`](lint-rules.md#overwritten-error) | `recommended`, `strict`, `pedantic` | none | detects error values overwritten before they are observed |
 | [`overwritten-parameter`](lint-rules.md#overwritten-parameter) | `strict`, `pedantic` | none | detects parameters overwritten before their argument is used |
 | [`partially-typed-const-group`](lint-rules.md#partially-typed-const-group) | `strict`, `pedantic` | suggestion | detects constant groups in which only the first constant has an explicit type |
@@ -303,6 +302,7 @@ rule by its ID in `[lint.rules]`.
 | [`missing-enum-map-key`](lint-rules.md#missing-enum-map-key) | none | none | detects map literals keyed by an enum that omit some members |
 | [`missing-enum-switch-case`](lint-rules.md#missing-enum-switch-case) | none | none | detects switch statements that do not name every member of an enum |
 | [`missing-sum-type-case`](lint-rules.md#missing-sum-type-case) | none | none | detects type switches that do not name every variant of a sealed sum type |
+| [`odd-pair-argument`](lint-rules.md#odd-pair-argument) | none | none | detects odd-length slices passed to parameters that must hold pairs |
 | [`process-exit`](lint-rules.md#process-exit) | none | none | forbids direct process termination through os and log APIs |
 | [`static-worker-pool`](lint-rules.md#static-worker-pool) | none | none | detects fixed pools of worker goroutines that pull from a shared channel |
 | [`test-pairing`](lint-rules.md#test-pairing) | none | none | requires each source file with functions to have a test file of the same name |

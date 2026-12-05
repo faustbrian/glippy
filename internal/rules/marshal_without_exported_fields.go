@@ -174,6 +174,15 @@ func marshalCodecCall(info *types.Info, call *ast.CallExpr) (marshalCodec, bool)
 	if !ok {
 		return marshalCodec{}, false
 	}
+	// A method expression, such as (*json.Encoder).Encode(enc, v), passes
+	// the receiver as its first argument.
+	if selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
+		if selection := info.Selections[selector];
+			selection != nil && selection.Kind() == types.MethodExpr {
+			encode.argument++
+			decode.argument++
+		}
+	}
 	switch named.Obj().Name() + "." + function.Name() {
 	case "Encoder.Encode":
 		encode.name = format + ".Encoder.Encode"

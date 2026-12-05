@@ -25,7 +25,7 @@ func (oddPairArgumentRule) Metadata() Metadata {
 		Summary: "detects odd-length slices passed to parameters that must hold pairs",
 		Documentation: "Some functions take a slice of alternating keys and values, such as strings.NewReplacer's old and new strings, and panic when the slice has an odd number of elements. The rule learns which parameters need pairs from functions that panic when len(p)%2 != 0 on every path, or that pass the parameter on to such a function, in the analyzed packages and their dependencies, then reports calls whose argument has a statically known odd length. Staticcheck reports the same mistake as SA5012.",
 		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetSuspicious},
+		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		RequiresDependencySyntax: true,
@@ -447,6 +447,22 @@ func pairReassigned(info *types.Info, body ast.Node) map[*types.Var]bool {
 				}
 			case *ast.UnaryExpr:
 				if node.Op == token.AND {
+					mark(node.X)
+				}
+			case *ast.SelectorExpr:
+				// A pointer-receiver method called on an addressable
+				// value takes its address implicitly.
+				selection := info.Selections[node]
+				if selection == nil || selection.Kind() != types.MethodVal {
+					return true
+				}
+				signature, ok := selection.Obj().Type().(*types.Signature)
+				if !ok || signature.Recv() == nil {
+					return true
+				}
+				_, pointerReceiver := signature.Recv().Type().Underlying().(*types.Pointer)
+				_, pointerValue := selection.Recv().Underlying().(*types.Pointer)
+				if pointerReceiver && !pointerValue {
 					mark(node.X)
 				}
 			}

@@ -128,6 +128,9 @@ func use[T any](value T, w io.Writer) {
 	json.Marshal(generic[int]{}) //@ diag instantiated generic struct
 	json.NewEncoder(w).Encode(&hidden{}) //@ diag
 	xml.NewEncoder(w).Encode(struct{}{})
+	(*json.Encoder).Encode(json.NewEncoder(w), hidden{}) //@ diag method expression
+	(*json.Decoder).Decode(json.NewDecoder(nil), &generic[int]{}) //@ diag method expression decode
+	(*xml.Encoder).Encode(xml.NewEncoder(w), struct{ X int }{})
 	json.Valid(nil)
 }
 `
@@ -148,6 +151,9 @@ func use[T any](value T, w io.Writer) {
 		message !=
 			"struct type generic[int] has no exported fields and no MarshalJSON or MarshalText method, so json.Marshal encodes none of its contents | generic[int]{}" {
 		t.Fatalf("generic message = %q", message)
+	}
+	if message := messages["pkg.go:34"]; !strings.HasPrefix(message, "struct type hidden ") {
+		t.Fatalf("method expression message = %q", message)
 	}
 }
 

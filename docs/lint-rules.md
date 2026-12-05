@@ -9802,7 +9802,7 @@ parameter on to such a function, in the analyzed packages and their dependencies
 whose argument has a statically known odd length. Staticcheck reports the same mistake as SA5012.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `restriction`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: none

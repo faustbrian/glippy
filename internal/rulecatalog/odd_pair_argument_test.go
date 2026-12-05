@@ -83,6 +83,9 @@ func use(log pairs.Logger, k keyed, extra []any) {
 	addressed := []any{"a"}
 	use2(&addressed)
 	log.With(addressed...)
+	grownByMethod := fields{"a"}
+	grownByMethod.add(1)
+	log.With(grownByMethod...)
 	fixed := [3]any{}
 	log.With(fixed[1:]...)
 	log.With(fixed[:]...) //@ diag array slice
@@ -93,6 +96,10 @@ func use(log pairs.Logger, k keyed, extra []any) {
 }
 
 func use2(*[]any) {}
+
+type fields []any
+
+func (f *fields) add(value any) { *f = append(*f, value) }
 
 func pair() []any { return nil }
 `,
@@ -226,7 +233,7 @@ func TestOddPairArgumentMetadata(t *testing.T) {
 	metadata, found := registry.Metadata("odd-pair-argument")
 	if !found ||
 		metadata.DefaultSeverity != rules.SeverityWarn ||
-		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetSuspicious}) ||
+		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetRestriction}) ||
 		metadata.Requirement != rules.RequireTypes ||
 		!metadata.RequiresDependencySyntax ||
 		len(metadata.NodeInterests) != 0 ||

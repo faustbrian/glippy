@@ -111,6 +111,7 @@ func loadPackageFactRoots(
 	ctx context.Context,
 	options PackageLoadOptions,
 	retainedSources PackageSourceSet,
+	rootFiles map[string]string,
 ) (PackageLoadResult, PackageLoadOptions, error) {
 	rootOptions := clonePackageLoadOptions(options)
 	rootOptions.Requirement = rules.RequireTypes
@@ -131,7 +132,7 @@ func loadPackageFactRoots(
 	if options.LoadDependencySyntax {
 		// A native rule that needs dependency syntax made the first load keep
 		// every dependency's sources too; the roots must still match.
-		retainedRoots, err = packageSourceSubset(retainedSources, loaded.Sources.paths)
+		retainedRoots, err = packageSourceSubset(retainedSources, loaded.Sources, rootFiles)
 		if err != nil {
 			return PackageLoadResult{}, PackageLoadOptions{}, err
 		}
@@ -142,9 +143,23 @@ func loadPackageFactRoots(
 	return loaded, rootOptions, nil
 }
 
-// packageSourceSubset returns the retained sources at the given paths, failing
-// when the retained set lacks one of them.
-func packageSourceSubset(retained PackageSourceSet, paths []string) (PackageSourceSet, error) {
+// packageSourceSubset returns the retained sources at the reloaded paths,
+// failing when the retained set lacks one of them or when the reload lacks a
+// first-load root file.
+func packageSourceSubset(
+	retained PackageSourceSet,
+	reloaded PackageSourceSet,
+	rootFiles map[string]string,
+) (PackageSourceSet, error) {
+	for path := range rootFiles {
+		if _, found := reloaded.files[path]; !found {
+			return PackageSourceSet{}, fmt.Errorf(
+				"reloaded package fact roots lack source %q",
+				path,
+			)
+		}
+	}
+	paths := reloaded.paths
 	subset := PackageSourceSet{
 		paths: slices.Clone(paths),
 		files: make(map[string]*source.File, len(paths)),
