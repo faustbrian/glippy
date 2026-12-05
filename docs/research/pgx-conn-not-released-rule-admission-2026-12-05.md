@@ -3,9 +3,14 @@
 ## Decision
 
 Admit `pgx-conn-not-released` to the default `correctness` preset at
-warning severity. The control-flow rule tracks a `*pgxpool.Conn` from a
-direct `pgxpool.Pool.Acquire` call and reports when a normally returning
-path reaches neither `Release` nor `Hijack` nor an ownership transfer.
+warning severity, as a preventive rule: every report is a path on which
+an acquired pool connection is still checked out when the function
+returns normally, which is a leak by construction. The control-flow rule
+tracks the `*pgxpool.Conn` returned by a method named `Acquire` declared
+on `pgxpool.Pool`, including one promoted through an embedded pool, or
+by a function in the same package whose every return passes on such an
+`Acquire` result or `nil`. It reports when a normally returning path
+reaches neither `Release` nor `Hijack` nor an ownership hand-off.
 Generated files and ill-typed packages are excluded, and no fix is
 offered.
 
@@ -26,33 +31,43 @@ the default vet catalog accept the omission.
 ## Contract
 
 Candidates are a single-call assignment or one-spec initialized `var`
-declaration of any call returning `(*pgxpool.Conn, error)`, followed
-optionally by a conventional returning `err != nil` guard. That covers
-`pgxpool.Pool.Acquire`, methods promoted from an embedded pool, and
-application wrappers around `Acquire`; a function with that result is
-assumed to hand the caller a connection it must release. `AcquireFunc`
-releases for the caller and `AcquireAllIdle` returns a slice, so
-neither is a candidate. A direct or deferred `Release` or `Hijack` on
-the connection variable discharges the obligation, as do returning,
-storing or capturing the connection, returning the `conn.Release`
-method value for the caller to run, a selected helper whose summary
-guarantees `Release` or `Hijack`, and a helper outside the selected
-modules. Parameter-effect summaries treat `Release` and `Hijack` on a
-`pgxpool.Conn` parameter, or declared on an interface the parameter is
-held as, as closing it, so a local helper that releases is not reported
-as a borrow.
+declaration of such an `Acquire` call or same-package wrapper. Getters
+that return a connection the caller does not own, such as a
+`session.Conn()` method returning a stored connection, are not
+candidates, and neither are wrappers in other packages, `AcquireFunc`,
+which releases for the caller, or `AcquireAllIdle`, which returns a
+slice.
+
+These discharge the obligation on a path: a direct or deferred `Release`
+or `Hijack` on the connection variable; the edge on which the acquire
+error, unchanged since the call, is non-nil, whatever the guard's shape;
+returning, storing or capturing the connection; returning the
+`conn.Release` method value for the caller to run; a selected helper
+whose summary guarantees the release; and a helper outside the selected
+modules.
+
+Helper summaries record a release as its own effect kind,
+`ParameterEffectRelease`, which only this rule accepts, so the generic
+`resource-not-closed` and `resource-used-after-close` rules are
+unchanged. The kind is recorded for `Release` with the signature `func()`
+and `Hijack` with the signature `func() *pgx.Conn`, when the method is
+declared by pgxpool or on an interface that a pool connection is held
+as.
 
 ## Fixture
 
 `internal/rulecatalog/pgx_lifecycle_test.go` uses the stub pgx v5 module.
 Positives cover a connection never released, one released on only one
-branch, and one passed to a selected helper that only borrows it. Near
-Wrappers returning `(*pgxpool.Conn, error)` from a local function and a
-local method are positives too. Near misses cover `defer conn.Release()`, `Hijack`, a selected helper that
-releases, returning the connection, returning `conn.Release` as a
-cleanup function, a helper that releases through a local interface, and
-a local function returning `*pgxpool.Conn` without
-an error, which looks the connection up rather than acquiring it.
+branch, one passed to a selected helper that only borrows it, one from a
+same-package wrapper around `Acquire`, and one from an `Acquire`
+promoted through an embedded pool. Near misses cover `defer
+conn.Release()`, `Hijack`, selected helpers that release or hijack, a
+helper that releases through a local interface, a connection from a call
+through a function value, returning the connection, returning
+`conn.Release` as a cleanup function, a `session.Conn()` getter, a
+function that only returns `nil`, an `Acquire` method on a type that is
+not a pgxpool pool, and a function returning `*pgxpool.Conn` without an
+error.
 
 ## False-Positive Boundary
 
@@ -65,26 +80,19 @@ is likewise treated as a transfer.
 
 A read-only run with this rule and `pgx-rows-not-closed` enabled covered
 every module under `~/Developer/mono/apps` at `ae64a43e27` and every
-`~/Developer/golib` `go-*` module. Six modules in `go-scim`,
-`go-passkey` and `go-identity` fail to load for unrelated dependency
-reasons and were not analyzed.
-
-The first runs reported two findings, both false positives, and the
-contract above now handles both:
-
-| Location | Classification |
-| --- | --- |
-| `checkout/internal/platform/runtimeschema/runtime.go:127` | Returns `connection.Release` as the caller's cleanup function. Returning the method value now transfers ownership. |
-| `postal/internal/legacyimport/adapter/postgres/preflight.go:169` | Passes the connection to `acquireVerifiedConnection`, which releases it through a local `acquiredConnection` interface. Helper summaries now treat `Release` declared on an interface as releasing. |
-
-The final run reports no findings. Mono and golib acquire pooled
-connections in few places, and those release them.
+`~/Developer/golib` `go-*` module, with six modules unloadable as in
+earlier runs. Earlier versions reported two false positives, which the
+contract now handles: checkout's `runtimeschema/runtime.go:127` returns
+`connection.Release` as the caller's cleanup function, and postal's
+`preflight.go:169` releases through a local `acquiredConnection`
+interface in a helper. The final run reports no findings.
 
 ## Preset
 
-`correctness`. A connection leak shrinks the pool for the life of the process,
-and the final hit run reports nothing across mono and golib. Mono's
-policy sets `presets = []` and does not select this rule, so its gate is
+`correctness`, as a preventive rule. Every possible report is a
+connection checked out at a normal return, which is a leak by
+construction, and the hit run produces no false positives. Mono's policy
+sets `presets = []` and does not select this rule, so its gate is
 unchanged until the policy opts in.
 
 ## Compatibility

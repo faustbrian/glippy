@@ -408,6 +408,12 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					if summary.Always {
 						effect |= summary.Kinds
 						guaranteed |= summary.GuaranteedKinds
+					} else if summary.Kinds != 0 {
+						// The callee ends the value on some paths but not
+						// others; forwarding it is neither a proven borrow
+						// nor a guaranteed effect.
+						ambiguous = true
+						return false
 					}
 				}
 				for index, argument := range current.Args {
@@ -440,6 +446,12 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					if summary.Always {
 						effect |= summary.Kinds
 						guaranteed |= summary.GuaranteedKinds
+					} else if summary.Kinds != 0 {
+						// The callee ends the value on some paths but not
+						// others; forwarding it is neither a proven borrow
+						// nor a guaranteed effect.
+						ambiguous = true
+						return false
 					}
 				}
 			case *ast.ReturnStmt:
@@ -585,7 +597,7 @@ func directParameterCompletion(
 		}
 	case "Release", "Hijack":
 		if len(call.Args) == 0 && releasesPooledConnection(function) {
-			return rules.ParameterEffectClose
+			return rules.ParameterEffectRelease
 		}
 	case "Commit", "Rollback":
 		if function.Pkg() != nil &&
@@ -597,13 +609,26 @@ func directParameterCompletion(
 }
 
 // releasesPooledConnection reports whether a zero-argument Release or Hijack
-// method returns a pgxpool connection to its pool or takes it over. A method
+// method returns a pgxpool connection to its pool or takes it over. Release
+// must have the signature func() and Hijack func() *pgx.Conn; a method
 // declared on an interface counts too, because applications often hold an
-// acquired *pgxpool.Conn behind a narrower local interface.
+// acquired *pgxpool.Conn behind a narrower local interface. The effect is
+// its own kind, which only the pgx connection rule accepts.
 func releasesPooledConnection(function *types.Func) bool {
-	return function.Pkg() != nil &&
-		function.Pkg().Path() == "github.com/jackc/pgx/v5/pgxpool" ||
-		types.IsInterface(function.Signature().Recv().Type())
+	signature := function.Signature()
+	shape := signature.Params().Len() == 0 &&
+		(function.Name() == "Release" && signature.Results().Len() == 0 ||
+			function.Name() == "Hijack" &&
+				signature.Results().Len() == 1 &&
+				pgxConnPointer(signature.Results().At(0).Type()))
+	return shape &&
+		(function.Pkg() != nil &&
+			function.Pkg().Path() == "github.com/jackc/pgx/v5/pgxpool" ||
+			types.IsInterface(signature.Recv().Type()))
+}
+
+func pgxConnPointer(type_ types.Type) bool {
+	return types.TypeString(type_, nil) == "*github.com/jackc/pgx/v5.Conn"
 }
 
 func directEffectObject(info *types.Info, expression ast.Expr) types.Object {

@@ -10796,11 +10796,12 @@ detects acquired pgxpool connections left unreleased
 
 pgxpool.Pool.Acquire checks a connection out of the pool exclusively for the caller. The connection
 returns to the pool only when Conn.Release runs, so a path that returns without releasing it shrinks
-the pool for the life of the process and eventually makes every Acquire wait. This rule follows
-*pgxpool.Conn values returned with an error by Acquire or any wrapper through the shared
-control-flow graph and reports when a normally returning path reaches neither Release nor Hijack. A
-deferred Release covers every path, and returning the connection or passing it to a helper outside
-the selected modules transfers ownership.
+the pool for the life of the process and eventually makes every Acquire wait. This rule follows the
+*pgxpool.Conn returned by a pgxpool Acquire method, including a promoted one, or by a same-package
+function that only passes such a result on, through the shared control-flow graph and reports when a
+normally returning path reaches neither Release nor Hijack nor an ownership hand-off. A deferred
+Release covers every path, and returning the connection or its Release method value hands it to the
+caller.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -10825,9 +10826,12 @@ None.
 ### Known limitations
 
 - Candidates are identifier-backed local assignments or one-spec initialized local var declarations
-  of any call returning (*pgxpool.Conn, error), which covers pgxpool.Pool.Acquire and wrappers
-  around it; a function with that result is assumed to hand the caller a connection it must release.
-  AcquireFunc and AcquireAllIdle manage or return connections differently and are not candidates.
+  of a method named Acquire declared on pgxpool.Pool, including promoted methods, or of a
+  same-package function whose every return passes on such a result or nil; getters, wrappers in
+  other packages, AcquireFunc and AcquireAllIdle are not candidates.
+- Helper summaries record Release with the signature func() and Hijack with the signature func()
+  *pgx.Conn as a release when the method is declared by pgxpool or on an interface; the effect is a
+  separate kind that only this rule accepts.
 - A statically resolved helper in a selected local-source module that provably borrows the
   connection leaves the obligation open; helpers outside those modules, dynamic calls, and function
   literals that capture the connection transfer ownership conservatively.
@@ -10858,13 +10862,14 @@ return err
 
 detects pgx rows left open on a returning path
 
-pgx v5 Rows hold their connection until they are closed. Rows from a pool return the connection only
-when Close runs or Next returns false, so a path that returns early, for example on a Scan error
-inside the loop, keeps the connection checked out and eventually exhausts the pool. This rule
-follows locally acquired pgx.Rows through the shared control-flow graph and reports when a normally
-returning path reaches neither Close nor a false result from Next. A deferred Close covers every
-path, and passing the rows to pgx.CollectRows, pgx.ForEachRow or another helper outside the selected
-modules transfers ownership.
+pgx v5 Rows hold their connection until they are closed. pgx closes rows itself when Next returns
+false and when Scan or Values fails; otherwise a pool connection returns only when Close runs. A
+path that returns while the rows are still open, for example a validation error inside the loop
+after a successful Scan, keeps the connection checked out and eventually exhausts the pool. This
+rule follows locally acquired pgx.Rows through the shared control-flow graph and reports when a
+normally returning path reaches neither Close, nor a point at which pgx has closed the rows, nor an
+ownership hand-off. A deferred Close covers every path, and passing the rows to pgx.CollectRows,
+pgx.ForEachRow or another helper outside the selected modules transfers ownership.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -10891,8 +10896,15 @@ None.
 - Candidates are identifier-backed local assignments or one-spec initialized local var declarations
   whose call result has the exact type pgx.Rows; rows received as parameters, stored in fields, or
   held in containers are not tracked.
-- A false result from a direct rows.Next() or !rows.Next() condition on the same identifier
-  discharges the obligation; a Next result stored in a variable first does not.
+- A false Next result, from a direct rows.Next() call or a variable declared from one and never
+  reassigned, discharges the obligation, as does a non-nil error assigned from rows.Scan or
+  rows.Values in the statement directly before the condition and a non-nil acquisition error that
+  has not been reassigned since the query; conditions combined with &&, || and ! are followed.
+- Passing the rows together with the unchanged acquisition error to one call hands them off when the
+  callee's summary is unknown or closes or transfers the rows on some path; a known summary that
+  never closes them leaves the obligation open.
+- A break out of a Next loop leaves the rows open and reports here; unchecked-rows-error reports the
+  same shape when an Err check precedes Close on rows of a RETURNING query.
 - A statically resolved helper in a selected local-source module that provably borrows the rows
   leaves the obligation open; helpers outside those modules, dynamic calls, and function literals
   that capture the rows transfer ownership conservatively.
@@ -10907,6 +10919,7 @@ rows, err := pool.Query(ctx, query)
 if err != nil { return err }
 for rows.Next() {
 	if err := rows.Scan(&id); err != nil { return err }
+	if id < 0 { return errNegative }
 }
 return rows.Err()
 ```
@@ -10919,6 +10932,7 @@ if err != nil { return err }
 defer rows.Close()
 for rows.Next() {
 	if err := rows.Scan(&id); err != nil { return err }
+	if id < 0 { return errNegative }
 }
 return rows.Err()
 ```

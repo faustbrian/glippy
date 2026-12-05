@@ -3,35 +3,38 @@
 ## Decision
 
 Admit `pgx-rows-not-closed` to the default `correctness` preset at
-warning severity. The control-flow rule tracks a locally acquired value
-of the exact type `pgx.Rows` and reports when a normally returning path
-reaches neither `Close`, nor a false result from `Next` on the same
-identifier, nor an ownership transfer. Generated files and ill-typed
-packages are excluded, and no fix is offered.
+warning severity, as a preventive rule: every report is a path on which
+pgx rows are still open when the function returns normally, which keeps
+a connection checked out by construction. The control-flow rule tracks a
+locally acquired value of the exact type `pgx.Rows` and reports when a
+normally returning path reaches neither `Close`, nor a point at which pgx
+closes the rows itself, nor an ownership hand-off. Generated files and
+ill-typed packages are excluded, and no fix is offered.
 
 This is a new rule rather than an extension of `resource-not-closed`.
 That rule only treats `Close() error` methods as resources, it sits in
-the opt-in `suspicious` preset, and pgx rows need two pgx-specific
-discharges it does not have: `Next` returning false closes the rows,
-and a call that receives both the rows and the query error takes over
-the whole acquisition.
+the opt-in `suspicious` preset, and pgx rows need pgx-specific
+discharges it does not have.
 
 ## Defect And Sources
 
 The pgx v5 `Rows` documentation says rows must be closed before the
-underlying connection can be used again, that `Close` is safe to call
-more than once, and that `Next` closes the rows automatically when it
-returns false. Rows from a `pgxpool.Pool` keep their pooled connection
-checked out until then. A path that returns early, most often on a
-`Scan` error inside the loop, therefore keeps the connection out of the
-pool. Each leak removes one connection for the life of the process, and
-once the pool is empty every `Acquire` and every query waits until its
-context expires. On a single `pgx.Conn` the next statement fails with
-"conn busy" instead.
+underlying connection can be used again and that `Close` is safe to
+call more than once. pgx also closes rows itself: `Next` closes them
+when it returns false, and `Scan` and `Values` close them when they fail
+(`rows.go` in pgx v5, and `pgxpool/rows.go` for pool rows, which release
+the connection at the same points). Rows from a `pgxpool.Pool` keep their
+pooled connection checked out until one of these happens. A path that
+returns while the rows are still open, such as a validation error
+inside the loop after a successful `Scan`, keeps the connection out of
+the pool. Each leak removes one connection for the life of the process,
+and once the pool is empty every `Acquire` and every query waits until
+its context expires. On a single `pgx.Conn` the next statement fails
+with "conn busy" instead.
 
 golangci-lint's `sqlclosecheck` covers this class for `database/sql`
-and pgx, but it is not part of our lint floor, and it only checks that
-a `Close` call exists rather than that every path reaches one. The
+and pgx, but it is not part of our lint floor, and it only checks that a
+`Close` call exists rather than that every path reaches one. The
 compiler and the default vet catalog have no equivalent.
 
 ## Contract
@@ -39,49 +42,76 @@ compiler and the default vet catalog have no equivalent.
 Candidates come from a single-call assignment or a one-spec initialized
 `var` declaration whose call result has the exact type `pgx.Rows`, so
 both `Query` on any pgx or pgxpool receiver and local helpers returning
-`pgx.Rows` start an obligation. The obligation starts after a
-conventional `err != nil` guard that returns. When the acquisition is
-the last statement of an `if` or `else` branch, the statements after the
-`if` statement follow it, so a query made in each branch shares the
-guard written after the branches.
+`pgx.Rows` start an obligation. When the acquisition is the last
+statement of an `if` or `else` branch, the statements after the `if`
+statement follow it, so a query made in each branch shares the guard
+written after the branches.
 
-These discharge the obligation on a path: a direct or deferred
-`Close()` on the rows variable, including when the variable is declared
-with a narrower local interface, because the value still dispatches to
-pgx; the false edge of a `rows.Next()` or `!rows.Next()`
-condition, because pgx closes the rows itself; a selected-module helper
-whose effect summary guarantees `Close`; returning, storing or capturing
-the rows; passing the rows to a helper outside the selected modules,
-which covers `pgx.CollectRows`, `pgx.CollectOneRow`, `pgx.ForEachRow`
-and the other collectors; and passing the rows together with the
-acquisition's error to one call, which hands the callee the decision
-whether a failed query needs closing. A `break` out of a `Next` loop
-does not discharge, since the rows stay open.
+These discharge the obligation on a path:
+
+- a direct or deferred `Close()` on the rows variable, including when
+  the variable is declared with a narrower local interface, because the
+  value still dispatches to pgx;
+- the edge on which the acquisition's error, unchanged since the query,
+  is non-nil, whatever the guard's shape (`return`, `continue`, `break`
+  or `goto`) and whatever statements come between the query and the
+  guard; conjunctions, disjunctions and negations in the condition are
+  followed;
+- the edge on which a direct `rows.Next()`, or a variable declared from
+  it and never reassigned, is false;
+- the edge on which an error assigned from `rows.Scan` or `rows.Values`
+  in the statement directly before the condition, including an `if`
+  initializer, is non-nil;
+- a selected-module helper whose effect summary guarantees `Close`;
+  returning, storing or capturing the rows; and passing the rows to a
+  helper outside the selected modules, which covers `pgx.CollectRows`,
+  `pgx.CollectOneRow`, `pgx.ForEachRow` and the other collectors;
+- passing the rows together with the still-unchanged acquisition error
+  to one call, when the callee's summary is unknown or closes or
+  transfers the rows on some path. A callee whose summary is known and
+  never closes the rows only borrows them, and the obligation stays.
+
+A `break` out of a `Next` loop does not discharge, since the rows stay
+open. `unchecked-rows-error` reports the same `break` shape when the rows
+come from a `RETURNING` query and `Err` is checked before `Close`; the
+two rules describe different consequences of one missing `Close`.
+
+The rule surfaced one gap in the shared parameter-effect summaries: a
+helper that forwarded a parameter to a callee that closes it on some
+paths but not all was summarized as a proven borrow. Such a forward is
+now an unknown summary, which every lifecycle rule treats
+conservatively, and the effect fact schema version moved to 19.
 
 ## Fixture
 
 `internal/rulecatalog/pgx_lifecycle_test.go` uses a stub pgx v5 module.
-Positives cover a `Scan` error returning from inside the loop, a `break`
-out of the loop, rows that are never read, rows passed to a selected
-helper that only borrows them, and a query in each branch of an
-`if`/`else` without a later close. Near misses cover `defer
-rows.Close()`, a loop drained to completion, a single-row `!rows.Next()`
-read followed by `Close`, `pgx.CollectRows`, `pgx.ForEachRow`, a
-selected helper that closes the rows, returning the rows, a shared guard
-after an `if`/`else if`/`else` chain followed by a deferred close, a
-helper that receives the rows and the query error, rows held in a
-variable of a narrower local interface and closed through it, and a
-local type with `Next` and `Close` methods. Further fixtures pin metadata, generated
-files and a `database/sql`-only package.
+Positives cover a non-`Scan` early return after a successful `Scan`, rows
+and their error handed to a helper whose summary never closes them, a
+`err == nil && ready` guard whose false branch returns with the rows
+open, a
+`break` out of the loop, rows that are never read, rows passed to a
+selected helper that only borrows them, and a query in each branch of an
+`if`/`else` without a later close. Near misses cover a `Scan` error
+returned from inside the loop, a `Values` error assigned before its
+guard, a stored `Next` result, an error guard that continues a loop, a
+guard after an intervening call, a method reader that reassigns the
+error in the same statement, a helper that forwards the rows to a
+maybe-closing helper, `defer rows.Close()`, a loop drained to
+completion, a single-row `!rows.Next()` read followed by `Close`,
+`pgx.CollectRows`, `pgx.ForEachRow`, a selected helper that closes the
+rows, returning the rows, a shared guard after an `if`/`else if`/`else`
+chain, rows held in a narrower local interface, and a local type with
+`Next` and `Close` methods. Further fixtures pin metadata, generated
+files and a `database/sql`-only package. Each discharge was checked by
+removing it and seeing a fixture fail.
 
 ## False-Positive Boundary
 
-A `Next` result stored in a variable before it is tested does not
-discharge, because the rule only reads direct conditions. Rows stored in
-a struct field transfer ownership conservatively, which favors missed
-leaks over noise. A helper that iterates borrowed rows to completion but
-does not close them is reported at the caller, because the summary sees
-no `Close`.
+The rule is designed so that a report is a real leak. Its remaining
+imprecision runs the other way: rows stored in a struct field, captured
+by a closure, or passed to a helper outside the selected modules
+transfer ownership conservatively and are not followed, so leaks through
+them are false negatives.
 
 ## Hit Run
 
@@ -91,35 +121,29 @@ every `~/Developer/golib` `go-*` module. Six modules in `go-scim`,
 `go-passkey` and `go-identity` fail to load for unrelated dependency
 reasons and were not analyzed.
 
-The first run reported 31 rows findings, none of them a leak. They fell
-into three shapes, and the contract above now handles each one:
+The first run reported 31 findings, none of them a leak, and each shape
+is now handled by the contract above:
 
-- A query made in each branch of an `if`/`else` with one error guard
-  after the branches: 16 findings in mono postal's `legacyimport`
-  adapters and go-organization's `dynamic_role.go`. The guard after the
-  branches now applies.
-- Rows passed together with the query error to a reader helper that
-  closes them only when the error is nil: 14 findings in go-scim's
-  `managed_connection_deletion_*` stores and go-organization's
-  `provider_role_grants_write.go`. That hand-off now transfers
-  ownership.
-- Rows held in a narrower local interface (`pgxRows`) and closed
-  through it: part of the postal findings. `Close` on the variable now
-  counts regardless of the declaring package.
+- a query in each branch of an `if`/`else` with one error guard after
+  the branches (mono postal's `legacyimport` adapters, go-organization's
+  `dynamic_role.go`);
+- rows passed with the query error to a reader helper that closes them
+  only when the error is nil, directly or through a second helper
+  (go-scim's `managed_connection_deletion_*` stores, go-organization's
+  `provider_role_grants_write.go`);
+- rows held in a narrower local interface and closed through it (mono
+  postal);
+- a stored `Next` result (go-identity's `work.go`).
 
-The final run reports one finding:
-
-| Location | Classification |
-| --- | --- |
-| `go-identity/postgres/work.go:223` at `fbf8a038` | False positive. `first := native.Next()` stores the result before testing it, and `!first` means pgx already closed the rows. A stored `Next` result is a documented limitation. |
+The final run reports no findings.
 
 ## Preset
 
-`correctness`. A rows leak exhausts the pool and stalls every request, the
-contract reaches the idiomatic shapes without noise, and the final hit
-run has one false positive across all of mono and golib. Mono's policy
-sets `presets = []` and does not select this rule, so its gate is
-unchanged until the policy opts in.
+`correctness`, as a preventive rule. Every possible report is a path on
+which the rows are open at a normal return, which is a leak by
+construction, and the hit run over all of mono and golib produces no
+false positives. Mono's policy sets `presets = []` and does not select
+this rule, so its gate is unchanged until the policy opts in.
 
 ## Compatibility
 
@@ -127,16 +151,17 @@ This is a new rule in the default `correctness` preset, so it can add
 findings to code that passed before and ships in a minor release, never
 a patch. Code that reports adds `defer rows.Close()` after the query
 guard, collects with `pgx.CollectRows`, or suppresses a deliberate
-hand-off with `//glippy:ignore pgx-rows-not-closed`.
+hand-off with `//glippy:ignore pgx-rows-not-closed`. The
+parameter-effect change can only remove findings from other lifecycle
+rules.
 
 ## Cost
 
 One candidate pass over the function's statements, one parent map for
-`if` branches, and the shared obligation walk per candidate. No SSA.
+`if` branches, one assignment scan for the acquisition error and stored
+`Next` results, and the shared obligation walk per candidate. No SSA.
 
 ## Revisit Triggers
 
-Recognize a stored `Next` result if the go-identity cursor shape recurs.
-Teach parameter-effect summaries that a helper which closes the rows on
-every path where its error parameter is nil completes the obligation,
-which would make the rows-plus-error hand-off unnecessary.
+Follow rows stored in owning structs if dogfood shows leaks through that
+shape.

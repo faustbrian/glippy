@@ -39,6 +39,7 @@ type Rows interface {
 	Err() error
 	Next() bool
 	Scan(...any) error
+	Values() ([]any, error)
 }
 
 type TxOptions struct{}
@@ -628,16 +629,121 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func scanReturn(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
-	scanRows, err := pool.Query(ctx, "SELECT id FROM t")
+var errNegative = errors.New("negative")
+
+func earlyExit(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	exitRows, err := pool.Query(ctx, "SELECT id FROM t")
 	if err != nil { return nil, err }
 	var ids []int
-	for scanRows.Next() {
+	for exitRows.Next() {
 		var id int
-		if err := scanRows.Scan(&id); err != nil { return nil, err }
+		if err := exitRows.Scan(&id); err != nil { return nil, err }
+		if id < 0 { return nil, errNegative }
 		ids = append(ids, id)
 	}
-	return ids, scanRows.Err()
+	return ids, exitRows.Err()
+}
+
+func readAll(rows pgx.Rows, err error) error { return err }
+
+func handedToReader(ctx context.Context, pool *pgxpool.Pool) error {
+	readerRows, err := pool.Query(ctx, "SELECT id FROM t")
+	return readAll(readerRows, err)
+}
+
+func scanReturn(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "SELECT id FROM t")
+	if err != nil { return nil, err }
+	var ids []int
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil { return nil, err }
+		var values []any
+		values, err = rows.Values()
+		if err != nil { return nil, err }
+		_ = values
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func storedNext(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	rows, err := pool.Query(ctx, "SELECT id FROM t")
+	if err != nil { return false, err }
+	first := rows.Next()
+	if !first { return false, rows.Err() }
+	rows.Close()
+	return true, nil
+}
+
+func guardInLoop(ctx context.Context, pool *pgxpool.Pool, ids []int) {
+	for range ids {
+		rows, err := pool.Query(ctx, "SELECT id FROM t")
+		if err != nil { continue }
+		rows.Close()
+	}
+}
+
+type reader struct{}
+
+func (reader) read(rows pgx.Rows, err error) (bool, error) {
+	if err != nil { return false, err }
+	defer rows.Close()
+	return rows.Next(), nil
+}
+
+func readerReassigns(ctx context.Context, pool *pgxpool.Pool, r reader) error {
+	rows, err := pool.Query(ctx, "SELECT id FROM t")
+	_, err = r.read(rows, err)
+	return err
+}
+
+func readSingle(rows pgx.Rows, err error) error {
+	if err != nil { return err }
+	defer rows.Close()
+	return nil
+}
+
+func forward(rows pgx.Rows, err error) error { return readSingle(rows, err) }
+
+func chained(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, "SELECT id FROM t")
+	return forward(rows, err)
+}
+
+var errDone = errors.New("done")
+
+func guardVariants(ctx context.Context, pool *pgxpool.Pool, ready bool) error {
+	rows, err := pool.Query(ctx, "SELECT 1")
+	observe(err)
+	if nil != err { return err }
+	if err == errDone { rows.Close(); return nil }
+	rows.Close()
+	other, otherErr := pool.Query(ctx, "SELECT 2")
+	if otherErr == nil || ready {
+		if other != nil { other.Close() }
+		return nil
+	}
+	return otherErr
+}
+
+func conjunction(ctx context.Context, pool *pgxpool.Pool, ready bool) error {
+	conjunctionRows, err := pool.Query(ctx, "SELECT 1")
+	if err == nil && ready {
+		conjunctionRows.Close()
+		return nil
+	}
+	return err
+}
+
+func observe(error) {}
+
+func guardAfterStatements(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, "SELECT id FROM t")
+	observe(err)
+	if err != nil { return err }
+	rows.Close()
+	return nil
 }
 
 func breakOut(ctx context.Context, conn *pgx.Conn) error {
@@ -784,7 +890,14 @@ func ReadRows(rows pgx.Rows, err error) error {
 		result,
 		"pgx-rows-not-closed",
 		"rows-not-closed",
-		[]string{"scanRows", "breakRows", "unreadRows", "borrowedRows"},
+		[]string{
+			"exitRows",
+			"readerRows",
+			"conjunctionRows",
+			"breakRows",
+			"unreadRows",
+			"borrowedRows",
+		},
 	)
 }
 
@@ -850,6 +963,13 @@ func releaseHandedBack(ctx context.Context, pool *pgxpool.Pool) (*pgx.Conn, func
 	return conn.Conn(), conn.Release, nil
 }
 
+func hijackedByHelper(ctx context.Context, pool *pgxpool.Pool) error {
+	conn, err := pool.Acquire(ctx)
+	if err != nil { return err }
+	_ = helper.HijackConn(conn)
+	return nil
+}
+
 func releasedThroughInterface(ctx context.Context, pool *pgxpool.Pool) error {
 	conn, err := pool.Acquire(ctx)
 	if err != nil { return err }
@@ -863,21 +983,64 @@ func returned(ctx context.Context, pool *pgxpool.Pool) (*pgxpool.Conn, error) {
 	return conn, nil
 }
 
-func acquireLocal(context.Context) (*pgxpool.Conn, error) { return nil, nil }
+func acquireLocal(ctx context.Context, pool *pgxpool.Pool) (*pgxpool.Conn, error) {
+	if pool == nil { return nil, nil }
+	ready := func() bool { return true }
+	_ = ready()
+	conn, err := pool.Acquire(ctx)
+	if err != nil { return nil, err }
+	return conn, nil
+}
 
-func wrappedAcquire(ctx context.Context) error {
-	localConn, err := acquireLocal(ctx)
+func wrappedAcquire(ctx context.Context, pool *pgxpool.Pool) error {
+	localConn, err := acquireLocal(ctx, pool)
 	if err != nil { return err }
 	_, err = localConn.Exec(ctx, "SELECT 1")
+	return err
+}
+
+type embeddedPool struct{ *pgxpool.Pool }
+
+func promotedAcquire(ctx context.Context, pool embeddedPool) error {
+	promotedConn, err := pool.Acquire(ctx)
+	if err != nil { return err }
+	_, err = promotedConn.Exec(ctx, "SELECT 1")
+	return err
+}
+
+type session struct{ conn *pgxpool.Conn }
+
+func (s *session) Conn() (*pgxpool.Conn, error) { return s.conn, nil }
+
+func getter(ctx context.Context, s *session) error {
+	conn, err := s.Conn()
+	if err != nil { return err }
+	_, err = conn.Exec(ctx, "SELECT 1")
+	return err
+}
+
+func throughValue(ctx context.Context, acquire func(context.Context) (*pgxpool.Conn, error)) error {
+	conn, err := acquire(ctx)
+	if err != nil { return err }
+	_, err = conn.Exec(ctx, "SELECT 1")
+	return err
+}
+
+func nilOnly(context.Context) (*pgxpool.Conn, error) { return nil, nil }
+
+func fromNilOnly(ctx context.Context) error {
+	conn, err := nilOnly(ctx)
+	if err != nil { return err }
+	_, err = conn.Exec(ctx, "SELECT 1")
 	return err
 }
 
 type wrapperPool struct{}
 func (*wrapperPool) Acquire(context.Context) (*pgxpool.Conn, error) { return nil, nil }
 func wrappedPool(ctx context.Context, pool *wrapperPool) error {
-	wrapperConn, err := pool.Acquire(ctx)
+	conn, err := pool.Acquire(ctx)
 	if err != nil { return err }
-	_, err = wrapperConn.Exec(ctx, "SELECT 1")
+	_, err = conn.Exec(ctx, "SELECT 1")
 	return err
 }
 
@@ -895,11 +1058,16 @@ func notAcquired(ctx context.Context) error {
 			"sample/sample.go": input,
 			"helper/helper.go": `package helper
 
-import "github.com/jackc/pgx/v5/pgxpool"
+import (
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
 
 func BorrowConn(*pgxpool.Conn) {}
 
 func ReleaseConn(conn *pgxpool.Conn) { conn.Release() }
+
+func HijackConn(conn *pgxpool.Conn) *pgx.Conn { return conn.Hijack() }
 
 type Releaser interface{ Release() }
 
@@ -914,7 +1082,7 @@ func ReleaseThroughInterface(conn Releaser) { conn.Release() }
 		result,
 		"pgx-conn-not-released",
 		"connection-not-released",
-		[]string{"missingConn", "partialConn", "borrowedConn", "localConn", "wrapperConn"},
+		[]string{"missingConn", "partialConn", "borrowedConn", "localConn", "promotedConn"},
 	)
 }
 
