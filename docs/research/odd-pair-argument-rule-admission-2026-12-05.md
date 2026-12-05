@@ -109,7 +109,12 @@ No fix is offered: which element is missing or extra is not knowable.
 
 ## Frequency And Dogfood
 
-HITRUN
+A read-only run over the private application monorepo's Go modules at
+`ae64a43e27`, every module under the local `go-*` checkouts, and Glippy itself
+reported nothing, and Staticcheck v0.8.1 with `-checks SA5012 -tests=true`
+reported nothing on the same modules. The rule is preventive here; the
+defect it catches panics on first use, so it rarely survives into
+committed code that has run.
 
 ## Compatibility
 
