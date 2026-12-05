@@ -47,6 +47,7 @@ architecture, configuration breadth or default product model.
 | `internal/format/doc` | Layout document nodes and bounded deterministic rendering |
 | `internal/format` | Go syntax lowering, comment placement, output validation, and idempotency |
 | `internal/rules` | Native rule metadata, contexts, findings, options, and the built-in registry |
+| `internal/sqlscan` | PostgreSQL query text tokens, statements, clauses, and calls for SQL content rules |
 | `internal/analysis` | Tier scheduling; shared syntax, types, CFG, SSA, facts, and analyzer adapters |
 | `internal/contracts` | Strict project semantic contract parsing, canonical identity, and exact type-object resolution |
 | `internal/fix` | Fix selection, source identity, conflicts, edits, and validation transactions |
