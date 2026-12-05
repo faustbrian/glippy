@@ -30,19 +30,39 @@ calls and the checks from each rule's policy:
   are already base names and are not sources.
 - **Propagation.** Assignments, range statements, `+`, conversions,
   selectors, methods called on an untrusted value, and the string-building
-  functions of `fmt`, `strings`, `path`, `path/filepath`, and `net/url`. A
-  variable's taint at a use is that of its last assignment before the use in
-  source order, so `name = filepath.Base(name)` clears it.
+  functions of `fmt`, `strings`, `path`, `path/filepath`, and `net/url`.
+  Numeric and boolean values carry no taint, so neither do range keys over
+  a slice, array, string, or integer. An assignment takes effect at the end
+  of its statement, so `name = strings.TrimSpace(name)` reads the previous
+  value and keeps its taint. At a use, the variable carries the taint of
+  the last assignment whose block encloses the use, together with every
+  later assignment in a nested block that does not end in `return`, a
+  branch statement, or `panic`. So `name = filepath.Base(name)` clears it,
+  an assignment inside an `if` adds to it, and an assignment in an
+  early-return branch does not reach code after the branch. Loops are not
+  followed back to their start.
 - **Chain enders.** `filepath.Base` and `path.Base`, which drop every
-  directory, and `path.Clean` or `filepath.Clean` of a concatenation that
-  starts with a constant `/`, the `http.Dir` idiom, whose result cannot
-  climb above the root.
+  directory, and `path.Clean` or `filepath.Clean` of a concatenation whose
+  leading constant is exactly `/` or `\`, when the result, possibly through
+  `FromSlash` or `ToSlash`, is joined onto an untainted base: the
+  `http.Dir` idiom, whose cleaned result cannot climb above the root.
+  `Clean("/srv/files/"+name)` is reported, since a name such as
+  `../../etc/passwd` still climbs out of `/srv/files`, and so is a bare
+  `path.Clean("/"+name)` that is not joined onto a base, since it names a
+  file from the filesystem root. `Base` and the multipart names can still
+  be `..` or `.`, naming the base directory's parent or the base itself;
+  the rule accepts that, and a caller that must not touch them has to
+  reject those names.
 - **Checks.** A check counts when it sits in a condition, or its result is
   assigned to a variable that a condition reads: `filepath.IsLocal`,
-  `filepath.Localize`, `filepath.Rel`, `strings.Contains` with a constant
-  containing `..`, and `strings.HasPrefix` either with a constant starting
-  with `..` or on a value built by `Join`, `Clean`, `Rel`, `Abs`, or
-  `EvalSymlinks`. The checked variable and the variables it was built from
+  `filepath.Localize`, `fs.ValidPath`, `filepath.Base(name)` or
+  `path.Base(name)` compared with `==` or `!=` against the same `name`,
+  `strings.Contains` with a constant containing `..`, and
+  `strings.HasPrefix` on a value built by `Join`, `Clean`, `Rel`, `Abs`,
+  or `EvalSymlinks`. `filepath.Rel` alone is not a check, because it
+  returns a `../` path without an error for a target outside the base, and
+  `strings.HasPrefix` of an uncleaned name with a constant `..` is not one
+  either, because `a/../../x` passes it. The checked variable and the variables it was built from
   count as checked. `filepath.IsAbs` alone is not a check. An archive
   `Name` counts as checked when it is checked directly or flows into a
   checked variable; a tar `Linkname` needs a direct check, or a check on a
@@ -62,8 +82,9 @@ The finding is on the sink argument, with message key `request-path` or
 
 ## Near Misses
 
-Each has a fixture: names checked with `filepath.IsLocal`, `filepath.Rel`,
-or `strings.Contains(name, "..")`; a joined path checked with
+Each has a fixture: names checked with `filepath.IsLocal`, `fs.ValidPath`,
+`filepath.Base(name) != name`, `strings.Contains(name, "..")`, or
+`strings.HasPrefix` of a `filepath.Rel` result; a joined path checked with
 `strings.HasPrefix`; `filepath.Base` of the input, directly or by
 reassignment; `path.Clean("/"+name)`; `ServeFile` of the request path or a
 `PathValue` joined onto a base; a multipart upload's `Filename` and a
@@ -72,13 +93,22 @@ part's `FileName()`; a path opened through `os.Root`; `r.Method` and
 tar entries checked with `filepath.IsLocal`; a tar symlink whose
 `Linkname` is checked with `filepath.IsAbs` and whose resolved target is
 checked with `strings.HasPrefix`, as Glippy's release extraction does;
-entry names only collected; and test files.
+entry names only collected; integers and booleans parsed from the request
+and range keys over request values formatted into a path; a variable
+assigned from the request only inside an early-return branch; and test
+files.
 
 Positives added by the review: a name guarded only by `filepath.IsAbs`; a
 `strings.HasPrefix` on an uncleaned concatenation; a zip loop that skips
 only `__MACOSX` entries; a tar symlink whose resolved target is checked but
 whose `Linkname` is not checked with `IsAbs`; `ServeFile` of a query value
-and of the raw `r.URL.Path`; `os.Chown`; and `ioutil.WriteFile`.
+and of the raw `r.URL.Path`; `os.Chown`; and `ioutil.WriteFile`. The
+second review added: self-reassignments through `strings.TrimSpace`,
+`filepath.Join`, and `strings.TrimPrefix`, which must keep the taint;
+`filepath.Clean("/srv/files/"+name)` and a bare `path.Clean("/"+name)`; a
+name guarded only by `strings.HasPrefix(name, "..")`; a joined path whose
+only check is the error of `filepath.Rel`; and a variable assigned from the
+request inside an `if` that falls through to the file call.
 
 ## False-Positive Boundary
 
@@ -90,7 +120,9 @@ by the router's pattern. Each needs a suppression with the reason.
 
 False negatives: the analysis is flow-insensitive about checks, so a check
 anywhere in the function counts even when it does not guard the file call,
-and a reassignment inside a loop that runs after the use is not seen.
+and a reassignment later in a loop body that reaches the use on the next
+iteration is not seen. A `.` or `..` that survives `Base` or a multipart
+name is accepted.
 Values stored in struct fields, returned from other functions, or read
 through a request passed in a struct, a helper, or a context value are not
 followed, nor are router parameters such as gorilla `mux.Vars` and

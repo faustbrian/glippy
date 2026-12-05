@@ -10918,8 +10918,8 @@ detects file paths built from request input or archive entry names without a con
 A path taken from an HTTP request, or the name of a zip or tar entry, can contain .. elements or be
 absolute, so joining it to a base directory can still name any file on the machine: the request
 reads or deletes files outside the base, and an archive writes outside its extraction directory (zip
-slip). filepath.Join and filepath.Clean do not prevent this. Check the name with filepath.IsLocal or
-filepath.Localize, check the joined and cleaned path against the base with filepath.Rel or
+slip). filepath.Join and filepath.Clean do not prevent this. Check the name with filepath.IsLocal,
+filepath.Localize, or fs.ValidPath, check the joined and cleaned path against the base with
 strings.HasPrefix, keep only filepath.Base of it, or open it through an os.Root, which confines
 every path to one directory. gosec reports these as G304 and G305.
 
@@ -10949,20 +10949,31 @@ None.
   literals inside it; a request passed through a struct, a helper, or a context value is not
   followed, nor are router parameters such as gorilla mux.Vars or chi.URLParam. Body and Method are
   not treated as path input.
-- Values are followed through assignments in source order, range statements, concatenation,
-  conversions, selectors, methods called on them, and the string functions of fmt, strings, path,
-  path/filepath, and net/url, within one function declaration; control flow is not followed, and
-  values stored in struct fields or returned from other functions are not.
+- Values are followed through assignments, range statements, concatenation, conversions, selectors,
+  methods called on them, and the string functions of fmt, strings, path, path/filepath, and
+  net/url, within one function declaration; values stored in struct fields or returned from other
+  functions are not. An assignment takes effect at the end of its statement, so name =
+  strings.TrimSpace(name) keeps the taint. At a use, the last assignment whose block encloses the
+  use counts, together with every later assignment in a nested block that does not end in return, a
+  branch statement, or panic: an assignment inside an if adds to the taint, one in an early-return
+  branch does not reach code after it, and loops are not followed back to their start. Numeric and
+  boolean values carry no taint, nor do range keys over a slice, array, string, or integer.
 - A check counts when it sits in a condition, or its result is assigned to a variable a condition
-  reads: filepath.IsLocal, filepath.Localize, filepath.Rel, strings.Contains with a constant
-  containing .., and strings.HasPrefix with a constant starting with .. or on a value built by Join,
-  Clean, Rel, Abs, or EvalSymlinks. It covers the checked variable and the variables it was built
-  from everywhere in the function, whether or not the check guards the file call. filepath.IsAbs
-  alone does not count; for a tar Linkname it counts together with a check on a variable built from
-  it.
-- filepath.Base and path.Base end the chain, and so do path.Clean and filepath.Clean of a
-  concatenation that starts with a constant /, the http.Dir idiom. multipart.FileHeader.Filename and
-  (*multipart.Part).FileName are already base names and are not tracked.
+  reads: filepath.IsLocal, filepath.Localize, fs.ValidPath, filepath.Base or path.Base of a variable
+  compared with == or != to the same variable, strings.Contains with a constant containing .., and
+  strings.HasPrefix on a value built by Join, Clean, Rel, Abs, or EvalSymlinks. filepath.Rel alone
+  does not count, since it succeeds for paths outside the base, and neither does strings.HasPrefix
+  of an uncleaned name with "..", since a/../../x passes it. It covers the checked variable and the
+  variables it was built from everywhere in the function, whether or not the check guards the file
+  call. filepath.IsAbs alone does not count; for a tar Linkname it counts together with a check on a
+  variable built from it.
+- filepath.Base and path.Base end the chain, and so does path.Clean or filepath.Clean of a
+  concatenation whose leading constant is exactly / or \ when the result, possibly through FromSlash
+  or ToSlash, is joined onto an untainted base, the http.Dir idiom; Clean("/srv/files/"+name) and a
+  bare Clean("/"+name) are reported. multipart.FileHeader.Filename and (*multipart.Part).FileName
+  are already base names and are not tracked. Base and the multipart names can still be ".." or ".",
+  which names the base directory's parent or the base itself; the rule accepts that, so a caller
+  that must not touch the parent still has to reject those names.
 - The file calls are os.Open, OpenFile, Create, ReadFile, WriteFile, ReadDir, Remove, RemoveAll,
   Mkdir, MkdirAll, Rename, Symlink, Link, Chmod, Chown, Lchown, Chtimes, and Truncate, io/ioutil
   ReadFile, WriteFile, and ReadDir, and the name argument of net/http ServeFile. ServeFile rejects
@@ -15100,11 +15111,10 @@ None.
 
 - Only the constant true is reported; a value read from configuration or a flag is a deliberate
   choice and is not reported.
-- A tls.Config that the same function gives a non-nil VerifyConnection or VerifyPeerCertificate is
-  not reported, whether either setting is made in the literal or by assigning the field. The config
-  is identified by the variable or field chain the literal is bound to with =, :=, or var, or the
-  chain the field is assigned through; a config passed through a call, a slice, or a map is not
-  matched.
+- The exemption is syntactic: only a tls.Config literal that sets a non-nil VerifyConnection or
+  VerifyPeerCertificate in the same literal is not reported. A verifier assigned to the field before
+  or after the skip is reported on purpose, because the analysis cannot prove it covers the same
+  config.
 - Test files are not reported, because tests commonly talk to httptest servers with self-signed
   certificates.
 - Generated files and packages with type errors are excluded.

@@ -20,6 +20,7 @@ import (
 	"io/ioutil"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -87,6 +88,56 @@ func symlinkUnguarded(header *tar.Header, path string) error {
 	}
 	return os.Symlink(header.Linkname, path)
 }
+
+func selfTrimmed(r *http.Request) {
+	trimmed := r.FormValue("t")
+	trimmed = strings.TrimSpace(trimmed)
+	_, _ = os.Open(trimmed)
+}
+
+func selfJoined(r *http.Request) {
+	joined := r.FormValue("j")
+	joined = filepath.Join(base, joined)
+	_, _ = os.Open(joined)
+}
+
+func selfPrefixTrimmed(r *http.Request) {
+	unprefixed := r.FormValue("p")
+	unprefixed = strings.TrimPrefix(unprefixed, "/")
+	_, _ = os.Open(unprefixed)
+}
+
+func cleanUnderBase(r *http.Request) {
+	_, _ = os.Open(filepath.Clean("/srv/files/" + r.FormValue("c")))
+}
+
+func bareRootedClean(r *http.Request) {
+	_, _ = os.Open(path.Clean("/" + r.FormValue("d")))
+}
+
+func dotPrefixOnly(r *http.Request) {
+	dots := r.FormValue("x")
+	if strings.HasPrefix(dots, "..") {
+		return
+	}
+	_, _ = os.Open(filepath.Join(base, dots))
+}
+
+func relOnly(r *http.Request) {
+	full := filepath.Join(base, r.FormValue("r"))
+	if _, err := filepath.Rel(base, full); err != nil {
+		return
+	}
+	_, _ = os.Open(full)
+}
+
+func branchAssigned(r *http.Request) {
+	branch := "index.html"
+	if r.FormValue("b") != "" {
+		branch = r.FormValue("b")
+	}
+	_, _ = os.Open(filepath.Join(base, branch))
+}
 `
 	result := runSecurityRule(t, "path-traversal", map[string]string{"sample.go": input})
 	want := []struct {
@@ -105,6 +156,14 @@ func symlinkUnguarded(header *tar.Header, path string) error {
 		{"archive-path", "destination"},
 		{"archive-path", "header.Linkname"},
 		{"archive-path", "header.Linkname"},
+		{"request-path", "trimmed"},
+		{"request-path", "joined"},
+		{"request-path", "unprefixed"},
+		{"request-path", "filepath.Clean(\"/srv/files/\" + r.FormValue(\"c\"))"},
+		{"request-path", "path.Clean(\"/\" + r.FormValue(\"d\"))"},
+		{"request-path", "filepath.Join(base, dots)"},
+		{"request-path", "full"},
+		{"request-path", "filepath.Join(base, branch)"},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -154,10 +213,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -301,6 +362,46 @@ func tarChecked(reader *tar.Reader, target string) error {
 	}
 	_, err = io.Copy(file, reader)
 	return err
+}
+
+func numbered(r *http.Request) {
+	count, _ := strconv.Atoi(r.FormValue("n"))
+	enabled := r.FormValue("on") == "1"
+	_, _ = os.Open(fmt.Sprintf("/srv/files/%d-%t.txt", count, enabled))
+	for index := range r.URL.Query()["f"] {
+		_, _ = os.Open(fmt.Sprintf("/srv/files/%d", index))
+	}
+	for offset := range r.FormValue("s") {
+		_, _ = os.Open(fmt.Sprintf("/srv/files/%d", offset))
+	}
+}
+
+func validPath(r *http.Request) error {
+	name := r.FormValue("name")
+	if !fs.ValidPath(name) {
+		return errors.New("invalid")
+	}
+	_, err := os.ReadFile(filepath.Join(base, name))
+	return err
+}
+
+func singleElement(r *http.Request) error {
+	name := r.FormValue("name")
+	if filepath.Base(name) != name {
+		return errors.New("nested")
+	}
+	_, err := os.ReadFile(filepath.Join(base, name))
+	return err
+}
+
+func earlyReturn(w http.ResponseWriter, r *http.Request) {
+	name := "index.html"
+	if r.FormValue("raw") != "" {
+		name = r.FormValue("raw")
+		_, _ = w.Write([]byte(name))
+		return
+	}
+	_, _ = os.Open(filepath.Join(base, name))
 }
 `,
 			"sample_test.go": `package sample
