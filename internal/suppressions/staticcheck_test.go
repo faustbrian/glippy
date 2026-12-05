@@ -197,3 +197,74 @@ func run() {
 		t.Fatalf("Apply() = %#v", application)
 	}
 }
+
+func TestReportUnusedStaticcheckIsOptIn(t *testing.T) {
+	t.Parallel()
+
+	input := `//lint:file-ignore SA4000 owns the finding before the line directive
+package sample
+
+func run() {
+	//lint:ignore SA40*,S1004 owns the double negation
+	first()
+	//lint:ignore S1000,S1004 owns nothing
+	second()
+	//lint:ignore S1000 maps only to an unselected rule
+	third()
+	//lint:ignore SA4000 owns the finding the file directive suppresses
+	fourth()
+}
+`
+	file := loadFile(t, input)
+	parse := func(report bool) suppressions.Index {
+		index, problems := suppressions.Parse(
+			file,
+			suppressions.ParseOptions{
+				KnownRules: []string{
+					"identical-operands",
+					"double-negation",
+					"single-case-select",
+					"compare-for-equal",
+				},
+				ReportUnusedStaticcheck: report,
+				SelectedRules: []string{
+					"identical-operands",
+					"double-negation",
+					"compare-for-equal",
+				},
+			},
+		)
+		if len(problems) != 0 {
+			t.Fatalf("Parse() problems = %#v", problems)
+		}
+		return index
+	}
+	diagnostics := []rules.Diagnostic{
+		diagnostic(file, "double-negation", rangeOf(input, "first()")),
+		diagnostic(file, "identical-operands", rangeOf(input, "fourth()")),
+	}
+	if unused := parse(false).Apply(diagnostics).Unused; len(unused) != 0 {
+		t.Fatalf("default unused = %#v", unused)
+	}
+	var reasons []string
+	for _, directive := range parse(true).Apply(diagnostics).Unused {
+		reasons = append(reasons, directive.Reason)
+	}
+	if !reflect.DeepEqual(reasons, []string{"owns nothing"}) {
+		t.Fatalf("opted-in unused = %#v", reasons)
+	}
+	// Nil selects every known rule.
+	index, _ := suppressions.Parse(
+		file,
+		suppressions.ParseOptions{
+			KnownRules: []string{"single-case-select"},
+			ReportUnusedStaticcheck: true,
+		},
+	)
+	if unused := index.Apply(nil).Unused;
+		len(unused) != 2 ||
+			unused[0].Reason != "owns nothing" ||
+			unused[1].Reason != "maps only to an unselected rule" {
+		t.Fatalf("nil selection unused = %#v", unused)
+	}
+}

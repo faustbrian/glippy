@@ -1541,6 +1541,10 @@ func lintOptionsForSelection(
 			Except: slices.Clone(except),
 			RequireSuppressionReason: loaded.Lint.Suppressions.RequireReason,
 			SuppressionExpiryCutoff: loaded.Lint.Suppressions.ExpiryCutoff,
+			ReportUnusedStaticcheckSuppressions: loaded.
+				Lint.
+				Suppressions.
+				ReportUnusedStaticcheck,
 			Policy: loaded.Lint.Policy,
 		},
 		buildSelection: loaded.Analysis,
