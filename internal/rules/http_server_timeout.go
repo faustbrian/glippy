@@ -40,7 +40,7 @@ func (httpServerTimeoutRule) Metadata() Metadata {
 		Categories: []Category{CategorySafety, CategorySuspicious},
 		KnownLimitations: []string{
 			"A composite literal that sets ReadHeaderTimeout or ReadTimeout to any non-constant value is accepted. A non-zero constant ReadHeaderTimeout decides alone by its sign, so a negative one is reported even with a positive ReadTimeout; otherwise a missing field or a constant zero or negative value is reported.",
-			"A zero server, or a literal stored in a variable or field path such as s.srv or an embedded http.Server, is accepted when the same function assigns its ReadHeaderTimeout or ReadTimeout through the same path. A zero server replaced by a whole-value assignment of a non-zero server, or whose address is passed to a call, is also accepted; assignments in other functions, and servers copied before the assignment, are not followed.",
+			"A zero server, or a literal stored in a variable or field path such as s.srv or an embedded http.Server, is accepted when the same function assigns its ReadHeaderTimeout or ReadTimeout through the same path. A zero server replaced by a whole-value assignment of a non-zero server, or one that has its address taken or is passed as a pointer to a call, is also accepted, and so is a literal passed to a call by address; assignments in other functions, and servers copied before the assignment, are not followed.",
 			"WriteTimeout and IdleTimeout are not required. A missing IdleTimeout falls back to ReadTimeout, and a streaming handler may need no WriteTimeout.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
@@ -311,6 +311,7 @@ func zeroServers(info *types.Info, body *ast.BlockStmt) ([]ast.Node, []ast.Node)
 	}
 	created := make(map[string]ast.Node)
 	assigned := make(map[string]bool)
+	handedOff := make([]ast.Node, 0)
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
@@ -318,6 +319,31 @@ func zeroServers(info *types.Info, body *ast.BlockStmt) ([]ast.Node, []ast.Node)
 				return false
 			}
 			switch value := node.(type) {
+			case *ast.CallExpr:
+				// A server passed on as a pointer may be configured there.
+				for _, argument := range value.Args {
+					if !namedReceiver(
+						info.TypeOf(argument),
+						"net/http",
+						"Server",
+					) ||
+						!pointerType(info.TypeOf(argument)) {
+						continue
+					}
+					if key := serverPathKey(info, argument); key != "" {
+						assigned[key] = true
+					}
+					expression := ast.Unparen(argument)
+					if unary, ok := expression.(*ast.UnaryExpr);
+						ok && unary.Op == token.AND {
+						if literal, ok := ast.Unparen(
+							unary.X,
+						).(*ast.CompositeLit);
+							ok {
+							handedOff = append(handedOff, literal)
+						}
+					}
+				}
 			case *ast.UnaryExpr:
 				// A server whose address is passed on may be configured there.
 				if value.Op == token.AND &&
@@ -401,7 +427,7 @@ func zeroServers(info *types.Info, body *ast.BlockStmt) ([]ast.Node, []ast.Node)
 			result = append(result, node)
 		}
 	}
-	configured := make([]ast.Node, 0)
+	configured := handedOff
 	for key, nodes := range literals {
 		if assigned[key] {
 			configured = append(configured, nodes...)

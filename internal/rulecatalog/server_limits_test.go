@@ -496,3 +496,35 @@ func borrowed(ctx context.Context, w worker, ids []string) {
 		}
 	}
 }
+
+func TestHTTPServerTimeoutAcceptsServersPassedAsPointers(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "net/http"
+
+func applyTimeouts(*http.Server) {}
+
+func allocated(handler http.Handler) *http.Server {
+	srv := new(http.Server)
+	srv.Handler = handler
+	applyTimeouts(srv)
+	return srv
+}
+
+func literal(handler http.Handler) {
+	applyTimeouts(&http.Server{Handler: handler})
+}
+`
+	result := runServerLimits(
+		t,
+		"http-server-timeout",
+		map[string]string{"sample/sample.go": input},
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("http-server-timeout negative result = %#v", file.Diagnostics)
+		}
+	}
+}
