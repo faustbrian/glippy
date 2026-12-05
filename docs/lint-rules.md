@@ -63,7 +63,9 @@ the documented compatibility policy.
 - [elaborate-sleep](#elaborate-sleep)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
+- [empty-critical-section](#empty-critical-section)
 - [empty-deprecation-notice](#empty-deprecation-notice)
+- [empty-spin-loop](#empty-spin-loop)
 - [error-message-match](#error-message-match)
 - [error-not-last-result](#error-not-last-result)
 - [errors-as-target](#errors-as-target)
@@ -104,6 +106,7 @@ the documented compatibility policy.
 - [ineffective-break](#ineffective-break)
 - [ineffective-copy](#ineffective-copy)
 - [ineffective-recover](#ineffective-recover)
+- [ineffective-sort-conversion](#ineffective-sort-conversion)
 - [ineffective-url-query-mutation](#ineffective-url-query-mutation)
 - [ineffective-value-receiver-assignment](#ineffective-value-receiver-assignment)
 - [inefficient-io-string-write](#inefficient-io-string-write)
@@ -3316,6 +3319,64 @@ if ready {}
 if ready { run() }
 ```
 
+## empty-critical-section
+
+detects a Lock call directly followed by the matching Unlock
+
+mu.Lock() followed directly by mu.Unlock() protects nothing. It is almost always a typo for
+mu.Lock() followed by defer mu.Unlock(). An empty critical section can be used on purpose to wait
+until another goroutine releases the lock, but that is rare and needs a comment and a suppression.
+Staticcheck reports the same mistake as SA2001.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The two calls must be adjacent statements in one block and call Lock and Unlock, or RLock and
+  RUnlock, methods without parameters or results on receivers written the same way. Any statement
+  between them, even one that does nothing, prevents a report.
+- Receivers are compared as written, so x.m().Lock() followed by x.m().Unlock() is reported even
+  though each call to m may return a different lock, as in Staticcheck.
+- Staticcheck skips the standard library's sync_test package, whose tests use empty critical
+  sections on purpose; this rule has no such exception because it never analyzes the standard
+  library's tests.
+
+### Example: Defer the unlock
+
+**Incorrect**
+
+```go
+mu.Lock()
+mu.Unlock()
+update()
+```
+
+**Correct**
+
+```go
+mu.Lock()
+defer mu.Unlock()
+update()
+```
+
 ## empty-deprecation-notice
 
 detects deprecation paragraphs with no explanation
@@ -3373,6 +3434,62 @@ func Open(path string) (*File, error)
 //
 // Deprecated: Use OpenFile, which reports permission errors.
 func Open(path string) (*File, error)
+```
+
+## empty-spin-loop
+
+detects empty for loops that spin, using a whole CPU core
+
+An empty for {} loop spins as fast as it can and keeps a CPU core busy. To wait forever, use select
+{}; to wait for an event, block on a channel or a sync primitive. An empty loop whose condition only
+reads variables or fields is no better: nothing in the loop changes the condition, so it either
+never ends or depends on a data race with another goroutine. Staticcheck reports the same mistake as
+SA5002.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only loops with an empty body and no init or post statement are reported, as in Staticcheck.
+- A condition that calls anything, including a conversion, receives from a channel, or takes an
+  address may change between iterations, so it is not reported. A false constant condition, for
+  false {}, is a debugging aid and is not reported either.
+- Staticcheck reports a loop with a condition twice, once for the condition and once for the
+  spinning; this rule reports it once with both reasons.
+
+### Example: Block instead of spinning
+
+**Incorrect**
+
+```go
+go serve()
+for {
+}
+```
+
+**Correct**
+
+```go
+go serve()
+select {}
 ```
 
 ## error-message-match
@@ -5682,6 +5799,58 @@ defer func() { handle := func() { if r := recover(); r != nil { log.Print(r) } }
 
 ```go
 defer func() { if r := recover(); r != nil { log.Print(r) } }()
+```
+
+## ineffective-sort-conversion
+
+detects x = sort.StringSlice(x) and its int and float64 forms, which do not sort
+
+sort.Float64Slice, sort.IntSlice, and sort.StringSlice are types, not functions. x =
+sort.StringSlice(x) converts x and assigns it back unchanged, so nothing is sorted. Call
+sort.Strings(x), sort.Ints(x), or sort.Float64s(x), or slices.Sort(x). Staticcheck reports the same
+mistake as SA4029.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+- `call-sort-function` (`suggestion`): replace the assignment with a call to the matching sort
+  function
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a plain assignment of a variable to the conversion of the same variable is reported, as in
+  Staticcheck. A variable whose type is already the sort type, such as a sort.StringSlice, is not
+  reported.
+- The fix is a suggestion because it makes the code sort, which it did not do before. It is offered
+  only when the sort package is referred to through its package name.
+
+### Example: Call the sort function
+
+**Incorrect**
+
+```go
+names = sort.StringSlice(names)
+```
+
+**Correct**
+
+```go
+sort.Strings(names)
 ```
 
 ## ineffective-url-query-mutation

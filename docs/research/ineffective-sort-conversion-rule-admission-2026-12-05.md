@@ -1,0 +1,75 @@
+# Ineffective Sort Conversion Rule Admission, 2026-12-05
+
+## Defect
+
+`sort.Float64Slice`, `sort.IntSlice` and `sort.StringSlice` are types, not
+functions. `x = sort.StringSlice(x)` converts `x` and assigns it back
+unchanged, so nothing is sorted.
+
+Staticcheck reports this as SA4029. This is part of the
+[Staticcheck catch-up queue](../rule-roadmap.md#staticcheck-catch-up-queue)
+for DEVELOP-6525.
+
+## Existing Coverage
+
+No Glippy rule reports it. `sort-wrapper-call` reports the effective
+`sort.Sort(sort.IntSlice(x))`, which sorts.
+
+## Contract
+
+The rule reports a plain `=` assignment of one variable to the conversion of
+the same variable to one of the three sort types, when the variable's type,
+through aliases, is an unnamed slice. A package imported under another name
+or with a dot import is recognized.
+
+## Near Misses
+
+These do not report, and each has a fixture: a variable that already has the
+sort type; a conversion of a different variable; a multiple assignment; a
+short variable declaration; an index expression target; a conversion wrapped
+in another conversion or written with a parenthesized type; a call that is not
+a conversion; a plain copy; and a conversion to `sort.Interface`.
+
+## Parity With Staticcheck
+
+On Staticcheck's two SA4029 fixtures the rule reports exactly Staticcheck's
+three assignments, with Staticcheck's message.
+
+## Preset
+
+The rule joins the `suspicious` preset with the categories named below. Adding
+a rule to the default preset is an adoption-affecting change under the
+compatibility policy, so like the other Staticcheck ports it starts in
+`suspicious`, which the `strict` and `pedantic` profiles enable, and can be
+promoted in a separate, announced change.
+
+Categories: correctness and suspicious.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+The rule needs type information. It visits assignments, skips generated files
+and packages with type errors, supports Go 1.25 and later, and honors ordinary
+suppressions.
+
+## Fix
+
+The suggestion fix `call-sort-function` replaces the assignment with
+`sort.Strings(x)`, `sort.Ints(x)` or `sort.Float64s(x)`, as Staticcheck does.
+It is a suggestion because the code then sorts, which it did not do before.
+It is offered only when the sort package is referred to by name, not through a
+dot import.
+
+## Frequency, Cost, And Dogfood
+
+A read-only run over the private application monorepo's Go modules at
+`ae64a43e27`, every module under the local `go-*` checkouts, and Glippy itself
+reported nothing. Six `go-*` modules did not load because their local
+dependencies are out of step (`go-identity/oauth`, `go-identity/reference`,
+`go-passkey`, and the three `go-scim` modules), so they were not checked.
+Each assignment costs a constant-time check.
+
+## Compatibility
+
+This is a new rule in the `suspicious` preset. It does not change the
+`default` preset or the `default` or `recommended` profiles, so it is a minor
+change. The `strict` and `pedantic` profiles now include it.
