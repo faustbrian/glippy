@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/faustbrian/glippy/internal/goversion"
 	"github.com/faustbrian/glippy/internal/lsp"
 	glippyreport "github.com/faustbrian/glippy/internal/report"
+	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -327,7 +329,7 @@ func (b *lspBackend) AnalyzeWorkspace(
 		exactOverlay := packageErr == nil
 		var packageResult analysis.PackageResult
 		directory := lspPackageDirectoryBeforeAnalysis(group.key.packageDirectory)
-		ancestors := lspAncestorDirectories(group.key.packageDirectory)
+		ancestors := lspAncestorDirectories(group.task.options, group.key.packageDirectory)
 		if packageErr == nil {
 			packageResult, packageErr = b.analyzePackageSnapshot(
 				ctx,
@@ -406,7 +408,10 @@ func (b *lspBackend) AnalyzeWorkspace(
 				directory = lspPackageDirectoryBeforeAnalysis(
 					group.key.packageDirectory,
 				)
-				ancestors = lspAncestorDirectories(group.key.packageDirectory)
+				ancestors = lspAncestorDirectories(
+					group.task.options,
+					group.key.packageDirectory,
+				)
 				packageResult, packageErr = b.analyzePackageSnapshot(
 					ctx,
 					packageTask,
@@ -644,23 +649,64 @@ func captureLSPWorkspaceFilesystem(
 }
 
 // lspAncestorDirectories lists, before analysis, the directories above a
-// package directory up to its module root. architecture/package-layout
-// reads them to check the required subpackages of a matching directory
-// without Go files, so a change to one must rerun the cached package. A
-// directory that cannot be listed gets the zero digest, which never matches
-// a later listing. Without a module root, nothing is listed.
-func lspAncestorDirectories(packageDirectory string) map[string]cache.Digest {
-	moduleRoot := nearestLSPModuleRoot(packageDirectory)
+// package directory up to its module root, when a package layout requires
+// subpackages. architecture/package-layout then reads them to check the
+// required subpackages of a matching directory without Go files, so a
+// change to one must rerun the cached package. Without a module root,
+// nothing is listed.
+func lspAncestorDirectories(
+	options lintTaskOptions,
+	packageDirectory string,
+) map[string]cache.Digest {
 	ancestors := make(map[string]cache.Digest)
+	if !slices.ContainsFunc(
+		options.analysis.Policy.PackageLayouts,
+		func(layout policy.PackageLayoutPolicy) bool {
+			return len(layout.RequiredSubpackages) != 0
+		},
+	) {
+		return ancestors
+	}
+	moduleRoot := nearestLSPModuleRoot(packageDirectory)
 	if moduleRoot == "" || moduleRoot == packageDirectory {
 		return ancestors
 	}
 	for directory := filepath.Dir(packageDirectory); ; directory = filepath.Dir(directory) {
-		ancestors[directory] = lspPackageDirectoryBeforeAnalysis(directory)
+		ancestors[directory] = lspLayoutDirectoryDigest(directory)
 		if directory == moduleRoot {
 			return ancestors
 		}
 	}
+}
+
+// lspLayoutDirectoryDigest identifies what architecture/package-layout
+// reads of an ancestor directory: the names of the subdirectories the go
+// command would descend into, and whether a Go file it would build is
+// present. A directory that cannot be listed gets the zero digest, which
+// never matches a listing.
+func lspLayoutDirectoryDigest(directory string) cache.Digest {
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return cache.Digest{}
+	}
+	names := make([]string, 0, len(entries) + 1)
+	goFiles := false
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+			continue
+		}
+		switch {
+		case entry.IsDir() && name != "testdata":
+			names = append(names, name)
+		case !entry.IsDir() &&
+			strings.HasSuffix(name, ".go") &&
+			!strings.HasSuffix(name, "_test.go"):
+			goFiles = true
+		}
+	}
+	names = append(names, strconv.FormatBool(goFiles))
+	return cache.DigestOf([]byte(strings.Join(names, "\x00")))
 }
 
 // lspPackageDirectoryBeforeAnalysis lists a package directory before its
@@ -734,13 +780,15 @@ func lspWorkspaceFilesystemCurrent(entry lspWorkspacePackageEntry) bool {
 			return false
 		}
 	}
-	for _, directories := range
-		[]map[string]cache.Digest{entry.sourceDirectories, entry.ancestorDirectories} {
-		for directory, expected := range directories {
-			current, err := lspGoDirectoryDigest(directory)
-			if err != nil || current != expected {
-				return false
-			}
+	for directory, expected := range entry.sourceDirectories {
+		current, err := lspGoDirectoryDigest(directory)
+		if err != nil || current != expected {
+			return false
+		}
+	}
+	for directory, expected := range entry.ancestorDirectories {
+		if lspLayoutDirectoryDigest(directory) != expected {
+			return false
 		}
 	}
 	return true

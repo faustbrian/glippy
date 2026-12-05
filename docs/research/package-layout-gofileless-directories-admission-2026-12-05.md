@@ -24,7 +24,8 @@ Reporting from every package below it would repeat the finding in each, up
 to 15 times for `internal/rate`. The anchor is the package reached by
 descending from the directory into its first subdirectory, in name order,
 skipping the dot, underscore and `testdata` directories the go command
-ignores, until a directory holds a Go file other than a test file. A
+ignores, until a directory holds a Go file the go command would build: not
+a test file, and not named with a leading dot or underscore. A
 package can tell whether it is that anchor from the listings of its own
 ancestors alone: the matching directory and every directory between it
 and the package hold no Go file, and each path segment is its parent's
@@ -35,9 +36,12 @@ import paths above a module root do not follow directories; without a
 module, as in GOPATH mode, they do throughout.
 
 The editor's workspace cache is the only cache that holds policy
-diagnostics. Each cached package now also records the listings of its
-ancestor directories up to its module root, taken before the analysis
-runs, and reruns when one changes. A new earlier subdirectory, a Go file
+diagnostics. When a configured layout requires subpackages, each cached
+package now also records what the rule reads of its ancestor directories
+up to its module root, their package subdirectory names and whether they
+hold a buildable Go file, taken before the analysis runs, and reruns when
+one changes. Entries the go command ignores, such as `.idea`, do not
+rerun it. A new earlier subdirectory, a Go file
 added to the matching directory, or a new required subpackage therefore
 moves or clears the finding.
 
@@ -59,22 +63,36 @@ below it reports for it.
 
 ## Deliberate Boundaries
 
-- **A dead-end descent reports nothing.** When the first subdirectory holds
-  neither a Go file nor subdirectories, no package is the anchor. Choosing a
-  later subdirectory would need the listings of whole sibling subtrees in
-  the cache identity. In the monorepo the only such directory,
-  `location/internal/architecture`, is empty.
+- **A dead-end descent reports nothing.** The descent ends without a package
+  when, at any depth, the first subdirectory holds no buildable Go file and
+  no subdirectory, such as an empty or test-only directory, or is the root
+  of another module. Choosing a later subdirectory would need the listings
+  of whole sibling subtrees in the cache identity. In the monorepo the only
+  matching directory that reports nothing this way,
+  `location/internal/architecture`, is itself empty.
 - **A Go file the build excludes still counts as a Go file.** The anchor is
   found from directory listings, so a directory whose only Go files are
   excluded by build constraints stops the descent without being a package.
+- **The anchor follows the first subdirectory.** Adding an earlier
+  subdirectory moves the finding to another file, so a baseline entry or
+  suppression for it goes stale.
+- **Unsaved editor files.** The rule reads directories on disk. An unsaved
+  new Go file in a matching directory makes the directory report itself
+  from the buffer while the descent still reports for it, until it is
+  saved.
+- **GOPATH mode in the editor.** Without a module root, the editor records
+  no ancestor listings, so a cached package does not rerun when an ancestor
+  changes.
 
 ## Near Misses
 
 Each has a fixture or test: a later subdirectory of the matching directory,
 which does not repeat the finding; a matching package with a Go file, whose
 subpackages do not report for it; an ignored underscore directory before
-the first subdirectory; a first subdirectory with no package below it; an
-ancestor above the module root; an unreadable ancestor directory; and an
+the first subdirectory; an underscore-named Go file on the descent, which
+does not stop it; a first subdirectory with no package below it; an
+ancestor above the module root; a missing ancestor directory; editor
+listings that ignore what the go command ignores; and an
 editor result that reruns after an earlier subdirectory appears and after
 the required subpackage is added.
 

@@ -397,7 +397,8 @@ type directoryListing struct {
 }
 
 // listDirectory lists a directory's package subdirectories, sorted, and
-// whether it holds a Go file other than a test file.
+// whether it holds a Go file the go command would build: one that is not a
+// test file and whose name does not begin with a dot or an underscore.
 func listDirectory(directory string) (directoryListing, error) {
 	entries, err := os.ReadDir(directory)
 	if err != nil {
@@ -412,7 +413,9 @@ func listDirectory(directory string) (directoryListing, error) {
 		name := entry.Name()
 		if !entry.IsDir() &&
 			strings.HasSuffix(name, ".go") &&
-			!strings.HasSuffix(name, "_test.go") {
+			!strings.HasSuffix(name, "_test.go") &&
+			!strings.HasPrefix(name, ".") &&
+			!strings.HasPrefix(name, "_") {
 			listing.goFiles = true
 		}
 	}
