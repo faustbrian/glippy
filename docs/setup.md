@@ -156,6 +156,54 @@ A policy rule set to `error` needs a promotion record under
 every `[lint.policy]` key, and the [policy section of the rule
 index](rules.md#policy) lists the rules.
 
+### Keep Wall-Clock Reads Out Of Domain Code
+
+Domain code that calls `time.Now`, `time.Since` or `time.Until` cannot be
+tested at a fixed time and drifts from the clock the rest of a request
+uses. `api/forbidden-call` keeps those reads out of domain packages: forbid
+the three functions, turn the rule off everywhere, and turn it back on for
+the domain paths. Later overrides win, so the domain entry comes last.
+
+```toml
+[lint.rules]
+"api/forbidden-call" = "warn"
+
+[[lint.policy.forbidden-apis]]
+package = "time"
+symbol = "Now"
+replacement = "the injected clock"
+
+[[lint.policy.forbidden-apis]]
+package = "time"
+symbol = "Since"
+replacement = "the injected clock"
+
+[[lint.policy.forbidden-apis]]
+package = "time"
+symbol = "Until"
+replacement = "the injected clock"
+
+[[lint.overrides]]
+paths = ["**"]
+
+[lint.overrides.rules]
+"api/forbidden-call" = "off"
+
+[[lint.overrides]]
+paths = ["internal/*/domain/**"]
+
+[lint.overrides.rules]
+"api/forbidden-call" = "warn"
+```
+
+Test files are never checked, so tests can still read the clock. The path
+overrides apply to every `forbidden-apis` entry, so other forbidden APIs
+are then checked only in the domain paths too; when that is too narrow,
+leave the overrides out and list the packages that may read the clock,
+such as the clock adapter, in each entry's `allowed-packages`. A reference
+such as `now: time.Now`, which passes the function without calling it, is
+not reported.
+
 ## 7. Format The Repository
 
 ```sh
