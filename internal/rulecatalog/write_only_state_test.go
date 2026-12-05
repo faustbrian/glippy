@@ -207,6 +207,19 @@ func Load() error {
 	_ = x
 	return err
 }
+
+type paired struct{ value int }
+
+func pair() (bool, paired) { return true, paired{value: 1} }
+
+func Pair(v any) any {
+	var ok bool
+	var x any
+	_, ok = v.(int)
+	_, x = pair()
+	_ = ok
+	return x
+}
 `
 	got := writeOnlyStateMessages(t, map[string]string{"sample.go": input}, false)
 	if len(got) != 0 {
