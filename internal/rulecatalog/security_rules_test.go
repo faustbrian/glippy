@@ -45,6 +45,10 @@ func nilVerifier() *tls.Config {
 	return &tls.Config{InsecureSkipVerify: true, VerifyConnection: nil}
 }
 
+func convertedNilVerifier() *tls.Config {
+	return &tls.Config{InsecureSkipVerify: true, VerifyConnection: (func(tls.ConnectionState) error)(nil)}
+}
+
 func declared() tls.Config {
 	var config tls.Config
 	config.InsecureSkipVerify, config.ServerName = true, "example.com"
@@ -172,6 +176,7 @@ func twoLevelsVerified(o outerPinned, check func(tls.ConnectionState) error) {
 			"InsecureSkipVerify: !false",
 			"InsecureSkipVerify: true",
 			"w.tls.InsecureSkipVerify",
+			"InsecureSkipVerify: true",
 			"InsecureSkipVerify: true",
 			"config.InsecureSkipVerify",
 			"e.client.InsecureSkipVerify",
