@@ -9,8 +9,11 @@ import (
 
 type databaseCallWithoutContextRule struct{}
 
+type databaseCallWithoutContextVariantRule struct{}
+
 const (
 	databaseCallWithoutContextID = "database-call-without-context"
+	databaseCallWithoutContextVariantID = "database-call-without-context-variant"
 	pgxPackagePathPrefix = "github.com/jackc/pgx/v5"
 	sqlxPackagePath = "github.com/jmoiron/sqlx"
 	useContextVariantFix = "use-context-variant"
@@ -18,16 +21,22 @@ const (
 )
 
 // NewDatabaseCallWithoutContextRule constructs the rule for database calls
-// that run without the caller's context.
+// that drop a context that is in scope.
 func NewDatabaseCallWithoutContextRule() Rule {
 	return databaseCallWithoutContextRule{}
+}
+
+// NewDatabaseCallWithoutContextVariantRule constructs the restriction rule
+// for context-free database/sql and sqlx calls where no context is in scope.
+func NewDatabaseCallWithoutContextVariantRule() Rule {
+	return databaseCallWithoutContextVariantRule{}
 }
 
 func (databaseCallWithoutContextRule) Metadata() Metadata {
 	return Metadata{
 		ID: databaseCallWithoutContextID,
-		Summary: "detects database calls that run without the caller's context",
-		Documentation: "A database call that does not carry the caller's context keeps running after the request is canceled or its deadline passes, and holds its pooled connection the whole time; under load, abandoned queries drain the pool. pgx v5 takes a context on every call, so the rule reports a pgx call whose context argument is context.Background() or context.TODO() written directly while the enclosing function has a context.Context parameter. The same applies to the Context methods of database/sql and sqlx. database/sql and sqlx also keep methods such as Query, Exec, QueryRow, Prepare, Begin, Ping, Get and Select that run with context.Background internally; the rule reports every call to one of these that has a Context variant on the same receiver.",
+		Summary: "detects database calls that drop a context that is in scope",
+		Documentation: "A database call that does not carry the caller's context keeps running after the request is canceled or its deadline passes, and holds its pooled connection the whole time; under load, abandoned queries drain the pool. pgx v5 takes a context on every call, so the rule reports a pgx call whose context argument is context.Background() or context.TODO() written directly while a context is in scope. The same applies to the Context methods of database/sql and sqlx. database/sql and sqlx also keep methods such as Query, Exec, QueryRow, Prepare, Begin, Ping, Get and Select that run with context.Background internally; the rule reports a call to one of these that has a Context variant while a context is in scope. A context is in scope when a context.Context variable or an *http.Request variable is declared before the call. Calls in deferred cleanup are not reported: pgx closes a connection whose Rollback or Close is canceled, so cleanup deliberately uses a root context.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -37,21 +46,22 @@ func (databaseCallWithoutContextRule) Metadata() Metadata {
 		Fixes: []FixMetadata{
 			{
 				Name: useContextVariantFix,
-				Description: "call the Context variant with the enclosing function's context",
+				Description: "call the Context variant with the context in scope",
 				Safety: FixSuggestion,
 			},
 			{
 				Name: passScopeContextFix,
-				Description: "pass the enclosing function's context instead of a root context",
+				Description: "pass the context in scope instead of a root context",
 				Safety: FixSuggestion,
 			},
 		},
 		KnownLimitations: []string{
 			"A root context is reported only when it is written directly as the call's context argument; a root context stored in a variable first, or returned by a helper, is not followed.",
-			"The context in scope is the nearest enclosing function's context.Context parameter, including one captured by a function literal. A function whose context parameter is blank, and request contexts reachable only through *http.Request, are not treated as a context in scope.",
-			"A context-free database/sql or sqlx call is reported even when no context is in scope, because the call still cannot be canceled; the fix is offered only when a context is in scope.",
-			"Method values such as f := db.Query, and calls through interfaces declared outside database/sql, sqlx and pgx, are not reported.",
-			"Test files, generated files and packages with type errors are excluded. Tests commonly run setup queries with a root context, and a canceled test context there would only make cleanup fail.",
+			"A call in a defer statement or inside a deferred function literal is not reported, because cleanup such as defer tx.Rollback(context.Background()) must run even after the caller's context is canceled.",
+			"A context reached across a goroutine or callback function literal, such as one passed to t.Cleanup or a shutdown hook, is reported without a fix, because that code may run after the caller returns. The fix is also withheld when more than one context is visible, and when an existing argument would not fit the Context variant's parameters, as with sqlx.Get given a Queryer that is not a QueryerContext.",
+			"Context-free calls made where no context is in scope, such as in main or init, are left to database-call-without-context-variant.",
+			"Method values such as f := db.Query, and calls through wrappers and interfaces declared outside database/sql, sqlx and pgx, such as sqlc's DBTX, are not reported.",
+			"Test files, generated files and packages with type errors are excluded. Tests commonly run setup queries with a root context.",
 			"Both fixes are suggestions because a query that inherits the caller's context stops when the caller is canceled, which is the intent but changes behavior for work that must finish.",
 		},
 		Examples: []Example{
@@ -69,21 +79,64 @@ func (databaseCallWithoutContextRule) Metadata() Metadata {
 	}
 }
 
+func (databaseCallWithoutContextVariantRule) Metadata() Metadata {
+	return Metadata{
+		ID: databaseCallWithoutContextVariantID,
+		Summary: "detects context-free database/sql and sqlx calls where no context is in scope",
+		Documentation: "database/sql and sqlx keep methods such as Query, Exec, QueryRow, Prepare, Begin, Ping, Get and Select that run with context.Background internally, so nothing can cancel them or give them a deadline. This restriction rule reports a call to one of these that has a Context variant on the same receiver or in the same package, made where no context is in scope, such as in main, init or a function that does not accept a context. Calls made while a context is in scope are reported by database-call-without-context instead.",
+		DefaultSeverity: SeverityWarn,
+		Presets: []Preset{PresetRestriction},
+		MinimumGoVersion: "1.25",
+		Requirement: RequireTypes,
+		NodeInterests: []NodeKind{NodeFile},
+		Categories: []Category{CategoryPerformance},
+		KnownLimitations: []string{
+			"No fix is offered, because the function first has to accept a context.",
+			"It is a restriction rule because a command-line tool or migration run from main may reasonably have no context to pass.",
+			"Test files, generated files and packages with type errors are excluded.",
+		},
+		Examples: []Example{
+			{
+				Title: "Accept a context and use the Context variant",
+				Incorrect: "func migrate(db *sql.DB) error {\n\t_, err := db.Exec(schema)\n\treturn err\n}",
+				Correct: "func migrate(ctx context.Context, db *sql.DB) error {\n\t_, err := db.ExecContext(ctx, schema)\n\treturn err\n}",
+			},
+		},
+	}
+}
+
 func (databaseCallWithoutContextRule) RunTypes(
 	ctx *TypesContext,
 	node ast.Node,
 ) ([]Finding, error) {
-	if ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("%s requires type information", databaseCallWithoutContextID)
+	return runDatabaseContextRule(ctx, node, databaseCallWithoutContextID, false)
+}
+
+func (databaseCallWithoutContextVariantRule) RunTypes(
+	ctx *TypesContext,
+	node ast.Node,
+) ([]Finding, error) {
+	return runDatabaseContextRule(ctx, node, databaseCallWithoutContextVariantID, true)
+}
+
+// runDatabaseContextRule reports the in-scope shapes, or with variantOnly the
+// context-free calls made where no context is in scope.
+func runDatabaseContextRule(
+	ctx *TypesContext,
+	node ast.Node,
+	ruleID string,
+	variantOnly bool,
+) ([]Finding, error) {
+	if ctx == nil || ctx.Info() == nil || ctx.Package() == nil {
+		return nil, fmt.Errorf("%s requires type information", ruleID)
 	}
 	file, _ := node.(*ast.File)
 	if file == nil {
-		return nil, fmt.Errorf("%s requires a file", databaseCallWithoutContextID)
+		return nil, fmt.Errorf("%s requires a file", ruleID)
 	}
 	if strings.HasSuffix(ctx.File().Path(), "_test.go") {
 		return nil, nil
 	}
-	info := ctx.Info()
 	findings := make([]Finding, 0)
 	var stack []ast.Node
 	var failure error
@@ -103,7 +156,7 @@ func (databaseCallWithoutContextRule) RunTypes(
 				return true
 			}
 			var finding *Finding
-			finding, failure = databaseCallFinding(ctx, info, call, stack)
+			finding, failure = databaseCallFinding(ctx, call, stack, variantOnly)
 			if finding != nil {
 				findings = append(findings, *finding)
 			}
@@ -118,16 +171,50 @@ func (databaseCallWithoutContextRule) RunTypes(
 
 func databaseCallFinding(
 	ctx *TypesContext,
-	info *types.Info,
 	call *ast.CallExpr,
 	stack []ast.Node,
+	variantOnly bool,
 ) (*Finding, error) {
+	info := ctx.Info()
 	function, receiver := databaseCallee(info, call)
 	if function == nil {
 		return nil, nil
 	}
-	if variant, extra := contextFreeVariant(function, receiver); variant != "" {
-		return contextFreeFinding(ctx, call, function, receiver, variant, extra, stack)
+	scope := databaseContextInScope(ctx, stack, call)
+	variant, variantFunction, extra := contextFreeVariant(function, receiver)
+	if variantOnly {
+		if variant == "" || scope.found {
+			return nil, nil
+		}
+		range_, err := ctx.Range(call)
+		if err != nil {
+			return nil, err
+		}
+		return &Finding{
+			MessageKey: databaseCallWithoutContextVariantID,
+			Message: fmt.Sprintf(
+				"%s runs with context.Background; use %s",
+				databaseCallName(function, receiver),
+				variant,
+			),
+			Range: range_,
+			Help: fmt.Sprintf("accept a context.Context and pass it to %s", variant),
+		}, nil
+	}
+	if scope.deferred || !scope.found {
+		return nil, nil
+	}
+	if variant != "" {
+		return contextFreeFinding(
+			ctx,
+			call,
+			function,
+			receiver,
+			variant,
+			variantFunction,
+			extra,
+			scope,
+		)
 	}
 	if !databaseContextFunction(function) || len(call.Args) == 0 {
 		return nil, nil
@@ -137,33 +224,39 @@ func databaseCallFinding(
 		return nil, nil
 	}
 	rootName := rootContextFunction(info, root)
-	scope := enclosingContextParameter(info, stack, call)
-	if rootName == "" || scope == "" {
+	if rootName == "" {
 		return nil, nil
 	}
 	range_, err := ctx.Range(root)
 	if err != nil {
 		return nil, err
 	}
-	name := databaseCallName(function, receiver)
-	return &Finding{
+	finding := &Finding{
 		MessageKey: "database-call-root-context",
 		Message: fmt.Sprintf(
 			"%s gets context.%s() although %s is in scope",
-			name,
+			databaseCallName(function, receiver),
 			rootName,
-			scope,
+			scope.name,
 		),
 		Range: range_,
-		Help: fmt.Sprintf("pass %s so the query stops when the caller is canceled", scope),
-		Fixes: []Fix{
+		Help: fmt.Sprintf(
+			"pass %s so the query stops when the caller is canceled",
+			scope.replacement,
+		),
+	}
+	if scope.fixable {
+		finding.Fixes = []Fix{
 			{
 				Name: passScopeContextFix,
 				Safety: FixSuggestion,
-				Edits: []Edit{{Range: range_, NewText: scope}},
+				Edits: []Edit{{Range: range_, NewText: scope.replacement}},
 			},
-		},
-	}, nil
+		}
+	} else {
+		finding.Help = "pass the caller's context, or context.WithoutCancel of it for work that must outlive the caller"
+	}
+	return finding, nil
 }
 
 func contextFreeFinding(
@@ -172,34 +265,39 @@ func contextFreeFinding(
 	function *types.Func,
 	receiver types.Type,
 	variant string,
+	variantFunction *types.Func,
 	extra string,
-	stack []ast.Node,
+	scope databaseContextScope,
 ) (*Finding, error) {
-	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil {
-		return nil, nil
-	}
 	range_, err := ctx.Range(call)
 	if err != nil {
 		return nil, err
 	}
-	name := databaseCallName(function, receiver)
 	finding := &Finding{
 		MessageKey: "database-call-without-context",
-		Message: fmt.Sprintf("%s runs with context.Background; use %s", name, variant),
+		Message: fmt.Sprintf(
+			"%s runs with context.Background although %s is in scope; use %s",
+			databaseCallName(function, receiver),
+			scope.name,
+			variant,
+		),
 		Range: range_,
-		Help: fmt.Sprintf("accept a context.Context and pass it to %s", variant),
+		Help: fmt.Sprintf("pass %s to %s", scope.replacement, variant),
 	}
-	scope := enclosingContextParameter(ctx.Info(), stack, call)
-	if scope == "" {
+	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if selector == nil ||
+		!scope.fixable ||
+		!variantAcceptsArguments(ctx.Info(), call, variantFunction, extra) {
+		if !scope.fixable {
+			finding.Help = fmt.Sprintf("pass the caller's context to %s", variant)
+		}
 		return finding, nil
 	}
-	finding.Help = fmt.Sprintf("pass %s to %s", scope, variant)
 	method, err := ctx.Range(selector.Sel)
 	if err != nil {
 		return nil, err
 	}
-	arguments := scope + extra
+	arguments := scope.replacement + extra
 	if len(call.Args) > 0 {
 		arguments += ", "
 	}
@@ -218,6 +316,57 @@ func contextFreeFinding(
 		},
 	}
 	return finding, nil
+}
+
+// variantAcceptsArguments reports whether every existing argument of the
+// call is assignable to the variant's parameter after the context and any
+// inserted options argument.
+func variantAcceptsArguments(
+	info *types.Info,
+	call *ast.CallExpr,
+	variant *types.Func,
+	extra string,
+) bool {
+	signature, _ := variant.Type().(*types.Signature)
+	if signature == nil {
+		return false
+	}
+	parameters := signature.Params()
+	offset := 1
+	if extra != "" {
+		offset = 2
+	}
+	for index, argument := range call.Args {
+		position := index + offset
+		var parameter types.Type
+		switch {
+		case signature.Variadic() && position >= parameters.Len() - 1:
+			parameter = parameters.At(parameters.Len() - 1).Type()
+			if !(call.Ellipsis.IsValid() && index == len(call.Args) - 1) {
+				slice, _ := parameter.(*types.Slice)
+				if slice == nil {
+					return false
+				}
+				parameter = slice.Elem()
+			}
+		case position < parameters.Len():
+			parameter = parameters.At(position).Type()
+		default:
+			return false
+		}
+		argumentType := info.Types[argument].Type
+		if argumentType == nil || !types.AssignableTo(argumentType, parameter) {
+			return false
+		}
+	}
+	return len(call.Args) + offset >= parameters.Len() - boolToInt(signature.Variadic())
+}
+
+func boolToInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
 }
 
 // databaseCallee returns the statically called function when it belongs to
@@ -252,17 +401,17 @@ func databasePackage(path string) bool {
 		strings.HasPrefix(path, pgxPackagePathPrefix + "/")
 }
 
-// contextFreeVariant returns the name of the Context variant of a
-// database/sql or sqlx function that runs without a context, and any
+// contextFreeVariant returns the name and function of the Context variant
+// of a database/sql or sqlx function that runs without a context, and any
 // argument the variant needs after the context, or an empty name.
-func contextFreeVariant(function *types.Func, receiver types.Type) (string, string) {
+func contextFreeVariant(function *types.Func, receiver types.Type) (string, *types.Func, string) {
 	path := function.Pkg().Path()
 	if path != databaseSQLPackagePath && path != sqlxPackagePath {
-		return "", ""
+		return "", nil, ""
 	}
 	signature, _ := function.Type().(*types.Signature)
 	if signature == nil || firstParameterIsContext(signature) {
-		return "", ""
+		return "", nil, ""
 	}
 	name := function.Name()
 	variant, extra := name + "Context", ""
@@ -282,13 +431,13 @@ func contextFreeVariant(function *types.Func, receiver types.Type) (string, stri
 	}
 	variantFunction, _ := candidate.(*types.Func)
 	if variantFunction == nil {
-		return "", ""
+		return "", nil, ""
 	}
 	variantSignature, _ := variantFunction.Type().(*types.Signature)
 	if variantSignature == nil || !firstParameterIsContext(variantSignature) {
-		return "", ""
+		return "", nil, ""
 	}
-	return variant, extra
+	return variant, variantFunction, extra
 }
 
 // databaseContextFunction reports whether a database function takes a
@@ -321,46 +470,138 @@ func databaseCallName(function *types.Func, receiver types.Type) string {
 	return function.Pkg().Name() + "." + function.Name()
 }
 
-// enclosingContextParameter returns the name of the context.Context
-// parameter of the nearest enclosing function that declares one, or an
-// empty string when that parameter is blank, when no function declares one,
-// or when a declaration of the same name that is not a context hides it
-// at the call.
-func enclosingContextParameter(info *types.Info, stack []ast.Node, call *ast.CallExpr) string {
-	for index := len(stack) - 1; index >= 0; index-- {
-		var function *ast.FuncType
-		switch value := stack[index].(type) {
-		case *ast.FuncDecl:
-			function = value.Type
+type databaseContextScope struct {
+	found bool
+	deferred bool
+	name string
+	replacement string
+	fixable bool
+}
+
+type databaseContextCandidate struct {
+	name string
+	replacement string
+	request bool
+	crossed bool
+}
+
+// databaseContextInScope finds the contexts a call can use: context.Context
+// variables declared before the call, and *http.Request variables through
+// their Context method. A call inside a defer statement or a deferred
+// function literal is marked deferred. A context reached across a goroutine
+// or callback function literal, or one of several visible contexts, is in
+// scope but not offered as a fix.
+func databaseContextInScope(
+	ctx *TypesContext,
+	stack []ast.Node,
+	call *ast.CallExpr,
+) databaseContextScope {
+	info := ctx.Info()
+	boundaries := make(map[*types.Scope]bool)
+	result := databaseContextScope{}
+	for index, node := range stack {
+		switch value := node.(type) {
+		case *ast.DeferStmt:
+			result.deferred = true
 		case *ast.FuncLit:
-			function = value.Type
-		default:
-			continue
-		}
-		if function.Params == nil {
-			continue
-		}
-		for _, field := range function.Params.List {
-			if !isStandardContext(info.TypeOf(field.Type)) {
-				continue
+			if index > 0 && callbackLiteral(stack, index, value) {
+				if scope := info.Scopes[value.Type]; scope != nil {
+					boundaries[scope] = true
+				}
 			}
-			if len(field.Names) == 0 || field.Names[0].Name == "_" {
-				return ""
-			}
-			name := field.Names[0]
-			scope := info.Scopes[function]
-			if scope == nil {
-				return ""
-			}
-			_, visible := scope.Innermost(call.Pos()).LookupParent(
-				name.Name,
-				call.Pos(),
-			)
-			if visible == nil || !isStandardContext(visible.Type()) {
-				return ""
-			}
-			return name.Name
 		}
 	}
-	return ""
+	packageScope := ctx.Package().Scope()
+	candidates := make([]databaseContextCandidate, 0)
+	seen := make(map[string]bool)
+	crossed := false
+	for scope := packageScope.Innermost(call.Pos());
+		scope != nil && scope != packageScope && scope != types.Universe;
+		scope = scope.Parent() {
+		for _, name := range scope.Names() {
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			variable, _ := scope.Lookup(name).(*types.Var)
+			if variable == nil || name == "_" || variable.Pos() >= call.Pos() {
+				continue
+			}
+			switch {
+			case isStandardContext(variable.Type()):
+				candidates = append(
+					candidates,
+					databaseContextCandidate{
+						name: name,
+						replacement: name,
+						crossed: crossed,
+					},
+				)
+			case namedReceiver(variable.Type(), netHTTPPackagePath, "Request") &&
+				responsePointerType(variable.Type()):
+				candidates = append(
+					candidates,
+					databaseContextCandidate{
+						name: name + ".Context()",
+						replacement: name + ".Context()",
+						request: true,
+						crossed: crossed,
+					},
+				)
+			}
+		}
+		if boundaries[scope] {
+			crossed = true
+		}
+	}
+	contexts := make([]databaseContextCandidate, 0, len(candidates))
+	requests := make([]databaseContextCandidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		if candidate.request {
+			requests = append(requests, candidate)
+		} else {
+			contexts = append(contexts, candidate)
+		}
+	}
+	var chosen databaseContextCandidate
+	switch {
+	case len(contexts) > 0:
+		chosen = contexts[0]
+		result.fixable = len(contexts) == 1
+	case len(requests) > 0:
+		chosen = requests[0]
+		result.fixable = len(requests) == 1
+	default:
+		return result
+	}
+	result.found = true
+	result.name = chosen.name
+	result.replacement = chosen.replacement
+	result.fixable = result.fixable && !chosen.crossed
+	return result
+}
+
+// callbackLiteral reports whether the function literal at stack[index] runs
+// later than the code around it: launched with go, or passed as an argument
+// to a call, such as t.Cleanup or a shutdown hook.
+func callbackLiteral(stack []ast.Node, index int, literal *ast.FuncLit) bool {
+	call, _ := stack[index - 1].(*ast.CallExpr)
+	if call == nil {
+		return false
+	}
+	for _, argument := range call.Args {
+		if ast.Unparen(argument) == literal {
+			return true
+		}
+	}
+	if ast.Unparen(call.Fun) == literal && index > 1 {
+		_, launched := stack[index - 2].(*ast.GoStmt)
+		return launched
+	}
+	return false
+}
+
+func responsePointerType(type_ types.Type) bool {
+	_, pointer := types.Unalias(type_).(*types.Pointer)
+	return pointer
 }
