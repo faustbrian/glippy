@@ -40,7 +40,11 @@ elements, at these sites:
 - a returned value, except a move: a local or parameter of the returning
   function itself, whose type holds a `bytes.Buffer` and no
   `strings.Builder`, whose address the function doesn't take, and which
-  no function literal in it uses;
+  no function literal in it uses. Taking the address covers `&local`,
+  `&local.field` and `&local[i]` through direct fields and array elements,
+  slicing an array that holds it, and a pointer-receiver method value such
+  as `write := b.WriteString`. Calling the method, as in `b.WriteString(x)`,
+  doesn't count;
 - a sent value and a composite literal element;
 - a range value variable;
 - a variable a three-clause `for` statement declares, which Go 1.22 and

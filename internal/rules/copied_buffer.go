@@ -19,7 +19,7 @@ func (copiedBufferRule) Metadata() Metadata {
 	return Metadata{
 		ID: "copied-buffer",
 		Summary: "detects strings.Builder and bytes.Buffer values copied by value",
-		Documentation: "A strings.Builder records its own address on first use and panics when a copy of it is written to. A bytes.Buffer is not documented as unsafe to copy, but a copy shares its backing array with the original, so when both are used afterwards, writes through one can overwrite or truncate what the other holds. go vet's copylocks check, which Glippy adapts as copied-lock, covers sync types and noCopy values but not these two. The rule reports these copy sites, including through structs and arrays that hold one by value: the right-hand side of an assignment or declaration to a non-blank target, call arguments except to builtins other than append and to conversions, returns except a value holding only a bytes.Buffer returned from the function's own local or parameter as a move, sends, composite literal elements, range values, variables a three-clause for loop declares, which Go 1.22 copies on every iteration, and value receivers and parameters. Pass and store a pointer instead.",
+		Documentation: "A strings.Builder records its own address on first use and panics when a copy of it is written to. A bytes.Buffer is not documented as unsafe to copy, but a copy shares its backing array with the original, so when both are used afterwards, writes through one can overwrite or truncate what the other holds. go vet's copylocks check, which Glippy adapts as copied-lock, covers sync types and noCopy values but not these two. The rule reports these copy sites, including through structs and arrays that hold one by value: the right-hand side of an assignment or declaration to a non-blank target, call arguments except to builtins other than append and to conversions, returns except a move: a value holding only a bytes.Buffer returned from the function's own local or parameter, whose address the function doesn't take (with &, by slicing an array that holds it, or through a pointer-receiver method value) and which no function literal in it uses, sends, composite literal elements, range values, variables a three-clause for loop declares, which Go 1.22 copies on every iteration, and value receivers and parameters. Pass and store a pointer instead.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -252,6 +252,18 @@ func copiedBufferLocal(info *types.Info, expression ast.Expr, function ast.Node)
 // its array with a value that lives on.
 func copiedBufferShared(info *types.Info, function ast.Node, variable *types.Var) bool {
 	shared := false
+	called := make(map[*ast.SelectorExpr]bool)
+	ast.Inspect(
+		function,
+		func(node ast.Node) bool {
+			if call, ok := node.(*ast.CallExpr); ok {
+				if selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
+					called[selector] = true
+				}
+			}
+			return true
+		},
+	)
 	var visit func(node ast.Node, nested bool) bool
 	visit = func(node ast.Node, nested bool) bool {
 		if shared {
@@ -269,11 +281,24 @@ func copiedBufferShared(info *types.Info, function ast.Node, variable *types.Var
 				return false
 			}
 		case *ast.UnaryExpr:
-			if value.Op == token.AND {
-				if identifier, ok := ast.Unparen(value.X).(*ast.Ident);
-					ok && info.Uses[identifier] == variable {
-					shared = true
-				}
+			if value.Op == token.AND && copiedBufferRoot(info, value.X) == variable {
+				shared = true
+			}
+		case *ast.SliceExpr:
+			// Slicing an array takes its address.
+			if _, array := copiedBufferUnderlying(info, value.X).(*types.Array);
+				array && copiedBufferRoot(info, value.X) == variable {
+				shared = true
+			}
+		case *ast.SelectorExpr:
+			// A pointer-receiver method value binds the variable's address.
+			selection := info.Selections[value]
+			if selection != nil &&
+				selection.Kind() == types.MethodVal &&
+				!called[value] &&
+				copiedBufferPointerMethod(selection) &&
+				copiedBufferRoot(info, value.X) == variable {
+				shared = true
 			}
 		case *ast.Ident:
 			if nested && info.Uses[value] == variable {
@@ -289,6 +314,52 @@ func copiedBufferShared(info *types.Info, function ast.Node, variable *types.Var
 		},
 	)
 	return shared
+}
+
+// copiedBufferRoot returns the variable whose storage an expression
+// addresses: through parentheses, direct field selections and indexes of
+// arrays. It returns nil for anything reached through a pointer, slice or
+// map.
+func copiedBufferRoot(info *types.Info, expression ast.Expr) *types.Var {
+	switch value := ast.Unparen(expression).(type) {
+	case *ast.Ident:
+		variable, _ := info.Uses[value].(*types.Var)
+		return variable
+	case *ast.SelectorExpr:
+		selection := info.Selections[value]
+		if selection == nil || selection.Kind() != types.FieldVal || selection.Indirect() {
+			return nil
+		}
+		return copiedBufferRoot(info, value.X)
+	case *ast.IndexExpr:
+		if _, array := copiedBufferUnderlying(info, value.X).(*types.Array); array {
+			return copiedBufferRoot(info, value.X)
+		}
+	}
+	return nil
+}
+
+// copiedBufferPointerMethod reports whether a method selection has a
+// pointer receiver.
+func copiedBufferPointerMethod(selection *types.Selection) bool {
+	function, ok := selection.Obj().(*types.Func)
+	if !ok {
+		return false
+	}
+	signature, ok := function.Type().(*types.Signature)
+	if !ok || signature.Recv() == nil {
+		return false
+	}
+	_, pointer := signature.Recv().Type().(*types.Pointer)
+	return pointer
+}
+
+// copiedBufferUnderlying returns the underlying type of an expression, or nil.
+func copiedBufferUnderlying(info *types.Info, expression ast.Expr) types.Type {
+	if kind := info.TypeOf(expression); kind != nil {
+		return kind.Underlying()
+	}
+	return nil
 }
 
 // copiedBufferHolds reports whether a value of the type holds the named

@@ -2266,10 +2266,11 @@ other holds. go vet's copylocks check, which Glippy adapts as copied-lock, cover
 noCopy values but not these two. The rule reports these copy sites, including through structs and
 arrays that hold one by value: the right-hand side of an assignment or declaration to a non-blank
 target, call arguments except to builtins other than append and to conversions, returns except a
-value holding only a bytes.Buffer returned from the function's own local or parameter as a move,
-sends, composite literal elements, range values, variables a three-clause for loop declares, which
-Go 1.22 copies on every iteration, and value receivers and parameters. Pass and store a pointer
-instead.
+move: a value holding only a bytes.Buffer returned from the function's own local or parameter, whose
+address the function doesn't take (with &, by slicing an array that holds it, or through a
+pointer-receiver method value) and which no function literal in it uses, sends, composite literal
+elements, range values, variables a three-clause for loop declares, which Go 1.22 copies on every
+iteration, and value receivers and parameters. Pass and store a pointer instead.
 
 - Default severity: `warn`
 - Presets: `suspicious`

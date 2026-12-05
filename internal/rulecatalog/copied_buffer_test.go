@@ -174,6 +174,40 @@ func addressed() bytes.Buffer {
 	return local //@ diag the address lives on
 }
 
+type holder struct{ buf bytes.Buffer }
+
+func fieldAddressed() holder {
+	var h holder
+	kept = &h.buf
+	return h //@ diag a field's address lives on
+}
+
+func elementAddressed() [1]bytes.Buffer {
+	var a [1]bytes.Buffer
+	kept = &a[0]
+	return a //@ diag an element's address lives on
+}
+
+func sliced() [1]bytes.Buffer {
+	var a [1]bytes.Buffer
+	keptAll = a[:]
+	return a //@ diag a slice of the array lives on
+}
+
+var keptAll []bytes.Buffer
+
+func methodValue() (bytes.Buffer, func(string) (int, error)) {
+	var b bytes.Buffer
+	write := b.WriteString
+	return b, write //@ diag the method value holds its address
+}
+
+func calledMethod() bytes.Buffer {
+	var b bytes.Buffer
+	b.WriteString("x")
+	return b
+}
+
 func closed() (bytes.Buffer, func()) {
 	var local bytes.Buffer
 	write := func() { local.WriteString("x") }
