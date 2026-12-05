@@ -4360,8 +4360,9 @@ exported struct-field and interface-method coverage. It can also require declara
 comments to begin with the documented name, following established Go documentation conventions. With
 require-documentation disabled it checks only that existing documentation begins with the name. For
 exported types, which may start with A, An, or The, that covers Staticcheck's ST1021, except that
-any whitespace or punctuation may follow the name where ST1021 needs a space; the same check applies
-to functions, methods, constants, variables, and, unless include-members is disabled, members.
+any whitespace or punctuation other than an underscore may follow the name where ST1021 needs a
+space; the same check applies to functions, methods, constants, variables, and, unless
+include-members is disabled, members.
 
 - Default severity: `warn`
 - Presets: `restriction`

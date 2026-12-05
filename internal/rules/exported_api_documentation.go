@@ -32,7 +32,7 @@ func (exportedAPIDocumentationRule) Metadata() Metadata {
 	return Metadata{
 		ID: "exported-api-documentation",
 		Summary: "requires documentation for exported API declarations",
-		Documentation: "Exported declarations form a package's user-facing contract. This restriction rule requires documentation on exported functions, methods, types, constants, and variables, with optional exported struct-field and interface-method coverage. It can also require declaration-specific comments to begin with the documented name, following established Go documentation conventions. With require-documentation disabled it checks only that existing documentation begins with the name. For exported types, which may start with A, An, or The, that covers Staticcheck's ST1021, except that any whitespace or punctuation may follow the name where ST1021 needs a space; the same check applies to functions, methods, constants, variables, and, unless include-members is disabled, members.",
+		Documentation: "Exported declarations form a package's user-facing contract. This restriction rule requires documentation on exported functions, methods, types, constants, and variables, with optional exported struct-field and interface-method coverage. It can also require declaration-specific comments to begin with the documented name, following established Go documentation conventions. With require-documentation disabled it checks only that existing documentation begins with the name. For exported types, which may start with A, An, or The, that covers Staticcheck's ST1021, except that any whitespace or punctuation other than an underscore may follow the name where ST1021 needs a space; the same check applies to functions, methods, constants, variables, and, unless include-members is disabled, members.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -428,7 +428,9 @@ func documentationBeginsWithName(text string, name string, allowArticle bool) bo
 			return true
 		}
 		next, _ := utf8.DecodeRuneInString(remainder)
-		if unicode.IsSpace(next) || unicode.IsPunct(next) {
+		// An underscore is punctuation to unicode but continues an identifier,
+		// so the comment names a different, longer identifier.
+		if next != '_' && (unicode.IsSpace(next) || unicode.IsPunct(next)) {
 			return true
 		}
 	}
