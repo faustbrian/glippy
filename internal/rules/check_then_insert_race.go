@@ -5,29 +5,13 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
+
+	"github.com/faustbrian/glippy/internal/sqlscan"
 )
 
 type checkThenInsertRaceRule struct{}
-
-// raceLookupMethods and raceWriteMethods name the pgx and database/sql methods
-// that run a query whose SQL text is their first constant string argument.
-var (
-	raceLookupMethods = map[string]bool{
-		"Query": true,
-		"QueryRow": true,
-		"QueryContext": true,
-		"QueryRowContext": true,
-	}
-	raceWriteMethods = map[string]bool{
-		"Exec": true,
-		"ExecContext": true,
-		"Query": true,
-		"QueryRow": true,
-		"QueryContext": true,
-		"QueryRowContext": true,
-	}
-)
 
 // NewCheckThenInsertRaceRule constructs the rule that reports inserts made
 // only after a lookup found no row.
@@ -46,9 +30,9 @@ func (checkThenInsertRaceRule) Metadata() Metadata {
 		Requirement: RequireControlFlow,
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"SQL text is read only from constant strings, including named constants such as sqlc-generated queries; queries built at run time are not checked.",
+			"Query text is read through querySources and internal/sqlscan, only from constant query arguments of pgx, database/sql and wrapper calls, including named constants such as sqlc-generated queries; queries built at run time are not checked.",
 			"The insert must sit in the body of an if statement whose condition mentions pgx.ErrNoRows or sql.ErrNoRows, or after an if statement in the same block that returns when the error is not ErrNoRows; switch cases, empty scans, inserts made by a helper and checks in another function are not followed.",
-			"A function is skipped when it mentions pgx.Serializable or sql.LevelSerializable, or passes constant SQL containing pg_advisory, SERIALIZABLE or LOCK TABLE; a lock or isolation level set by a caller is not seen, so such functions report.",
+			"A function is skipped when it mentions pgx.Serializable or sql.LevelSerializable, or runs a query that calls a pg_advisory function, names the SERIALIZABLE isolation level or runs LOCK TABLE; a lock or isolation level set by a caller is not seen, so such functions report.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -62,7 +46,7 @@ func (checkThenInsertRaceRule) Metadata() Metadata {
 }
 
 type sqlTableCheck struct {
-	table string
+	table []string
 	position token.Pos
 }
 
@@ -86,13 +70,7 @@ func (checkThenInsertRaceRule) RunControlFlow(ctx *ControlFlowContext) ([]Findin
 			case *ast.FuncLit:
 				return false
 			case *ast.CallExpr:
-				if table, found := sqlCallTable(
-					info,
-					node,
-					raceLookupMethods,
-					sqlSelectTable,
-				);
-					found {
+				if table, found := sqlCallTable(info, node, sqlSelectTable); found {
 					checks = append(
 						checks,
 						sqlTableCheck{table: table, position: node.Pos()},
@@ -124,7 +102,7 @@ func (checkThenInsertRaceRule) RunControlFlow(ctx *ControlFlowContext) ([]Findin
 	findings := make([]Finding, 0)
 	reported := make(map[token.Pos]bool)
 	for _, insert := range inserts {
-		table, _ := sqlCallTable(info, insert, raceWriteMethods, sqlInsertTable)
+		table, _ := sqlCallTable(info, insert, sqlInsertTable)
 		if reported[insert.Pos()] || !precededByCheck(checks, table, insert.Pos()) {
 			continue
 		}
@@ -139,7 +117,7 @@ func (checkThenInsertRaceRule) RunControlFlow(ctx *ControlFlowContext) ([]Findin
 				MessageKey: "check-then-insert-race",
 				Message: fmt.Sprintf(
 					"insert into %s after a lookup found no row races with concurrent inserts",
-					table,
+					strings.Join(table, "."),
 				),
 				Range: range_,
 				Help: "use INSERT ... ON CONFLICT, or take a lock or serializable transaction around the check and the insert",
@@ -149,24 +127,65 @@ func (checkThenInsertRaceRule) RunControlFlow(ctx *ControlFlowContext) ([]Findin
 	return findings, nil
 }
 
-// sqlCallTable returns the table a query method call names when its first
-// constant string argument parses with the given statement parser.
+// sqlCallTable returns the table that the constant query of a recognized
+// database call names, when the query's first statement parses with the
+// given reader.
 func sqlCallTable(
 	info *types.Info,
 	call *ast.CallExpr,
-	methods map[string]bool,
-	parse func([]string) (string, bool),
-) (string, bool) {
-	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil || !methods[selector.Sel.Name] {
-		return "", false
+	read func(*sqlscan.Script, *sqlscan.Query) ([]string, bool),
+) ([]string, bool) {
+	source, found := callQuerySource(info, call)
+	if !found {
+		return nil, false
 	}
-	for _, argument := range call.Args {
-		if text, constant := constantStringValue(info, argument); constant {
-			return parse(sqlWords(text))
+	script := sqlscan.Scan(source.Text)
+	if len(script.Statements) == 0 || script.Statements[0].Query == nil {
+		return nil, false
+	}
+	return read(script, script.Statements[0].Query)
+}
+
+// sqlSelectTable returns the first table of a SELECT statement's FROM
+// clause.
+func sqlSelectTable(script *sqlscan.Script, query *sqlscan.Query) ([]string, bool) {
+	from := query.Clause(sqlscan.ClauseFrom)
+	if query.Kind != sqlscan.QuerySelect || from == nil {
+		return nil, false
+	}
+	return leadingName(script, from.Body)
+}
+
+// sqlInsertTable returns the target of an INSERT statement without an ON
+// CONFLICT clause.
+func sqlInsertTable(script *sqlscan.Script, query *sqlscan.Query) ([]string, bool) {
+	if query.Kind != sqlscan.QueryInsert || query.Clause(sqlscan.ClauseOnConflict) != nil {
+		return nil, false
+	}
+	target := script.TargetName(query)
+	return target, target != nil
+}
+
+// leadingName returns the possibly qualified name at the start of body,
+// such as app.orders in FROM app.orders o.
+func leadingName(script *sqlscan.Script, body sqlscan.Range) ([]string, bool) {
+	var name []string
+	for end := body.Start + 1; end <= body.End; end += 2 {
+		parts, found := script.Column(sqlscan.Range{Start: body.Start, End: end})
+		if !found {
+			break
 		}
+		name = parts
 	}
-	return "", false
+	return name, name != nil
+}
+
+// sameSQLTable reports whether two table names refer to the same table,
+// treating an unqualified name as matching any schema.
+func sameSQLTable(first, second []string) bool {
+	return slices.Equal(first, second) ||
+		(len(first) == 1 || len(second) == 1) &&
+			first[len(first) - 1] == second[len(second) - 1]
 }
 
 func guardedInserts(info *types.Info, body *ast.BlockStmt) []*ast.CallExpr {
@@ -218,11 +237,11 @@ func negatesErrNoRows(info *types.Info, condition ast.Expr) bool {
 }
 
 func insertCall(info *types.Info, call *ast.CallExpr) bool {
-	_, found := sqlCallTable(info, call, raceWriteMethods, sqlInsertTable)
+	_, found := sqlCallTable(info, call, sqlInsertTable)
 	return found
 }
 
-func precededByCheck(checks []sqlTableCheck, table string, position token.Pos) bool {
+func precededByCheck(checks []sqlTableCheck, table []string, position token.Pos) bool {
 	for _, check := range checks {
 		if check.position < position && sameSQLTable(check.table, table) {
 			return true
@@ -263,13 +282,11 @@ func serializedFunction(info *types.Info, body *ast.BlockStmt) bool {
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
-			expression, _ := node.(ast.Expr)
-			if text, constant := constantStringValue(info, expression); constant {
-				lower := strings.ToLower(text)
-				serialized = serialized ||
-					strings.Contains(lower, "pg_advisory") ||
-					strings.Contains(lower, "serializable") ||
-					strings.Contains(lower, "lock table")
+			if call, isCall := node.(*ast.CallExpr); isCall {
+				if source, found := callQuerySource(info, call); found {
+					serialized = serialized ||
+						serializingSQL(sqlscan.Scan(source.Text))
+				}
 			}
 			identifier, _ := node.(*ast.Ident)
 			object := info.ObjectOf(identifier)
@@ -284,4 +301,21 @@ func serializedFunction(info *types.Info, body *ast.BlockStmt) bool {
 		},
 	)
 	return serialized
+}
+
+// serializingSQL reports whether script takes an advisory lock, locks a
+// table or sets the serializable isolation level.
+func serializingSQL(script *sqlscan.Script) bool {
+	for index, token := range script.Tokens {
+		word := sqlscan.Normalize(token)
+		if token.Kind == sqlscan.TokenWord &&
+			(strings.HasPrefix(word, "pg_advisory") ||
+				word == "serializable" ||
+				word == "lock" &&
+					index + 1 < len(script.Tokens) &&
+					script.Tokens[index + 1].Is("table")) {
+			return true
+		}
+	}
+	return false
 }

@@ -191,6 +191,17 @@ func deferredInsert(ctx context.Context, tx pgx.Tx, key string) error {
 
 func run(f func()) { f() }
 
+func scannedShapes(ctx context.Context, tx pgx.Tx, key string) error {
+	var id int
+	err := tx.QueryRow(ctx, "SELECT id FROM app.bookings b WHERE key = $1", key).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, err = tx.Exec(ctx, "WITH k AS (SELECT $1::text AS key) INSERT INTO bookings (key) SELECT key FROM k", key)
+		_, err = tx.Exec(ctx, "INSERT INTO bookings (key) VALUES ($1) -- ON CONFLICT DO NOTHING", key)
+		_, err = tx.Exec(ctx, "INSERT INTO \"Bookings\" (key) VALUES ($1)", key)
+	}
+	return err
+}
+
 func inverted(ctx context.Context, tx pgx.Tx, key string) error {
 	var id int
 	err := tx.QueryRow(ctx, findBooking, key).Scan(&id)
@@ -233,9 +244,11 @@ func insertWith(ctx context.Context, tx pgx.Tx, key string) error {
 
 func oddText(ctx context.Context, tx pgx.Tx, key string) error {
 	var id int
-	_ = tx.QueryRow(ctx, "SELECT id FROM \"Orders\" /* hint */ WHERE note = 'it''s'", key).Scan(&id)
+	_ = tx.QueryRow(ctx, "SELECT id FROM \"orders\" /* hint */ WHERE note = 'it''s'", key).Scan(&id)
 	_ = tx.QueryRow(ctx, "WITH recent AS (SELECT 1) SELECT 1").Scan(&id)
 	_ = tx.QueryRow(ctx, "SELECT 1").Scan(&id)
+	_ = tx.QueryRow(ctx, "SELECT id FROM (SELECT 1) s").Scan(&id)
+	_, _ = tx.Exec(ctx, "", key)
 	err := tx.QueryRow(ctx, "SELECT id FROM accounting.ledger WHERE x = 'unterminated", key).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_, err = tx.Exec(ctx, "UPDATE orders SET key = $1", key)
@@ -256,6 +269,8 @@ func oddText(ctx context.Context, tx pgx.Tx, key string) error {
 		[]string{
 			"tx.Exec(ctx, insertBooking, key)",
 			`db.ExecContext(ctx, "INSERT INTO charges (key) VALUES ($1) RETURNING 'on conflict'", key)`,
+			`tx.Exec(ctx, "WITH k AS (SELECT $1::text AS key) INSERT INTO bookings (key) SELECT key FROM k", key)`,
+			`tx.Exec(ctx, "INSERT INTO bookings (key) VALUES ($1) -- ON CONFLICT DO NOTHING", key)`,
 			`tx.Exec(ctx, "INSERT INTO bookings (key) VALUES ($2)", key)`,
 			`tx.Exec(ctx, "INSERT INTO orders (key) VALUES ($1) /* unterminated", key)`,
 		},

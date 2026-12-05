@@ -27,22 +27,25 @@ this.
 
 ## Contract
 
-SQL text is read from constant strings, including named constants such
-as sqlc-generated queries; the first constant string argument of a
-`Query`, `QueryRow`, `QueryContext` or `QueryRowContext` call is the
-lookup, and of an `Exec`, `ExecContext` or one of those query methods is
-the insert. A small tokenizer in `internal/rules/sql_text.go` skips
-comments and string literals, keeps double-quoted identifiers, and
-compares tables case-insensitively, treating an unqualified name as
-matching any schema. The insert is conditional on the lookup when it
-sits in the body of an `if` whose condition mentions `ErrNoRows`, or
-after an `if` in the same block that returns when the error is not
-`ErrNoRows`. A function is skipped when it mentions `pgx.Serializable`
-or `sql.LevelSerializable`, or passes constant SQL containing
-`pg_advisory`, `SERIALIZABLE` or `LOCK TABLE`.
+Query text comes from the shared `querySources` reader in
+`internal/rules/query_source.go`: the constant query argument of a pgx
+v5 or `database/sql` call, or of a wrapper or interface method shaped
+like one, including named constants such as sqlc-generated queries. Each
+text is scanned with `internal/sqlscan` from DEVELOP-6629, so comments,
+string literals and dollar-quoted bodies never match. A lookup is a
+statement whose top level is a `SELECT`, and its table is the leading
+name of its `FROM` clause. An insert is a statement whose top level is
+an `INSERT`, including `WITH ... INSERT` and `INSERT ... SELECT`, with
+no `ON CONFLICT` clause; its table is the scanner's write target. Names
+compare as the scanner normalizes them, so a quoted `"Bookings"` is not
+`bookings`, and an unqualified name matches any schema.
 
-DEVELOP-6629 adds further rules that read SQL text. This tokenizer is
-deliberately minimal so that 6629 can extend or replace it.
+The insert is conditional on the lookup when it sits in the body of an
+`if` whose condition mentions `ErrNoRows`, or after an `if` in the same
+block that returns when the error is not `ErrNoRows`. A function is
+skipped when it mentions `pgx.Serializable` or `sql.LevelSerializable`,
+or when one of its queries calls a `pg_advisory` function, names the
+`SERIALIZABLE` isolation level or runs `LOCK TABLE`.
 
 ## Fixture
 
@@ -51,12 +54,14 @@ module. Positives cover a pgx lookup and insert through sqlc-style
 constants, a `database/sql` lookup with a schema-qualified table and a
 trailing comment, an inverted guard that returns unless the error is
 `ErrNoRows`, and lookups whose text has a quoted identifier, a block
-comment and escaped quotes. Near misses cover `ON CONFLICT`, an insert
+comment and escaped quotes, a `WITH ... INSERT`, an `INSERT ... SELECT`,
+and an `ON CONFLICT` that appears only in a trailing comment. Near misses cover `ON CONFLICT`, an insert
 into another table, an advisory lock, a serializable isolation level,
 an unconditional insert, an insert before the lookup, dynamic SQL, an
 insert inside a function literal, an insert only on the found path,
 `ON CONFLICT` inside a string literal, an insert in another schema, an
-`UPDATE` in the guard, and an insert made by a helper.
+`UPDATE` in the guard, an insert made by a helper, an insert into a
+quoted `"Bookings"`, a lookup from a subquery, and an empty query.
 
 ## False-Positive Boundary
 
@@ -106,8 +111,8 @@ A new rule in an opt-in preset. It ships in a minor release.
 
 ## Cost
 
-Two walks of each function body and a tokenizer pass over each constant
-SQL argument of a query method. No CFG search or SSA.
+Two walks of each function body and one `internal/sqlscan` pass over
+each constant query argument. No CFG search or SSA.
 
 ## Revisit Triggers
 
