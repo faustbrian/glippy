@@ -9154,8 +9154,15 @@ None.
 - An image that ships a zoneinfo database, such as distroless or an Alpine image with the tzdata
   package, or one that sets ZONEINFO, does not need the embedded copy; the rule cannot see the
   image, which is why it is opt-in.
-- Package-level variable initializers in the program run at startup and count as reached; a
-  time.LoadLocation call reached only through reflection or go:linkname is not seen.
+- A time.LoadLocation call in a package-level variable initializer runs at startup and counts as
+  reached; a call inside a function counts when the innermost function or closure around it is
+  reached; a function value such as loader := time.LoadLocation counts only when time.LoadLocation
+  itself is reached through a dynamic call. A call reached only through reflection or go:linkname is
+  not seen.
+- A call whose name is not a constant is reported even when the name is always UTC or Local at run
+  time.
+- Only time.LoadLocation is checked: time.Local, which the runtime loads from the TZ environment
+  variable and /etc/localtime, falls back to UTC silently and is out of scope.
 - As in rapid type analysis generally, a function value that is created but never called counts as
   reached when the program makes any dynamic call with the same signature, or when the program
   imports reflect.Value.Call, as any program using fmt does.

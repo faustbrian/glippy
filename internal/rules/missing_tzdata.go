@@ -36,7 +36,9 @@ func (missingTZDataRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"A -tags timetzdata passed only to go build cannot be seen; list the tag in the analysis targets so the load includes it, or import time/tzdata in the main package.",
 			"An image that ships a zoneinfo database, such as distroless or an Alpine image with the tzdata package, or one that sets ZONEINFO, does not need the embedded copy; the rule cannot see the image, which is why it is opt-in.",
-			"Package-level variable initializers in the program run at startup and count as reached; a time.LoadLocation call reached only through reflection or go:linkname is not seen.",
+			"A time.LoadLocation call in a package-level variable initializer runs at startup and counts as reached; a call inside a function counts when the innermost function or closure around it is reached; a function value such as loader := time.LoadLocation counts only when time.LoadLocation itself is reached through a dynamic call. A call reached only through reflection or go:linkname is not seen.",
+			"A call whose name is not a constant is reported even when the name is always UTC or Local at run time.",
+			"Only time.LoadLocation is checked: time.Local, which the runtime loads from the TZ environment variable and /etc/localtime, falls back to UTC silently and is out of scope.",
 			"As in rapid type analysis generally, a function value that is created but never called counts as reached when the program makes any dynamic call with the same signature, or when the program imports reflect.Value.Call, as any program using fmt does.",
 			"The whole program, including the standard library, is loaded from source, and each main package whose imports have a candidate call inside a function is converted to SSA on its own, which costs seconds per program on a large application.",
 			"Packages with type errors anywhere in the program disable the rule for the load.",
@@ -117,9 +119,12 @@ func (missingTZDataRule) RunPackage(ctx *PackageContext) ([]PackageFinding, erro
 type tzdataCandidate struct {
 	position token.Pos
 	packagePath string
-	// packageLevel marks a use outside every function, which runs when the
-	// package initializes.
-	packageLevel bool
+	// call marks a use as the callee of a call; any other use passes
+	// time.LoadLocation as a function value.
+	call bool
+	// enclosing is the innermost function declaration or literal around
+	// the use, or nil for a use in a package-level initializer.
+	enclosing ast.Node
 }
 
 // analyzeTZDataPrograms maps the import path of each main package whose
@@ -148,6 +153,9 @@ func analyzeTZDataPrograms(views []PackageDependency) (map[string]string, error)
 	fileSet := selected[0].FileSet()
 	byTypes := make(map[*types.Package]PackageDependency, len(selected))
 	for _, view := range selected {
+		if view.FileSet() != fileSet {
+			return nil, fmt.Errorf("program packages do not share one file set")
+		}
 		byTypes[view.Package()] = view
 	}
 	for _, view := range selected {
@@ -213,20 +221,19 @@ func loadLocationCandidates(view PackageDependency) []tzdataCandidate {
 	var candidates []tzdataCandidate
 	for _, file := range viewSyntax(view) {
 		exempt := make(map[*ast.Ident]bool)
-		var functions []ast.Node
-		ast.Inspect(
+		callees := make(map[*ast.Ident]bool)
+		ast.PreorderStack(
 			file,
-			func(node ast.Node) bool {
+			nil,
+			func(node ast.Node, stack []ast.Node) bool {
 				switch typed := node.(type) {
-				case *ast.FuncDecl, *ast.FuncLit:
-					functions = append(functions, typed)
 				case *ast.CallExpr:
 					identifier := loadLocationCallee(typed.Fun)
 					if identifier == nil ||
-						!isLoadLocation(info.Uses[identifier]) ||
-						len(typed.Args) != 1 {
+						!isLoadLocation(info.Uses[identifier]) {
 						return true
 					}
+					callees[identifier] = true
 					value := info.Types[typed.Args[0]].Value
 					if value != nil &&
 						value.Kind() == constant.String &&
@@ -237,26 +244,27 @@ func loadLocationCandidates(view PackageDependency) []tzdataCandidate {
 						exempt[identifier] = true
 					}
 				case *ast.Ident:
-					if !exempt[typed] && isLoadLocation(info.Uses[typed]) {
-						candidates = append(
-							candidates,
-							tzdataCandidate{
-								position: typed.Pos(),
-								packagePath: view.Package().Path(),
-								packageLevel: !slices.ContainsFunc(
-									functions,
-									func(
-										function ast.Node,
-									) bool {
-										return function.Pos() <=
-											typed.Pos() &&
-											typed.Pos() <
-												function.End()
-									},
-								),
-							},
-						)
+					if exempt[typed] || !isLoadLocation(info.Uses[typed]) {
+						return true
 					}
+					var enclosing ast.Node
+					for index := len(stack) - 1;
+						index >= 0 && enclosing == nil;
+						index-- {
+						switch stack[index].(type) {
+						case *ast.FuncDecl, *ast.FuncLit:
+							enclosing = stack[index]
+						}
+					}
+					candidates = append(
+						candidates,
+						tzdataCandidate{
+							position: typed.Pos(),
+							packagePath: view.Package().Path(),
+							call: callees[typed],
+							enclosing: enclosing,
+						},
+					)
 				}
 				return true
 			},
@@ -283,10 +291,12 @@ func isLoadLocation(object types.Object) bool {
 		function.Name() == "LoadLocation"
 }
 
-// firstReachedCandidate returns the first candidate that
-// the main package's program reaches: a package-level use runs at startup,
-// and a use inside a function is reached when rapid type analysis from the
-// package's init and main functions reaches a function containing it.
+// firstReachedCandidate returns the first candidate that the main
+// package's program reaches. A call in a package-level initializer runs at
+// startup. A call inside a function is reached when rapid type analysis
+// from the package's init and main functions reaches the innermost
+// function around it. A function value is reached when the analysis
+// reaches time.LoadLocation through a dynamic call or reflection.
 func firstReachedCandidate(
 	fileSet *token.FileSet,
 	byTypes map[*types.Package]PackageDependency,
@@ -294,7 +304,7 @@ func firstReachedCandidate(
 	candidates []tzdataCandidate,
 ) (tzdataCandidate, bool) {
 	for _, candidate := range candidates {
-		if candidate.packageLevel {
+		if candidate.call && candidate.enclosing == nil {
 			return candidate, true
 		}
 	}
@@ -311,15 +321,30 @@ func firstReachedCandidate(
 			roots = append(roots, function)
 		}
 	}
-	analysis := rta.Analyze(roots, false)
-	for _, candidate := range candidates {
-		for function := range analysis.Reachable {
-			syntax := function.Syntax()
-			if syntax != nil &&
-				syntax.Pos() <= candidate.position &&
-				candidate.position < syntax.End() {
-				return candidate, true
+	analysis := rta.Analyze(roots, true)
+	reachedSyntax := make(map[ast.Node]bool, len(analysis.Reachable))
+	dynamicallyCalled := false
+	for function := range analysis.Reachable {
+		if syntax := function.Syntax(); syntax != nil {
+			reachedSyntax[syntax] = true
+		}
+		if function.Pkg == nil ||
+			function.Pkg.Pkg.Path() != "time" ||
+			function.Name() != "LoadLocation" {
+			continue
+		}
+		// A direct call is judged at its own call site; a function value
+		// matters only when a dynamic call, or reflection, can reach it.
+		for _, edge := range analysis.CallGraph.Nodes[function].In {
+			if edge.Site == nil || edge.Site.Common().StaticCallee() == nil {
+				dynamicallyCalled = true
 			}
+		}
+	}
+	for _, candidate := range candidates {
+		if candidate.call && reachedSyntax[candidate.enclosing] ||
+			!candidate.call && dynamicallyCalled {
+			return candidate, true
 		}
 	}
 	return tzdataCandidate{}, false

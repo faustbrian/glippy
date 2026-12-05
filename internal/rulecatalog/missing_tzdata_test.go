@@ -129,6 +129,30 @@ func main() { //@ diag
 	_, _ = time.LoadLocation("Europe/Vilnius")
 }
 `,
+		"values/values.go": `package values
+
+import "time"
+
+// Load passes time.LoadLocation as a value without calling it.
+var Load = time.LoadLocation
+`,
+		"cmd/unusedvalue/main.go": `package main
+
+import (
+	"example.com/annotated/lib"
+	"example.com/annotated/values"
+)
+
+func main() { _, _ = lib.Loader(), values.Load } // never called, and no reflection
+`,
+		"cmd/outer/main.go": `package main
+
+import "time"
+
+func main() {
+	_ = func() { _, _ = time.LoadLocation("Europe/Warsaw") } // the closure is never called
+}
+`,
 		"cmd/plain/main.go": `package main
 
 func main() {}
@@ -218,6 +242,60 @@ func TestMissingTZDataIgnoresTestFilesAndTestPackages(t *testing.T) {
 	}
 }
 
+func TestMissingTZDataSeesTheTimetzdataBuildTag(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/tags\n\ngo 1.25.0\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "main.go"),
+		"package main\n\nimport \"time\"\n\nfunc main() { _, _ = time.LoadLocation(\"Europe/Helsinki\") }\n",
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range
+		[]struct {
+			tags []string
+			want int
+		}{{tags: nil, want: 1}, {tags: []string{"timetzdata"}, want: 0}} {
+		result, err := analysis.RunPackages(
+			t.Context(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: map[string]rules.Severity{
+					"missing-tzdata": rules.SeverityWarn,
+				},
+				SourceGoVersion: "go1.25",
+			},
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"./..."},
+				BuildTags: test.tags,
+				ModuleMode: analysis.ModuleReadonly,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := 0
+		for _, file := range result.Files {
+			got += len(file.Diagnostics)
+		}
+		if got != test.want {
+			t.Fatalf(
+				"missing-tzdata with tags %v = %d findings, want %d",
+				test.tags,
+				got,
+				test.want,
+			)
+		}
+	}
+}
+
 func TestMissingTZDataGuardsItsProgramView(t *testing.T) {
 	t.Parallel()
 
@@ -282,6 +360,21 @@ func TestMissingTZDataGuardsItsProgramView(t *testing.T) {
 	)
 	if err != nil || len(findings) != 0 {
 		t.Fatalf("RunPackage with an ill-typed program = %v, %v", findings, err)
+	}
+	other := rules.NewPackageDependency(
+		token.NewFileSet(),
+		"example.com/other",
+		types.NewPackage("example.com/other", "other"),
+		&types.Info{},
+		nil,
+		false,
+		nil,
+	)
+	findings, err = rule.RunPackage(
+		ctx.WithProgram([]rules.PackageDependency{self, other}, rules.NewProgramValues()),
+	)
+	if err == nil || findings != nil || !strings.Contains(err.Error(), "one file set") {
+		t.Fatalf("RunPackage with two file sets = %v, %v", findings, err)
 	}
 	missing := rules.NewPackageDependency(
 		fileSet,

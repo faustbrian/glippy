@@ -29,11 +29,14 @@ program can load the zones it asks for.
   through package `time`); and
 - the program reaches a use of `time.LoadLocation`, other than a call with
   the constant name `UTC`, `Local` or the empty string, which need no
-  database. A use in a package-level initializer of any imported package
-  runs at startup and counts as reached. A use inside a function counts
-  when rapid type analysis from the main package's `init` and `main`
-  functions reaches a function that contains it, the analysis
-  `unreachable-from-main` and `golang.org/x/tools/cmd/deadcode` use.
+  database. A call in a package-level variable initializer of any imported
+  package runs at startup and counts as reached. A call inside a function
+  counts when rapid type analysis from the main package's `init` and
+  `main` functions reaches the innermost function or closure around it,
+  the analysis `unreachable-from-main` and `golang.org/x/tools/cmd/deadcode`
+  use. A function value, such as `var load = time.LoadLocation`, counts
+  only when the analysis reaches `time.LoadLocation` through a dynamic call
+  or reflection, because a direct call is judged at its own site.
 
 Each main package is converted to SSA on its own, from the package and its
 imports. Rapid type analysis treats every function whose address is taken
@@ -45,15 +48,22 @@ package path, file and line.
 ## Near Misses
 
 Not reported: programs importing `time/tzdata` directly or transitively,
-programs whose only uses load `UTC`, `Local` or the empty name, uses in
-functions the program never reaches, a function value created in an
-initializer but never called when nothing calls that signature
-dynamically, test files and test packages, and packages named `main`
-without a `main` function. The fixtures in
+programs loaded with the `timetzdata` build tag, programs whose only uses
+load `UTC`, `Local` or the empty name, calls in functions or closures the
+program never reaches even when the function around the closure is
+reached, a `time.LoadLocation` function value that no dynamic call or
+reflection reaches, a closure created in an initializer but never called
+when nothing calls that signature dynamically, test files and test
+packages, and packages named `main` without a `main` function. The fixtures in
 `internal/rulecatalog/missing_tzdata_test.go` pin each case, including a
 `time.LoadLocation` function value that is reached.
 
 ## False-Positive Boundary
+
+A call whose name is not a constant is reported even when the name is
+always `UTC` or `Local` at run time. `time.Local`, which the runtime loads
+from `TZ` and `/etc/localtime` and which falls back to UTC silently, is out
+of scope.
 
 A program whose image ships a zoneinfo database does not need the
 embedded copy: distroless images include tzdata, Alpine images can add the
@@ -101,6 +111,7 @@ failure.
   scratch image.
 - 3 are `go-scheduler` examples that reach the scheduler registry's
   `LoadLocation`. Examples run on developer machines.
+- A run over Glippy itself reports nothing.
 - The `ship` programs and others that already import `time/tzdata`
   through their dependencies were not reported.
 
