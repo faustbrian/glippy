@@ -16,13 +16,19 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-const nativePackageCacheEntryVersion = 3
+const nativePackageCacheEntryVersion = 4
 
 type nativePackageCacheEntry struct {
 	Version int `json:"version"`
 	Requirement rules.Requirement `json:"requirement"`
 	Rules []nativeRuleSnapshot `json:"rules"`
 	Diagnostics []nativePersistedDiagnostic `json:"diagnostics"`
+	Abstentions []nativePersistedAbstention `json:"abstentions"`
+}
+
+type nativePersistedAbstention struct {
+	PackageID string `json:"packageId"`
+	RuleID string `json:"ruleId"`
 }
 
 type nativeRuleSnapshot struct {
@@ -60,7 +66,7 @@ func runNativePackageAnalysis(
 	typesSelection []rules.Selection,
 	controlFlowSelection []rules.Selection,
 	ssaSelection []rules.Selection,
-) ([]rules.Diagnostic, error) {
+) ([]rules.Diagnostic, []packageAbstention, error) {
 	selection := make(
 		[]rules.Selection,
 		0,
@@ -70,7 +76,7 @@ func runNativePackageAnalysis(
 	selection = append(selection, controlFlowSelection...)
 	selection = append(selection, ssaSelection...)
 	if len(selection) == 0 {
-		return []rules.Diagnostic{}, nil
+		return []rules.Diagnostic{}, []packageAbstention{}, nil
 	}
 	snapshots, err := nativeRuleSnapshots(
 		registry,
@@ -79,7 +85,7 @@ func runNativePackageAnalysis(
 		ssaSelection,
 	)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	key, cacheable := nativePackageCacheKey(loaded, loadOptions, cachePlan)
@@ -88,10 +94,10 @@ func runNativePackageAnalysis(
 	if cacheable {
 		encoded, found, err := cachePlan.options.Store.Get(ctx, key)
 		if err != nil {
-			return nil, fmt.Errorf("read native analysis cache: %w", err)
+			return nil, nil, fmt.Errorf("read native analysis cache: %w", err)
 		}
 		if found {
-			diagnostics, restoreErr := restoreNativePackageCacheEntry(
+			diagnostics, abstentions, restoreErr := restoreNativePackageCacheEntry(
 				registry,
 				selection,
 				snapshots,
@@ -100,7 +106,7 @@ func runNativePackageAnalysis(
 			)
 			if restoreErr == nil {
 				statistics.recordCacheLookup(true, false)
-				return diagnostics, nil
+				return diagnostics, abstentions, nil
 			}
 			invalidHit = true
 			statistics.recordCacheLookup(false, true)
@@ -109,26 +115,26 @@ func runNativePackageAnalysis(
 		}
 	}
 
-	typedDiagnostics, err := RunTypes(ctx, loaded, registry, typesSelection)
+	typedDiagnostics, abstentions, err := runTypes(ctx, loaded, registry, typesSelection)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := captureProfilePhase(ctx, ProfilePhaseTypes); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	controlFlowDiagnostics, err := RunControlFlow(ctx, loaded, registry, controlFlowSelection)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := captureProfilePhase(ctx, ProfilePhaseControlFlow); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ssaDiagnostics, err := RunSSA(ctx, loaded, registry, ssaSelection)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := captureProfilePhase(ctx, ProfilePhaseSSA); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	diagnostics := make(
 		[]rules.Diagnostic,
@@ -146,19 +152,20 @@ func runNativePackageAnalysis(
 			snapshots,
 			loaded,
 			diagnostics,
+			abstentions,
 		)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if err := cachePlan.options.Store.Put(ctx, key, encoded); err != nil {
 			if !invalidHit || !errors.Is(err, cache.ErrConflict) {
-				return nil, fmt.Errorf("write native analysis cache: %w", err)
+				return nil, nil, fmt.Errorf("write native analysis cache: %w", err)
 			}
 		} else {
 			statistics.recordCacheWrite()
 		}
 	}
-	return diagnostics, nil
+	return diagnostics, abstentions, nil
 }
 
 func nativePackageCacheKey(
@@ -299,6 +306,7 @@ func encodeNativePackageCacheEntry(
 	snapshots []nativeRuleSnapshot,
 	loaded PackageLoadResult,
 	diagnostics []rules.Diagnostic,
+	abstentions []packageAbstention,
 ) ([]byte, error) {
 	if len(selection) == 0 || len(snapshots) != len(selection) {
 		return nil, fmt.Errorf("encode native analysis cache entry requires selected rules")
@@ -315,6 +323,10 @@ func encodeNativePackageCacheEntry(
 		Requirement: rules.MaximumRequirement(selection),
 		Rules: slices.Clone(snapshots),
 		Diagnostics: make([]nativePersistedDiagnostic, len(diagnostics)),
+		Abstentions: make([]nativePersistedAbstention, len(abstentions)),
+	}
+	for index, abstention := range abstentions {
+		entry.Abstentions[index] = nativePersistedAbstention(abstention)
 	}
 	for index, diagnostic := range diagnostics {
 		owner, found := owners[diagnostic.Path]
@@ -346,25 +358,25 @@ func restoreNativePackageCacheEntry(
 	snapshots []nativeRuleSnapshot,
 	loaded PackageLoadResult,
 	encoded []byte,
-) ([]rules.Diagnostic, error) {
+) ([]rules.Diagnostic, []packageAbstention, error) {
 	if registry == nil || len(selection) == 0 || len(snapshots) != len(selection) {
-		return nil, fmt.Errorf(
+		return nil, nil, fmt.Errorf(
 			"restore native analysis cache entry requires selected rules",
 		)
 	}
 	entry, err := decodeNativePackageCacheEntry(encoded)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if entry.Requirement != rules.MaximumRequirement(selection) {
-		return nil, fmt.Errorf("native analysis cache requirement is stale")
+		return nil, nil, fmt.Errorf("native analysis cache requirement is stale")
 	}
 	if !reflect.DeepEqual(entry.Rules, snapshots) {
-		return nil, fmt.Errorf("native analysis cache rule metadata is stale")
+		return nil, nil, fmt.Errorf("native analysis cache rule metadata is stale")
 	}
 	owners, err := nativeSourceOwners(loaded)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	type activeRule struct {
 		metadata rules.Metadata
@@ -373,20 +385,20 @@ func restoreNativePackageCacheEntry(
 	active := make(map[string]activeRule, len(selection))
 	for _, selected := range selection {
 		if _, duplicate := active[selected.ID]; duplicate {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"native analysis cache selected rule %q is duplicated",
 				selected.ID,
 			)
 		}
 		rule, found := registry.Lookup(selected.ID)
 		if !found {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"native analysis cache selected rule %q is unknown",
 				selected.ID,
 			)
 		}
 		if _, adapted := rule.(*packageAnalyzerRule); adapted {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"native analysis cache selected rule %q is adapted",
 				selected.ID,
 			)
@@ -394,7 +406,7 @@ func restoreNativePackageCacheEntry(
 		metadata, _ := registry.Metadata(selected.ID)
 		if metadata.Requirement != selected.Requirement ||
 			metadata.Requirement < rules.RequireTypes {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"native analysis cache selected rule %q has stale metadata",
 				selected.ID,
 			)
@@ -406,7 +418,7 @@ func restoreNativePackageCacheEntry(
 	for index, persisted := range entry.Diagnostics {
 		diagnostic, err := restorePersistedDiagnostic(persisted.Diagnostic)
 		if err != nil {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"restore cached native diagnostic %d: %w",
 				index,
 				err,
@@ -414,26 +426,26 @@ func restoreNativePackageCacheEntry(
 		}
 		execution, found := active[diagnostic.RuleID]
 		if !found {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"cached native diagnostic %d rule is not selected",
 				index,
 			)
 		}
 		if owner, found := owners[diagnostic.Path]; !found || owner != persisted.PackageID {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"cached native diagnostic %d source is not owned",
 				index,
 			)
 		}
 		file, found := loaded.Sources.Lookup(diagnostic.Path)
 		if !found {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"cached native diagnostic %d source is missing",
 				index,
 			)
 		}
 		if file.Metadata().Generated && !execution.metadata.RunOnGenerated {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"cached native diagnostic %d is in an ineligible generated source",
 				index,
 			)
@@ -455,14 +467,14 @@ func restoreNativePackageCacheEntry(
 			finding,
 		)
 		if err != nil {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"validate cached native diagnostic %d: %w",
 				index,
 				err,
 			)
 		}
 		if !reflect.DeepEqual(validated, diagnostic) {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"cached native diagnostic %d identity is stale",
 				index,
 			)
@@ -470,9 +482,44 @@ func restoreNativePackageCacheEntry(
 		diagnostics[index] = diagnostic
 	}
 	if err := validateCanonicalDiagnostics(diagnostics); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return diagnostics, nil
+	abstentions := make([]packageAbstention, len(entry.Abstentions))
+	ownedPackages := make(map[string]bool, len(owners))
+	for _, owner := range owners {
+		ownedPackages[owner] = true
+	}
+	seen := make(map[packageAbstention]bool, len(entry.Abstentions))
+	reported := make(map[packageAbstention]bool, len(diagnostics))
+	for _, diagnostic := range diagnostics {
+		reported[packageAbstention{owners[diagnostic.Path], diagnostic.RuleID}] = true
+	}
+	for index, persisted := range entry.Abstentions {
+		abstention := packageAbstention(persisted)
+		_, found := active[abstention.RuleID]
+		rule, _ := registry.Lookup(abstention.RuleID)
+		if _, packageRule := rule.(rules.PackageRule); !found || !packageRule {
+			return nil, nil, fmt.Errorf(
+				"cached native abstention %d rule is not a selected package rule",
+				index,
+			)
+		}
+		if reported[abstention] {
+			return nil, nil, fmt.Errorf(
+				"cached native abstention %d package has findings",
+				index,
+			)
+		}
+		if !ownedPackages[abstention.PackageID] || seen[abstention] {
+			return nil, nil, fmt.Errorf(
+				"cached native abstention %d package is not owned once",
+				index,
+			)
+		}
+		seen[abstention] = true
+		abstentions[index] = abstention
+	}
+	return diagnostics, abstentions, nil
 }
 
 func decodeNativePackageCacheEntry(encoded []byte) (nativePackageCacheEntry, error) {

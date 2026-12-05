@@ -168,7 +168,7 @@ func RunPackages(
 	}
 	controlFlowSelection := selectRequirement(selection, rules.RequireControlFlow)
 	ssaSelection := selectRequirement(selection, rules.RequireSSA)
-	nativeDiagnostics, err := runNativePackageAnalysis(
+	nativeDiagnostics, abstentions, err := runNativePackageAnalysis(
 		ctx,
 		loaded,
 		loadOptions,
@@ -180,6 +180,13 @@ func RunPackages(
 	)
 	if err != nil {
 		return result, err
+	}
+	abstainedByPackage := make(map[string]map[string]bool)
+	for _, abstention := range abstentions {
+		if abstainedByPackage[abstention.PackageID] == nil {
+			abstainedByPackage[abstention.PackageID] = make(map[string]bool)
+		}
+		abstainedByPackage[abstention.PackageID][abstention.RuleID] = true
 	}
 	nativeByPath := make(map[string][]rules.Diagnostic)
 	for _, diagnostic := range nativeDiagnostics {
@@ -272,6 +279,19 @@ func RunPackages(
 		)
 		diagnostics = preferSpecificDiagnostics(diagnostics)
 		application := index.Apply(diagnostics)
+		// Every file of the package records the abstention, even where a path
+		// policy turns the rule off, because the merge judges package findings
+		// over all of the package's files.
+		fileAbstentions := []RuleAbstention{}
+		for ruleID := range abstainedByPackage[packageIDsByPath[file.Path()]] {
+			fileAbstentions = append(fileAbstentions, RuleAbstention{RuleID: ruleID})
+		}
+		slices.SortFunc(
+			fileAbstentions,
+			func(left, right RuleAbstention) int {
+				return strings.Compare(left.RuleID, right.RuleID)
+			},
+		)
 		result.Files = append(
 			result.Files,
 			Result{
@@ -284,6 +304,7 @@ func RunPackages(
 				Suppressed: application.Suppressed,
 				UnusedSuppressions: application.Unused,
 				SuppressionProblems: problems,
+				Abstentions: fileAbstentions,
 				AdvisoryWarnings: options.AdvisoryWarnings,
 			},
 		)

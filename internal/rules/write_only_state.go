@@ -353,13 +353,19 @@ func (s *writeOnlyAnalysis) collectReads(file *ast.File) {
 						)
 					}
 				} else if len(value.Rhs) == 1 {
-					// A multi-value call assigned to an interface target.
-					for _, target := range value.Lhs {
-						// A blank target has no type.
-						if target := s.info.TypeOf(target);
-							target != nil && types.IsInterface(target) {
-							s.readAllFields(s.info.TypeOf(value.Rhs[0]))
+					// A multi-value call assigned to interface targets converts
+					// only the values at those positions. go/types records a
+					// comma-ok map index, receive, or type assertion as a
+					// tuple too.
+					tuple, _ := s.info.TypeOf(value.Rhs[0]).(*types.Tuple)
+					for index, target := range value.Lhs {
+						if tuple == nil || index >= tuple.Len() {
+							continue
 						}
+						s.interfaceElementRead(
+							s.info.TypeOf(target),
+							tuple.At(index).Type(),
+						)
 					}
 				}
 			case *ast.SendStmt:
@@ -369,11 +375,20 @@ func (s *writeOnlyAnalysis) collectReads(file *ast.File) {
 				}
 			case *ast.ValueSpec:
 				if value.Type != nil {
-					for _, initializer := range value.Values {
-						s.interfaceRead(
-							s.info.TypeOf(value.Type),
-							initializer,
-						)
+					declared := s.info.TypeOf(value.Type)
+					if tuple, ok := s.multiValue(value.Values); ok {
+						// Each value of a multi-value call converts to the
+						// declared type on its own.
+						for element := range tuple.Variables() {
+							s.interfaceElementRead(
+								declared,
+								element.Type(),
+							)
+						}
+					} else {
+						for _, initializer := range value.Values {
+							s.interfaceRead(declared, initializer)
+						}
 					}
 				}
 			case *ast.IndexExpr:
@@ -452,25 +467,57 @@ func (s *writeOnlyAnalysis) callReads(call *ast.CallExpr) {
 		s.interfaceRead(target, call.Args[0])
 		return
 	}
-	signature, ok := s.info.TypeOf(call.Fun).Underlying().(*types.Signature)
+	// A callee of type-parameter type, such as f in
+	// func apply[F ~func(any)](f F), calls through its constraint's core type.
+	signature, ok := unusedCoreType(s.info.TypeOf(call.Fun)).(*types.Signature)
 	if !ok {
 		return
 	}
-	for index, argument := range call.Args {
-		var parameter types.Type
-		switch {
-		case signature.Variadic() && index >= signature.Params().Len() - 1:
-			last := signature.Params().At(signature.Params().Len() - 1).Type()
-			if call.Ellipsis.IsValid() {
-				parameter = last
-			} else if slice, ok := last.(*types.Slice); ok {
-				parameter = slice.Elem()
-			}
-		case index < signature.Params().Len():
-			parameter = signature.Params().At(index).Type()
+	if tuple, ok := s.multiValue(call.Args); ok {
+		// A multi-value call spread into parameters converts each value to
+		// its own parameter.
+		for index := range tuple.Len() {
+			s.interfaceElementRead(
+				callParameter(signature, index, false),
+				tuple.At(index).Type(),
+			)
 		}
-		s.interfaceRead(parameter, argument)
+		return
 	}
+	for index, argument := range call.Args {
+		s.interfaceRead(callParameter(signature, index, call.Ellipsis.IsValid()), argument)
+	}
+}
+
+// multiValue returns the result types of a single multi-value call that
+// supplies every value of an argument or initializer list.
+func (s *writeOnlyAnalysis) multiValue(values []ast.Expr) (*types.Tuple, bool) {
+	if len(values) != 1 {
+		return nil, false
+	}
+	tuple, ok := s.info.TypeOf(values[0]).(*types.Tuple)
+	return tuple, ok
+}
+
+// callParameter returns the type the argument at index converts to: the
+// element type past the last fixed parameter of a variadic call, or the
+// slice itself when the call spreads one with an ellipsis.
+func callParameter(signature *types.Signature, index int, ellipsis bool) types.Type {
+	parameters := signature.Params()
+	switch {
+	case signature.Variadic() && index >= parameters.Len() - 1:
+		last := parameters.At(parameters.Len() - 1).Type()
+		if ellipsis {
+			return last
+		}
+		if slice, ok := last.(*types.Slice); ok {
+			return slice.Elem()
+		}
+		return nil
+	case index < parameters.Len():
+		return parameters.At(index).Type()
+	}
+	return nil
 }
 
 // literalReads handles interface-typed elements of composite literals.
@@ -532,13 +579,17 @@ func (s *writeOnlyAnalysis) returnReads(body *ast.BlockStmt, signature *types.Si
 						)
 					}
 				} else if len(value.Results) == 1 {
-					// A multi-value call returned into interface results.
-					for variable := range signature.Results().Variables() {
-						if types.IsInterface(variable.Type()) {
-							s.readAllFields(
-								s.info.TypeOf(value.Results[0]),
-							)
+					// A multi-value call returned into interface results
+					// converts only the values at those positions.
+					tuple, _ := s.info.TypeOf(value.Results[0]).(*types.Tuple)
+					for index := range signature.Results().Len() {
+						if tuple == nil || index >= tuple.Len() {
+							continue
 						}
+						s.interfaceElementRead(
+							signature.Results().At(index).Type(),
+							tuple.At(index).Type(),
+						)
 					}
 				}
 			}
@@ -554,11 +605,18 @@ func (s *writeOnlyAnalysis) interfaceRead(target types.Type, value ast.Expr) {
 	if target == nil || value == nil {
 		return
 	}
-	// A multi-value call spread into parameters converts each value.
-	if _, tuple := s.info.TypeOf(value).(*types.Tuple); !tuple && !types.IsInterface(target) {
+	if !types.IsInterface(target) {
 		return
 	}
 	s.readAllFields(s.info.TypeOf(value))
+}
+
+// interfaceElementRead marks the fields of one value of a multi-value call
+// as read when its destination is an interface type.
+func (s *writeOnlyAnalysis) interfaceElementRead(target, element types.Type) {
+	if target != nil && types.IsInterface(target) {
+		s.readAllFields(element)
+	}
 }
 
 func (s *writeOnlyAnalysis) readAllFields(type_ types.Type) {
@@ -566,12 +624,8 @@ func (s *writeOnlyAnalysis) readAllFields(type_ types.Type) {
 		return
 	}
 	s.reflected[type_] = true
-	if tuple, ok := type_.(*types.Tuple); ok {
-		for variable := range tuple.Variables() {
-			s.readAllFields(variable.Type())
-		}
-		return
-	}
+	// Callers split multi-value results per position, so a tuple never
+	// reaches this point in well-typed code.
 	switch value := type_.Underlying().(type) {
 	case *types.Pointer:
 		s.readAllFields(value.Elem())

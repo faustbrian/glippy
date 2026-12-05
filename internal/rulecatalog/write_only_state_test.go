@@ -47,12 +47,96 @@ func Run() string {
 	c.fail(nil)
 	return c.name
 }
+
+type defined struct{ defined int }
+
+type assigned struct{ assigned int }
+
+type returned struct{ returned int }
+
+type kept struct{ kept int }
+
+func loadDefined() (defined, error) { return defined{defined: 1}, nil }
+
+func loadAssigned() (assigned, bool) { return assigned{assigned: 1}, true }
+
+func loadReturned() (returned, error) { return returned{returned: 1}, nil }
+
+func loadKept() (kept, error) { return kept{kept: 1}, nil }
+
+func Defined() bool {
+	v, _ := loadDefined()
+	_ = v
+	return true
+}
+
+func Assigned() any {
+	var v assigned
+	var flag any
+	v, flag = loadAssigned()
+	_ = v
+	return flag
+}
+
+func forward() (returned, error) { return loadReturned() }
+
+func Returned() error {
+	v, err := forward()
+	_ = v
+	return err
+}
+
+func Kept() (any, error) { return loadKept() }
+
+type spread struct{ spread int }
+
+type declared struct{ declared int }
+
+func loadSpread() (spread, bool) { return spread{spread: 1}, true }
+
+func consume(v spread, ok bool) bool { return ok }
+
+func Spread() bool { return consume(loadSpread()) }
+
+func loadDeclared() (declared, declared) {
+	return declared{declared: 1}, declared{declared: 2}
+}
+
+func Declared() {
+	var a, b declared = loadDeclared()
+	_, _ = a, b
+}
+
+type typedCallee struct{ typedCallee int }
+
+func callTyped[F ~func(typedCallee)](f F) { f(typedCallee{typedCallee: 1}) }
+
+func CallTyped() { callTyped(func(typedCallee) {}) }
+
+type receiverSpread struct{ receiverSpread int }
+
+type sink struct{}
+
+func (sink) take(v receiverSpread, ok bool) bool { return ok }
+
+func loadReceiverSpread() (sink, receiverSpread, bool) {
+	return sink{}, receiverSpread{receiverSpread: 1}, true
+}
+
+func ReceiverSpread() bool { return sink.take(loadReceiverSpread()) }
 `
 	got := writeOnlyStateMessages(t, map[string]string{"sample.go": input}, false)
 	want := []string{
+		"sample.go: field assigned is assigned but never read",
+		"sample.go: field declared is assigned but never read",
+		"sample.go: field defined is assigned but never read",
 		"sample.go: field label is assigned but never read",
+		"sample.go: field receiverSpread is assigned but never read",
 		"sample.go: field retries is assigned but never read",
+		"sample.go: field returned is assigned but never read",
 		"sample.go: field slots is assigned but never read",
+		"sample.go: field spread is assigned but never read",
+		"sample.go: field typedCallee is assigned but never read",
 		"sample.go: variable counter is assigned but never read",
 		"sample.go: variable lastError is assigned but never read",
 	}
@@ -211,6 +295,92 @@ func Load() error {
 type paired struct{ value int }
 
 func pair() (bool, paired) { return true, paired{value: 1} }
+
+type boxed struct{ value int }
+
+type mapped struct{ value int }
+
+type asserted struct{ value int }
+
+func Mapped(v any) (any, any, bool) {
+	m := map[int]mapped{0: {value: 1}}
+	var x, y any
+	var ok bool
+	x, ok = m[0]
+	y, ok = v.(asserted)
+	return x, y, ok
+}
+
+func Asserted() any { return asserted{value: 1} }
+
+type printed2 struct{ value int }
+
+func loadPrinted2() (printed2, error) { return printed2{value: 1}, nil }
+
+func Printed2() { fmt.Println(loadPrinted2()) }
+
+type typedAny struct{ value int }
+
+func loadTypedAny() (typedAny, typedAny) { return typedAny{value: 1}, typedAny{value: 2} }
+
+func TypedAny() (any, any) {
+	var x, y any = loadTypedAny()
+	return x, y
+}
+
+type variadicTail struct{ value int }
+
+func loadVariadicTail() (string, variadicTail) { return "", variadicTail{value: 1} }
+
+func logf(format string, values ...any) {}
+
+func VariadicTail() { logf(loadVariadicTail()) }
+
+type appended struct{ value int }
+
+func loadAppended() ([]any, appended) { return nil, appended{value: 1} }
+
+func Appended() []any { return append(loadAppended()) }
+
+type viaInterface struct{ value int }
+
+type taker interface{ Take(v any, ok bool) }
+
+func loadViaInterface(t taker) (taker, viaInterface, bool) {
+	return t, viaInterface{value: 1}, true
+}
+
+func ViaInterface(t taker) { taker.Take(loadViaInterface(t)) }
+
+type throughParameter struct{ value int }
+
+func apply[F ~func(any)](f F) { f(throughParameter{value: 1}) }
+
+func Apply() { apply(func(v any) { fmt.Println(v) }) }
+
+type throughPlain struct{ value int }
+
+func applyPlain[F func(any)](f F) { f(throughPlain{value: 1}) }
+
+func ApplyPlain() { applyPlain(func(any) {}) }
+
+type throughSpread struct{ value int }
+
+func loadThroughSpread() (throughSpread, bool) { return throughSpread{value: 1}, true }
+
+func applySpread[F ~func(any, bool)](f F) { f(loadThroughSpread()) }
+
+func ApplySpread() { applySpread(func(any, bool) {}) }
+
+func Boxed() bool {
+	ch := make(chan boxed, 1)
+	ch <- boxed{value: 1}
+	var x any
+	var ok bool
+	x, ok = <-ch
+	_ = x
+	return ok
+}
 
 func Pair(v any) any {
 	var ok bool
