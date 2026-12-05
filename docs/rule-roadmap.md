@@ -596,12 +596,14 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 
 ## Scaling And Stability Queue
 
-DEVELOP-6600 collects rule gaps for code that has to keep working as it
-scales and changes. Each candidate gets an admission record; candidates that
-are noisy or have legitimate uses join the opt-in `restriction` preset.
-
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
+| DEVELOP-6604 | wall-clock reads in domain code | policy | rejected, covered by an `api/forbidden-call` recipe, see [record](research/wall-clock-in-domain-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `unchecked-rows-error` (pgx v5 rows) | suspicious | admitted, see [record](research/unchecked-rows-error-pgx-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `sql-transaction-not-completed` (pgx v5 transactions) | correctness | admitted, see [record](research/sql-transaction-not-completed-pgx-rule-admission-2026-12-05.md) |
+| DEVELOP-6615 | `json-number-precision-loss` | nursery | admitted, see [record](research/json-number-precision-loss-rule-admission-2026-12-05.md) |
+| DEVELOP-6615 | `promoted-json-marshaler` | suspicious | admitted, see [record](research/promoted-json-marshaler-rule-admission-2026-12-05.md) |
+| DEVELOP-6615 | `ineffective-array-omitempty` | suspicious | admitted, see [record](research/ineffective-array-omitempty-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](research/sentinel-error-comparison-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
 

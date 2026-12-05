@@ -51,7 +51,7 @@ func errorFunctionScopes(info *types.Info, file *ast.File, visit func(errorFunct
 // isErrorIsMethod reports whether a declaration is a method Is(error) bool,
 // the hook errors.Is calls.
 func isErrorIsMethod(info *types.Info, declaration *ast.FuncDecl) bool {
-	signature := methodSignature(info, declaration, "Is")
+	signature := declaredMethodSignature(info, declaration, "Is")
 	return signature != nil &&
 		signature.Params().Len() == 1 &&
 		types.Identical(signature.Params().At(0).Type(), errorInterfaceType()) &&
@@ -61,7 +61,7 @@ func isErrorIsMethod(info *types.Info, declaration *ast.FuncDecl) bool {
 // isErrorAsMethod reports whether a declaration is a method As(any) bool,
 // the hook errors.As calls.
 func isErrorAsMethod(info *types.Info, declaration *ast.FuncDecl) bool {
-	signature := methodSignature(info, declaration, "As")
+	signature := declaredMethodSignature(info, declaration, "As")
 	if signature == nil || signature.Params().Len() != 1 || !isBoolResult(signature) {
 		return false
 	}
@@ -69,7 +69,7 @@ func isErrorAsMethod(info *types.Info, declaration *ast.FuncDecl) bool {
 	return ok && parameter.Empty()
 }
 
-func methodSignature(info *types.Info, declaration *ast.FuncDecl, name string) *types.Signature {
+func declaredMethodSignature(info *types.Info, declaration *ast.FuncDecl, name string) *types.Signature {
 	if declaration.Recv == nil || declaration.Name.Name != name {
 		return nil
 	}
