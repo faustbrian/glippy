@@ -13,6 +13,7 @@ type sqlTransactionNotCompletedRule struct{}
 type sqlTransactionCandidate struct {
 	identifier *ast.Ident
 	object types.Object
+	call *ast.CallExpr
 	start obligationStart
 }
 
@@ -138,6 +139,7 @@ func sqlTransactionCandidates(
 					sqlTransactionCandidate{
 						identifier: identifier,
 						object: object,
+						call: acquisition.call,
 						start: obligationStartAt(start),
 					},
 				)

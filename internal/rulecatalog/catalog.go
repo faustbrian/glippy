@@ -229,6 +229,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewTooManyResultsRule(),
 		rules.NewUndocumentedMustCallRule(),
 		rules.NewSQLTransactionNotCompletedRule(),
+		rules.NewStatementOutsideTransactionRule(),
+		rules.NewDatabasePoolUncappedRule(),
 		rules.NewSQLTransactionUsedAfterCompletionRule(),
 		rules.NewUncheckedRowsErrorRule(),
 		rules.NewUncheckedScannerErrorRule(),
