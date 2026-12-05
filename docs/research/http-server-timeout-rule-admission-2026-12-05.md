@@ -21,12 +21,16 @@ glippy rule covers either.
 
 The rule `http-server-timeout` reports, outside test files:
 
-- an `http.Server` composite literal that does not set `ReadHeaderTimeout` or
-  `ReadTimeout`, or sets them only to a constant zero or negative value,
-  unless the literal is assigned to a variable whose `ReadHeaderTimeout` or
-  `ReadTimeout` the same function assigns later;
-- a zero `http.Server` declared with `var` or allocated with `new` whose
-  `ReadHeaderTimeout` and `ReadTimeout` the same function never assigns;
+- an `http.Server` composite literal that does not bound header reads: a
+  non-zero constant `ReadHeaderTimeout` decides by its sign alone, so a
+  negative one is reported even next to a positive `ReadTimeout`; otherwise
+  a missing field or a constant zero or negative value of both
+  `ReadHeaderTimeout` and `ReadTimeout` is reported. A literal stored in a
+  variable or field path, such as `s.srv` or an embedded `http.Server`, is
+  not reported when the same function later assigns `ReadHeaderTimeout` or
+  `ReadTimeout` through that path;
+- a zero `http.Server` declared with `var` or allocated with `new` whose read
+  timeouts the same function never assigns;
 - a call to the package functions `http.ListenAndServe`,
   `http.ListenAndServeTLS`, `http.Serve` and `http.ServeTLS`.
 
@@ -59,30 +63,45 @@ The rule `http-server-timeout` reports, outside test files:
 Positives: a package-level `http.Server` value literal, a pointer literal with
 only `Addr` and `Handler`, a literal with a constant zero `ReadHeaderTimeout`
 and only a `WriteTimeout`, a `var` server configured only with a handler, a
-`new` server configured only with an `IdleTimeout`, and the four package
-serving functions.
+`new` server configured only with an `IdleTimeout`, a literal stored in a
+field path with a negative constant `ReadHeaderTimeout` and a positive
+`ReadTimeout`, and the four package serving functions.
 
 Near misses: literals with `ReadHeaderTimeout`, with `ReadTimeout`, and with a
-configured non-constant value; a literal whose `ReadHeaderTimeout` is assigned
+configured non-constant value; a literal stored in `s.srv` and one in an
+embedded `http.Server` whose timeouts are assigned through that path; a literal whose `ReadHeaderTimeout` is assigned
 afterwards; `var` and `new` servers whose read timeouts are assigned; a nil
 `*http.Server` declaration; method calls `Server.Serve` and
 `Server.ListenAndServe`; and a package serving call in a `_test.go` file.
+
+## Fix
+
+No fix is offered. The right timeout depends on the server's clients and
+handlers, so a value has to be chosen, usually from configuration.
 
 ## False-Positive Boundary
 
 A report is wrong only when a server's read timeout is set in a way the rule
 does not follow, such as in another function or on a copy. Within its
 contract every report is a server that can wait forever on a client's
-headers.
+headers. Servers on loopback addresses and `net/http/pprof` listeners are
+reported deliberately, as gosec G114 does: a local client can hold them open
+just the same, and the timeout costs nothing.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 12 modules in the application monorepo and the 139
-golib modules found no reports: every production server sets
+A read-only run over all 12 modules in the application monorepo and all 256
+golib modules, at any depth, found no reports: every production server sets
 `ReadHeaderTimeout`, most from configuration, and none uses the package
-serving functions. The rule is preventive. Three golib modules did not load
-in that checkout because of in-progress cross-module changes:
-`go-identity/oauth`, `go-identity/reference` and `go-passkey`.
+serving functions. The rule is preventive.
+
+Eight modules reported load errors in that checkout because of in-progress
+cross-module changes. In `go-identity/oauth`, `go-identity/http/scim`,
+`go-identity/http/session`, `go-identity/risk/postgres` and `go-passkey` only
+the test package failed, so production code was analyzed.
+`go-identity/reference` loads with `GOWORK=off` and reports nothing. `go-identity/apikey/postgres` and
+`go-library-tools/release/compatibility-consumer` do not load; neither
+builds an HTTP server or an errgroup.
 
 ## Preset
 

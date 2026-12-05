@@ -25,10 +25,11 @@ a call site is reported by at most one rule.
 ## Contract
 
 The rule `errgroup-without-limit` reports a `Go` or `TryGo` call on a
-`golang.org/x/sync/errgroup` group declared in the same function, as
-`var group errgroup.Group`, `new(errgroup.Group)`, a group literal or
-`errgroup.WithContext`, when the call is inside a runtime-sized loop of that
-function and the function never calls `SetLimit` on the group.
+`golang.org/x/sync/errgroup` group declared in the same function, without a
+value or as `new(errgroup.Group)`, an `errgroup.Group` literal or its
+address, or `errgroup.WithContext`, when the call is inside a runtime-sized
+loop that encloses the group's declaration from outside, and the function
+never calls `SetLimit` on the group.
 
 ## Decisions
 
@@ -38,8 +39,13 @@ function and the function never calls `SetLimit` on the group.
   bound is usually a length.
 - Any `SetLimit` call on the group counts, whatever its argument or position;
   the rule does not judge the limit value.
-- Groups received as parameters or stored in fields are not checked, because
-  their limit may be set elsewhere.
+- Groups received as parameters, copied from fields or returned by helpers
+  are not checked, because their limit may be set elsewhere.
+- A group declared inside the loop is a group per item: its goroutines are
+  bounded by what one iteration starts, so it is reported only when a deeper
+  loop launches into it.
+- `sync.WaitGroup.Go`, added in Go 1.25, also starts a goroutine per call and
+  is not covered; a candidate comment on DEVELOP-6601 records it.
 - `Go` calls inside nested function literals are not attributed to an outer
   loop.
 - Test files are excluded.
@@ -60,8 +66,14 @@ nested in a counting loop on a `new` group.
 
 Near misses: a group limited before the loop; ranges over a slice literal, a
 constant integer and an array value; a `Go` outside any loop; groups received
-as a parameter and stored in a field; a `Go` inside a nested function literal;
-and an unlimited loop in a `_test.go` file.
+as a parameter, stored in a field, copied from a field and returned by a
+helper; a group declared inside the loop with two `Go` calls per item; a `Go`
+inside a nested function literal; and an unlimited loop in a `_test.go` file.
+
+## Fix
+
+No fix is offered. The limit depends on what each goroutine does and what
+the downstream service can take, so a value has to be chosen.
 
 ## False-Positive Boundary
 
@@ -71,11 +83,17 @@ configured endpoints, which is why the rule is opt-in.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 12 modules in the application monorepo and the 139
-golib modules found no reports: production code there barely uses errgroup,
-and where it does it sets a limit. The rule is preventive. Three golib modules
-did not load in that checkout because of in-progress cross-module changes:
-`go-identity/oauth`, `go-identity/reference` and `go-passkey`.
+A read-only run over all 12 modules in the application monorepo and all 256
+golib modules, at any depth, found no reports: production code there barely uses errgroup,
+and where it does it sets a limit. The rule is preventive.
+
+Eight modules reported load errors in that checkout because of in-progress
+cross-module changes. In `go-identity/oauth`, `go-identity/http/scim`,
+`go-identity/http/session`, `go-identity/risk/postgres` and `go-passkey` only
+the test package failed, so production code was analyzed.
+`go-identity/reference` loads with `GOWORK=off` and reports nothing. `go-identity/apikey/postgres` and
+`go-library-tools/release/compatibility-consumer` do not load; neither
+builds an HTTP server or an errgroup.
 
 ## Preset
 

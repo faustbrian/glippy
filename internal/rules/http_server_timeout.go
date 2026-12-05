@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"strings"
 )
@@ -38,8 +39,8 @@ func (httpServerTimeoutRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategorySafety, CategorySuspicious},
 		KnownLimitations: []string{
-			"A composite literal that sets ReadHeaderTimeout or ReadTimeout to any non-constant value is accepted; only a missing field or a constant zero or negative value is reported.",
-			"A zero server is accepted when the same function assigns its ReadHeaderTimeout or ReadTimeout field; assignments in other functions, and servers copied before the assignment, are not followed.",
+			"A composite literal that sets ReadHeaderTimeout or ReadTimeout to any non-constant value is accepted. A non-zero constant ReadHeaderTimeout decides alone by its sign, so a negative one is reported even with a positive ReadTimeout; otherwise a missing field or a constant zero or negative value is reported.",
+			"A zero server, or a literal stored in a variable or field path such as s.srv or an embedded http.Server, is accepted when the same function assigns its ReadHeaderTimeout or ReadTimeout through the same path; assignments in other functions, and servers copied before the assignment, are not followed.",
 			"WriteTimeout and IdleTimeout are not required. A missing IdleTimeout falls back to ReadTimeout, and a streaming handler may need no WriteTimeout.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
@@ -65,7 +66,8 @@ func (errgroupWithoutLimitRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategorySafety, CategoryPerformance},
 		KnownLimitations: []string{
-			"Only groups declared in the function, as var group errgroup.Group, new(errgroup.Group), an errgroup.Group literal or errgroup.WithContext, are checked; a group received as a parameter or stored in a field may have its limit set elsewhere.",
+			"Only groups declared in the function without a value, or as new(errgroup.Group), an errgroup.Group literal or its address, or errgroup.WithContext, are checked; a group received as a parameter, copied from a field or returned by a helper may have its limit set elsewhere. A group declared inside the loop is a group per item and is reported only for a deeper loop.",
+			"sync.WaitGroup.Go, added in Go 1.25, also starts a goroutine per call and is not covered.",
 			"Any SetLimit call on the group in the function counts, whatever its argument and position.",
 			"A loop over a constant integer range, a constant string or an array, slice or map literal is treated as bounded; every other loop, including a three-clause for loop, is treated as runtime-sized.",
 			"Go and TryGo calls in nested function literals are not attributed to an outer loop.",
@@ -182,52 +184,133 @@ func (httpServerTimeoutRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	return findings, nil
 }
 
-// serverLiteralHasTimeout reports whether an http.Server literal sets
-// ReadHeaderTimeout or ReadTimeout to a value that is not a constant zero or
-// negative duration.
+// serverLiteralHasTimeout reports whether an http.Server literal bounds
+// header reads: a ReadHeaderTimeout that is not a constant decides alone
+// when it is a non-zero constant, by its sign, and otherwise a positive or
+// non-constant ReadHeaderTimeout or ReadTimeout is enough.
 func serverLiteralHasTimeout(info *types.Info, literal *ast.CompositeLit) bool {
+	fields := make(map[string]ast.Expr)
 	for _, element := range literal.Elts {
 		pair, _ := element.(*ast.KeyValueExpr)
 		if pair == nil {
 			// An unkeyed literal must set every field.
 			return true
 		}
-		key, _ := pair.Key.(*ast.Ident)
-		if key == nil || (key.Name != "ReadHeaderTimeout" && key.Name != "ReadTimeout") {
-			continue
+		if key, ok := pair.Key.(*ast.Ident); ok {
+			fields[key.Name] = pair.Value
 		}
-		value := info.Types[pair.Value].Value
-		if value == nil || constant.Sign(value) > 0 {
+	}
+	positive := func(expression ast.Expr) bool {
+		if expression == nil {
+			return false
+		}
+		value := info.Types[expression].Value
+		return value == nil || constant.Sign(value) > 0
+	}
+	if header := fields["ReadHeaderTimeout"]; header != nil {
+		if value := info.Types[header].Value; value != nil && constant.Sign(value) != 0 {
+			return constant.Sign(value) > 0
+		}
+		if positive(header) {
 			return true
 		}
 	}
-	return false
+	return positive(fields["ReadTimeout"])
+}
+
+// serverPathKey names an expression rooted at a variable through field
+// selections, such as s.srv, by the root object's identity and the field
+// names, or returns an empty string.
+func serverPathKey(info *types.Info, expression ast.Expr) string {
+	switch value := ast.Unparen(expression).(type) {
+	case *ast.Ident:
+		object, _ := info.ObjectOf(value).(*types.Var)
+		if object == nil {
+			return ""
+		}
+		return fmt.Sprintf("%p", object)
+	case *ast.SelectorExpr:
+		selection := info.Selections[value]
+		if selection == nil || selection.Kind() != types.FieldVal {
+			return ""
+		}
+		prefix := serverPathKey(info, value.X)
+		if prefix == "" {
+			return ""
+		}
+		return prefix + promotedPath(selection) + "." + value.Sel.Name
+	case *ast.StarExpr:
+		return serverPathKey(info, value.X)
+	}
+	return ""
+}
+
+// promotedPath returns the embedded field names a field selection passes
+// through, such as ".Server" for a field promoted from an embedded
+// http.Server.
+func promotedPath(selection *types.Selection) string {
+	index := selection.Index()
+	if len(index) < 2 {
+		return ""
+	}
+	path := ""
+	type_ := selection.Recv()
+	for _, position := range index[:len(index) - 1] {
+		structure, _ := derefUnderlying(type_).(*types.Struct)
+		if structure == nil || position >= structure.NumFields() {
+			return ""
+		}
+		field := structure.Field(position)
+		path += "." + field.Name()
+		type_ = field.Type()
+	}
+	return path
+}
+
+func derefUnderlying(type_ types.Type) types.Type {
+	type_ = types.Unalias(type_)
+	if pointer, ok := type_.(*types.Pointer); ok {
+		type_ = types.Unalias(pointer.Elem())
+	}
+	return type_.Underlying()
 }
 
 // zeroServers returns declarations and new calls in the body that create a
 // zero http.Server whose read timeouts the body never assigns, and the
-// http.Server literals assigned to a variable whose read timeouts the body
-// assigns later.
+// http.Server literals stored in a variable or field path whose read
+// timeouts the body assigns later.
 func zeroServers(info *types.Info, body *ast.BlockStmt) ([]ast.Node, []ast.Node) {
 	if body == nil {
 		return nil, nil
 	}
-	literals := make(map[types.Object][]ast.Node)
-	recordLiteral := func(target ast.Expr, value ast.Expr) {
+	literals := make(map[string][]ast.Node)
+	var recordLiteral func(key string, value ast.Expr)
+	recordLiteral = func(key string, value ast.Expr) {
+		if key == "" {
+			return
+		}
 		expression := ast.Unparen(value)
-		if unary, ok := expression.(*ast.UnaryExpr); ok {
+		if unary, ok := expression.(*ast.UnaryExpr); ok && unary.Op == token.AND {
 			expression = ast.Unparen(unary.X)
 		}
 		literal, _ := expression.(*ast.CompositeLit)
-		if literal == nil || !namedReceiver(info.TypeOf(literal), "net/http", "Server") {
+		if literal == nil {
 			return
 		}
-		if object := directObject(info, target); object != nil {
-			literals[object] = append(literals[object], literal)
+		if namedReceiver(info.TypeOf(literal), "net/http", "Server") {
+			literals[key] = append(literals[key], literal)
+			return
+		}
+		for _, element := range literal.Elts {
+			if pair, ok := element.(*ast.KeyValueExpr); ok {
+				if field, ok := pair.Key.(*ast.Ident); ok {
+					recordLiteral(key + "." + field.Name, pair.Value)
+				}
+			}
 		}
 	}
-	created := make(map[types.Object]ast.Node)
-	assigned := make(map[types.Object]bool)
+	created := make(map[string]ast.Node)
+	assigned := make(map[string]bool)
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
@@ -246,20 +329,21 @@ func zeroServers(info *types.Info, body *ast.BlockStmt) ([]ast.Node, []ast.Node)
 								"Server",
 							) &&
 							!pointerType(object.Type()) {
-							created[object] = name
+							created[serverPathKey(info, name)] = name
 						}
 					}
 					return true
 				}
 				for index, name := range value.Names {
-					if index < len(value.Values) {
-						recordLiteral(name, value.Values[index])
+					if index >= len(value.Values) {
+						continue
 					}
-					if index < len(value.Values) &&
-						newServerCall(info, value.Values[index]) {
-						if object := info.Defs[name]; object != nil {
-							created[object] = value.Values[index]
-						}
+					recordLiteral(
+						serverPathKey(info, name),
+						value.Values[index],
+					)
+					if newServerCall(info, value.Values[index]) {
+						created[serverPathKey(info, name)] = value.Values[index]
 					}
 				}
 			case *ast.AssignStmt:
@@ -269,20 +353,24 @@ func zeroServers(info *types.Info, body *ast.BlockStmt) ([]ast.Node, []ast.Node)
 							(selector.Sel.Name == "ReadHeaderTimeout" ||
 								selector.Sel.Name ==
 									"ReadTimeout") {
-						if object := directObject(info, selector.X);
-							object != nil {
-							assigned[object] = true
+						if selection := info.Selections[selector];
+							selection != nil {
+							if key := serverPathKey(info, selector.X);
+								key != "" {
+								assigned[key +
+									promotedPath(
+										selection,
+									)] = true
+							}
 						}
 					}
-					if len(value.Lhs) == len(value.Rhs) {
-						recordLiteral(target, value.Rhs[index])
+					if len(value.Lhs) != len(value.Rhs) {
+						continue
 					}
-					if len(value.Lhs) == len(value.Rhs) &&
-						newServerCall(info, value.Rhs[index]) {
-						if object := directObject(info, target);
-							object != nil {
-							created[object] = value.Rhs[index]
-						}
+					key := serverPathKey(info, target)
+					recordLiteral(key, value.Rhs[index])
+					if key != "" && newServerCall(info, value.Rhs[index]) {
+						created[key] = value.Rhs[index]
 					}
 				}
 			}
@@ -290,14 +378,14 @@ func zeroServers(info *types.Info, body *ast.BlockStmt) ([]ast.Node, []ast.Node)
 		},
 	)
 	result := make([]ast.Node, 0)
-	for object, node := range created {
-		if !assigned[object] {
+	for key, node := range created {
+		if key != "" && !assigned[key] {
 			result = append(result, node)
 		}
 	}
 	configured := make([]ast.Node, 0)
-	for object, nodes := range literals {
-		if assigned[object] {
+	for key, nodes := range literals {
+		if assigned[key] {
 			configured = append(configured, nodes...)
 		}
 	}
@@ -406,31 +494,52 @@ func (errgroupWithoutLimitRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 // unlimitedGroupLaunches returns Go and TryGo calls inside runtime-sized
 // loops of the body on local errgroup groups that the body never limits.
 func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallExpr {
-	local := make(map[types.Object]bool)
+	declaredDepth := make(map[types.Object]int)
 	limited := make(map[types.Object]bool)
-	launches := make([]*ast.CallExpr, 0)
+	type launch struct {
+		call *ast.CallExpr
+		depth int
+	}
+	launches := make([]launch, 0)
 	var loops []ast.Node
+	declare := func(target ast.Expr, value ast.Expr, hasValue bool) {
+		identifier, _ := target.(*ast.Ident)
+		if identifier == nil {
+			return
+		}
+		object := info.Defs[identifier]
+		if object == nil || !errgroupType(object.Type()) {
+			return
+		}
+		if hasValue && !freshErrgroup(info, value) {
+			return
+		}
+		declaredDepth[object] = len(loops)
+	}
 	var visit func(node ast.Node) bool
 	visit = func(node ast.Node) bool {
 		switch value := node.(type) {
 		case *ast.FuncLit:
 			return false
 		case *ast.ValueSpec:
-			for _, name := range value.Names {
-				if object := info.Defs[name];
-					object != nil && errgroupType(object.Type()) {
-					local[object] = true
+			for index, name := range value.Names {
+				switch {
+				case len(value.Values) == 0:
+					declare(name, nil, false)
+				case len(value.Values) == len(value.Names):
+					declare(name, value.Values[index], true)
+				case index == 0 && len(value.Values) == 1:
+					declare(name, value.Values[0], true)
 				}
 			}
 		case *ast.AssignStmt:
-			if value.Tok.String() == ":=" {
-				for _, target := range value.Lhs {
-					if identifier, ok := target.(*ast.Ident); ok {
-						if object := info.Defs[identifier];
-							object != nil &&
-								errgroupType(object.Type()) {
-							local[object] = true
-						}
+			if value.Tok == token.DEFINE {
+				for index, target := range value.Lhs {
+					switch {
+					case len(value.Rhs) == len(value.Lhs):
+						declare(target, value.Rhs[index], true)
+					case index == 0 && len(value.Rhs) == 1:
+						declare(target, value.Rhs[0], true)
 					}
 				}
 			}
@@ -464,7 +573,10 @@ func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallEx
 				}
 			case "Go", "TryGo":
 				if object != nil && len(loops) > 0 {
-					launches = append(launches, value)
+					launches = append(
+						launches,
+						launch{call: value, depth: len(loops)},
+					)
 				}
 			}
 		}
@@ -472,13 +584,41 @@ func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallEx
 	}
 	ast.Inspect(body, visit)
 	result := make([]*ast.CallExpr, 0, len(launches))
-	for _, call := range launches {
-		object := directObject(info, ast.Unparen(call.Fun).(*ast.SelectorExpr).X)
-		if local[object] && !limited[object] {
-			result = append(result, call)
+	for _, item := range launches {
+		object := directObject(info, ast.Unparen(item.call.Fun).(*ast.SelectorExpr).X)
+		depth, local := declaredDepth[object]
+		if local && !limited[object] && item.depth > depth {
+			result = append(result, item.call)
 		}
 	}
 	return result
+}
+
+// freshErrgroup reports whether a value creates a new group:
+// new(errgroup.Group), an errgroup.Group literal or its address, or
+// errgroup.WithContext.
+func freshErrgroup(info *types.Info, value ast.Expr) bool {
+	expression := ast.Unparen(value)
+	if unary, ok := expression.(*ast.UnaryExpr); ok && unary.Op == token.AND {
+		expression = ast.Unparen(unary.X)
+	}
+	switch fresh := expression.(type) {
+	case *ast.CompositeLit:
+		return errgroupType(info.TypeOf(fresh))
+	case *ast.CallExpr:
+		if builtin, ok := ast.Unparen(fresh.Fun).(*ast.Ident);
+			ok && builtin.Name == "new" && len(fresh.Args) == 1 {
+			if _, isBuiltin := info.Uses[builtin].(*types.Builtin); isBuiltin {
+				return errgroupType(info.TypeOf(fresh.Args[0]))
+			}
+		}
+		function := staticFunctionCallee(info, fresh)
+		return function != nil &&
+			function.Pkg() != nil &&
+			function.Pkg().Path() == errgroupPackagePath &&
+			function.Name() == "WithContext"
+	}
+	return false
 }
 
 // visitAfterLoop adapts visit for the children of a loop node, so the loop

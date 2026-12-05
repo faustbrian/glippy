@@ -340,3 +340,101 @@ func helper(ids []string) {
 		}
 	}
 }
+
+func TestHTTPServerTimeoutFollowsFieldPaths(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"net/http"
+	"time"
+)
+
+type service struct{ srv *http.Server }
+
+type app struct{ http.Server }
+
+func configured(s *service, handler http.Handler) {
+	s.srv = &http.Server{Handler: handler}
+	s.srv.ReadHeaderTimeout = time.Second
+	embedded := app{Server: http.Server{Handler: handler}}
+	embedded.ReadHeaderTimeout = time.Second
+	_ = embedded
+}
+
+func unconfigured(s *service, handler http.Handler) {
+	s.srv = &http.Server{Handler: handler}
+	other := &service{}
+	other.srv = &http.Server{Handler: handler, ReadHeaderTimeout: -time.Second, ReadTimeout: time.Minute}
+	s.srv.ReadTimeout = time.Minute
+}
+`
+	result := runServerLimits(
+		t,
+		"http-server-timeout",
+		map[string]string{"sample/sample.go": input},
+	)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"http-server-timeout",
+		"http-server-timeout",
+		[]string{
+			"http.Server{Handler: handler, ReadHeaderTimeout: -time.Second, ReadTimeout: time.Minute}",
+		},
+	)
+}
+
+func TestErrgroupWithoutLimitIgnoresPerItemAndBorrowedGroups(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"golang.org/x/sync/errgroup"
+)
+
+type worker struct{ group *errgroup.Group }
+
+func fetch(context.Context, string) error { return nil }
+
+func newGroup() *errgroup.Group { return &errgroup.Group{} }
+
+func perItem(ctx context.Context, ids []string) {
+	for _, id := range ids {
+		var group errgroup.Group
+		group.Go(func() error { return fetch(ctx, id) })
+		group.Go(func() error { return fetch(ctx, id+"-meta") })
+		_ = group.Wait()
+	}
+}
+
+func helper(ctx context.Context, ids []string) {
+	group := newGroup()
+	for _, id := range ids {
+		group.Go(func() error { return fetch(ctx, id) })
+	}
+}
+
+func copied(ctx context.Context, w worker, ids []string) {
+	group := w.group
+	for _, id := range ids {
+		group.Go(func() error { return fetch(ctx, id) })
+	}
+}
+`
+	result := runServerLimits(
+		t,
+		"errgroup-without-limit",
+		map[string]string{"sample/sample.go": input},
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("errgroup-without-limit negative result = %#v", file.Diagnostics)
+		}
+	}
+}
