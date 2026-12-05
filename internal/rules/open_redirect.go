@@ -68,7 +68,8 @@ func (openRedirectRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, e
 				return failure == nil
 			}
 			argument := redirectTarget(info, call)
-			if argument == nil || input.kind(argument)&(taintRequest|taintRequestPath) == 0 {
+			if argument == nil ||
+				input.kind(argument) & (taintRequest | taintRequestPath) == 0 {
 				return true
 			}
 			range_, err := ctx.Range(argument)
@@ -160,23 +161,31 @@ func rulesOutPrefixes(t *untrustedInput, target ast.Expr, prefixes ...string) bo
 	}
 	object := t.info.Uses[identifier]
 	seen := map[string]bool{}
-	ast.Inspect(t.body, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok || len(call.Args) != 2 {
+	ast.Inspect(
+		t.body,
+		func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok || len(call.Args) != 2 {
+				return true
+			}
+			function, _ := typeutil.Callee(t.info, call).(*types.Func)
+			if function == nil ||
+				function.Pkg() == nil ||
+				function.Pkg().Path() != "strings" ||
+				function.Name() != "HasPrefix" {
+				return true
+			}
+			argument, ok := ast.Unparen(call.Args[0]).(*ast.Ident)
+			value := t.info.Types[call.Args[1]].Value
+			if ok &&
+				t.info.Uses[argument] == object &&
+				value != nil &&
+				value.Kind() == constant.String {
+				seen[constant.StringVal(value)] = true
+			}
 			return true
-		}
-		function, _ := typeutil.Callee(t.info, call).(*types.Func)
-		if function == nil || function.Pkg() == nil || function.Pkg().Path() != "strings" ||
-			function.Name() != "HasPrefix" {
-			return true
-		}
-		argument, ok := ast.Unparen(call.Args[0]).(*ast.Ident)
-		value := t.info.Types[call.Args[1]].Value
-		if ok && t.info.Uses[argument] == object && value != nil && value.Kind() == constant.String {
-			seen[constant.StringVal(value)] = true
-		}
-		return true
-	})
+		},
+	)
 	for _, prefix := range prefixes {
 		if !seen[prefix] {
 			return false
@@ -189,26 +198,29 @@ func rulesOutPrefixes(t *untrustedInput, target ast.Expr, prefixes ...string) bo
 // or absoluteness the function reads in a condition.
 func checkedRedirectURLs(t *untrustedInput) []types.Object {
 	checked := make([]types.Object, 0)
-	ast.Inspect(t.body, func(node ast.Node) bool {
-		selector, ok := node.(*ast.SelectorExpr)
-		if !ok {
+	ast.Inspect(
+		t.body,
+		func(node ast.Node) bool {
+			selector, ok := node.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			switch selector.Sel.Name {
+			case "Host", "Hostname", "IsAbs", "Scheme", "Opaque":
+			default:
+				return true
+			}
+			base, ok := ast.Unparen(selector.X).(*ast.Ident)
+			if !ok {
+				return true
+			}
+			object, ok := t.info.Uses[base].(*types.Var)
+			if ok && isURLType(object.Type()) && t.inCondition(selector) {
+				checked = append(checked, object)
+			}
 			return true
-		}
-		switch selector.Sel.Name {
-		case "Host", "Hostname", "IsAbs", "Scheme", "Opaque":
-		default:
-			return true
-		}
-		base, ok := ast.Unparen(selector.X).(*ast.Ident)
-		if !ok {
-			return true
-		}
-		object, ok := t.info.Uses[base].(*types.Var)
-		if ok && isURLType(object.Type()) && t.inCondition(selector) {
-			checked = append(checked, object)
-		}
-		return true
-	})
+		},
+	)
 	return checked
 }
 

@@ -34,7 +34,8 @@ context/no-stored-context	default=warn	presets=policy	tier=types	fixes=none
 contradictory-condition	default=warn	presets=correctness	tier=types	fixes=none
 copied-lock	default=warn	presets=correctness	tier=types	fixes=none
 dangerous-remove-all	default=warn	presets=suspicious	tier=ssa	fixes=none
-debug-endpoint-import	default=warn	presets=suspicious	tier=types	fixes=none
+debug-endpoint-exposed	default=warn	presets=suspicious	tier=types	fixes=none
+debug-endpoint-import	default=warn	presets=restriction	tier=types	fixes=none
 default-case-position	default=warn	presets=style	tier=syntax	fixes=none
 defer-before-error-check	default=warn	presets=suspicious	tier=types	fixes=none
 defer-in-infinite-loop	default=warn	presets=suspicious	tier=control-flow	fixes=none
@@ -212,7 +213,7 @@ request-context-in-goroutine	default=warn	presets=suspicious	tier=types	fixes=no
 resilience/idempotent-mutation	default=warn	presets=policy	tier=types	fixes=none
 resource-not-closed	default=warn	presets=suspicious	tier=control-flow	fixes=none
 resource-used-after-close	default=warn	presets=nursery	tier=control-flow	fixes=none
-retried-request-without-getbody	default=warn	presets=suspicious	tier=types	fixes=none
+retried-request-body-reused	default=warn	presets=suspicious	tier=types	fixes=none
 safety/no-mutable-global	default=warn	presets=policy	tier=types	fixes=none
 security/no-unsafe	default=warn	presets=policy	tier=types	fixes=none
 security/sensitive-sink	default=warn	presets=policy	tier=types	fixes=none

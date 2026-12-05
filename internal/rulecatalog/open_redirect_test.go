@@ -65,8 +65,13 @@ func hostRead(w http.ResponseWriter, r *http.Request) {
 		t.Fatalf("open-redirect diagnostics = %#v", result.Files[0].Diagnostics)
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.MessageKey != "open-redirect" || input[diagnostic.Range.Start:diagnostic.Range.End] != want[index] {
-			t.Fatalf("open-redirect diagnostic %d = %q", index, input[diagnostic.Range.Start:diagnostic.Range.End])
+		if diagnostic.MessageKey != "open-redirect" ||
+			input[diagnostic.Range.Start:diagnostic.Range.End] != want[index] {
+			t.Fatalf(
+				"open-redirect diagnostic %d = %q",
+				index,
+				input[diagnostic.Range.Start:diagnostic.Range.End],
+			)
 		}
 	}
 	for _, diagnostic := range result.Files[0].Diagnostics {
