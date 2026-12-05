@@ -594,6 +594,17 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA4019 | `duplicate-build-constraint` | suspicious | admitted, see [record](research/duplicate-build-constraint-rule-admission-2026-12-05.md) |
 | SA9009 | `invalid-directive`, key `ineffectual-directive` | correctness | covered, see [record](research/ineffectual-directive-admission-2026-12-05.md) |
 
+## Scaling And Stability Queue
+
+DEVELOP-6600 collects rule gaps for code that has to keep working as it
+scales and changes. Each candidate gets an admission record; candidates that
+are noisy or have legitimate uses join the opt-in `restriction` preset.
+
+| Ticket | Rule | Preset | State |
+| --- | --- | --- | --- |
+| DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](research/sentinel-error-comparison-rule-admission-2026-12-05.md) |
+| DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
+
 ## Admission Evidence
 
 Before implementation, each candidate receives its own record under
