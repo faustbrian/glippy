@@ -353,13 +353,19 @@ func (s *writeOnlyAnalysis) collectReads(file *ast.File) {
 						)
 					}
 				} else if len(value.Rhs) == 1 {
-					// A multi-value call assigned to an interface target.
-					for _, target := range value.Lhs {
-						// A blank target has no type.
-						if target := s.info.TypeOf(target);
-							target != nil && types.IsInterface(target) {
-							s.readAllFields(s.info.TypeOf(value.Rhs[0]))
+					// A multi-value call assigned to interface targets converts
+					// only the values at those positions. go/types records a
+					// comma-ok map index, receive, or type assertion as a
+					// tuple too.
+					tuple, _ := s.info.TypeOf(value.Rhs[0]).(*types.Tuple)
+					for index, target := range value.Lhs {
+						if tuple == nil || index >= tuple.Len() {
+							continue
 						}
+						s.interfaceElementRead(
+							s.info.TypeOf(target),
+							tuple.At(index).Type(),
+						)
 					}
 				}
 			case *ast.SendStmt:
@@ -532,13 +538,17 @@ func (s *writeOnlyAnalysis) returnReads(body *ast.BlockStmt, signature *types.Si
 						)
 					}
 				} else if len(value.Results) == 1 {
-					// A multi-value call returned into interface results.
-					for variable := range signature.Results().Variables() {
-						if types.IsInterface(variable.Type()) {
-							s.readAllFields(
-								s.info.TypeOf(value.Results[0]),
-							)
+					// A multi-value call returned into interface results
+					// converts only the values at those positions.
+					tuple, _ := s.info.TypeOf(value.Results[0]).(*types.Tuple)
+					for index := range signature.Results().Len() {
+						if tuple == nil || index >= tuple.Len() {
+							continue
 						}
+						s.interfaceElementRead(
+							signature.Results().At(index).Type(),
+							tuple.At(index).Type(),
+						)
 					}
 				}
 			}
@@ -559,6 +569,14 @@ func (s *writeOnlyAnalysis) interfaceRead(target types.Type, value ast.Expr) {
 		return
 	}
 	s.readAllFields(s.info.TypeOf(value))
+}
+
+// interfaceElementRead marks the fields of one value of a multi-value call
+// as read when its destination is an interface type.
+func (s *writeOnlyAnalysis) interfaceElementRead(target, element types.Type) {
+	if target != nil && types.IsInterface(target) {
+		s.readAllFields(element)
+	}
 }
 
 func (s *writeOnlyAnalysis) readAllFields(type_ types.Type) {
