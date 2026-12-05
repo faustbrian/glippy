@@ -16,7 +16,7 @@ func poll(ctx context.Context, jobs <-chan Job) {
 
 The goroutine and everything it references stay alive until the process
 exits, and a graceful shutdown that waits for it runs into its timeout.
-DEVELOP-6611 lists the case together with uncancellable sends.
+DEVELOP-6611 lists the case together with uncancellable sends, which `uncancellable-send` covers.
 
 ## Existing Coverage
 

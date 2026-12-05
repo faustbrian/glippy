@@ -182,7 +182,82 @@ func TestUncancellableLoopMetadata(t *testing.T) {
 		len(metadata.Examples) != 1 {
 		t.Fatalf("uncancellable-loop metadata = %#v", metadata)
 	}
-	if _, found := registry.Lookup("uncancellable-send"); found {
-		t.Fatal("uncancellable-send was rejected and must not be registered")
+	send, found := registry.Lookup("uncancellable-send")
+	if !found ||
+		!reflect.DeepEqual(
+			send.Metadata().Presets,
+			[]rules.Preset{rules.PresetRestriction},
+		) {
+		t.Fatal("uncancellable-send must be registered in the restriction preset")
+	}
+}
+
+func TestUncancellableSendReportsSendsThatIgnoreContext(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "context"
+
+type Item struct{}
+
+func produce(ctx context.Context, out chan<- Item, items []Item) {
+	for _, item := range items {
+		out <- item //@ diag plain send on a parameter channel
+	}
+}
+
+func sendOnly(ctx context.Context, a, b chan<- Item) {
+	select {
+	case a <- Item{}: //@ diag select of sends only
+	case b <- Item{}:
+	}
+}
+
+func cancellable(ctx context.Context, out chan<- Item) error {
+	select {
+	case out <- Item{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func nonBlocking(ctx context.Context, out chan<- Item) {
+	select {
+	case out <- Item{}:
+	default:
+	}
+}
+
+func bounded(ctx context.Context, items []Item) {
+	results := make(chan Item, len(items))
+	for _, item := range items {
+		results <- item
+	}
+	close(results)
+}
+
+func unbufferedLocal(ctx context.Context) {
+	results := make(chan Item)
+	go func() { <-results }()
+	results <- Item{} //@ diag unbuffered local channel
+}
+
+func noContext(out chan<- Item) {
+	out <- Item{}
+}
+
+func captured(ctx context.Context, out chan<- Item) {
+	go func() { out <- Item{} }()
+}
+`
+	got, want, messages := runAnnotatedRule(
+		t,
+		"uncancellable-send",
+		map[string]string{"sample.go": input},
+	)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("uncancellable-send lines = %v, want %v (%v)", got, want, messages)
 	}
 }

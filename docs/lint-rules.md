@@ -263,6 +263,7 @@ the documented compatibility policy.
 - [typed-nil-error-return](#typed-nil-error-return)
 - [unbuffered-signal-channel](#unbuffered-signal-channel)
 - [uncancellable-loop](#uncancellable-loop)
+- [uncancellable-send](#uncancellable-send)
 - [uncatchable-signal](#uncatchable-signal)
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
 - [unchecked-rows-error](#unchecked-rows-error)
@@ -15058,6 +15059,75 @@ func poll(ctx context.Context, jobs <-chan Job) {
 			return
 		}
 	}
+}
+```
+
+## uncancellable-send
+
+detects channel sends that cannot be canceled through the function's context
+
+A function that takes a context.Context promises to stop when the context is canceled. A plain
+channel send, or a select whose only cases are sends, blocks until a receiver is ready, so if the
+receiver goes away the function never returns. This restriction rule asks for every such send to
+wait on cancellation too: send inside a select that also receives from ctx.Done(). Many sends cannot
+block in practice, because the caller buffers the channel or its receivers always drain it, so the
+rule is opt-in; abandoned-unbuffered-send reports the narrow form that leaks for certain.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only functions with a context.Context parameter are checked, and only their own statements; a
+  function literal is checked against its own parameters, so a goroutine closure that only captures
+  the context is not.
+- A send on a local channel made in the same function with a non-zero buffer is not reported; a
+  channel buffered by a caller is, because its capacity is not visible here.
+- A select counts as cancellable when it has a default case or any receive case, not only a receive
+  from ctx.Done().
+- No fix is offered because the right cancellation path is a program decision.
+
+### Example: Send inside a select on cancellation
+
+**Incorrect**
+
+```go
+func produce(ctx context.Context, out chan<- Item) {
+	for _, item := range items {
+		out <- item
+	}
+}
+```
+
+**Correct**
+
+```go
+func produce(ctx context.Context, out chan<- Item) error {
+	for _, item := range items {
+		select {
+		case out <- item:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
 }
 ```
 
