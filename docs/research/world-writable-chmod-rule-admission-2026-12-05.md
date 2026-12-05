@@ -21,17 +21,20 @@ whose constant mode has the others-write bit, `0o002`. `Chmod` sets the bits
 exactly, so every local user and every process sharing the volume can then
 change or replace the file.
 
-## What Is Rejected
+## What Is Left To Other Rules
 
 - **Creation modes.** `os.WriteFile`, `os.OpenFile`, `os.Mkdir`, and
   `os.MkdirAll` apply the process umask to their mode. Go's own `os.Create`
   passes `0o666`, and `0o666` for files and `0o777` for directories is the
-  documented convention for letting the umask decide. Reporting them, as
-  gosec does, would report idiomatic code.
+  documented convention for letting the umask decide, so this
+  `suspicious` rule does not report them. The opt-in restriction rule
+  `permissive-file-mode` reports them with gosec's thresholds for code that
+  does not rely on the umask; see its
+  [record](permissive-file-mode-rule-admission-2026-12-05.md).
 - **World-readable secrets.** Telling a secret file from another needs the
-  file's purpose, which a path or a variable name only hints at. No observed
-  case in our code writes a secret with a readable mode, so there is no
-  evidence for a heuristic.
+  file's purpose, which a path or a variable name only hints at, so it
+  cannot be detected soundly. `permissive-file-mode` covers the same risk by
+  requiring owner-only files everywhere.
 
 ## Near Misses
 

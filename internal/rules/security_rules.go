@@ -352,3 +352,103 @@ func (worldWritableChmodRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		},
 	}, nil
 }
+
+type permissiveFileModeRule struct{}
+
+// NewPermissiveFileModeRule constructs the restriction rule for file and
+// directory modes wider than owner-only files and owner-and-group
+// directories.
+func NewPermissiveFileModeRule() Rule {
+	return permissiveFileModeRule{}
+}
+
+func (permissiveFileModeRule) Metadata() Metadata {
+	metadata := securityMetadata(
+		"permissive-file-mode",
+		"detects file modes that grant group or other users access and directory modes wider than 0o750",
+		"Some deployments require every file a service writes to be readable only by its owner, so that another process or user on the host cannot read keys, exports, or temporary data. This restriction rule reports file creation and permission changes whose constant mode grants group or other users more than 0o600 allows for a file or 0o750 for a directory, the thresholds gosec uses for G301, G302, and G306. Go's own convention passes 0o666 and 0o777 and lets the umask narrow them, so the rule is opt-in for code that does not rely on the umask.",
+		[]NodeKind{NodeCallExpr},
+		[]string{
+			"os.WriteFile, os.OpenFile, os.Chmod, (*os.File).Chmod, and the matching (*os.Root) methods are checked against 0o600; os.Mkdir, os.MkdirAll, and the matching (*os.Root) methods against 0o750. os.Create and os.CreateTemp take no mode and are not reported.",
+			"Only group and other bits are compared, so an owner-only mode such as 0o700 for an executable is not reported. Only constant modes are reported, and the umask is not taken into account.",
+			"Test files are not reported.",
+			"Generated files and packages with type errors are excluded.",
+		},
+		Example{
+			Title: "Create the file for its owner only",
+			Incorrect: "err := os.WriteFile(path, data, 0o644)",
+			Correct: "err := os.WriteFile(path, data, 0o600)",
+		},
+	)
+	metadata.Presets = []Preset{PresetRestriction}
+	return metadata
+}
+
+var permissiveFileModeLimits = map[string]uint64{
+	"WriteFile": 0o600,
+	"OpenFile": 0o600,
+	"Chmod": 0o600,
+	"Mkdir": 0o750,
+	"MkdirAll": 0o750,
+}
+
+func (permissiveFileModeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+	call, ok := node.(*ast.CallExpr)
+	if !ok || ctx == nil || ctx.Info() == nil {
+		return nil, fmt.Errorf(
+			"permissive-file-mode requires a call expression and type information",
+		)
+	}
+	if isTestSourceFile(ctx) {
+		return nil, nil
+	}
+	info := ctx.Info()
+	function, _ := typeutil.Callee(info, call).(*types.Func)
+	if function == nil || function.Pkg() == nil || function.Pkg().Path() != "os" {
+		return nil, nil
+	}
+	limit, found := permissiveFileModeLimits[function.Name()]
+	if !found {
+		return nil, nil
+	}
+	signature, _ := function.Type().(*types.Signature)
+	if signature == nil ||
+		signature.Params().Len() == 0 ||
+		len(call.Args) != signature.Params().Len() {
+		return nil, nil
+	}
+	modeIndex := signature.Params().Len() - 1
+	if !isStandardFileMode(signature.Params().At(modeIndex).Type()) {
+		return nil, nil
+	}
+	argument := call.Args[modeIndex]
+	value := info.Types[argument].Value
+	if value == nil {
+		return nil, nil
+	}
+	mode, exact := constant.Uint64Val(constant.ToInt(value))
+	if !exact || mode & 0o077 &^ (limit & 0o077) == 0 {
+		return nil, nil
+	}
+	range_, err := ctx.Range(argument)
+	if err != nil {
+		return nil, err
+	}
+	kind := "file"
+	if limit == 0o750 {
+		kind = "directory"
+	}
+	return []Finding{
+		{
+			MessageKey: "permissive-" + kind + "-mode",
+			Message: fmt.Sprintf(
+				"%s mode 0o%o grants more than 0o%o",
+				kind,
+				mode & 0o777,
+				limit,
+			),
+			Range: range_,
+			Help: fmt.Sprintf("use 0o%o or narrower", limit),
+		},
+	}, nil
+}
