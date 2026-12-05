@@ -80,7 +80,8 @@ by `LoadOrStore`, each with only reads elsewhere; a map grown by a handler
 registered in `init`; a slice grown by a goroutine started in `init`; a map
 made in `init` and grown by a login function; a lazily initialized cache
 under `if cache == nil` and one under `if nil == lazy`; a map grown by a
-helper started with `go` in `init`; and `sync.Map` pointers set with `new` and
+helper started with `go` in `init`; a map
+grown by a helper called only from a closure stored in a package variable; and `sync.Map` pointers set with `new` and
 `&sync.Map{}` in `init` and grown later. A map cleared only in a test file is still reported.
 
 Near misses: maps shrunk by `delete`, including from a second non-test file,

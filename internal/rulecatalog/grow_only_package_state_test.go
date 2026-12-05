@@ -356,3 +356,26 @@ func remember(key string) {
 		[]string{"background", "lazy", "pointerCache", "addressCache"},
 	)
 }
+
+func TestGrowOnlyPackageStateReportsHelpersCalledFromStoredClosures(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+var (
+	filled = map[string]int{}
+	handler = func() { fill("x") }
+)
+
+func fill(name string) { filled[name] = 1 }
+`
+	result := runGrowOnlyPackageState(t, map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"grow-only-package-state",
+		"grow-only-package-state",
+		[]string{"filled"},
+	)
+}
