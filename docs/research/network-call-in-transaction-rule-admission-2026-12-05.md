@@ -40,12 +40,22 @@ The rule `network-call-in-transaction` tracks a transaction in two ways:
 Transaction types are `pgx.Tx`, `*pgxpool.Tx`, `*sql.Tx` and `*sqlx.Tx`.
 
 The rule reports a network call reached on any path where the transaction may
-still be open. Network calls are `net/http` `Get`, `Head`, `Post` and
-`PostForm`, the same methods and `Do` on `http.Client`, any `RoundTrip` method
-of a `net/http` type, gRPC `ClientConn.Invoke` and `NewStream`, generated gRPC
-client methods recognized by a trailing `...grpc.CallOption` parameter, and
-`net.Dial`, `net.DialTimeout` and `net.Dialer.Dial` and `DialContext`. The
-finding points at the transaction as related information.
+still be open. The finding points at the transaction as related information.
+Network calls are:
+
+- `net/http` `Get`, `Head`, `Post` and `PostForm`;
+- `http.Client` `Do`, `Get`, `Head`, `Post` and `PostForm`, matched on the
+  method's declared receiver, so a struct embedding `*http.Client` counts;
+- any method named `Do` or `RoundTrip` with the signature
+  `func(*http.Request) (*http.Response, error)`, which covers doer interfaces,
+  `http.RoundTripper` and concrete transports;
+- gRPC `ClientConn` `Invoke` and `NewStream`, and generated gRPC client
+  methods, recognized by a trailing `...grpc.CallOption` parameter;
+- `net.Dial`, `net.DialTimeout` and `net.Dialer` `Dial` and `DialContext`.
+
+SDK, Redis and message broker clients are not sinks: their calls share no
+shape the rule could recognize them by, and broker publishing belongs in the
+transactional outbox, which `messaging/outbox-only` covers.
 
 ## Decisions
 
@@ -69,6 +79,9 @@ finding points at the transaction as related information.
   checked on its own.
 - Lost tracking. Reassigning the transaction variable or taking its address
   stops tracking it, so the rule stays quiet rather than guess.
+- Test files are checked. A test that holds a transaction across a network
+  call holds the same locks and connection, so its reports are true
+  positives.
 - Exemptions. There is no configuration to exempt adapters such as an outbox
   relay. The relay reads committed rows and calls out after its transaction,
   which the rule accepts; a reviewed exception takes a suppression with a
@@ -93,7 +106,12 @@ Rollback; `grpc.ClientConn.Invoke` inside a database/sql `BeginTx` transaction
 before an explicit Rollback; a generated gRPC client method in a sqlx
 `BeginTxx` transaction; `http.Get` in a function that receives `pgx.Tx`;
 `net.Dial` after a Commit made on only one branch; and `http.Post` inside a
-`pgx.BeginFunc` callback.
+`pgx.BeginFunc` callback; and, against a pgx transaction parameter,
+`http.DefaultClient.Do`, a doer interface's `Do`, `Do` through an embedded
+`*http.Client`, a concrete transport's `RoundTrip`,
+`http.DefaultTransport.RoundTrip`, `ClientConn.NewStream` and
+`Dialer.DialContext`; and `http.Get` in a loop body after a branch that rolls
+back and continues.
 
 Near misses: a call after Commit, a call before Begin, a goroutine started after
 Commit, a goroutine started while the transaction is open, a call in another
@@ -112,14 +130,23 @@ helpers, wrappers that hide the transaction type, and asynchronous work.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 12 modules in the application monorepo and the 139
-golib modules found no reports. About 630 non-test lines in that corpus name
-a transaction type, mostly `go-postgres` and sqlc callbacks, and none of them
+A read-only run over all 12 modules in the application monorepo and all 256
+golib modules, at any depth and including test files, found no reports. That
+includes `go-identity/oauth/postgres`, whose transaction sites sit in a module
+that also makes HTTP calls. About 630 non-test lines in the corpus name a
+transaction type, mostly `go-postgres` and sqlc callbacks, and none of them
 calls the network directly while the transaction is open; remote effects go
-through the outbox. The rule is preventive. Three golib modules did not load
-in that checkout because of in-progress cross-module changes:
-`go-identity/oauth`, `go-identity/reference` and `go-passkey`. The flow runs
-only in functions that hold a transaction and is bounded by the shared
+through the outbox. The rule is preventive.
+
+Eight modules reported load errors in that checkout because of in-progress
+cross-module changes. In `go-identity/oauth`, `go-identity/http/scim`,
+`go-identity/http/session`, `go-identity/risk/postgres` and `go-passkey` only
+the test package failed, so production code was analyzed.
+`go-identity/reference` loads with `GOWORK=off` and reports nothing. `go-identity/apikey/postgres` does not load; read by hand, its one
+transaction, in an integration test, makes no network call while open.
+`go-library-tools/release/compatibility-consumer` has a dependency that
+fails to load and makes no network calls in a transaction. The flow runs only
+in functions that hold a transaction and is bounded by the shared
 state-transition change limit.
 
 ## Preset

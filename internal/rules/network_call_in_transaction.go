@@ -56,11 +56,12 @@ func (networkCallInTransactionRule) Metadata() Metadata {
 		Categories: []Category{CategoryPerformance, CategoryCorrectness},
 		KnownLimitations: []string{
 			"Transactions are pgx.Tx, *pgxpool.Tx, *sql.Tx and *sqlx.Tx values. One is tracked when it comes from a call whose name starts with Begin and that returns the transaction and an error, followed directly by a returning err != nil guard, or when it is a named parameter of the function or function literal; pgx.BeginFunc callbacks are covered through their transaction parameter.",
-			"Network calls are net/http package functions and Client methods, RoundTrip, gRPC ClientConn.Invoke and NewStream, generated gRPC client methods recognized by a trailing ...grpc.CallOption parameter, and net dialing. Calls inside project helpers are not followed, so a helper that makes an HTTP request is not reported at its call site.",
+			"Network calls are net/http Get, Head, Post and PostForm; http.Client Do, Get, Head, Post and PostForm, matched on the method's declared receiver so an embedded *http.Client counts; any method named Do or RoundTrip with the signature func(*http.Request) (*http.Response, error), which covers doer interfaces, http.RoundTripper and concrete transports; gRPC ClientConn Invoke and NewStream; generated gRPC client methods recognized by a trailing ...grpc.CallOption parameter; and net.Dial, net.DialTimeout and net.Dialer Dial and DialContext. Calls inside project helpers are not followed, so a helper that makes an HTTP request is not reported at its call site.",
+			"SDK, Redis and message broker clients are not sinks: their calls have no common shape to recognize them by, and broker publishing belongs in the transactional outbox, which messaging/outbox-only covers.",
 			"A deferred Rollback or Commit does not close the transaction, because it runs only when the function returns. A Commit or Rollback, or a helper whose effect summary guarantees completion, closes it on that path; reassigning the transaction variable or taking its address stops tracking it.",
 			"Calls inside deferred calls, goroutines and nested function literals are not reported at the outer transaction; a function literal with its own transaction parameter is checked on its own.",
 			"There is no configuration to exempt adapters such as an outbox relay; suppress a reviewed call with a reason.",
-			"Generated files and packages with type errors are excluded.",
+			"Test files are checked, because a test that holds a transaction across a network call holds the same locks and connection. Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
 			{
@@ -430,38 +431,43 @@ func networkCallName(info *types.Info, call *ast.CallExpr) string {
 	if function.Pkg() != nil {
 		path = function.Pkg().Path()
 	}
+	var declared types.Type
+	if signature.Recv() != nil {
+		declared = signature.Recv().Type()
+	}
 	switch {
-	case path == "net/http" && receiver == nil && signature.Recv() == nil:
+	case path == "net/http" && declared == nil:
 		switch name {
 		case "Get", "Head", "Post", "PostForm":
 			return "http." + name
 		}
-	case path == "net/http" && receiver != nil:
-		if name == "RoundTrip" {
-			return networkReceiverName(receiver, name)
+	case path == "net/http" && namedReceiver(declared, "net/http", "Client"):
+		switch name {
+		case "Do", "Get", "Head", "Post", "PostForm":
+			return "http.Client." + name
 		}
-		if namedReceiver(receiver, "net/http", "Client") {
-			switch name {
-			case "Do", "Get", "Head", "Post", "PostForm":
-				return "http.Client." + name
-			}
-		}
-	case path == "net" && receiver == nil && signature.Recv() == nil:
+	case path == "net" && declared == nil:
 		switch name {
 		case "Dial", "DialTimeout":
 			return "net." + name
 		}
-	case path == "net" && receiver != nil && namedReceiver(receiver, "net", "Dialer"):
+	case path == "net" && namedReceiver(declared, "net", "Dialer"):
 		switch name {
 		case "Dial", "DialContext":
 			return "net.Dialer." + name
 		}
 	case path == grpcPackagePath &&
-		receiver != nil &&
+		declared != nil &&
 		(name == "Invoke" || name == "NewStream"):
+		return networkReceiverName(declared, name)
+	}
+	if receiver == nil {
+		return ""
+	}
+	if (name == "Do" || name == "RoundTrip") && httpExchangeSignature(signature) {
 		return networkReceiverName(receiver, name)
 	}
-	if receiver != nil && signature.Variadic() {
+	if signature.Variadic() {
 		last := signature.Params().At(signature.Params().Len() - 1).Type()
 		if slice, ok := last.(*types.Slice);
 			ok && namedReceiver(slice.Elem(), grpcPackagePath, "CallOption") {
@@ -469,6 +475,25 @@ func networkCallName(info *types.Info, call *ast.CallExpr) string {
 		}
 	}
 	return ""
+}
+
+// httpExchangeSignature reports whether a method has the signature
+// func(*http.Request) (*http.Response, error) of http.Client.Do and
+// http.RoundTripper.RoundTrip.
+func httpExchangeSignature(signature *types.Signature) bool {
+	if signature.Params().Len() != 1 || signature.Results().Len() != 2 {
+		return false
+	}
+	request, isPointer := types.Unalias(signature.Params().At(0).Type()).(*types.Pointer)
+	response, isResponse := types.Unalias(signature.Results().At(0).Type()).(*types.Pointer)
+	return isPointer &&
+		isResponse &&
+		namedReceiver(request.Elem(), "net/http", "Request") &&
+		namedReceiver(response.Elem(), "net/http", "Response") &&
+		types.Identical(
+			signature.Results().At(1).Type(),
+			types.Universe.Lookup("error").Type(),
+		)
 }
 
 func networkReceiverName(receiver types.Type, method string) string {

@@ -102,6 +102,12 @@ type CallOption interface{}
 type ClientConn struct{}
 
 func (*ClientConn) Invoke(context.Context, string, any, any, ...CallOption) error { return nil }
+
+type StreamDesc struct{}
+
+type ClientStream interface{}
+
+func (*ClientConn) NewStream(context.Context, *StreamDesc, string, ...CallOption) (ClientStream, error) { return nil, nil }
 `,
 	)
 	writeFixture(t, filepath.Join(root, "sample", "sample.go"), input)
@@ -386,5 +392,98 @@ func reassigned(ctx context.Context, pool *pgxpool.Pool) error {
 	result := runNetworkCallInTransaction(t, root)
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
 		t.Fatalf("network-call-in-transaction negative result = %#v", result.Files)
+	}
+}
+
+func TestNetworkCallInTransactionReportsClientShapes(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"net"
+	"net/http"
+
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/grpc"
+)
+
+type doer interface {
+	Do(*http.Request) (*http.Response, error)
+}
+
+type wrapped struct{ *http.Client }
+
+type transport struct{}
+
+func (transport) RoundTrip(*http.Request) (*http.Response, error) { return nil, nil }
+
+func shapes(ctx context.Context, tx pgx.Tx, client doer, outer wrapped, request *http.Request, conn *grpc.ClientConn, dialer *net.Dialer) {
+	_, _ = http.DefaultClient.Do(request)
+	_, _ = client.Do(request)
+	_, _ = outer.Do(request)
+	_, _ = transport{}.RoundTrip(request)
+	_, _ = http.DefaultTransport.RoundTrip(request)
+	_, _ = conn.NewStream(ctx, nil, "/orders.Orders/Watch")
+	_, _ = dialer.DialContext(ctx, "tcp", "example.com:80")
+}
+
+func loop(ctx context.Context, conn *pgx.Conn, ids []string) error {
+	for _, id := range ids {
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		if id == "" {
+			_ = tx.Rollback(ctx)
+			continue
+		}
+		_, _ = http.Get("https://example.com/" + id)
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+`
+	root := networkTransactionModule(t, input)
+	result := runNetworkCallInTransaction(t, root)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"network-call-in-transaction",
+		"network-call-in-transaction",
+		[]string{
+			"http.DefaultClient.Do(request)",
+			"client.Do(request)",
+			"outer.Do(request)",
+			"transport{}.RoundTrip(request)",
+			"http.DefaultTransport.RoundTrip(request)",
+			`conn.NewStream(ctx, nil, "/orders.Orders/Watch")`,
+			`dialer.DialContext(ctx, "tcp", "example.com:80")`,
+			`http.Get("https://example.com/" + id)`,
+		},
+	)
+	wantNames := []string{
+		"http.Client.Do",
+		"sample.doer.Do",
+		"http.Client.Do",
+		"sample.transport.RoundTrip",
+		"http.RoundTripper.RoundTrip",
+		"grpc.ClientConn.NewStream",
+		"net.Dialer.DialContext",
+		"http.Get",
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message !=
+			wantNames[index] + ` is called while transaction "tx" may be open` {
+			t.Fatalf(
+				"network-call-in-transaction diagnostic[%d] = %#v",
+				index,
+				diagnostic,
+			)
+		}
 	}
 }

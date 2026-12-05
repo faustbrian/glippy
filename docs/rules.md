@@ -168,8 +168,8 @@ whole group. The `recommended` profile enables some of its rules.
 
 ## performance
 
-Code with a cheaper equivalent. The `strict` and `pedantic` profiles enable the
-whole group.
+Code that wastes time or resources, often with a cheaper equivalent. The
+`strict` and `pedantic` profiles enable the whole group.
 
 | Rule | Profiles | Fix | Summary |
 | --- | --- | --- | --- |
