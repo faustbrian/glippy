@@ -95,8 +95,8 @@ The coordinator accepts explicit diagnostic and fix-name selections; choosing
 among alternative named fixes remains driver policy. The ordinary CLI driver
 selects exactly one safe alternative per diagnostic; a rule that offers multiple
 safe alternatives for one finding breaks its contract, and finding validation
-rejects it as a rule failure; ambiguous rejections remain for alternatives that
-span safety classes. Suggestion and unsafe selections use `--fix-suggestions` and
+rejects it as a rule failure; ambiguous rejections remain for any other set of
+more than one enabled alternative, such as two suggestions. Suggestion and unsafe selections use `--fix-suggestions` and
 `--fix-unsafe` respectively. The three flags compose, but each authorizes only
 its named class. If the enabled classes expose more than one named alternative
 for one diagnostic, the driver applies none of them and reports each as an
