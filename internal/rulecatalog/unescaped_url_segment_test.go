@@ -242,3 +242,29 @@ func (c client) fetch(s shipment, raw []byte, id ShipmentID, scheme, host string
 		}
 	}
 }
+
+func TestUnescapedURLSegmentHandlesConstantsAndNestedSchemes(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "net/http"
+
+const healthPath = "/health"
+
+type client struct{ base string }
+
+func (c client) probe(next string) {
+	path := "/health"
+	_, _ = http.Get(c.base + path)
+	_, _ = http.Get(c.base + healthPath)
+	_, _ = http.Get("https://example.com/cb?next=http://" + next)
+}
+`
+	result := runUnescapedURLSegment(t, map[string]string{"sample.go": input})
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != 1 ||
+		input[diagnostics[0].Range.Start:diagnostics[0].Range.End] != "next" {
+		t.Fatalf("unescaped-url-segment diagnostics = %#v", diagnostics)
+	}
+}

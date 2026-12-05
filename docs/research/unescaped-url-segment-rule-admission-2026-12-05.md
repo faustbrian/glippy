@@ -41,7 +41,11 @@ is taken as the base URL. It does not report an operand that is:
 - The base and the host. A non-constant first operand is the base URL, and an
   operand between `://` and the first `/`, `?` or `#` is a host, which
   `PathEscape` would corrupt; neither is reported, as in
-  `fmt.Sprintf("%s://%s/v1/%s", scheme, host, id)`.
+  `fmt.Sprintf("%s://%s/v1/%s", scheme, host, id)`. Only a `://` before any
+  path character names the scheme, so the `http://` in
+  `/cb?next=http://...` is part of the path and does not hide what follows.
+- Constants, named constants and locals assigned a constant, such as
+  `path := "/health"`, are never reported.
 - Configuration. The ticket asks for configured base-URL fields and safe
   identifier types. Rather than a configuration list, fields of the method's
   receiver count as configuration, so a client's base URL is accepted while a
@@ -81,9 +85,11 @@ second `%s` and a `%v` argument of `fmt.Sprintf("%s/postcodes/%s?country=%v",
 `http.Client.Get`, a parenthesized segment passed to `http.Post`, a segment
 directly after a non-constant base, a DTO field `s.TrackingNumber` by `+` and
 by `%q`, a local assigned from that field, a `string(raw)` conversion from
-bytes, the path segment of `%s://%s/v1/%s`, and a query value after `?`.
+bytes, the path segment of `%s://%s/v1/%s`, a query value after `?`, and a
+value after `/cb?next=http://`.
 
-Near misses: `url.PathEscape` and `url.QueryEscape` segments,
+Near misses: a local assigned a constant path and a named constant path,
+`url.PathEscape` and `url.QueryEscape` segments,
 `url.Values.Encode`, a host and port between the scheme and the path, the host
 in `%s://%s/v1/%s`, a field of the method receiver, a conversion of a named
 string type directly and through a local, `strconv.Itoa`, a `%d` argument, a

@@ -15466,8 +15466,10 @@ None.
 - The URL argument is followed through one local variable assigned once in the same function; URLs
   built in helpers or other functions are not followed.
 - A non-constant operand with no text before it is the base URL, and an operand between :// and the
-  first /, ? or # is the host; neither is reported. A fmt.Sprintf format with explicit argument
-  indexes or starred widths is not followed.
+  first /, ? or # is the host; neither is reported. Only a :// before any path character names the
+  scheme, so one inside a query, as in /cb?next=http://, does not reset the path. Constants,
+  including named constants and locals assigned a constant, are never reported. A fmt.Sprintf format
+  with explicit argument indexes or starred widths is not followed.
 - Escaped operands are calls to url.PathEscape, url.QueryEscape, url.Values.Encode, url.URL.String,
   EscapedPath and RequestURI, and strconv formatting functions. Fields of the method's receiver are
   treated as configuration, such as a base URL, while fields of other values, such as

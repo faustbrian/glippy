@@ -36,7 +36,7 @@ func (unescapedURLSegmentRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
 			"The URL argument is followed through one local variable assigned once in the same function; URLs built in helpers or other functions are not followed.",
-			"A non-constant operand with no text before it is the base URL, and an operand between :// and the first /, ? or # is the host; neither is reported. A fmt.Sprintf format with explicit argument indexes or starred widths is not followed.",
+			"A non-constant operand with no text before it is the base URL, and an operand between :// and the first /, ? or # is the host; neither is reported. Only a :// before any path character names the scheme, so one inside a query, as in /cb?next=http://, does not reset the path. Constants, including named constants and locals assigned a constant, are never reported. A fmt.Sprintf format with explicit argument indexes or starred widths is not followed.",
 			"Escaped operands are calls to url.PathEscape, url.QueryEscape, url.Values.Encode, url.URL.String, EscapedPath and RequestURI, and strconv formatting functions. Fields of the method's receiver are treated as configuration, such as a base URL, while fields of other values, such as shipment.TrackingNumber, are reported. Values of named string types, and conversions from them, are treated as already-safe identifiers, so a type TrackingNumber string silences the rule. A local variable assigned once is judged by its value.",
 			"A path built elsewhere and passed in as a plain string, such as a path parameter, is reported even when its builder escaped it, which is why this is a restriction rule.",
 			"strings.Join and url.JoinPath are not followed.",
@@ -256,15 +256,22 @@ func unescapedURLOperands(
 	result := make([]ast.Expr, 0)
 	text := ""
 	inPath := false
+	pathStarted := false
 	base := false
 	for _, operand := range operands {
 		if operand.constant {
 			text += operand.text
-			if scheme := strings.Index(text, "://"); scheme >= 0 {
-				inPath = strings.ContainsAny(text[scheme + 3:], "/?#")
-			} else {
-				inPath = true
+			if !pathStarted {
+				// Only a :// before any path character names the scheme; one
+				// later, as in /cb?next=http://..., is part of the path.
+				if scheme := strings.Index(text, "://");
+					scheme >= 0 && !strings.ContainsAny(text[:scheme], "/?#") {
+					inPath = strings.ContainsAny(text[scheme + 3:], "/?#")
+				} else {
+					inPath = true
+				}
 			}
+			pathStarted = pathStarted || inPath && text != ""
 			continue
 		}
 		if text == "" && !base {
@@ -382,7 +389,7 @@ func safeURLOperand(
 	depth int,
 ) bool {
 	expression = ast.Unparen(expression)
-	if !basicString(info.TypeOf(expression)) {
+	if !basicString(info.TypeOf(expression)) || info.Types[expression].Value != nil {
 		return true
 	}
 	switch value := expression.(type) {
@@ -392,6 +399,9 @@ func safeURLOperand(
 			return receiver != nil && rootObject(info, value) == receiver
 		}
 	case *ast.Ident:
+		if _, isConstant := info.ObjectOf(value).(*types.Const); isConstant {
+			return true
+		}
 		if assigned := assignments[info.ObjectOf(value)]; assigned != nil && depth > 0 {
 			return safeURLOperand(info, assigned, assignments, receiver, depth - 1)
 		}
