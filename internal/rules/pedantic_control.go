@@ -223,7 +223,7 @@ func (redundantTypeDeclarationRule) Metadata() Metadata {
 	return Metadata{
 		ID: "redundant-type-declaration",
 		Summary: "detects variable types already inferred from their initializer",
-		Documentation: "A variable declaration does not need an explicit type when Go infers the identical static type from its initializer. Removing that duplicate spelling keeps the initializer as the single source of type information without changing the variable's type.",
+		Documentation: "A variable declaration does not need an explicit type when Go infers the identical static type from its initializer. Removing that duplicate spelling keeps the initializer as the single source of type information without changing the variable's type. This covers Staticcheck's ST1023 and reports more: package-level variables, blank identifiers, named untyped constants, and packages that import syscall or unsafe, which ST1023 leaves alone.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",
@@ -241,6 +241,7 @@ func (redundantTypeDeclarationRule) Metadata() Metadata {
 			"The rule requires exactly one variable and one initializer; tuple-producing calls and grouped declarations remain unchanged.",
 			"Untyped nil and initializers whose default type differs from the declared type are excluded.",
 			"The safe fix is withheld when the removed type region contains a comment.",
+			"Unlike Staticcheck's ST1023, a declaration with several variables, such as var a, b int = 1, 2, is not reported.",
 		},
 		Examples: []Example{
 			{
