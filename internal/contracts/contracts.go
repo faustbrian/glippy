@@ -8,12 +8,15 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 	"golang.org/x/mod/module"
+
+	"github.com/faustbrian/glippy/internal/tomlkeys"
 )
 
 const (
@@ -207,6 +210,9 @@ func ParseFiles(files []File) (Set, error) {
 			Decode(&decoded);
 			err != nil {
 			return Set{}, decodeError(file.Path, err)
+		}
+		if err := exactKeys(file.Path, file.Bytes); err != nil {
+			return Set{}, err
 		}
 		if decoded.Version == nil {
 			return Set{}, contractError(file.Path, "version is required")
@@ -588,6 +594,32 @@ func sourceError(source Source, format string, arguments ...any) error {
 
 func contractError(path, format string, arguments ...any) error {
 	return &Error{Path: path, Message: fmt.Sprintf(format, arguments...)}
+}
+
+// exactKeys rejects a key whose spelling differs from the contract schema
+// only in letter case, which the decoder otherwise accepts.
+func exactKeys(path string, input []byte) error {
+	err := tomlkeys.Check(input, reflect.TypeFor[document]())
+	var keyErr *tomlkeys.KeyError
+	if errors.As(err, &keyErr) {
+		return &Error{
+			Path: path,
+			Line: keyErr.Line,
+			Column: keyErr.Column,
+			Message: fmt.Sprintf("unknown field %q", strings.Join(keyErr.Key, ".")),
+		}
+	}
+	var syntaxErr *tomlkeys.SyntaxError
+	if errors.As(err, &syntaxErr) {
+		return &Error{
+			Path: path,
+			Line: syntaxErr.Line,
+			Column: syntaxErr.Column,
+			Message: syntaxErr.Error(),
+			cause: syntaxErr.Err,
+		}
+	}
+	return err
 }
 
 func decodeError(path string, cause error) error {

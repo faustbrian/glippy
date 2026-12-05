@@ -45,9 +45,11 @@ type AnalyzerAdapterOptions struct {
 	CompiledSyntax bool
 }
 
-// AnalyzerDependencyFactFilter proves from exact dependency source bytes that
-// a fact-bearing analyzer cannot export facts for one package. Reporter roots
-// are always analyzed because they may also produce diagnostics.
+// AnalyzerDependencyFactFilter proves from exact source bytes that a
+// fact-bearing analyzer cannot export facts for one package. It governs
+// dependencies and selected roots that own no reportable file, such as a
+// generated-only package; a root with a reportable file is always analyzed
+// because it may also produce diagnostics.
 type AnalyzerDependencyFactFilter struct {
 	Identity string
 	PackageMayExport func([]AnalyzerDependencyFactSource) (bool, error)
