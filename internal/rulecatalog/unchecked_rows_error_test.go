@@ -20,10 +20,12 @@ func TestUncheckedRowsErrorReportsOnlyNormallyReturningUncheckedPaths(t *testing
 import "database/sql"
 
 func unchecked(rows *sql.Rows) {
+	defer rows.Close()
 	for rows.Next() {}
 }
 
 func partial(rows *sql.Rows, report bool) error {
+	defer rows.Close()
 	for rows.Next() {}
 	if report {
 		return rows.Err()
@@ -32,11 +34,13 @@ func partial(rows *sql.Rows, report bool) error {
 }
 
 func ignored(rows *sql.Rows) {
+	defer rows.Close()
 	for rows.Next() {}
 	_ = rows.Err()
 }
 
 func reassigned(rows, other *sql.Rows) error {
+	defer rows.Close()
 	for rows.Next() {}
 	rows = other
 	return rows.Err()
@@ -78,6 +82,7 @@ func unrelated(rows *localRows) {
 }
 
 func expressionStatement(rows *sql.Rows) {
+	defer rows.Close()
 	for rows.Next() {}
 	rows.Err()
 }
@@ -166,6 +171,7 @@ func TestUncheckedRowsErrorHandlesNestedFunctionsAndNoReturnPaths(t *testing.T) 
 import "database/sql"
 
 func nested(rows *sql.Rows, skip bool) error {
+	defer rows.Close()
 	if skip {
 		return nil
 	}
@@ -264,6 +270,7 @@ func TestUncheckedRowsErrorHonorsSharedEligibilityPolicies(t *testing.T) {
 		`package sample
 import "database/sql"
 func run(rows *sql.Rows) {
+	defer rows.Close()
 	//glippy:ignore unchecked-rows-error -- caller owns iteration error policy
 	for rows.Next() {}
 }
@@ -330,7 +337,7 @@ func run(rows *sql.Rows) { missing(); for rows.Next() {} }
 		t,
 		`package sample
 import "database/sql"
-func run(rows *sql.Rows) { for rows.Next() {} }
+func run(rows *sql.Rows) { defer rows.Close(); for rows.Next() {} }
 `,
 		"go1.26",
 		map[string]rules.Severity{"unchecked-rows-error": rules.SeverityError},
