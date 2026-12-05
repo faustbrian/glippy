@@ -32,6 +32,7 @@ the documented compatibility policy.
 - [channel-used-after-close](#channel-used-after-close)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
+- [constant-negative-zero](#constant-negative-zero)
 - [constant-or-unread-parameter](#constant-or-unread-parameter)
 - [context-background](#context-background)
 - [context-cancel-leak](#context-cancel-leak)
@@ -57,6 +58,7 @@ the documented compatibility policy.
 - [discarded-pure-result](#discarded-pure-result)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [double-negation](#double-negation)
+- [duplicate-build-constraint](#duplicate-build-constraint)
 - [duplicate-condition](#duplicate-condition)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [duration-unit-suffix](#duration-unit-suffix)
@@ -101,6 +103,7 @@ the documented compatibility policy.
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
 - [index-for-contains](#index-for-contains)
 - [ineffective-assignment](#ineffective-assignment)
+- [ineffective-bitwise-operation](#ineffective-bitwise-operation)
 - [ineffective-break](#ineffective-break)
 - [ineffective-copy](#ineffective-copy)
 - [ineffective-recover](#ineffective-recover)
@@ -135,6 +138,7 @@ the documented compatibility policy.
 - [lifecycle/no-process-control](#lifecycleno-process-control)
 - [lifecycle/transaction-rollback](#lifecycletransaction-rollback)
 - [lifecycle/unbounded-goroutine-fanout](#lifecycleunbounded-goroutine-fanout)
+- [literal-division-truncates-to-zero](#literal-division-truncates-to-zero)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [log-and-return-error](#log-and-return-error)
@@ -1624,6 +1628,60 @@ if !bytes.Equal(got, want) {
 }
 ```
 
+## constant-negative-zero
+
+detects constants such as -0.0 that try to express negative zero
+
+Floating-point zero has a sign, but Go constants are exact and have no negative zero, so -0.0,
+float64(-0), and -float64(0) are all positive zero at run time. Use math.Copysign(0, -1) to get a
+negative zero, or write 0 if a sign was not intended. Staticcheck reports the same mistake as
+SA4026.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `unary-expr`, `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Staticcheck's spellings are reported: -0.0, -float32(0) and -float64(0) with 0 or 0.0, and
+  float32(-0) and float64(-0), with any parentheses. Other spellings of zero, such as -0. or -0e0,
+  and negated named constants are not reported.
+- The conversion must name the predeclared float32 or float64 type, so a local type that shadows
+  either name is not reported.
+- No fix is offered: math.Copysign changes the value to a negative zero, which may not be what the
+  code needs.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use math.Copysign
+
+**Incorrect**
+
+```go
+lower := -0.0
+```
+
+**Correct**
+
+```go
+lower := math.Copysign(0, -1)
+```
+
 ## constant-or-unread-parameter
 
 detects parameters of unexported functions that are never read or always receive one constant, and results no caller uses
@@ -2995,6 +3053,68 @@ if !!ready {
 
 ```go
 if !ready {
+```
+
+## duplicate-build-constraint
+
+detects legacy // +build lines that repeat an earlier line
+
+In a file without a //go:build line, every legacy // +build line in the header must hold for the
+file to build, and the terms on one line are alternatives, so their order does not matter; with a
+//go:build line, the // +build lines are stale copies that should agree with it. A line with the
+same terms as an earlier line adds nothing; it usually comes from a merge or a copy that was meant
+to state a different constraint. Staticcheck SA4019 reports the same repetition.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `correctness`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only // +build line comments before the package clause and its doc comment are compared; the go
+  command ignores +build text in block comments, and a repeated //go:build line is a build error
+  that invalid-build-constraint reports.
+- Lines are compared as sorted term lists, so // +build linux,amd64 and // +build amd64,linux, or //
+  +build linux linux and // +build linux, count as different, as in Staticcheck.
+- A line is recognized as the go command recognizes it, with any whitespace around +build and a bare
+  // +build that never builds; Staticcheck recognizes only // +build or //+build followed by a
+  single space, so it misses repeats in the other forms.
+- Each repeating line is reported once, at that line, rather than once per pair as Staticcheck does.
+- No fix is offered because the repeated line may have been meant to state a different constraint.
+
+### Example: State each constraint once
+
+**Incorrect**
+
+```go
+// +build linux darwin
+// +build darwin linux
+
+package sample
+```
+
+**Correct**
+
+```go
+// +build linux darwin
+
+package sample
 ```
 
 ## duplicate-condition
@@ -5523,6 +5643,79 @@ name = normalize(input)
 return name
 ```
 
+## ineffective-bitwise-operation
+
+detects bitwise AND, OR and XOR with zero
+
+x & 0 is always 0, and x | 0 and x ^ 0 are always x, so the operation does nothing useful. It
+usually means the wrong mask was written, or that a flag constant declared as iota has the value 0
+where 1 << iota was meant. Staticcheck reports the same mistake as SA4016. bad-bit-mask reports a
+masked value compared with a constant whose outcome is fixed, such as x & 0 == 0; that comparison is
+left to it, so this rule does not report its x & 0 a second time. identical-operands reports an
+operation whose two operands are the same, such as 0 & 0, and that case is left to it as well.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a zero on the right is reported: an integer literal such as 0 or 0x0, or a constant of the
+  same package declared alone as name = iota. A zero on the left, other named constants, and
+  zero-valued expressions are not reported, as in Staticcheck.
+- Shifts such as x << 0 are not reported, as in Staticcheck, because they are often one step of a
+  pattern such as x << 0 | x << 8 | x << 16.
+- A type parameter counts as an integer only when every term of its constraint, including terms of
+  embedded constraints, is an integer type. Staticcheck intersects the terms, so it also reports a
+  constraint such as interface{ ~int | ~string; ~int }, which this rule does not.
+- An x & 0 that bad-bit-mask reports through its comparison with a constant, and an operation with
+  identical operands that identical-operands reports, such as 0 & 0, are left to those rules. When
+  the other rule is turned off, suppressed, or not enabled, as when this rule is enabled on its own
+  under the default or recommended profile, they are not reported.
+- No fix is offered: the operation is usually a wrong mask or flag value, and removing it would hide
+  that.
+- Generated files and packages with type errors are excluded.
+
+### Example: Declare flags as powers of two
+
+**Incorrect**
+
+```go
+const (
+	Read Flag = iota
+	Write
+)
+
+mode := flags & Read
+```
+
+**Correct**
+
+```go
+const (
+	Read Flag = 1 << iota
+	Write
+)
+
+mode := flags & Read
+```
+
 ## ineffective-break
 
 detects unlabeled breaks that cannot exit the surrounding loop
@@ -6085,7 +6278,9 @@ detects invalid placement or use of Go toolchain directives
 
 Known Go toolchain directives have placement and package contracts that determine whether the
 toolchain honors them. Glippy adapts the standard directive analyzer so invalid //go:debug
-directives are reported through the shared syntax pipeline.
+directives are reported through the shared syntax pipeline. A line comment in the first column that
+would be a directive except for whitespace after //, such as // go:linkname, is reported too,
+because the toolchain ignores it, as in Staticcheck SA9009.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -6111,6 +6306,15 @@ None.
 
 - The upstream analyzer currently validates known //go:debug contracts and intentionally leaves
   unknown future directives alone.
+- A spaced directive is recognized only in a line comment that starts in the first column and
+  continues with a lowercase directive name ended by whitespace or the end of the comment, so
+  indented comments, block comments, and prose such as // go: is fast or a wrapped line //
+  go:generate. are not reported; Staticcheck reports the wrapped line. Prose that wraps to start a
+  line with a directive name and a space, such as // go:embed patterns, is reported.
+- An indented spaced directive, such as // go:embed static inside a var block, is not reported, as
+  in Staticcheck, although the toolchain honors indented directives that have no space after //.
+- Spaced directives in generated files are not reported, because the rule skips generated files;
+  Staticcheck SA9009 reports them.
 - The syntax-tier adapter checks discovered Go files independently; directives in non-Go package
   files are not yet inspected.
 
@@ -6128,6 +6332,22 @@ package library
 ```go
 //go:debug panicnil=1
 package main
+```
+
+### Example: Write directives without a space after the slashes
+
+**Incorrect**
+
+```go
+// go:noinline
+func slow() {}
+```
+
+**Correct**
+
+```go
+//go:noinline
+func slow() {}
 ```
 
 ## invalid-listen-address
@@ -7323,6 +7543,62 @@ for _, item := range request.Items {
 	group.Go(func() error { return process(item) })
 }
 err := group.Wait()
+```
+
+## literal-division-truncates-to-zero
+
+detects divisions of integer literals that truncate to zero
+
+Dividing two integer literals is integer division, even where the result becomes a float, so 2 / 3
+is 0 in _ = 2 / 3, const c float64 = 2 / 3, and math.Pow(x, 1/2). A fraction was almost certainly
+meant; writing one operand as a float literal, such as 2.0 / 3, keeps it. Staticcheck reports the
+same mistake as SA4025. integer-division-before-conversion reports an integer division converted to
+a float, such as float64(2 / 3), at the conversion; that case is left to it, so this rule does not
+report the division a second time.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Both operands must be integer literals, optionally signed or parenthesized. Divisions involving
+  named constants are not reported, as in Staticcheck, and nor are divisions that truncate to a
+  nonzero value, such as 4 / 3.
+- A division that integer-division-before-conversion reports, such as float64(2 / 3), is left to
+  that rule. When that rule is turned off, suppressed, or not enabled, as when this rule is enabled
+  on its own under the default or recommended profile, the division is not reported.
+- No fix is offered, because the intended value is not known.
+- Generated files and packages with type errors are excluded.
+
+### Example: Write a float literal
+
+**Incorrect**
+
+```go
+root := math.Pow(x, 1/2)
+```
+
+**Correct**
+
+```go
+root := math.Pow(x, 1.0/2)
 ```
 
 ## lock-held-across-blocking-call
