@@ -964,13 +964,14 @@ matching packages. required-files lists Go file-name patterns, in path.Match syn
 match a Go file of the package. required-subpackages lists directory-name patterns that must each
 match a subdirectory of the package, with or without Go files of its own. For a matching directory
 that holds no Go file the go command would build, one package reports instead: the one reached by
-descending into the first subdirectory, in name order, until a directory holds such a file. A closed
-layout also reports every Go file that matches neither required-files nor optional-files, and every
-package below a matching package whose next path segment matches no required-subpackages or
-subpackages pattern, even through directories without Go files; that package reports itself. Each
-contents entry selects Go files by pattern and lists text each must contain (require) or must not
-contain (deny). In every file, subpackage, and text value, {package} stands for the segment the
-pattern captured. A /... pattern takes only contents entries.
+descending into the first subdirectory, in name order, that leads to such a file, until a directory
+holds one; empty and test-only subdirectories are passed over. A closed layout also reports every Go
+file that matches neither required-files nor optional-files, and every package below a matching
+package whose next path segment matches no required-subpackages or subpackages pattern, even through
+directories without Go files; that package reports itself. Each contents entry selects Go files by
+pattern and lists text each must contain (require) or must not contain (deny). In every file,
+subpackage, and text value, {package} stands for the segment the pattern captured. A /... pattern
+takes only contents entries.
 
 architecture/import-boundary owns what a package may import; this rule owns which files and
 subpackages a package has and what its files contain.
@@ -999,20 +1000,21 @@ None.
 
 ### Known limitations
 
-- A matching directory without Go files is checked only when descending through first subdirectories
-  reaches a package. The descent reaches none when it ends in a directory with no Go file and no
-  subdirectory, such as an empty or test-only directory, or in a directory whose only Go files the
-  build excludes or that is another module's root.
+- A matching directory without Go files is checked through the first subdirectory that holds, at any
+  depth, a Go file the go command would build. Build constraints and nested module roots are not
+  considered, so the descent can still end in a directory whose only Go files the build excludes or
+  that is another module's root, and then nothing is checked. A vendor directory counts like any
+  other, though module-mode ./... excludes it, so the descent can end in a vendored package that is
+  not analyzed.
 - For a matching directory without Go files, only ancestors inside the analyzed package's module are
-  checked, and the finding moves to another file when an earlier subdirectory appears, so a baseline
-  entry for it goes stale.
+  checked, and the finding moves to another file when an earlier subdirectory gains or loses a Go
+  file the go command would build, at any depth, so a baseline entry for it goes stale.
 - In an editor, an unsaved new Go file in a matching directory without Go files on disk reports the
-  directory twice, from itself and from the descent, until it is saved. In GOPATH mode the editor
-  does not rerun a package when its ancestors change.
+  directory twice, from itself and from the descent, until it is saved.
 - Directories whose names begin with a dot or an underscore, and testdata directories, never satisfy
   required-subpackages, because the go command ignores them; an empty directory does.
-- In an editor, creating or removing a directory that holds no Go file is noticed at the next
-  analysis, such as the next edit.
+- In an editor, creating or removing a directory that holds no Go file, or a Go file below an
+  earlier sibling of the reporting package, is noticed at the next analysis, such as the next edit.
 - Only Go files the analysis compiles are checked: test files, files excluded by build constraints,
   non-Go files, and, with cgo enabled, files that import C are neither required nor reported.
 - A pattern names whole path segments, so * and {package} match exactly one segment.
