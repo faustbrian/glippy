@@ -106,6 +106,7 @@ the documented compatibility policy.
 - [impossible-type-assertion](#impossible-type-assertion)
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
 - [index-for-contains](#index-for-contains)
+- [ineffective-array-omitempty](#ineffective-array-omitempty)
 - [ineffective-assignment](#ineffective-assignment)
 - [ineffective-bitwise-operation](#ineffective-bitwise-operation)
 - [ineffective-break](#ineffective-break)
@@ -134,6 +135,7 @@ the documented compatibility policy.
 - [invalid-url](#invalid-url)
 - [invalid-utf8-cutset](#invalid-utf8-cutset)
 - [invisible-character-literal](#invisible-character-literal)
+- [json-number-precision-loss](#json-number-precision-loss)
 - [legacy-octal-literal](#legacy-octal-literal)
 - [lifecycle/cleanup-ownership](#lifecyclecleanup-ownership)
 - [lifecycle/lock-across-call](#lifecyclelock-across-call)
@@ -197,6 +199,7 @@ the documented compatibility policy.
 - [print-of-sprintf](#print-of-sprintf)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
+- [promoted-json-marshaler](#promoted-json-marshaler)
 - [query-in-loop](#query-in-loop)
 - [read-before-finalize](#read-before-finalize)
 - [redundant-assertion-nil-check](#redundant-assertion-nil-check)
@@ -962,13 +965,14 @@ matching packages. required-files lists Go file-name patterns, in path.Match syn
 match a Go file of the package. required-subpackages lists directory-name patterns that must each
 match a subdirectory of the package, with or without Go files of its own. For a matching directory
 that holds no Go file the go command would build, one package reports instead: the one reached by
-descending into the first subdirectory, in name order, until a directory holds such a file. A closed
-layout also reports every Go file that matches neither required-files nor optional-files, and every
-package below a matching package whose next path segment matches no required-subpackages or
-subpackages pattern, even through directories without Go files; that package reports itself. Each
-contents entry selects Go files by pattern and lists text each must contain (require) or must not
-contain (deny). In every file, subpackage, and text value, {package} stands for the segment the
-pattern captured. A /... pattern takes only contents entries.
+descending into the first subdirectory, in name order, that leads to such a file, until a directory
+holds one; empty and test-only subdirectories are passed over. A closed layout also reports every Go
+file that matches neither required-files nor optional-files, and every package below a matching
+package whose next path segment matches no required-subpackages or subpackages pattern, even through
+directories without Go files; that package reports itself. Each contents entry selects Go files by
+pattern and lists text each must contain (require) or must not contain (deny). In every file,
+subpackage, and text value, {package} stands for the segment the pattern captured. A /... pattern
+takes only contents entries.
 
 architecture/import-boundary owns what a package may import; this rule owns which files and
 subpackages a package has and what its files contain.
@@ -997,20 +1001,21 @@ None.
 
 ### Known limitations
 
-- A matching directory without Go files is checked only when descending through first subdirectories
-  reaches a package. The descent reaches none when it ends in a directory with no Go file and no
-  subdirectory, such as an empty or test-only directory, or in a directory whose only Go files the
-  build excludes or that is another module's root.
+- A matching directory without Go files is checked through the first subdirectory that holds, at any
+  depth, a Go file the go command would build. Build constraints and nested module roots are not
+  considered, so the descent can still end in a directory whose only Go files the build excludes or
+  that is another module's root, and then nothing is checked. A vendor directory counts like any
+  other, though module-mode ./... excludes it, so the descent can end in a vendored package that is
+  not analyzed.
 - For a matching directory without Go files, only ancestors inside the analyzed package's module are
-  checked, and the finding moves to another file when an earlier subdirectory appears, so a baseline
-  entry for it goes stale.
+  checked, and the finding moves to another file when an earlier subdirectory gains or loses a Go
+  file the go command would build, at any depth, so a baseline entry for it goes stale.
 - In an editor, an unsaved new Go file in a matching directory without Go files on disk reports the
-  directory twice, from itself and from the descent, until it is saved. In GOPATH mode the editor
-  does not rerun a package when its ancestors change.
+  directory twice, from itself and from the descent, until it is saved.
 - Directories whose names begin with a dot or an underscore, and testdata directories, never satisfy
   required-subpackages, because the go command ignores them; an empty directory does.
-- In an editor, creating or removing a directory that holds no Go file is noticed at the next
-  analysis, such as the next edit.
+- In an editor, creating or removing a directory that holds no Go file, or a Go file below an
+  earlier sibling of the reporting package, is noticed at the next analysis, such as the next edit.
 - Only Go files the analysis compiles are checked: test files, files excluded by build constraints,
   non-Go files, and, with cgo enabled, files that import C are neither required nor reported.
 - A pattern names whole path segments, so * and {package} match exactly one segment.
@@ -5849,6 +5854,57 @@ if strings.Contains(line, "#") {
 }
 ```
 
+## ineffective-array-omitempty
+
+detects json omitempty on fixed-length array fields, which encoding/json never omits
+
+encoding/json omits a field tagged omitempty only when its value is empty: false, 0, a nil pointer
+or interface, or an array, slice, map or string of length zero. An array's length is part of its
+type, so a [N]T field with N greater than zero is never empty and the tag never omits it; a zero
+array such as [32]byte{} is encoded in full. The rule reports such tags. The same mistake on
+struct-typed fields, including time.Time, is reported by modernize's omitzero analyzer.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only json tags are checked; other encoders interpret omitempty in their own ways.
+- Unexported fields are skipped, because encoding/json ignores them whatever their tags say.
+- No fix is offered: removing the option changes nothing, while omitzero, a pointer or a slice
+  changes the encoding, and which one fits is a program decision.
+
+### Example: Omit the zero value with omitzero
+
+**Incorrect**
+
+```go
+Digest [32]byte `json:"digest,omitempty"`
+```
+
+**Correct**
+
+```go
+Digest [32]byte `json:"digest,omitzero"`
+```
+
 ## ineffective-assignment
 
 detects assigned values that are never read
@@ -7306,6 +7362,73 @@ separator := "​" // holds an invisible U+200B
 separator := "\u200b"
 ```
 
+## json-number-precision-loss
+
+detects JSON decoded into interface values without UseNumber in functions that convert the numbers to integers
+
+encoding/json stores a JSON number decoded into an interface value, such as any, map[string]any or
+[]any, as a float64 unless the decoder calls UseNumber. A float64 holds integers exactly only up to
+2^53, so larger identifiers, amounts in minor units and timestamps in nanoseconds come back rounded
+without an error. The rule reports json.Unmarshal, and Decode on a json.Decoder that never calls
+UseNumber, when the target holds interface values and the same function converts to an integer type
+a value it asserted to float64 from that target, which shows it reads integers from the numbers.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Integer use is recognized only as a conversion to an integer type of a float64 type assertion on a
+  value reached from the decode target's variable, of a variable assigned from such an assertion, or
+  of the binding of a float64 type switch case on one, in the same top-level function, including its
+  function literals; a number passed elsewhere and converted there is not seen.
+- A decoder counts as using numbers when UseNumber is called on the same variable or field path,
+  such as c.dec, anywhere in the function; a decoder passed in from another function is assumed not
+  to.
+- Interface values are found through pointers, maps, slices, arrays, exported struct fields not
+  tagged json:"-" and embedded structs; a type with its own UnmarshalJSON or UnmarshalText method is
+  not searched, and fields that a shallower field of the same name hides from encoding/json are
+  still searched.
+- Test files are not checked, because tests commonly decode into maps and compare small known
+  numbers.
+- No fix is offered, because UseNumber changes every number in the decoded value to json.Number.
+
+### Example: Keep large integers exact
+
+**Incorrect**
+
+```go
+var payload map[string]any
+json.Unmarshal(body, &payload)
+id := int64(payload["id"].(float64))
+```
+
+**Correct**
+
+```go
+decoder := json.NewDecoder(bytes.NewReader(body))
+decoder.UseNumber()
+decoder.Decode(&payload)
+id, err := payload["id"].(json.Number).Int64()
+```
+
 ## legacy-octal-literal
 
 detects octal integer literals written with a bare leading zero instead of 0o
@@ -7726,9 +7849,9 @@ err) guard whose last statement is return, break, continue, or goto. Returning t
 once transfers ownership to the caller.
 
 golangci-lint sqlclosecheck remains authoritative for rows, statements, named statements, and pgx
-query results. Glippy's sql-transaction-not-completed proves database/sql completion on every path;
-this rule owns the configured immediate-defer contract, so enabling both can report one missing
-rollback twice.
+query results. Glippy's sql-transaction-not-completed proves pgx and database/sql completion on
+every path; this rule owns the configured immediate-defer contract, so enabling both can report one
+missing rollback twice.
 
 Configured by [lint.policy] `transactions`. Owner: platform-runtime.
 
@@ -11161,6 +11284,73 @@ log.Fatalf("serve: %v", err)
 return fmt.Errorf("serve: %w", err)
 ```
 
+## promoted-json-marshaler
+
+detects embedded fields whose promoted MarshalJSON, MarshalText or unmarshal methods replace the outer struct's JSON encoding
+
+Embedding a type promotes its methods to the outer struct. When the embedded type, most often
+time.Time, implements json.Marshaler or encoding.TextMarshaler, encoding/json finds the promoted
+method on the outer struct and encodes only the embedded value, silently dropping every other field.
+Decoding through a promoted UnmarshalJSON or UnmarshalText fills only the embedded value the same
+way. The rule reports an embedded field that promotes such a method to a struct that has other
+exported fields, or embedded fields encoding/json descends into, and does not declare the method
+itself.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only named struct types declared in the file are checked, not anonymous struct types.
+- A struct whose only other fields are unexported, tagged json:"-", or embedded non-struct types
+  that are unexported is not reported, because encoding/json would drop those fields anyway.
+- A promoted method declared in the same package whose body is a single return of a nil result and a
+  provably non-nil error, errors.New, fmt.Errorf, or a package-level variable initialized with one,
+  is a guard that refuses to encode a private value and is not reported, because the outer struct
+  then refuses too. Nor is a promoted method of a type that also implements fmt.Formatter and
+  slog.LogValuer, a mixin that redacts the value on every channel.
+- The rule does not check whether the struct is ever encoded as JSON, so a type used only with other
+  encoders that ignore these methods is still reported.
+- No fix is offered, because the remedy, a named field or a method on the outer type, changes the
+  struct's API or its encoding.
+
+### Example: Name the embedded time
+
+**Incorrect**
+
+```go
+type Event struct {
+	time.Time
+	Name string `json:"name"`
+}
+```
+
+**Correct**
+
+```go
+type Event struct {
+	At   time.Time `json:"at"`
+	Name string    `json:"name"`
+}
+```
+
 ## query-in-loop
 
 detects database queries issued once per loop iteration
@@ -13340,11 +13530,15 @@ text := status.String()
 
 detects database transactions left without commit or rollback
 
-database/sql requires every successful transaction to end with Tx.Commit or Tx.Rollback. A locally
-owned transaction that reaches a normal return without either call can retain a connection, locks,
-and transaction state. This rule follows direct DB.Begin, DB.BeginTx, and Conn.BeginTx results
-through the shared control-flow graph after a conventional acquisition-error guard and consumes
-versioned helper effects and returned-alias contracts.
+pgx v5 and database/sql both require every successful transaction to end with Commit or Rollback. A
+locally owned transaction that reaches a normal return without either call can retain a pooled
+connection, locks, and transaction state. This rule follows the result of any function or method
+whose name starts with begin, in any letter case, and that returns (pgx.Tx, error), which covers pgx
+and pgxpool Begin and BeginTx, savepoints from Tx.Begin, and application wrappers around them, and
+of database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx, including methods promoted through
+embedding. It follows the transaction through the shared control-flow graph after a conventional
+acquisition-error guard and consumes versioned helper effects and returned-alias contracts. A
+deferred Rollback covers every path.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -13368,9 +13562,10 @@ None.
 
 ### Known limitations
 
-- The initial contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx
-  assignments or one-spec initialized local var declarations followed immediately by an err != nil
-  guard whose body returns; declarations containing multiple specifications and parallel
+- The contract recognizes calls to a function or method whose name starts with begin, in any letter
+  case, and that returns (pgx.Tx, error), and database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx
+  calls, in assignments or one-spec initialized local var declarations followed immediately by an
+  err != nil guard whose body returns; declarations containing multiple specifications and parallel
   multi-expression declarations remain conservative.
 - A statically resolved helper in a selected local-source module that provably borrows the
   transaction leaves the obligation open; guaranteed Commit, Rollback, or transfer must cover every
@@ -13379,7 +13574,36 @@ None.
   same transaction variable; new alias bindings remain outside the tracked ownership identity.
 - Dynamic calls, interface dispatch, recursion, wrapper finalizers, and helpers outside selected
   modules retain the conservative ownership-transfer behavior when no summary is available.
+- pgx.BeginFunc and pgx.BeginTxFunc manage completion inside the callback and are not candidates. A
+  function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx,
+  error) is assumed to start a transaction the caller owns; getters such as Tx, Current or
+  TxFromContext are not candidates, and wrappers named otherwise, such as StartTx or NewTx, are
+  missed. A transaction stored in a field transfers ownership and is not followed further.
+- database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx,
+  including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are
+  not followed.
 - Generated files and packages with type errors are excluded.
+
+### Example: Roll back an uncommitted pgx transaction
+
+**Incorrect**
+
+```go
+tx, err := pool.Begin(ctx)
+if err != nil { return err }
+_, err = tx.Exec(ctx, query)
+return err
+```
+
+**Correct**
+
+```go
+tx, err := pool.Begin(ctx)
+if err != nil { return err }
+defer tx.Rollback(ctx)
+if _, err = tx.Exec(ctx, query); err != nil { return err }
+return tx.Commit(ctx)
+```
 
 ### Example: Rollback an uncommitted transaction
 
@@ -15180,11 +15404,11 @@ return writer.Error()
 
 detects database row iteration without a checked terminal error
 
-database/sql.Rows.Next returns false both when iteration is complete and when iteration stops
-because of an error. Code that returns normally after the loop must observe Rows.Err or it can
-silently accept a partial result set. This rule follows the shared control-flow graph from each
-direct Rows.Next loop and reports when any normally returning path can bypass observation of the
-matching Rows.Err result.
+pgx v5 Rows.Next and database/sql Rows.Next return false both when iteration is complete and when
+iteration stops because of an error. Code that returns normally after the loop must observe Rows.Err
+or it can silently accept a partial result set. This rule follows the shared control-flow graph from
+each direct Rows.Next loop and reports when any normally returning path can bypass observation of
+the matching Rows.Err result.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -15208,8 +15432,25 @@ None.
 
 ### Known limitations
 
-- The initial contract recognizes direct identifier-backed database/sql.Rows.Next and Rows.Err
-  calls; aliases stored in fields, containers, or other variables are not tracked.
+- A rows value received as a parameter is borrowed when the function never calls Close on it, and
+  its loop is not reported because the owner that closes the rows is expected to check Err; a helper
+  that iterates borrowed rows and is the only place able to check Err is therefore missed.
+- The contract recognizes direct identifier-backed pgx v5 Rows and database/sql Rows Next and Err
+  calls, including methods promoted through an embedded Rows; pgx.CollectRows, pgx.ForEachRow, and
+  other helpers that check the error themselves have no loop to report; aliases stored in fields,
+  containers, or other variables are not tracked.
+- Returning the rows, or passing them to a call whose effect summary does not prove a borrow, hands
+  them off after the loop, and the receiver of the hand-off is expected to check Err.
+- For pgx rows whose last acquisition in source order before the loop passes a constant query
+  argument containing RETURNING, when the loop can exit through a break that is not directly
+  preceded by rows.Close(), an Err check counts only after a direct rows.Close() on that path; pgx
+  stores the error of an abandoned stream in Close, so Err before Close can miss a failed write. A
+  SELECT page abandoned early keeps the earlier contract, because its unread rows carry no effect,
+  and so do database/sql rows. RETURNING is recognized by a word match on the constant query
+  argument that does not yet skip comments or string literals, so a non-constant query is not held
+  to Close first.
+- A loop variable initialized from a borrowed parameter, as in for r := rows; r.Next(); {}, is
+  treated as owned because the rule does not follow aliases; such a loop reports.
 - A direct assignment to the rows variable invalidates later checks against a replacement value;
   writes through range targets and indirect aliases are not modeled.
 - Passing Rows.Err to another call counts as observing the result; the rule does not inspect the
