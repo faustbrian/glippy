@@ -168,7 +168,7 @@ func RunPackages(
 	}
 	controlFlowSelection := selectRequirement(selection, rules.RequireControlFlow)
 	ssaSelection := selectRequirement(selection, rules.RequireSSA)
-	nativeDiagnostics, err := runNativePackageAnalysis(
+	nativeDiagnostics, abstentions, err := runNativePackageAnalysis(
 		ctx,
 		loaded,
 		loadOptions,
@@ -180,6 +180,13 @@ func RunPackages(
 	)
 	if err != nil {
 		return result, err
+	}
+	abstainedByPackage := make(map[string]map[string]bool)
+	for _, abstention := range abstentions {
+		if abstainedByPackage[abstention.PackageID] == nil {
+			abstainedByPackage[abstention.PackageID] = make(map[string]bool)
+		}
+		abstainedByPackage[abstention.PackageID][abstention.RuleID] = true
 	}
 	nativeByPath := make(map[string][]rules.Diagnostic)
 	for _, diagnostic := range nativeDiagnostics {
@@ -272,6 +279,15 @@ func RunPackages(
 		)
 		diagnostics = preferSpecificDiagnostics(diagnostics)
 		application := index.Apply(diagnostics)
+		fileAbstentions := []RuleAbstention{}
+		for _, selected := range fileSelection {
+			if abstainedByPackage[packageIDsByPath[file.Path()]][selected.ID] {
+				fileAbstentions = append(
+					fileAbstentions,
+					RuleAbstention{RuleID: selected.ID},
+				)
+			}
+		}
 		result.Files = append(
 			result.Files,
 			Result{
@@ -284,6 +300,7 @@ func RunPackages(
 				Suppressed: application.Suppressed,
 				UnusedSuppressions: application.Unused,
 				SuppressionProblems: problems,
+				Abstentions: fileAbstentions,
 				AdvisoryWarnings: options.AdvisoryWarnings,
 			},
 		)

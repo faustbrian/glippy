@@ -52,37 +52,49 @@ func RunTypes(
 	registry *rules.Registry,
 	selection []rules.Selection,
 ) ([]rules.Diagnostic, error) {
+	diagnostics, _, err := runTypes(ctx, loaded, registry, selection)
+	return diagnostics, err
+}
+
+// runTypes runs the types tier and also returns the packages each package
+// rule abstained from.
+func runTypes(
+	ctx context.Context,
+	loaded PackageLoadResult,
+	registry *rules.Registry,
+	selection []rules.Selection,
+) ([]rules.Diagnostic, []packageAbstention, error) {
 	if ctx == nil {
-		return nil, fmt.Errorf("types analysis requires a context")
+		return nil, nil, fmt.Errorf("types analysis requires a context")
 	}
 	if registry == nil {
-		return nil, fmt.Errorf("types analysis requires a rule registry")
+		return nil, nil, fmt.Errorf("types analysis requires a rule registry")
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if loaded.Requirement < rules.RequireTypes {
-		return nil, fmt.Errorf("types analysis requires a typed package load")
+		return nil, nil, fmt.Errorf("types analysis requires a typed package load")
 	}
 	dispatch, packageRules, err := prepareTypesRules(registry, selection)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(dispatch) == 0 && len(packageRules) == 0 {
-		return []rules.Diagnostic{}, nil
+		return []rules.Diagnostic{}, []packageAbstention{}, nil
 	}
 	statistics := statisticsFromContext(ctx)
 	tierStarted := beginStatisticsMeasurement(statistics)
 	defer statistics.recordTier(rules.RequireTypes, tierStarted)
 	packages_, err := canonicalPackages(loaded.Packages)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	files, err := canonicalTypedFiles(packages_, loaded.Sources)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	diagnostics, err := runNativePackageRules(
+	diagnostics, abstentions, err := runNativePackageRules(
 		ctx,
 		packages_,
 		files,
@@ -91,12 +103,12 @@ func RunTypes(
 		loaded.Tests,
 	)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	packageSyntax := make(map[string]*rules.PackageSyntax, len(packages_))
 	for _, work := range files {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		pkg, file := work.package_, work.file
 		syntax := packageSyntax[pkg.ID]
@@ -190,10 +202,10 @@ func RunTypes(
 			},
 		)
 		if runErr != nil {
-			return nil, runErr
+			return nil, nil, runErr
 		}
 	}
-	return OrderDiagnostics(diagnostics), nil
+	return OrderDiagnostics(diagnostics), abstentions, nil
 }
 
 func anyTypesRuleEligible(
@@ -320,13 +332,14 @@ func runNativePackageRules(
 	sources PackageSourceSet,
 	activeRules []activePackageRule,
 	testsLoaded bool,
-) ([]rules.Diagnostic, error) {
+) ([]rules.Diagnostic, []packageAbstention, error) {
 	testFiles := loadedTestFilesByDirectory(packages_)
 	owners := make(map[string]string, len(ownedFiles))
 	for _, owned := range ownedFiles {
 		owners[owned.file.path] = owned.package_.ID
 	}
 	diagnostics := make([]rules.Diagnostic, 0)
+	abstentions := make([]packageAbstention, 0)
 	dependencyViews := make(map[*packages.Package][]rules.PackageDependency)
 	var programViews []rules.PackageDependency
 	testVariants := make(map[string]*packages.Package)
@@ -343,17 +356,17 @@ func runNativePackageRules(
 			if programViews == nil {
 				views, err := packageProgramViews(packages_, sources)
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				programViews = views
 			}
 		}
 		for _, pkg := range packages_ {
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if pkg.TypesSizes == nil {
-				return nil, fmt.Errorf(
+				return nil, nil, fmt.Errorf(
 					"typed package %q is missing type sizes",
 					pkg.ID,
 				)
@@ -363,7 +376,7 @@ func runNativePackageRules(
 			}
 			files, err := packageSyntaxFiles(pkg, sources)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			packageFiles := make([]rules.PackageFile, 0, len(files))
 			targetCount := 0
@@ -394,7 +407,7 @@ func runNativePackageRules(
 				if !found {
 					dependencies, err = packageDependencies(pkg, sources)
 					if err != nil {
-						return nil, err
+						return nil, nil, err
 					}
 					dependencyViews[pkg] = dependencies
 				}
@@ -423,7 +436,7 @@ func runNativePackageRules(
 				if !found {
 					view, err = packageDependencyView(variant, sources)
 					if err != nil {
-						return nil, err
+						return nil, nil, err
 					}
 					testVariantViews[variant] = view
 				}
@@ -435,21 +448,37 @@ func runNativePackageRules(
 				ctx,
 			).recordRule(active.metadata.ID, active.metadata.Requirement, ruleStarted)
 			if contextErr := ctx.Err(); contextErr != nil {
-				return nil, contextErr
+				return nil, nil, contextErr
 			}
 			if err != nil {
-				return nil, fmt.Errorf("%s: %w", active.metadata.ID, err)
+				return nil, nil, fmt.Errorf("%s: %w", active.metadata.ID, err)
+			}
+			if ruleContext.Abstained() {
+				if len(findings) != 0 {
+					return nil, nil, fmt.Errorf(
+						"%s: a rule that abstains from a package must report no findings there",
+						active.metadata.ID,
+					)
+				}
+				abstentions = append(
+					abstentions,
+					packageAbstention{
+						PackageID: pkg.ID,
+						RuleID: active.metadata.ID,
+					},
+				)
+				continue
 			}
 			for _, finding := range findings {
 				file := finding.File.Source()
 				if file == nil || !finding.File.Target() {
-					return nil, fmt.Errorf(
+					return nil, nil, fmt.Errorf(
 						"%s: package finding requires an owned target file",
 						active.metadata.ID,
 					)
 				}
 				if !ruleContext.OwnsTarget(finding.File) {
-					return nil, fmt.Errorf(
+					return nil, nil, fmt.Errorf(
 						"%s: package finding must use a target from the same package callback",
 						active.metadata.ID,
 					)
@@ -461,13 +490,17 @@ func runNativePackageRules(
 					finding.Finding,
 				)
 				if err != nil {
-					return nil, fmt.Errorf("%s: %w", active.metadata.ID, err)
+					return nil, nil, fmt.Errorf(
+						"%s: %w",
+						active.metadata.ID,
+						err,
+					)
 				}
 				diagnostics = append(diagnostics, diagnostic)
 			}
 		}
 	}
-	return diagnostics, nil
+	return diagnostics, abstentions, nil
 }
 
 // packageProgramViews returns one view of every loaded package and every

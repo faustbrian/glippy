@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/config"
@@ -75,12 +76,14 @@ func runLintTargets(
 }
 
 // intersectTargetMatrixFindings drops the findings of rules that merge a
-// target matrix by intersection unless every target that compiled the
-// finding's file reported it. A finding under one of the rule's package
-// message keys must instead be reported by every target that compiled its
-// package, in any of the package's files. It is then kept once, in a file
-// every such target compiled when one reported it, and attributed to all of
-// them. Baselines and changed-code filtering run later, on the merged view.
+// target matrix by intersection unless every target that judged the finding's
+// file reported it. A target judges a file when it compiled the file and the
+// rule did not abstain from the file's package under it. A finding under one
+// of the rule's package message keys must instead be reported by every target
+// that judged its package, in any of the package's files. It is then kept
+// once, in a file every such target judged when one reported it, and
+// attributed to all of them. Baselines and changed-code filtering run later,
+// on the merged view.
 func intersectTargetMatrixFindings(result *analysis.PackageResult, registry *rules.Registry) {
 	type packageFinding struct {
 		packageID string
@@ -108,21 +111,56 @@ func intersectTargetMatrixFindings(result *analysis.PackageResult, registry *rul
 		return merge.Intersect &&
 			slices.Contains(merge.PackageMessageKeys, diagnostic.MessageKey)
 	}
-	packageTargets := make(map[string][]string)
-	for _, file := range result.Files {
-		packageTargets[file.PackageID] = mergeTargetNames(
-			packageTargets[file.PackageID],
-			file.Targets,
-		)
+	type packageRule struct {
+		packageID string
+		ruleID string
 	}
-	packageReporters := make(map[packageFinding][]string)
-	anchors := make(map[packageFinding]anchor)
+	judges := func(file analysis.Result, ruleID string) []string {
+		for _, abstention := range file.Abstentions {
+			if abstention.RuleID == ruleID {
+				return slices.DeleteFunc(
+					slices.Clone(file.Targets),
+					func(target string) bool {
+						return slices.Contains(abstention.Targets, target)
+					},
+				)
+			}
+		}
+		return file.Targets
+	}
+	packageTargets := make(map[packageRule][]string)
 	for _, file := range result.Files {
-		complete := slices.Equal(file.Targets, packageTargets[file.PackageID])
 		for _, diagnostic := range targetMatrixFileDiagnostics(file) {
 			if !packageScoped(diagnostic) {
 				continue
 			}
+			key := packageRule{file.PackageID, diagnostic.RuleID}
+			if _, found := packageTargets[key]; found {
+				continue
+			}
+			var judged []string
+			for _, other := range result.Files {
+				if other.PackageID == file.PackageID {
+					judged = mergeTargetNames(
+						judged,
+						judges(other, diagnostic.RuleID),
+					)
+				}
+			}
+			packageTargets[key] = judged
+		}
+	}
+	packageReporters := make(map[packageFinding][]string)
+	anchors := make(map[packageFinding]anchor)
+	for _, file := range result.Files {
+		for _, diagnostic := range targetMatrixFileDiagnostics(file) {
+			if !packageScoped(diagnostic) {
+				continue
+			}
+			complete := slices.Equal(
+				judges(file, diagnostic.RuleID),
+				packageTargets[packageRule{file.PackageID, diagnostic.RuleID}],
+			)
 			key := packageFinding{
 				file.PackageID,
 				diagnostic.RuleID,
@@ -144,7 +182,10 @@ func intersectTargetMatrixFindings(result *analysis.PackageResult, registry *rul
 		filter := func(diagnostic *rules.Diagnostic) bool {
 			if !packageScoped(*diagnostic) {
 				return mergeFor(diagnostic.RuleID).Intersect &&
-					!slices.Equal(diagnostic.Targets, file.Targets)
+					!slices.Equal(
+						diagnostic.Targets,
+						judges(*file, diagnostic.RuleID),
+					)
 			}
 			key := packageFinding{
 				file.PackageID,
@@ -153,7 +194,8 @@ func intersectTargetMatrixFindings(result *analysis.PackageResult, registry *rul
 				diagnostic.Message,
 			}
 			kept := anchors[key]
-			if !slices.Equal(packageReporters[key], packageTargets[file.PackageID]) ||
+			judged := packageTargets[packageRule{file.PackageID, diagnostic.RuleID}]
+			if !slices.Equal(packageReporters[key], judged) ||
 				kept.path != file.Path ||
 				kept.range_ != diagnostic.Range {
 				return true
@@ -242,6 +284,9 @@ func tagPackageResult(result *analysis.PackageResult, target string) error {
 	for index := range result.Files {
 		file := &result.Files[index]
 		file.Targets = []string{target}
+		for abstentionIndex := range file.Abstentions {
+			file.Abstentions[abstentionIndex].Targets = []string{target}
+		}
 		tagDiagnostics(file.Diagnostics, target)
 		tagDiagnostics(file.PreexistingDiagnostics, target)
 		tagDiagnostics(file.Baselined, target)
@@ -353,7 +398,40 @@ func mergeTargetFileResults(left, right analysis.Result) (analysis.Result, error
 		left.SuppressionProblems,
 		right.SuppressionProblems,
 	)
+	left.Abstentions = mergeRuleAbstentions(left.Abstentions, right.Abstentions)
 	return left, nil
+}
+
+// mergeRuleAbstentions unites the targets under which each rule abstained,
+// ordered by rule ID.
+func mergeRuleAbstentions(left, right []analysis.RuleAbstention) []analysis.RuleAbstention {
+	result := slices.Clone(left)
+	for _, abstention := range right {
+		index := slices.IndexFunc(
+			result,
+			func(candidate analysis.RuleAbstention) bool {
+				return candidate.RuleID == abstention.RuleID
+			},
+		)
+		if index < 0 {
+			result = append(
+				result,
+				analysis.RuleAbstention{
+					RuleID: abstention.RuleID,
+					Targets: slices.Clone(abstention.Targets),
+				},
+			)
+			continue
+		}
+		result[index].Targets = mergeTargetNames(result[index].Targets, abstention.Targets)
+	}
+	slices.SortFunc(
+		result,
+		func(left, right analysis.RuleAbstention) int {
+			return strings.Compare(left.RuleID, right.RuleID)
+		},
+	)
+	return result
 }
 
 func mergeRuleDiagnostics(left, right []rules.Diagnostic) []rules.Diagnostic {

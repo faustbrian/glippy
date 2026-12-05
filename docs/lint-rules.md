@@ -15756,9 +15756,9 @@ None.
   another is reported unless analysis.targets lists it; a target matrix reports only what every
   target compiling the file reports, and a root is unmatched only when no target compiling its
   package resolves it.
-- A target matrix entry that loads no main package judges nothing, yet still counts as compiling its
-  files, so the matrix drops the other targets' findings in those files; list only targets that
-  build a main package.
+- A target matrix entry that loads no main package, or no main package in a module, abstains for
+  that module's packages, so the matrix judges their findings and unmatched roots by the other
+  targets alone.
 - Methods promoted into a generic exported type from an embedded internal type are not entry points,
   so they are reported when only that type's users could call them.
 - Configured roots declared only in test files are reported as unmatched while include-tests is off,

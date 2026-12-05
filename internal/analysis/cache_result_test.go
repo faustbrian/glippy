@@ -591,6 +591,7 @@ func TestRestoreNativePackageCacheEntryRejectsChangedPackageOwnership(t *testing
 		snapshots,
 		loaded,
 		[]rules.Diagnostic{diagnostic},
+		nil,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -605,7 +606,7 @@ func TestRestoreNativePackageCacheEntryRejectsChangedPackageOwnership(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := restoreNativePackageCacheEntry(
+	if _, _, err := restoreNativePackageCacheEntry(
 		registry,
 		selection,
 		snapshots,
@@ -628,7 +629,7 @@ func TestRestoreNativePackageCacheEntryRejectsChangedPackageOwnership(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := restoreNativePackageCacheEntry(
+	if _, _, err := restoreNativePackageCacheEntry(
 		registry,
 		selection,
 		snapshots,
