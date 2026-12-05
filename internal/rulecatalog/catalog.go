@@ -152,6 +152,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewNonOctalFileModeRule(),
 		rules.NewTLSInsecureSkipVerifyRule(),
 		rules.NewWorldWritableChmodRule(),
+		rules.NewPathTraversalRule(),
 		rules.NewNonSliceSortRule(),
 		rules.NewNonStrictSortComparatorRule(),
 		rules.NewObsoleteTimerDrainRule(),
