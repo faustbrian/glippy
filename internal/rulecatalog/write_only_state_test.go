@@ -388,6 +388,19 @@ func applyNested[F interface{ takesAnyAgain }](f F) { f(throughNested{value: 1})
 
 func ApplyNested() { applyNested(func(any) {}) }
 
+type takesAnyOrFlag interface{ ~func(any) | ~func(any, bool) }
+
+type throughIntersected struct{ value int }
+
+func applyIntersected[F interface {
+	takesAnyOrFlag
+	~func(any)
+}](f F) {
+	f(throughIntersected{value: 1})
+}
+
+func ApplyIntersected() { applyIntersected(func(any) {}) }
+
 func Boxed() bool {
 	ch := make(chan boxed, 1)
 	ch <- boxed{value: 1}
