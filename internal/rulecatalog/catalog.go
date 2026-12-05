@@ -230,6 +230,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewUndocumentedMustCallRule(),
 		rules.NewSQLTransactionNotCompletedRule(),
 		rules.NewSQLTransactionUsedAfterCompletionRule(),
+		rules.NewGrowOnlyPackageStateRule(),
 		rules.NewUncheckedRowsErrorRule(),
 		rules.NewUncheckedScannerErrorRule(),
 		rules.NewUncheckedCSVWriterErrorRule(),

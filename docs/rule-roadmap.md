@@ -594,6 +594,12 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA4019 | `duplicate-build-constraint` | suspicious | admitted, see [record](research/duplicate-build-constraint-rule-admission-2026-12-05.md) |
 | SA9009 | `invalid-directive`, key `ineffectual-directive` | correctness | covered, see [record](research/ineffectual-directive-admission-2026-12-05.md) |
 
+## Scaling And Stability Queue
+
+| Ticket | Rule | Preset | State |
+| --- | --- | --- | --- |
+| DEVELOP-6601 | `grow-only-package-state` | restriction | admitted, see [record](research/grow-only-package-state-rule-admission-2026-12-05.md) |
+
 ## Admission Evidence
 
 Before implementation, each candidate receives its own record under
