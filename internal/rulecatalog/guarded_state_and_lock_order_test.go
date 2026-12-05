@@ -2,16 +2,18 @@ package rulecatalog_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-func TestLeakedGuardedStateReportsGuardedFields(t *testing.T) {
+func TestLeakedGuardedStateReportsInPlaceGuardedFields(t *testing.T) {
 	t.Parallel()
 
-	input := `package sample
+	files := map[string]string{
+		"sample.go": `package sample
 
 import (
 	"maps"
@@ -20,70 +22,63 @@ import (
 )
 
 type cache struct {
-	mu      sync.RWMutex
-	keys    []string
-	entries map[string]int
-	config  []string
-	count   int
+	mu       sync.RWMutex
+	entries  map[string]int
+	ordered  []string
+	keys     []string
+	snapshot []string
+	lazy     map[string]int
+	remote   []string
+	config   []string
 }
 
-func (c *cache) Add(key string, value int) {
+func (c *cache) Put(key string, value int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.keys = append(c.keys, key)
 	c.entries[key] = value
-	c.count++
+	c.ordered = append(c.ordered, key)
+	slices.Sort(c.ordered)
+	c.keys = append(c.keys, key)
+	c.snapshot = append(slices.Clone(c.snapshot), key)
+	if c.lazy == nil {
+		c.lazy = make(map[string]int)
+	}
+}
+
+func (c *cache) Entries() map[string]int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.entries //@ diag map changed in place
+}
+
+func (c *cache) Ordered(n int) []string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.ordered[:n] //@ diag slice sorted in place
 }
 
 func (c *cache) Keys() []string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.keys //@ diag returned under a deferred unlock
+	return c.keys
 }
 
-func (c *cache) Entries() map[string]int {
-	c.mu.Lock()
-	entries := c.entries
-	if len(entries) == 0 {
-		return c.entries //@ diag map returned while locked
-	}
-	c.mu.Unlock()
-	return entries
-}
-
-func (c *cache) Prefix(n int) []string {
+func (c *cache) Snapshot() []string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.keys[:n] //@ diag slice expression shares the array
+	return c.snapshot
 }
 
-type locked struct {
-	sync.Mutex
-	items []int
-}
-
-func (l *locked) Push(item int) {
-	l.Lock()
-	l.items = append(l.items, item)
-	l.Unlock()
-}
-
-func (l *locked) Items() []int {
-	l.Lock()
-	defer l.Unlock()
-	return l.items //@ diag embedded mutex
-}
-
-func (c *cache) CopiedKeys() []string {
+func (c *cache) Lazy() map[string]int {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return slices.Clone(c.keys)
+	return c.lazy
 }
 
-func (c *cache) CopiedEntries() map[string]int {
+func (c *cache) Remote() []string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return maps.Clone(c.entries)
+	return c.remote
 }
 
 func (c *cache) Config() []string {
@@ -92,39 +87,66 @@ func (c *cache) Config() []string {
 	return c.config
 }
 
-func (c *cache) Unlocked() []string {
-	return c.keys
-}
-
-func (c *cache) Released() []string {
-	c.mu.Lock()
-	c.mu.Unlock()
-	return c.keys
-}
-
-func (c *cache) Count() int {
+func (c *cache) Copied() map[string]int {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.count
+	return maps.Clone(c.entries)
 }
 
-func (c *cache) Other(other *cache) []string {
-	other.mu.Lock()
-	defer other.mu.Unlock()
-	return c.keys
+func (c *cache) Released() map[string]int {
+	c.mu.Lock()
+	c.mu.Unlock()
+	return c.entries
 }
-`
-	got, want, messages := runAnnotatedRule(
-		t,
-		"leaked-guarded-state",
-		map[string]string{"sample.go": input},
-	)
+
+func (c *cache) Early(skip bool) map[string]int {
+	if skip {
+		c.mu.Lock()
+		c.mu.Unlock()
+		return nil
+	}
+	return c.entries
+}
+
+type queue struct {
+	sync.Mutex
+	items []int
+}
+
+func (q *queue) Reset() {
+	q.Lock()
+	q.items = q.items[:0]
+	q.Unlock()
+}
+
+func (q *queue) Items() []int {
+	q.Lock()
+	defer q.Unlock()
+	return q.items //@ diag truncated in place under an embedded mutex
+}
+`,
+		"remote.go": `package sample
+
+func (c *cache) SetRemote(i int, value string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.remote[i] = value
+}
+`,
+	}
+	got, want, messages := runAnnotatedRule(t, "leaked-guarded-state", files)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("leaked-guarded-state lines = %v, want %v (%v)", got, want, messages)
 	}
-	if message := messages["sample.go:28"];
+	entriesKey := ""
+	for key, message := range messages {
+		if strings.HasSuffix(message, "| c.entries") {
+			entriesKey = key
+		}
+	}
+	if message := messages[entriesKey];
 		message !=
-			"keys is returned while mu is locked, so the caller keeps using the guarded slice after the lock is released | c.keys" {
+			"entries is returned while mu is locked, so the caller keeps using the guarded map after the lock is released | c.entries" {
 		t.Fatalf("leaked-guarded-state message = %q", message)
 	}
 }
@@ -216,6 +238,135 @@ func transfer(from, to *store) {
 		message !=
 			"move acquires s.ledger while holding s.accounts, but report acquires s.accounts while holding s.ledger, so the two can deadlock | s.ledger.Lock()" {
 		t.Fatalf("lock-order-inversion message = %q", message)
+	}
+}
+
+func TestLockOrderInversionFollowsBranchesGoroutinesAndFieldChains(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "sync"
+
+type store struct {
+	accounts sync.Mutex
+	ledger   sync.Mutex
+	audit    sync.Mutex
+	cache    sync.Mutex
+}
+
+func (s *store) move() {
+	s.accounts.Lock()
+	defer s.accounts.Unlock()
+	s.ledger.Lock() //@ diag accounts then ledger
+	s.ledger.Unlock()
+	s.audit.Lock() //@ diag accounts then audit
+	s.audit.Unlock()
+	s.cache.Lock()
+	s.cache.Unlock()
+}
+
+func (s *store) closure() func() {
+	return func() {
+		s.ledger.Lock()
+		s.accounts.Lock() //@ diag inside a function literal
+		s.accounts.Unlock()
+		s.ledger.Unlock()
+	}
+}
+
+func (s *store) takeAccounts() {
+	s.accounts.Lock()
+	s.accounts.Unlock()
+}
+
+func (s *store) started() {
+	s.ledger.Lock()
+	defer s.ledger.Unlock()
+	go s.takeAccounts()
+}
+
+func (s *store) tried() {
+	if s.ledger.TryLock() {
+		s.accounts.Lock()
+		s.accounts.Unlock()
+		s.ledger.Unlock()
+	}
+}
+
+func (s *store) read(first bool) {
+	if first {
+		s.cache.Lock()
+		defer s.cache.Unlock()
+		return
+	}
+	s.accounts.Lock()
+	s.accounts.Unlock()
+}
+
+func (s *store) conditional(audited bool) {
+	if audited {
+		s.audit.Lock()
+		defer s.audit.Unlock()
+	}
+	s.accounts.Lock() //@ diag held after a branch that falls through
+	s.accounts.Unlock()
+}
+
+type table struct{ sync.Mutex }
+
+type database struct {
+	users  table
+	orders table
+	meta   sync.Mutex
+}
+
+func (d *database) usersThenMeta() {
+	d.users.Lock()
+	d.meta.Lock()
+	d.meta.Unlock()
+	d.users.Unlock()
+}
+
+func (d *database) metaThenOrders() {
+	d.meta.Lock()
+	d.orders.Lock()
+	d.orders.Unlock()
+	d.meta.Unlock()
+}
+
+type SafeMap[V any] struct {
+	mu     sync.Mutex
+	values map[string]V
+}
+
+type registry struct {
+	names  SafeMap[string]
+	counts SafeMap[int]
+	guard  sync.Mutex
+}
+
+func (r *registry) namesThenGuard() {
+	r.names.mu.Lock()
+	r.guard.Lock()
+	r.guard.Unlock()
+	r.names.mu.Unlock()
+}
+
+func (r *registry) guardThenCounts() {
+	r.guard.Lock()
+	r.counts.mu.Lock()
+	r.counts.mu.Unlock()
+	r.guard.Unlock()
+}
+`
+	got, want, messages := runAnnotatedRule(
+		t,
+		"lock-order-inversion",
+		map[string]string{"sample.go": input},
+	)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("lock-order-inversion lines = %v, want %v (%v)", got, want, messages)
 	}
 }
 

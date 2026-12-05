@@ -594,6 +594,13 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA4019 | `duplicate-build-constraint` | suspicious | admitted, see [record](research/duplicate-build-constraint-rule-admission-2026-12-05.md) |
 | SA9009 | `invalid-directive`, key `ineffectual-directive` | correctness | covered, see [record](research/ineffectual-directive-admission-2026-12-05.md) |
 
+## Scaling And Stability Queue
+
+| Ticket | Rule | Preset | State |
+| --- | --- | --- | --- |
+| DEVELOP-6611 | `leaked-guarded-state` | suspicious | admitted, see [record](research/leaked-guarded-state-rule-admission-2026-12-05.md) |
+| DEVELOP-6611 | `lock-order-inversion` | suspicious | admitted, see [record](research/lock-order-inversion-rule-admission-2026-12-05.md) |
+
 ## Admission Evidence
 
 Before implementation, each candidate receives its own record under

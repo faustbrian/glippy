@@ -2,6 +2,7 @@ package rules
 
 import (
 	"fmt"
+	"path/filepath"
 	"go/ast"
 	"go/types"
 	"sort"
@@ -19,16 +20,16 @@ func (lockOrderInversionRule) Metadata() Metadata {
 	return Metadata{
 		ID: "lock-order-inversion",
 		Summary: "detects two mutexes acquired in opposite orders within one package",
-		Documentation: "When one function locks mutex A and then B while another locks B and then A, two goroutines running them at the same time can each hold one lock and wait forever for the other. The deadlock needs both orders to overlap, so it appears under load and rarely in tests. Pick one order for every pair of locks in the package and acquire them in that order everywhere. The rule identifies a mutex by its struct field or package variable, follows locks in source order within each function and through direct calls to functions of the same package one level deep, and reports every acquisition whose order is inverted elsewhere.",
+		Documentation: "When one function locks mutex A and then B while another locks B and then A, two goroutines running them at the same time can each hold one lock and wait forever for the other. The deadlock needs both orders to overlap, so it appears under load and rarely in tests. Pick one order for every pair of locks in the package and acquire them in that order everywhere. The rule identifies a mutex by its chain of struct fields from the value it is reached through, or by its variable, follows locks in source order within each function and through direct calls to functions of the same package one level deep, and reports every acquisition whose order is inverted elsewhere.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"A mutex is identified by its struct field or package variable, not by the value that holds it, so two instances of one type are the same lock and locking a.mu and then b.mu of one type is not reported.",
-			"Locks are followed in source order within one function: Lock or RLock marks a mutex held and a call to Unlock or RUnlock that is not deferred releases it, so branches and early unlocks are approximated, and function literals are analyzed on their own.",
-			"Calls are followed one level deep, to functions and methods declared in the same package and called directly, and only the locks the callee takes itself count; locks taken through function values, interfaces, or other packages are not seen.",
+			"A mutex is identified by its chain of struct fields from the value it is reached through, as in db.users.Mutex, not by the value itself, so two instances of one type are the same lock and locking a.mu and then b.mu of one type is not reported, while two fields of one type, such as db.users and db.orders, are different locks.",
+			"Locks are followed in source order within one function: Lock or RLock marks a mutex held and a call to Unlock or RUnlock that is not deferred releases it. The held set is saved before each branch and restored after a branch that ends in return, panic, break, continue or goto; function literals are analyzed on their own, a function started by a go statement does not run under the caller's locks, and TryLock is not tracked because it cannot wait.",
+			"Calls are followed one level deep, to functions and methods declared in the same package and called directly, and only the locks the callee takes itself count; locks taken through function values, interfaces, or other packages are not seen. A callee that unlocks a mutex its caller holds, or unlocks and re-locks one, is not modeled, so its locks still count as taken while the caller's are held.",
 			"Only sync.Mutex and sync.RWMutex fields and package variables are tracked, not a sync.Locker; read locks count like write locks, because a waiting writer blocks new readers.",
 		},
 		Examples: []Example{
@@ -42,8 +43,8 @@ func (lockOrderInversionRule) Metadata() Metadata {
 }
 
 type lockOrderEdge struct {
-	held types.Object
-	acquired types.Object
+	held string
+	acquired string
 }
 
 type lockOrderSite struct {
@@ -99,78 +100,70 @@ func (lockOrderInversionRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 		)
 	}
 	// The locks each declared function takes itself, for one level of calls.
-	direct := make(map[*ast.FuncDecl][]types.Object)
+	direct := make(map[*ast.FuncDecl][]heldLock)
 	for _, declaration := range declarations {
-		if declaration.Body != nil {
-			direct[declaration] = lockOrderAcquired(info, declaration.Body)
-		}
+		acquired := make([]heldLock, 0)
+		lockWalker{
+			info: info,
+			acquire: func(lock heldLock, _ *ast.CallExpr, _ []heldLock) {
+				acquired = holdLock(acquired, lock)
+			},
+		}.walk(declaration.Body)
+		direct[declaration] = acquired
 	}
-	names := make(map[types.Object]string)
+	names := make(map[string]string)
 	edges := make(map[lockOrderEdge][]lockOrderSite)
 	order := make([]lockOrderEdge, 0)
-	record := func(edge lockOrderEdge, site lockOrderSite) {
-		if edge.held == edge.acquired {
+	record := func(outer, inner heldLock, site lockOrderSite) {
+		if outer.key == inner.key {
 			return
 		}
+		for _, lock := range []heldLock{outer, inner} {
+			if _, named := names[lock.key]; !named {
+				names[lock.key] = lock.name
+			}
+		}
+		edge := lockOrderEdge{outer.key, inner.key}
 		if _, seen := edges[edge]; !seen {
 			order = append(order, edge)
 		}
 		edges[edge] = append(edges[edge], site)
 	}
 	for _, function := range functions {
-		held := make([]types.Object, 0)
-		ast.Inspect(
-			function.body,
-			func(node ast.Node) bool {
-				switch value := node.(type) {
-				case *ast.FuncLit, *ast.DeferStmt:
-					return false
-				case *ast.CallExpr:
-					if mutex, operation := lockOrderMutex(info, value);
-						mutex != nil {
-						if _, named := names[mutex]; !named {
-							names[mutex] = lockOrderName(value)
-						}
-						if operation == "Lock" || operation == "RLock" {
-							for _, outer := range held {
-								record(
-									lockOrderEdge{outer, mutex},
-									lockOrderSite{
-										function.file,
-										value,
-										function.name,
-									},
-								)
-							}
-							held = holdMutex(held, mutex)
-						} else {
-							held = releaseMutex(held, mutex)
-						}
-						return true
-					}
-					if len(held) == 0 {
-						return true
-					}
-					callee := lockOrderCallee(info, declarations, value)
-					if callee == nil {
-						return true
-					}
-					for _, inner := range direct[callee] {
-						for _, outer := range held {
-							record(
-								lockOrderEdge{outer, inner},
-								lockOrderSite{
-									function.file,
-									value,
-									function.name,
-								},
-							)
-						}
+		lockWalker{
+			info: info,
+			acquire: func(lock heldLock, call *ast.CallExpr, held []heldLock) {
+				for _, outer := range held {
+					record(
+						outer,
+						lock,
+						lockOrderSite{function.file, call, function.name},
+					)
+				}
+			},
+			call: func(call *ast.CallExpr, held []heldLock) {
+				if len(held) == 0 {
+					return
+				}
+				callee := lockOrderCallee(info, declarations, call)
+				if callee == nil {
+					return
+				}
+				for _, inner := range direct[callee] {
+					for _, outer := range held {
+						record(
+							outer,
+							inner,
+							lockOrderSite{
+								function.file,
+								call,
+								function.name,
+							},
+						)
 					}
 				}
-				return true
 			},
-		)
+		}.walk(function.body)
 	}
 	findings := make([]PackageFinding, 0)
 	for _, edge := range order {
@@ -178,33 +171,58 @@ func (lockOrderInversionRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 		if !inverted {
 			continue
 		}
+		other := reverse[0]
 		for _, site := range edges[edge] {
 			if !site.file.Target() || !ctx.OwnsTarget(site.file) {
 				continue
+			}
+			// The opposite order is linked as related information in the
+			// same file, and named by file and line in another.
+			otherName := other.function
+			if other.file.Syntax() != site.file.Syntax() {
+				if position := ctx.FileSet().Position(other.node.Pos());
+					position.IsValid() {
+					otherName = fmt.Sprintf(
+						"%s (%s:%d)",
+						other.function,
+						filepath.Base(position.Filename),
+						position.Line,
+					)
+				}
 			}
 			range_, err := site.file.Range(site.node)
 			if err != nil {
 				return nil, err
 			}
+			finding := Finding{
+				MessageKey: "lock-order-inversion",
+				Message: fmt.Sprintf(
+					"%s acquires %s while holding %s, but %s acquires %s while holding %s, so the two can deadlock",
+					site.function,
+					names[edge.acquired],
+					names[edge.held],
+					otherName,
+					names[edge.held],
+					names[edge.acquired],
+				),
+				Range: range_,
+				Help: "acquire the two locks in the same order in every function of the package",
+			}
+			if other.file.Syntax() == site.file.Syntax() {
+				related, err := other.file.Range(other.node)
+				if err != nil {
+					return nil, err
+				}
+				finding.Related = []Related{
+					{
+						Range: related,
+						Message: "the opposite order is taken here",
+					},
+				}
+			}
 			findings = append(
 				findings,
-				PackageFinding{
-					File: site.file,
-					Finding: Finding{
-						MessageKey: "lock-order-inversion",
-						Message: fmt.Sprintf(
-							"%s acquires %s while holding %s, but %s acquires %s while holding %s, so the two can deadlock",
-							site.function,
-							lockOrderDisplay(names, edge.acquired),
-							lockOrderDisplay(names, edge.held),
-							reverse[0].function,
-							lockOrderDisplay(names, edge.held),
-							lockOrderDisplay(names, edge.acquired),
-						),
-						Range: range_,
-						Help: "acquire the two locks in the same order in every function of the package",
-					},
-				},
+				PackageFinding{File: site.file, Finding: finding},
 			)
 		}
 	}
@@ -221,75 +239,6 @@ func (lockOrderInversionRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 		},
 	)
 	return findings, nil
-}
-
-// lockOrderName spells a mutex as the code that locks it, such as s.accounts.
-func lockOrderName(call *ast.CallExpr) string {
-	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil {
-		return ""
-	}
-	return types.ExprString(selector.X)
-}
-
-func lockOrderDisplay(names map[types.Object]string, mutex types.Object) string {
-	if name := names[mutex]; name != "" {
-		return name
-	}
-	return mutex.Name()
-}
-
-// lockOrderAcquired returns the mutexes a function body locks itself, in
-// source order, not counting function literals.
-func lockOrderAcquired(info *types.Info, body *ast.BlockStmt) []types.Object {
-	acquired := make([]types.Object, 0)
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			switch value := node.(type) {
-			case *ast.FuncLit, *ast.DeferStmt:
-				return false
-			case *ast.CallExpr:
-				mutex, operation := lockOrderMutex(info, value)
-				if mutex != nil && (operation == "Lock" || operation == "RLock") {
-					acquired = holdMutex(acquired, mutex)
-				}
-			}
-			return true
-		},
-	)
-	return acquired
-}
-
-// lockOrderMutex returns the mutex and method of a Lock, RLock, Unlock or
-// RUnlock call on a sync.Mutex or sync.RWMutex struct field, named or
-// embedded, or on a package variable.
-func lockOrderMutex(info *types.Info, call *ast.CallExpr) (types.Object, string) {
-	if _, mutex, operation := mutexCall(info, call); mutex != nil {
-		return mutex, operation
-	}
-	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if !ok {
-		return nil, ""
-	}
-	switch selector.Sel.Name {
-	case "Lock", "RLock", "Unlock", "RUnlock":
-	default:
-		return nil, ""
-	}
-	method, _ := info.Uses[selector.Sel].(*types.Func)
-	if method == nil || !syncMutexMethod(method) {
-		return nil, ""
-	}
-	identifier, _ := ast.Unparen(selector.X).(*ast.Ident)
-	if identifier == nil {
-		return nil, ""
-	}
-	variable, _ := info.Uses[identifier].(*types.Var)
-	if variable == nil || variable.Pkg() == nil || variable.Parent() != variable.Pkg().Scope() {
-		return nil, ""
-	}
-	return variable, selector.Sel.Name
 }
 
 // lockOrderCallee returns the declaration of a function or method of the

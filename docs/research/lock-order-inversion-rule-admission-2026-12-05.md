@@ -35,17 +35,25 @@ detector does not detect deadlocks.
 
 ## Contract
 
-The rule is a package rule. It identifies a mutex by its `sync.Mutex` or
-`sync.RWMutex` struct field, named or embedded, or package variable. It
-walks every function and function literal in source order: `Lock` or
-`RLock` marks a mutex held and a non-deferred `Unlock` or `RUnlock`
-releases it.
+The rule is a package rule. It identifies a mutex by its chain of struct
+fields from the value it is reached through: `db.users.Mutex` and
+`db.orders.Mutex` are different locks, two instances of one type share
+an identity, and a variable that is itself the mutex is its own identity.
+
+It walks every function and function literal in source order:
+
+- `Lock` or `RLock` marks a mutex held, and a non-deferred `Unlock` or
+  `RUnlock` releases it;
+- the held set is saved before each branch and restored after a branch
+  that ends in `return`, `panic`, `break`, `continue` or `goto`;
+- a function started by `go` does not run under the caller's locks;
+- `TryLock` is not tracked, because it cannot wait.
 
 It records an edge from every held mutex to each newly locked one, and from
 every held mutex to each mutex that a directly called function or method of
 the package locks itself. When both A→B and B→A exist in the package, it
-reports every site of both edges. The message names the function on the
-other side.
+reports every site of both edges. The opposite site is linked as related
+information in the same file, and named by file and line in another.
 
 ## Near Misses
 
@@ -53,21 +61,25 @@ Each has a fixture and does not report:
 
 - two functions that take the same pair in the same order;
 - locks taken one after another, with the first released in between;
-- two instances of one type locked one after the other, as in a transfer
-  between two accounts.
+- two instances of one type, as in a transfer between two accounts;
+- two fields of one type, `db.users` and `db.orders`, each paired with a
+  third lock in opposite orders, including fields of a generic `SafeMap`;
+- a lock held in a branch that returns before the second lock;
+- a callee started with `go` while a lock is held;
+- an inversion that starts with `TryLock`.
 
-The positive fixture covers named, embedded, read-write and package-level
-mutexes and an inversion through a call.
+The positive fixtures cover named, embedded, read-write and package-level
+mutexes, an inversion through a call, one inside a function literal, and a
+lock deferred in a branch that falls through.
 
 ## False-Positive Boundary
 
 An inversion is a deadlock only if both paths can run at the same time.
 Code that runs one path only before any goroutine starts, or only under a
-third lock, can't deadlock, and needs a reasoned suppression. Branches are
-approximated by source order, and calls are followed one level deep.
-Because two instances of one type share an identity, the rule can neither
-report nor separate an inversion between two values of one type, such as
-two accounts locked in argument order.
+third lock, can't deadlock, and needs a reasoned suppression. Calls are
+followed one level deep. A callee that releases a lock its caller holds, or
+releases and re-locks it, is not modeled, so its own locks still count as
+taken under the caller's.
 
 ## Preset
 
@@ -75,6 +87,13 @@ A deadlock is a correctness defect, but adding a rule to the default
 `correctness` preset is an adoption-affecting change under the
 [compatibility policy](../compatibility-policy.md). The rule is admitted to
 the opt-in `suspicious` preset with the correctness category.
+
+The corpus has no reviewed real occurrence. The rule is admitted anyway
+because two orders of the same pair of locks in one package is the
+deadlock's precondition by definition, and the identity and branch model
+keep it to orders the code really takes. The
+[roadmap](../rule-roadmap.md) asks for that reason when no occurrence
+exists.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
@@ -90,11 +109,13 @@ No fix is offered. Choosing the order to keep is a design decision.
 ## Frequency And Dogfood
 
 A read-only run over every module under the application monorepo's `apps`
-and every local `go-*` checkout reported one finding, and Glippy itself
-none. The finding is in `go-cache/load_internal_test.go:264`. The test
-deliberately holds a flight's mutation lock while calling `Shutdown` with a
-short deadline, to prove that shutdown gives up instead of waiting. It is
-the opposite order of `startBackgroundLoad` on purpose, so it is intended.
+and every local `go-*` checkout reported nothing, and neither does Glippy
+itself. A first draft reported `go-cache/load_internal_test.go:264`. It
+treated `go c.runLoad(...)`, started while `loadMu` is held, as a call made
+under the lock, so it saw an order `loadMu` then `flight.mutation` that the
+test inverts on purpose. A started goroutine doesn't hold its caller's
+locks, so the current rule doesn't report it. That finding was a false
+positive of the draft, and go-cache is unchanged.
 
 ## Compatibility
 
