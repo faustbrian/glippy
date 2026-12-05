@@ -225,6 +225,7 @@ the documented compatibility policy.
 - [self-assignment](#self-assignment)
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
+- [short-result-last-index](#short-result-last-index)
 - [shutdown-with-done-context](#shutdown-with-done-context)
 - [single-case-select](#single-case-select)
 - [single-iteration-loop](#single-iteration-loop)
@@ -1421,8 +1422,8 @@ s[:utf8.RuneCountInString(s)-1] gives the wrong character, or panics, as soon as
 ö or å. The rule reports an index or slice bound on a rune slice converted from a string s whose
 value is a byte offset into s, a strings Index function on s or len(s), and an index or slice bound
 on s itself whose value is a rune count of s, utf8.RuneCountInString(s), len([]rune(s)) or the
-length of a rune slice converted from s. Offsets may add or subtract a constant, and local variables
-assigned once are followed.
+length of a rune slice converted from s. Offsets and counts may add or subtract a constant, and a
+byte offset may also add the byte length of a string. Local variables assigned once are followed.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -1447,7 +1448,10 @@ None.
 ### Known limitations
 
 - Strings and rune slices are matched through plain variables within one top-level function; a value
-  passed through a field, a call or a second variable is not followed.
+  passed through a field, a call or a second variable is not followed, and a variable written more
+  than once, through a range assignment or through its address is not followed.
+- A rune count is matched to its string only when the string variable is written at most once in the
+  function, so a count taken before the string is reassigned is not reported.
 - A string known to be ASCII, such as a validated identifier, is still reported; convert the offset
   deliberately or suppress it with a reason.
 - No fix is offered, because whether to count bytes or characters is a program decision.
@@ -12872,6 +12876,71 @@ limit := limits.Max
 return min(value, limit)
 ```
 
+## short-result-last-index
+
+detects x[len(x)-k] on a Fields, Split, SplitList or regexp Find result that can be shorter than k
+
+Some standard library results are short on ordinary input: strings.Fields of a blank string and
+filepath.SplitList of an empty string are empty, strings.Split of a string without the separator has
+one element, and a regexp.Regexp Find method returns nil when nothing matches. words[len(words)-1]
+or parts[len(parts)-2] on such a result then panics on input that is merely blank, unseparated or
+unmatched. The rule reports an index x[len(x)-k] with a constant k of at least 1 on a local slice
+last set from strings or bytes Fields or FieldsFunc, from strings or bytes Split or SplitAfter when
+k is at least 2, from filepath.SplitList, or from a regexp.Regexp Find method returning a slice, in
+a statement whose block encloses the index with no loop, branch or function literal between them,
+unless the function compares len(x), a conversion of it, or x with nil between that assignment and
+the index, or the index is inside a range loop over x.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a plain local variable or parameter set in the same top-level function is followed; a result
+  passed through a field or another function is not.
+- Any comparison of len(x), a conversion of it, or of x with nil between the assignment and the
+  index counts as a check, whether or not it guards the index.
+- Input the program has validated elsewhere, such as a line already known to hold a word, is not
+  seen, so the index is reported; suppress it with a reason.
+- Slice bounds such as parts[:len(parts)-1] are not reported.
+- No fix is offered, because what a short result should do is a program decision.
+
+### Example: Check the number of fields
+
+**Incorrect**
+
+```go
+words := strings.Fields(line)
+last := words[len(words)-1]
+```
+
+**Correct**
+
+```go
+words := strings.Fields(line)
+if len(words) == 0 {
+	return ErrBlankLine
+}
+last := words[len(words)-1]
+```
+
 ## shutdown-with-done-context
 
 detects Shutdown calls that receive an already canceled context
@@ -15164,10 +15233,12 @@ detects x[len(x)-k] on a slice or string whose length nothing checks first
 
 items[len(items)-1] panics with index -1 when items is empty, as it is when a query, a carrier
 response or a filter returns nothing. The rule reports an index x[len(x)-k] with a constant k of at
-least 1 on a local slice, array pointer or string when nothing in the function compares len(x), a
-conversion of it, or x with "" before it, the index is not inside a range loop over x, and x was not
-last set by an append of at least one value, a non-empty literal, or strings.Split, which never
-returns an empty slice.
+least 1 on a local slice or string unless the function, after x was last set and before the index,
+compares len(x), a conversion of it, or x with "" or nil; the index is inside a range loop over x;
+or x was last set, in a statement whose block encloses the index with no loop, branch or function
+literal between them, to a value with at least k elements: an append of at least k values, a literal
+of at least k elements or bytes, or, for k of 1, a strings or bytes Split or SplitAfter result. An
+end index on a result that short-result-last-index reports is left to that rule.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -15193,8 +15264,10 @@ None.
 
 - Only a plain local variable or parameter is followed, within one top-level function, in source
   order; a field such as s.items is not reported.
-- Any comparison of len(x), a conversion of it, or of x with "" earlier in the function counts as a
-  check, whether or not it guards the index.
+- Any comparison of len(x), a conversion of it, or of x with "" or nil between the last assignment
+  to x and the index counts as a check, whether or not it guards the index.
+- Slice bounds such as s[:len(s)-1] and x[len(x)-1:] are not reported, although they panic on an
+  empty value too.
 - Most reports in existing code index stacks, heaps and buffers that are non-empty by construction,
   so the rule is in the opt-in restriction preset for code that wants every end index guarded
   locally.

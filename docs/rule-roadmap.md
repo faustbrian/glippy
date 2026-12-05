@@ -598,8 +598,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
-| DEVELOP-6616 | byte-rune-index-mix | suspicious | admitted, see [record](research/byte-rune-index-mix-rule-admission-2026-12-05.md) |
-| DEVELOP-6616 | unchecked-last-index | restriction | admitted, see [record](research/unchecked-last-index-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `byte-rune-index-mix` | suspicious | admitted, see [record](research/byte-rune-index-mix-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `unchecked-last-index` | restriction | admitted, see [record](research/unchecked-last-index-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `short-result-last-index` | suspicious | admitted, see [record](research/short-result-last-index-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 

@@ -21,41 +21,71 @@ without a length check.
 ## Contract
 
 Within one top-level function, the rule reports `x[len(x)-k]` with a
-constant `k` of at least 1 on a plain local slice, string or array pointer
-unless the function, before the index, compares `len(x)`, a conversion of it
-such as `int64(len(x))`, or `x` with `""`; the index sits in a range loop over
-`x`; or `x` was last set by an append of at least one value, a non-empty
-literal, or `strings.Split` or `SplitAfter`, which never return an empty
-slice.
+constant `k` of at least 1 on a plain local slice or string unless:
+
+- between the last assignment to `x` before the index and the index, the
+  function compares `len(x)`, a conversion of it such as `int64(len(x))`,
+  or `x` with `""` or `nil`;
+- the index sits in a range loop over `x`; or
+- `x` was last set to a value with at least `k` elements, in a statement
+  whose block encloses the index with no loop body, branch, case or
+  function literal between them: an append of at least `k` values, a
+  literal of at least `k` elements or bytes, or, for `k` of 1, a `strings`
+  or `bytes` Split or SplitAfter result, which is never empty.
+
+An index whose operand was last set from a result that ordinary input
+leaves short is reported by `short-result-last-index` instead, so the two
+rules never report the same index. Arrays and array pointers are not
+checked, because their length is a constant and a bad end index fails to
+compile. Slice bounds such as `s[:len(s)-1]` and `x[len(x)-1:]` panic on an
+empty value too, but are not reported; most are trims whose input a caller
+guarantees.
 
 ## Near Misses
 
-Each has a fixture: a length check, a range loop, an append, a split result,
-a non-empty literal, a non-constant offset, a struct field, an empty-string
-check and a converted-length check. A `strings.Fields` result is reported,
-because it can be empty.
+Each has a fixture: a length check, a range loop, an append, a split result
+indexed at 1, a non-empty literal, a non-constant offset, a struct field, an
+empty-string check, a converted-length check, a nil check, a slice bound, an
+array and an array pointer. An append of one value indexed at 2, a
+one-element literal indexed at 2, a slice filled by a conditional append in
+a loop, a literal assigned in one branch, and a length checked before a
+later reassignment are positives.
 
 ## Noise
 
 A read-only run over the 12 application monorepo modules, the 139 golib
-modules and Glippy reported 176 sites, 131 of them in tests. Most of the 45
+modules and Glippy reported 225 sites, 146 of them in tests. Most of the 79
 production sites are correct code whose non-emptiness a function-local rule
-cannot see: stacks and heaps popped only when non-empty by construction, such
-as `go-clock/manual/events.go` and several Glippy AST walkers, HMAC digests in
-`go-identity/mfa/totp.go`, and reference chains in `go-openapi`. Two depend on
-validation elsewhere and could see an empty input if it changed: an AES-CBC
-plaintext buffer sized from its ciphertext in
-`mono/apps/track/internal/track/legacymigrate/laravel_encrypted_json.go`, and
-a rows slice in `mono/apps/ship/.../matkahuolto/provider.go`. Neither is a
-confirmed defect.
+cannot see:
+
+- stacks and heaps popped only when non-empty by construction, as in
+  `go-clock/manual/events.go`, the `go-merkle-tree` builders and several
+  Glippy AST walkers;
+- slices filled in a loop and then read, such as merged ranges in `go-xsd`
+  and `go-ecma-regexp`, which the enclosing-block contract no longer
+  accepts as evidence;
+- cursor pages read only when `hasMore` is set, as in
+  `mono/apps/postal/.../reconciliation_facts.go`,
+  `mono/apps/track/.../semantic_inventory_merger.go` and the
+  `go-oauth-server` and `go-queue-control-plane` stores;
+- HMAC digests in `go-identity/mfa/totp.go` and reference chains in
+  `go-openapi`.
+
+Two depend on validation elsewhere and could see an empty input if it
+changed: an AES-CBC plaintext buffer sized from its ciphertext in
+`mono/apps/track/internal/track/legacymigrate/laravel_encrypted_json.go`,
+and a rows slice in `mono/apps/ship/.../matkahuolto/provider.go`. Neither
+is a confirmed defect. The earlier contract reported 176 sites, 45 outside
+tests; the 34 new production sites come from requiring the evidence to
+enclose the index and the check to follow the last assignment.
 
 ## Preset
 
 The rule reports code that cannot fail as written as well as code that can,
 so under the rule admission policy it joins the opt-in `restriction` preset
-for code that wants every end index guarded where it is used. No narrower
-form separates the defects: they look exactly like the invariant-protected
-sites.
+for code that wants every end index guarded where it is used. Its narrow,
+low-noise form is admitted to `suspicious` as `short-result-last-index`,
+with its own record.
 
 ## Tier, Generated Files, Versions, And Suppressions
 

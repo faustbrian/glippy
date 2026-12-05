@@ -29,17 +29,29 @@ byte and rune mix-ups. `go vet` and Staticcheck do not report this shape.
 Within one top-level function, the rule reports an index or slice bound on a
 rune slice converted from a string variable `s`, inline or through a local
 variable assigned once, whose value is a byte offset into `s`: a `strings`
-Index function of `s` or `len(s)`. It also reports an index or slice bound on
+Index function of `s` or `len(s)`, plus or minus a constant, a constant plus
+the offset, or the offset plus the byte length of a string, as in
+`strings.Index(s, sep)+len(sep)`. It also reports an index or slice bound on
 `s` itself whose value counts the characters of `s`:
 `utf8.RuneCountInString(s)`, `len([]rune(s))` or the length of a rune slice
-converted from `s`. Bounds may add or subtract a constant, and once-assigned
-local variables are followed.
+converted from `s`, plus or minus a constant, when `s` is written at most
+once in the function and not between the count and the bound. A local
+variable is followed only when it is written exactly once: a second
+assignment, an increment, a range assignment, or taking its address,
+including inside a function literal, stops it.
 
 ## Near Misses
 
 Each has a fixture: a rune slice indexed by its own length, a string indexed
-by a byte offset into itself, an offset into a different string, and an
-offset variable assigned twice.
+by a byte offset into itself, an offset into a different string, an offset
+variable assigned twice, an offset variable reassigned by `for i = range`,
+a `bytes.Index` offset, a parallel assignment whose other value is used, a
+rune count compared with a constant, a count of one string used on another,
+a count assigned twice, a shadowed string, a count whose address is taken, a
+count reassigned in a closure, and a count used on a string reassigned to
+`strings.Repeat("=", count)` after it was taken. `strings.LastIndex`,
+`strings.IndexByte` plus a constant, `len(s)` as a third slice bound, a
+constant plus an offset, and an offset plus `len(sep)` are positives.
 
 ## False-Positive Boundary
 
@@ -50,12 +62,14 @@ changes. Values passed through fields or calls are not followed.
 ## Frequency And Dogfood
 
 A read-only run over the 12 application monorepo modules, the 139 golib
-modules and Glippy found no reports, so the rule is preventive.
+modules and Glippy found no reports before and after the changes above, so
+the rule is preventive.
 
 ## Preset
 
-The rule joins the `suspicious` preset: mixing the two counts on one string
-is a mistake unless the string is ASCII.
+The rule joins the `suspicious` preset, which the `strict` and `pedantic`
+profiles enable: mixing the two counts on one string is a mistake unless the
+string is ASCII.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
