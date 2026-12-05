@@ -6,6 +6,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"strconv"
 	"path/filepath"
 	"strings"
 
@@ -63,7 +64,7 @@ func (tlsInsecureSkipVerifyRule) Metadata() Metadata {
 		[]NodeKind{NodeCompositeLit, NodeAssignStmt},
 		[]string{
 			"Only the constant true is reported; a value read from configuration or a flag is a deliberate choice and is not reported.",
-			"A tls.Config that the same function gives a non-nil VerifyConnection or VerifyPeerCertificate is not reported, whether either setting is made in the literal or by assigning the field. The config is identified by the variable or field chain the literal is bound to with =, :=, or var, or the chain the field is assigned through; a config passed through a call, a slice, or a map is not matched.",
+			"A tls.Config that the same function gives a non-nil VerifyConnection or VerifyPeerCertificate is not reported, whether either setting is made in the literal or by assigning the field. The config is identified by the variable or field chain the literal is bound to with =, :=, or var, or the chain the field is assigned through; a config passed through a call, a slice, or a map is not matched. The exemption is refused when the chain or any prefix of it is bound more than once in the function, when the verifier is assigned before the binding, or when the config is copied before the verifier is set, so rebinding and switch branches are reported.",
 			"Test files are not reported, because tests commonly talk to httptest servers with self-signed certificates.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -117,7 +118,7 @@ func (tlsInsecureSkipVerifyRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 		}
 		body := enclosingFunctionBody(ctx.Syntax(), node)
 		if key := boundConfigKey(info, body, node);
-			key != "" && setsVerifier(info, body, key) {
+			key != "" && verifierExempts(info, body, key) {
 			return nil, nil
 		}
 		reported = append(reported, skip)
@@ -134,7 +135,7 @@ func (tlsInsecureSkipVerifyRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 				continue
 			}
 			if key := fieldConfigKey(info, selector);
-				key != "" && setsVerifier(info, body, key) {
+				key != "" && verifierExempts(info, body, key) {
 				continue
 			}
 			reported = append(reported, target)
@@ -230,7 +231,10 @@ func configKey(info *types.Info, expression ast.Expr) string {
 		if base == "" {
 			return ""
 		}
-		return fmt.Sprintf("%s.%v", base, selection.Index())
+		for _, index := range selection.Index() {
+			base += "." + strconv.Itoa(index)
+		}
+		return base
 	}
 	return ""
 }
@@ -244,10 +248,10 @@ func fieldConfigKey(info *types.Info, selector *ast.SelectorExpr) string {
 		return ""
 	}
 	index := selection.Index()
-	if len(index) == 1 {
-		return base
+	for _, step := range index[:len(index) - 1] {
+		base += "." + strconv.Itoa(step)
 	}
-	return fmt.Sprintf("%s.%v", base, index[:len(index) - 1])
+	return base
 }
 
 // boundConfigKey names the chain a tls.Config literal is assigned to with
@@ -296,29 +300,90 @@ func boundConfigKey(info *types.Info, body *ast.BlockStmt, literal *ast.Composit
 	return key
 }
 
-// setsVerifier reports whether body gives the tls.Config named by key a
-// non-nil VerifyConnection or VerifyPeerCertificate, by assigning the field
-// or by binding a literal that sets it.
-func setsVerifier(info *types.Info, body *ast.BlockStmt, key string) bool {
+// verifierExempts reports whether body gives the tls.Config named by key a
+// non-nil VerifyConnection or VerifyPeerCertificate in a way that covers
+// it: the key and every prefix of it are bound at most once in body, the
+// verifier is set by that binding's literal or assigned after it, and no
+// copy of the config is taken before the verifier is set.
+func verifierExempts(info *types.Info, body *ast.BlockStmt, key string) bool {
 	if body == nil {
 		return false
 	}
-	found := false
+	covers := func(candidate string) bool {
+		return candidate != "" &&
+			(candidate == key || strings.HasPrefix(key, candidate + "."))
+	}
+	bindings := 0
+	bound := body.Pos()
+	var boundValue ast.Expr
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
-			if found {
-				return false
-			}
 			switch current := node.(type) {
 			case *ast.AssignStmt:
-				if len(current.Lhs) != len(current.Rhs) {
-					return true
-				}
 				for index, target := range current.Lhs {
+					if !covers(configKey(info, target)) {
+						continue
+					}
+					bindings++
+					bound = current.Pos()
+					boundValue = nil
+					if len(current.Lhs) == len(current.Rhs) &&
+						configKey(info, target) == key {
+						boundValue = current.Rhs[index]
+					}
+				}
+			case *ast.ValueSpec:
+				for index, name := range current.Names {
+					if !covers(configKey(info, name)) {
+						continue
+					}
+					bindings++
+					bound = name.Pos()
+					boundValue = nil
+					if len(current.Names) == len(current.Values) {
+						boundValue = current.Values[index]
+					}
+				}
+			case *ast.RangeStmt:
+				for _, target := range []ast.Expr{current.Key, current.Value} {
+					if target != nil && covers(configKey(info, target)) {
+						bindings += 2
+					}
+				}
+			}
+			return true
+		},
+	)
+	if bindings > 1 {
+		return false
+	}
+	verifier := token.NoPos
+	if boundValue != nil {
+		value := ast.Unparen(boundValue)
+		if unary, ok := value.(*ast.UnaryExpr); ok && unary.Op == token.AND {
+			value = ast.Unparen(unary.X)
+		}
+		if literal, ok := value.(*ast.CompositeLit);
+			ok && literalSetsVerifier(info, literal) {
+			verifier = bound
+		}
+	}
+	if verifier == token.NoPos {
+		ast.Inspect(
+			body,
+			func(node ast.Node) bool {
+				assignment, ok := node.(*ast.AssignStmt)
+				if !ok ||
+					verifier != token.NoPos ||
+					assignment.Pos() < bound ||
+					len(assignment.Lhs) != len(assignment.Rhs) {
+					return verifier == token.NoPos
+				}
+				for index, target := range assignment.Lhs {
 					field, ok := ast.Unparen(target).(*ast.SelectorExpr)
 					if ok &&
-						!isNilIdentifier(info, current.Rhs[index]) &&
+						!isNilIdentifier(info, assignment.Rhs[index]) &&
 						(isTLSConfigField(
 							info,
 							field,
@@ -330,20 +395,48 @@ func setsVerifier(info *types.Info, body *ast.BlockStmt, key string) bool {
 								"VerifyPeerCertificate",
 							)) &&
 						fieldConfigKey(info, field) == key {
-						found = true
+						verifier = assignment.Pos()
 					}
 				}
+				return verifier == token.NoPos
+			},
+		)
+	}
+	if verifier == token.NoPos {
+		return false
+	}
+	copied := false
+	copies := func(expressions []ast.Expr) {
+		for _, expression := range expressions {
+			if expression.Pos() > bound &&
+				expression.Pos() < verifier &&
+				configKey(info, expression) == key {
+				copied = true
+			}
+		}
+	}
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch current := node.(type) {
+			case *ast.AssignStmt:
+				copies(current.Rhs)
+			case *ast.ValueSpec:
+				copies(current.Values)
+			case *ast.CallExpr:
+				copies(current.Args)
 			case *ast.CompositeLit:
-				if isTLSConfigType(info.TypeOf(current)) &&
-					literalSetsVerifier(info, current) &&
-					boundConfigKey(info, body, current) == key {
-					found = true
+				for _, element := range current.Elts {
+					if pair, ok := element.(*ast.KeyValueExpr); ok {
+						element = pair.Value
+					}
+					copies([]ast.Expr{element})
 				}
 			}
-			return !found
+			return !copied
 		},
 	)
-	return found
+	return !copied
 }
 
 func literalSetsVerifier(info *types.Info, literal *ast.CompositeLit) bool {
