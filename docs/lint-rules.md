@@ -251,6 +251,8 @@ the documented compatibility policy.
 - [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [time-duration-unit](#time-duration-unit)
+- [time-equality](#time-equality)
+- [time-key-or-struct-equality](#time-key-or-struct-equality)
 - [time-layout](#time-layout)
 - [time-since](#time-since)
 - [time-until](#time-until)
@@ -14413,6 +14415,153 @@ time.Sleep(5)
 
 ```go
 time.Sleep(5 * time.Second)
+```
+
+## time-equality
+
+detects == and != on time.Time values
+
+A time.Time holds a wall clock reading, an optional monotonic clock reading and a location. The ==
+and != operators compare all three, so two values that denote the same instant compare unequal when
+one carries a monotonic reading, such as a value from time.Now, or when they are in different
+locations. The time package documentation says to use Equal to compare instants and IsZero to test
+for the zero time.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+- `use-time-equal` (`suggestion`): compare instants with time.Time.Equal
+- `use-time-is-zero` (`suggestion`): test for the zero time with time.Time.IsZero
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A comparison of a value with a call that rebuilds it, such as t == t.UTC() or t != t.Round(0),
+  checks the representation on purpose and is not reported.
+- Only == and != whose operands both have the time.Time type, or whose one operand has it and the
+  other is an interface, are reported; switch statements, generic comparable code and helpers such
+  as slices.Contains are not followed.
+- Comparison with an empty time.Time{} literal is reported with an IsZero suggestion, because a zero
+  instant in a non-UTC location is not == time.Time{}.
+- Structs, arrays and map keys that contain a time.Time are reported by time-key-or-struct-equality
+  instead.
+- Comparing an interface with a time.Time gets no fix, and a fix is withheld when the replacement
+  would remove a comment.
+- Generated files and packages with type errors are excluded.
+
+### Example: Compare instants with Equal
+
+**Incorrect**
+
+```go
+if deadline == time.Now().Truncate(time.Second) {
+```
+
+**Correct**
+
+```go
+if deadline.Equal(time.Now().Truncate(time.Second)) {
+```
+
+### Example: Test for the zero time with IsZero
+
+**Incorrect**
+
+```go
+if shippedAt != (time.Time{}) {
+```
+
+**Correct**
+
+```go
+if !shippedAt.IsZero() {
+```
+
+## time-key-or-struct-equality
+
+detects map keys and struct or array comparisons that contain a time.Time
+
+Map lookups and == on structs and arrays compare a contained time.Time with ==, which includes its
+location and monotonic clock reading. Two keys or values that denote the same instant then miss each
+other: a value from time.Now carries a monotonic reading that a parsed or stored value lacks, and
+the same instant in UTC and in Europe/Helsinki are different keys. Normalize the time before using
+it as a key, for example with UTC and Truncate or Round(0), or key by a Unix timestamp or a date
+string, and compare structs field by field with Equal.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`, `map-type`, `index-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A map type is reported where its type expression is written, so a map declared in another package
+  is reported there; an index expression is reported only when the map has a named type from another
+  package.
+- Code that normalizes every key, for example with UTC().Truncate(time.Hour), is still reported and
+  needs a reasoned suppression; normalization at each insert cannot be proved.
+- Generic maps and comparisons instantiated with a time.Time type argument, and pointers or
+  interfaces holding a time.Time, are not followed.
+- == and != directly on time.Time values are reported by time-equality instead.
+- Generated files and packages with type errors are excluded.
+
+### Example: Key by a normalized value
+
+**Incorrect**
+
+```go
+counts := map[time.Time]int{}
+counts[event.At]++
+```
+
+**Correct**
+
+```go
+counts := map[int64]int{}
+counts[event.At.Unix()]++
+```
+
+### Example: Compare times inside structs with Equal
+
+**Incorrect**
+
+```go
+if current == previous {
+```
+
+**Correct**
+
+```go
+if current.ID == previous.ID && current.At.Equal(previous.At) {
 ```
 
 ## time-layout
