@@ -51,11 +51,33 @@ func tick(ctx context.Context) {
 
 var worker = func(ctx context.Context, jobs <-chan Job) {
 	for { //@ diag function literal with a context parameter
-		job, ok := <-jobs
-		if !ok {
-			return
+		handle(<-jobs)
+	}
+}
+
+func idle(ctx context.Context, wake <-chan Job) {
+	for { //@ diag select with a default that sleeps
+		select {
+		case <-wake:
+		default:
+			time.Sleep(time.Millisecond)
 		}
-		handle(job)
+	}
+}
+
+func uncalled(ctx context.Context) {
+	for { //@ diag a literal that is never called doesn't observe the context
+		check := func() bool { return ctx.Err() != nil }
+		_ = check
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func nested(ctx context.Context, jobs <-chan Job) {
+	for { //@ diag reported once for nested loops
+		for {
+			handle(<-jobs)
+		}
 	}
 }
 `
@@ -146,6 +168,92 @@ func noContext(jobs <-chan Job) {
 	}
 }
 
+type server struct {
+	done <-chan struct{}
+}
+
+func newServer(ctx context.Context) *server { return &server{done: ctx.Done()} }
+
+func hoisted(ctx context.Context, jobs <-chan Job) {
+	done := ctx.Done()
+	for {
+		select {
+		case <-done:
+			return
+		case <-jobs:
+		}
+	}
+}
+
+func (s *server) field(ctx context.Context, jobs <-chan Job) {
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-jobs:
+		}
+	}
+}
+
+func closeAware(ctx context.Context, jobs <-chan Job) {
+	for {
+		job, ok := <-jobs
+		if !ok {
+			return
+		}
+		_ = job
+	}
+}
+
+func closeAwareSelect(ctx context.Context, jobs <-chan Job, tick <-chan Job) {
+	for {
+		select {
+		case job, ok := <-jobs:
+			if !ok {
+				return
+			}
+			_ = job
+		case <-tick:
+		}
+	}
+}
+
+func compareAndSwap(ctx context.Context, rejections chan<- struct{}, attempt func() bool, full func() bool) {
+	for {
+		if full() {
+			rejections <- struct{}{}
+			return
+		}
+		if attempt() {
+			break
+		}
+	}
+}
+
+func helper(ctx context.Context, jobs <-chan Job) {
+	stopped := func() bool {
+		select {
+		case <-ctx.Done():
+			return true
+		default:
+			return false
+		}
+	}
+	for {
+		if stopped() {
+			return
+		}
+		<-jobs
+	}
+}
+
+func onlyInLiteral(ctx context.Context, jobs <-chan Job, step func()) {
+	for {
+		go func() { <-jobs }()
+		step()
+	}
+}
+
 func spawned(ctx context.Context, jobs <-chan Job) {
 	go func() {
 		for {
@@ -157,7 +265,10 @@ func spawned(ctx context.Context, jobs <-chan Job) {
 	got, _, messages := runAnnotatedRule(
 		t,
 		"uncancellable-loop",
-		map[string]string{"sample.go": input},
+		map[string]string{
+			"sample.go": input,
+			"sample_test.go": "package sample\n\nimport \"context\"\n\nfunc testLoop(ctx context.Context, jobs <-chan Job) {\n\tfor {\n\t\t<-jobs\n\t}\n}\n",
+		},
 	)
 	if len(got) != 0 {
 		t.Fatalf("uncancellable-loop near misses = %v (%v)", got, messages)
@@ -182,82 +293,7 @@ func TestUncancellableLoopMetadata(t *testing.T) {
 		len(metadata.Examples) != 1 {
 		t.Fatalf("uncancellable-loop metadata = %#v", metadata)
 	}
-	send, found := registry.Lookup("uncancellable-send")
-	if !found ||
-		!reflect.DeepEqual(
-			send.Metadata().Presets,
-			[]rules.Preset{rules.PresetRestriction},
-		) {
-		t.Fatal("uncancellable-send must be registered in the restriction preset")
-	}
-}
-
-func TestUncancellableSendReportsSendsThatIgnoreContext(t *testing.T) {
-	t.Parallel()
-
-	input := `package sample
-
-import "context"
-
-type Item struct{}
-
-func produce(ctx context.Context, out chan<- Item, items []Item) {
-	for _, item := range items {
-		out <- item //@ diag plain send on a parameter channel
-	}
-}
-
-func sendOnly(ctx context.Context, a, b chan<- Item) {
-	select {
-	case a <- Item{}: //@ diag select of sends only
-	case b <- Item{}:
-	}
-}
-
-func cancellable(ctx context.Context, out chan<- Item) error {
-	select {
-	case out <- Item{}:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func nonBlocking(ctx context.Context, out chan<- Item) {
-	select {
-	case out <- Item{}:
-	default:
-	}
-}
-
-func bounded(ctx context.Context, items []Item) {
-	results := make(chan Item, len(items))
-	for _, item := range items {
-		results <- item
-	}
-	close(results)
-}
-
-func unbufferedLocal(ctx context.Context) {
-	results := make(chan Item)
-	go func() { <-results }()
-	results <- Item{} //@ diag unbuffered local channel
-}
-
-func noContext(out chan<- Item) {
-	out <- Item{}
-}
-
-func captured(ctx context.Context, out chan<- Item) {
-	go func() { out <- Item{} }()
-}
-`
-	got, want, messages := runAnnotatedRule(
-		t,
-		"uncancellable-send",
-		map[string]string{"sample.go": input},
-	)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("uncancellable-send lines = %v, want %v (%v)", got, want, messages)
+	if _, found := registry.Lookup("uncancellable-send"); found {
+		t.Fatal("uncancellable-send was rejected and must not be registered")
 	}
 }

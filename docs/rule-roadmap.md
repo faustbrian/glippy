@@ -599,7 +599,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
 | DEVELOP-6611 | `uncancellable-loop` | suspicious | admitted, see [record](research/uncancellable-loop-rule-admission-2026-12-05.md) |
-| DEVELOP-6611 | `uncancellable-send` | restriction | admitted, see [record](research/uncancellable-send-rule-admission-2026-12-05.md) |
+| DEVELOP-6611 | `uncancellable-send` | none | rejected, see [record](research/uncancellable-send-rule-rejection-2026-12-05.md) |
 
 ## Admission Evidence
 
