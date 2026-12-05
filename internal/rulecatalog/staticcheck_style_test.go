@@ -623,3 +623,64 @@ func BenchmarkStaticcheckStyleRulesPackageAnalysis(b *testing.B) {
 		}
 	}
 }
+
+func TestHTTPStatusLiteralHonorsAllowedCodes(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/status\n\ngo 1.25.0\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "sample.go"),
+		"package sample\n\nimport \"net/http\"\n\nfunc run(w http.ResponseWriter) {\n\thttp.Error(w, \"\", 422)\n\thttp.Error(w, \"\", 404)\n}\n",
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(allowed []string) (analysis.PackageResult, error) {
+		return analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: map[string]rules.Severity{
+					"http-status-literal": rules.SeverityWarn,
+				},
+				RuleOptions: map[string]rules.OptionSet{
+					"http-status-literal": rules.NewOptionSet(
+						map[string]rules.OptionValue{
+							"allowed-codes": rules.StringsOption(
+								allowed,
+							),
+						},
+					),
+				},
+				SourceGoVersion: "go1.25",
+			},
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"."},
+				ModuleMode: analysis.ModuleReadonly,
+			},
+		)
+	}
+	result, err := run([]string{"422"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != 1 ||
+		diagnostics[0].Message !=
+			"should use constant http.StatusNotFound instead of numeric literal 404" {
+		t.Fatalf("allowed-codes 422 result = %#v", diagnostics)
+	}
+	if _, err := run([]string{"0x194"});
+		err == nil ||
+			!strings.Contains(
+				err.Error(),
+				`allowed-codes entry "0x194" is not a decimal status code`,
+			) {
+		t.Fatalf("hexadecimal allowed code error = %v", err)
+	}
+}

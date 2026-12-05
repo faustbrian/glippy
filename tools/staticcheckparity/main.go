@@ -6,6 +6,8 @@
 //	staticcheckparity compare -glippy BIN [-staticcheck BIN] \
 //	    [-goos linux -goarch amd64 -cgo=false] DIR...
 //
+//	staticcheckparity config DIR
+//
 // table prints docs/staticcheck-parity.md. compare runs the pinned
 // Staticcheck with the covered and partial checks and Glippy with the
 // covered checks' rules on each module directory, for one target, and
@@ -15,6 +17,14 @@
 // ignoring Glippy findings on a line where Staticcheck reports a partial
 // check of the same rule. It exits 1 on any difference and 2 on a tool or
 // usage failure.
+//
+// config prints the [lint.rules], rule options, and [[lint.overrides]]
+// tables that give Glippy the same check selection as the staticcheck.conf
+// files at or below DIR, merged from DIR down as Staticcheck merges them.
+// Settings Glippy needs no equivalent for, such as initialisms, are noted
+// on stderr; a setting it cannot express, such as a rule whose checks are
+// partly enabled or a per-directory http_status_code_whitelist, makes it
+// exit 1.
 package main
 
 import (
@@ -40,7 +50,7 @@ func main() {
 
 func run(arguments []string, stdout, stderr io.Writer) int {
 	if len(arguments) == 0 {
-		fmt.Fprintln(stderr, "usage: staticcheckparity table|compare ...")
+		fmt.Fprintln(stderr, "usage: staticcheckparity table|compare|config ...")
 		return 2
 	}
 	var err error
@@ -58,6 +68,26 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		}
 	case "compare":
 		exitCode, err = runCompare(arguments[1:], stdout)
+	case "config":
+		if len(arguments) != 2 {
+			err = errors.New("config takes one directory")
+			break
+		}
+		var migration Migration
+		migration, err = MigrateConfig(arguments[1])
+		if err != nil {
+			break
+		}
+		if _, err = io.WriteString(stdout, migration.TOML); err != nil {
+			break
+		}
+		for _, note := range migration.Notes {
+			fmt.Fprintln(stderr, "note:", note)
+		}
+		for _, setting := range migration.Unmigrated {
+			fmt.Fprintln(stderr, "not migrated:", setting)
+			exitCode = 1
+		}
 	default:
 		err = fmt.Errorf("unknown command %q", arguments[0])
 	}
@@ -208,11 +238,28 @@ func installStaticcheck() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	install := exec.Command("go", "install", "honnef.co/go/tools/cmd/staticcheck@"+StaticcheckVersion)
-	install.Env = append(os.Environ(), "GOBIN="+bin, "GOWORK=off", "GOFLAGS=", "GOOS=", "GOARCH=", "GOTOOLCHAIN=local")
+	install := exec.Command(
+		"go",
+		"install",
+		"honnef.co/go/tools/cmd/staticcheck@" + StaticcheckVersion,
+	)
+	install.Env = append(
+		os.Environ(),
+		"GOBIN=" + bin,
+		"GOWORK=off",
+		"GOFLAGS=",
+		"GOOS=",
+		"GOARCH=",
+		"GOTOOLCHAIN=local",
+	)
 	if output, err := install.CombinedOutput(); err != nil {
 		os.RemoveAll(bin)
-		return "", fmt.Errorf("install staticcheck %s: %w: %s", StaticcheckVersion, err, bytes.TrimSpace(output))
+		return "", fmt.Errorf(
+			"install staticcheck %s: %w: %s",
+			StaticcheckVersion,
+			err,
+			bytes.TrimSpace(output),
+		)
 	}
 	return bin, nil
 }
@@ -304,7 +351,9 @@ func runTool(directory string, target Target, binary string, arguments ...string
 	output, err := command.Output()
 	var exitError *exec.ExitError
 	if err != nil &&
-		!(errors.As(err, &exitError) && exitError.ExitCode() == 1 && len(bytes.TrimSpace(output)) != 0) {
+		!(errors.As(err, &exitError) &&
+			exitError.ExitCode() == 1 &&
+			len(bytes.TrimSpace(output)) != 0) {
 		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return output, nil
