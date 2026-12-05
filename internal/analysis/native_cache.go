@@ -490,12 +490,23 @@ func restoreNativePackageCacheEntry(
 		ownedPackages[owner] = true
 	}
 	seen := make(map[packageAbstention]bool, len(entry.Abstentions))
+	reported := make(map[packageAbstention]bool, len(diagnostics))
+	for _, diagnostic := range diagnostics {
+		reported[packageAbstention{owners[diagnostic.Path], diagnostic.RuleID}] = true
+	}
 	for index, persisted := range entry.Abstentions {
 		abstention := packageAbstention(persisted)
-		execution, found := active[abstention.RuleID]
-		if !found || execution.metadata.Requirement != rules.RequireTypes {
+		_, found := active[abstention.RuleID]
+		rule, _ := registry.Lookup(abstention.RuleID)
+		if _, packageRule := rule.(rules.PackageRule); !found || !packageRule {
 			return nil, nil, fmt.Errorf(
 				"cached native abstention %d rule is not a selected package rule",
+				index,
+			)
+		}
+		if reported[abstention] {
+			return nil, nil, fmt.Errorf(
+				"cached native abstention %d package has findings",
 				index,
 			)
 		}

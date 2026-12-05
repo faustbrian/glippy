@@ -562,6 +562,50 @@ func TestRunLintTargetMatrixIgnoresTargetsWithoutMainPackage(t *testing.T) {
 	}
 }
 
+func TestRunLintTargetMatrixKeepsAbstentionsOfFilesWithTheRuleOff(t *testing.T) {
+	t.Parallel()
+
+	root, want := writeWindowsMainModule(t)
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "internal", "helper", "other.go"),
+		"package helper\n",
+	)
+	configurationPath := filepath.Join(root, ".glippy.toml")
+	writeChangedCLIFile(
+		t,
+		configurationPath,
+		"version = 1\n\n[[analysis.targets]]\ngoos = \"linux\"\ngoarch = \"amd64\"\n" +
+			"\n[[analysis.targets]]\ngoos = \"windows\"\ngoarch = \"amd64\"\n" +
+			windowsMainRules +
+			"\n[[lint.overrides]]\npaths = [\"internal/helper/other.go\"]\n" +
+			"[lint.overrides.rules]\nunreachable-from-main = \"off\"\n",
+	)
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	runLintCheck(
+		context.Background(),
+		lintInvocation{
+			configPath: configurationPath,
+			paths: []string{filepath.Join(root, "...")},
+			reporter: glippyreport.Short,
+		},
+		&stdout,
+		&stderr,
+		newDeadCodeMatrixRegistry(t),
+	)
+	for _, line := range strings.SplitAfter(strings.TrimSuffix(want, "\n"), "\n") {
+		if !strings.Contains(stdout.String(), strings.TrimSuffix(line, "\n")) {
+			t.Errorf(
+				"runLintCheck(rule off in a sibling file) lacks %q\nstdout:\n%s\nstderr %q",
+				line,
+				stdout.String(),
+				stderr.String(),
+			)
+		}
+	}
+}
+
 func TestRunLintTargetMatrixCachesTargetsWithoutMainPackage(t *testing.T) {
 	root, want := writeWindowsMainModule(t)
 	configurationPath := filepath.Join(root, ".glippy.toml")

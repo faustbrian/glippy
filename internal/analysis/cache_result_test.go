@@ -728,3 +728,183 @@ func FuzzDecodeNativePackageCacheEntry(f *testing.F) {
 		},
 	)
 }
+
+func TestRestoreNativePackageCacheEntryValidatesAbstentions(t *testing.T) {
+	root := t.TempDir()
+	writePackageCacheFile(t, root, "go.mod", "module example.com/nativeabstain\n\ngo 1.26.0\n")
+	firstPath := writePackageCacheFile(t, root, "first/first.go", "package first\n")
+	writePackageCacheFile(t, root, "second/second.go", "package second\n")
+	loaded, err := LoadPackages(
+		context.Background(),
+		PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			Requirement: rules.RequireTypes,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	typesMetadata := rules.Metadata{
+		ID: "native-types",
+		Summary: "reports typed syntax",
+		Documentation: "Full typed rule documentation.",
+		DefaultSeverity: rules.SeverityWarn,
+		Presets: []rules.Preset{rules.PresetCorrectness},
+		MinimumGoVersion: "1.22",
+		Requirement: rules.RequireTypes,
+		NodeInterests: []rules.NodeKind{rules.NodeFile},
+		Categories: []rules.Category{rules.CategoryCorrectness},
+		Examples: []rules.Example{{Incorrect: "bad()", Correct: "good()"}},
+	}
+	packageMetadata := typesMetadata
+	packageMetadata.ID = "native-package"
+	packageMetadata.NodeInterests = nil
+	registry, err := rules.NewRegistry(
+		nativeCacheTestRule{metadata: typesMetadata},
+		nativeCachePackageRule{metadata: packageMetadata},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection := []rules.Selection{
+		{
+			ID: packageMetadata.ID,
+			Severity: rules.SeverityWarn,
+			Requirement: rules.RequireTypes,
+		},
+		{
+			ID: typesMetadata.ID,
+			Severity: rules.SeverityWarn,
+			Requirement: rules.RequireTypes,
+		},
+	}
+	snapshots, err := nativeRuleSnapshots(registry, selection, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owners, err := nativeSourceOwners(loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstPackage := owners[firstPath]
+	file, found := loaded.Sources.Lookup(firstPath)
+	if !found {
+		t.Fatalf("loaded source %q is missing", firstPath)
+	}
+	range_, found := file.TokenRangeAtOffset(len("package "))
+	if !found {
+		t.Fatal("package name token is missing")
+	}
+	packageDiagnostic, err := diagnosticForFinding(
+		file,
+		packageMetadata,
+		rules.SeverityWarn,
+		rules.Finding{MessageKey: "package", Message: "package", Range: range_},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	abstained := packageAbstention{PackageID: firstPackage, RuleID: packageMetadata.ID}
+	encoded, err := encodeNativePackageCacheEntry(
+		selection,
+		snapshots,
+		loaded,
+		[]rules.Diagnostic{},
+		[]packageAbstention{abstained},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, restored, err := restoreNativePackageCacheEntry(
+		registry,
+		selection,
+		snapshots,
+		loaded,
+		encoded,
+	)
+	if err != nil || !reflect.DeepEqual(restored, []packageAbstention{abstained}) {
+		t.Fatalf("restoreNativePackageCacheEntry() abstentions = %#v, %v", restored, err)
+	}
+	cases := []struct {
+		name string
+		diagnostics []rules.Diagnostic
+		abstentions []packageAbstention
+		want string
+	}{
+		{
+			name: "types rule",
+			abstentions: []packageAbstention{
+				{PackageID: firstPackage, RuleID: typesMetadata.ID},
+			},
+			want: "is not a selected package rule",
+		},
+		{
+			name: "unselected rule",
+			abstentions: []packageAbstention{
+				{PackageID: firstPackage, RuleID: "missing"},
+			},
+			want: "is not a selected package rule",
+		},
+		{
+			name: "unowned package",
+			abstentions: []packageAbstention{
+				{PackageID: "example.com/other", RuleID: packageMetadata.ID},
+			},
+			want: "is not owned once",
+		},
+		{
+			name: "duplicate",
+			abstentions: []packageAbstention{abstained, abstained},
+			want: "is not owned once",
+		},
+		{
+			name: "with findings",
+			diagnostics: []rules.Diagnostic{packageDiagnostic},
+			abstentions: []packageAbstention{abstained},
+			want: "package has findings",
+		},
+	}
+	for _, test := range cases {
+		entry, err := decodeNativePackageCacheEntry(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry.Diagnostics = []nativePersistedDiagnostic{}
+		for _, diagnostic := range test.diagnostics {
+			entry.Diagnostics = append(
+				entry.Diagnostics,
+				nativePersistedDiagnostic{
+					PackageID: owners[diagnostic.Path],
+					Diagnostic: persistDiagnostic(diagnostic),
+				},
+			)
+		}
+		entry.Abstentions = []nativePersistedAbstention{}
+		for _, abstention := range test.abstentions {
+			entry.Abstentions = append(
+				entry.Abstentions,
+				nativePersistedAbstention(abstention),
+			)
+		}
+		corrupt, err := json.Marshal(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := restoreNativePackageCacheEntry(
+			registry,
+			selection,
+			snapshots,
+			loaded,
+			corrupt,
+		);
+			err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf(
+				"restoreNativePackageCacheEntry(%s) error = %v, want %q",
+				test.name,
+				err,
+				test.want,
+			)
+		}
+	}
+}

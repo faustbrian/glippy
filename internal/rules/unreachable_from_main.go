@@ -102,6 +102,9 @@ func (unreachableFromMainRule) RunPackage(ctx *PackageContext) ([]PackageFinding
 		return nil, err
 	}
 	reachability := value.(*mainReachability)
+	if reachability.illTyped {
+		return []PackageFinding{}, nil
+	}
 	if !reachability.analyzed || !reachability.mainModules[packageModulePath(ctx)] {
 		ctx.Abstain()
 		return []PackageFinding{}, nil
@@ -243,6 +246,9 @@ type mainReachabilityKey struct {
 
 type mainReachability struct {
 	analyzed bool
+	// illTyped reports that the load has a selected package with type
+	// errors, which disables the rule without abstaining from the target.
+	illTyped bool
 	mainModules map[string]bool
 	reachable map[mainReachabilityKey]bool
 	// used holds the declaration positions of package-level types,
@@ -275,7 +281,7 @@ func analyzeMainReachability(
 			continue
 		}
 		if view.IllTyped() {
-			return &mainReachability{}, nil
+			return &mainReachability{illTyped: true}, nil
 		}
 		selected = append(selected, view)
 	}

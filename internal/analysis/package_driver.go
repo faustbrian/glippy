@@ -279,15 +279,19 @@ func RunPackages(
 		)
 		diagnostics = preferSpecificDiagnostics(diagnostics)
 		application := index.Apply(diagnostics)
+		// Every file of the package records the abstention, even where a path
+		// policy turns the rule off, because the merge judges package findings
+		// over all of the package's files.
 		fileAbstentions := []RuleAbstention{}
-		for _, selected := range fileSelection {
-			if abstainedByPackage[packageIDsByPath[file.Path()]][selected.ID] {
-				fileAbstentions = append(
-					fileAbstentions,
-					RuleAbstention{RuleID: selected.ID},
-				)
-			}
+		for ruleID := range abstainedByPackage[packageIDsByPath[file.Path()]] {
+			fileAbstentions = append(fileAbstentions, RuleAbstention{RuleID: ruleID})
 		}
+		slices.SortFunc(
+			fileAbstentions,
+			func(left, right RuleAbstention) int {
+				return strings.Compare(left.RuleID, right.RuleID)
+			},
+		)
 		result.Files = append(
 			result.Files,
 			Result{
