@@ -236,6 +236,98 @@ func change(path string, mode os.FileMode, info os.FileInfo) {
 	}
 }
 
+func TestPermissiveFileModeReportsWideModes(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "os"
+
+func write(path string, root *os.Root, file *os.File) {
+	_ = os.WriteFile(path, nil, 0o644)
+	_, _ = os.OpenFile(path, os.O_CREATE, 0o640)
+	_ = os.Chmod(path, 0o700)
+	_ = file.Chmod(0o666)
+	_ = os.Mkdir(path, 0o755)
+	_ = os.MkdirAll(path, 0o777)
+	_ = root.Mkdir("child", 0o770)
+	_ = root.WriteFile("child", nil, 0o604)
+}
+`
+	result := runSecurityRule(t, "permissive-file-mode", map[string]string{"sample.go": input})
+	want := []struct {
+		key, text, message string
+	}{
+		{"permissive-file-mode", "0o644", "file mode 0o644 grants more than 0o600"},
+		{"permissive-file-mode", "0o640", "file mode 0o640 grants more than 0o600"},
+		{"permissive-file-mode", "0o700", "file mode 0o700 grants more than 0o600"},
+		{"permissive-file-mode", "0o666", "file mode 0o666 grants more than 0o600"},
+		{
+			"permissive-directory-mode",
+			"0o755",
+			"directory mode 0o755 grants more than 0o750",
+		},
+		{
+			"permissive-directory-mode",
+			"0o777",
+			"directory mode 0o777 grants more than 0o750",
+		},
+		{
+			"permissive-directory-mode",
+			"0o770",
+			"directory mode 0o770 grants more than 0o750",
+		},
+		{"permissive-file-mode", "0o604", "file mode 0o604 grants more than 0o600"},
+	}
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != len(want) {
+		t.Fatalf("permissive-file-mode diagnostics = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		help := "use 0o600 or narrower"
+		if diagnostic.MessageKey == "permissive-directory-mode" {
+			help = "use 0o750 or narrower"
+		}
+		if diagnostic.MessageKey != want[index].key ||
+			input[diagnostic.Range.Start:diagnostic.Range.End] != want[index].text ||
+			diagnostic.Message != want[index].message ||
+			diagnostic.Help != help {
+			t.Fatalf("permissive-file-mode diagnostic %d = %#v", index, diagnostic)
+		}
+	}
+}
+
+func TestPermissiveFileModeIgnoresNarrowAndUnknownModes(t *testing.T) {
+	t.Parallel()
+
+	result := runSecurityRule(
+		t,
+		"permissive-file-mode",
+		map[string]string{
+			"sample.go": `package sample
+
+import "os"
+
+func write(path string, mode os.FileMode) {
+	_ = os.WriteFile(path, nil, 0o600)
+	_ = os.WriteFile(path, nil, 0o400)
+	_ = os.Mkdir(path, 0o750)
+	_ = os.MkdirAll(path, 0o700)
+	_ = os.Chmod(path, mode)
+	_, _ = os.Create(path)
+	_, _ = os.CreateTemp("", "x")
+}
+`,
+			"sample_test.go": "package sample\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestWrite(t *testing.T) { _ = os.WriteFile(\"x\", nil, 0o644) }\n",
+		},
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("permissive-file-mode near misses = %#v", file.Diagnostics)
+		}
+	}
+}
+
 func TestSecurityRulesHonorSuppressionsAndGeneratedFiles(t *testing.T) {
 	t.Parallel()
 
@@ -271,23 +363,43 @@ func TestSecurityRuleMetadata(t *testing.T) {
 			id string
 			interests []rules.NodeKind
 			limitations int
+			preset rules.Preset
 		}{
 			{
 				"tls-insecure-skip-verify",
 				[]rules.NodeKind{rules.NodeCompositeLit, rules.NodeAssignStmt},
 				4,
+				rules.PresetSuspicious,
 			},
-			{"world-writable-chmod", []rules.NodeKind{rules.NodeCallExpr}, 4},
-			{"sql-value-interpolation", []rules.NodeKind{rules.NodeCallExpr}, 5},
-			{"math-rand-token", []rules.NodeKind{rules.NodeIndexExpr}, 4},
+			{
+				"world-writable-chmod",
+				[]rules.NodeKind{rules.NodeCallExpr},
+				4,
+				rules.PresetSuspicious,
+			},
+			{
+				"permissive-file-mode",
+				[]rules.NodeKind{rules.NodeCallExpr},
+				4,
+				rules.PresetRestriction,
+			},
+			{
+				"sql-value-interpolation",
+				[]rules.NodeKind{rules.NodeCallExpr},
+				5,
+				rules.PresetSuspicious,
+			},
+			{
+				"math-rand-token",
+				[]rules.NodeKind{rules.NodeIndexExpr},
+				4,
+				rules.PresetSuspicious,
+			},
 		} {
 		metadata, found := registry.Metadata(test.id)
 		if !found ||
 			metadata.DefaultSeverity != rules.SeverityWarn ||
-			!reflect.DeepEqual(
-				metadata.Presets,
-				[]rules.Preset{rules.PresetSuspicious},
-			) ||
+			!reflect.DeepEqual(metadata.Presets, []rules.Preset{test.preset}) ||
 			metadata.MinimumGoVersion != "1.25" ||
 			metadata.Requirement != rules.RequireTypes ||
 			!reflect.DeepEqual(metadata.NodeInterests, test.interests) ||
@@ -311,6 +423,7 @@ func TestSecurityRulesRejectMissingInputs(t *testing.T) {
 		[]rules.Rule{
 			rules.NewTLSInsecureSkipVerifyRule(),
 			rules.NewWorldWritableChmodRule(),
+			rules.NewPermissiveFileModeRule(),
 			rules.NewSQLValueInterpolationRule(),
 			rules.NewMathRandTokenRule(),
 		} {
