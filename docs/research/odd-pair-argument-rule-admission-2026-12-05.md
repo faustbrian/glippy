@@ -82,12 +82,15 @@ already loads dependency syntax for its own facts, so profiles that enable
 both pay that cost once.
 
 A native rule that needs dependency syntax made the in-process run of
-dependency-fact analyzers, such as `printf-arguments`, reject the run:
-reloading the analyzer's roots found fewer sources than the first load,
-which had kept every dependency's. The command line runs those analyzers
-out of process and was not affected. The fact roots are now compared with
-the retained sources at the reloaded paths, and
-`TestOddPairArgumentRunsBesideDependencyFactAnalyzers` pins the combination.
+dependency-fact analyzers reject the run: reloading the analyzer's roots
+found fewer sources than the first load, which had kept every dependency's.
+This is DEVELOP-6557, where `missing-sum-type-case` beside
+`unused-interface-or-generic` failed every `glippy lint` run; the command
+line runs `printf-arguments` out of process, so it escaped there. The fact
+roots are now compared with the retained sources at the reloaded paths, and
+`TestOddPairArgumentRunsBesideDependencyFactAnalyzers` pins
+`printf-arguments` and `missing-sum-type-case` beside two dependency-syntax
+rules.
 
 ## Preset
 

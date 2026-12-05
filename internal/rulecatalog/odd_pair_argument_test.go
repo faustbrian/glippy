@@ -250,7 +250,8 @@ func BenchmarkOddPairArgumentPackageAnalysis(b *testing.B) {
 
 // A native rule that needs dependency syntax makes the package load keep
 // every dependency's sources; dependency-fact analyzers in the same run, such
-// as printf-arguments, must still validate their reloaded roots.
+// as printf-arguments and missing-sum-type-case, must still validate their
+// reloaded roots (DEVELOP-6557).
 func TestOddPairArgumentRunsBesideDependencyFactAnalyzers(t *testing.T) {
 	t.Parallel()
 
@@ -273,6 +274,8 @@ func TestOddPairArgumentRunsBesideDependencyFactAnalyzers(t *testing.T) {
 			Overrides: map[string]rules.Severity{
 				"odd-pair-argument": rules.SeverityWarn,
 				"printf-arguments": rules.SeverityWarn,
+				"missing-sum-type-case": rules.SeverityWarn,
+				"unused-interface-or-generic": rules.SeverityWarn,
 			},
 			SourceGoVersion: "go1.25",
 		},
