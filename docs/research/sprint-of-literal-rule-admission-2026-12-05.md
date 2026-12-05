@@ -67,8 +67,9 @@ a conversion, or a composite literal element value. Elsewhere the call is
 reported without a fix. Staticcheck offers its fix everywhere.
 
 The fix is withheld when a comment inside the call but outside the literal
-would be lost, and when the fmt import becomes unused the fix coordinator
-removes it.
+would be lost. When the fix leaves a qualified fmt import unused, the fix
+coordinator removes it. It does not remove dot imports, so a call through
+`import . "fmt"` is reported without a fix.
 
 ## Frequency, Cost, And Dogfood
 

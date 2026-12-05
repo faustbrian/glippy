@@ -36,10 +36,11 @@ func (sprintfOfStringerRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"Only the standard library fmt.Sprintf function with one compile-time %s format and one argument is checked. Arguments that implement fmt.Formatter, reflect.Value, and type parameters are not reported, as in Staticcheck.",
+			"Only the standard library fmt.Sprintf function with one compile-time %s format and one argument is checked. Arguments that implement fmt.Formatter, reflect.Value, and type parameters are not reported, as in Staticcheck. Unlike Staticcheck, a spread argument list and generated files are not reported.",
 			"An argument that also implements error is reported without a fix: fmt prints its Error method for %s, so x.String() could return different text. Staticcheck offers the String fix there.",
 			"Arguments whose static type is an interface or a pointer are reported without a fix, because the value may be nil, or its dynamic type may implement error or fmt.Formatter, and fmt then prints something else instead of calling String.",
 			"The fix is a suggestion rather than a safe fix because fmt recovers a panic inside String and prints it, while a direct call lets the panic propagate.",
+			"A call through a dot import of fmt is reported without a fix, because the fix coordinator does not remove a dot import the fix could leave unused.",
 			"The suggestion is withheld when replacing the call would remove a comment.",
 		},
 		Examples: []Example{
@@ -86,7 +87,7 @@ func (sprintfOfStringerRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		Range: callRange,
 		Help: "call the String method directly",
 	}
-	if !stringerFixPreservesOutput(argumentType) {
+	if !stringerFixPreservesOutput(argumentType) || dotImportedCall(call.Fun) {
 		return []Finding{finding}, nil
 	}
 	argumentRange, err := ctx.Range(argument)
@@ -179,10 +180,14 @@ func fmtInterface(fmtPackage *types.Package, name string) *types.Interface {
 }
 
 // selectorOperand returns source text that can be followed by a selector.
-// Composite literals are parenthesized so the result also parses in an if,
-// for, or switch header.
+// An operand that is not a primary expression is parenthesized, and so is
+// one whose leftmost operand is a composite literal, so the result also
+// parses in an if, for, or switch header.
 func selectorOperand(expression ast.Expr, text string) string {
-	switch ast.Unparen(expression).(type) {
+	if _, parenthesized := expression.(*ast.ParenExpr); parenthesized {
+		return text
+	}
+	switch expression.(type) {
 	case *ast.Ident,
 		*ast.SelectorExpr,
 		*ast.CallExpr,
@@ -190,11 +195,42 @@ func selectorOperand(expression ast.Expr, text string) string {
 		*ast.IndexListExpr,
 		*ast.SliceExpr,
 		*ast.TypeAssertExpr:
-		return text
-	default:
-		if _, parenthesized := expression.(*ast.ParenExpr); parenthesized {
+		if !startsWithCompositeLiteral(expression) {
 			return text
 		}
-		return "(" + text + ")"
 	}
+	return "(" + text + ")"
+}
+
+// startsWithCompositeLiteral reports whether the leftmost operand of a
+// primary expression chain is a composite literal, which an if, for, or
+// switch header would read as the start of its block.
+func startsWithCompositeLiteral(expression ast.Expr) bool {
+	for {
+		switch current := expression.(type) {
+		case *ast.CompositeLit:
+			return true
+		case *ast.SelectorExpr:
+			expression = current.X
+		case *ast.CallExpr:
+			expression = current.Fun
+		case *ast.IndexExpr:
+			expression = current.X
+		case *ast.IndexListExpr:
+			expression = current.X
+		case *ast.SliceExpr:
+			expression = current.X
+		case *ast.TypeAssertExpr:
+			expression = current.X
+		default:
+			return false
+		}
+	}
+}
+
+// dotImportedCall reports whether the callee is named without a package
+// qualifier, which for a standard library function means a dot import.
+func dotImportedCall(function ast.Expr) bool {
+	_, isIdent := ast.Unparen(function).(*ast.Ident)
+	return isIdent
 }

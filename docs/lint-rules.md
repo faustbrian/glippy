@@ -1272,7 +1272,8 @@ detects conversions that duplicate bytes.Buffer accessors
 
 bytes.Buffer already exposes both String and Bytes. Converting the result of one accessor to the
 other representation adds an allocation or conversion that the matching accessor avoids. It covers
-Staticcheck's S1030.
+Staticcheck's S1030 for values whose type is bytes.Buffer or a pointer to it; Staticcheck also
+reports the accessors when a struct embeds bytes.Buffer.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -10484,7 +10485,8 @@ detects comparisons with boolean constants
 
 Comparing a boolean expression with a compile-time true or false value adds no information. Use the
 boolean expression directly, negating it when the comparison reverses its truth value. It covers
-Staticcheck's S1002, except that operands of a defined boolean type are not reported.
+Staticcheck's S1002, except that operands of a defined boolean type or of a type parameter whose
+type set is all booleans are not reported.
 
 - Default severity: `warn`
 - Presets: `style`
@@ -12311,6 +12313,8 @@ None.
   offered only when the call is an assigned or declared value, a return result, a send value, an
   argument to a function call other than a built-in or a conversion, or a composite literal element
   value; elsewhere the call is reported without a fix.
+- A call through a dot import of fmt is reported without a fix, because the fix coordinator does not
+  remove a dot import the fix could leave unused.
 - The fix is withheld when replacing the call would remove a comment.
 
 ### Example: Use the literal directly
@@ -12360,7 +12364,8 @@ None.
 
 - Only the standard library fmt.Sprintf function with one compile-time %s format and one argument is
   checked. Arguments that implement fmt.Formatter, reflect.Value, and type parameters are not
-  reported, as in Staticcheck.
+  reported, as in Staticcheck. Unlike Staticcheck, a spread argument list and generated files are
+  not reported.
 - An argument that also implements error is reported without a fix: fmt prints its Error method for
   %s, so x.String() could return different text. Staticcheck offers the String fix there.
 - Arguments whose static type is an interface or a pointer are reported without a fix, because the
@@ -12368,6 +12373,8 @@ None.
   something else instead of calling String.
 - The fix is a suggestion rather than a safe fix because fmt recovers a panic inside String and
   prints it, while a direct call lets the panic propagate.
+- A call through a dot import of fmt is reported without a fix, because the fix coordinator does not
+  remove a dot import the fix could leave unused.
 - The suggestion is withheld when replacing the call would remove a comment.
 
 ### Example: Call the String method
@@ -13516,7 +13523,8 @@ time.Parse("2006-01-02", value)
 detects time.Now().Sub calls that can use time.Since
 
 time.Since expresses elapsed time directly and has the same monotonic-clock behavior as
-time.Now().Sub for a time.Time argument. It covers Staticcheck's S1012.
+time.Now().Sub for a time.Time argument. It covers Staticcheck's S1012, except that time.Now called
+through a dot import is not reported.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -13562,7 +13570,8 @@ time.Since(start)
 detects Time.Sub(time.Now()) calls that can use time.Until
 
 time.Until expresses duration until a deadline directly and has the same monotonic-clock behavior as
-deadline.Sub(time.Now()). It covers Staticcheck's S1024.
+deadline.Sub(time.Now()). It covers Staticcheck's S1024, except that time.Now called through a dot
+import is not reported.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -14642,7 +14651,8 @@ detects fmt.Sprintf calls that only reproduce a string value
 fmt.Sprintf with the exact format %s is unnecessary when its only argument is already a string, has
 a string underlying type, or is a byte slice. Direct use or conversion is clearer and avoids the
 formatting machinery. It covers Staticcheck's S1025 except for fmt.Stringer values, which
-sprintf-of-stringer reports.
+sprintf-of-stringer reports, and string or byte-slice types that also implement error, which
+Staticcheck reports and this rule does not.
 
 - Default severity: `warn`
 - Presets: `pedantic`

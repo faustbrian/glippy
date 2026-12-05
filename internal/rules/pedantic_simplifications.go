@@ -570,7 +570,7 @@ func (timeSinceRule) Metadata() Metadata {
 	return timeConvenienceMetadata(
 		"time-since",
 		"detects time.Now().Sub calls that can use time.Since",
-		"time.Since expresses elapsed time directly and has the same monotonic-clock behavior as time.Now().Sub for a time.Time argument. It covers Staticcheck's S1012.",
+		"time.Since expresses elapsed time directly and has the same monotonic-clock behavior as time.Now().Sub for a time.Time argument. It covers Staticcheck's S1012, except that time.Now called through a dot import is not reported.",
 		useTimeSinceFix,
 		"replace time.Now().Sub with time.Since",
 		"time.Now().Sub(start)",
@@ -582,7 +582,7 @@ func (timeUntilRule) Metadata() Metadata {
 	return timeConvenienceMetadata(
 		"time-until",
 		"detects Time.Sub(time.Now()) calls that can use time.Until",
-		"time.Until expresses duration until a deadline directly and has the same monotonic-clock behavior as deadline.Sub(time.Now()). It covers Staticcheck's S1024.",
+		"time.Until expresses duration until a deadline directly and has the same monotonic-clock behavior as deadline.Sub(time.Now()). It covers Staticcheck's S1024, except that time.Now called through a dot import is not reported.",
 		useTimeUntilFix,
 		"replace Time.Sub(time.Now()) with time.Until",
 		"deadline.Sub(time.Now())",
@@ -790,7 +790,7 @@ func (bufferStringConversionRule) Metadata() Metadata {
 	return Metadata{
 		ID: "buffer-string-conversion",
 		Summary: "detects conversions that duplicate bytes.Buffer accessors",
-		Documentation: "bytes.Buffer already exposes both String and Bytes. Converting the result of one accessor to the other representation adds an allocation or conversion that the matching accessor avoids. It covers Staticcheck's S1030.",
+		Documentation: "bytes.Buffer already exposes both String and Bytes. Converting the result of one accessor to the other representation adds an allocation or conversion that the matching accessor avoids. It covers Staticcheck's S1030 for values whose type is bytes.Buffer or a pointer to it; Staticcheck also reports the accessors when a struct embeds bytes.Buffer.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",

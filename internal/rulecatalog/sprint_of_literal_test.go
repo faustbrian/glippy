@@ -199,6 +199,25 @@ func run(text string, values []any) []string {
 	}
 }
 
+func TestSprintOfLiteralReportsDotImportedSprintWithoutFix(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import . "fmt"
+
+func run() string {
+	return Sprint("ready")
+}
+`
+	result := runOnePedanticRule(t, "sprint-of-literal", input)
+	if len(result.Files[0].Diagnostics) != 1 ||
+		len(result.Files[0].Diagnostics[0].Fixes) != 0 ||
+		len(result.Files[0].Diagnostics[0].WithheldFixes) != 0 {
+		t.Fatalf("sprint-of-literal dot import result = %#v", result)
+	}
+}
+
 func TestSprintOfLiteralDoesNotOverlapUnnecessaryFormat(t *testing.T) {
 	t.Parallel()
 

@@ -37,6 +37,8 @@ func (*pointer) String() string { return "" }
 
 const verb = "%s"
 
+func pick[A, B any](a A, _ B) A { return a }
+
 func run(t3 T3, t6 T6, t17 T17, s fmt.Stringer, p *pointer, v pointer, b both) []string {
 	return []string{
 		fmt.Sprintf("%s", t3),
@@ -46,6 +48,9 @@ func run(t3 T3, t6 T6, t17 T17, s fmt.Stringer, p *pointer, v pointer, b both) [
 		fmt.Sprintf("%s", T6("x")+"y"),
 		fmt.Sprintf("%s", (T3(1))),
 		fmt.Sprintf("%s", (t6 + "z")),
+		fmt.Sprintf("%s", pick[T3, int](t3, 1)),
+		fmt.Sprintf("%s", []T3{t3}[0:1][0]),
+		fmt.Sprintf("%s", any(t3).(T3)),
 		fmt.Sprintf("%s", s),
 		fmt.Sprintf("%s", p),
 		fmt.Sprintf("%s", &v),
@@ -65,6 +70,12 @@ func run(t3 T3, t6 T6, t17 T17, s fmt.Stringer, p *pointer, v pointer, b both) [
 		{call: `fmt.Sprintf("%s", T6("x")+"y")`, fix: `(T6("x")+"y").String()`},
 		{call: `fmt.Sprintf("%s", (T3(1)))`, fix: "(T3(1)).String()"},
 		{call: `fmt.Sprintf("%s", (t6 + "z"))`, fix: `(t6 + "z").String()`},
+		{
+			call: `fmt.Sprintf("%s", pick[T3, int](t3, 1))`,
+			fix: "pick[T3, int](t3, 1).String()",
+		},
+		{call: `fmt.Sprintf("%s", []T3{t3}[0:1][0])`, fix: "([]T3{t3}[0:1][0]).String()"},
+		{call: `fmt.Sprintf("%s", any(t3).(T3))`, fix: "any(t3).(T3).String()"},
 		{call: `fmt.Sprintf("%s", s)`},
 		{call: `fmt.Sprintf("%s", p)`},
 		{call: `fmt.Sprintf("%s", &v)`},
@@ -123,6 +134,12 @@ func run(current status) bool {
 	if fmt.Sprintf("%s", status(1)) == label {
 		return true
 	}
+	if fmt.Sprintf("%s", pair{current}.status) == label {
+		return true
+	}
+	if fmt.Sprintf("%s", []status{current}[0]) == label {
+		return true
+	}
 	return fmt.Sprintf("%s", pair{current}) == label
 }
 `
@@ -142,6 +159,12 @@ func (status) String() string {
 func run(current status) bool {
 	label := current.String()
 	if status(1).String() == label {
+		return true
+	}
+	if (pair{current}.status).String() == label {
+		return true
+	}
+	if ([]status{current}[0]).String() == label {
 		return true
 	}
 	return (pair{current}).String() == label
@@ -285,8 +308,8 @@ func run(value odd) string {
 `
 	result := runOnePedanticRule(t, "sprintf-of-stringer", input)
 	if len(result.Files[0].Diagnostics) != 1 ||
-		len(result.Files[0].Diagnostics[0].Fixes) != 1 ||
-		result.Files[0].Diagnostics[0].Fixes[0].Edits[0].NewText != "value.String()" {
+		len(result.Files[0].Diagnostics[0].Fixes) != 0 ||
+		len(result.Files[0].Diagnostics[0].WithheldFixes) != 0 {
 		t.Fatalf("sprintf-of-stringer dot import result = %#v", result)
 	}
 }
