@@ -25,6 +25,12 @@ func TestBuildProducesReproducibleVersionedArtifacts(t *testing.T) {
 		runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		t.Skip("prototype release targets are Darwin and Linux amd64 and arm64")
 	}
+	if raceEnabled {
+		t.Skip(
+			"Build runs no goroutines, so the race detector cannot find anything here; " +
+				"it only slows the in-process gzip work past the test timeout. The plain test pass covers it.",
+		)
+	}
 
 	parent := t.TempDir()
 	root, revision := committedFixture(t, filepath.Clean(filepath.Join("..", "..")))
