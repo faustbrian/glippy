@@ -153,6 +153,13 @@ lacks the context parameter, or has another name, such as `Run` or a
 declaring type, such as `postgres.Work.Exec`, or by the bare method name for
 an unnamed interface.
 
+Methods declared in Cassandra's gocql drivers
+(`github.com/gocql/gocql` and `github.com/apache/cassandra-gocql-driver/v2`)
+have the same shape, but their CQL scans as SELECT and would misfire rules
+about PostgreSQL semantics, so they are not sources. A variadic parameter
+whose element is a type parameter is not `...any` either, even when the type
+parameter is constrained by `any`.
+
 A wrapper's own body, which forwards its `sql` parameter to pgx, is not a
 constant and supplies nothing, so a query is never counted twice.
 query-in-loop keeps its own method table and does not recognize wrappers, so
