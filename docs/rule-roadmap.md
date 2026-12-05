@@ -599,7 +599,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
 | DEVELOP-6628 | `http-response-status-not-checked` | suspicious | admitted, see [record](research/http-response-status-not-checked-rule-admission-2026-12-05.md) |
-| DEVELOP-6628 | `http-response-body-not-drained` | restriction | admitted, see [record](research/http-response-body-not-drained-rule-admission-2026-12-05.md) |
+| DEVELOP-6628 | `http-response-body-not-drained` | none | rejected, see [record](research/http-response-body-not-drained-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 

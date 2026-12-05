@@ -231,7 +231,6 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewSQLTransactionNotCompletedRule(),
 		rules.NewSQLTransactionUsedAfterCompletionRule(),
 		rules.NewHTTPResponseStatusNotCheckedRule(),
-		rules.NewHTTPResponseBodyNotDrainedRule(),
 		rules.NewUncheckedRowsErrorRule(),
 		rules.NewUncheckedScannerErrorRule(),
 		rules.NewUncheckedCSVWriterErrorRule(),

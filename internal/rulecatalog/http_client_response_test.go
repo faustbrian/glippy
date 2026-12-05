@@ -146,17 +146,17 @@ func get(url string) ([]byte, error) {
 		},
 	)
 	wantMessages := []string{
-		"json.NewDecoder reads the response body before its status code is checked",
-		"xml.NewDecoder reads the response body before its status code is checked",
-		"bytes.Buffer.ReadFrom reads the response body before its status code is checked",
-		"io.Copy reads the response body before its status code is checked",
-		"io.ReadAll reads the response body before its status code is checked",
-		"io.ReadAll reads the response body before its status code is checked",
+		"json.NewDecoder reads a response body whose status code is never checked",
+		"xml.NewDecoder reads a response body whose status code is never checked",
+		"bytes.Buffer.ReadFrom reads a response body whose status code is never checked",
+		"io.Copy reads a response body whose status code is never checked",
+		"io.ReadAll reads a response body whose status code is never checked",
+		"io.ReadAll reads a response body whose status code is never checked",
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message != wantMessages[index] ||
 			diagnostic.Help !=
-				"check StatusCode before decoding, and handle error statuses separately" ||
+				"check StatusCode and handle error statuses before trusting the body" ||
 			len(diagnostic.Fixes) != 0 {
 			t.Fatalf(
 				"http-response-status-not-checked diagnostic[%d] = %#v",
@@ -241,6 +241,61 @@ func deferred(client *http.Client, request *http.Request) error {
 	defer io.ReadAll(response.Body)
 	return response.Body.Close()
 }
+
+func readThenCheck(client *http.Client, request *http.Request) ([]byte, error) {
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(response.Body)
+	if err != nil {
+		return nil, err
+	}
+	if response.StatusCode != http.StatusOK {
+		return nil, errors.New(string(data))
+	}
+	return data, nil
+}
+
+func decodeThenCheck(client *http.Client, request *http.Request, target any) error {
+	response, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if err := json.NewDecoder(response.Body).Decode(target); err != nil || response.StatusCode >= 400 {
+		return errors.New("request failed")
+	}
+	return nil
+}
+
+type passThrough struct{ base http.RoundTripper }
+
+func (t passThrough) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := t.base.RoundTrip(request)
+	if err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(response.Body)
+	if err != nil {
+		return nil, err
+	}
+	_ = data
+	return response, nil
+}
+
+type wrapper struct{}
+
+func (wrapper) Do(*http.Request) (*http.Response, error) { return nil, nil }
+
+func concrete(client wrapper, request *http.Request) ([]byte, error) {
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(response.Body)
+}
 `
 	result := runHTTPClientResponse(
 		t,
@@ -254,179 +309,6 @@ func deferred(client *http.Client, request *http.Request) error {
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf(
 				"http-response-status-not-checked negative result = %#v",
-				file.Diagnostics,
-			)
-		}
-	}
-}
-
-func TestHTTPResponseBodyNotDrainedReportsUnreadBodies(t *testing.T) {
-	t.Parallel()
-
-	input := `package sample
-
-import (
-	"encoding/json"
-	"errors"
-	"net/http"
-)
-
-func deferred(client *http.Client, request *http.Request, target any) error {
-	response, err := client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return errors.New(response.Status)
-	}
-	return json.NewDecoder(response.Body).Decode(target)
-}
-
-func explicit(client *http.Client, request *http.Request) error {
-	response, err := client.Do(request)
-	if err != nil {
-		return err
-	}
-	if response.StatusCode == http.StatusNoContent {
-		return response.Body.Close()
-	}
-	_ = json.NewDecoder(response.Body).Decode(new(any))
-	return response.Body.Close()
-}
-
-func head(client *http.Client, url string) (int, error) {
-	response, err := client.Head(url)
-	if err != nil {
-		return 0, err
-	}
-	defer response.Body.Close()
-	return response.StatusCode, nil
-}
-`
-	result := runHTTPClientResponse(
-		t,
-		"http-response-body-not-drained",
-		map[string]string{"sample.go": input},
-	)
-	assertRuleRanges(
-		t,
-		input,
-		result,
-		"http-response-body-not-drained",
-		"http-response-body-not-drained",
-		[]string{
-			"return errors.New(response.Status)",
-			"response.Body.Close()",
-			"return response.StatusCode, nil",
-		},
-	)
-	deferredMessage := "this return runs the deferred Body.Close on a body that was never read, so its connection is not reused"
-	wantMessages := []string{
-		deferredMessage,
-		"the response body is closed without being read, so its connection is not reused",
-		deferredMessage,
-	}
-	for index, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.Message != wantMessages[index] ||
-			diagnostic.Help !=
-				"drain the body with io.Copy(io.Discard, io.LimitReader(body, limit)) before closing it" ||
-			len(diagnostic.Fixes) != 0 {
-			t.Fatalf(
-				"http-response-body-not-drained diagnostic[%d] = %#v",
-				index,
-				diagnostic,
-			)
-		}
-	}
-}
-
-func TestHTTPResponseBodyNotDrainedIgnoresReadBodies(t *testing.T) {
-	t.Parallel()
-
-	input := `package sample
-
-import (
-	"encoding/json"
-	"errors"
-	"io"
-	"net/http"
-)
-
-func drained(client *http.Client, request *http.Request) error {
-	response, err := client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
-		return errors.New(response.Status)
-	}
-	return json.NewDecoder(response.Body).Decode(new(any))
-}
-
-func deferredDrain(client *http.Client, request *http.Request) error {
-	response, err := client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	defer drain(response.Body)
-	if response.StatusCode != http.StatusOK {
-		return errors.New(response.Status)
-	}
-	return nil
-}
-
-func drain(io.Reader) {}
-
-func handedOff(client *http.Client, request *http.Request) error {
-	response, err := client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	return inspect(response)
-}
-
-func inspect(*http.Response) error { return nil }
-
-func read(client *http.Client, request *http.Request) ([]byte, error) {
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	data, err := io.ReadAll(response.Body)
-	closeErr := response.Body.Close()
-	return data, errors.Join(err, closeErr)
-}
-
-func nilBody(client *http.Client, request *http.Request) error {
-	response, err := client.Do(request)
-	if err != nil {
-		return err
-	}
-	if response.Body == nil {
-		return nil
-	}
-	defer response.Body.Close()
-	_, err = io.ReadAll(response.Body)
-	return err
-}
-`
-	result := runHTTPClientResponse(
-		t,
-		"http-response-body-not-drained",
-		map[string]string{"sample.go": input, "sample_test.go": httpClientResponseTestFile},
-	)
-	if len(result.Files) != 2 {
-		t.Fatalf("loaded %d files, want the source and test files", len(result.Files))
-	}
-	for _, file := range result.Files {
-		if len(file.Diagnostics) != 0 {
-			t.Fatalf(
-				"http-response-body-not-drained negative result = %#v",
 				file.Diagnostics,
 			)
 		}

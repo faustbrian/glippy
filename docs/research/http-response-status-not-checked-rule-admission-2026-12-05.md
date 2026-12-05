@@ -18,28 +18,33 @@ None looks at the status code.
 
 ## Contract
 
-The rule `http-response-status-not-checked` tracks a response from any call
-that returns an `*http.Response` and an `error`, such as `http.Client.Do` or
-the `Do` method of a client interface, followed directly by a returning
-`err != nil` guard. It reports `json.NewDecoder`, `xml.NewDecoder`,
-`io.ReadAll`, `ioutil.ReadAll`, `bytes.Buffer.ReadFrom`, and `io.Copy` or
-`io.CopyBuffer` to anything but `io.Discard`, applied to the response's
-`Body` on a control-flow path where the function has not read `StatusCode`
-or `Status` and has not passed the response to another function.
+The rule `http-response-status-not-checked` tracks a response from a
+`net/http` function or method, such as `http.Client.Do` or `http.Get`, or
+from a method named `Do` or `RoundTrip` of an interface, such as an injected
+doer, followed directly by a returning `err != nil` guard. It reports
+`json.NewDecoder`, `xml.NewDecoder`, `io.ReadAll`, `ioutil.ReadAll`,
+`bytes.Buffer.ReadFrom`, and `io.Copy` or `io.CopyBuffer` to anything but
+`io.Discard`, applied to the response's `Body`, when the function never reads
+`StatusCode` or `Status` and never lets the response escape, before or after
+the read, outside defer and go statements.
 
 ## Decisions
 
-- Any read of `StatusCode` or `Status` counts as a check, whatever is done
-  with it; the rule does not try to prove that error statuses are rejected.
-- Helpers. Passing the response itself to a function counts as a check,
-  because the helper may validate it, such as an `expectOK(response)`. A
-  decode helper that receives only the `Body` is not treated as a read, so
-  the rule needs no configured helper list and stays quiet about helpers it
-  cannot see into.
-- Responses from client interfaces are tracked, not only `http.Client`, since
-  our carrier clients call `Do` through an injected doer.
-- Reads in deferred calls, goroutines and nested function literals are not
-  reported, and draining into `io.Discard` is not a read.
+- The premise is a body read in a function where the status is never read.
+  Reading the body first and checking the status afterwards is correct, for
+  example to include the error body in the returned error, so any status
+  read in the function counts as a check, and so does one in the same
+  expression as the read.
+- Escapes. Returning the response, passing it to a function or storing it
+  counts as a check, because another function may check it; this keeps
+  pass-through `RoundTripper`s that read and re-wrap the body quiet. A decode
+  helper that receives only the `Body` is not a check.
+- Tracked calls. Only `net/http` callees and interface methods named `Do` or
+  `RoundTrip` are tracked. Methods of concrete wrapper types, such as a
+  `go-http-client` client that turns error statuses into errors before it
+  returns, are not, because the wrapper may already check the status.
+- Reads in defer and go statements are not reported, and draining into
+  `io.Discard` is not a read.
 - Test files are excluded; tests decode responses from servers they control.
 
 ## Sources
@@ -60,25 +65,34 @@ response, and `io.ReadAll` on an `http.Get` response.
 
 Near misses: a decoder after a `StatusCode` check, `io.ReadAll` after a switch
 on `Status`, a read after the response was passed to a checking helper, a
-drain into `io.Discard`, an unguarded acquisition, a read in a deferred
-call, and reads in a `_test.go` file.
+read followed by a `StatusCode` check, a decode in the same condition as a
+status check, a pass-through `RoundTripper` that reads the body and returns
+the response, a concrete wrapper type's `Do`, a drain into `io.Discard`, an
+unguarded acquisition, a read in a deferred call, and reads in a `_test.go`
+file.
 
 ## False-Positive Boundary
 
 A report is wrong when the status is checked somewhere the rule does not
-follow, such as a transport or client wrapper that turns error statuses into
-errors before the response is returned. Our `go-http-client` can do that, so
-a project whose clients always go through such a wrapper can leave the rule
-off; this is why it is a suspicious rule, not a correctness one.
+follow, such as an interface's implementation that turns error statuses into
+errors before the response is returned. Calls on concrete wrapper types are
+not tracked for that reason, but a wrapper used through an interface named
+`Do` still is; this is why it is a suspicious rule, not a correctness one.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 12 modules in the application monorepo and the 139
-golib modules found no reports: our clients check the status before reading,
-usually directly after the error check. The rule is preventive. Three golib
-modules reported load errors in that checkout because of in-progress
-cross-module changes: `go-identity/oauth`, `go-identity/reference` and
-`go-passkey`. The flow runs only in functions that acquire a response.
+A read-only run over all 12 modules in the application monorepo and all 256
+golib modules, at any depth, found no reports: our clients check the status,
+usually directly after the error check. The rule is preventive.
+
+Eight modules reported load errors in that checkout because of in-progress
+cross-module changes. In `go-identity/oauth`, `go-identity/http/scim`,
+`go-identity/http/session`, `go-identity/risk/postgres` and `go-passkey` only
+the test package failed, so production code was analyzed.
+`go-identity/reference` loads with `GOWORK=off` and reports nothing.
+`go-identity/apikey/postgres` and
+`go-library-tools/release/compatibility-consumer` did not load; neither makes
+outbound HTTP calls outside tests.
 
 ## Preset
 

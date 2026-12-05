@@ -12,17 +12,10 @@ import (
 
 type httpResponseStatusNotCheckedRule struct{}
 
-type httpResponseBodyNotDrainedRule struct{}
-
 type clientResponse struct {
 	identifier *ast.Ident
 	object types.Object
 	entry *cfg.Block
-}
-
-type clientResponseState struct {
-	open *bool
-	deferredClose *bool
 }
 
 // NewHTTPResponseStatusNotCheckedRule constructs the rule for response
@@ -31,26 +24,20 @@ func NewHTTPResponseStatusNotCheckedRule() Rule {
 	return httpResponseStatusNotCheckedRule{}
 }
 
-// NewHTTPResponseBodyNotDrainedRule constructs the rule for response bodies
-// closed without being read.
-func NewHTTPResponseBodyNotDrainedRule() Rule {
-	return httpResponseBodyNotDrainedRule{}
-}
-
 func (httpResponseStatusNotCheckedRule) Metadata() Metadata {
 	return Metadata{
 		ID: "http-response-status-not-checked",
-		Summary: "detects HTTP response bodies decoded or read before the status code is checked",
-		Documentation: "An HTTP client call returns a response for every status the server sends, including 4xx and 5xx errors. Decoding the body without looking at StatusCode or Status first treats an error page as success: JSON decodes into zero values, or fails with a parse error that hides the server's real answer. The rule follows a response from a call that returns an *http.Response and an error, checked with a returning err != nil guard, and reports a JSON or XML decoder, io.ReadAll, bytes.Buffer.ReadFrom or io.Copy on its Body on a path where neither StatusCode nor Status has been read and the response has not been passed to another function.",
+		Summary: "detects HTTP response bodies read in a function that never checks the status code",
+		Documentation: "An HTTP client call returns a response for every status the server sends, including 4xx and 5xx errors. Decoding or reading the body without ever looking at StatusCode or Status treats an error page as success: JSON decodes into zero values, or fails with a parse error that hides the server's real answer. The rule follows a response from a net/http call, or from a Do or RoundTrip method of an interface such as an injected doer, checked with a returning err != nil guard, and reports a JSON or XML decoder, io.ReadAll, bytes.Buffer.ReadFrom or io.Copy on its Body when the function never reads StatusCode or Status and never lets the response escape, before or after the read.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireControlFlow,
 		Categories: []Category{CategorySuspicious, CategoryCorrectness},
 		KnownLimitations: []string{
-			"Responses are tracked from any call that returns an *http.Response and an error, such as http.Client.Do or a Do method of a client interface, followed directly by a returning err != nil guard.",
-			"Reading StatusCode or Status anywhere on the path counts as a check, whatever is done with it, including in a condition that only some paths evaluate. Draining the body into io.Discard is not a read. Passing the response to another function also counts, because the function may check it; decode helpers that receive only the Body are not treated as reads.",
-			"A read in a deferred call, a goroutine or a nested function literal is not reported.",
+			"Responses are tracked from net/http functions and methods, such as http.Client.Do and http.Get, and from methods named Do or RoundTrip of an interface, followed directly by a returning err != nil guard. Methods of concrete wrapper types, such as a go-http-client client that turns error statuses into errors itself, are not tracked.",
+			"Any read of StatusCode or Status in the function outside defer and go statements counts as a check, whether it comes before or after the body read and whatever is done with it, so code that reads the body first and checks the status afterwards is not reported. Returning the response, passing it to a function or storing it counts too, which keeps pass-through RoundTrippers quiet.",
+			"Draining the body into io.Discard is not a read, and reads in defer and go statements are not reported.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -63,81 +50,32 @@ func (httpResponseStatusNotCheckedRule) Metadata() Metadata {
 	}
 }
 
-func (httpResponseBodyNotDrainedRule) Metadata() Metadata {
-	return Metadata{
-		ID: "http-response-body-not-drained",
-		Summary: "detects HTTP response bodies closed without being read",
-		Documentation: "The HTTP transport reuses a connection only when the previous response body was read to the end before it was closed. Closing a body that was never read, typically on an early return after a bad status, makes the transport discard the connection, so under load every such request opens a new TCP and TLS connection. The rule follows a response from a call that returns an *http.Response and an error, checked with a returning err != nil guard, and reports an explicit Body.Close, or a return that runs a deferred Body.Close, on a path where the body has not been read, drained or passed to another function.",
-		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetRestriction},
-		MinimumGoVersion: "1.25",
-		Requirement: RequireControlFlow,
-		Categories: []Category{CategoryPerformance},
-		KnownLimitations: []string{
-			"Any use of the Body other than Close counts as reading it, including a decoder that stops before the end and a deferred call that drains it, whatever the order of the deferred calls; only a body never touched before it is closed is reported.",
-			"Passing the response to another function counts as reading the body, because the function may drain it.",
-			"Paths are joined, so a deferred Close registered on one path and an unread body on another can be reported together at a return they share.",
-			"It is a restriction rule because closing an unread body is correct, only slower, and an error path that runs rarely does not need the connection.",
-			"Test files, generated files and packages with type errors are excluded.",
-		},
-		Examples: []Example{
-			{
-				Title: "Drain the body before returning",
-				Incorrect: "response, err := client.Do(request)\nif err != nil { return err }\ndefer response.Body.Close()\nif response.StatusCode != http.StatusOK { return errStatus }",
-				Correct: "response, err := client.Do(request)\nif err != nil { return err }\ndefer response.Body.Close()\nif response.StatusCode != http.StatusOK {\n\t_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))\n\treturn errStatus\n}",
-			},
-		},
-	}
-}
-
 func (httpResponseStatusNotCheckedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding, error) {
-	responses, ok := clientResponses(ctx, "http-response-status-not-checked")
+	responses, ok := clientResponses(ctx)
 	if !ok {
 		return nil, fmt.Errorf(
 			"http-response-status-not-checked requires a complete control-flow context",
 		)
 	}
+	info := ctx.Info()
 	reported := make(map[ast.Node]string)
 	for _, response := range responses {
-		complete := runClientResponseFlow(
-			ctx,
-			response,
-			func(state clientResponseState, node ast.Node, record bool) {
-				if !*state.open {
+		if responseStatusUsedAnywhere(info, ctx.Body(), response.object) {
+			continue
+		}
+		inspectOutsideDeferAndGo(
+			ctx.Body(),
+			func(node ast.Node) {
+				call, _ := node.(*ast.CallExpr)
+				if call == nil {
 					return
 				}
-				if _, deferred := node.(*ast.DeferStmt); deferred {
-					return
-				}
-				if _, asynchronous := node.(*ast.GoStmt); asynchronous {
-					return
-				}
-				for _, call := range orderedCalls(node) {
-					if *state.open {
-						if body, sink := responseBodyConsumer(
-							ctx.Info(),
-							call,
-						);
-							body != nil &&
-								responseBodyOf(
-									ctx.Info(),
-									body,
-									response.object,
-								) {
-							if record {
-								reported[call] = sink
-							}
-						}
-					}
-				}
-				if responseStatusUsed(ctx.Info(), node, response.object) {
-					*state.open = false
+				if body, sink := responseBodyConsumer(info, call);
+					body != nil && responseBodyOf(info, body, response.object) {
+					reported[call] = sink
 				}
 			},
 		)
-		if !complete {
-			return nil, nil
-		}
 	}
 	return clientResponseFindings(
 		ctx,
@@ -146,94 +84,74 @@ func (httpResponseStatusNotCheckedRule) RunControlFlow(ctx *ControlFlowContext) 
 			return Finding{
 				MessageKey: "http-response-status-not-checked",
 				Message: fmt.Sprintf(
-					"%s reads the response body before its status code is checked",
+					"%s reads a response body whose status code is never checked",
 					sink,
 				),
-				Help: "check StatusCode before decoding, and handle error statuses separately",
+				Help: "check StatusCode and handle error statuses before trusting the body",
 			}
 		},
 	)
 }
 
-func (httpResponseBodyNotDrainedRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding, error) {
-	responses, ok := clientResponses(ctx, "http-response-body-not-drained")
-	if !ok {
-		return nil, fmt.Errorf(
-			"http-response-body-not-drained requires a complete control-flow context",
-		)
-	}
-	reported := make(map[ast.Node]string)
-	for _, response := range responses {
-		complete := runClientResponseFlow(
-			ctx,
-			response,
-			func(state clientResponseState, node ast.Node, record bool) {
-				if !*state.open {
-					return
-				}
-				if responseBodyRead(ctx.Info(), node, response.object) {
-					*state.open = false
-					return
-				}
-				_, deferred := node.(*ast.DeferStmt)
-				for _, call := range orderedCalls(node) {
-					if !responseBodyCloseCall(
-						ctx.Info(),
-						call,
-						response.object,
-					) {
-						continue
-					}
-					if deferred {
-						*state.deferredClose = true
-					} else if _, asynchronous := node.(*ast.GoStmt);
-						!asynchronous {
-						if record {
-							reported[call] = "explicit"
-						}
-						*state.open = false
-						return
-					}
-				}
-				if deferredStatement, ok := node.(*ast.DeferStmt);
-					ok &&
-						responseBodyCloseCall(
-							ctx.Info(),
-							deferredStatement.Call,
-							response.object,
-						) {
-					*state.deferredClose = true
-				}
-				if _, returns := node.(*ast.ReturnStmt);
-					returns && *state.deferredClose && record {
-					reported[node] = "deferred"
-				}
-			},
-		)
-		if !complete {
-			return nil, nil
-		}
-	}
-	return clientResponseFindings(
-		ctx,
-		reported,
-		func(kind string) Finding {
-			message := "the response body is closed without being read, so its connection is not reused"
-			if kind == "deferred" {
-				message = "this return runs the deferred Body.Close on a body that was never read, so its connection is not reused"
+// inspectOutsideDeferAndGo visits every node of the body except those in
+// defer and go statements.
+func inspectOutsideDeferAndGo(body *ast.BlockStmt, visit func(ast.Node)) {
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node.(type) {
+			case *ast.DeferStmt, *ast.GoStmt:
+				return false
+			case nil:
+				return true
 			}
-			return Finding{
-				MessageKey: "http-response-body-not-drained",
-				Message: message,
-				Help: "drain the body with io.Copy(io.Discard, io.LimitReader(body, limit)) before closing it",
-			}
+			visit(node)
+			return true
 		},
 	)
+}
+
+// responseStatusUsedAnywhere reports whether the body, outside defer and go
+// statements, reads the response's StatusCode or Status or uses the
+// response other than through a field, such as returning it or passing it
+// to a function.
+func responseStatusUsedAnywhere(info *types.Info, body *ast.BlockStmt, response types.Object) bool {
+	used := false
+	var stack []ast.Node
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if used {
+				return false
+			}
+			if node == nil {
+				stack = stack[:len(stack) - 1]
+				return true
+			}
+			switch node.(type) {
+			case *ast.DeferStmt, *ast.GoStmt:
+				return false
+			}
+			stack = append(stack, node)
+			identifier, ok := node.(*ast.Ident)
+			if !ok || info.Uses[identifier] != response {
+				return true
+			}
+			selector, isSelector := stack[len(stack) - 2].(*ast.SelectorExpr)
+			if !isSelector || selector.X != identifier {
+				used = true
+				return false
+			}
+			used = selector.Sel.Name == "StatusCode" || selector.Sel.Name == "Status"
+			return !used
+		},
+	)
+	return used
 }
 
 // clientResponses validates the context and returns the responses the
 // function acquires. It reports false for an incomplete context.
-func clientResponses(ctx *ControlFlowContext, ruleID string) ([]clientResponse, bool) {
+func clientResponses(ctx *ControlFlowContext) ([]clientResponse, bool) {
 	if ctx == nil ||
 		ctx.Body() == nil ||
 		ctx.Graph() == nil ||
@@ -279,6 +197,9 @@ func clientResponses(ctx *ControlFlowContext, ruleID string) ([]clientResponse, 
 					failure.Name == "_" {
 					continue
 				}
+				if !trackedResponseCall(info, acquisition.call) {
+					continue
+				}
 				results, _ := info.TypeOf(acquisition.call).(*types.Tuple)
 				object := info.ObjectOf(response)
 				guard, _ := block.List[index + 1].(*ast.IfStmt)
@@ -315,83 +236,6 @@ func clientResponses(ctx *ControlFlowContext, ruleID string) ([]clientResponse, 
 	return result, true
 }
 
-// runClientResponseFlow runs a may-flow over the graph from the response's
-// entry block, then replays every reached block with record set.
-func runClientResponseFlow(
-	ctx *ControlFlowContext,
-	response clientResponse,
-	step func(clientResponseState, ast.Node, bool),
-) bool {
-	transfer := func(record bool) func(clientResponseState, ast.Node) bool {
-		return func(state clientResponseState, node ast.Node) bool {
-			if *state.open &&
-				assignmentReplacesObject(
-					ctx.Info(),
-					node,
-					response.object,
-					ctx.ReturnAliasesArgument,
-				) {
-				*state.open = false
-				return true
-			}
-			step(state, node, record)
-			return true
-		}
-	}
-	clone := func(state clientResponseState) clientResponseState {
-		open, deferredClose := *state.open, *state.deferredClose
-		return clientResponseState{open: &open, deferredClose: &deferredClose}
-	}
-	changeBound := len(ctx.Graph().Blocks) * 8
-	if changeBound <= 0 || changeBound > maxStateTransitionChanges {
-		changeBound = maxStateTransitionChanges
-	}
-	open, deferredClose := true, false
-	snapshot, complete := runStateTransitions(
-		ctx.Graph(),
-		stateTransitionModel[clientResponseState]{
-			Initial: clientResponseState{open: &open, deferredClose: &deferredClose},
-			Entry: response.entry,
-			Clone: clone,
-			Merge: func(
-				existing *clientResponseState,
-				incoming clientResponseState,
-			) bool {
-				changed := false
-				if *incoming.open && !*existing.open {
-					*existing.open = true
-					changed = true
-				}
-				if *incoming.deferredClose && !*existing.deferredClose {
-					*existing.deferredClose = true
-					changed = true
-				}
-				return changed
-			},
-			Transfer: transfer(false),
-			MaxChanges: changeBound,
-		},
-	)
-	if !complete {
-		return false
-	}
-	replay := transfer(true)
-	for _, block := range ctx.Graph().Blocks {
-		if block == nil ||
-			!block.Live ||
-			block.Index < 0 ||
-			int(block.Index) >= len(snapshot.entries) ||
-			!snapshot.present[block.Index] {
-			continue
-		}
-		state := clone(snapshot.entries[block.Index])
-		for _, node := range block.Nodes {
-			replay(state, node)
-		}
-	}
-	return true
-}
-
 func clientResponseFindings(
 	ctx *ControlFlowContext,
 	reported map[ast.Node]string,
@@ -418,17 +262,6 @@ func clientResponseFindings(
 		findings = append(findings, finding)
 	}
 	return findings, nil
-}
-
-func orderedCalls(node ast.Node) []*ast.CallExpr {
-	calls := callsInLockNode(node)
-	sort.Slice(
-		calls,
-		func(left, right int) bool {
-			return calls[left].End() < calls[right].End()
-		},
-	)
-	return calls
 }
 
 // responseBodyConsumer returns the reader a call reads as a whole and the
@@ -487,99 +320,36 @@ func responseBodyOf(info *types.Info, expression ast.Expr, response types.Object
 		directObject(info, selector.X) == response
 }
 
-// responseStatusUsed reports whether a node reads the response's StatusCode
-// or Status, or uses the response other than through a field.
-func responseStatusUsed(info *types.Info, node ast.Node, response types.Object) bool {
-	used := false
-	var stack []ast.Node
-	ast.Inspect(
-		node,
-		func(current ast.Node) bool {
-			if current == nil {
-				stack = stack[:len(stack) - 1]
-				return true
-			}
-			if literal, nested := current.(*ast.FuncLit); nested && literal != node {
-				return false
-			}
-			stack = append(stack, current)
-			identifier, ok := current.(*ast.Ident)
-			if !ok || info.ObjectOf(identifier) != response || used {
-				return !used
-			}
-			if len(stack) < 2 {
-				used = true
-				return false
-			}
-			selector, isSelector := stack[len(stack) - 2].(*ast.SelectorExpr)
-			if !isSelector || selector.X != identifier {
-				used = true
-				return false
-			}
-			used = selector.Sel.Name == "StatusCode" || selector.Sel.Name == "Status"
-			return !used
-		},
-	)
-	return used
-}
-
-// responseBodyRead reports whether a node uses the response's Body other
-// than to close it, or uses the response other than through a field.
-func responseBodyRead(info *types.Info, node ast.Node, response types.Object) bool {
-	read := false
-	var stack []ast.Node
-	ast.Inspect(
-		node,
-		func(current ast.Node) bool {
-			if current == nil {
-				stack = stack[:len(stack) - 1]
-				return true
-			}
-			if literal, nested := current.(*ast.FuncLit); nested && literal != node {
-				return false
-			}
-			stack = append(stack, current)
-			identifier, ok := current.(*ast.Ident)
-			if !ok || info.ObjectOf(identifier) != response || read {
-				return !read
-			}
-			if len(stack) < 2 {
-				read = true
-				return false
-			}
-			selector, isSelector := stack[len(stack) - 2].(*ast.SelectorExpr)
-			if !isSelector || selector.X != identifier {
-				read = true
-				return false
-			}
-			if selector.Sel.Name != "Body" {
-				return true
-			}
-			if len(stack) >= 4 {
-				if method, ok := stack[len(stack) - 3].(*ast.SelectorExpr);
-					ok && method.X == selector && method.Sel.Name == "Close" {
-					if call, ok := stack[len(stack) - 4].(*ast.CallExpr);
-						ok && call.Fun == method {
-						return true
-					}
-				}
-			}
-			if len(stack) >= 3 {
-				if comparison, ok := stack[len(stack) - 3].(*ast.BinaryExpr);
-					ok &&
-						(comparison.X == selector ||
-							comparison.Y == selector) {
-					return true
-				}
-			}
-			read = true
-			return false
-		},
-	)
-	return read
-}
-
 func responsePointer(type_ types.Type) bool {
 	_, pointer := types.Unalias(type_).(*types.Pointer)
 	return pointer
+}
+
+// trackedResponseCall reports whether a call is a net/http function or
+// method, or a method named Do or RoundTrip of an interface, such as a doer
+// a client is given. Methods of concrete wrapper types are not tracked,
+// because a wrapper may check the status itself.
+func trackedResponseCall(info *types.Info, call *ast.CallExpr) bool {
+	var function *types.Func
+	var receiver types.Type
+	switch callee := ast.Unparen(call.Fun).(type) {
+	case *ast.SelectorExpr:
+		function, _ = info.ObjectOf(callee.Sel).(*types.Func)
+		if selection := info.Selections[callee]; selection != nil {
+			receiver = selection.Recv()
+		}
+	case *ast.Ident:
+		function, _ = info.ObjectOf(callee).(*types.Func)
+	}
+	if function == nil {
+		return false
+	}
+	if function.Pkg() != nil && function.Pkg().Path() == netHTTPPackagePath {
+		return true
+	}
+	if receiver == nil || (function.Name() != "Do" && function.Name() != "RoundTrip") {
+		return false
+	}
+	_, isInterface := types.Unalias(receiver).Underlying().(*types.Interface)
+	return isInterface
 }
