@@ -45,13 +45,20 @@ It walks every function and function literal in source order:
 - `Lock` or `RLock` marks a mutex held, and a non-deferred `Unlock` or
   `RUnlock` releases it;
 - the held set is saved before each branch and restored after a branch
-  that ends in `return`, `panic`, `break`, `continue` or `goto`;
+  that ends in `return`, `panic`, `continue` or `goto`;
+- a `break` records the held set it leaves with. A loop, switch or select
+  is left holding only the mutexes held at every exit: each break that
+  targets it, labeled or not, each clause that falls out, and the loop
+  condition or a switch without a default. A `for {}` without a break never
+  falls out;
 - a function started by `go` does not run under the caller's locks;
 - `TryLock` is not tracked, because it cannot wait.
 
 It records an edge from every held mutex to each newly locked one, and from
 every held mutex to each mutex that a directly called function or method of
-the package locks itself. When both A→B and B→A exist in the package, it
+the package locks itself. A callee that first unlocks one of the caller's
+mutexes, as an unlock-and-notify helper does, takes its own locks without
+holding that one, so that pair gets no edge. When both A→B and B→A exist in the package, it
 reports every site of both edges. The opposite site is linked as related
 information in the same file, and named by file and line in another.
 
@@ -66,11 +73,16 @@ Each has a fixture and does not report:
   third lock in opposite orders, including fields of a generic `SafeMap`;
 - a lock held in a branch that returns before the second lock;
 - a callee started with `go` while a lock is held;
-- an inversion that starts with `TryLock`.
+- an inversion that starts with `TryLock`;
+- a lock released before a `break`, a labeled `break` out of nested loops,
+  or a `break` from a switch clause, followed by a second lock;
+- a `publish` that calls an `unlockAndNotify` helper releasing the lock
+  before taking another.
 
 The positive fixtures cover named, embedded, read-write and package-level
 mutexes, an inversion through a call, one inside a function literal, and a
-lock deferred in a branch that falls through.
+lock deferred in a branch that falls through. A test asserts that each
+finding links the opposite site.
 
 ## False-Positive Boundary
 
@@ -79,7 +91,7 @@ Code that runs one path only before any goroutine starts, or only under a
 third lock, can't deadlock, and needs a reasoned suppression. Calls are
 followed one level deep. A callee that releases a lock its caller holds, or
 releases and re-locks it, is not modeled, so its own locks still count as
-taken under the caller's.
+taken under the caller's, except for a mutex it releases first.
 
 ## Preset
 
@@ -88,12 +100,10 @@ A deadlock is a correctness defect, but adding a rule to the default
 [compatibility policy](../compatibility-policy.md). The rule is admitted to
 the opt-in `suspicious` preset with the correctness category.
 
-The corpus has no reviewed real occurrence. The rule is admitted anyway
-because two orders of the same pair of locks in one package is the
-deadlock's precondition by definition, and the identity and branch model
-keep it to orders the code really takes. The
-[roadmap](../rule-roadmap.md) asks for that reason when no occurrence
-exists.
+The corpus has no reviewed real occurrence. As with [`timer-channel-len`](timer-channel-len-rule-admission-2026-12-04.md),
+the rule is admitted as preventive: two orders of the same pair of locks in
+one package is the deadlock's precondition by definition, and the identity,
+branch and break model keep it to orders the code really takes.
 
 ## Tier, Generated Files, Versions, And Suppressions
 

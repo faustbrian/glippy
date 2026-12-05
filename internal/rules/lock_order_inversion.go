@@ -53,6 +53,11 @@ type lockOrderSite struct {
 	function string
 }
 
+type lockOrderAcquisition struct {
+	lock heldLock
+	releasedBefore map[string]bool
+}
+
 type lockOrderFunction struct {
 	file PackageFile
 	name string
@@ -99,14 +104,31 @@ func (lockOrderInversionRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 			},
 		)
 	}
-	// The locks each declared function takes itself, for one level of calls.
-	direct := make(map[*ast.FuncDecl][]heldLock)
+	// The locks each declared function takes itself, for one level of calls,
+	// with the caller's mutexes it releases before taking each one.
+	direct := make(map[*ast.FuncDecl][]lockOrderAcquisition)
 	for _, declaration := range declarations {
-		acquired := make([]heldLock, 0)
+		acquired := make([]lockOrderAcquisition, 0)
+		released := make(map[string]bool)
 		lockWalker{
 			info: info,
 			acquire: func(lock heldLock, _ *ast.CallExpr, _ []heldLock) {
-				acquired = holdLock(acquired, lock)
+				before := make(map[string]bool, len(released))
+				for key := range released {
+					before[key] = true
+				}
+				acquired = append(
+					acquired,
+					lockOrderAcquisition{lock: lock, releasedBefore: before},
+				)
+			},
+			release: func(lock heldLock, held []heldLock) {
+				for _, own := range held {
+					if own.key == lock.key {
+						return
+					}
+				}
+				released[lock.key] = true
 			},
 		}.walk(declaration.Body)
 		direct[declaration] = acquired
@@ -151,9 +173,15 @@ func (lockOrderInversionRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 				}
 				for _, inner := range direct[callee] {
 					for _, outer := range held {
+						// A callee that unlocks the caller's mutex first, as in
+						// an unlock-and-notify helper, takes its own lock
+						// without holding it.
+						if inner.releasedBefore[outer.key] {
+							continue
+						}
 						record(
 							outer,
-							inner,
+							inner.lock,
 							lockOrderSite{
 								function.file,
 								call,

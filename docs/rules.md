@@ -128,7 +128,6 @@ whole group. The `recommended` profile enables some of its rules.
 | [`invalid-time-parse-layout`](lint-rules.md#invalid-time-parse-layout) | `strict`, `pedantic` | none | detects constant time.Parse layouts that do not describe Go's reference time |
 | [`invalid-url`](lint-rules.md#invalid-url) | `strict`, `pedantic` | none | detects constant URLs that url.Parse rejects |
 | [`invalid-utf8-cutset`](lint-rules.md#invalid-utf8-cutset) | `strict`, `pedantic` | none | detects constant character sets passed to strings functions that are not valid UTF-8 |
-| [`leaked-guarded-state`](lint-rules.md#leaked-guarded-state) | `strict`, `pedantic` | none | detects methods that return a mutex-guarded slice or map field without copying it |
 | [`literal-division-truncates-to-zero`](lint-rules.md#literal-division-truncates-to-zero) | `strict`, `pedantic` | none | detects divisions of integer literals that truncate to zero |
 | [`lock-held-across-blocking-call`](lint-rules.md#lock-held-across-blocking-call) | `strict`, `pedantic` | none | detects known blocking calls made while a sync lock is held |
 | [`lock-not-released`](lint-rules.md#lock-not-released) | `strict`, `pedantic` | none | detects sync locks left held on a normally returning path |
@@ -315,6 +314,7 @@ rule by its ID in `[lint.rules]`.
 | [`direct-panic`](lint-rules.md#direct-panic) | none | none | forbids direct calls to the predeclared panic function |
 | [`exported-api-documentation`](lint-rules.md#exported-api-documentation) | none | none | requires documentation for exported API declarations |
 | [`goroutine-without-recover`](lint-rules.md#goroutine-without-recover) | none | none | detects goroutines started without a deferred recover |
+| [`leaked-guarded-state`](lint-rules.md#leaked-guarded-state) | none | none | detects methods that return a mutex-guarded slice or map field without copying it |
 | [`missing-enum-map-key`](lint-rules.md#missing-enum-map-key) | none | none | detects map literals keyed by an enum that omit some members |
 | [`missing-enum-switch-case`](lint-rules.md#missing-enum-switch-case) | none | none | detects switch statements that do not name every member of an enum |
 | [`missing-sum-type-case`](lint-rules.md#missing-sum-type-case) | none | none | detects type switches that do not name every variant of a sealed sum type |

@@ -7441,7 +7441,7 @@ place under the lock, which is a data race the lock was meant to prevent. Return
 slices.Clone or maps.Clone, or keep the data behind methods that hold the lock.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `restriction`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `file`

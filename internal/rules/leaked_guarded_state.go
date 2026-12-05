@@ -20,7 +20,7 @@ func (leakedGuardedStateRule) Metadata() Metadata {
 		Summary: "detects methods that return a mutex-guarded slice or map field without copying it",
 		Documentation: "A method that locks its struct's mutex and then returns one of the struct's slice or map fields hands the caller the same backing array or map that the lock guards. The lock is released when the method returns, but the caller keeps reading or writing the data while other methods change it in place under the lock, which is a data race the lock was meant to prevent. Return a copy, such as slices.Clone or maps.Clone, or keep the data behind methods that hold the lock.",
 		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetSuspicious},
+		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		NodeInterests: []NodeKind{NodeFile},
@@ -80,15 +80,21 @@ func (leakedGuardedStateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 	// holding a mutex of the same receiver.
 	guarded := make(map[types.Object]heldLock)
 	for _, current := range methods {
+		replaced := make(map[types.Object]bool)
 		lockWalker{
 			info: info,
 			statement: func(statement ast.Stmt, held []heldLock) {
 				own := receiverLocks(held, current.receiver)
+				writes := leakedGuardedWrites(
+					info,
+					current.receiver,
+					statement,
+					replaced,
+				)
 				if len(own) == 0 {
 					return
 				}
-				for _, field := range
-					leakedGuardedWrites(info, current.receiver, statement) {
+				for _, field := range writes {
 					if _, found := guarded[fieldOrigin(field)]; !found {
 						guarded[fieldOrigin(field)] = own[len(own) - 1]
 					}
@@ -148,12 +154,17 @@ func (leakedGuardedStateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 // leakedGuardedMutexName names the mutex that guards a field when it is held,
 // and otherwise the most recently locked mutex of the receiver.
 func leakedGuardedMutexName(held []heldLock, guard heldLock) string {
+	chosen := held[len(held) - 1]
 	for _, lock := range held {
 		if lock.key == guard.key {
-			return lock.field.Name()
+			chosen = lock
 		}
 	}
-	return held[len(held) - 1].field.Name()
+	// An embedded mutex is locked through the value, so name the value.
+	if field, ok := chosen.field.(*types.Var); ok && field.Anonymous() {
+		return chosen.name
+	}
+	return chosen.field.Name()
 }
 
 // leakedGuardedInPlace lists functions that change a slice or map argument in
@@ -183,16 +194,26 @@ var leakedGuardedInPlace = map[string]bool{
 // an in-place library call, or a truncation such as f = f[:k]. Replacing the
 // whole field, appending, or initializing it lazily leaves an old slice or
 // map a caller holds unchanged, so those are not in-place writes.
-func leakedGuardedWrites(info *types.Info, receiver *types.Var, statement ast.Stmt) []*types.Var {
+func leakedGuardedWrites(
+	info *types.Info,
+	receiver *types.Var,
+	statement ast.Stmt,
+	replaced map[types.Object]bool,
+) []*types.Var {
 	fields := make([]*types.Var, 0)
+	// A write to a field the method already gave a new value, as in
+	// copy-on-write, changes the new array or map, not one a caller holds.
+	add := func(field *types.Var) {
+		if field != nil && !replaced[fieldOrigin(field)] {
+			fields = append(fields, field)
+		}
+	}
 	indexed := func(expression ast.Expr) {
 		index, ok := ast.Unparen(expression).(*ast.IndexExpr)
 		if !ok {
 			return
 		}
-		if field := leakedGuardedField(info, receiver, index.X); field != nil {
-			fields = append(fields, field)
-		}
+		add(leakedGuardedField(info, receiver, index.X))
 	}
 	mutatingCall := func(expression ast.Expr) {
 		call, ok := ast.Unparen(expression).(*ast.CallExpr)
@@ -217,9 +238,7 @@ func leakedGuardedWrites(info *types.Info, receiver *types.Var, statement ast.St
 			!leakedGuardedInPlace[name] {
 			return
 		}
-		if field := leakedGuardedField(info, receiver, call.Args[0]); field != nil {
-			fields = append(fields, field)
-		}
+		add(leakedGuardedField(info, receiver, call.Args[0]))
 	}
 	switch value := statement.(type) {
 	case *ast.AssignStmt:
@@ -231,13 +250,24 @@ func leakedGuardedWrites(info *types.Info, receiver *types.Var, statement ast.St
 			right := value.Rhs[index]
 			mutatingCall(right)
 			// f = f[:k] truncates in place: the old header still shows the
-			// elements beyond k, which later appends overwrite.
-			field := leakedGuardedField(info, receiver, target)
-			slice, ok := ast.Unparen(right).(*ast.SliceExpr)
-			if field != nil &&
-				ok &&
-				leakedGuardedField(info, receiver, slice.X) == field {
-				fields = append(fields, field)
+			// elements beyond k, which later appends overwrite. Any other
+			// assignment gives the field a new value.
+			selector, isField := ast.Unparen(target).(*ast.SelectorExpr)
+			if !isField {
+				continue
+			}
+			field := leakedGuardedField(info, receiver, selector)
+			if field == nil {
+				continue
+			}
+			switch {
+			case leakedGuardedTruncation(info, receiver, field, right):
+				add(field)
+			case leakedGuardedAppend(info, receiver, field, right):
+			// f = append(f, v) may keep the same array, so later
+			// in-place writes still reach a caller's slice.
+			default:
+				replaced[fieldOrigin(field)] = true
 			}
 		}
 	case *ast.IncDecStmt:
@@ -246,6 +276,50 @@ func leakedGuardedWrites(info *types.Info, receiver *types.Var, statement ast.St
 		mutatingCall(value.X)
 	}
 	return fields
+}
+
+// leakedGuardedAppend reports whether an expression appends to the field.
+func leakedGuardedAppend(
+	info *types.Info,
+	receiver *types.Var,
+	field *types.Var,
+	expression ast.Expr,
+) bool {
+	call, ok := ast.Unparen(expression).(*ast.CallExpr)
+	if !ok || len(call.Args) == 0 {
+		return false
+	}
+	identifier, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	builtin, _ := info.Uses[identifier].(*types.Builtin)
+	return builtin != nil &&
+		builtin.Name() == "append" &&
+		leakedGuardedField(info, receiver, call.Args[0]) == field
+}
+
+// leakedGuardedTruncation reports whether an expression is f[:k] or f[0:k] of
+// the field: a high bound, no max, and no low bound or a zero one. Dropping
+// leading elements, as a FIFO queue does, starts the slice at a new element
+// the old header no longer shows changes to.
+func leakedGuardedTruncation(
+	info *types.Info,
+	receiver *types.Var,
+	field *types.Var,
+	expression ast.Expr,
+) bool {
+	slice, ok := ast.Unparen(expression).(*ast.SliceExpr)
+	if !ok || slice.High == nil || slice.Max != nil || slice.Slice3 {
+		return false
+	}
+	if slice.Low != nil {
+		value := info.Types[slice.Low].Value
+		if value == nil || value.String() != "0" {
+			return false
+		}
+	}
+	return leakedGuardedField(info, receiver, slice.X) == field
 }
 
 // leakedGuardedField returns the receiver's slice or map field that a result

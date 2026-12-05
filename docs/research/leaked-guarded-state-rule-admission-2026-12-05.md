@@ -45,11 +45,15 @@ in place while holding one of those mutexes. In-place changes are:
 - an indexed assignment or increment, such as `f[i] = v` or `f[k]++`;
 - `delete`, `clear` or `copy` with the field first;
 - an in-place `slices`, `sort` or `maps` call, such as `slices.Sort(f)`;
-- a truncation such as `f = f[:k]`.
+- a truncation `f = f[:k]` or `f = f[0:k]`, with no max bound.
 
-Replacing the whole field (copy-on-write), appending, and lazy
-initialization are not in-place changes. A caller holding the old slice
-header or map keeps seeing the old data, so they don't race with it.
+Replacing the whole field, by copy-on-write, lazy initialization, a
+three-index slice or dropping leading elements as in `f = f[1:]`, is not
+an in-place change. A caller holding the old slice header or map keeps
+seeing the old data, so it doesn't race. An in-place write that follows
+such a replacement in the same method changes the new value, so it doesn't
+count either. Appending is neither: `f = append(f, v)` may keep the same
+array, so later in-place writes still count.
 
 The rule reports a return, while a receiver mutex is held, of a guarded
 slice or map field of the receiver, or of a slice expression of one. The
@@ -61,6 +65,9 @@ Each has a fixture and does not report:
 
 - a copy returned through `maps.Clone`;
 - a field only appended to, replaced copy-on-write, or initialized lazily;
+- a map cloned and then written by index in the same method;
+- a FIFO queue that drops its head with `f = f[1:]`;
+- a reload through a three-index slice;
 - a field changed in place only by a method in another file;
 - configuration nothing writes;
 - a return after an explicit unlock, or after a branch that locked,
@@ -81,17 +88,16 @@ leaks are missed.
 
 ## Preset
 
-A data race is a correctness defect, but adding a rule to the default
-`correctness` preset is an adoption-affecting change under the
-[compatibility policy](../compatibility-policy.md). The rule is admitted to
-the opt-in `suspicious` preset with the correctness category.
+The rule is admitted to the opt-in `restriction` preset with the
+correctness category. Review found copy-on-write and queue shapes that
+looked like in-place writes three times in a row. The guard model now
+excludes each one it knows, but whether a field is changed in place can
+depend on code the rule doesn't follow, so the rule is opt-in rather than
+a `suspicious` default.
 
-The corpus has no reviewed real occurrence. The rule is admitted anyway
-because, with guard writes limited to in-place changes, every finding hands
-out data that another method changes under the lock while the caller reads
-it without the lock: a race by construction, not a style preference. The
-[roadmap](../rule-roadmap.md) asks for that reason when no occurrence
-exists.
+The corpus has no reviewed real occurrence. As with [`timer-channel-len`](timer-channel-len-rule-admission-2026-12-04.md),
+the rule is admitted as preventive: a guarded field returned under its lock
+races by construction with the in-place writes that make it guarded.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
@@ -115,5 +121,6 @@ is preventive.
 
 ## Compatibility
 
-This is a new opt-in rule in the suspicious preset and does not change the
+This is a new opt-in rule in the restriction preset and does not change the
 default preset or any existing rule, so it is a minor change.
+

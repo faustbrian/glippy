@@ -31,12 +31,58 @@ type lockWalker struct {
 	call func(call *ast.CallExpr, held []heldLock)
 	// statement is called for each simple statement before its calls.
 	statement func(statement ast.Stmt, held []heldLock)
+	// release is called when a mutex is unlocked, held or not.
+	release func(lock heldLock, held []heldLock)
+	// breaks holds the break targets the walk is inside, innermost last.
+	breaks *[]lockBreakTarget
+}
+
+// lockBreakTarget is a for, range, switch, type switch or select statement a
+// break can leave, with the held sets at each break that targets it.
+type lockBreakTarget struct {
+	label string
+	held [][]heldLock
 }
 
 func (w lockWalker) walk(body *ast.BlockStmt) {
 	if body != nil {
+		w.breaks = &[]lockBreakTarget{}
 		w.block(body.List, nil)
 	}
+}
+
+// enter pushes a break target and returns a function that pops it and
+// returns the held sets its breaks recorded.
+func (w lockWalker) enter(label string) func() [][]heldLock {
+	*w.breaks = append(*w.breaks, lockBreakTarget{label: label})
+	return func() [][]heldLock {
+		targets := *w.breaks
+		top := targets[len(targets) - 1]
+		*w.breaks = targets[:len(targets) - 1]
+		return top.held
+	}
+}
+
+// intersectHeld keeps the mutexes held in every one of the sets.
+func intersectHeld(sets [][]heldLock) []heldLock {
+	if len(sets) == 0 {
+		return nil
+	}
+	result := make([]heldLock, 0, len(sets[0]))
+	for _, lock := range sets[0] {
+		everywhere := true
+		for _, other := range sets[1:] {
+			found := false
+			for _, candidate := range other {
+				found = found || candidate.key == lock.key
+			}
+			everywhere = everywhere && found
+		}
+		if everywhere {
+			result = append(result, lock)
+		}
+	}
+	return result
 }
 
 func (w lockWalker) block(statements []ast.Stmt, held []heldLock) ([]heldLock, bool) {
@@ -51,13 +97,17 @@ func (w lockWalker) block(statements []ast.Stmt, held []heldLock) ([]heldLock, b
 }
 
 func (w lockWalker) stmt(statement ast.Stmt, held []heldLock) ([]heldLock, bool) {
+	return w.labeled(statement, held, "")
+}
+
+func (w lockWalker) labeled(statement ast.Stmt, held []heldLock, label string) ([]heldLock, bool) {
 	switch value := statement.(type) {
 	case nil:
 		return held, false
 	case *ast.BlockStmt:
 		return w.block(value.List, held)
 	case *ast.LabeledStmt:
-		return w.stmt(value.Stmt, held)
+		return w.labeled(value.Stmt, held, value.Label.Name)
 	case *ast.IfStmt:
 		held, _ = w.stmt(value.Init, held)
 		held = w.expressions(held, value.Cond)
@@ -79,25 +129,35 @@ func (w lockWalker) stmt(statement ast.Stmt, held []heldLock) ([]heldLock, bool)
 	case *ast.SwitchStmt:
 		held, _ = w.stmt(value.Init, held)
 		held = w.expressions(held, value.Tag)
-		return w.clauses(value.Body, held), false
+		return w.clauses(value.Body, held, label, true)
 	case *ast.TypeSwitchStmt:
 		held, _ = w.stmt(value.Init, held)
 		held, _ = w.stmt(value.Assign, held)
-		return w.clauses(value.Body, held), false
+		return w.clauses(value.Body, held, label, true)
 	case *ast.SelectStmt:
-		return w.clauses(value.Body, held), false
+		return w.clauses(value.Body, held, label, false)
 	case *ast.ForStmt:
 		held, _ = w.stmt(value.Init, held)
 		held = w.expressions(held, value.Cond)
 		saved := cloneHeld(held)
+		leave := w.enter(label)
 		after, _ := w.block(value.Body.List, cloneHeld(saved))
 		w.stmt(value.Post, after)
-		return saved, false
+		exits := leave()
+		if value.Cond != nil {
+			exits = append(exits, saved)
+		}
+		if len(exits) == 0 {
+			// An endless loop without a break never falls out.
+			return saved, true
+		}
+		return intersectHeld(exits), false
 	case *ast.RangeStmt:
 		held = w.expressions(held, value.X)
 		saved := cloneHeld(held)
+		leave := w.enter(label)
 		w.block(value.Body.List, cloneHeld(saved))
-		return saved, false
+		return intersectHeld(append(leave(), saved)), false
 	case *ast.DeferStmt:
 		return held, false
 	case *ast.GoStmt:
@@ -113,6 +173,18 @@ func (w lockWalker) stmt(statement ast.Stmt, held []heldLock) ([]heldLock, bool)
 		}
 		return w.expressions(held, value.Results...), true
 	case *ast.BranchStmt:
+		if value.Tok == token.BREAK {
+			targets := *w.breaks
+			for index := len(targets) - 1; index >= 0; index-- {
+				if value.Label == nil || targets[index].label == value.Label.Name {
+					targets[index].held = append(
+						targets[index].held,
+						cloneHeld(held),
+					)
+					break
+				}
+			}
+		}
 		return held, value.Tok != token.FALLTHROUGH
 	case *ast.ExprStmt:
 		if w.statement != nil {
@@ -147,15 +219,25 @@ func (w lockWalker) stmt(statement ast.Stmt, held []heldLock) ([]heldLock, bool)
 }
 
 // clauses walks each case or communication clause from the held set before
-// the statement and continues with the last clause that falls out of it.
-func (w lockWalker) clauses(body *ast.BlockStmt, held []heldLock) []heldLock {
+// the statement. The statement is left with the mutexes held at the end of
+// every clause that falls out of it, at every break that targets it, and,
+// for a switch without a default, before it.
+func (w lockWalker) clauses(
+	body *ast.BlockStmt,
+	held []heldLock,
+	label string,
+	isSwitch bool,
+) ([]heldLock, bool) {
 	saved := cloneHeld(held)
-	result := cloneHeld(saved)
+	leave := w.enter(label)
+	exits := make([][]heldLock, 0)
+	hasDefault := false
 	for _, clause := range body.List {
 		var statements []ast.Stmt
 		clauseHeld := cloneHeld(saved)
 		switch value := clause.(type) {
 		case *ast.CaseClause:
+			hasDefault = hasDefault || value.List == nil
 			clauseHeld = w.expressions(clauseHeld, value.List...)
 			statements = value.Body
 		case *ast.CommClause:
@@ -164,10 +246,17 @@ func (w lockWalker) clauses(body *ast.BlockStmt, held []heldLock) []heldLock {
 		}
 		after, terminated := w.block(statements, clauseHeld)
 		if !terminated {
-			result = after
+			exits = append(exits, after)
 		}
 	}
-	return result
+	exits = append(exits, leave()...)
+	if isSwitch && !hasDefault {
+		exits = append(exits, saved)
+	}
+	if len(exits) == 0 {
+		return saved, true
+	}
+	return intersectHeld(exits), false
 }
 
 // expressions visits the calls in expressions in source order, without
@@ -197,6 +286,9 @@ func (w lockWalker) expressions(held []heldLock, expressions ...ast.Expr) []held
 						}
 						held = holdLock(held, lock)
 					} else {
+						if w.release != nil {
+							w.release(lock, held)
+						}
 						held = releaseLock(held, lock)
 					}
 				}

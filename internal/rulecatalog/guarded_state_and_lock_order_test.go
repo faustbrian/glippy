@@ -1,6 +1,7 @@
 package rulecatalog_test
 
 import (
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -108,6 +109,53 @@ func (c *cache) Early(skip bool) map[string]int {
 	return c.entries
 }
 
+type registry struct {
+	mu      sync.Mutex
+	entries map[string]int
+	pending []int
+	loaded  []string
+}
+
+func (r *registry) Set(key string, value int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.entries = maps.Clone(r.entries)
+	r.entries[key] = value
+}
+
+func (r *registry) Entries() map[string]int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.entries
+}
+
+func (r *registry) Pop() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	head := r.pending[0]
+	r.pending = r.pending[1:]
+	return head
+}
+
+func (r *registry) Pending() []int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pending
+}
+
+func (r *registry) Reload(names []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.loaded = r.loaded[:len(r.loaded):len(r.loaded)]
+	r.loaded = append(r.loaded, names...)
+}
+
+func (r *registry) Loaded() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.loaded
+}
+
 type queue struct {
 	sync.Mutex
 	items []int
@@ -142,6 +190,13 @@ func (c *cache) SetRemote(i int, value string) {
 	for key, message := range messages {
 		if strings.HasSuffix(message, "| c.entries") {
 			entriesKey = key
+		}
+	}
+	for key, message := range messages {
+		if strings.HasSuffix(message, "| q.items") &&
+			message !=
+				"items is returned while q is locked, so the caller keeps using the guarded slice after the lock is released | q.items" {
+			t.Fatalf("leaked-guarded-state embedded message %s = %q", key, message)
 		}
 	}
 	if message := messages[entriesKey];
@@ -370,6 +425,147 @@ func (r *registry) guardThenCounts() {
 	}
 }
 
+func TestLockOrderInversionFollowsBreaksAndCalleeReleases(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "sync"
+
+type bus struct {
+	cache sync.Mutex
+	audit sync.Mutex
+	queue sync.Mutex
+	log   sync.Mutex
+}
+
+func done() bool { return true }
+
+func (b *bus) auditThenCache() {
+	b.audit.Lock()
+	b.cache.Lock()
+	b.cache.Unlock()
+	b.audit.Unlock()
+}
+
+func (b *bus) unlockThenBreak() {
+	b.cache.Lock()
+	for {
+		if done() {
+			b.cache.Unlock()
+			break
+		}
+	}
+	b.audit.Lock()
+	b.audit.Unlock()
+}
+
+func (b *bus) labeledBreak() {
+	b.cache.Lock()
+outer:
+	for {
+		for {
+			if done() {
+				b.cache.Unlock()
+				break outer
+			}
+		}
+	}
+	b.audit.Lock()
+	b.audit.Unlock()
+}
+
+func (b *bus) switchBreak(kind int) {
+	b.cache.Lock()
+	switch kind {
+	case 1:
+		b.cache.Unlock()
+		break
+	default:
+		b.cache.Unlock()
+	}
+	b.audit.Lock()
+	b.audit.Unlock()
+}
+
+func (b *bus) logThenQueue() {
+	b.log.Lock()
+	b.queue.Lock()
+	b.queue.Unlock()
+	b.log.Unlock()
+}
+
+func (b *bus) publish() {
+	b.queue.Lock()
+	b.unlockAndNotify()
+}
+
+func (b *bus) unlockAndNotify() {
+	b.queue.Unlock()
+	b.log.Lock()
+	b.log.Unlock()
+}
+`
+	got, _, messages := runAnnotatedRule(
+		t,
+		"lock-order-inversion",
+		map[string]string{"sample.go": input},
+	)
+	if len(got) != 0 {
+		t.Fatalf("lock-order-inversion near misses = %v (%v)", got, messages)
+	}
+}
+
+func TestLockOrderInversionLinksTheOppositeSite(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/lockorder\n\ngo 1.25.0\n",
+	)
+	input := `package sample
+
+import "sync"
+
+type pair struct {
+	a sync.Mutex
+	b sync.Mutex
+}
+
+func (p *pair) ab() {
+	p.a.Lock()
+	p.b.Lock()
+	p.b.Unlock()
+	p.a.Unlock()
+}
+
+func (p *pair) ba() {
+	p.b.Lock()
+	p.a.Lock()
+	p.a.Unlock()
+	p.b.Unlock()
+}
+`
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	result := runOneRulePackages(t, root, "lock-order-inversion")
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 2 {
+		t.Fatalf("lock-order-inversion result = %#v", result)
+	}
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		if len(diagnostic.Related) != 1 ||
+			diagnostic.Related[0].Message != "the opposite order is taken here" {
+			t.Fatalf("lock-order-inversion related = %#v", diagnostic.Related)
+		}
+		site := input[diagnostic.Range.Start:diagnostic.Range.End]
+		related := input[diagnostic.Related[0].Range.Start:diagnostic.Related[0].Range.End]
+		if site == related || (site != "p.b.Lock()" && site != "p.a.Lock()") {
+			t.Fatalf("lock-order-inversion site %q related %q", site, related)
+		}
+	}
+}
+
 func TestGuardedStateAndLockOrderMetadata(t *testing.T) {
 	t.Parallel()
 
@@ -377,17 +573,18 @@ func TestGuardedStateAndLockOrderMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"leaked-guarded-state", "lock-order-inversion"} {
+	for id, preset := range
+		map[string]rules.Preset{
+			"leaked-guarded-state": rules.PresetRestriction,
+			"lock-order-inversion": rules.PresetSuspicious,
+		} {
 		rule, found := registry.Lookup(id)
 		if !found {
 			t.Fatalf("%s is not registered", id)
 		}
 		metadata := rule.Metadata()
 		if metadata.Requirement != rules.RequireTypes ||
-			!reflect.DeepEqual(
-				metadata.Presets,
-				[]rules.Preset{rules.PresetSuspicious},
-			) ||
+			!reflect.DeepEqual(metadata.Presets, []rules.Preset{preset}) ||
 			metadata.DefaultSeverity != rules.SeverityWarn ||
 			len(metadata.Examples) != 1 {
 			t.Fatalf("%s metadata = %#v", id, metadata)
