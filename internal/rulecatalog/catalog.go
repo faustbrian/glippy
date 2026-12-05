@@ -188,6 +188,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewSplitDeclarationAssignmentRule(),
 		rules.NewSprintOfLiteralRule(),
 		rules.NewSprintfOfStringerRule(),
+		rules.NewByteRuneIndexMixRule(),
 		rules.NewStaticWorkerPoolRule(),
 		rules.NewStringRuneTruncationRule(),
 		rules.NewStructLiteralConversionRule(),

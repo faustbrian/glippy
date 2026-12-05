@@ -17,6 +17,7 @@ blank-error-discard	default=warn	presets=restriction	tier=types	fixes=none
 blank-import-in-library	default=warn	presets=restriction	tier=syntax	fixes=none
 buffer-string-conversion	default=warn	presets=pedantic	tier=types	fixes=none
 busy-select-loop	default=warn	presets=suspicious	tier=syntax	fixes=none
+byte-rune-index-mix	default=warn	presets=suspicious	tier=types	fixes=none
 case-folded-literal-mismatch	default=warn	presets=suspicious	tier=types	fixes=none
 channel-used-after-close	default=warn	presets=correctness	tier=control-flow	fixes=none
 commented-out-code	default=warn	presets=pedantic	tier=syntax	fixes=none

@@ -28,6 +28,7 @@ the documented compatibility policy.
 - [blank-import-in-library](#blank-import-in-library)
 - [buffer-string-conversion](#buffer-string-conversion)
 - [busy-select-loop](#busy-select-loop)
+- [byte-rune-index-mix](#byte-rune-index-mix)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [channel-used-after-close](#channel-used-after-close)
 - [commented-out-code](#commented-out-code)
@@ -1407,6 +1408,63 @@ for {
 		consume(value)
 	}
 }
+```
+
+## byte-rune-index-mix
+
+detects byte offsets used to index a rune slice of the same string, and rune counts used to index the string
+
+strings.Index and len(s) count bytes, while []rune(s) and utf8.RuneCountInString(s) count
+characters. They agree only for ASCII, so []rune(s)[strings.Index(s, ":")] or
+s[:utf8.RuneCountInString(s)-1] gives the wrong character, or panics, as soon as the text holds ä,
+ö or å. The rule reports an index or slice bound on a rune slice converted from a string s whose
+value is a byte offset into s, a strings Index function on s or len(s), and an index or slice bound
+on s itself whose value is a rune count of s, utf8.RuneCountInString(s), len([]rune(s)) or the
+length of a rune slice converted from s. Offsets may add or subtract a constant, and local variables
+assigned once are followed.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Strings and rune slices are matched through plain variables within one top-level function; a value
+  passed through a field, a call or a second variable is not followed.
+- A string known to be ASCII, such as a validated identifier, is still reported; convert the offset
+  deliberately or suppress it with a reason.
+- No fix is offered, because whether to count bytes or characters is a program decision.
+
+### Example: Count characters on both sides
+
+**Incorrect**
+
+```go
+runes := []rune(name)
+initial := runes[:strings.Index(name, " ")]
+```
+
+**Correct**
+
+```go
+first, _, _ := strings.Cut(name, " ")
+initial := []rune(first)
 ```
 
 ## case-folded-literal-mismatch
