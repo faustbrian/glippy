@@ -51,6 +51,7 @@ the documented compatibility policy.
 - [deferred-function-not-called](#deferred-function-not-called)
 - [deferred-lock](#deferred-lock)
 - [deferred-time-since](#deferred-time-since)
+- [deprecated-identifier-use](#deprecated-identifier-use)
 - [deprecated-ioutil](#deprecated-ioutil)
 - [direct-panic](#direct-panic)
 - [discarded-error](#discarded-error)
@@ -2654,6 +2655,71 @@ defer record(time.Since(start))
 
 ```go
 defer func() { record(time.Since(start)) }()
+```
+
+## deprecated-identifier-use
+
+detects uses of functions, variables, constants, fields, and packages documented as deprecated
+
+A paragraph starting with "Deprecated: " in a declaration's or package's doc comment is the Go
+convention for retiring an API, and the notice usually names the replacement. The compiler and go
+vet ignore it, so callers keep using the old API until it is removed or its known defect bites. This
+rule reports each use from another package, as Staticcheck SA1019 does, and reports a
+standard-library deprecation only once the module targets the Go version that deprecated it.
+
+- Default severity: `warn`
+- Presets: `migration`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `migration`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A package may use its own deprecated declarations, and its internal and external tests may use the
+  package under test; uses inside a function that is itself deprecated are not reported.
+- Only selectors, struct literal keys, and imports are checked, so an object reached through a dot
+  import is not reported.
+- A deprecated standard-library object is reported only when Glippy's table records the Go version
+  that deprecated it, and only when the file's Go version, the later of the module's go directive
+  and the file's build constraint, has reached that version; a module without a go directive reports
+  none of them.
+- Only the first "Deprecated: " paragraph of a doc comment counts, and notices on declarations
+  inside functions, in anonymous struct types, or in a trailing line comment are not seen.
+- syscall is not treated as deprecated, because its constants such as SIGKILL have no portable
+  replacement; io/ioutil is reported at its import only, while deprecated-ioutil reports each use.
+- Generated files are not checked unless generated-file analysis is enabled.
+- No fix is offered because the replacement API differs per deprecation.
+
+### Example: Use the replacement the notice names
+
+**Incorrect**
+
+```go
+import "io/ioutil"
+
+data, err := ioutil.ReadAll(r)
+```
+
+**Correct**
+
+```go
+import "io"
+
+data, err := io.ReadAll(r)
 ```
 
 ## deprecated-ioutil
