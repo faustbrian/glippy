@@ -18,7 +18,8 @@ spf13's go-skills playbook (`go/references/concurrency.md`) says never to
 poll `len` or `cap` of a timer or ticker channel, and the
 [expert guidance survey](go-expert-guidance-2026-12-04.md) ranks the check
 15th. The behavior applies when the main module's `go` line is 1.23 or
-later, which every module in Glippy's supported range satisfies.
+later, which every module in Glippy's supported range satisfies when it
+declares one.
 
 ## Existing Coverage
 
@@ -40,10 +41,16 @@ and a local function named `len`.
 
 ## False-Positive Boundary
 
-Within the contract the call always returns 0 unless the program restores
-the old buffered channel with `GODEBUG=asynctimerchan=1`. That setting is a
-temporary compatibility switch, so the rule still reports and such a program
-needs a reasoned suppression.
+Within the contract the call always returns 0 unless the channel is
+buffered after all. That happens when the program restores the old buffered
+channel with `asynctimerchan=1`, set by `GODEBUG`, a `godebug` line or
+`default=go1.22` or older in `go.mod` or `go.work`, or a `//go:debug`
+directive, on Go 1.25 and 1.26; the setting has no effect from Go 1.27. It
+also happens in a module whose `go.mod` has no `go` directive, which the go
+command treats as `go 1.16` while Glippy analyzes it as its newest supported
+version, and for a `Timer` or `Ticker` built by hand whose `C` field a test
+fake sets to a buffered channel. The rule still reports in each case, and
+such code needs a reasoned suppression.
 
 ## Preset
 

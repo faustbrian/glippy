@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/lsp"
+	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
 )
@@ -4752,5 +4754,170 @@ func TestLSPWorkspaceRerunsTransitiveDenyAfterClosedDependencyChange(t *testing.
 	}
 	if runs != 2 {
 		t.Fatalf("package runs = %d, want a rerun after the dependency change", runs)
+	}
+}
+
+// TestLSPWorkspaceRerunsPackageWhenAncestorDirectoryChanges covers the
+// package that reports for a matching directory without Go files: the
+// cached result reruns when that directory gains a required subpackage, and
+// when an earlier subdirectory moves the report to another package.
+func TestLSPWorkspaceRerunsPackageWhenAncestorDirectoryChanges(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/editor\n\ngo 1.26.0\n",
+	)
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, ".glippy.toml"),
+		"version = 1\n[lint]\npresets = []\n\n[lint.rules]\n" +
+			"\"architecture/package-layout\" = \"warn\"\n\n" +
+			"[[lint.policy.package-layouts]]\npattern = \"example.com/editor/{package}\"\n" +
+			"required-subpackages = [\"domain\"]\n",
+	)
+	path := filepath.Join(root, "orders", "adapter", "adapter.go")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sourceText := "package adapter\n\nconst Value = 1\n"
+	writeChangedCLIFile(t, path, sourceText)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := 0
+	backend := &lspBackend{
+		registry: registry,
+		runPackageAnalysis: func(
+			ctx context.Context,
+			registry *rules.Registry,
+			task lintPackageTask,
+			overlay map[string][]byte,
+		) (analysis.PackageResult, error) {
+			runs++
+			return runPackageAnalysisWithOverlay(ctx, registry, task, overlay)
+		},
+	}
+	documents := []lsp.Document{
+		{
+			URI: "file://" + filepath.ToSlash(path),
+			Path: path,
+			Version: 1,
+			Text: []byte(sourceText),
+		},
+	}
+	findings := func() int {
+		t.Helper()
+		results, err := backend.AnalyzeWorkspace(context.Background(), documents)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if results[0].Err != nil {
+			t.Fatal(results[0].Err)
+		}
+		return len(results[0].Analysis.Diagnostics)
+	}
+	if got := findings(); got != 1 || runs != 1 {
+		t.Fatalf("initial findings = %d, runs = %d", got, runs)
+	}
+	if got := findings(); got != 1 || runs != 1 {
+		t.Fatalf("unchanged findings = %d, runs = %d, want the cached result", got, runs)
+	}
+	if err := os.Mkdir(filepath.Join(root, "orders", "aaa"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeChangedCLIFile(t, filepath.Join(root, "orders", "aaa", "aaa.go"), "package aaa\n")
+	if got := findings(); got != 0 || runs != 2 {
+		t.Fatalf("findings after an earlier subdirectory = %d, runs = %d", got, runs)
+	}
+	if err := os.RemoveAll(filepath.Join(root, "orders", "aaa")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "orders", "domain"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := findings(); got != 0 || runs != 3 {
+		t.Fatalf("findings after adding domain = %d, runs = %d", got, runs)
+	}
+}
+
+func TestLSPAncestorDirectoriesStopAtTheModuleRoot(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeChangedCLIFile(t, filepath.Join(root, "go.mod"), "module example.com/m\n")
+	nested := filepath.Join(root, "a", "b")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var options lintTaskOptions
+	if got := lspAncestorDirectories(options, nested); len(got) != 0 {
+		t.Fatalf("ancestors without required subpackages = %v", got)
+	}
+	options.analysis.Policy.PackageLayouts = []policy.PackageLayoutPolicy{
+		{Pattern: "example.com/m", Closed: true},
+		{Pattern: "example.com/m/{package}", RequiredSubpackages: []string{"domain"}},
+	}
+	ancestors := lspAncestorDirectories(options, nested)
+	_, hasRoot := ancestors[root]
+	_, hasParent := ancestors[filepath.Join(root, "a")]
+	if len(ancestors) != 2 || !hasRoot || !hasParent {
+		t.Fatalf("ancestors = %v", ancestors)
+	}
+	if got := lspAncestorDirectories(options, root); len(got) != 0 {
+		t.Fatalf("module root ancestors = %v", got)
+	}
+	if got := lspAncestorDirectories(options, filepath.Join(t.TempDir(), "free"));
+		len(got) != 0 {
+		t.Fatalf("ancestors without a module = %v", got)
+	}
+}
+
+// TestLSPLayoutDirectoryDigestIgnoresWhatTheRuleIgnores covers the entries
+// the go command ignores, which must not rerun a cached package, and the
+// ones the rule reads, which must.
+func TestLSPLayoutDirectoryDigestIgnoresWhatTheRuleIgnores(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	base := lspLayoutDirectoryDigest(directory)
+	for _, name := range
+		[]string{
+			".idea/",
+			"_old/",
+			"testdata/",
+			"a_test.go",
+			"_gen.go",
+			".x.go",
+			"notes.txt",
+		} {
+		path := filepath.Join(directory, name)
+		if strings.HasSuffix(name, "/") {
+			if err := os.Mkdir(path, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			writeChangedCLIFile(t, path, "package a\n")
+		}
+	}
+	if got := lspLayoutDirectoryDigest(directory); got != base {
+		t.Fatal("ignored entries changed the digest")
+	}
+	writeChangedCLIFile(t, filepath.Join(directory, "a.go"), "package a\n")
+	withGo := lspLayoutDirectoryDigest(directory)
+	if withGo == base {
+		t.Fatal("a Go file did not change the digest")
+	}
+	if err := os.Mkdir(filepath.Join(directory, "model"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if lspLayoutDirectoryDigest(directory) == withGo {
+		t.Fatal("a subdirectory did not change the digest")
+	}
+	if lspLayoutDirectoryDigest(filepath.Join(directory, "missing")) != (cache.Digest{}) {
+		t.Fatal("an unlistable directory did not get the zero digest")
 	}
 }

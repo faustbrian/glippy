@@ -30,7 +30,7 @@ func (exitAfterDeferRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only exact os.Exit calls and log.Fatal, Fatalf, and Fatalln package or Logger method calls are recognized; helpers that exit on the caller's behalf are not followed.",
 			"A defer counts when some control-flow path reaches the exit after the defer statement ran, including through loop back edges; a deferred exit registered after another defer is reported too, because deferred calls run last in, first out.",
-			"Defers and exits inside nested function literals belong to that literal, which is checked as its own function.",
+			"Defers and exits inside nested function literals belong to that literal, which is checked as its own function, so an exit inside a deferred function literal is not reported even when it is registered after another defer.",
 			"No fix is offered because restructuring the exit path is a program decision.",
 		},
 		Examples: []Example{

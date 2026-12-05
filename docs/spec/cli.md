@@ -29,10 +29,12 @@ glippy lint --fix-unsafe --diff [paths...]
 glippy lint --only=<rules> [paths...]
 glippy lint --except=<rules> [paths...]
 glippy lint --new-from=<git-ref> [paths...]
+glippy lint --target=<goos>/<goarch>[+cgo][+tags=<tags>] [paths...]
 glippy lint --generate-baseline=<path> [paths...]
 glippy lint --stats[=text|json] [paths...]
 glippy check [paths...]
 glippy check --new-from=<git-ref> [paths...]
+glippy check --target=<goos>/<goarch>[+cgo][+tags=<tags>] [paths...]
 glippy check --stats[=text|json] [paths...]
 glippy lsp [--fix-suggestions] [--fix-unsafe] [--config=<path>]
 glippy init [--profile=<profile>] [directory]
@@ -326,6 +328,13 @@ diagnostic identical across targets therefore creates one portable baseline
 count, while target-specific files or diagnostics create their own structural
 entries. Applying that baseline MUST preserve target identities on baselined
 diagnostics for statistics and machine reporting.
+
+`lint` and `check` MAY repeat `--target=<goos>/<goarch>[+cgo][+tags=<tags>]`.
+Each value MUST parse as an `analysis.targets` identity, with tags in any order
+and then sorted and deduplicated. Malformed values, repeated identities, more
+than 32 targets, and any fix mode are invalid invocations. When present, the
+command-line targets MUST replace the configured `analysis.targets` for every
+selected configuration and MUST otherwise follow the same matrix contract.
 
 `lint` and `check` MAY select `--new-from=<git-ref>`. The driver MUST resolve
 the containing Git repository and all common ancestors of the named ref and

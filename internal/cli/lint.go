@@ -28,7 +28,7 @@ import (
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-const lintUsage = "glippy: expected 'lint [--fix] [--fix-suggestions] [--fix-unsafe] [--diff] [-A|--allow <rules-or-groups>] [-W|--warn <rules-or-groups>] [-D|--deny <rules-or-groups>] [-F|--forbid <rules-or-groups>] [--only=<rules>] [--except=<rules>] [--new-from=<git-ref>] [--generate-baseline=<path>] [--reporter=text|short|json|github|sarif] [--stats[=text|json]] [--config=<path>] [path...]'\n"
+const lintUsage = "glippy: expected 'lint [--fix] [--fix-suggestions] [--fix-unsafe] [--diff] [-A|--allow <rules-or-groups>] [-W|--warn <rules-or-groups>] [-D|--deny <rules-or-groups>] [-F|--forbid <rules-or-groups>] [--only=<rules>] [--except=<rules>] [--new-from=<git-ref>] [--generate-baseline=<path>] [--target=<goos>/<goarch>[+cgo][+tags=<tags>]...] [--reporter=text|short|json|github|sarif] [--stats[=text|json]] [--config=<path>] [path...]'\n"
 
 type lintStatisticsFormat string
 
@@ -49,6 +49,7 @@ type lintInvocation struct {
 	lintLevels []rules.LintLevelDirective
 	only []string
 	except []string
+	targets []config.AnalysisTarget
 	paths []string
 	reporter glippyreport.Format
 	statistics lintStatisticsFormat
@@ -209,6 +210,24 @@ func parseLintInvocation(arguments []string) (lintInvocation, bool) {
 			!strings.HasPrefix(arguments[index + 1], "--"):
 			index++
 			result.newFrom = arguments[index]
+		case strings.HasPrefix(argument, "--target="):
+			var valid bool
+			result.targets, valid = appendTargetFlag(
+				result.targets,
+				strings.TrimPrefix(argument, "--target="),
+			)
+			if !valid {
+				return lintInvocation{}, false
+			}
+		case argument == "--target" &&
+			index + 1 < len(arguments) &&
+			!strings.HasPrefix(arguments[index + 1], "--"):
+			index++
+			var valid bool
+			result.targets, valid = appendTargetFlag(result.targets, arguments[index])
+			if !valid {
+				return lintInvocation{}, false
+			}
 		case strings.HasPrefix(argument, "--generate-baseline=") &&
 			result.generateBaseline == "":
 			result.generateBaseline = strings.TrimPrefix(
@@ -274,6 +293,9 @@ func parseLintInvocation(arguments []string) (lintInvocation, bool) {
 		(result.fixEnabled() ||
 			result.reporter != glippyreport.Text ||
 			result.newFrom != "") {
+		return lintInvocation{}, false
+	}
+	if len(result.targets) != 0 && result.fixEnabled() {
 		return lintInvocation{}, false
 	}
 	if result.diff && (!result.fixEnabled() || result.reporter != glippyreport.Text) {
@@ -516,6 +538,7 @@ func runLintCheck(
 		invocation.only,
 		invocation.except,
 		invocation.lintLevels,
+		invocation.targets,
 	)
 	if err != nil {
 		return reportLintFailure(invocation, stdout, stderr, exitCode, nil, err)
@@ -770,6 +793,7 @@ func runLintGenerateBaseline(
 			invocation.only,
 			invocation.except,
 			invocation.lintLevels,
+			invocation.targets,
 		)
 		if err != nil {
 			return report(stderr, exitCode, "glippy lint: generate baseline: %v\n", err)
@@ -1213,6 +1237,7 @@ func prepareLintInputPlans(
 				invocation.only,
 				invocation.except,
 				invocation.lintLevels,
+				invocation.targets,
 			)
 			if err != nil {
 				return nil, exitCode, err
@@ -1392,6 +1417,7 @@ func prepareLintTasks(
 		invocation.only,
 		invocation.except,
 		invocation.lintLevels,
+		invocation.targets,
 	)
 }
 
@@ -1403,6 +1429,7 @@ func prepareLintTasksFromPlans(
 	only []string,
 	except []string,
 	lintLevels []rules.LintLevelDirective,
+	targets []config.AnalysisTarget,
 ) ([]lintTask, int, error) {
 	selected := make(map[string]discovery.File)
 	optionsByConfiguration := make(map[string]lintTaskOptions)
@@ -1458,6 +1485,7 @@ func prepareLintTasksFromPlans(
 				only,
 				except,
 				lintLevels,
+				targets,
 			)
 			if err != nil {
 				return nil, exitCode, err
@@ -1483,10 +1511,14 @@ func lintOptionsForSelection(
 	only []string,
 	except []string,
 	lintLevels []rules.LintLevelDirective,
+	targets []config.AnalysisTarget,
 ) (lintTaskOptions, int, error) {
 	loaded, err := config.Load(selection, configParseOptions(registry))
 	if err != nil {
 		return lintTaskOptions{}, configurationErrorExitCode(err), err
+	}
+	if len(targets) != 0 {
+		loaded.Analysis.Targets = slices.Clone(targets)
 	}
 	pathRoot := selection.Root
 	if pathRoot == "" && selection.Path != "" {
@@ -1518,10 +1550,44 @@ func lintOptionsForSelection(
 			FitBudget: defaultFormatOptions.FitBudget,
 		},
 		cache: loaded.Cache,
-		configurationDigest: cache.DigestOf(loaded.CanonicalBytes()),
+		configurationDigest: lintConfigurationDigest(loaded),
 		sourceGoVersion: sourceGoVersion,
 		baseline: loaded.Lint.Baseline,
 	}, ExitSuccess, nil
+}
+
+// lintConfigurationDigest identifies the configuration a lint result depends
+// on. It leaves out the target matrix, because each target's package analysis
+// binds its own build selection, so adding or removing a target keeps the
+// cached results of the others.
+func lintConfigurationDigest(loaded config.Config) cache.Digest {
+	loaded.Analysis.Targets = nil
+	return cache.DigestOf(loaded.CanonicalBytes())
+}
+
+// appendTargetFlag adds one --target value, rejecting malformed and repeated
+// identities and more targets than a configured matrix may hold.
+func appendTargetFlag(
+	targets []config.AnalysisTarget,
+	value string,
+) ([]config.AnalysisTarget, bool) {
+	target, err := config.ParseAnalysisTarget(value)
+	if err != nil || len(targets) == config.MaxAnalysisTargets {
+		return targets, false
+	}
+	for _, existing := range targets {
+		if existing.ID() == target.ID() {
+			return targets, false
+		}
+	}
+	targets = append(targets, target)
+	sort.Slice(
+		targets,
+		func(left, right int) bool {
+			return targets[left].ID() < targets[right].ID()
+		},
+	)
+	return targets, true
 }
 
 func runLintFix(
@@ -1601,6 +1667,7 @@ func runLintFix(
 			invocation.only,
 			invocation.except,
 			invocation.lintLevels,
+			invocation.targets,
 		)
 		if err == nil {
 			executions, exitCode, err = prepareLintFixExecutions(

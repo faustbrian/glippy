@@ -1248,3 +1248,52 @@ func validSeverity(value Severity) bool {
 		return false
 	}
 }
+
+// ParseAnalysisTarget parses one target identity, as ID returns it:
+// GOOS/GOARCH, then +cgo when cgo is enabled and +tags= with comma-separated
+// build tags. Tags may come in any order and are sorted and deduplicated.
+func ParseAnalysisTarget(identity string) (AnalysisTarget, error) {
+	parts := strings.Split(identity, "+")
+	goos, goarch, found := strings.Cut(parts[0], "/")
+	if !found || !validTarget(goos) || !validTarget(goarch) {
+		return AnalysisTarget{}, fmt.Errorf(
+			"analysis target %q must start with GOOS/GOARCH in lowercase ASCII letters and digits",
+			identity,
+		)
+	}
+	target := AnalysisTarget{GOOS: goos, GOARCH: goarch}
+	suffixes := parts[1:]
+	if len(suffixes) != 0 && suffixes[0] == "cgo" {
+		target.CGOEnabled = true
+		suffixes = suffixes[1:]
+	}
+	if len(suffixes) != 0 {
+		tags, found := strings.CutPrefix(suffixes[0], "tags=")
+		if !found {
+			return AnalysisTarget{}, fmt.Errorf(
+				"analysis target %q may only add +cgo and then +tags=<tags>",
+				identity,
+			)
+		}
+		for tag := range strings.SplitSeq(tags, ",") {
+			if !validBuildTag(tag) {
+				return AnalysisTarget{}, fmt.Errorf(
+					"analysis target %q contains invalid tag %q",
+					identity,
+					tag,
+				)
+			}
+			target.BuildTags = append(target.BuildTags, tag)
+		}
+		sort.Strings(target.BuildTags)
+		target.BuildTags = slices.Compact(target.BuildTags)
+		suffixes = suffixes[1:]
+	}
+	if len(suffixes) != 0 {
+		return AnalysisTarget{}, fmt.Errorf(
+			"analysis target %q may only add +cgo and then +tags=<tags>",
+			identity,
+		)
+	}
+	return target, nil
+}
