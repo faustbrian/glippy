@@ -32,6 +32,7 @@ the documented compatibility policy.
 - [channel-used-after-close](#channel-used-after-close)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
+- [constant-negative-zero](#constant-negative-zero)
 - [constant-or-unread-parameter](#constant-or-unread-parameter)
 - [context-background](#context-background)
 - [context-cancel-leak](#context-cancel-leak)
@@ -101,6 +102,7 @@ the documented compatibility policy.
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
 - [index-for-contains](#index-for-contains)
 - [ineffective-assignment](#ineffective-assignment)
+- [ineffective-bitwise-operation](#ineffective-bitwise-operation)
 - [ineffective-break](#ineffective-break)
 - [ineffective-copy](#ineffective-copy)
 - [ineffective-recover](#ineffective-recover)
@@ -135,6 +137,7 @@ the documented compatibility policy.
 - [lifecycle/no-process-control](#lifecycleno-process-control)
 - [lifecycle/transaction-rollback](#lifecycletransaction-rollback)
 - [lifecycle/unbounded-goroutine-fanout](#lifecycleunbounded-goroutine-fanout)
+- [literal-division-truncates-to-zero](#literal-division-truncates-to-zero)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [log-and-return-error](#log-and-return-error)
@@ -1620,6 +1623,60 @@ if bytes.Compare(got, want) != 0 {
 if !bytes.Equal(got, want) {
 	return errMismatch
 }
+```
+
+## constant-negative-zero
+
+detects constants such as -0.0 that try to express negative zero
+
+Floating-point zero has a sign, but Go constants are exact and have no negative zero, so -0.0,
+float64(-0), and -float64(0) are all positive zero at run time. Use math.Copysign(0, -1) to get a
+negative zero, or write 0 if a sign was not intended. Staticcheck reports the same mistake as
+SA4026.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `unary-expr`, `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Staticcheck's spellings are reported: -0.0, -float32(0) and -float64(0) with 0 or 0.0, and
+  float32(-0) and float64(-0), with any parentheses. Other spellings of zero, such as -0. or -0e0,
+  and negated named constants are not reported.
+- The conversion must name the predeclared float32 or float64 type, so a local type that shadows
+  either name is not reported.
+- No fix is offered: math.Copysign changes the value to a negative zero, which may not be what the
+  code needs.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use math.Copysign
+
+**Incorrect**
+
+```go
+lower := -0.0
+```
+
+**Correct**
+
+```go
+lower := math.Copysign(0, -1)
 ```
 
 ## constant-or-unread-parameter
@@ -5521,6 +5578,74 @@ name = normalize(input)
 return name
 ```
 
+## ineffective-bitwise-operation
+
+detects bitwise AND, OR and XOR with zero
+
+x & 0 is always 0, and x | 0 and x ^ 0 are always x, so the operation does nothing useful. It
+usually means the wrong mask was written, or that a flag constant declared as iota has the value 0
+where 1 << iota was meant. Staticcheck reports the same mistake as SA4016. bad-bit-mask reports a
+masked value compared with a constant whose outcome is fixed, such as x & 0 == 0; that comparison is
+left to it, so this rule does not report its x & 0 a second time.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a zero on the right is reported: an integer literal such as 0 or 0x0, or a constant of the
+  same package declared alone as name = iota. A zero on the left, other named constants, and
+  zero-valued expressions are not reported, as in Staticcheck.
+- Shifts such as x << 0 are not reported, as in Staticcheck, because they are often one step of a
+  pattern such as x << 0 | x << 8 | x << 16.
+- A type parameter counts as an integer only when every term of its constraint, including terms of
+  embedded constraints, is an integer type.
+- An x & 0 that bad-bit-mask reports through its comparison with a constant is left to that rule.
+- No fix is offered: the operation is usually a wrong mask or flag value, and removing it would hide
+  that.
+- Generated files and packages with type errors are excluded.
+
+### Example: Declare flags as powers of two
+
+**Incorrect**
+
+```go
+const (
+	Read Flag = iota
+	Write
+)
+
+mode := flags & Read
+```
+
+**Correct**
+
+```go
+const (
+	Read Flag = 1 << iota
+	Write
+)
+
+mode := flags & Read
+```
+
 ## ineffective-break
 
 detects unlabeled breaks that cannot exit the surrounding loop
@@ -7321,6 +7446,61 @@ for _, item := range request.Items {
 	group.Go(func() error { return process(item) })
 }
 err := group.Wait()
+```
+
+## literal-division-truncates-to-zero
+
+detects divisions of integer literals that truncate to zero
+
+Dividing two integer literals is integer division, even where the result becomes a float, so 2 / 3
+is 0 in _ = 2 / 3, const c float64 = 2 / 3, and math.Pow(x, 1/2). A fraction was almost certainly
+meant; writing one operand as a float literal, such as 2.0 / 3, keeps it. Staticcheck reports the
+same mistake as SA4025. integer-division-before-conversion reports an integer division converted to
+a float, such as float64(2 / 3), at the conversion; that case is left to it, so this rule does not
+report the division a second time.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Both operands must be integer literals, optionally signed or parenthesized. Divisions involving
+  named constants are not reported, as in Staticcheck, and nor are divisions that truncate to a
+  nonzero value, such as 4 / 3.
+- A division that integer-division-before-conversion reports, such as float64(2 / 3), is left to
+  that rule.
+- No fix is offered, because the intended value is not known.
+- Generated files and packages with type errors are excluded.
+
+### Example: Write a float literal
+
+**Incorrect**
+
+```go
+root := math.Pow(x, 1/2)
+```
+
+**Correct**
+
+```go
+root := math.Pow(x, 1.0/2)
 ```
 
 ## lock-held-across-blocking-call
