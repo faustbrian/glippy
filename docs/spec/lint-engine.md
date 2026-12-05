@@ -505,7 +505,20 @@ The matcher MUST require the normalized source path and exact source digest
 that produced the index, and MUST reject invalid or out-of-bounds diagnostic
 ranges. When multiple same-rule directives match one diagnostic, the first
 source-ordered directive MUST own it. Application MUST preserve diagnostic
-order and MUST report every valid directive that owns no diagnostic as unused.
+order and MUST report every valid `//glippy:` or `//gox:` directive that owns
+no diagnostic as unused.
+
+Staticcheck's `//lint:ignore CHECKS reason` and
+`//lint:file-ignore CHECKS reason` MUST also be honoured for compatibility.
+Each check in the comma-separated, case-insensitive, glob-capable list MUST
+map to the registered Glippy rules that report the same defect at the same
+position; checks without one MUST be ignored. Words MUST be split on single spaces, and a reason MUST be present,
+or the directive is malformed. A directive MUST annotate the node
+`go/ast.NewCommentMap` associates it with: `lint:ignore` MUST target the
+physical line on which that node starts, and `lint:file-ignore` MUST target
+the complete file. Staticcheck directives MUST NOT be reported as unused,
+because a port may be narrower than its check, and they are not part of the
+formatter ownership check.
 
 `--` introduces a reason. When `lint.suppressions.require-reason` is `true`,
 starts and direct scopes MUST carry a non-empty reason. A missing or empty

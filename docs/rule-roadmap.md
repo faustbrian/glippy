@@ -540,6 +540,9 @@ functions with a `*testing.T` or `*testing.B` parameter. Each is ported in
 this order, with fixtures adapted from Staticcheck's own tests.
 DEVELOP-6525 extends the queue with the remaining ST1015, ST1017, ST1021,
 ST1023, SA4016, SA4025 and SA4026, and records SA3000 as not applicable.
+DEVELOP-6525 extends the queue with the remaining ST1015, ST1017, ST1021
+and ST1023, and records SA3000 as not applicable.
+It also admits SA4019 and covers SA9009 in `invalid-directive`.
 
 | Check | Candidate | Group | Status |
 | --- | --- | --- | --- |
@@ -576,6 +579,8 @@ ST1023, SA4016, SA4025 and SA4026, and records SA3000 as not applicable.
 | SA4016 | `ineffective-bitwise-operation` | suspicious | admitted, see [record](research/ineffective-bitwise-operation-rule-admission-2026-12-05.md) |
 | SA4025 | `literal-division-truncates-to-zero` | suspicious | admitted, see [record](research/literal-division-truncates-to-zero-rule-admission-2026-12-05.md) |
 | SA4026 | `constant-negative-zero` | suspicious | admitted, see [record](research/constant-negative-zero-rule-admission-2026-12-05.md) |
+| SA4019 | `duplicate-build-constraint` | suspicious | admitted, see [record](research/duplicate-build-constraint-rule-admission-2026-12-05.md) |
+| SA9009 | `invalid-directive`, key `ineffectual-directive` | correctness | covered, see [record](research/ineffectual-directive-admission-2026-12-05.md) |
 
 ## Admission Evidence
 

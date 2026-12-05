@@ -63,6 +63,12 @@ jobs:
             GOWORK=off go vet ./...
             GOWORK=off go mod tidy -diff
           )
+          (
+            cd tools/staticcheckparity
+            GOWORK=off go test ./... -count=1
+            GOWORK=off go vet ./...
+            GOWORK=off go mod tidy -diff
+          )
           go build -o "$task_root/glippy" ./cmd/glippy
           cp -R testdata/upgrade "$task_root/upgrade"
           (

@@ -47,6 +47,7 @@ discarded-error	default=warn	presets=suspicious	tier=types	fixes=none
 discarded-pure-result	default=warn	presets=suspicious	tier=control-flow	fixes=none
 domain/typed-identifier	default=warn	presets=policy	tier=types	fixes=none
 double-negation	default=warn	presets=suspicious	tier=syntax	fixes=suggestion
+duplicate-build-constraint	default=warn	presets=suspicious	tier=syntax	fixes=none
 duplicate-condition	default=warn	presets=correctness	tier=syntax	fixes=none
 duplicated-sentinel-error	default=warn	presets=pedantic	tier=types	fixes=none
 duration-unit-suffix	default=warn	presets=style	tier=types	fixes=none

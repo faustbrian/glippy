@@ -92,8 +92,9 @@ one. A cgo `//export` doc comment counts as a use, a divergence from
 Staticcheck that only removes reports. As in Staticcheck, any function or
 method named `init` counts as used.
 
-The rule does not read `//lint:ignore U1000` or `//nolint:unused` comments. A
-Glippy suppression hides one diagnostic; unlike a Staticcheck ignore, it does
+The rule does not read `//nolint:unused` comments. A `//lint:ignore U1000`
+comment suppresses the rule's diagnostic like a Glippy suppression. Either
+hides one diagnostic; unlike a Staticcheck ignore, it does
 not make the suppressed declaration a root, so what only that declaration
 uses is still reported and needs its own suppression. Code used only in files
 that the current build tags exclude is reported by both tools.
