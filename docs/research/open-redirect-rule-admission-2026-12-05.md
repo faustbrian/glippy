@@ -65,7 +65,12 @@ golib modules, nested modules included, reported nothing. The redirects
 found by a text search use constants (`go-queue-control-plane`,
 `go-service`), stored state (`go-service` maintenance), or URLs that
 `go-identity` and `go-router` build in other functions, which the rule does
-not follow. The rule is preventive.
+not follow. A run with the reviewed checks also reports nothing, so the
+rule is preventive. Eight golib modules did not load because their local
+dependencies are out of step and were not checked: `go-identity/apikey/postgres`,
+`go-identity/http/scim`, `go-identity/http/session`, `go-identity/oauth`,
+`go-identity/reference`, `go-identity/risk/postgres`,
+`go-library-tools/release/compatibility-consumer`, and `go-passkey`.
 
 ## Preset
 
