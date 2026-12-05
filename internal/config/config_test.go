@@ -1308,3 +1308,117 @@ func TestReportUnusedStaticcheckIsOptInAndEntersIdentityWhenEnabled(t *testing.T
 		t.Fatal("Parse() accepted a non-boolean report-unused-staticcheck")
 	}
 }
+
+func TestParseRejectsKeysInTheWrongLetterCase(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		input string
+		wantLine int
+		wantColumn int
+		wantMessage string
+	}{
+		{
+			name: "top-level key",
+			input: "Version = 1\n",
+			wantLine: 1,
+			wantColumn: 1,
+			wantMessage: `unknown configuration field "Version"`,
+		},
+		{
+			name: "table name",
+			input: "version = 1\n[LINT]\nfail-on = \"error\"\n",
+			wantLine: 2,
+			wantColumn: 2,
+			wantMessage: `unknown configuration field "LINT"`,
+		},
+		{
+			name: "nested key",
+			input: "version = 1\n[lint]\nFail-On = \"error\"\n",
+			wantLine: 3,
+			wantColumn: 1,
+			wantMessage: `unknown configuration field "lint.Fail-On"`,
+		},
+		{
+			name: "duplicate in two spellings",
+			input: "version = 1\n[lint]\nfail-on = \"error\"\nFAIL-ON = \"warn\"\n",
+			wantLine: 4,
+			wantColumn: 1,
+			wantMessage: `unknown configuration field "lint.FAIL-ON"`,
+		},
+		{
+			name: "dotted key",
+			input: "version = 1\nlint.Fail-on = \"error\"\n",
+			wantLine: 2,
+			wantColumn: 6,
+			wantMessage: `unknown configuration field "lint.Fail-on"`,
+		},
+		{
+			name: "array table",
+			input: "version = 1\n[[analysis.Targets]]\ngoos = \"linux\"\ngoarch = \"amd64\"\n",
+			wantLine: 2,
+			wantColumn: 12,
+			wantMessage: `unknown configuration field "analysis.Targets"`,
+		},
+		{
+			name: "array table key",
+			input: "version = 1\n[[lint.overrides]]\npaths = [\"a.go\"]\nRules = { ineffective-break = \"off\" }\n",
+			wantLine: 4,
+			wantColumn: 1,
+			wantMessage: `unknown configuration field "lint.overrides.Rules"`,
+		},
+		{
+			name: "inline table key",
+			input: "version = 1\ncache = { Enabled = true }\n",
+			wantLine: 2,
+			wantColumn: 11,
+			wantMessage: `unknown configuration field "cache.Enabled"`,
+		},
+	}
+	for _, test := range tests {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				_, err := config.Parse(
+					"project/.glippy.toml",
+					[]byte(test.input),
+					config.ParseOptions{},
+				)
+				var diagnostic *config.Error
+				if !errors.As(err, &diagnostic) {
+					t.Fatalf(
+						"Parse() error = %T %v, want *config.Error",
+						err,
+						err,
+					)
+				}
+				if diagnostic.Path != "project/.glippy.toml" ||
+					diagnostic.Line != test.wantLine ||
+					diagnostic.Column != test.wantColumn ||
+					diagnostic.Message != test.wantMessage {
+					t.Fatalf(
+						"Parse() diagnostic = %#v, want %q at %d:%d",
+						diagnostic,
+						test.wantMessage,
+						test.wantLine,
+						test.wantColumn,
+					)
+				}
+			},
+		)
+	}
+}
+
+func TestParseKeepsMapKeysInAnyLetterCase(t *testing.T) {
+	t.Parallel()
+
+	input := "version = 1\n[lint.rules]\nineffective-break = \"warn\"\n" +
+		"[lint.rule-options.Some-Rule]\nAny-Option = true\n"
+	if _, err := config.Parse("project/.glippy.toml", []byte(input), config.ParseOptions{});
+		err != nil && strings.Contains(err.Error(), "unknown configuration field") {
+		t.Fatalf("Parse() error = %v", err)
+	}
+}

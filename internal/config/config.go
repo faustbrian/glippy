@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"sort"
@@ -17,6 +18,7 @@ import (
 	"unicode"
 
 	"github.com/pelletier/go-toml/v2"
+	"github.com/pelletier/go-toml/v2/unstable"
 
 	"github.com/faustbrian/glippy/internal/baseline"
 	"github.com/faustbrian/glippy/internal/contracts"
@@ -403,6 +405,9 @@ func Parse(path string, input []byte, options ParseOptions) (Config, error) {
 	if err := toml.NewDecoder(bytes.NewReader(input)).DisallowUnknownFields().Decode(&decoded);
 		err != nil {
 		return Config{}, locatedDecodeError(path, err)
+	}
+	if err := validateExactKeys(path, input); err != nil {
+		return Config{}, err
 	}
 	if decoded.Version == nil {
 		return Config{}, semanticError(path, "version is required")
@@ -1212,6 +1217,181 @@ func locatedDecodeError(path string, cause error) error {
 		}
 	}
 	return result
+}
+
+// validateExactKeys rejects a key whose spelling differs from the schema only
+// in letter case, which the decoder otherwise accepts. Keys of map-typed
+// tables, such as rule IDs, are data and keep their spelling.
+func validateExactKeys(path string, input []byte) error {
+	var parser unstable.Parser
+	parser.Reset(input)
+	root := reflect.TypeFor[fileConfig]()
+	var tableNames []string
+	tableType := root
+	for parser.NextExpression() {
+		expression := parser.Expression()
+		switch expression.Kind {
+		case unstable.Table, unstable.ArrayTable:
+			names, current, err := exactKeyPath(
+				&parser,
+				path,
+				nil,
+				root,
+				expression.Key(),
+			)
+			if err != nil {
+				return err
+			}
+			tableNames, tableType = names, current
+		case unstable.KeyValue:
+			if err := exactKeyValue(&parser, path, tableNames, tableType, expression);
+				err != nil {
+				return err
+			}
+		}
+	}
+	if err := parser.Error(); err != nil {
+		return locatedDecodeError(path, err)
+	}
+	return nil
+}
+
+// exactKeyValue checks a key-value pair's key and the keys of any inline
+// table it holds, relative to the table that holds the pair.
+func exactKeyValue(
+	parser *unstable.Parser,
+	path string,
+	prefix []string,
+	tableType reflect.Type,
+	keyValue *unstable.Node,
+) error {
+	names, valueType, err := exactKeyPath(parser, path, prefix, tableType, keyValue.Key())
+	if err != nil {
+		return err
+	}
+	return exactValueKeys(parser, path, names, valueType, keyValue.Value())
+}
+
+// exactValueKeys checks the keys of inline tables in a value, including
+// inline tables inside arrays.
+func exactValueKeys(
+	parser *unstable.Parser,
+	path string,
+	prefix []string,
+	valueType reflect.Type,
+	value *unstable.Node,
+) error {
+	if valueType == nil || value == nil {
+		return nil
+	}
+	switch value.Kind {
+	case unstable.InlineTable:
+		children := value.Children()
+		for children.Next() {
+			if err := exactKeyValue(parser, path, prefix, valueType, children.Node());
+				err != nil {
+				return err
+			}
+		}
+	case unstable.Array:
+		elements := value.Children()
+		for elements.Next() {
+			elementType := schemaElement(valueType)
+			if err := exactValueKeys(
+				parser,
+				path,
+				prefix,
+				elementType,
+				elements.Node(),
+			);
+				err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// exactKeyPath walks a dotted key through the schema from current and returns
+// the full key path and the type it names. It returns a nil type once the
+// key enters a value whose keys the schema does not constrain.
+func exactKeyPath(
+	parser *unstable.Parser,
+	path string,
+	prefix []string,
+	current reflect.Type,
+	keys unstable.Iterator,
+) ([]string, reflect.Type, error) {
+	names := slices.Clone(prefix)
+	for keys.Next() {
+		key := keys.Node()
+		name := string(key.Data)
+		names = append(names, name)
+		current = schemaElement(current)
+		if current == nil {
+			continue
+		}
+		switch current.Kind() {
+		case reflect.Struct:
+			field, found := exactSchemaField(current, name)
+			if !found {
+				start := parser.Shape(key.Raw).Start
+				return nil, nil, &Error{
+					Path: path,
+					Line: start.Line,
+					Column: start.Column,
+					Message: fmt.Sprintf(
+						"unknown configuration field %q",
+						strings.Join(names, "."),
+					),
+				}
+			}
+			current = field
+		case reflect.Map:
+			current = current.Elem()
+		default:
+			current = nil
+		}
+	}
+	return names, current, nil
+}
+
+// schemaElement dereferences pointers, slices and arrays to the type whose
+// keys a table or inline table sets.
+func schemaElement(current reflect.Type) reflect.Type {
+	for current != nil {
+		switch current.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array:
+			current = current.Elem()
+		case reflect.Struct, reflect.Map:
+			return current
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// exactSchemaField returns the type of the struct field the TOML key names
+// with exactly the spelling of its tag.
+func exactSchemaField(structure reflect.Type, name string) (reflect.Type, bool) {
+	for index := range structure.NumField() {
+		field := structure.Field(index)
+		if !field.IsExported() {
+			continue
+		}
+		tag, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
+		if tag == "-" {
+			continue
+		}
+		if tag == "" {
+			tag = field.Name
+		}
+		if tag == name {
+			return field.Type, true
+		}
+	}
+	return nil, false
 }
 
 func validSelectablePreset(value Preset) bool {
