@@ -342,6 +342,7 @@ type PackageFile struct {
 
 type packageContextID struct {
 	marker byte
+	abstained bool
 }
 
 // PackageContext exposes one shared typed package and its canonical physical
@@ -699,6 +700,21 @@ func (c *PackageContext) Sizes() types.Sizes {
 		return nil
 	}
 	return c.sizes
+}
+
+// Abstain records that the rule cannot judge this package in the current
+// build selection, so a target matrix merge does not count this target
+// against findings other targets report in the package. A rule that abstains
+// must report no findings for the package.
+func (c *PackageContext) Abstain() {
+	if c != nil && c.contextID != nil {
+		c.contextID.abstained = true
+	}
+}
+
+// Abstained reports whether the rule abstained from this package.
+func (c *PackageContext) Abstained() bool {
+	return c != nil && c.contextID != nil && c.contextID.abstained
 }
 
 // WithProgram returns a copy of the context that also exposes every package
