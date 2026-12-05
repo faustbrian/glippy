@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -270,10 +271,25 @@ func writeStub(t *testing.T, directory, name string, status int, reports ...stri
 	}
 	script += "cat \"$report\"\nexit " + strconv.Itoa(status) + "\n"
 	path := filepath.Join(directory, name)
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+	writeExecutable(t, path, []byte(script))
+	return path
+}
+
+// writeExecutable writes an executable file while holding syscall.ForkLock
+// for reading. A parallel test that forks a child inherits every open file
+// descriptor until the child execs, so a fork between opening and closing
+// the file leaves a write descriptor in the child, and exec of the file
+// then fails on Linux with ETXTBSY ("text file busy"). Forking takes
+// ForkLock for writing, so no fork can happen while the file is open.
+// Renaming a finished temporary file into place would not help: the
+// inherited descriptor refers to the same inode.
+func writeExecutable(t *testing.T, path string, content []byte) {
+	t.Helper()
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	if err := os.WriteFile(path, content, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return path
 }
 
 func TestCompareRunsBothToolsPerModule(t *testing.T) {
