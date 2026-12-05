@@ -36,6 +36,8 @@ copied-lock	default=warn	presets=correctness	tier=types	fixes=none
 dangerous-remove-all	default=warn	presets=suspicious	tier=ssa	fixes=none
 database-call-without-context	default=warn	presets=suspicious	tier=types	fixes=suggestion
 database-call-without-context-variant	default=warn	presets=restriction	tier=types	fixes=none
+decompressed-request-body-without-limit	default=warn	presets=suspicious	tier=types	fixes=none
+decompression-without-limit	default=warn	presets=restriction	tier=types	fixes=none
 default-case-position	default=warn	presets=style	tier=syntax	fixes=none
 defer-before-error-check	default=warn	presets=suspicious	tier=types	fixes=none
 defer-in-infinite-loop	default=warn	presets=suspicious	tier=control-flow	fixes=none
@@ -63,6 +65,7 @@ empty-deprecation-notice	default=warn	presets=pedantic	tier=syntax	fixes=none
 empty-spin-loop	default=warn	presets=suspicious	tier=types	fixes=none
 error-message-match	default=warn	presets=pedantic	tier=types	fixes=none
 error-not-last-result	default=warn	presets=style	tier=types	fixes=none
+error-type-assertion	default=warn	presets=restriction	tier=types	fixes=none
 errors-as-target	default=warn	presets=correctness	tier=types	fixes=none
 errors-is-arguments	default=warn	presets=suspicious	tier=types	fixes=none
 errors-new-sprintf	default=warn	presets=style	tier=types	fixes=safe
@@ -78,6 +81,7 @@ finalizer-captures-object	default=warn	presets=correctness	tier=ssa	fixes=none
 for-true-loop	default=warn	presets=style	tier=types	fixes=safe
 goroutine-test-termination	default=warn	presets=suspicious	tier=ssa	fixes=none
 goroutine-without-recover	default=warn	presets=restriction	tier=types	fixes=none
+grow-only-package-state	default=warn	presets=restriction	tier=types	fixes=none
 http-canonical-header-key	default=warn	presets=suspicious	tier=types	fixes=none
 http-error-without-return	default=warn	presets=suspicious	tier=types	fixes=none
 http-response-before-error	default=warn	presets=correctness	tier=types	fixes=none
@@ -216,6 +220,7 @@ safety/no-mutable-global	default=warn	presets=policy	tier=types	fixes=none
 security/no-unsafe	default=warn	presets=policy	tier=types	fixes=none
 security/sensitive-sink	default=warn	presets=policy	tier=types	fixes=none
 self-assignment	default=warn	presets=correctness	tier=types	fixes=suggestion
+sentinel-error-comparison	default=warn	presets=restriction	tier=types	fixes=unsafe
 shadowed-error	default=warn	presets=suspicious	tier=types	fixes=none
 shadowed-predeclared	default=warn	presets=pedantic	tier=types	fixes=none
 shutdown-with-done-context	default=warn	presets=suspicious	tier=types	fixes=none
@@ -255,6 +260,7 @@ too-many-parameters	default=warn	presets=complexity	tier=syntax	fixes=none
 too-many-results	default=warn	presets=complexity	tier=syntax	fixes=none
 type-switch-reassertion	default=warn	presets=style	tier=types	fixes=safe
 typed-nil-error-return	default=warn	presets=suspicious	tier=ssa	fixes=none
+unbounded-body-read	default=warn	presets=restriction	tier=types	fixes=none
 unbuffered-signal-channel	default=warn	presets=correctness	tier=types	fixes=suggestion
 uncatchable-signal	default=warn	presets=correctness	tier=types	fixes=none
 unchecked-csv-writer-error	default=warn	presets=correctness	tier=control-flow	fixes=none
