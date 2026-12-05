@@ -355,6 +355,8 @@ func TestSecurityRuleMetadata(t *testing.T) {
 			},
 			{"world-writable-chmod", []rules.NodeKind{rules.NodeCallExpr}, 4, rules.PresetSuspicious},
 			{"permissive-file-mode", []rules.NodeKind{rules.NodeCallExpr}, 4, rules.PresetRestriction},
+			{"weak-hash", []rules.NodeKind{rules.NodeSelectorExpr}, 4, rules.PresetRestriction},
+			{"weak-hmac", []rules.NodeKind{rules.NodeCallExpr}, 3, rules.PresetSuspicious},
 		} {
 		metadata, found := registry.Metadata(test.id)
 		if !found ||
@@ -387,6 +389,8 @@ func TestSecurityRulesRejectMissingInputs(t *testing.T) {
 			rules.NewTLSInsecureSkipVerifyRule(),
 			rules.NewWorldWritableChmodRule(),
 			rules.NewPermissiveFileModeRule(),
+			rules.NewWeakHashRule(),
+			rules.NewWeakHMACRule(),
 		} {
 		typed, ok := rule.(rules.TypesRule)
 		if !ok {

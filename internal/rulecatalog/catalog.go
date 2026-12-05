@@ -153,6 +153,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewTLSInsecureSkipVerifyRule(),
 		rules.NewWorldWritableChmodRule(),
 		rules.NewPermissiveFileModeRule(),
+		rules.NewWeakHashRule(),
+		rules.NewWeakHMACRule(),
 		rules.NewNonSliceSortRule(),
 		rules.NewNonStrictSortComparatorRule(),
 		rules.NewObsoleteTimerDrainRule(),
