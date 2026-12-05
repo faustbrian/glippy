@@ -107,6 +107,12 @@ func Declared() {
 	_, _ = a, b
 }
 
+type typedCallee struct{ typedCallee int }
+
+func callTyped[F ~func(typedCallee)](f F) { f(typedCallee{typedCallee: 1}) }
+
+func CallTyped() { callTyped(func(typedCallee) {}) }
+
 type receiverSpread struct{ receiverSpread int }
 
 type sink struct{}
@@ -130,6 +136,7 @@ func ReceiverSpread() bool { return sink.take(loadReceiverSpread()) }
 		"sample.go: field returned is assigned but never read",
 		"sample.go: field slots is assigned but never read",
 		"sample.go: field spread is assigned but never read",
+		"sample.go: field typedCallee is assigned but never read",
 		"sample.go: variable counter is assigned but never read",
 		"sample.go: variable lastError is assigned but never read",
 	}
@@ -344,6 +351,26 @@ func loadViaInterface(t taker) (taker, viaInterface, bool) {
 }
 
 func ViaInterface(t taker) { taker.Take(loadViaInterface(t)) }
+
+type throughParameter struct{ value int }
+
+func apply[F ~func(any)](f F) { f(throughParameter{value: 1}) }
+
+func Apply() { apply(func(v any) { fmt.Println(v) }) }
+
+type throughPlain struct{ value int }
+
+func applyPlain[F func(any)](f F) { f(throughPlain{value: 1}) }
+
+func ApplyPlain() { applyPlain(func(any) {}) }
+
+type throughSpread struct{ value int }
+
+func loadThroughSpread() (throughSpread, bool) { return throughSpread{value: 1}, true }
+
+func applySpread[F ~func(any, bool)](f F) { f(loadThroughSpread()) }
+
+func ApplySpread() { applySpread(func(any, bool) {}) }
 
 func Boxed() bool {
 	ch := make(chan boxed, 1)
