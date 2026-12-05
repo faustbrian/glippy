@@ -676,8 +676,11 @@ metadata admits type errors, every analyzer step MUST declare
 does not admit errors MUST fail instead of supplying missing or stale facts.
 
 Typed adapted analyzers MUST run in deterministic package and rule-ID order.
-Generated-only and ill-typed packages MUST be skipped unless native metadata
-admits them. If `RunDespiteErrors` is active, the pass MUST receive the
+Generated-only and ill-typed packages MUST be skipped for reporting unless
+native metadata admits them. The generated-only skip applies to reporting, not
+to fact production: a well-typed selected root without an eligible reporting
+file MUST still compute and retain its facts, as a dependency does, and its
+diagnostics MUST be discarded. If `RunDespiteErrors` is active, the pass MUST receive the
 load-owned type errors. Cancellation MUST be checked immediately before and
 after each non-preemptible callback. An analyzer that mutates shared package
 state, blocks without returning, or depends on omitted pass fields is not
