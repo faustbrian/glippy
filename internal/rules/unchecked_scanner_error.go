@@ -49,7 +49,7 @@ func (uncheckedScannerErrorRule) RunControlFlow(ctx *ControlFlowContext) ([]Find
 	return runUncheckedIterationError(
 		ctx,
 		"unchecked-scanner-error",
-		uncheckedScannerErrorSpec,
+		[]iterationErrorSpec{uncheckedScannerErrorSpec},
 		"scanner-error-not-checked",
 		"scanner.Err is not checked on every normally returning path after iteration",
 		"check scanner.Err after the loop before returning the consumed input",

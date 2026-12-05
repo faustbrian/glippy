@@ -266,6 +266,7 @@ rule impossible-interface-nil-comparison: warn (profile strict)
 rule impossible-platform-comparison: warn (profile strict)
 rule impossible-type-assertion: warn (profile strict)
 rule index-for-contains: warn (profile strict)
+rule ineffective-array-omitempty: warn (profile strict)
 rule ineffective-bitwise-operation: warn (profile strict)
 rule ineffective-break: warn (profile strict)
 rule ineffective-copy: warn (profile strict)
@@ -334,6 +335,7 @@ rule pointless-integer-rounding: warn (profile strict)
 rule pooled-value-escape: warn (profile strict)
 rule print-of-sprintf: warn (profile strict)
 rule printf-arguments: warn (profile strict)
+rule promoted-json-marshaler: warn (profile strict)
 rule read-before-finalize: warn (profile strict)
 rule redundant-assertion-nil-check: warn (profile strict)
 rule redundant-bool-comparison: warn (profile strict)
@@ -404,8 +406,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/193
-type errors: enabled rules eligible=5/193
+generated files: readable; writes refused; enabled rules eligible=0/195
+type errors: enabled rules eligible=5/195
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -503,6 +505,7 @@ rule impossible-platform-comparison: warn (profile pedantic)
 rule impossible-type-assertion: warn (profile pedantic)
 rule inconsistent-receiver-name: warn (profile pedantic)
 rule index-for-contains: warn (profile pedantic)
+rule ineffective-array-omitempty: warn (profile pedantic)
 rule ineffective-bitwise-operation: warn (profile pedantic)
 rule ineffective-break: warn (profile pedantic)
 rule ineffective-copy: warn (profile pedantic)
@@ -576,6 +579,7 @@ rule pointless-integer-rounding: warn (profile pedantic)
 rule pooled-value-escape: warn (profile pedantic)
 rule print-of-sprintf: warn (profile pedantic)
 rule printf-arguments: warn (profile pedantic)
+rule promoted-json-marshaler: warn (profile pedantic)
 rule read-before-finalize: warn (profile pedantic)
 rule redundant-assertion-nil-check: warn (profile pedantic)
 rule redundant-bool-comparison: warn (profile pedantic)
@@ -660,8 +664,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/221
-type errors: enabled rules eligible=5/221
+generated files: readable; writes refused; enabled rules eligible=0/223
+type errors: enabled rules eligible=5/223
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
