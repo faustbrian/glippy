@@ -252,7 +252,6 @@ after changing the mapping.
   parity harness compares these checks and lists the remaining differences.
 - **partial**: the rules' documented scope is narrower than the check's; the
   note says how.
-- **pending**: a port is in progress.
 - **gap**: no Glippy rule reports it yet; DEVELOP-6525 tracks the gaps.
 - **out of scope**: Glippy deliberately does not report it, for the reason
   given.

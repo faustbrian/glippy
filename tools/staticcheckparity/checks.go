@@ -316,17 +316,9 @@ var checks = []Check{
 	{ID: "ST1017", Status: Covered, Rules: []string{"yoda-condition"}},
 	{ID: "ST1018", Status: Covered, Rules: []string{"invisible-character-literal"}},
 	{ID: "ST1019", Status: OutOfScope, Note: "Importing one package under two names is a style choice the compiler accepts; DEVELOP-6521 left it out."},
-	{
-		ID: "ST1020",
-		Status: OutOfScope,
-		Note: "Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out.",
-	},
-	{ID: "ST1021", Status: Partial, Rules: []string{"exported-api-documentation"}, Note: "Needs require-documentation disabled, and accepts punctuation or a line break after the name where Staticcheck requires a space."},
-	{
-		ID: "ST1022",
-		Status: OutOfScope,
-		Note: "Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out.",
-	},
+	{ID: "ST1020", Status: Partial, Rules: []string{"exported-api-documentation"}, Note: "Needs require-documentation disabled, accepts punctuation or a line break after the name where Staticcheck requires a space, and lets a grouped declaration comment count for the whole group."},
+	{ID: "ST1021", Status: Partial, Rules: []string{"exported-api-documentation"}, Note: "Needs require-documentation disabled, accepts punctuation or a line break after the name where Staticcheck requires a space, and lets a grouped declaration comment count for the whole group."},
+	{ID: "ST1022", Status: Partial, Rules: []string{"exported-api-documentation"}, Note: "Needs require-documentation disabled, accepts punctuation or a line break after the name where Staticcheck requires a space, and lets a grouped declaration comment count for the whole group."},
 	{ID: "ST1023", Status: Partial, Rules: []string{"redundant-type-declaration"}, Note: "Also reports package-level and blank variables; leaves out specs with several names and typed constant expressions other than a literal, a constant name or a conversion."},
 	{ID: "U1000", Status: Covered, Rules: []string{"unused-identifier"}},
 }

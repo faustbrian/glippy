@@ -9,7 +9,6 @@ after changing the mapping.
   parity harness compares these checks and lists the remaining differences.
 - **partial**: the rules' documented scope is narrower than the check's; the
   note says how.
-- **pending**: a port is in progress.
 - **gap**: no Glippy rule reports it yet; DEVELOP-6525 tracks the gaps.
 - **out of scope**: Glippy deliberately does not report it, for the reason
   given.
@@ -188,9 +187,9 @@ fixed in Glippy and which are intended.
 | ST1017 | Don't use Yoda conditions | `yoda-condition` | covered |  |
 | ST1018 | Avoid zero-width and control characters in string literals | `invisible-character-literal` | covered |  |
 | ST1019 | Importing the same package multiple times |  | out of scope | Importing one package under two names is a style choice the compiler accepts; DEVELOP-6521 left it out. |
-| ST1020 | The documentation of an exported function should start with the function's name |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
-| ST1021 | The documentation of an exported type should start with type's name | `exported-api-documentation` | partial | Needs require-documentation disabled, and accepts punctuation or a line break after the name where Staticcheck requires a space. |
-| ST1022 | The documentation of an exported variable or constant should start with variable's name |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
+| ST1020 | The documentation of an exported function should start with the function's name | `exported-api-documentation` | partial | Needs require-documentation disabled, accepts punctuation or a line break after the name where Staticcheck requires a space, and lets a grouped declaration comment count for the whole group. |
+| ST1021 | The documentation of an exported type should start with type's name | `exported-api-documentation` | partial | Needs require-documentation disabled, accepts punctuation or a line break after the name where Staticcheck requires a space, and lets a grouped declaration comment count for the whole group. |
+| ST1022 | The documentation of an exported variable or constant should start with variable's name | `exported-api-documentation` | partial | Needs require-documentation disabled, accepts punctuation or a line break after the name where Staticcheck requires a space, and lets a grouped declaration comment count for the whole group. |
 | ST1023 | Redundant type in variable declaration | `redundant-type-declaration` | partial | Also reports package-level and blank variables; leaves out specs with several names and typed constant expressions other than a literal, a constant name or a conversion. |
 
 ## Quick fixes (QF)
@@ -218,4 +217,4 @@ fixed in Glippy and which are intended.
 
 ## Summary
 
-Of 161 checks, 102 are covered, 19 partially covered, 0 pending, 16 gaps and 24 out of scope.
+Of 161 checks, 102 are covered, 21 partially covered, 0 pending, 16 gaps and 22 out of scope.
