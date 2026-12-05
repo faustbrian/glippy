@@ -37,6 +37,7 @@ func positives(ctx context.Context, conn *pgx.Conn) {
 	_, _ = conn.Exec(ctx, "DELETE FROM t WHERE 2 <= 3")
 	_, _ = conn.Exec(ctx, "DELETE FROM t WHERE 3 < 2 OR 2 != 3")
 	_, _ = conn.Exec(ctx, "DELETE FROM t WHERE (a OR 1 = 1) AND true")
+	_, _ = conn.Exec(ctx, "DELETE FROM t WHERE 'A' <> 'a'")
 }
 
 func nearMisses(ctx context.Context, conn *pgx.Conn) {
@@ -60,6 +61,9 @@ func nearMisses(ctx context.Context, conn *pgx.Conn) {
 	_, _ = conn.Exec(ctx, "DELETE FROM t WHERE true AND (a = 'open")
 	_, _ = conn.Exec(ctx, "UPDATE t SET a = 1 WHERE 1 = 1 AND (b OR 2 = 3)")
 	_, _ = conn.Exec(ctx, "DELETE FROM t WHERE x OR (a = 1 OR b = 2)")
+	_, _ = conn.Exec(ctx, "DELETE FROM t WHERE 'A' = 'a'")
+	_, _ = conn.Exec(ctx, "DELETE FROM t WHERE CASE WHEN a THEN b OR 1 = 1 ELSE c AND true END")
+	_, _ = conn.Exec(ctx, "DELETE FROM t WHERE CASE WHEN a THEN true END AND x")
 }
 `,
 		},
@@ -80,6 +84,7 @@ func nearMisses(ctx context.Context, conn *pgx.Conn) {
 		`sample.go "DELETE FROM t WHERE 2 <= 3": the WHERE clause of this DELETE is always true because of 2 <= 3, so it deletes every row of t`,
 		`sample.go "DELETE FROM t WHERE 3 < 2 OR 2 != 3": the WHERE clause of this DELETE is always true because of 2 != 3, so it deletes every row of t`,
 		`sample.go "DELETE FROM t WHERE (a OR 1 = 1) AND true": the WHERE clause of this DELETE is always true because of (a OR 1 = 1) AND true, so it deletes every row of t`,
+		`sample.go "DELETE FROM t WHERE 'A' <> 'a'": the WHERE clause of this DELETE is always true because of 'A' <> 'a', so it deletes every row of t`,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf(

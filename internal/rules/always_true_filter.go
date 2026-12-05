@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"strconv"
+	"strings"
 
 	"github.com/faustbrian/glippy/internal/sqlscan"
 )
@@ -119,7 +120,8 @@ func unwrapCondition(script *sqlscan.Script, r sqlscan.Range) sqlscan.Range {
 }
 
 // splitCondition splits a condition on the top-level keyword, AND or OR,
-// keeping the AND of BETWEEN ... AND ... inside its operand.
+// keeping the AND of BETWEEN ... AND ... and the conditions of a CASE
+// expression inside their operand.
 func splitCondition(script *sqlscan.Script, r sqlscan.Range, keyword string) []sqlscan.Range {
 	if r.Empty() {
 		return nil
@@ -128,12 +130,19 @@ func splitCondition(script *sqlscan.Script, r sqlscan.Range, keyword string) []s
 	var parts []sqlscan.Range
 	start := r.Start
 	between := false
+	cases := 0
 	for index := r.Start; index < r.End; index++ {
 		token := script.Tokens[index]
 		if token.Depth != depth {
 			continue
 		}
 		switch {
+		case token.Is("CASE"):
+			cases++
+		case token.Is("END") && cases > 0:
+			cases--
+		case cases > 0:
+		// AND and OR inside CASE belong to its conditions.
 		case token.Is("BETWEEN"):
 			between = true
 		case token.Is("AND") && between:
@@ -209,14 +218,23 @@ func literalComparisonTrue(left, operator, right sqlscan.Token) bool {
 		case ">=":
 			return leftValue >= rightValue
 		}
-	case plainString(left) && plainString(right), booleanLiteral(left) && booleanLiteral(right):
-		equal := sqlscan.Normalize(left) == sqlscan.Normalize(right)
-		switch operator.Text {
-		case "=":
-			return equal
-		case "<>", "!=":
-			return !equal
-		}
+	case plainString(left) && plainString(right):
+		// String literals compare by their exact text, case included.
+		return equalityHolds(operator.Text, left.Text == right.Text)
+	case booleanLiteral(left) && booleanLiteral(right):
+		return equalityHolds(operator.Text, strings.EqualFold(left.Text, right.Text))
+	}
+	return false
+}
+
+// equalityHolds evaluates = and its negations for two literals that are
+// equal or not; other operators are not evaluated.
+func equalityHolds(operator string, equal bool) bool {
+	switch operator {
+	case "=":
+		return equal
+	case "<>", "!=":
+		return !equal
 	}
 	return false
 }

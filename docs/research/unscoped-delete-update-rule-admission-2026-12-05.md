@@ -47,7 +47,15 @@ These are not reported:
 - a statement whose SQL carries a comment containing
   `glippy:allow-unscoped` followed by a reason, such as
   `-- glippy:allow-unscoped nightly reset of the cache table`; the marker
-  without a reason does not count;
+  must end at the end of the comment, whitespace, or a colon, and the
+  marker without a reason does not count. A comment belongs to the
+  statement it is inside or precedes, and a comment on the same line as a
+  semicolon, before the next statement starts, belongs to the statement
+  that semicolon ends;
+- MySQL forms that PostgreSQL rejects: LIMIT at the statement's own depth,
+  a JOIN in the UPDATE or DELETE target, as in `UPDATE a JOIN b ON ... SET`,
+  and `DELETE t FROM t JOIN u`. A PostgreSQL `UPDATE ... FROM a JOIN b`
+  without WHERE is still reported, because it updates every target row;
 - `INSERT ... ON CONFLICT DO UPDATE SET ...` and `MERGE ... THEN DELETE`,
   which act only on conflicting or matched rows;
 - statements in `_test.go` files (see below);
@@ -62,12 +70,16 @@ DELETE and UPDATE through database/sql, pgx `Conn`, `Pool`, and `Batch`, a
 concrete wrapper, a named constant, a quoted schema-qualified target in a
 CTE, `UPDATE ... FROM` and `DELETE ... USING` without WHERE, the second
 statement of a two-statement script, a marker without a reason, a statement
-with no target, and an sqlc constant. Its near misses are a scoped DELETE,
+with no target, an sqlc constant, the statement before or after an opt-out
+comment that belongs to its neighbor, a marker run into another word, and
+an `UPDATE ... FROM a JOIN b`. Its near misses are a scoped DELETE,
 WHERE CURRENT OF, TRUNCATE, line and block opt-out comments with reasons, a
 non-constant table name, an unterminated literal, a SELECT, an INSERT with ON
 CONFLICT DO UPDATE, a MERGE that deletes matched rows, an always-true WHERE,
 an UPDATE whose SET uses IS DISTINCT FROM, a call site inside a non-sqlc
-generated file, and a whole-table DELETE in a test file.
+generated file, a whole-table DELETE in a test file, MySQL LIMIT and JOIN
+forms, a colon-separated reason, and an sqlc constant whose opt-out comment
+is inside the query body.
 
 ## False-Positive Boundary
 
@@ -95,9 +107,12 @@ opt-in `suspicious` preset with the suspicious category.
 The rule needs types to resolve query methods and constants. It runs on
 generated files so it can read sqlc constants, and reads no call site inside
 a generated file. It supports Go 1.25 and later. Ordinary `//glippy:`
-suppressions work in hand-written files; for sqlc output, where the Go file
-is regenerated, the opt-out belongs in the query's `.sql` text, whose inline
-comments sqlc keeps in the constant.
+suppressions work in hand-written files. For sqlc output, where the Go file
+is regenerated, the opt-out belongs inside the query body in its `.sql`
+file, on or after the first line of SQL: sqlc keeps comments there in the
+constant, but moves comment lines that come before the SQL, right after the
+`-- name:` line, into the Go doc comment, as mono ship's
+`claim_renewal.sql` shows.
 
 ## Fix
 

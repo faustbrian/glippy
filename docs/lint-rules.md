@@ -16275,8 +16275,12 @@ None.
   always-true-filter reports it.
 - Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
   skipped.
-- Findings in sqlc-generated files cannot be suppressed in the Go file; put the opt-out comment
-  inside the query in its .sql file and regenerate.
+- Findings in sqlc-generated files cannot be suppressed in the Go file. Put the opt-out comment
+  inside the query body in its .sql file, on or after the first line of SQL, and regenerate: sqlc
+  moves comment lines that come before the SQL into the Go doc comment, so they never reach the
+  constant.
+- A DELETE or UPDATE with LIMIT, or with a JOIN in its target as in UPDATE a JOIN b ... SET, is
+  MySQL syntax that PostgreSQL rejects, so it is not reported.
 
 ### Example: Scope the statement
 

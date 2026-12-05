@@ -36,7 +36,8 @@ func (unscopedDeleteUpdateRule) Metadata() Metadata {
 			"SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names and parameter shapes, and sqlc-generated query constants.",
 			"A WHERE clause that is always true, such as WHERE true, counts as a WHERE clause here; always-true-filter reports it.",
 			"Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are skipped.",
-			"Findings in sqlc-generated files cannot be suppressed in the Go file; put the opt-out comment inside the query in its .sql file and regenerate.",
+			"Findings in sqlc-generated files cannot be suppressed in the Go file. Put the opt-out comment inside the query body in its .sql file, on or after the first line of SQL, and regenerate: sqlc moves comment lines that come before the SQL into the Go doc comment, so they never reach the constant.",
+			"A DELETE or UPDATE with LIMIT, or with a JOIN in its target as in UPDATE a JOIN b ... SET, is MySQL syntax that PostgreSQL rejects, so it is not reported.",
 		},
 		Examples: []Example{
 			{
@@ -64,7 +65,8 @@ func unscopedStatements(script *sqlscan.Script, statement *sqlscan.Statement) []
 	statement.Query.Walk(
 		func(query *sqlscan.Query) {
 			if query.Kind != sqlscan.QueryDelete && query.Kind != sqlscan.QueryUpdate ||
-				query.Clause(sqlscan.ClauseWhere) != nil {
+				query.Clause(sqlscan.ClauseWhere) != nil ||
+				mysqlWrite(script, query) {
 				return
 			}
 			effect := "deletes"
@@ -83,10 +85,33 @@ func unscopedStatements(script *sqlscan.Script, statement *sqlscan.Statement) []
 					help: "add the missing WHERE condition; when every row is intended, use TRUNCATE " +
 						"or add a `-- " +
 						unscopedOptOut +
-						" <reason>` comment to the statement",
+						" <reason>` comment inside the statement's SQL",
 				},
 			)
 		},
 	)
 	return found
+}
+
+// mysqlWrite reports a DELETE or UPDATE in MySQL syntax, which PostgreSQL
+// rejects: LIMIT at the statement's own depth, a JOIN in the UPDATE or DELETE
+// target, or DELETE without FROM, as in DELETE t FROM t JOIN u.
+func mysqlWrite(script *sqlscan.Script, query *sqlscan.Query) bool {
+	depth := script.Tokens[query.Start].Depth
+	for index := query.Start; index < query.End; index++ {
+		if script.Tokens[index].Depth == depth && script.Tokens[index].Is("LIMIT") {
+			return true
+		}
+	}
+	for _, clause := range query.Clauses {
+		if clause.Kind != sqlscan.ClauseUpdate && clause.Kind != sqlscan.ClauseDelete {
+			continue
+		}
+		for index := clause.Start; index < clause.End; index++ {
+			if script.Tokens[index].Depth == depth && script.Tokens[index].Is("JOIN") {
+				return true
+			}
+		}
+	}
+	return query.Kind == sqlscan.QueryDelete && query.Clause(sqlscan.ClauseDelete) == nil
 }

@@ -23,6 +23,10 @@ const deleteJob = ` +
 	"`-- name: DeleteJob :exec\nDELETE FROM jobs WHERE id = $1\n`" +
 	`
 
+const resetCache = ` +
+	"`-- name: ResetCache :exec\nDELETE FROM cache -- glippy:allow-unscoped rebuilt on deploy\n`" +
+	`
+
 type Queries struct{ db DBTX }
 
 func (q *Queries) ResetJobs(ctx context.Context) error {
@@ -101,6 +105,10 @@ func positives(ctx context.Context, db *sql.DB, conn *pgx.Conn, pool *pgxpool.Po
 	_, _ = db.Exec("DELETE FROM a WHERE id = $1; DELETE FROM b")
 	_, _ = conn.Exec(ctx, "DELETE FROM marked -- glippy:allow-unscoped")
 	_, _ = conn.Exec(ctx, "DELETE FROM")
+	_, _ = conn.Exec(ctx, "DELETE FROM kept; -- glippy:allow-unscoped kept is a cache\nDELETE FROM after_kept")
+	_, _ = conn.Exec(ctx, "DELETE FROM before_allowed;\n-- glippy:allow-unscoped allowed is a cache\nDELETE FROM allowed")
+	_, _ = conn.Exec(ctx, "DELETE FROM suffixed -- glippy:allow-unscopedx because")
+	_, _ = conn.Exec(ctx, "UPDATE t SET a = 1 FROM a JOIN b ON a.id = b.id")
 }
 
 func nearMisses(ctx context.Context, db *sql.DB, conn *pgx.Conn, dynamic string) {
@@ -116,6 +124,10 @@ func nearMisses(ctx context.Context, db *sql.DB, conn *pgx.Conn, dynamic string)
 	_, _ = conn.Exec(ctx, "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE")
 	_, _ = conn.Exec(ctx, "UPDATE t SET a = 1 WHERE true")
 	_, _ = conn.Exec(ctx, "UPDATE t SET a = b IS DISTINCT FROM c WHERE id = $1")
+	_, _ = conn.Exec(ctx, "DELETE FROM t LIMIT 10")
+	_, _ = conn.Exec(ctx, "UPDATE a JOIN b ON a.id = b.id SET a.x = 1")
+	_, _ = conn.Exec(ctx, "DELETE t FROM t JOIN u ON t.id = u.id")
+	_, _ = conn.Exec(ctx, "DELETE FROM t USING u -- glippy:allow-unscoped: every row joins u")
 }
 `,
 		},
@@ -130,6 +142,10 @@ func nearMisses(ctx context.Context, db *sql.DB, conn *pgx.Conn, dynamic string)
 		`sample.go "DELETE FROM a WHERE id = $1; DELETE FROM b": DELETE on b has no WHERE clause, so it deletes every row`,
 		`sample.go "DELETE FROM marked -- glippy:allow-unscoped": DELETE on marked has no WHERE clause, so it deletes every row`,
 		`sample.go "DELETE FROM": DELETE on the table has no WHERE clause, so it deletes every row`,
+		`sample.go "DELETE FROM kept; -- glippy:allow-unscoped kept is a cache\nDELETE FROM after_kept": DELETE on after_kept has no WHERE clause, so it deletes every row`,
+		`sample.go "DELETE FROM before_allowed;\n-- glippy:allow-unscoped allowed is a cache\nDELETE FROM allowed": DELETE on before_allowed has no WHERE clause, so it deletes every row`,
+		`sample.go "DELETE FROM suffixed -- glippy:allow-unscopedx because": DELETE on suffixed has no WHERE clause, so it deletes every row`,
+		`sample.go "UPDATE t SET a = 1 FROM a JOIN b ON a.id = b.id": UPDATE on t has no WHERE clause, so it updates every row`,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf(
@@ -138,7 +154,7 @@ func nearMisses(ctx context.Context, db *sql.DB, conn *pgx.Conn, dynamic string)
 			strings.Join(want, "\n"),
 		)
 	}
-	const help = "add the missing WHERE condition; when every row is intended, use TRUNCATE or add a `-- glippy:allow-unscoped <reason>` comment to the statement"
+	const help = "add the missing WHERE condition; when every row is intended, use TRUNCATE or add a `-- glippy:allow-unscoped <reason>` comment inside the statement's SQL"
 	if diagnostics[0].Help !=
 		help +
 			"; this SQL comes from sqlc query ResetJobs in jobs.sql, so fix the query there and regenerate" {
