@@ -1,18 +1,67 @@
 package rulecatalog_test
 
 import (
-	"os"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"path/filepath"
-	"regexp"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/config"
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 )
 
-var parityOptionPattern = regexp.MustCompile(`(?m)^\t"([a-z0-9/-]+)": ("(?:[^"\\]|\\.)*"),$`)
+// parityOptions reads the parityOptions map literal from the parity tool's
+// config.go, failing on any entry that is not a string key and value.
+func parityOptions(t *testing.T) map[string]string {
+	t.Helper()
+	path := filepath.Join("..", "..", "tools", "staticcheckparity", "config.go")
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var literal *ast.CompositeLit
+	for _, declaration := range file.Decls {
+		general, ok := declaration.(*ast.GenDecl)
+		if !ok || general.Tok != token.VAR {
+			continue
+		}
+		for _, spec := range general.Specs {
+			value := spec.(*ast.ValueSpec)
+			if len(value.Names) == 1 &&
+				value.Names[0].Name == "parityOptions" &&
+				len(value.Values) == 1 {
+				literal, _ = value.Values[0].(*ast.CompositeLit)
+			}
+		}
+	}
+	if literal == nil || len(literal.Elts) == 0 {
+		t.Fatalf("%s has no parityOptions map literal", path)
+	}
+	options := make(map[string]string, len(literal.Elts))
+	for index, element := range literal.Elts {
+		entry, ok := element.(*ast.KeyValueExpr)
+		if !ok {
+			t.Fatalf("parityOptions entry %d is not a key and value", index)
+		}
+		key, keyOK := entry.Key.(*ast.BasicLit)
+		value, valueOK := entry.Value.(*ast.BasicLit)
+		if !keyOK || !valueOK || key.Kind != token.STRING || value.Kind != token.STRING {
+			t.Fatalf("parityOptions entry %d is not a string literal pair", index)
+		}
+		rule, err := strconv.Unquote(key.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		block, err := strconv.Unquote(value.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		options[rule] = block
+	}
+	return options
+}
 
 // TestStaticcheckParityOptionsAreValidGlippyConfiguration keeps the rule
 // options that the staticcheck.conf migration and the parity harness write
@@ -21,21 +70,6 @@ var parityOptionPattern = regexp.MustCompile(`(?m)^\t"([a-z0-9/-]+)": ("(?:[^"\\
 func TestStaticcheckParityOptionsAreValidGlippyConfiguration(t *testing.T) {
 	t.Parallel()
 
-	source, err := os.ReadFile(
-		filepath.Join("..", "..", "tools", "staticcheckparity", "config.go"),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	start := strings.Index(string(source), "var parityOptions = map[string]string{\n")
-	end := strings.Index(string(source)[start:], "\n}\n")
-	if start < 0 || end < 0 {
-		t.Fatal("tools/staticcheckparity/config.go has no parityOptions map")
-	}
-	matches := parityOptionPattern.FindAllStringSubmatch(string(source)[start:start + end], -1)
-	if len(matches) == 0 {
-		t.Fatal("parityOptions has no entries")
-	}
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
@@ -44,19 +78,15 @@ func TestStaticcheckParityOptionsAreValidGlippyConfiguration(t *testing.T) {
 		KnownRules: registry.IDs(),
 		RuleOptions: registry.OptionSchemas(),
 	}
-	for _, match := range matches {
-		block, err := strconv.Unquote(match[2])
-		if err != nil {
-			t.Fatalf("parityOptions[%q] = %s: %v", match[1], match[2], err)
-		}
+	for rule, block := range parityOptions(t) {
 		input := "version = 1\n\n[lint.rules]\n" +
-			strconv.Quote(match[1]) +
+			strconv.Quote(rule) +
 			" = \"warn\"\n\n[lint.rule-options." +
-			strconv.Quote(match[1]) +
+			strconv.Quote(rule) +
 			"]\n" +
 			block
 		if _, err := config.Parse("glippy.toml", []byte(input), options); err != nil {
-			t.Errorf("parityOptions[%q] is not valid configuration: %v", match[1], err)
+			t.Errorf("parityOptions[%q] is not valid configuration: %v", rule, err)
 		}
 	}
 }
