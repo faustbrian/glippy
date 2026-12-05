@@ -265,6 +265,7 @@ the documented compatibility policy.
 - [unbuffered-signal-channel](#unbuffered-signal-channel)
 - [uncatchable-signal](#uncatchable-signal)
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
+- [unchecked-last-index](#unchecked-last-index)
 - [unchecked-rows-error](#unchecked-rows-error)
 - [unchecked-scanner-error](#unchecked-scanner-error)
 - [unchecked-split-index](#unchecked-split-index)
@@ -15155,6 +15156,67 @@ return nil
 ```go
 writer.Flush()
 return writer.Error()
+```
+
+## unchecked-last-index
+
+detects x[len(x)-k] on a slice or string whose length nothing checks first
+
+items[len(items)-1] panics with index -1 when items is empty, as it is when a query, a carrier
+response or a filter returns nothing. The rule reports an index x[len(x)-k] with a constant k of at
+least 1 on a local slice, array pointer or string when nothing in the function compares len(x), a
+conversion of it, or x with "" before it, the index is not inside a range loop over x, and x was not
+last set by an append of at least one value, a non-empty literal, or strings.Split, which never
+returns an empty slice.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a plain local variable or parameter is followed, within one top-level function, in source
+  order; a field such as s.items is not reported.
+- Any comparison of len(x), a conversion of it, or of x with "" earlier in the function counts as a
+  check, whether or not it guards the index.
+- Most reports in existing code index stacks, heaps and buffers that are non-empty by construction,
+  so the rule is in the opt-in restriction preset for code that wants every end index guarded
+  locally.
+- A length the caller guarantees, for example by documenting a non-empty argument, is not seen, so
+  the index is reported; suppress it with a reason.
+- No fix is offered, because what an empty input should do is a program decision.
+
+### Example: Check for an empty result
+
+**Incorrect**
+
+```go
+last := rows[len(rows)-1]
+```
+
+**Correct**
+
+```go
+if len(rows) == 0 {
+	return ErrNoRows
+}
+last := rows[len(rows)-1]
 ```
 
 ## unchecked-rows-error

@@ -53,7 +53,13 @@ func reassigned(name string, offset int) []rune {
 		result,
 		"byte-rune-index-mix",
 		"byte-rune-index-mix",
-		[]string{`strings.Index(name, " ")`, "count-1", "len(title)-1", "len([]rune(title))", "len(characters)"},
+		[]string{
+			`strings.Index(name, " ")`,
+			"count-1",
+			"len(title)-1",
+			"len([]rune(title))",
+			"len(characters)",
+		},
 	)
 	messages := []string{
 		`strings.Index(name, " ") indexes a rune slice of name with a byte offset into name`,
@@ -61,7 +67,11 @@ func reassigned(name string, offset int) []rune {
 	}
 	for index, message := range messages {
 		if result.Files[0].Diagnostics[index].Message != message {
-			t.Fatalf("byte-rune-index-mix message[%d] = %q", index, result.Files[0].Diagnostics[index].Message)
+			t.Fatalf(
+				"byte-rune-index-mix message[%d] = %q",
+				index,
+				result.Files[0].Diagnostics[index].Message,
+			)
 		}
 	}
 }

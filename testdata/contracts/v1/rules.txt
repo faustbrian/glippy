@@ -254,6 +254,7 @@ typed-nil-error-return	default=warn	presets=suspicious	tier=ssa	fixes=none
 unbuffered-signal-channel	default=warn	presets=correctness	tier=types	fixes=suggestion
 uncatchable-signal	default=warn	presets=correctness	tier=types	fixes=none
 unchecked-csv-writer-error	default=warn	presets=correctness	tier=control-flow	fixes=none
+unchecked-last-index	default=warn	presets=restriction	tier=types	fixes=none
 unchecked-rows-error	default=warn	presets=suspicious	tier=control-flow	fixes=none
 unchecked-scanner-error	default=warn	presets=suspicious	tier=control-flow	fixes=none
 unchecked-split-index	default=warn	presets=nursery	tier=types	fixes=none
