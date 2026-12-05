@@ -14453,7 +14453,8 @@ None.
 - A comparison of a value with a chain of UTC, Local, In, Round or Truncate calls on that same
   value, such as t == t.UTC() or t != t.UTC().Truncate(time.Microsecond), or with a one-argument
   call that takes it, such as t != normalize(t), checks the representation on purpose and is not
-  reported; so is a comparison of an expression with itself.
+  reported; so is a comparison of a variable, field or index expression with the same expression,
+  but not of two calls such as time.Now() == time.Now().
 - Only == and != whose operands both have the time.Time type, or whose one operand has it and the
   other is an interface, are reported; switch statements, helpers such as slices.Contains, and
   comparisons in generic code whose operands have a type parameter's type, even one instantiated

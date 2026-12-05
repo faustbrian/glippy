@@ -30,7 +30,7 @@ func compare(a, b time.Time, s stamp, e event, boxed any, values []time.Time) {
 	_ = e.At == values[0] //@ diag
 	_ = a == time.Time{} //@ diag zero literal on the right
 	_ = (time.Time{}) != b //@ diag zero literal on the left
-	_ = time.Time{} == time.Time{} // identical operands
+	_ = time.Time{} == time.Time{} //@ diag literals are not storage
 	_ = boxed == a //@ diag interface on the left
 	_ = a != boxed //@ diag interface on the right
 	_ = a.Equal(b)
@@ -44,6 +44,12 @@ func compare(a, b time.Time, s stamp, e event, boxed any, values []time.Time) {
 	_ = a == b.UTC() //@ diag a different value
 	_ = a == normalize(b) //@ diag
 	_ = a == a
+	_ = e.At != e.At
+	_ = values[0] == values[0]
+	_ = time.Now() == time.Now() //@ diag two calls are two values
+	_ = values[len(values)-1] == values[len(values)-1] //@ diag the index is a call
+	_ = time.Now().UTC() == time.Now() //@ diag
+	_ = normalize(time.Now()) == time.Now() //@ diag
 	_ = e.At.In(time.UTC) != e.At
 	_ = a == a.UTC().Truncate(time.Microsecond)
 	_ = a == a.Add(0).UTC() //@ diag Add breaks the chain

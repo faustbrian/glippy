@@ -58,7 +58,9 @@ Not reported: `Equal`, `Before` and other method calls; pointer
 comparisons `&a == &b`; interface-to-interface comparisons; comparisons of
 `Unix()` or other derived scalars; struct, array and map-key comparisons,
 which `time-key-or-struct-equality` reports so that no expression is
-reported twice; a comparison of an expression with itself; and a
+reported twice; a comparison of a variable, field or index expression
+with the same expression, though not of two calls such as
+`time.Now() == time.Now()` or two literals; and a
 comparison of a value with a chain of `UTC`, `Local`, `In`, `Round` or
 `Truncate` calls on the same expression, such as `t == t.UTC()` or
 `t != t.UTC().Truncate(time.Microsecond)`, or with a one-argument call

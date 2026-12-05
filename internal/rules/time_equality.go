@@ -45,7 +45,7 @@ func (timeEqualityRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"A comparison of a value with a chain of UTC, Local, In, Round or Truncate calls on that same value, such as t == t.UTC() or t != t.UTC().Truncate(time.Microsecond), or with a one-argument call that takes it, such as t != normalize(t), checks the representation on purpose and is not reported; so is a comparison of an expression with itself.",
+			"A comparison of a value with a chain of UTC, Local, In, Round or Truncate calls on that same value, such as t == t.UTC() or t != t.UTC().Truncate(time.Microsecond), or with a one-argument call that takes it, such as t != normalize(t), checks the representation on purpose and is not reported; so is a comparison of a variable, field or index expression with the same expression, but not of two calls such as time.Now() == time.Now().",
 			"Only == and != whose operands both have the time.Time type, or whose one operand has it and the other is an interface, are reported; switch statements, helpers such as slices.Contains, and comparisons in generic code whose operands have a type parameter's type, even one instantiated with time.Time, are not.",
 			"A defined type such as type Stamp time.Time has no Equal method and is not reported; its == has the same pitfall, so convert to time.Time before comparing.",
 			"Comparison with an empty time.Time{} literal is reported with an IsZero suggestion, because a zero instant in a non-UTC location is not == time.Time{}.",
@@ -85,8 +85,7 @@ func (timeEqualityRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, e
 	if !leftTime && !rightTime ||
 		!leftTime && !types.IsInterface(left) ||
 		!rightTime && !types.IsInterface(right) ||
-		types.ExprString(ast.Unparen(binary.X)) ==
-			types.ExprString(ast.Unparen(binary.Y)) ||
+		sameOperand(binary.X, binary.Y) ||
 		representationCheck(binary.X, binary.Y) ||
 		representationCheck(binary.Y, binary.X) {
 		return nil, nil
@@ -333,8 +332,7 @@ func representationCheck(derived, original ast.Expr) bool {
 	if !ok {
 		return false
 	}
-	target := types.ExprString(ast.Unparen(original))
-	if len(call.Args) == 1 && types.ExprString(ast.Unparen(call.Args[0])) == target {
+	if len(call.Args) == 1 && sameOperand(call.Args[0], original) {
 		return true
 	}
 	// Walk a chain of representation changes, as in t.UTC().Truncate(d),
@@ -350,13 +348,35 @@ func representationCheck(derived, original ast.Expr) bool {
 			return false
 		}
 		receiver := ast.Unparen(selector.X)
-		if types.ExprString(receiver) == target {
+		if sameOperand(receiver, original) {
 			return true
 		}
 		if call, ok = receiver.(*ast.CallExpr); !ok {
 			return false
 		}
 	}
+}
+
+// sameOperand reports whether two expressions are the same storage: the
+// same source text made only of identifiers, field selectors and index
+// expressions, which evaluate without side effects. Calls such as
+// time.Now() and literals such as time.Time{} never match.
+func sameOperand(first, second ast.Expr) bool {
+	return storageOperand(first) &&
+		types.ExprString(ast.Unparen(first)) == types.ExprString(ast.Unparen(second))
+}
+
+func storageOperand(expression ast.Expr) bool {
+	switch typed := ast.Unparen(expression).(type) {
+	case *ast.Ident:
+		return true
+	case *ast.SelectorExpr:
+		return storageOperand(typed.X)
+	case *ast.IndexExpr:
+		_, constantIndex := ast.Unparen(typed.Index).(*ast.BasicLit)
+		return storageOperand(typed.X) && (constantIndex || storageOperand(typed.Index))
+	}
+	return false
 }
 
 func zeroTimeLiteral(info *types.Info, expression ast.Expr) bool {
