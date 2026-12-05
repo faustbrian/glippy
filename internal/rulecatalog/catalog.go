@@ -48,6 +48,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDangerousRemoveAllRule(),
 		rules.NewDeferredFunctionNotCalledRule(),
 		rules.NewDeferInLoopRule(),
+		rules.NewDefaultCasePositionRule(),
 		rules.NewDeprecatedIOUtilRule(),
 		rules.NewDirectPanicRule(),
 		rules.NewDiscardedErrorRule(),

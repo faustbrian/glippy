@@ -38,7 +38,8 @@ func (obsoleteTimerDrainRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only an if statement without an initializer or else branch whose condition is !t.Stop() on a time.Timer and whose body is exactly <-t.C, or a select with an empty case <-t.C and an empty default, is recognized.",
 			"The timer must be the same variable, or the same field chain over one, in the condition and the drain; a timer qualified by another package's name is not recognized.",
-			"The fix is a suggestion: a program built with GODEBUG asynctimerchan=1 restores the buffered channel of Go 1.22 and earlier, where the drain still removes a stale value, and a blocking drain removed by the fix could otherwise block forever.",
+			"A program built with asynctimerchan=1, set by GODEBUG, a godebug line or default=go1.22 or older, or a //go:debug directive, restores the buffered channel of Go 1.22 and earlier on Go 1.25 and 1.26, where the drain still removes a stale value; the rule still reports there and needs a reasoned suppression, and the setting has no effect from Go 1.27.",
+			"The fix is a suggestion because it removes a receive that, without asynctimerchan=1, blocks forever.",
 			"A diagnostic has no automatic fix when removing the drain would discard a comment.",
 		},
 		Examples: []Example{

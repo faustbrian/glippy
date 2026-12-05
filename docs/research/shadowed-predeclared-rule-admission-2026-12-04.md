@@ -40,8 +40,8 @@ own name is predeclared, because go/types records that name only in
 
 These do not report, and each has a fixture: struct fields, embedded fields,
 methods, interface methods and their parameters, labels, parameters and
-results of function types and of function-typed parameters, uses of every
-builtin, and the receiver, type parameters, and parameters of a declaration
+results of function types and of function-typed parameters, uses of
+builtins such as `len`, `cap`, `min`, `max`, and `error`, and the receiver, type parameters, and parameters of a declaration
 without a body, which an assembly file implements. Such a declaration's own
 name is still reported, because it is declared in the package scope.
 

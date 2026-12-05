@@ -108,6 +108,14 @@ func (fake) Stop() bool { return true }
 
 func timers() (*time.Timer, *time.Timer) { return nil, nil }
 
+func one() *time.Timer { return nil }
+
+func fresh() {
+	if !one().Stop() {
+		<-one().C
+	}
+}
+
 type ownStop struct{ *time.Timer }
 
 func (ownStop) Stop() bool { return false }
