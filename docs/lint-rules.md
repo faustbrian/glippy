@@ -2312,8 +2312,9 @@ detects copy into a slice made with length zero, which copies nothing
 copy copies min(len(dst), len(src)) elements and ignores capacity. After dst := make([]T, 0,
 len(src)), copy(dst, src) copies nothing and dst stays empty, so the caller silently gets no data.
 The rule reports a copy whose destination is a local variable last set, before the copy and with
-nothing writing it in between, to make with a zero length, an empty composite literal or nil. Make
-the slice with the source's length, or append instead: dst = append(dst, src...).
+nothing writing it in between, to make with a zero length, an empty composite literal or nil, when
+that write is in the same function or function literal as the copy and in a block that encloses it.
+Make the slice with the source's length, or append instead: dst = append(dst, src...).
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -2338,7 +2339,8 @@ None.
 ### Known limitations
 
 - Only a destination that is a plain local variable is followed, within one top-level function, in
-  source order.
+  source order; an empty write on one branch, or outside the function literal holding the copy, is
+  not reported.
 - Any assignment, increment or address-of of the variable between the zero-length value and the copy
   counts as a possible resize, as does passing it to a function by pointer.
 - No fix is offered, because whether to size the slice or to append is a program decision.
@@ -8297,7 +8299,9 @@ None.
 ### Known limitations
 
 - Only a local variable declared by := or var directly from a map index, including the comma-ok
-  form, is followed, within one top-level function, in source order.
+  form, is followed, within one top-level function, in source order; a variable whose address is
+  taken, including by a pointer-receiver method call, or that a function literal captures is not
+  reported.
 - Any read of the variable after the first write counts as a use, so a copy that is only logged
   after the write is not reported.
 - A write inside a loop whose variable is read earlier in the loop body, on the next iteration, is
@@ -12938,9 +12942,11 @@ append writes into the base slice's backing array when it has spare capacity and
 it does not. After first := append(base, x), second := append(base, y) can therefore write y into
 the element first already holds, so first silently changes when second is built, and only for inputs
 that leave base with spare capacity. The rule reports the second append when both results go to
-different variables, base is not reassigned in between, and the first result is still used after the
-second append. Copy base first, or clip it with slices.Clip or base[:len(base):len(base)], so each
-append allocates.
+different variables, base is not written or has its address taken in between, the first result is
+still used after the second append and before it is written again, and base was not last set to a
+value whose capacity equals its length: slices.Clip, a full slice expression, a slice literal, make
+without a capacity, or nil. Copy base first, or clip it with slices.Clip or
+base[:len(base):len(base)], so each append allocates.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -12970,8 +12976,8 @@ None.
   variables, and append at least one value; a single append repeated by a loop is not reported.
 - Source order stands in for control flow, so two appends on exclusive branches whose first result
   is used after both are still reported.
-- A base whose capacity is known to equal its length, for example one built by a full slice
-  expression, is still reported when it is a plain variable, because the rule does not track
+- A base whose capacity equals its length is recognized only from its last write in the function; a
+  base that is a parameter or a call result is still reported, because the rule cannot see its
   capacity.
 - No fix is offered, because whether the results should share elements is a program decision.
 

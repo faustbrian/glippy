@@ -20,7 +20,7 @@ func (copyIntoEmptySliceRule) Metadata() Metadata {
 	return Metadata{
 		ID: "copy-into-empty-slice",
 		Summary: "detects copy into a slice made with length zero, which copies nothing",
-		Documentation: "copy copies min(len(dst), len(src)) elements and ignores capacity. After dst := make([]T, 0, len(src)), copy(dst, src) copies nothing and dst stays empty, so the caller silently gets no data. The rule reports a copy whose destination is a local variable last set, before the copy and with nothing writing it in between, to make with a zero length, an empty composite literal or nil. Make the slice with the source's length, or append instead: dst = append(dst, src...).",
+		Documentation: "copy copies min(len(dst), len(src)) elements and ignores capacity. After dst := make([]T, 0, len(src)), copy(dst, src) copies nothing and dst stays empty, so the caller silently gets no data. The rule reports a copy whose destination is a local variable last set, before the copy and with nothing writing it in between, to make with a zero length, an empty composite literal or nil, when that write is in the same function or function literal as the copy and in a block that encloses it. Make the slice with the source's length, or append instead: dst = append(dst, src...).",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -28,7 +28,7 @@ func (copyIntoEmptySliceRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only a destination that is a plain local variable is followed, within one top-level function, in source order.",
+			"Only a destination that is a plain local variable is followed, within one top-level function, in source order; an empty write on one branch, or outside the function literal holding the copy, is not reported.",
 			"Any assignment, increment or address-of of the variable between the zero-length value and the copy counts as a possible resize, as does passing it to a function by pointer.",
 			"No fix is offered, because whether to size the slice or to append is a program decision.",
 		},
@@ -59,23 +59,70 @@ func (copyIntoEmptySliceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		}
 		// empty maps a variable to the end of the statement that last set it
 		// to a zero-length slice; any other write clears it.
+		// Each write and copy remembers its innermost function and the
+		// innermost block, case or communication clause holding it.
 		type write struct {
 			end token.Pos
 			empty bool
+			function ast.Node
+			block ast.Node
+		}
+		type copyCall struct {
+			call *ast.CallExpr
+			function ast.Node
 		}
 		writes := make(map[types.Object][]write)
-		var copies []*ast.CallExpr
+		var copies []copyCall
+		var stack []ast.Node
+		innermost := func(match func(ast.Node) bool) ast.Node {
+			for index := len(stack) - 1; index >= 0; index-- {
+				if match(stack[index]) {
+					return stack[index]
+				}
+			}
+			return function
+		}
+		innermostFunction := func() ast.Node {
+			return innermost(
+				func(node ast.Node) bool {
+					_, isLiteral := node.(*ast.FuncLit)
+					return isLiteral
+				},
+			)
+		}
 		record := func(identifier *ast.Ident, end token.Pos, empty bool) {
 			if object := info.ObjectOf(identifier); object != nil {
 				writes[object] = append(
 					writes[object],
-					write{end: end, empty: empty},
+					write{
+						end: end,
+						empty: empty,
+						function: innermostFunction(),
+						block: innermost(
+							func(node ast.Node) bool {
+								switch node.(type) {
+								case *ast.BlockStmt,
+									*ast.CaseClause,
+									*ast.CommClause:
+									return true
+								}
+								return false
+							},
+						),
+					},
 				)
 			}
 		}
 		ast.Inspect(
 			function.Body,
 			func(node ast.Node) bool {
+				if node == nil {
+					stack = stack[:len(stack) - 1]
+					return true
+				}
+				defer func() {
+					stack = append(stack, node)
+				}()
 				switch node := node.(type) {
 				case *ast.AssignStmt:
 					for index, target := range node.Lhs {
@@ -111,13 +158,20 @@ func (copyIntoEmptySliceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 				case *ast.CallExpr:
 					if isBuiltinNamed(info, node, "copy") &&
 						len(node.Args) == 2 {
-						copies = append(copies, node)
+						copies = append(
+							copies,
+							copyCall{
+								call: node,
+								function: innermostFunction(),
+							},
+						)
 					}
 				}
 				return true
 			},
 		)
-		for _, call := range copies {
+		for _, copied := range copies {
+			call := copied.call
 			destination, _ := ast.Unparen(call.Args[0]).(*ast.Ident)
 			if destination == nil {
 				continue
@@ -137,7 +191,11 @@ func (copyIntoEmptySliceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 					last = &writes[variable][index]
 				}
 			}
-			if last == nil || !last.empty {
+			if last == nil ||
+				!last.empty ||
+				last.function != copied.function ||
+				last.block.Pos() > call.Pos() ||
+				last.block.End() < call.End() {
 				continue
 			}
 			range_, err := ctx.Range(call)

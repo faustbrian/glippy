@@ -35,23 +35,31 @@ Within one top-level function, the rule reports the second of two
 are assigned to different plain variables, neither is `base`, `base` is a
 variable named directly and not written between the two appends, the first
 result is not reassigned before the second append, and the first result is
-used after the second append. A base whose last write before the first append
-is `slices.Clip(...)` or a full slice expression is exempt, because its
-capacity equals its length and both appends allocate.
+used after the second append and before its next plain assignment, which is
+itself not a use. Assignments, `var` declarations, range assignments,
+address-of, including `grow(&base)`, and calls of pointer-receiver methods
+count as writes. A base whose last write before the first append is
+`slices.Clip(...)`, a full slice expression, a slice literal, `make` with a
+length and no capacity, `nil` or a `var` declaration without a value is
+exempt, because its capacity equals its length and both appends allocate.
 
 ## Near Misses
 
 Each has a fixture: `base = append(base, ...)` growing one slice, a base
-clipped with `slices.Clip`, a first result not used after the second append, a
-base reassigned between the appends, an append with no values, and a base
-that is a struct field.
+clipped with `slices.Clip` or declared from a full slice expression, a base
+set from a slice literal, `make` without a capacity or `nil`, a first result
+not used after the second append or overwritten before its next use, a base
+reassigned, range-assigned, passed by address or given to a
+pointer-receiver method between the appends, an append with no values, a
+single append in a loop, and a base that is a struct field. A base made with
+spare capacity is reported.
 
 ## False-Positive Boundary
 
 Source order stands in for control flow, so appends on exclusive branches
-whose first result is used after both are still reported. A base known to
-have no spare capacity through other means is reported unless the clip is
-visible. The rule does not report a single append repeated by a loop.
+whose first result is used after both are still reported; a fixture pins
+that. A base that is a parameter or a call result is reported, because its
+capacity cannot be seen. The rule does not report a single append repeated by a loop.
 
 ## Frequency And Dogfood
 

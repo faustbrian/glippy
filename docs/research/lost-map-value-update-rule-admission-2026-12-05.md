@@ -30,14 +30,20 @@ Within one top-level function, the rule reports the first field or array
 element write to a local variable declared with `:=` or `var` directly from
 an index into a map whose element type is a struct or array, including the
 comma-ok form, when the variable is not read after that write. A write that
-goes through a pointer, slice or map reaches shared memory and is not
-reported. Test files are skipped.
+goes through a pointer, slice or map, including a field promoted through an
+embedded pointer, reaches shared memory and is not reported. A variable
+whose address is taken anywhere in the function, including by a
+pointer-receiver method call, or that a function literal captures, as a
+deferred store-back does, is not reported. Test files are skipped.
 
 ## Near Misses
 
 Each has a fixture: a value stored back into the map, a value returned, a
-write into a slice field, a write through a pointer field, a map of pointers,
-and a value read after the write.
+write into a slice field, a write through a pointer field or an embedded
+pointer, a map of pointers, a value read after the write, a deferred closure
+that stores the value back, a value whose address is passed on, a value
+given to a pointer-receiver method, and a test file. A write in a loop whose
+value is read earlier in the body is reported.
 
 ## False-Positive Boundary
 

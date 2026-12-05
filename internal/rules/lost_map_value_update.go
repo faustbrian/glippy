@@ -28,7 +28,7 @@ func (lostMapValueUpdateRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only a local variable declared by := or var directly from a map index, including the comma-ok form, is followed, within one top-level function, in source order.",
+			"Only a local variable declared by := or var directly from a map index, including the comma-ok form, is followed, within one top-level function, in source order; a variable whose address is taken, including by a pointer-receiver method call, or that a function literal captures is not reported.",
 			"Any read of the variable after the first write counts as a use, so a copy that is only logged after the write is not reported.",
 			"A write inside a loop whose variable is read earlier in the loop body, on the next iteration, is still reported.",
 			"Test files are not checked, because tests change copies on purpose to show that a value is isolated.",
@@ -68,6 +68,9 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		writeRoots := make(map[*ast.Ident]ast.Expr)
 		var writes []*ast.Ident
 		reads := make(map[types.Object][]token.Pos)
+		// escaped holds variables whose address is taken or that a function
+		// literal captures, whose later reads the rule cannot order.
+		escaped := make(map[types.Object]bool)
 		markCopy := func(name *ast.Ident, value ast.Expr) {
 			index, _ := ast.Unparen(value).(*ast.IndexExpr)
 			if index == nil || name.Name == "_" {
@@ -112,6 +115,32 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 					if len(node.Values) == 1 && len(node.Names) <= 2 {
 						markCopy(node.Names[0], node.Values[0])
 					}
+				case *ast.UnaryExpr:
+					if identifier, _ := ast.Unparen(node.X).(*ast.Ident);
+						node.Op == token.AND && identifier != nil {
+						if object := info.Uses[identifier]; object != nil {
+							escaped[object] = true
+						}
+					}
+				case *ast.SelectorExpr:
+					if object := pointerReceiverVariable(info, node);
+						object != nil {
+						escaped[object] = true
+					}
+				case *ast.FuncLit:
+					ast.Inspect(
+						node.Body,
+						func(inner ast.Node) bool {
+							if identifier, _ := inner.(*ast.Ident);
+								identifier != nil {
+								if object := info.Uses[identifier];
+									object != nil {
+									escaped[object] = true
+								}
+							}
+							return true
+						},
+					)
 				case *ast.Ident:
 					if object := info.Uses[node]; object != nil {
 						if _, isWriteRoot := writeRoots[node];
@@ -129,7 +158,7 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		reported := make(map[types.Object]bool)
 		for _, root := range writes {
 			object := info.Uses[root]
-			if object == nil || !copies[object] || reported[object] {
+			if object == nil || !copies[object] || escaped[object] || reported[object] {
 				continue
 			}
 			reported[object] = true
@@ -174,6 +203,10 @@ func writeRoot(info *types.Info, target ast.Expr) *ast.Ident {
 		case *ast.SelectorExpr:
 			if _, direct := info.TypeOf(expression.X).Underlying().(*types.Struct);
 				!direct {
+				return nil
+			}
+			if selection := info.Selections[expression];
+				selection != nil && selection.Indirect() {
 				return nil
 			}
 			target = ast.Unparen(expression.X)

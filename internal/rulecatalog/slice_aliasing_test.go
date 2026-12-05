@@ -1,7 +1,14 @@
 package rulecatalog_test
 
 import (
+	"context"
+	"path/filepath"
+	"slices"
 	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
 func TestSharedAppendBaseReportsSecondAppendWhileFirstIsUsed(t *testing.T) {
@@ -64,6 +71,100 @@ func fieldBase(holder struct{ items []string }) {
 	right := append(holder.items, "right")
 	use(left, right)
 }
+
+func literalBase() {
+	args := []string{"git"}
+	status := append(args, "status")
+	log := append(args, "log")
+	use(status, log)
+}
+
+func madeBase(count int) {
+	base := make([]string, count)
+	left := append(base, "left")
+	right := append(base, "right")
+	use(left, right)
+}
+
+func nilBase() {
+	var base []string
+	left := append(base, "left")
+	right := append(base, "right")
+	use(left, right)
+}
+
+func clippedDeclaration(prefix []string, count int) {
+	var base = prefix[:count:count]
+	left := append(base, "left")
+	right := append(base, "right")
+	use(left, right)
+}
+
+func grow(items *[]string) {}
+
+func addressTaken(prefix []string) {
+	left := append(prefix, "left")
+	grow(&prefix)
+	right := append(prefix, "right")
+	use(left, right)
+}
+
+func rangeAssigned(prefix []string, groups [][]string) {
+	left := append(prefix, "left")
+	for _, prefix = range groups {
+	}
+	right := append(prefix, "right")
+	use(left, right)
+}
+
+type list []string
+
+func (items *list) reset() {}
+
+func methodReceiver(prefix list) {
+	left := append(prefix, "left")
+	prefix.reset()
+	right := append(prefix, "right")
+	use(left, right)
+}
+
+func firstOverwritten(prefix []string, other []string) {
+	left := append(prefix, "left")
+	right := append(prefix, "right")
+	left = other
+	use(left, right)
+}
+
+func firstClearedOnly(prefix []string, left []string) {
+	left = append(prefix, "left")
+	right := append(prefix, "right")
+	left = nil
+	use(right)
+}
+
+func loopOnce(prefix []string, names []string) {
+	for _, name := range names {
+		item := append(prefix, name)
+		use(item)
+	}
+}
+
+func capacityLeft(count int) {
+	capped := make([]string, 0, count)
+	first := append(capped, "first")
+	second := append(capped, "second")
+	use(first, second)
+}
+
+func exclusive(prefix []string, flag bool) {
+	var left, right []string
+	if flag {
+		left = append(prefix, "a")
+	} else {
+		right = append(prefix, "b")
+	}
+	use(left, right)
+}
 `
 	result := runOnePedanticRule(t, "shared-append-base", input)
 	assertRuleRanges(
@@ -72,7 +173,12 @@ func fieldBase(holder struct{ items []string }) {
 		result,
 		"shared-append-base",
 		"shared-append-base",
-		[]string{`append(prefix, "right")`, `append(prefix, "other")`},
+		[]string{
+			`append(prefix, "right")`,
+			`append(prefix, "other")`,
+			`append(capped, "second")`,
+			`append(prefix, "b")`,
+		},
 	)
 	if result.Files[0].Diagnostics[0].Message !=
 		"append to prefix can overwrite the element left already holds, because both share prefix's backing array when it has spare capacity" {
@@ -129,6 +235,42 @@ func dynamicLength(source []byte, length int) []byte {
 	copy(destination, source)
 	return destination
 }
+
+func branchSized(source []byte, big bool) []byte {
+	var destination []byte
+	if big {
+		destination = make([]byte, len(source))
+	} else {
+		destination = []byte{}
+	}
+	copy(destination, source)
+	return destination
+}
+
+func closureCopy(source []byte) []byte {
+	destination := make([]byte, 0)
+	fill := func() { copy(destination, source) }
+	destination = make([]byte, len(source))
+	fill()
+	return destination
+}
+
+func loopReset(chunks [][]byte, size int) {
+	buffer := make([]byte, size)
+	for _, chunk := range chunks {
+		copy(buffer, chunk)
+		buffer = buffer[:0]
+	}
+}
+
+func sameBlock(source []byte, ready bool) []byte {
+	if ready {
+		var empty []byte
+		copy(empty, source)
+		return empty
+	}
+	return nil
+}
 `
 	result := runOnePedanticRule(t, "copy-into-empty-slice", input)
 	assertRuleRanges(
@@ -137,11 +279,19 @@ func dynamicLength(source []byte, length int) []byte {
 		result,
 		"copy-into-empty-slice",
 		"copy-into-empty-slice",
-		[]string{"copy(made, source)", "copy(declared, source)", "copy(literal, source)"},
+		[]string{
+			"copy(made, source)",
+			"copy(declared, source)",
+			"copy(literal, source)",
+			"copy(empty, source)",
+		},
 	)
 	if result.Files[0].Diagnostics[0].Message !=
 		"copy into made copies nothing, because made has length zero" {
-		t.Fatalf("copy-into-empty-slice message = %q", result.Files[0].Diagnostics[0].Message)
+		t.Fatalf(
+			"copy-into-empty-slice message = %q",
+			result.Files[0].Diagnostics[0].Message,
+		)
 	}
 }
 
@@ -208,6 +358,47 @@ func readAfter(orders map[string]order, id string) string {
 	value.Status = "sent"
 	return value.Status
 }
+
+type inner struct{ Hits int }
+
+type entry struct{ *inner }
+
+func embeddedPointer(entries map[string]entry, id string) {
+	value := entries[id]
+	value.Hits++
+}
+
+type store struct{ entries map[string]order }
+
+func deferredStore(s *store, id string) {
+	value := s.entries[id]
+	defer func() { s.entries[id] = value }()
+	value.Count++
+}
+
+func keep(value *order) {}
+
+func addressed(orders map[string]order, id string) {
+	value := orders[id]
+	keep(&value)
+	value.Status = "sent"
+}
+
+func (o *order) touch() {}
+
+func methodAddressed(orders map[string]order, id string) {
+	value := orders[id]
+	value.touch()
+	value.Status = "sent"
+}
+
+func loopRead(orders map[string]order, ids []string) {
+	current := orders["first"]
+	for range ids {
+		_ = current.Status
+		current.Count++
+	}
+}
 `
 	result := runOnePedanticRule(t, "lost-map-value-update", input)
 	assertRuleRanges(
@@ -216,10 +407,83 @@ func readAfter(orders map[string]order, id string) string {
 		result,
 		"lost-map-value-update",
 		"lost-map-value-update",
-		[]string{"value.Status", "value.Count", "value.Totals[0]"},
+		[]string{"value.Status", "value.Count", "value.Totals[0]", "current.Count"},
 	)
 	if result.Files[0].Diagnostics[0].Message !=
 		"value.Status changes a copy of a map value that is never stored back, so the map keeps the old value" {
-		t.Fatalf("lost-map-value-update message = %q", result.Files[0].Diagnostics[0].Message)
+		t.Fatalf(
+			"lost-map-value-update message = %q",
+			result.Files[0].Diagnostics[0].Message,
+		)
+	}
+}
+
+func TestSliceAliasingRulesInTestFiles(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/aliasingtests\n\ngo 1.25.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "sample.go"), "package sample\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "sample_test.go"),
+		`package sample
+
+import "testing"
+
+type order struct{ Status string }
+
+func TestIsolation(t *testing.T) {
+	orders := map[string]order{"a": {}}
+	value := orders["a"]
+	value.Status = "changed"
+	source := []byte("data")
+	made := make([]byte, 0, len(source))
+	copy(made, source)
+	t.Log(made)
+}
+`,
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"copy-into-empty-slice": rules.SeverityWarn,
+				"lost-map-value-update": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reported []string
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			reported = append(
+				reported,
+				filepath.Base(file.Path) + ": " + diagnostic.RuleID,
+			)
+		}
+	}
+	want := []string{"sample_test.go: copy-into-empty-slice"}
+	if !slices.Equal(reported, want) {
+		t.Fatalf("test-file diagnostics = %q, want %q", reported, want)
 	}
 }
