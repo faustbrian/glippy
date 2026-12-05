@@ -1,4 +1,5 @@
 abandoned-unbuffered-send	default=warn	presets=suspicious	tier=types	fixes=none
+add-date-month-overflow	default=warn	presets=restriction	tier=types	fixes=none
 almost-swapped	default=warn	presets=suspicious	tier=types	fixes=none
 api/backend-error-boundary	default=warn	presets=policy	tier=types	fixes=none
 api/forbidden-call	default=warn	presets=policy	tier=types	fixes=none
@@ -34,6 +35,7 @@ context/no-stored-context	default=warn	presets=policy	tier=types	fixes=none
 contradictory-condition	default=warn	presets=correctness	tier=types	fixes=none
 copied-lock	default=warn	presets=correctness	tier=types	fixes=none
 dangerous-remove-all	default=warn	presets=suspicious	tier=ssa	fixes=none
+date-format-in-server-zone	default=warn	presets=restriction	tier=types	fixes=none
 default-case-position	default=warn	presets=style	tier=syntax	fixes=none
 defer-before-error-check	default=warn	presets=suspicious	tier=types	fixes=none
 defer-in-infinite-loop	default=warn	presets=suspicious	tier=control-flow	fixes=none
@@ -179,6 +181,7 @@ overlapping-encoder-slices	default=warn	presets=correctness	tier=ssa	fixes=none
 oversized-shift	default=warn	presets=correctness	tier=types	fixes=none
 overwritten-error	default=warn	presets=suspicious	tier=ssa	fixes=none
 overwritten-parameter	default=warn	presets=suspicious	tier=ssa	fixes=none
+parse-without-location	default=warn	presets=restriction	tier=types	fixes=none
 partially-typed-const-group	default=warn	presets=suspicious	tier=types	fixes=suggestion
 pointer-to-reference-type	default=warn	presets=pedantic	tier=types	fixes=none
 pointless-integer-rounding	default=warn	presets=suspicious	tier=types	fixes=none
