@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	pathpkg "path"
 	"sort"
 	"strconv"
@@ -471,7 +472,7 @@ func pruneNewlyUnusedImports(
 	edits := make([]unusedImportEdit, 0)
 	err = edited.ReadSyntaxView(
 		func(fileSet *token.FileSet, syntax *ast.File) error {
-			editedUses := selectorNames(syntax)
+			editedUses := usedImports(fileSet, syntax)
 			for _, declaration := range syntax.Decls {
 				imports, ok := declaration.(*ast.GenDecl)
 				if !ok || imports.Tok != token.IMPORT {
@@ -484,7 +485,7 @@ func pruneNewlyUnusedImports(
 					if !eligible ||
 						required[identity] ||
 						!originalUses[identity] ||
-						editedUses[identity.name] {
+						editedUses[identity] {
 						continue
 					}
 					unused[index] = identity
@@ -580,16 +581,10 @@ func removableImportDeclarationRange(
 }
 
 func importUses(file *source.File) (map[importIdentity]bool, error) {
-	result := make(map[importIdentity]bool)
-	err := file.ReadSyntax(
-		func(syntax *ast.File) error {
-			uses := selectorNames(syntax)
-			for _, specification := range syntax.Imports {
-				identity, eligible := importSpecIdentity(specification)
-				if eligible && uses[identity.name] {
-					result[identity] = true
-				}
-			}
+	var result map[importIdentity]bool
+	err := file.ReadSyntaxView(
+		func(fileSet *token.FileSet, syntax *ast.File) error {
+			result = usedImports(fileSet, syntax)
 			return nil
 		},
 	)
@@ -599,23 +594,55 @@ func importUses(file *source.File) (map[importIdentity]bool, error) {
 	return result, nil
 }
 
-func selectorNames(syntax *ast.File) map[string]bool {
-	result := make(map[string]bool)
-	ast.Inspect(
-		syntax,
-		func(node ast.Node) bool {
-			selector, ok := node.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			identifier, _ := ast.Unparen(selector.X).(*ast.Ident)
-			if identifier != nil {
-				result[identifier.Name] = true
-			}
-			return true
-		},
-	)
+// usedImports returns the named imports that some identifier in the file
+// resolves to. It type-checks the file alone against empty stand-in
+// packages, so scoping decides each use: a local that shadows an import's
+// name is not a use of it. A stand-in package is named after its path's last
+// element, so an import whose package name differs from it is never used.
+func usedImports(fileSet *token.FileSet, syntax *ast.File) map[importIdentity]bool {
+	info := &types.Info{
+		Defs: make(map[*ast.Ident]types.Object),
+		Uses: make(map[*ast.Ident]types.Object),
+		Implicits: make(map[ast.Node]types.Object),
+	}
+	configuration := types.Config{
+		Importer: standInImporter{},
+		Error: func(error) {},
+		FakeImportC: true,
+	}
+	_, _ = configuration.Check(syntax.Name.Name, fileSet, []*ast.File{syntax}, info)
+	identities := make(map[*types.PkgName]importIdentity, len(syntax.Imports))
+	for _, specification := range syntax.Imports {
+		identity, eligible := importSpecIdentity(specification)
+		if !eligible {
+			continue
+		}
+		object := info.Implicits[specification]
+		if specification.Name != nil {
+			object = info.Defs[specification.Name]
+		}
+		if name, ok := object.(*types.PkgName); ok {
+			identities[name] = identity
+		}
+	}
+	result := make(map[importIdentity]bool)
+	for _, object := range info.Uses {
+		name, ok := object.(*types.PkgName)
+		if identity, imported := identities[name]; ok && imported {
+			result[identity] = true
+		}
+	}
 	return result
+}
+
+// standInImporter imports every path as an empty package named after the
+// path's last element.
+type standInImporter struct{}
+
+func (standInImporter) Import(path string) (*types.Package, error) {
+	package_ := types.NewPackage(path, pathpkg.Base(path))
+	package_.MarkComplete()
+	return package_, nil
 }
 
 func importSpecIdentity(specification *ast.ImportSpec) (importIdentity, bool) {
