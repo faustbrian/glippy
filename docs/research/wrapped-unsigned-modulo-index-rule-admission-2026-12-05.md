@@ -28,18 +28,22 @@ integer type of a non-constant unsigned value that can reach the sign bit on
 both 32-bit and 64-bit platforms, or a plain local variable defined exactly
 once from such a conversion with `:=` or `var` and not compared before the
 index. An inner narrower unsigned conversion, a constant right shift, mask,
-remainder or quotient, and a remainder by a converted length narrow the
-value; a conversion they keep below the sign bit on some platform is left to
-`negative-modulo-index`. Type parameters are judged by their core type.
+remainder or quotient, a remainder by a converted length, and the value of
+an unsigned local defined once narrow the value; a conversion they keep below
+the sign bit on some platform is left to `negative-modulo-index`. A pointer
+converted to `uintptr` counts as below the sign bit on 64-bit platforms,
+whose user-space addresses do not reach it, so `int(uintptr(p))` is left to
+`negative-modulo-index` too. Type parameters are judged by their core type.
 
 ## Near Misses
 
 Each has a fixture: a narrower unsigned operand, operands narrowed by
 shifts, masks, remainders and quotients, `int(h.Sum32())` and other
 operands that reach the sign bit only on 32-bit platforms, a constant, a
-variable compared before the index, a variable reassigned by a swap, and an
-unsigned remainder. Positives cover `int(wide)`, a hash defined into a
-local, `int64(uint64)` and `int(uintptr(p))`.
+variable compared before the index, a variable reassigned by a swap, an
+unsigned remainder, `int(uintptr(p))`, and locals narrowed where they are
+defined, `slot := h.Sum64() % 1024` and `hi := h.Sum64() >> 33`. Positives
+cover `int(wide)`, a hash defined into a local and `int64(uint64)`.
 
 ## False-Positive Boundary
 

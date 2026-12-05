@@ -33,8 +33,9 @@ Known non-negative values are:
   non-negative value;
 - a conversion of an unsigned value that cannot reach the sign bit on both
   32-bit and 64-bit platforms, after an inner narrower unsigned conversion,
-  a constant right shift, mask, remainder or quotient, or a remainder by a
-  converted length narrows it;
+  a constant right shift, mask, remainder or quotient, a remainder by a
+  converted length, or the definition of an unsigned local defined once
+  narrows it;
 - a plain local variable declared in the function body, with at least one
   `:=`, `var` or `=` assignment, and only ever set to such values,
   incremented or increased by them; parameters, named results and package
@@ -44,7 +45,8 @@ Known non-negative values are:
 A conversion of an unsigned value that reaches the sign bit on every
 platform is left to `wrapped-unsigned-modulo-index`, so the two rules never
 report the same site. One that reaches it on 32-bit platforms only, such as
-`int(h.Sum32())`, is reported here.
+`int(h.Sum32())` or `int(uintptr(p))`, whose pointer keeps the top bit clear
+on 64-bit platforms, is reported here.
 
 ## Near Misses
 
@@ -56,8 +58,10 @@ compared first, the canonical `(offset%len(items)+len(items))%len(items)`,
 masks of signed values, an unsigned remainder and a map key. Reported
 fixtures cover range values and map keys, an incremented parameter, swapped
 and self-assigned parameters, which once recursed without bound,
-`int(uint32(x))`, `int(h.Sum32())`, `int(wide>>1)`, `int(wide&0xffffffff)`
-and a wrapped local reassigned by a swap.
+`int(uint32(x))`, `int(h.Sum32())`, `int(uintptr(p))`, `int(wide>>1)`,
+`int(wide&0xffffffff)` and a wrapped local reassigned by a swap. The locals
+`slot := h.Sum64() % 1024` and `hi := h.Sum64() >> 33` are near misses for
+both rules.
 
 ## Noise
 

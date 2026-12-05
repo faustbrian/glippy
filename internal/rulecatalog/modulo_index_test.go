@@ -107,6 +107,14 @@ func wrapped(items []string, wide uint64, word uint, name string, pointer unsafe
 		items[int(uintptr(pointer))%len(items)]
 }
 
+func narrowedLocals(items []string, name string) string {
+	hasher := fnv.New64a()
+	hasher.Write([]byte(name))
+	slot := hasher.Sum64() % 1024
+	hi := hasher.Sum64() >> 33
+	return items[int(slot)%len(items)] + items[int(hi)%len(items)]
+}
+
 func wrappedChecked(items []string, wide uint64) string {
 	value := int(wide)
 	if value < 0 {
@@ -147,6 +155,7 @@ func TestNegativeModuloIndexReportsSignedDividends(t *testing.T) {
 			"int(wide&0xffffffff)%len(items)",
 			"int(wide>>1)%len(items)",
 			"int64(word)%int64(len(items))",
+			"int(uintptr(pointer))%len(items)",
 			"left%len(items)",
 		},
 	)
@@ -173,7 +182,6 @@ func TestWrappedUnsignedModuloIndexReportsWrappingConversions(t *testing.T) {
 			"int(wide)%len(items)",
 			"bucket%len(items)",
 			"int64(wide)%int64(len(items))",
-			"int(uintptr(pointer))%len(items)",
 		},
 	)
 	if result.Files[0].Diagnostics[0].Message !=

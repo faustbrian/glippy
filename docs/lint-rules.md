@@ -9888,12 +9888,12 @@ non-negative constants, len and cap results, the key of a range over a slice, ar
 string or integer, the canonical (x % n + n) with n non-negative, a remainder or right shift of a
 non-negative value, a mask with a non-negative side, a widening signed conversion of a non-negative
 value, a conversion of an unsigned value that cannot reach the sign bit on any platform after inner
-conversions, shifts, masks, remainders and quotients narrow it, a variable declared in the function
-and only ever set to such values or incremented, and a variable that the function compares before
-the index. Most reports in practice are values kept non-negative by invariants the function cannot
-show, so the rule is opt-in. A conversion of an unsigned value that reaches the sign bit on every
-platform, which is negative for half its inputs, is left to wrapped-unsigned-modulo-index. Use ((x %
-n) + n) % n or an unsigned type.
+conversions, shifts, masks, remainders, quotients and the definition of an unsigned local defined
+once narrow it, a variable declared in the function and only ever set to such values or incremented,
+and a variable that the function compares before the index. Most reports in practice are values kept
+non-negative by invariants the function cannot show, so the rule is opt-in. A conversion of an
+unsigned value that reaches the sign bit on every platform, which is negative for half its inputs,
+is left to wrapped-unsigned-modulo-index. Use ((x % n) + n) % n or an unsigned type.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -16856,9 +16856,10 @@ remainder keeps the sign of the dividend, so items[int(h.Sum64())%len(items)] pa
 index for those inputs. The rule reports an index or slice bound that is x % n where x is such a
 conversion, or a local variable defined once from one and not compared before the index. A
 conversion whose operand is a constant, or whose value an inner unsigned conversion, a constant
-shift, mask, remainder or quotient, or a remainder by a length keeps below the sign bit on some
-platform, is not reported. Keep the arithmetic unsigned, as in h.Sum64() % uint64(len(items)), and
-convert the result.
+shift, mask, remainder or quotient, a remainder by a length, or the definition of an unsigned local
+defined once keeps below the sign bit on some platform, is not reported, nor is a pointer converted
+to uintptr, whose top bit is clear on 64-bit platforms. Keep the arithmetic unsigned, as in
+h.Sum64() % uint64(len(items)), and convert the result.
 
 - Default severity: `warn`
 - Presets: `suspicious`
