@@ -134,6 +134,7 @@ the documented compatibility policy.
 - [invalid-url](#invalid-url)
 - [invalid-utf8-cutset](#invalid-utf8-cutset)
 - [invisible-character-literal](#invisible-character-literal)
+- [json-number-precision-loss](#json-number-precision-loss)
 - [legacy-octal-literal](#legacy-octal-literal)
 - [lifecycle/cleanup-ownership](#lifecyclecleanup-ownership)
 - [lifecycle/lock-across-call](#lifecyclelock-across-call)
@@ -197,6 +198,7 @@ the documented compatibility policy.
 - [print-of-sprintf](#print-of-sprintf)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
+- [promoted-json-marshaler](#promoted-json-marshaler)
 - [query-in-loop](#query-in-loop)
 - [read-before-finalize](#read-before-finalize)
 - [redundant-assertion-nil-check](#redundant-assertion-nil-check)
@@ -7305,6 +7307,70 @@ separator := "​" // holds an invisible U+200B
 separator := "\u200b"
 ```
 
+## json-number-precision-loss
+
+detects JSON decoded into interface values without UseNumber in functions that convert the numbers to integers
+
+encoding/json stores a JSON number decoded into an interface value, such as any, map[string]any or
+[]any, as a float64 unless the decoder calls UseNumber. A float64 holds integers exactly only up to
+2^53, so larger identifiers, amounts in minor units and timestamps in nanoseconds come back rounded
+without an error. The rule reports json.Unmarshal, and Decode on a json.Decoder that never calls
+UseNumber, when the target holds interface values and the same function converts a value asserted to
+float64 into an integer type, which shows it reads integers from the numbers.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Integer use is recognized only as a conversion to an integer type of a float64 type assertion, of
+  a variable assigned from one, or of a float64 type switch binding, anywhere in the same top-level
+  function, including its function literals; a number formatted or compared as a float, or passed
+  elsewhere and converted there, is not seen, and a conversion of an unrelated value counts.
+- A decoder counts as using numbers when UseNumber is called on the same variable anywhere in the
+  function; a decoder passed in from another function is assumed not to.
+- Interface values are found through pointers, maps, slices, arrays and the exported fields of
+  structs; a type with its own UnmarshalJSON or UnmarshalText method is not searched.
+- Test files are not checked, because tests commonly decode into maps and compare small known
+  numbers.
+- No fix is offered, because UseNumber changes every number in the decoded value to json.Number.
+
+### Example: Keep large integers exact
+
+**Incorrect**
+
+```go
+var payload map[string]any
+json.Unmarshal(body, &payload)
+id := int64(payload["id"].(float64))
+```
+
+**Correct**
+
+```go
+decoder := json.NewDecoder(bytes.NewReader(body))
+decoder.UseNumber()
+decoder.Decode(&payload)
+id, err := payload["id"].(json.Number).Int64()
+```
+
 ## legacy-octal-literal
 
 detects octal integer literals written with a bare leading zero instead of 0o
@@ -11158,6 +11224,69 @@ log.Fatalf("serve: %v", err)
 
 ```go
 return fmt.Errorf("serve: %w", err)
+```
+
+## promoted-json-marshaler
+
+detects embedded fields whose promoted MarshalJSON, MarshalText or unmarshal methods replace the outer struct's JSON encoding
+
+Embedding a type promotes its methods to the outer struct. When the embedded type, most often
+time.Time, implements json.Marshaler or encoding.TextMarshaler, encoding/json finds the promoted
+method on the outer struct and encodes only the embedded value, silently dropping every other field.
+Decoding through a promoted UnmarshalJSON or UnmarshalText fills only the embedded value the same
+way. The rule reports an embedded field that promotes such a method to a struct that has other
+exported or json-tagged fields and does not declare the method itself.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only named struct types declared in the file are checked, not anonymous struct types.
+- A struct whose only other fields are unexported and untagged is not reported, because
+  encoding/json would drop those fields anyway.
+- A promoted method declared in the same package whose body only returns an error, a guard that
+  refuses to encode a private value, is not reported, because the outer struct then refuses too.
+- The rule does not check whether the struct is ever encoded as JSON, so a type used only with other
+  encoders that ignore these methods is still reported.
+- No fix is offered, because the remedy, a named field or a method on the outer type, changes the
+  struct's API or its encoding.
+
+### Example: Name the embedded time
+
+**Incorrect**
+
+```go
+type Event struct {
+	time.Time
+	Name string `json:"name"`
+}
+```
+
+**Correct**
+
+```go
+type Event struct {
+	At   time.Time `json:"at"`
+	Name string    `json:"name"`
+}
 ```
 
 ## query-in-loop

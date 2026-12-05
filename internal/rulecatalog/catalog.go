@@ -188,6 +188,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewSplitDeclarationAssignmentRule(),
 		rules.NewSprintOfLiteralRule(),
 		rules.NewSprintfOfStringerRule(),
+		rules.NewJSONNumberPrecisionLossRule(),
+		rules.NewPromotedJSONMarshalerRule(),
 		rules.NewStaticWorkerPoolRule(),
 		rules.NewStringRuneTruncationRule(),
 		rules.NewStructLiteralConversionRule(),
