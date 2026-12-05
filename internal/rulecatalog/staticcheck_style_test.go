@@ -19,6 +19,8 @@ var staticcheckStyleRuleIDs = []string{
 	"duration-unit-suffix",
 	"http-status-literal",
 	"invisible-character-literal",
+	"default-case-position",
+	"yoda-condition",
 }
 
 func TestErrorNotLastResultReportsStaticcheckPositives(t *testing.T) {
@@ -366,7 +368,9 @@ func TestStaticcheckStyleRulesHonorSuppressionsGeneratedFilesAndTypeErrors(t *te
 		"func load() (error, int) { return nil, 0 }\n\n" +
 		"var timeoutSecs time.Duration\n\n" +
 		"var text = http.StatusText(422)\n\n" +
-		"var hidden = \"\a\"\n"
+		"var hidden = \"\a\"\n\n" +
+		"func pick(x int) {\n\tswitch x {\n\tcase 1:\n\tdefault:\n\tcase 2:\n\t}\n}\n\n" +
+		"func zero(y int) bool { return 0 == y }\n"
 	suppressed := strings.
 		NewReplacer(
 			"\nfunc load",
@@ -377,6 +381,10 @@ func TestStaticcheckStyleRulesHonorSuppressionsGeneratedFilesAndTypeErrors(t *te
 			"\n//glippy:ignore http-status-literal -- fixture\nvar text",
 			"\nvar hidden",
 			"\n//glippy:ignore invisible-character-literal -- fixture\nvar hidden",
+			"\n\tdefault:",
+			"\n\t//glippy:ignore default-case-position -- fixture\n\tdefault:",
+			"\nfunc zero",
+			"\n//glippy:ignore yoda-condition -- fixture\nfunc zero",
 		).
 		Replace("package sample\n" + body)
 	writeFixture(t, filepath.Join(root, "suppressed.go"), suppressed)
@@ -431,7 +439,8 @@ func TestStaticcheckStyleRulesHonorSuppressionsGeneratedFilesAndTypeErrors(t *te
 			}
 		case "invalid.go":
 			for _, diagnostic := range file.Diagnostics {
-				if diagnostic.RuleID != "invisible-character-literal" {
+				if diagnostic.RuleID != "invisible-character-literal" &&
+					diagnostic.RuleID != "default-case-position" {
 					t.Fatalf(
 						"typed rule ran on an ill-typed package: %#v",
 						diagnostic,
@@ -479,6 +488,16 @@ func TestStaticcheckStyleRulesMetadata(t *testing.T) {
 			rules.RequireSyntax,
 			[]rules.NodeKind{rules.NodeBasicLit},
 			[]string{"escape-invisible-character"},
+		},
+		"default-case-position": {
+			rules.RequireSyntax,
+			[]rules.NodeKind{rules.NodeSwitchStmt},
+			nil,
+		},
+		"yoda-condition": {
+			rules.RequireTypes,
+			[]rules.NodeKind{rules.NodeBinaryExpr},
+			[]string{"swap-yoda-operands"},
 		},
 	}
 	for _, ruleID := range staticcheckStyleRuleIDs {

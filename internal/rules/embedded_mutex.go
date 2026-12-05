@@ -106,6 +106,11 @@ func mutexTypeName(type_ types.Type) (string, bool) {
 	if value, ok := type_.(*types.Pointer); ok {
 		type_ = types.Unalias(value.Elem())
 		pointer = true
+		// A pointer to a mutex pointer is a deliberate indirection, not the
+		// *sync.Mutex field the rule reports.
+		if _, double := type_.(*types.Pointer); double {
+			return "", false
+		}
 	}
 	for _, name := range []string{"Mutex", "RWMutex"} {
 		if isNamedReceiver(type_, "sync", name) {

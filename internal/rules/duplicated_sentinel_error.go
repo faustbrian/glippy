@@ -137,7 +137,7 @@ func sentinelsOf(ctx *TypesContext) packageSentinels {
 			build,
 		).(packageSentinels)
 	}
-	return build().(packageSentinels)
+	return ctx.memoized("duplicated-sentinel-error", build).(packageSentinels)
 }
 
 func collectSentinels(

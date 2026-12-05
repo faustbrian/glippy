@@ -17,6 +17,7 @@ separately.
 | `glippy lint --only=<rules> [paths...]` | Run only exact rule IDs after project policy | No |
 | `glippy lint --except=<rules> [paths...]` | Exclude exact rule IDs after project policy | No |
 | `glippy lint --new-from=<git-ref> [paths...]` | Report diagnostics on changed lines | No |
+| `glippy lint --target=<goos>/<goarch>[+cgo][+tags=<tags>] [paths...]` | Analyze a build target matrix instead of `analysis.targets` | No |
 | `glippy lint --fix [paths...]` | Apply safe fixes | Yes |
 | `glippy lint --fix --diff [paths...]` | Preview validated safe fixes as unified differences | No |
 | `glippy lint --generate-baseline=<path> [paths...]` | Write a deterministic adoption baseline | Baseline only |
@@ -24,6 +25,7 @@ separately.
 | `glippy check [paths...]` | Check formatting and lint diagnostics together | No |
 | `glippy check -D warnings [paths...]` | Check with command-line warning denial | No |
 | `glippy check --new-from=<git-ref> [paths...]` | Check changed-line formatting and diagnostics | No |
+| `glippy check --target=<goos>/<goarch>[+cgo][+tags=<tags>] [paths...]` | Check a build target matrix instead of `analysis.targets` | No |
 | `glippy check --stats[=text\|json] [paths...]` | Check while reporting opt-in analysis statistics | No |
 | `glippy lsp [flags]` | Serve live diagnostics, formatting, and validated code actions over stdio | No |
 | `glippy init [--profile=<profile>] [directory]` | Create a starter `.glippy.toml` without overwriting | Configuration only |
@@ -343,6 +345,17 @@ locks. Inherited Git repository overrides are removed, global and system Git
 configuration is ignored, and repository-configured clean, smudge, or process
 filters are neutralized so analyzing an untrusted checkout cannot execute a
 filter command. The selected paths must belong to the resolved repository.
+
+### Build target matrix
+
+`--target=<goos>/<goarch>[+cgo][+tags=<tags>]` adds one build target to analyze,
+written as the target identities reporters print, for example
+`--target=windows/amd64` or `--target=linux/amd64+tags=integration`. Repeat it
+for a matrix of up to 32 targets. Command-line targets replace
+`analysis.targets` from the configuration; without the flag the configured
+matrix applies. Each target is analyzed separately, and when `[cache]` is
+enabled each is cached separately, so adding a target reuses the cached results
+of the others. Fix modes reject the flag.
 
 ## Combined Check
 

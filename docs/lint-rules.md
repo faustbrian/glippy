@@ -44,6 +44,7 @@ the documented compatibility policy.
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
+- [default-case-position](#default-case-position)
 - [defer-before-error-check](#defer-before-error-check)
 - [defer-in-infinite-loop](#defer-in-infinite-loop)
 - [defer-in-loop](#defer-in-loop)
@@ -216,6 +217,8 @@ the documented compatibility policy.
 - [sleep-in-test](#sleep-in-test)
 - [sort-wrapper-call](#sort-wrapper-call)
 - [split-declaration-assignment](#split-declaration-assignment)
+- [sprint-of-literal](#sprint-of-literal)
+- [sprintf-of-stringer](#sprintf-of-stringer)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
@@ -269,6 +272,7 @@ the documented compatibility policy.
 - [write-only-state](#write-only-state)
 - [writer-modifies-buffer](#writer-modifies-buffer)
 - [writer-not-finalized](#writer-not-finalized)
+- [yoda-condition](#yoda-condition)
 - [zero-regexp-match-limit](#zero-regexp-match-limit)
 - [zero-replace-count](#zero-replace-count)
 
@@ -940,13 +944,15 @@ places. Move or rename the code to fit the configured layout, or change the layo
 Each package-layouts entry names a package pattern, as in forbidden-types, and the layout of
 matching packages. required-files lists Go file-name patterns, in path.Match syntax, that must each
 match a Go file of the package. required-subpackages lists directory-name patterns that must each
-match a subdirectory of the package, with or without Go files of its own. A closed layout also
-reports every Go file that matches neither required-files nor optional-files, and every package
-below a matching package whose next path segment matches no required-subpackages or subpackages
-pattern, even through directories without Go files; that package reports itself. Each contents entry
-selects Go files by pattern and lists text each must contain (require) or must not contain (deny).
-In every file, subpackage, and text value, {package} stands for the segment the pattern captured. A
-/... pattern takes only contents entries.
+match a subdirectory of the package, with or without Go files of its own. For a matching directory
+that holds no Go file the go command would build, one package reports instead: the one reached by
+descending into the first subdirectory, in name order, until a directory holds such a file. A closed
+layout also reports every Go file that matches neither required-files nor optional-files, and every
+package below a matching package whose next path segment matches no required-subpackages or
+subpackages pattern, even through directories without Go files; that package reports itself. Each
+contents entry selects Go files by pattern and lists text each must contain (require) or must not
+contain (deny). In every file, subpackage, and text value, {package} stands for the segment the
+pattern captured. A /... pattern takes only contents entries.
 
 architecture/import-boundary owns what a package may import; this rule owns which files and
 subpackages a package has and what its files contain.
@@ -975,8 +981,16 @@ None.
 
 ### Known limitations
 
-- A missing required subpackage is reported only when the matching package has a Go file of its own,
-  because the report anchors there.
+- A matching directory without Go files is checked only when descending through first subdirectories
+  reaches a package. The descent reaches none when it ends in a directory with no Go file and no
+  subdirectory, such as an empty or test-only directory, or in a directory whose only Go files the
+  build excludes or that is another module's root.
+- For a matching directory without Go files, only ancestors inside the analyzed package's module are
+  checked, and the finding moves to another file when an earlier subdirectory appears, so a baseline
+  entry for it goes stale.
+- In an editor, an unsaved new Go file in a matching directory without Go files on disk reports the
+  directory twice, from itself and from the descent, until it is saved. In GOPATH mode the editor
+  does not rerun a package when its ancestors change.
 - Directories whose names begin with a dot or an underscore, and testdata directories, never satisfy
   required-subpackages, because the go command ignores them; an empty directory does.
 - In an editor, creating or removing a directory that holds no Go file is noticed at the next
@@ -1240,7 +1254,10 @@ None.
 ### Known limitations
 
 - Package main and files whose base name ends in _test.go are allowed, as the guidance permits.
-- The blank import of embed, which //go:embed directives require, is always allowed.
+- The blank imports of embed, which //go:embed directives require, and unsafe, which //go:linkname
+  directives require, are always allowed; neither package has side effects.
+- Build constraints are not evaluated, so a tool-pin file such as one guarded by //go:build tools is
+  reported; Go 1.24 and later record tool dependencies with the go.mod tool directive instead.
 - A library that deliberately owns a registration, such as a driver adapter package, needs a
   reasoned suppression.
 - No fix is offered because moving a registration to package main changes every program that relies
@@ -1269,7 +1286,8 @@ import _ "github.com/lib/pq"
 detects conversions that duplicate bytes.Buffer accessors
 
 bytes.Buffer already exposes both String and Bytes. Converting the result of one accessor to the
-other representation adds an allocation or conversion that the matching accessor avoids.
+other representation adds an allocation or conversion that the matching accessor avoids. It covers
+Staticcheck's S1030, except for Bytes and String methods promoted from an embedded bytes.Buffer.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -2268,6 +2286,70 @@ defer os.RemoveAll(directory)
 directory, err := os.MkdirTemp("", "project-*")
 if err != nil { return err }
 defer os.RemoveAll(directory)
+```
+
+## default-case-position
+
+detects a switch default case placed between other cases
+
+A reader looks for a switch's default case at the start or the end. A default case in the middle is
+easy to miss and makes the cases after it look unreachable, although Go tries every case before the
+default. Staticcheck reports the same convention as ST1015.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `switch-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only expression switches are checked; type switches are not, as in Staticcheck.
+- A default case that falls through to the next case, or that the previous case falls through to, is
+  not reported, because moving it would change control flow.
+- No fix is offered because moving the case also moves the comments around it.
+- Generated files are excluded.
+
+### Example: Put the default case last
+
+**Incorrect**
+
+```go
+switch x {
+case 1:
+	one()
+default:
+	other()
+case 2:
+	two()
+}
+```
+
+**Correct**
+
+```go
+switch x {
+case 1:
+	one()
+case 2:
+	two()
+default:
+	other()
+}
 ```
 
 ## defer-before-error-check
@@ -3861,7 +3943,8 @@ None.
   including through loop back edges; a deferred exit registered after another defer is reported too,
   because deferred calls run last in, first out.
 - Defers and exits inside nested function literals belong to that literal, which is checked as its
-  own function.
+  own function, so an exit inside a deferred function literal is not reported even when it is
+  registered after another defer.
 - No fix is offered because restructuring the exit path is a program decision.
 
 ### Example: Exit from a function without live defers
@@ -3899,7 +3982,11 @@ requires documentation for exported API declarations
 Exported declarations form a package's user-facing contract. This restriction rule requires
 documentation on exported functions, methods, types, constants, and variables, with optional
 exported struct-field and interface-method coverage. It can also require declaration-specific
-comments to begin with the documented name, following established Go documentation conventions.
+comments to begin with the documented name, following established Go documentation conventions. With
+require-documentation disabled it checks only that existing documentation begins with the name. For
+exported types, which may start with A, An, or The, that covers Staticcheck's ST1021, except that
+any whitespace or punctuation may follow the name where ST1021 needs a space; the same check applies
+to functions, methods, constants, variables, and, unless include-members is disabled, members.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -3927,6 +4014,8 @@ None.
   struct fields and interface methods
 - `require-name-prefix` (`boolean`; optional, default `true`): require declaration-specific
   documentation to begin with the exported name
+- `require-documentation` (`boolean`; optional, default `true`): report exported declarations
+  without documentation; disable it to check only the name prefix of existing documentation
 
 ### Known limitations
 
@@ -8460,8 +8549,6 @@ waitgroupgo.
 - `modernize-minmax` (`suggestion`): apply the upstream minmax modernization
 - `modernize-newexpr` (`suggestion`): apply the upstream newexpr modernization
 - `modernize-omitzero` (`suggestion`): apply the upstream omitzero modernization
-- `modernize-omitzero-alternative` (`unsafe`): replace omitempty with omitzero, which changes JSON
-  encoding of zero struct values
 - `modernize-plusbuild` (`suggestion`): apply the upstream plusbuild modernization
 - `modernize-rangeint` (`suggestion`): apply the upstream rangeint modernization
 - `modernize-reflecttypeassert` (`suggestion`): apply the upstream reflecttypeassert modernization
@@ -8488,11 +8575,16 @@ None.
 - The rule runs the upstream modernize suite pinned by Glippy's golang.org/x/tools version, which
   leaves out bloop, fmtappendf, appendclipped, and slicesdelete because they can change behavior or
   results.
-- Each fix is the upstream suggested edit, offered as a suggestion; the omitzero alternative that
-  replaces omitempty with omitzero changes JSON encoding and is offered as an unsafe fix.
+- Each fix is the upstream suggested edit, offered as a suggestion. Only the first upstream fix of a
+  diagnostic is offered, so omitzero offers removing omitempty and not its alternative of switching
+  to omitzero, which changes JSON encoding.
 - A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files,
-  is dropped and the diagnostic is kept; a diagnostic with more fixes than the adapter declares
-  keeps only the declared ones.
+  is dropped and the diagnostic is kept.
+- An atomictypes fix for a package-level variable or struct field is dropped, because files excluded
+  by build constraints or a test variant may use the variable in ways the conversion breaks; the
+  diagnostic is kept.
+- Upstream fixes add imports with their own text edits, so two fixes in one file that each add an
+  import insert at the same offset and conflict, so neither applies until one is applied by hand.
 - Dependency packages run the suite only when their source may declare a new-like function, the one
   shape whose facts the newexpr analyzer exports.
 
@@ -8833,7 +8925,8 @@ detects blank identifiers that discard values implicitly discarded by Go
 
 Range clauses and channel receives can discard values without assigning them to the blank
 identifier. Removing the redundant assignment makes the operation's intent direct without changing
-which iteration or receive occurs.
+which iteration or receive occurs. It covers Staticcheck's S1005, except that v, _ := <-ch is not
+reported.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -9608,9 +9701,12 @@ None.
   default, is recognized.
 - The timer must be the same variable, or the same field chain over one, in the condition and the
   drain; a timer qualified by another package's name is not recognized.
-- The fix is a suggestion: a program built with GODEBUG asynctimerchan=1 restores the buffered
-  channel of Go 1.22 and earlier, where the drain still removes a stale value, and a blocking drain
-  removed by the fix could otherwise block forever.
+- A program built with asynctimerchan=1, set by GODEBUG, a godebug line or default=go1.22 or older,
+  or a //go:debug directive, restores the buffered channel of Go 1.22 and earlier on Go 1.25 and
+  1.26, where the drain still removes a stale value; the rule still reports there and needs a
+  reasoned suppression, and the setting has no effect from Go 1.27.
+- The fix is a suggestion because it removes a receive that, without asynctimerchan=1, blocks
+  forever.
 - A diagnostic has no automatic fix when removing the drain would discard a comment.
 
 ### Example: Stop the timer without draining
@@ -10479,7 +10575,9 @@ if _, ok := value.(fmt.Stringer); ok {}
 detects comparisons with boolean constants
 
 Comparing a boolean expression with a compile-time true or false value adds no information. Use the
-boolean expression directly, negating it when the comparison reverses its truth value.
+boolean expression directly, negating it when the comparison reverses its truth value. It covers
+Staticcheck's S1002, except that operands of a defined boolean type or of a type parameter whose
+type set is all booleans are not reported.
 
 - Default severity: `warn`
 - Presets: `style`
@@ -11069,7 +11167,9 @@ counts[key]++
 detects nil checks already implied by len comparisons
 
 The built-in len function returns zero for nil slices, maps, and channels. In supported comparisons,
-a preceding nil check therefore cannot change the condition and only duplicates the length test.
+a preceding nil check therefore cannot change the condition and only duplicates the length test. It
+covers Staticcheck's S1009 for identifiers and selectors; Staticcheck also reports other
+side-effect-free operands.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -11232,7 +11332,10 @@ detects variable types already inferred from their initializer
 
 A variable declaration does not need an explicit type when Go infers the identical static type from
 its initializer. Removing that duplicate spelling keeps the initializer as the single source of type
-information without changing the variable's type.
+information without changing the variable's type. This covers Staticcheck's ST1023 and also reports
+declarations ST1023 leaves alone: package-level variables, blank identifiers, unqualified named
+untyped constants, untyped comparison and shift results such as var ok bool = a == b, the default
+type spelled through an alias or as int32, and packages that import syscall or unsafe.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -11256,10 +11359,14 @@ None.
 
 ### Known limitations
 
-- The rule requires exactly one variable and one initializer; tuple-producing calls and grouped
-  declarations remain unchanged.
+- The rule requires exactly one variable and one initializer in a spec, so tuple-producing calls and
+  specs with several names, such as var a, b int = 1, 2, are not reported, although Staticcheck's
+  ST1023 reports the latter. Each spec inside var ( ... ) is checked on its own.
 - Untyped nil and initializers whose default type differs from the declared type are excluded.
 - The safe fix is withheld when the removed type region contains a comment.
+- A constant initializer is used only when it is a literal, an unqualified constant name, or a
+  conversion, so typed constant expressions such as time.Second, 5 * time.Second, X + 1 for a typed
+  constant X, or len("abc") are not reported, although ST1023 reports them.
 
 ### Example: Infer the initializer type
 
@@ -12266,6 +12373,122 @@ timeout = defaultTimeout
 var timeout time.Duration = defaultTimeout
 ```
 
+## sprint-of-literal
+
+detects fmt.Sprint calls whose only argument is a string literal
+
+fmt.Sprint with a single string operand returns that string unchanged. Called with a string literal,
+it only adds a call and the formatting machinery around a value already written in the source. It
+covers the fmt.Sprint form of Staticcheck's S1039; unnecessary-format covers the fmt.Sprintf form.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `performance`
+
+### Fixes
+
+- `use-string-literal` (`safe`): replace fmt.Sprint("text") with "text"
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a call to the standard library fmt.Sprint whose single argument is a string literal, possibly
+  parenthesized, is reported, as in Staticcheck. String variables and constants are not reported,
+  because fmt.Sprint(s) is sometimes used to copy a substring.
+- The literal is a constant while the call is not, so in a few places the replacement could stop
+  compiling, for example as a duplicate switch case or map key, or indexed out of range. The fix is
+  offered only when the call is an assigned or declared value, a return result, a send value, an
+  argument to a function call other than a built-in or a conversion, or a composite literal element
+  value; elsewhere the call is reported without a fix.
+- A call through a dot import of fmt is reported without a fix, because the fix coordinator does not
+  remove a dot import the fix could leave unused.
+- The fix is withheld when replacing the call would remove a comment.
+
+### Example: Use the literal directly
+
+**Incorrect**
+
+```go
+label := fmt.Sprint("ready")
+```
+
+**Correct**
+
+```go
+label := "ready"
+```
+
+## sprintf-of-stringer
+
+detects fmt.Sprintf("%s", x) calls where x has a String method
+
+fmt.Sprintf with the exact format %s and one argument that implements fmt.Stringer prints the result
+of the argument's String method. Calling String directly says the same thing without the formatting
+machinery. It covers the fmt.Stringer form of Staticcheck's S1025; unnecessary-sprintf covers the
+string and byte-slice forms.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `performance`
+
+### Fixes
+
+- `call-string-method` (`suggestion`): replace fmt.Sprintf("%s", x) with x.String()
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the standard library fmt.Sprintf function with one compile-time %s format and one argument is
+  checked. Arguments that implement fmt.Formatter, reflect.Value, and type parameters are not
+  reported, as in Staticcheck. Unlike Staticcheck, a spread argument list and generated files are
+  not reported.
+- An argument that also implements error is reported without a fix: fmt prints its Error method for
+  %s, so x.String() could return different text. Staticcheck offers the String fix there.
+- Arguments whose static type is an interface or a pointer are reported without a fix, because the
+  value may be nil, or its dynamic type may implement error or fmt.Formatter, and fmt then prints
+  something else instead of calling String.
+- The fix is a suggestion rather than a safe fix because fmt recovers a panic inside String and
+  prints it, while a direct call lets the panic propagate.
+- A call through a dot import of fmt is reported without a fix, because the fix coordinator does not
+  remove a dot import the fix could leave unused.
+- The suggestion is withheld when replacing the call would remove a comment.
+
+### Example: Call the String method
+
+**Incorrect**
+
+```go
+text := fmt.Sprintf("%s", status)
+```
+
+**Correct**
+
+```go
+text := status.String()
+```
+
 ## sql-transaction-not-completed
 
 detects database transactions left without commit or rollback
@@ -12574,7 +12797,9 @@ detects rune-slice conversions used only to range over a string
 
 Ranging directly over a string produces the same decoded rune values as ranging over []rune(string)
 without allocating a rune slice. The byte index differs from the rune-slice index, so the conversion
-is reported only when the index is absent or discarded.
+is reported only when the index is absent or discarded. It covers Staticcheck's S1029 when the
+conversion is written in the range clause; Staticcheck also follows a conversion stored in a
+variable.
 
 - Default severity: `warn`
 - Presets: `performance`
@@ -13396,7 +13621,8 @@ time.Parse("2006-01-02", value)
 detects time.Now().Sub calls that can use time.Since
 
 time.Since expresses elapsed time directly and has the same monotonic-clock behavior as
-time.Now().Sub for a time.Time argument.
+time.Now().Sub for a time.Time argument. It covers Staticcheck's S1012, except that time.Now called
+through a dot import is not reported.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -13442,7 +13668,8 @@ time.Since(start)
 detects Time.Sub(time.Now()) calls that can use time.Until
 
 time.Until expresses duration until a deadline directly and has the same monotonic-clock behavior as
-deadline.Sub(time.Now()).
+deadline.Sub(time.Now()). It covers Staticcheck's S1024, except that time.Now called through a dot
+import is not reported.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -13516,8 +13743,14 @@ None.
 
 - Only direct len and cap calls on the C field of a time.Timer or time.Ticker are recognized; a
   channel copied into another variable first is not followed.
-- A program built with GODEBUG asynctimerchan=1 restores the buffered channel of Go 1.22 and
-  earlier; the rule still reports, because that setting is a temporary compatibility switch.
+- A program built with asynctimerchan=1, set by GODEBUG, a godebug line or default=go1.22 or older
+  in go.mod or go.work, or a //go:debug directive, restores the buffered channel of Go 1.22 and
+  earlier on Go 1.25 and 1.26; the rule still reports, and the setting has no effect from Go 1.27.
+- A module whose go.mod has no go directive is analyzed as the newest supported version, although
+  the go command treats it as go 1.16 with buffered timer channels, so such a module is still
+  reported.
+- A Timer or Ticker built by hand, with its C field set from a composite literal or assignment, is
+  still reported, although its channel may be buffered.
 - No fix is offered because the replacement receive changes the code's control flow.
 
 ### Example: Poll the timer with a non-blocking receive
@@ -14469,7 +14702,8 @@ detects formatting calls whose constant format contains no directives
 
 fmt.Sprintf adds parsing and formatting machinery only when its format contains directives. A
 compile-time constant format with no percent sign and no formatting arguments is already the
-complete result string.
+complete result string. It covers the fmt.Sprintf form of Staticcheck's S1039; sprint-of-literal
+reports the fmt.Sprint form.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -14520,7 +14754,9 @@ detects fmt.Sprintf calls that only reproduce a string value
 
 fmt.Sprintf with the exact format %s is unnecessary when its only argument is already a string, has
 a string underlying type, or is a byte slice. Direct use or conversion is clearer and avoids the
-formatting machinery.
+formatting machinery. It covers Staticcheck's S1025 except for fmt.Stringer values, which
+sprintf-of-stringer reports, and string or byte-slice types that also implement error, which
+Staticcheck reports and this rule does not.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -15373,6 +15609,60 @@ return nil
 writer := gzip.NewWriter(output)
 if _, err := writer.Write(data); err != nil { return err }
 return writer.Close()
+```
+
+## yoda-condition
+
+detects equality comparisons that put a literal constant on the left
+
+A Yoda condition such as if 42 == x puts the constant first. Languages where assignment is an
+expression use it to turn a mistyped if (x = 42) into a compile error, but Go rejects an assignment
+in a condition, so the order only makes the comparison harder to read. Write x == 42 instead.
+Staticcheck reports the same convention as ST1017.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `swap-yoda-operands` (`safe`): swap the operands so the constant is on the right
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only == and != are reported. The left operand must be a constant written without identifiers, such
+  as 0, "", or 1 << 3, and the right operand must not be one; a named constant on the left, such as
+  math.MaxInt or http.StatusOK, is not reported.
+- Ordering comparisons such as 0 > y are not reported, as in Staticcheck, because swapping them also
+  needs the operator reversed.
+- When a reported comparison sits inside the right operand of another, only the inner one offers a
+  fix, because the two swaps would overlap.
+- Generated files and packages with type errors are excluded.
+
+### Example: Put the variable first
+
+**Incorrect**
+
+```go
+if 0 == count { return }
+```
+
+**Correct**
+
+```go
+if count == 0 { return }
 ```
 
 ## zero-regexp-match-limit

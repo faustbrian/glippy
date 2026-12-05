@@ -242,8 +242,16 @@ func (w *doneContextWalker) statement(statement ast.Stmt, done doneContexts) {
 			w.advance(value.Init, inner)
 		}
 		w.forgetAssigned(value.Body, inner)
+		if value.Post != nil {
+			// The post statement runs before every later iteration, so what it
+			// assigns is no longer proven done inside the loop.
+			w.forgetAssigned(value.Post, inner)
+		}
 		w.expression(value.Cond, inner)
 		w.block(value.Body.List, inner)
+		if value.Post != nil {
+			w.statement(value.Post, inner)
+		}
 	case *ast.RangeStmt:
 		inner := done.clone()
 		w.forgetAssigned(value, inner)

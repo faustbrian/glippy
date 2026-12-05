@@ -3,6 +3,7 @@ package rulecatalog_test
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
@@ -166,6 +167,16 @@ type Service interface {
 		!reflect.DeepEqual(got, []string{"Wrong", "Missing", "MissingMethod"}) {
 		t.Fatalf("without members = %#v", got)
 	}
+	prefixOnly := runExportedAPIDocumentation(
+		t,
+		"sample.go",
+		input,
+		map[string]bool{"require-documentation": false},
+	)
+	if got := diagnosticNames(input, prefixOnly);
+		!reflect.DeepEqual(got, []string{"Wrong", "WrongField", "WrongMember"}) {
+		t.Fatalf("prefix-only policy = %#v", got)
+	}
 	withoutNamePolicy := runExportedAPIDocumentation(
 		t,
 		"sample.go",
@@ -178,6 +189,137 @@ type Service interface {
 			[]string{"Missing", "MissingMethod", "MissingField", "MissingMember"},
 		) {
 		t.Fatalf("without name-prefix policy = %#v", got)
+	}
+}
+
+// exportedTypeDocsST1021 is Staticcheck's ST1021 fixture
+// CheckExportedTypeDocs, which reports T2, T4 and T14.
+const exportedTypeDocsST1021 = `package sample
+
+// Some type
+type t1 struct{}
+
+// Some type //@ diag(` +
+	"`" +
+	`comment on exported type` +
+	"`" +
+	`)
+type T2 struct{}
+
+// T3 is amazing
+type T3 struct{}
+
+type (
+	// Some type //@ diag(` +
+	"`" +
+	`comment on exported type` +
+	"`" +
+	`)
+	T4 struct{}
+	// The T5 type is amazing
+	T5 struct{}
+	// Some type
+	t6 struct{}
+)
+
+// Some types
+type (
+	T7 struct{}
+	T8 struct{}
+)
+
+// Some types
+type (
+	T9 struct{}
+)
+
+func fn() {
+	// Some type
+	type T1 struct{}
+}
+
+//
+type T10 struct{} // this is fine, because "no comment" and "empty comment" are treated the same
+
+//
+// T11 is amazing.
+//
+// godoc allows this style, because ast.CommentGroup.Text strips whitespace.
+// We currently make no effort to flag it.
+//
+type T11 struct{}
+
+//some:directive
+type T12 struct{} // we pretend that directives aren't part of the doc string, just like godoc in Go 1.15+ does
+
+//some:directive
+// T13 is amazing
+type T13 struct{}
+
+//some:directive //@ diag(` +
+	"`" +
+	`comment on exported type` +
+	"`" +
+	`)
+// Whatever
+type T14 struct{}
+
+// A does stuff.
+type A struct{}
+`
+
+func TestExportedAPIDocumentationPrefixOnlyMatchesStaticcheckST1021(t *testing.T) {
+	t.Parallel()
+
+	result := runExportedAPIDocumentation(
+		t,
+		"sample.go",
+		exportedTypeDocsST1021,
+		map[string]bool{"require-documentation": false, "include-members": false},
+	)
+	if got := diagnosticNames(exportedTypeDocsST1021, result);
+		!reflect.DeepEqual(got, []string{"T2", "T4", "T14"}) {
+		t.Fatalf("prefix-only names = %#v", got)
+	}
+	for _, diagnostic := range result.Diagnostics {
+		if diagnostic.MessageKey != "noncanonical-type-documentation" {
+			t.Fatalf("prefix-only diagnostic = %#v", diagnostic)
+		}
+	}
+	file, err := source.Load("sample.go", []byte("package sample\n\nfunc Exported() {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = analysis.Run(
+		context.Background(),
+		file,
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"exported-api-documentation": rules.SeverityWarn,
+			},
+			RuleOptions: map[string]rules.OptionSet{
+				"exported-api-documentation": rules.NewOptionSet(
+					map[string]rules.OptionValue{
+						"require-documentation": rules.BooleanOption(false),
+						"require-name-prefix": rules.BooleanOption(false),
+					},
+				),
+			},
+			SourceGoVersion: "go1.26",
+		},
+	)
+	if err == nil ||
+		!strings.Contains(
+			err.Error(),
+			"needs require-documentation or require-name-prefix",
+		) {
+		t.Fatalf("disabled policies error = %v", err)
 	}
 }
 
@@ -257,6 +399,7 @@ func TestExportedAPIDocumentationMetadataSupportsRestrictionAndExactOptIn(t *tes
 		metadata.DefaultSeverity != rules.SeverityWarn ||
 		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetRestriction}) ||
 		metadata.MinimumGoVersion != "1.25" ||
+		!strings.Contains(metadata.Documentation, "ST1021") ||
 		metadata.Requirement != rules.RequireSyntax ||
 		!reflect.DeepEqual(metadata.NodeInterests, []rules.NodeKind{rules.NodeFile}) ||
 		metadata.RunOnGenerated ||
@@ -272,7 +415,13 @@ func TestExportedAPIDocumentationMetadataSupportsRestrictionAndExactOptIn(t *tes
 	}
 	if !reflect.DeepEqual(
 		optionNames,
-		[]string{"include-tests", "include-main", "include-members", "require-name-prefix"},
+		[]string{
+			"include-tests",
+			"include-main",
+			"include-members",
+			"require-name-prefix",
+			"require-documentation",
+		},
 	) {
 		t.Fatalf("exported-api-documentation options = %#v", metadata.Options)
 	}

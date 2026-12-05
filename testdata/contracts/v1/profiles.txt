@@ -215,6 +215,7 @@ rule context-not-first-parameter: warn (profile strict)
 rule contradictory-condition: warn (profile strict)
 rule copied-lock: warn (profile strict)
 rule dangerous-remove-all: warn (profile strict)
+rule default-case-position: warn (profile strict)
 rule defer-before-error-check: warn (profile strict)
 rule defer-in-infinite-loop: warn (profile strict)
 rule defer-in-loop: warn (profile strict)
@@ -341,6 +342,8 @@ rule shutdown-with-done-context: warn (profile strict)
 rule single-case-select: warn (profile strict)
 rule sort-wrapper-call: warn (profile strict)
 rule split-declaration-assignment: warn (profile strict)
+rule sprint-of-literal: warn (profile strict)
+rule sprintf-of-stringer: warn (profile strict)
 rule sql-transaction-not-completed: warn (profile strict)
 rule sql-transaction-used-after-completion: warn (profile strict)
 rule standard-library-version: warn (profile strict)
@@ -383,11 +386,12 @@ rule waitgroup-misuse: warn (profile strict)
 rule waitgroup-negative-counter: warn (profile strict)
 rule writer-modifies-buffer: warn (profile strict)
 rule writer-not-finalized: warn (profile strict)
+rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/176
-type errors: enabled rules eligible=5/176
+generated files: readable; writes refused; enabled rules eligible=0/180
+type errors: enabled rules eligible=5/180
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -427,6 +431,7 @@ rule context-not-first-parameter: warn (profile pedantic)
 rule contradictory-condition: warn (profile pedantic)
 rule copied-lock: warn (profile pedantic)
 rule dangerous-remove-all: warn (profile pedantic)
+rule default-case-position: warn (profile pedantic)
 rule defer-before-error-check: warn (profile pedantic)
 rule defer-in-infinite-loop: warn (profile pedantic)
 rule defer-in-loop: warn (profile pedantic)
@@ -571,6 +576,8 @@ rule single-case-select: warn (profile pedantic)
 rule sleep-in-test: warn (profile pedantic)
 rule sort-wrapper-call: warn (profile pedantic)
 rule split-declaration-assignment: warn (profile pedantic)
+rule sprint-of-literal: warn (profile pedantic)
+rule sprintf-of-stringer: warn (profile pedantic)
 rule sql-transaction-not-completed: warn (profile pedantic)
 rule sql-transaction-used-after-completion: warn (profile pedantic)
 rule standard-library-version: warn (profile pedantic)
@@ -621,11 +628,12 @@ rule waitgroup-misuse: warn (profile pedantic)
 rule waitgroup-negative-counter: warn (profile pedantic)
 rule writer-modifies-buffer: warn (profile pedantic)
 rule writer-not-finalized: warn (profile pedantic)
+rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/204
-type errors: enabled rules eligible=5/204
+generated files: readable; writes refused; enabled rules eligible=0/208
+type errors: enabled rules eligible=5/208
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
