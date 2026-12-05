@@ -599,6 +599,11 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
 | DEVELOP-6614 | `missing-tzdata` | restriction | admitted, see [record](research/missing-tzdata-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `unchecked-rows-error` (pgx v5 rows) | suspicious | admitted, see [record](research/unchecked-rows-error-pgx-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `sql-transaction-not-completed` (pgx v5 transactions) | correctness | admitted, see [record](research/sql-transaction-not-completed-pgx-rule-admission-2026-12-05.md) |
+| DEVELOP-6615 | `json-number-precision-loss` | nursery | admitted, see [record](research/json-number-precision-loss-rule-admission-2026-12-05.md) |
+| DEVELOP-6615 | `promoted-json-marshaler` | suspicious | admitted, see [record](research/promoted-json-marshaler-rule-admission-2026-12-05.md) |
+| DEVELOP-6615 | `ineffective-array-omitempty` | suspicious | admitted, see [record](research/ineffective-array-omitempty-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 
