@@ -2402,6 +2402,8 @@ None.
 - The cap must be set in the same function that opens the pool, on the same identifier or
   field-selector path that receives it; a pool whose cap is set by the caller, or carried in a
   connection string read from configuration, is reported.
+- A pool opened in a function literal must be capped inside that literal; a cap set in the enclosing
+  function is not seen.
 - Test files are excluded: a pool opened by a test lives for one test and is sized by the test
   database, not by production load.
 - Generated files and packages with type errors are excluded.

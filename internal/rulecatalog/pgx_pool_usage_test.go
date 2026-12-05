@@ -18,7 +18,45 @@ func poolUsageModule(t *testing.T, files map[string]string) string {
 	writeFixture(
 		t,
 		filepath.Join(root, "go.mod"),
-		"module example.com/pgxlifecycle\n\ngo 1.25.0\n\nrequire github.com/jackc/pgx/v5 v5.0.0\n\nreplace github.com/jackc/pgx/v5 => ./pgx\n",
+		"module example.com/pgxlifecycle\n\ngo 1.25.0\n\nrequire (\n\tgithub.com/jackc/pgx/v4 v4.0.0\n\tgithub.com/jackc/pgx/v5 v5.0.0\n\tgithub.com/jmoiron/sqlx v1.0.0\n)\n\nreplace github.com/jackc/pgx/v5 => ./pgx\n\nreplace github.com/jackc/pgx/v4 => ./pgxv4\n\nreplace github.com/jmoiron/sqlx => ./sqlx\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "sqlx", "go.mod"),
+		"module github.com/jmoiron/sqlx\n\ngo 1.25.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "sqlx", "sqlx.go"),
+		"package sqlx\n\nimport (\n\t\"context\"\n\t\"database/sql\"\n)\n\ntype DB struct{ *sql.DB }\n\n" +
+			"func Open(string, string) (*DB, error) { return nil, nil }\n" +
+			"func MustOpen(string, string) *DB { return nil }\n" +
+			"func Connect(string, string) (*DB, error) { return nil, nil }\n" +
+			"func ConnectContext(context.Context, string, string) (*DB, error) { return nil, nil }\n" +
+			"func MustConnect(string, string) *DB { return nil }\n" +
+			"func NewDb(*sql.DB, string) *DB { return nil }\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "pgxv4", "go.mod"),
+		"module github.com/jackc/pgx/v4\n\ngo 1.25.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "pgxv4", "pgx.go"),
+		"package pgx\n\ntype ConnConfig struct{}\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "pgxv4", "pgxpool", "pool.go"),
+		"package pgxpool\n\nimport \"context\"\n\ntype Config struct{ MaxConns int32 }\n\ntype Pool struct{}\n\n" +
+			"func Connect(context.Context, string) (*Pool, error) { return nil, nil }\n" +
+			"func ConnectConfig(context.Context, *Config) (*Pool, error) { return nil, nil }\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "pgxv4", "stdlib", "sql.go"),
+		"package stdlib\n\nimport (\n\t\"database/sql\"\n\n\tpgx \"github.com/jackc/pgx/v4\"\n)\n\nfunc OpenDB(pgx.ConnConfig) *sql.DB { return nil }\n",
 	)
 	writeFixture(
 		t,
@@ -285,7 +323,41 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
+	pgxv4 "github.com/jackc/pgx/v4"
+	poolv4 "github.com/jackc/pgx/v4/pgxpool"
+	stdlibv4 "github.com/jackc/pgx/v4/stdlib"
+	"github.com/jmoiron/sqlx"
 )
+
+func sqlxUncapped(ctx context.Context, dsn string, raw *sql.DB) {
+	opened, _ := sqlx.Open("pgx", dsn)
+	_ = opened
+	must := sqlx.MustOpen("pgx", dsn)
+	_ = must
+	contextual, _ := sqlx.ConnectContext(ctx, "pgx", dsn)
+	_ = contextual
+	wrapped := sqlx.NewDb(raw, "pgx")
+	_ = wrapped
+}
+
+func sqlxCapped(dsn string) *sqlx.DB {
+	db := sqlx.MustConnect("pgx", dsn)
+	db.DB.SetMaxOpenConns(10)
+	other, _ := sqlx.Connect("pgx", dsn)
+	other.SetMaxOpenConns(10)
+	return db
+}
+
+func v4Uncapped(ctx context.Context, dsn string, config pgxv4.ConnConfig) {
+	_, _ = poolv4.Connect(ctx, dsn)
+	_ = stdlibv4.OpenDB(config)
+}
+
+func v4Capped(ctx context.Context, config *poolv4.Config) {
+	config.MaxConns = 8
+	_, _ = poolv4.ConnectConfig(ctx, config)
+	_, _ = poolv4.Connect(ctx, "postgres://db?pool_max_conns=8")
+}
 
 func openSQL(dsn string) (*sql.DB, error) {
 	db, err := sql.Open("pgx", dsn)
@@ -421,6 +493,12 @@ func TestPool(t *testing.T) {
 		"database-pool-cap-unset",
 		"pool-cap-unset",
 		[]string{
+			`sqlx.Open("pgx", dsn)`,
+			`sqlx.MustOpen("pgx", dsn)`,
+			`sqlx.ConnectContext(ctx, "pgx", dsn)`,
+			`sqlx.NewDb(raw, "pgx")`,
+			`poolv4.Connect(ctx, dsn)`,
+			`stdlibv4.OpenDB(config)`,
 			`sql.Open("pgx", dsn)`,
 			`sql.Open("pgx", dsn)`,
 			`sql.OpenDB(connector)`,

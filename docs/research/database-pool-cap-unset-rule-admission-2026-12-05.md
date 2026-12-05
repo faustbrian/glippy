@@ -4,7 +4,9 @@
 
 Admit `database-pool-cap-unset` to the opt-in `restriction` preset at
 warning severity. The types-tier rule reports `sql.Open`, `sql.OpenDB`,
-pgx's `stdlib.OpenDB` and sqlx pool results that never receive
+pgx's `stdlib.OpenDB` in v4 and v5, and sqlx's `Open`, `MustOpen`,
+`Connect`, `ConnectContext`, `MustConnect` and `NewDb` pool results
+that never receive
 `SetMaxOpenConns` in the opening function,
 `pgxpool.NewWithConfig` calls whose configuration never has `MaxConns`
 assigned in that function, and `pgxpool.New` calls whose connection
@@ -34,12 +36,14 @@ and every further connection attempt fails.
 
 ## Contract
 
-Constructors come from one table in `internal/rules/database_lifecycle.go`
-that `database-pool-per-request` and `database-pool-per-call` share. The
+Constructors come from one table in `internal/rules/database_lifecycle.go`,
+which this rule reads for its pool entries; single-connection entries
+such as `pgx.Connect` are not pools and never report. The
 cap must be visible in the function that opens the pool: a
 `SetMaxOpenConns` call on the same identifier or field-selector path
-that receives the `*sql.DB`, such as `s.db` after `s.db, err =
-sql.Open(...)`, an assignment to `MaxConns` on a value rooted at the
+that receives the `*sql.DB`, or on its embedded `DB` field for an
+`sqlx.DB`, such as `s.db` after `s.db, err = sql.Open(...)` or
+`db.DB.SetMaxOpenConns(10)`, an assignment to `MaxConns` on a value rooted at the
 configuration variable passed to `NewWithConfig`, or a constant
 connection string containing `pool_max_conns`. A `database/sql` pool not
 assigned to a local variable, for example one returned directly, is
@@ -49,10 +53,14 @@ reported because no cap call can be matched to it.
 
 `internal/rulecatalog/pgx_pool_usage_test.go` covers `sql.Open` assigned
 and returned directly, `sql.OpenDB`, `stdlib.OpenDB`, `pgxpool.New` with
-a variable connection string, and `NewWithConfig` without `MaxConns` as
-positives. Near misses cover `SetMaxOpenConns` on a local variable, on a
-`var`-declared variable and on a field path, a dedicated `pgx.Connect`, a constant connection string with `pool_max_conns`,
-`config.MaxConns = 10`, unrelated calls, and a pool opened in a test
+a variable connection string, `NewWithConfig` without `MaxConns`, each
+sqlx constructor, and pgx v4's `pgxpool.Connect` and `stdlib.OpenDB` as
+positives. Near misses cover `SetMaxOpenConns` on a local variable, on
+a `var`-declared variable, on a field path, and on an sqlx pool directly
+and through its embedded `db.DB`; pgx v4's `ConnectConfig` with
+`MaxConns` and `Connect` with `pool_max_conns`; a dedicated
+`pgx.Connect`; a constant connection string with `pool_max_conns`;
+`config.MaxConns = 10`; unrelated calls; and a pool opened in a test
 file.
 
 ## False-Positive Boundary
@@ -96,8 +104,7 @@ enforced everywhere.
 ## Compatibility
 
 A new rule in an opt-in preset. It adds findings only for projects that
-enable `restriction` and ships in a minor release. It was proposed as
-`database-pool-uncapped` and renamed before release.
+enable `restriction` and ships in a minor release.
 
 ## Cost
 

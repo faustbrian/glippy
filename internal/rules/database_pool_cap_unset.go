@@ -28,6 +28,7 @@ func (databasePoolCapUnsetRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"The cap must be set in the same function that opens the pool, on the same identifier or field-selector path that receives it; a pool whose cap is set by the caller, or carried in a connection string read from configuration, is reported.",
+			"A pool opened in a function literal must be capped inside that literal; a cap set in the enclosing function is not seen.",
 			"Test files are excluded: a pool opened by a test lives for one test and is sized by the test database, not by production load.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -94,7 +95,7 @@ func (databasePoolCapUnsetRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 
 func poolCapUnset(info *types.Info, body *ast.BlockStmt, call *ast.CallExpr) bool {
 	constructor, found := databaseConstructorCall(info, call)
-	if !found || len(call.Args) <= constructor.configArgument {
+	if !found || !constructor.pool || len(call.Args) <= constructor.configArgument {
 		return false
 	}
 	switch constructor.capKind {
@@ -169,13 +170,20 @@ func bodyCallsMethodOnPath(
 				found = found ||
 					selector != nil &&
 						selector.Sel.Name == name &&
-						types.ExprString(ast.Unparen(selector.X)) == path &&
+						poolSetterPath(selector.X, path) &&
 						expressionRootObject(info, selector.X) == root
 			}
 			return !found
 		},
 	)
 	return found
+}
+
+// poolSetterPath reports whether expression is the pool path itself or
+// the *sql.DB embedded in it, as in db.DB for an sqlx.DB.
+func poolSetterPath(expression ast.Expr, path string) bool {
+	text := types.ExprString(ast.Unparen(expression))
+	return text == path || text == path + ".DB"
 }
 
 // bodyAssignsField reports whether body assigns the named field on a value

@@ -118,6 +118,10 @@ var databaseConstructors = map[string]databaseConstructor{
 	"github.com/jmoiron/sqlx.Open": {pool: true, capKind: databaseCapSetter},
 	"github.com/jmoiron/sqlx.Connect": {pool: true, capKind: databaseCapSetter},
 	"github.com/jmoiron/sqlx.MustConnect": {pool: true, capKind: databaseCapSetter},
+	"github.com/jmoiron/sqlx.MustOpen": {pool: true, capKind: databaseCapSetter},
+	"github.com/jmoiron/sqlx.ConnectContext": {pool: true, capKind: databaseCapSetter},
+	"github.com/jmoiron/sqlx.NewDb": {pool: true, capKind: databaseCapSetter},
+	"github.com/jackc/pgx/v4/stdlib.OpenDB": {pool: true, capKind: databaseCapSetter},
 	pgxpoolPackagePath +
 		".New": {pool: true, capKind: databaseCapConnectionString, configArgument: 1},
 	pgxpoolPackagePath +
