@@ -308,7 +308,7 @@ rule by its ID in `[lint.rules]`.
 | [`constant-or-unread-parameter`](lint-rules.md#constant-or-unread-parameter) | none | none | detects parameters of unexported functions that are never read or always receive one constant, and results no caller uses |
 | [`context-background`](lint-rules.md#context-background) | none | none | forbids creating root work with context.Background |
 | [`context-todo`](lint-rules.md#context-todo) | none | none | forbids unresolved placeholder contexts |
-| [`database-pool-uncapped`](lint-rules.md#database-pool-uncapped) | none | none | detects connection pools opened without an explicit connection cap |
+| [`database-pool-cap-unset`](lint-rules.md#database-pool-cap-unset) | none | none | detects connection pools opened without an explicit connection cap |
 | [`direct-panic`](lint-rules.md#direct-panic) | none | none | forbids direct calls to the predeclared panic function |
 | [`exported-api-documentation`](lint-rules.md#exported-api-documentation) | none | none | requires documentation for exported API declarations |
 | [`goroutine-without-recover`](lint-rules.md#goroutine-without-recover) | none | none | detects goroutines started without a deferred recover |

@@ -29,8 +29,6 @@ var poolStatementMethods = map[string]map[string]map[string]bool{
 			"QueryRowContext": true,
 			"Exec": true,
 			"ExecContext": true,
-			"Prepare": true,
-			"PrepareContext": true,
 		},
 	},
 }
@@ -45,7 +43,7 @@ func (statementOutsideTransactionRule) Metadata() Metadata {
 	return Metadata{
 		ID: "statement-outside-transaction",
 		Summary: "detects pool statements issued while a transaction from the same pool is open",
-		Documentation: "A transaction begun on a *pgxpool.Pool or *sql.DB holds one pooled connection. A Query, QueryRow, Exec, SendBatch, CopyFrom or Prepare call made on the same pool before that transaction commits or rolls back borrows a second connection, so it does not see the transaction's uncommitted writes, its own writes are not rolled back with the transaction, and on a pool sized at one connection, or one exhausted by concurrent requests doing the same, it waits forever for the connection the transaction holds. This rule follows each transaction from its acquisition guard through the shared control-flow graph and reports statement calls on the same pool expression until Commit, Rollback, or an ownership transfer ends the transaction. A deferred Rollback does not end it early.",
+		Documentation: "A transaction begun on a *pgxpool.Pool or *sql.DB holds one pooled connection. A Query, QueryRow, Exec, SendBatch or CopyFrom call made on the same pool before that transaction commits or rolls back borrows a second connection, so it does not see the transaction's uncommitted writes, and its own writes are not rolled back with the transaction. Each request on this path needs two connections at once; when as many requests as the pool has connections each hold their transaction and wait for a second connection, none can proceed, and every one of them waits until its context expires, or indefinitely without a deadline. This rule follows each transaction from its acquisition guard through the shared control-flow graph and reports statement calls on the same pool expression until Commit, Rollback, or an ownership transfer ends the transaction. A deferred Rollback does not end it early.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",

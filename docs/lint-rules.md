@@ -45,7 +45,7 @@ the documented compatibility policy.
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
-- [database-pool-uncapped](#database-pool-uncapped)
+- [database-pool-cap-unset](#database-pool-cap-unset)
 - [default-case-position](#default-case-position)
 - [defer-before-error-check](#defer-before-error-check)
 - [defer-in-infinite-loop](#defer-in-infinite-loop)
@@ -2359,23 +2359,24 @@ if err != nil { return err }
 defer os.RemoveAll(directory)
 ```
 
-## database-pool-uncapped
+## database-pool-cap-unset
 
 detects connection pools opened without an explicit connection cap
 
-database/sql opens an unlimited number of connections by default, and pgxpool caps a pool at the
-larger of four and the number of CPUs unless the configuration or the connection string says
-otherwise. Neither default is tied to what the Postgres server allows, so several replicas under
-load can exceed max_connections and every new connection fails. This opt-in rule reports sql.Open
-and sql.OpenDB results that never receive SetMaxOpenConns in the opening function,
-pgxpool.NewWithConfig calls whose configuration never has MaxConns assigned in that function, and
-pgxpool.New calls whose connection string is not a constant naming pool_max_conns.
+database/sql, sqlx and pgx's stdlib driver open an unlimited number of connections by default.
+pgxpool caps a pool at the larger of four and runtime.NumCPU() unless the configuration or the
+connection string says otherwise, and NumCPU counts the node's cores, not the container's CPU quota,
+so the same image opens far more connections on a large node. Neither default is tied to what the
+database server allows, so several replicas under load can exceed its connection limit and every new
+connection fails. This opt-in rule reports pool constructors whose result never receives
+SetMaxOpenConns in the opening function, pgxpool configurations that never have MaxConns assigned
+there, and pgxpool connection strings that are not constants naming pool_max_conns.
 
 - Default severity: `warn`
 - Presets: `restriction`
 - Minimum Go: `1.25`
-- Analysis tier: control flow
-- Node interests: none
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -2393,10 +2394,9 @@ None.
 
 ### Known limitations
 
-- The cap must be set in the same function that opens the pool; a pool whose cap is set by the
-  caller, or carried in a connection string read from configuration, is reported.
-- A database/sql pool whose result is not assigned to a local identifier, for example one returned
-  directly, is reported because no SetMaxOpenConns call can be matched to it.
+- The cap must be set in the same function that opens the pool, on the same identifier or
+  field-selector path that receives it; a pool whose cap is set by the caller, or carried in a
+  connection string read from configuration, is reported.
 - Test files are excluded: a pool opened by a test lives for one test and is sized by the test
   database, not by production load.
 - Generated files and packages with type errors are excluded.
@@ -13663,13 +13663,15 @@ func (value) WriteTo(io.Writer) (int64, error)
 detects pool statements issued while a transaction from the same pool is open
 
 A transaction begun on a *pgxpool.Pool or *sql.DB holds one pooled connection. A Query, QueryRow,
-Exec, SendBatch, CopyFrom or Prepare call made on the same pool before that transaction commits or
-rolls back borrows a second connection, so it does not see the transaction's uncommitted writes, its
-own writes are not rolled back with the transaction, and on a pool sized at one connection, or one
-exhausted by concurrent requests doing the same, it waits forever for the connection the transaction
-holds. This rule follows each transaction from its acquisition guard through the shared control-flow
-graph and reports statement calls on the same pool expression until Commit, Rollback, or an
-ownership transfer ends the transaction. A deferred Rollback does not end it early.
+Exec, SendBatch or CopyFrom call made on the same pool before that transaction commits or rolls back
+borrows a second connection, so it does not see the transaction's uncommitted writes, and its own
+writes are not rolled back with the transaction. Each request on this path needs two connections at
+once; when as many requests as the pool has connections each hold their transaction and wait for a
+second connection, none can proceed, and every one of them waits until its context expires, or
+indefinitely without a deadline. This rule follows each transaction from its acquisition guard
+through the shared control-flow graph and reports statement calls on the same pool expression until
+Commit, Rollback, or an ownership transfer ends the transaction. A deferred Rollback does not end it
+early.
 
 - Default severity: `warn`
 - Presets: `suspicious`

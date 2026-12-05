@@ -46,6 +46,23 @@ type Tx interface {
 	Rollback(context.Context) error
 	Exec(context.Context, string, ...any) (int64, error)
 }
+
+type Batch struct{}
+
+type BatchResults interface{ Close() error }
+
+type Identifier []string
+
+type CopyFromSource interface{ Next() bool }
+
+type ConnConfig struct{}
+
+type Conn struct{}
+
+func (*Conn) Begin(context.Context) (Tx, error) { return nil, nil }
+
+func Connect(context.Context, string) (*Conn, error) { return nil, nil }
+func (*Conn) Exec(context.Context, string, ...any) (int64, error) { return 0, nil }
 `,
 	)
 	writeFixture(
@@ -74,7 +91,21 @@ func (*Pool) Query(context.Context, string, ...any) (pgx.Rows, error) { return n
 func (*Pool) QueryRow(context.Context, string, ...any) pgx.Row { return nil }
 func (*Pool) Ping(context.Context) error { return nil }
 func (*Pool) Close() {}
+func (*Pool) SendBatch(context.Context, *pgx.Batch) pgx.BatchResults { return nil }
+func (*Pool) CopyFrom(context.Context, pgx.Identifier, []string, pgx.CopyFromSource) (int64, error) {
+	return 0, nil
+}
+
+type Conn struct{}
+
+func (*Conn) Begin(context.Context) (pgx.Tx, error) { return nil, nil }
+func (*Conn) Exec(context.Context, string, ...any) (int64, error) { return 0, nil }
 `,
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "pgx", "stdlib", "sql.go"),
+		"package stdlib\n\nimport (\n\t\"database/sql\"\n\n\t\"github.com/jackc/pgx/v5\"\n)\n\nfunc OpenDB(pgx.ConnConfig) *sql.DB { return nil }\n",
 	)
 	for name, content := range files {
 		writeFixture(t, filepath.Join(root, name), content)
@@ -138,6 +169,37 @@ func twoOpen(ctx context.Context, pool *pgxpool.Pool, ids []int) error {
 	if err := second.Commit(ctx); err != nil { return err }
 	return first.Commit(ctx)
 }
+
+func batchAndCopy(ctx context.Context, pool *pgxpool.Pool, batch *pgx.Batch, source pgx.CopyFromSource) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil { return err }
+	defer tx.Rollback(ctx)
+	_ = pool.SendBatch(ctx, batch).Close()
+	_, _ = pool.CopyFrom(ctx, pgx.Identifier{"t"}, nil, source)
+	return tx.Commit(ctx)
+}
+
+func onConn(ctx context.Context, conn *pgx.Conn, acquired *pgxpool.Conn) error {
+	tx, err := conn.Begin(ctx)
+	if err != nil { return err }
+	defer tx.Rollback(ctx)
+	_, _ = conn.Exec(ctx, "SELECT 1")
+	other, err := acquired.Begin(ctx)
+	if err != nil { return err }
+	defer other.Rollback(ctx)
+	_, _ = acquired.Exec(ctx, "SELECT 1")
+	return tx.Commit(ctx)
+}
+
+func handedToHelper(ctx context.Context, pool *pgxpool.Pool) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil { return err }
+	finish(ctx, tx)
+	_, err = pool.Exec(ctx, "SELECT 1")
+	return err
+}
+
+func finish(ctx context.Context, tx pgx.Tx) { _ = tx.Commit(ctx) }
 
 func afterCommit(ctx context.Context, pool *pgxpool.Pool) error {
 	tx, err := pool.Begin(ctx)
@@ -204,11 +266,13 @@ func indexed(ctx context.Context, pools []*pgxpool.Pool) error {
 			`s.pool.QueryRow(ctx, "SELECT id FROM t")`,
 			`db.ExecContext(ctx, "UPDATE t SET v = 1")`,
 			`pool.Exec(ctx, "DELETE FROM t")`,
+			`pool.SendBatch(ctx, batch)`,
+			`pool.CopyFrom(ctx, pgx.Identifier{"t"}, nil, source)`,
 		},
 	)
 }
 
-func TestDatabasePoolUncappedReportsPoolsWithoutCap(t *testing.T) {
+func TestDatabasePoolCapUnsetReportsPoolsWithoutCap(t *testing.T) {
 	t.Parallel()
 
 	input := `package sample
@@ -216,8 +280,11 @@ func TestDatabasePoolUncappedReportsPoolsWithoutCap(t *testing.T) {
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 func openSQL(dsn string) (*sql.DB, error) {
@@ -228,6 +295,15 @@ func openSQL(dsn string) (*sql.DB, error) {
 
 func returnSQL(dsn string) (*sql.DB, error) {
 	return sql.Open("pgx", dsn)
+}
+
+func openDB(connector driver.Connector) *sql.DB {
+	return sql.OpenDB(connector)
+}
+
+func stdlibDB(config pgx.ConnConfig) *sql.DB {
+	db := stdlib.OpenDB(config)
+	return db
 }
 
 func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
@@ -244,6 +320,32 @@ func cappedSQL(dsn string) (*sql.DB, error) {
 	db, err := sql.Open("pgx", dsn)
 	if err != nil { return nil, err }
 	db.SetMaxOpenConns(10)
+	return db, nil
+}
+
+type server struct{ db *sql.DB }
+
+func (s *server) cappedField(dsn string) error {
+	var err error
+	s.db, err = sql.Open("pgx", dsn)
+	if err != nil { return err }
+	s.db.SetMaxOpenConns(10)
+	return nil
+}
+
+func (s *server) uncappedField(other *server, dsn string) error {
+	var err error
+	s.db, err = sql.Open("pgx", "fields")
+	if err != nil { return err }
+	other.db.SetMaxOpenConns(10)
+	return nil
+}
+
+func declared(ctx context.Context, dsn string) (*sql.DB, error) {
+	var db, err = sql.Open("pgx", dsn)
+	if err != nil { return nil, err }
+	db.SetMaxOpenConns(4)
+	_, _ = pgx.Connect(ctx, dsn)
 	return db, nil
 }
 
@@ -294,7 +396,7 @@ func TestPool(t *testing.T) {
 		analysis.RunOptions{
 			Presets: []rules.Preset{},
 			Overrides: map[string]rules.Severity{
-				"database-pool-uncapped": rules.SeverityWarn,
+				"database-pool-cap-unset": rules.SeverityWarn,
 			},
 			SourceGoVersion: "go1.25",
 		},
@@ -316,13 +418,16 @@ func TestPool(t *testing.T) {
 		t,
 		input,
 		result,
-		"database-pool-uncapped",
-		"pool-uncapped",
+		"database-pool-cap-unset",
+		"pool-cap-unset",
 		[]string{
 			`sql.Open("pgx", dsn)`,
 			`sql.Open("pgx", dsn)`,
+			`sql.OpenDB(connector)`,
+			`stdlib.OpenDB(config)`,
 			`pgxpool.New(ctx, dsn)`,
 			`pgxpool.NewWithConfig(ctx, config)`,
+			`sql.Open("pgx", "fields")`,
 		},
 	)
 }

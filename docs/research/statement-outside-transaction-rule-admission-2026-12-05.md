@@ -5,8 +5,8 @@
 Admit `statement-outside-transaction` to the opt-in `suspicious` preset
 at warning severity. The control-flow rule reports a `Query`,
 `QueryRow`, `Exec`, `SendBatch` or `CopyFrom` call on a `*pgxpool.Pool`,
-or a `Query`, `QueryRow`, `Exec` or `Prepare` call (with or without
-`Context`) on a `*sql.DB`, made on the same pool expression that began
+or a `Query`, `QueryRow` or `Exec` call (with or without `Context`) on
+a `*sql.DB`, made on the same pool expression that began
 a still-open transaction in the same function. Generated files and
 ill-typed packages are excluded, and no fix is offered.
 
@@ -18,12 +18,23 @@ is free, so a statement issued on the pool while the transaction is
 open runs on a second connection. It does not see the transaction's
 uncommitted writes, its own writes commit independently of the
 transaction and survive a rollback, and its locks can conflict with the
-transaction's. When the pool has one connection, or concurrent requests
-that each hold a transaction have drained it, the statement waits for a
-connection that only the waiting function can release, and the request
-deadlocks until its context expires. The pgxpool and `database/sql`
-documentation both describe transactions as bound to one connection and
-pool methods as acquiring any free connection.
+transaction's. The pgxpool and `database/sql` documentation both
+describe transactions as bound to one connection and pool methods as
+acquiring any free connection: `pgxpool.Pool.Acquire` blocks while all
+`MaxConns` connections are checked out, and `database/sql` waits for a
+free connection once `SetMaxOpenConns` is reached.
+
+That makes the shape a connection-starvation hazard, not only a
+consistency one. Each request on this path holds one connection for its
+transaction and needs a second for the pool statement. With N
+connections and N concurrent requests, every connection is held by an
+open transaction and every request waits for a second connection that
+none of them will release. The requests wait until their contexts
+expire, or indefinitely without a deadline. The pool-sizing rule
+popularized by HikariCP states the same bound: a pool serving Tn
+threads that each hold Cm connections at once needs at least
+Tn × (Cm − 1) + 1 connections to be deadlock-free, and a pool sized for
+one connection per request violates it as soon as Cm is two.
 
 No standard analyzer, Staticcheck check or golangci-lint linter reports
 this.
@@ -49,18 +60,23 @@ reported once.
 `internal/rulecatalog/pgx_pool_usage_test.go` uses a stub pgx v5 module.
 Positives cover `pool.Exec` between `tx.Exec` and `tx.Commit`,
 `s.pool.QueryRow` while a `BeginTx` transaction is open,
-`db.ExecContext` on a `*sql.DB` with a deferred rollback, and a loop of
-`pool.Exec` while two transactions are open. Near misses cover a
+`db.ExecContext` on a `*sql.DB` with a deferred rollback, a loop of
+`pool.Exec` while two transactions are open, and `SendBatch` and
+`CopyFrom` on the pool. Near misses cover a
 statement after `Commit`, a statement after `Rollback` on the failure
 branch, a statement on a different pool, `Ping`, statements in a
 goroutine, a deferred call and a function literal, a transaction
-returned to the caller, and a pool reached through an index expression.
+returned to the caller or handed to a helper, a pool reached through an
+index expression, and transactions begun on a `pgx.Conn` and a
+`pgxpool.Conn`, whose statements share the transaction's connection.
 
 ## False-Positive Boundary
 
 A statement that must commit regardless of the transaction, such as an
-audit row that should survive a rollback, is deliberate and reports. A
-suppression on that line records the intent. The rule does not follow a
+audit row that should survive a rollback, is deliberate and reports.
+Such a write is still a starvation hazard under load, because it holds
+two connections per request; a separate short transaction after the main
+one, or a suppression that records the accepted risk, resolves it. The rule does not follow a
 copy of the pool in another variable, a pool passed to a helper, or a
 wrapper around the pool, so those shapes are false negatives.
 
@@ -75,14 +91,16 @@ on the transaction while it is open.
 
 ## Preset
 
-`suspicious`. The defect is real and the rule produced no noise, but
-deliberate out-of-transaction writes exist, so it stays opt-in until
-broader dogfood shows it can join `correctness`.
+`suspicious`. The shape is almost always wrong: even a deliberate
+out-of-transaction write doubles the connections each request needs and
+can starve the pool, and the rule produced no noise. It stays opt-in
+until broader dogfood shows it can join `correctness`.
 
 ## Compatibility
 
 A new rule in an opt-in preset. It adds findings only for projects that
-enable `suspicious` and ships in a minor release.
+enable `suspicious` and ships in a minor release. The strict and
+pedantic profiles now include it.
 
 ## Cost
 
