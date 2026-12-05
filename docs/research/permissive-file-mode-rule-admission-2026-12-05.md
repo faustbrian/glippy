@@ -28,21 +28,31 @@ everywhere covers that risk for the code that opts in.
 The rule reports a constant mode that grants group or other users a
 permission bit outside:
 
-- `0o600` for `os.WriteFile`, `os.OpenFile`, `os.Chmod`, `(*os.File).Chmod`,
-  and the `(*os.Root)` methods of the same names; and
+- `0o600` for `os.WriteFile`, `io/ioutil.WriteFile` (which gosec G306 also
+  covers), `os.OpenFile`, `os.Chmod`, `(*os.File).Chmod`, and the
+  `(*os.Root)` methods of the same names; and
 - `0o750` for `os.Mkdir`, `os.MkdirAll`, and the matching `(*os.Root)`
   methods.
 
 The owner's bits are not compared, so `0o700` for an owner-only executable
-is not reported. The finding is on the mode argument, with message keys
-`permissive-file-mode` and `permissive-directory-mode`.
+is not reported. `Chmod` cannot tell a file from a directory, so it is held
+to `0o600` and its message says "mode" rather than "file mode"; a directory
+that needs `0o750` needs a suppression. `OpenFile` with a constant flag that
+lacks `os.O_CREATE` is not reported, because its mode is used only when it
+creates the file. The finding is on the mode argument, with message keys
+`permissive-file-mode`, `permissive-directory-mode`, and `permissive-mode`
+for `Chmod`.
+
+`world-writable-chmod` reports a `Chmod` whose mode has the others-write
+bit, so enabling both rules reports such a call twice.
 
 ## Near Misses
 
 Each has a fixture: `0o600`, `0o400`, `0o700` for a file, and `0o750` and
 `0o700` for a directory;
 modes computed at run time; `os.Create` and `os.CreateTemp`, which take no
-mode; and test files.
+mode; `OpenFile` with `os.O_RDONLY` or `os.O_WRONLY|os.O_APPEND`; and test
+files.
 
 ## Frequency And Classification
 

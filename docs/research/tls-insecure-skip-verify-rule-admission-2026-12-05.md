@@ -19,9 +19,10 @@ The rule reports:
 - a `crypto/tls.Config` composite literal, by value or behind `&`, whose
   `InsecureSkipVerify` field is the constant `true`; and
 - an assignment `x.InsecureSkipVerify = true` to the field of a `tls.Config`,
-  including one target of a parallel assignment.
+  including a field promoted from an embedded `*tls.Config`, with one
+  finding per target of a parallel assignment.
 
-The finding sits on the key-value pair or the assignment.
+The finding sits on the key-value pair or the assignment target.
 
 ## Near Misses
 
@@ -30,10 +31,15 @@ Each has a fixture:
 - a value that is not constant, such as `InsecureSkipVerify: insecure` read
   from configuration, because the caller chose it;
 - the constant `false`;
-- a literal that also sets `VerifyConnection` or `VerifyPeerCertificate`,
-  the documented way to replace the default verification with a custom one;
-- an assignment when the same function assigns a non-nil `VerifyConnection`
-  or `VerifyPeerCertificate` through the same variable;
+- a config that the same function gives a non-nil `VerifyConnection` or
+  `VerifyPeerCertificate`, the documented way to replace the default
+  verification with a custom one, in any combination of literal and field
+  assignment: both in one literal, a literal bound to `cfg` followed by
+  `cfg.VerifyPeerCertificate = pin`, a literal setting the verifier
+  followed by `cfg.InsecureSkipVerify = true`, a literal assigned to a field
+  such as `h.tls`, and a promoted field. The config is matched by its whole
+  variable and field chain, so `e.client.InsecureSkipVerify` with
+  `e.server.VerifyConnection` is still reported;
 - a field named `InsecureSkipVerify` on another type; and
 - test files, where `httptest` servers with self-signed certificates are the
   normal setup.
