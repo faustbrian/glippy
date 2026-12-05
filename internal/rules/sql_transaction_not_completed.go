@@ -27,7 +27,7 @@ func (sqlTransactionNotCompletedRule) Metadata() Metadata {
 	return Metadata{
 		ID: "sql-transaction-not-completed",
 		Summary: "detects database transactions left without commit or rollback",
-		Documentation: "pgx v5 and database/sql both require every successful transaction to end with Commit or Rollback. A locally owned transaction that reaches a normal return without either call can retain a pooled connection, locks, and transaction state. This rule follows the result of any function or method returning (pgx.Tx, error), which covers pgx and pgxpool Begin and BeginTx, savepoints from Tx.Begin, and application wrappers around them, and of database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx, including methods promoted through embedding. It follows the transaction through the shared control-flow graph after a conventional acquisition-error guard and consumes versioned helper effects and returned-alias contracts. A deferred Rollback covers every path.",
+		Documentation: "pgx v5 and database/sql both require every successful transaction to end with Commit or Rollback. A locally owned transaction that reaches a normal return without either call can retain a pooled connection, locks, and transaction state. This rule follows the result of any function or method whose name starts with Begin and that returns (pgx.Tx, error), which covers pgx and pgxpool Begin and BeginTx, savepoints from Tx.Begin, and application wrappers around them, and of database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx, including methods promoted through embedding. It follows the transaction through the shared control-flow graph after a conventional acquisition-error guard and consumes versioned helper effects and returned-alias contracts. A deferred Rollback covers every path.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.25",
@@ -39,7 +39,8 @@ func (sqlTransactionNotCompletedRule) Metadata() Metadata {
 			"A statically resolved helper in a selected local-source module that provably borrows the transaction leaves the obligation open; guaranteed Commit, Rollback, or transfer must cover every normally returning helper path.",
 			"An exact returned-alias contract preserves the obligation when the result is assigned back to the same transaction variable; new alias bindings remain outside the tracked ownership identity.",
 			"Dynamic calls, interface dispatch, recursion, wrapper finalizers, and helpers outside selected modules retain the conservative ownership-transfer behavior when no summary is available.",
-			"pgx.BeginFunc and pgx.BeginTxFunc manage completion inside the callback and are not candidates. A function returning (pgx.Tx, error) is assumed to start a transaction the caller owns, so an accessor that returns a transaction owned elsewhere is reported; a transaction stored in a field transfers ownership and is not followed further.",
+			"pgx.BeginFunc and pgx.BeginTxFunc manage completion inside the callback and are not candidates. A function or method whose name starts with Begin and that returns (pgx.Tx, error) is assumed to start a transaction the caller owns; getters such as Tx, Current or TxFromContext are not candidates, and wrappers named otherwise, such as StartTx or NewTx, are missed. A transaction stored in a field transfers ownership and is not followed further.",
+			"database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx, including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are not followed.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{

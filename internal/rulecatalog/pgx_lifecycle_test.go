@@ -198,6 +198,100 @@ func promotedNext(ctx context.Context, pool *pgxpool.Pool) {
 	for wrappedRows.Next() {}
 }
 
+func insertedBreak(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	insertedRows, err := pool.Query(ctx, "INSERT INTO t (v) VALUES (1), (2) RETURNING id")
+	if err != nil { return nil, err }
+	defer insertedRows.Close()
+	var ids []int
+	for insertedRows.Next() {
+		if len(ids) == 1 { break }
+		ids = append(ids, 0)
+	}
+	return ids, insertedRows.Err()
+}
+
+func selectPage(ctx context.Context, pool *pgxpool.Pool, query string) ([]int, error) {
+	rows, err := pool.Query(ctx, "SELECT id FROM t ORDER BY id LIMIT 3")
+	if err != nil { return nil, err }
+	defer rows.Close()
+	var ids []int
+	for rows.Next() {
+		if len(ids) == 2 { break }
+		ids = append(ids, 0)
+	}
+	if err := rows.Err(); err != nil { return nil, err }
+	dynamic, err := pool.Query(ctx, query)
+	if err != nil { return nil, err }
+	defer dynamic.Close()
+	for dynamic.Next() { break }
+	return ids, dynamic.Err()
+}
+
+func closedBreak(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "INSERT INTO t (v) VALUES (1), (2) RETURNING id")
+	if err != nil { return nil, err }
+	var ids []int
+outer:
+	for rows.Next() {
+		for range ids {
+			break
+		}
+		switch len(ids) {
+		case 1:
+			break outer
+		}
+		ids = append(ids, 0)
+	}
+	rows.Close()
+	return ids, rows.Err()
+}
+
+func deferredAfterLoop(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "DELETE FROM t RETURNING id")
+	if err != nil { return nil, err }
+	var ids []int
+	for rows.Next() { break }
+	defer rows.Close()
+	noop := func() { rows.Close() }
+	noop()
+	rows.Close()
+	return ids, rows.Err()
+}
+
+func innerBreakOnly(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, "SELECT 1")
+	if err != nil { return err }
+	defer rows.Close()
+	for rows.Next() {
+		for {
+			break
+		}
+		func() {
+			for {
+				break
+			}
+		}()
+	}
+	return rows.Err()
+}
+
+func handedOff(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, "SELECT 1")
+	if err != nil { return err }
+	defer rows.Close()
+	for rows.Next() {}
+	return finish(rows)
+}
+
+func finish(rows pgx.Rows) error { return rows.Err() }
+
+func returnedAfterLoop(ctx context.Context, pool *pgxpool.Pool) (pgx.Rows, error) {
+	rows, err := pool.Query(ctx, "SELECT 1")
+	if err != nil { return nil, err }
+	for rows.Next() {}
+	return rows, nil
+}
+
 func checked(ctx context.Context, pool *pgxpool.Pool) error {
 	rows, err := pool.Query(ctx, "SELECT 1")
 	if err != nil { return err }
@@ -240,6 +334,7 @@ func unrelated(rows *lookalike) {
 			"sqlRows.Next()",
 			"ownedRows.Next()",
 			"wrappedRows.Next()",
+			"insertedRows.Next()",
 		},
 	)
 }
@@ -394,6 +489,33 @@ func beginFunc(ctx context.Context, pool *pgxpool.Pool) error {
 		_, err := tx.Exec(ctx, "UPDATE t SET v = 1")
 		return err
 	})
+}
+
+type session struct{ current pgx.Tx }
+
+func (s *session) Tx() (pgx.Tx, error) { return s.current, nil }
+
+func getter(ctx context.Context, s *session) error {
+	tx, err := s.Tx()
+	if err != nil { return err }
+	_, _ = tx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
+}
+
+func txFromContext(context.Context) (pgx.Tx, error) { return nil, nil }
+
+func contextGetter(ctx context.Context) error {
+	tx, err := txFromContext(ctx)
+	if err != nil { return err }
+	_, _ = tx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
+}
+
+func valueCall(ctx context.Context, begin []func() (pgx.Tx, error)) error {
+	tx, err := begin[0]()
+	if err != nil { return err }
+	_, _ = tx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
 }
 
 type unitOfWork struct{ tx pgx.Tx }

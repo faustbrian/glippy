@@ -13405,11 +13405,12 @@ detects database transactions left without commit or rollback
 pgx v5 and database/sql both require every successful transaction to end with Commit or Rollback. A
 locally owned transaction that reaches a normal return without either call can retain a pooled
 connection, locks, and transaction state. This rule follows the result of any function or method
-returning (pgx.Tx, error), which covers pgx and pgxpool Begin and BeginTx, savepoints from Tx.Begin,
-and application wrappers around them, and of database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx,
-including methods promoted through embedding. It follows the transaction through the shared
-control-flow graph after a conventional acquisition-error guard and consumes versioned helper
-effects and returned-alias contracts. A deferred Rollback covers every path.
+whose name starts with Begin and that returns (pgx.Tx, error), which covers pgx and pgxpool Begin
+and BeginTx, savepoints from Tx.Begin, and application wrappers around them, and of database/sql
+DB.Begin, DB.BeginTx, and Conn.BeginTx, including methods promoted through embedding. It follows the
+transaction through the shared control-flow graph after a conventional acquisition-error guard and
+consumes versioned helper effects and returned-alias contracts. A deferred Rollback covers every
+path.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -13445,9 +13446,13 @@ None.
 - Dynamic calls, interface dispatch, recursion, wrapper finalizers, and helpers outside selected
   modules retain the conservative ownership-transfer behavior when no summary is available.
 - pgx.BeginFunc and pgx.BeginTxFunc manage completion inside the callback and are not candidates. A
-  function returning (pgx.Tx, error) is assumed to start a transaction the caller owns, so an
-  accessor that returns a transaction owned elsewhere is reported; a transaction stored in a field
-  transfers ownership and is not followed further.
+  function or method whose name starts with Begin and that returns (pgx.Tx, error) is assumed to
+  start a transaction the caller owns; getters such as Tx, Current or TxFromContext are not
+  candidates, and wrappers named otherwise, such as StartTx or NewTx, are missed. A transaction
+  stored in a field transfers ownership and is not followed further.
+- database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx,
+  including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are
+  not followed.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Roll back an uncommitted pgx transaction
@@ -15293,6 +15298,16 @@ None.
   calls, including methods promoted through an embedded Rows; pgx.CollectRows, pgx.ForEachRow, and
   other helpers that check the error themselves have no loop to report; aliases stored in fields,
   containers, or other variables are not tracked.
+- Returning the rows, or passing them to a call whose effect summary does not prove a borrow, hands
+  them off after the loop, and the receiver of the hand-off is expected to check Err.
+- For pgx rows of a constant data-modifying query with RETURNING, when the loop can exit through
+  break, an Err check counts only after a direct rows.Close() on that path; pgx stores the error of
+  an abandoned stream in Close, so Err before Close can miss a failed write. A SELECT page abandoned
+  early keeps the earlier contract, because its unread rows carry no effect, and so do database/sql
+  rows. RETURNING is recognized by a word match on constant text, so a non-constant query is not
+  held to Close first.
+- A loop variable initialized from a borrowed parameter, as in for r := rows; r.Next(); {}, is
+  treated as owned because the rule does not follow aliases; such a loop reports.
 - A direct assignment to the rows variable invalidates later checks against a replacement value;
   writes through range targets and indirect aliases are not modeled.
 - Passing Rows.Err to another call counts as observing the result; the rule does not inspect the
