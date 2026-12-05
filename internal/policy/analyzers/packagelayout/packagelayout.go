@@ -401,10 +401,10 @@ func checkLayout(
 // matches none of subdirectories, the listing of packagePath's directory,
 // at the package name of anchor. Any directory the go command could hold a
 // package in counts, with or without Go files of its own, so a required
-// subpackage may hold only deeper packages. The editor's workspace cache,
-// the only cache that holds policy diagnostics, includes the listings of a
-// package's directory and its ancestors in its identity, so a cached result
-// is not reused after one changes.
+// subpackage may hold only deeper packages. The package directory's
+// listing is part of the editor cache's identity, and every other directory
+// the rule lists is recorded in the run's ReadSet, which the editor cache
+// re-lists before it reuses a result.
 func reportMissingSubpackages(
 	pass *analysis.Pass,
 	layout compiledLayout,
