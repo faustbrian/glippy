@@ -103,6 +103,11 @@ func strictlyComparable(t types.Type, seen map[types.Type]bool) bool {
 	seen[t] = true
 	switch underlying := t.Underlying().(type) {
 	case *types.Interface:
+		// A type parameter is strictly comparable when every type in its
+		// type set is; any other interface is not.
+		if _, ok := types.Unalias(t).(*types.TypeParam); ok {
+			return types.Comparable(t)
+		}
 		return false
 	case *types.Struct:
 		for index := range underlying.NumFields() {

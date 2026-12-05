@@ -539,6 +539,19 @@ func build[T interface {
 }
 
 func Use() bool { return build[pair]() == pair{} }
+
+type box[K comparable] struct{ value K }
+
+type boxes[K comparable] []box[K]
+
+func wrap[K comparable, B interface {
+	comparable
+	box[K] | boxes[K]
+}](key K) B {
+	return B{key}
+}
+
+func UseBox() bool { return wrap[int, box[int]](1) == box[int]{} }
 `
 	got, _, messages := runAnnotatedRule(
 		t,
