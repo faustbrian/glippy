@@ -1,0 +1,79 @@
+# Retried Request Body Reused Rule Admission, 2026-12-05
+
+## Defect
+
+Sending an `*http.Request` reads its `Body` to the end and closes it. When
+the same request value is sent again, as in a retry loop, the second send
+reads the drained body: the server receives an empty or truncated body, or
+the send fails. This holds for every body type. `http.NewRequest` sets
+`GetBody` for `*bytes.Buffer`, `*bytes.Reader`, and `*strings.Reader`
+bodies, but `Client.Do` calls `GetBody` only to replay the body on a
+redirect, never for a new `Do`, so a bytes reader body is drained on the
+second `Do` too. A retry must rebuild the request or reset its body with
+`request.Body, err = request.GetBody()`. Part of DEVELOP-6617.
+
+The rule was first drafted as `retried-request-without-getbody`, with
+replayable bodies and a `GetBody` assignment as exemptions. Review showed
+that exemption model was wrong, and the rule was renamed before it shipped.
+
+## Existing Coverage
+
+`http/client-timeout` and `http/no-default-client` cover client setup, and
+`http-response-body-not-closed` covers responses. None covers request
+bodies.
+
+## Contract
+
+The rule reports `(*http.Client).Do`, and `RoundTrip` on `http.RoundTripper`
+or `*http.Transport`, called inside a `for` or `range` loop with a local
+request variable that:
+
+- was last assigned before the outermost enclosing loop by
+  `http.NewRequest` or `http.NewRequestWithContext` with a body other than
+  `nil` or `http.NoBody`, possibly through `WithContext` or `Clone`, which
+  copy the request and its body rather than rebuilding it; and
+- is not reassigned inside the loop before the send, and does not get a new
+  `Body` there.
+
+The finding is on the send call.
+
+## Near Misses
+
+Each has a fixture: a request rebuilt inside the loop, including one sent
+through `WithContext`; a body reset with `GetBody` before each send; `nil`
+and `http.NoBody` bodies; a request with a body sent once outside any loop;
+and test files. Positives include bytes and strings reader bodies, a
+request derived with `WithContext` before the loop, and a request whose last
+assignment before the loop has a body although an earlier one did not.
+
+## False-Positive Boundary
+
+A loop that always returns after the first send is reported, because the
+rule does not prove the loop repeats. A request built by a helper function
+or passed as a parameter is not followed.
+
+## Frequency And Classification
+
+A read-only run over the 10 application modules in the monorepo and the 256
+golib modules, nested modules included, reported nothing with the first
+version of the rule. RESULTS_AFTER_REVIEW
+
+## Preset
+
+`suspicious`, with the correctness and suspicious categories.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+The rule needs types for the client methods and body types. It visits
+function declarations, skips test files, generated files, and packages with
+type errors, supports Go 1.25 and later, and honors ordinary suppressions.
+
+## Fix
+
+None. Whether to buffer the body or rebuild the request depends on its size.
+
+## Compatibility
+
+New rule in the `suspicious` preset. It does not change the `default` or
+`recommended` profiles, so it is a minor change; `strict` and `pedantic`
+include it.

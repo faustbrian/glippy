@@ -15,37 +15,54 @@ as G108. Part of DEVELOP-6617.
 `blank-import-in-library` reports blank imports outside package main, but
 allows them in main, where this import does the damage.
 
-## Decision On A Dedicated Debug Mux
+## Two Rules
 
-The ticket asked whether code that registers the pprof handlers on its own
-mux is exempt. It is not: the registration on the default mux happens in
-`init` as soon as the package is imported, whether or not the program also
-uses `pprof.Index` on another mux. A program that never serves the default
-mux is safe, but the rule cannot see every listener, so that program needs a
-suppression with the reason. A configured list of allowed packages was also
-considered; a suppression on the import line records the same decision next
-to the code, so no option is added.
+The import alone is not the vulnerability: a program that never serves the
+default mux, or serves it only on localhost as the `net/http/pprof`
+documentation shows, exposes nothing. So the import is the opt-in rule, and
+the exposure is the default-reachable one.
 
-## Contract
-
-The rule reports every import of `net/http/pprof` or `expvar` in a non-test
-file, blank or named. The finding is on the import, and the message names
-the endpoint it registers.
+- `debug-endpoint-import` (restriction) reports every import of
+  `net/http/pprof` or `expvar` in a non-test file, blank or named, so a
+  codebase can keep the debug handlers in one reviewed package. A dedicated
+  debug mux is not exempt, because the registration on the default mux
+  happens in `init` as soon as the package is imported.
+- `debug-endpoint-exposed` (suspicious) reports, in a package that imports
+  either package in any file, `http.ListenAndServe`, `ListenAndServeTLS`,
+  `Serve`, and `ServeTLS` with a nil handler or `http.DefaultServeMux`, and
+  an `http.Server` literal whose `Handler` is nil, omitted, or
+  `http.DefaultServeMux`, when the address is not a loopback literal. An
+  address is loopback only when it is a constant whose host is `localhost`
+  or a loopback IP; `:6060` listens on every interface and is reported, and
+  so is an address read at run time. `Serve` and `ServeTLS` take a listener
+  whose address is not followed, so they are always reported.
 
 ## Near Misses
 
-Test files, which have a fixture, and `runtime/pprof`, which writes profiles
-without registering handlers.
+`debug-endpoint-import`: test files and `runtime/pprof`.
+`debug-endpoint-exposed`: the `net/http/pprof` documentation's
+`http.ListenAndServe("localhost:6060", nil)`, `127.0.0.1` and `[::1]`
+addresses, a server with its own mux, a server literal with its own
+handler, and a package that serves the default mux without importing a
+debug package. Each has a fixture.
+
+## False-Positive Boundary
+
+`debug-endpoint-exposed` cannot see a default mux served from another
+package than the one that imports the debug package, and reports `Serve`
+on a loopback listener.
 
 ## Frequency And Classification
 
 A read-only run over the 10 application modules in the monorepo and the 256
-golib modules, nested modules included, reported nothing. The rule is
-preventive.
+golib modules, nested modules included, reported nothing for the import
+form, so neither rule has findings. RESULTS_AFTER_REVIEW
 
-## Preset
+## Presets
 
-`suspicious`, with the safety and suspicious categories.
+`debug-endpoint-import` is `restriction`, enabled only by exact ID.
+`debug-endpoint-exposed` is `suspicious`. Both carry the safety and
+suspicious categories.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
@@ -60,6 +77,7 @@ None. Moving the handlers to a private listener is a deployment change.
 
 ## Compatibility
 
-New rule in the `suspicious` preset. It does not change the `default` or
-`recommended` profiles, so it is a minor change; `strict` and `pedantic`
-include it.
+`debug-endpoint-exposed` is new in the `suspicious` preset and
+`debug-endpoint-import` is a new opt-in rule. Neither changes the `default`
+or `recommended` profiles, so this is a minor change; `strict` and
+`pedantic` include `debug-endpoint-exposed`.
