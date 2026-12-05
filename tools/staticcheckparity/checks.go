@@ -176,7 +176,12 @@ var checks = []Check{
 		Note: "Since Go 1.15 TestMain need not call os.Exit; Glippy supports only newer toolchains.",
 	},
 	{ID: "SA3001", Status: Covered, Rules: []string{"benchmark-n-assignment"}},
-	{ID: "SA4000", Status: Covered, Rules: []string{"identical-operands"}},
+	{
+		ID: "SA4000",
+		Status: Partial,
+		Rules: []string{"identical-operands"},
+		Note: "Skips operands that contain a function call other than a conversion or a pure builtin, because two evaluations can differ, and operands that may hold a floating-point value.",
+	},
 	{ID: "SA4001", Status: Covered, Rules: []string{"ineffective-copy"}},
 	{
 		ID: "SA4003",

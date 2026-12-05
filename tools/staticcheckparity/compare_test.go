@@ -563,12 +563,19 @@ echo '{"command":"lint","summary":{"complete":true},"diagnostics":[]}'
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`goos = "darwin"`, `goarch = "arm64"`, "cgo-enabled = true", `"unused-identifier" = "warn"`} {
+	for _, want := range []string{
+		`goos = "darwin"`,
+		`goarch = "arm64"`,
+		"cgo-enabled = true",
+		`"unused-identifier" = "warn"`,
+		"[lint.rule-options.\"nil-context\"]\ninclude-tests = true\n",
+	} {
 		if !strings.Contains(string(config), want) {
 			t.Errorf("config %q is missing %q", config, want)
 		}
 	}
-	if strings.Contains(string(config), `"impossible-comparison"`) {
+	if strings.Contains(string(config), `"impossible-comparison"`) ||
+		strings.Contains(string(config), `"exported-api-documentation"`) {
 		t.Errorf("config enables a rule of a partial check only: %q", config)
 	}
 	failedLoad := fakeTool(t, "failedload", `if [ "$1" = -version ]; then echo "(0.8.2)"; exit 0; fi

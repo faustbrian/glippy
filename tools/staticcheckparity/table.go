@@ -261,7 +261,8 @@ after changing the mapping.
   given.
 
 The parity harness runs the pinned Staticcheck and Glippy with the covered
-checks' rules on module directories for one target, normalizes both reports
+checks' rules, and the same rule options the migration sets, on module
+directories for one target, normalizes both reports
 to path, line and check, and lists the covered-check findings only one tool
 reports. A Staticcheck finding matches any Glippy finding of one of its
 rules on the same line:
@@ -315,6 +316,8 @@ Each setting maps as follows:
   them in ` + "`[lint.rules]`" + ` if that cost is too high.
 - When ` + "`exported-api-documentation`" + ` is enabled for ST1020, ST1021, or
   ST1022, its options are set so it reports only what those checks report.
+  When ` + "`nil-context`" + ` is enabled for SA1012, its ` + "`include-tests`" + ` option is
+  set, because SA1012 also checks test files.
 - ` + "`http_status_code_whitelist`" + ` becomes the ` + "`allowed-codes`" + ` option of
   ` + "`http-status-literal`" + `. Rule options apply to the whole module, so a
   subdirectory where the rule is on with a list different from the module

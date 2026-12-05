@@ -14,7 +14,8 @@ after changing the mapping.
   given.
 
 The parity harness runs the pinned Staticcheck and Glippy with the covered
-checks' rules on module directories for one target, normalizes both reports
+checks' rules, and the same rule options the migration sets, on module
+directories for one target, normalizes both reports
 to path, line and check, and lists the covered-check findings only one tool
 reports. A Staticcheck finding matches any Glippy finding of one of its
 rules on the same line:
@@ -64,6 +65,8 @@ Each setting maps as follows:
   them in `[lint.rules]` if that cost is too high.
 - When `exported-api-documentation` is enabled for ST1020, ST1021, or
   ST1022, its options are set so it reports only what those checks report.
+  When `nil-context` is enabled for SA1012, its `include-tests` option is
+  set, because SA1012 also checks test files.
 - `http_status_code_whitelist` becomes the `allowed-codes` option of
   `http-status-literal`. Rule options apply to the whole module, so a
   subdirectory where the rule is on with a list different from the module
@@ -120,7 +123,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA2003 | Deferred Lock right after locking, likely meant to defer Unlock instead | `deferred-lock` | covered |  |
 | SA3000 | TestMain doesn't call os.Exit, hiding test failures |  | out of scope | Since Go 1.15 TestMain need not call os.Exit; Glippy supports only newer toolchains. |
 | SA3001 | Assigning to b.N in benchmarks distorts the results | `benchmark-n-assignment` | covered |  |
-| SA4000 | Binary operator has identical expressions on both sides | `identical-operands` | covered |  |
+| SA4000 | Binary operator has identical expressions on both sides | `identical-operands` | partial | Skips operands that contain a function call other than a conversion or a pure builtin, because two evaluations can differ, and operands that may hold a floating-point value. |
 | SA4001 | &*x gets simplified to x, it does not copy x | `ineffective-copy` | covered |  |
 | SA4003 | Comparing unsigned values against negative values is pointless | `impossible-comparison` | partial | Reports 8 of Staticcheck's 37 test cases. |
 | SA4004 | The loop exits unconditionally after one iteration | `single-iteration-loop` | partial | A type parameter counts every type named in its constraint unions, so some intersecting constraints are not reported. |
@@ -267,4 +270,4 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 ## Summary
 
-Of 161 checks, 107 are covered, 31 partially covered, 0 gaps and 23 out of scope.
+Of 161 checks, 106 are covered, 32 partially covered, 0 gaps and 23 out of scope.
