@@ -199,8 +199,10 @@ paths = ["internal/*/domain/**"]
 Test files are never checked, so tests can still read the clock. The path
 overrides apply to every `forbidden-apis` entry, so other forbidden APIs
 are then checked only in the domain paths too; when that is too narrow,
-leave the overrides out and list the packages that may read the clock,
-such as the clock adapter, in each entry's `allowed-packages`. A reference
+leave the overrides out: each entry then applies everywhere except in the
+caller packages its `allowed-packages` lists, such as the clock adapter.
+Those are exact import paths; a trailing `/...` matches nothing, so list
+every package that may read the clock. A reference
 such as `now: time.Now`, which passes the function without calling it, is
 not reported.
 
