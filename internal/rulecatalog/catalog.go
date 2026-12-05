@@ -156,6 +156,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewRequestContextInGoroutineRule(),
 		rules.NewRetriedRequestWithoutGetBodyRule(),
 		rules.NewDebugEndpointImportRule(),
+		rules.NewOpenRedirectRule(),
 		rules.NewPathTraversalRule(),
 		rules.NewNonSliceSortRule(),
 		rules.NewNonStrictSortComparatorRule(),

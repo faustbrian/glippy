@@ -43,6 +43,19 @@ func newUntrustedInput(
 	body *ast.BlockStmt,
 	validator func(*types.Func) bool,
 ) *untrustedInput {
+	return newCheckedUntrustedInput(info, parameters, body, validator, nil)
+}
+
+// newCheckedUntrustedInput is newUntrustedInput with an extra check: checked
+// returns further variables the function checks in its own way, and those
+// variables and every variable they are assigned from count as checked.
+func newCheckedUntrustedInput(
+	info *types.Info,
+	parameters *ast.FieldList,
+	body *ast.BlockStmt,
+	validator func(*types.Func) bool,
+	checked func(*types.Info, *ast.BlockStmt) []types.Object,
+) *untrustedInput {
 	tracker := &untrustedInput{
 		info: info,
 		requests: map[types.Object]bool{},
@@ -135,6 +148,39 @@ func newUntrustedInput(
 			return true
 		},
 	)
+	if checked != nil {
+		for _, object := range checked(info, body) {
+			tracker.validated[object] = true
+		}
+		for changed := true; changed; {
+			changed = false
+			ast.Inspect(body, func(node ast.Node) bool {
+				assignment, ok := node.(*ast.AssignStmt)
+				if !ok {
+					return true
+				}
+				for _, target := range assignment.Lhs {
+					identifier, ok := ast.Unparen(target).(*ast.Ident)
+					if !ok || !tracker.validated[info.ObjectOf(identifier)] {
+						continue
+					}
+					for _, value := range assignment.Rhs {
+						ast.Inspect(value, func(inner ast.Node) bool {
+							if identifier, ok := inner.(*ast.Ident); ok {
+								if object, ok := info.Uses[identifier].(*types.Var); ok &&
+									!tracker.validated[object] && !tracker.requests[object] {
+									tracker.validated[object] = true
+									changed = true
+								}
+							}
+							return true
+						})
+					}
+				}
+				return true
+			})
+		}
+	}
 	for changed := true; changed; {
 		changed = false
 		ast.Inspect(
