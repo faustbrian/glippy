@@ -287,7 +287,7 @@ var checks = []Check{
 		ID: "SA5000",
 		Status: Partial,
 		Rules: []string{"nil-map-write"},
-		Note: "Follows straight-line code only, so a write inside a loop or branch is not reported.",
+		Note: "Follows straight-line code and if branches, including nil checks that return before the write, but not loop, switch or select bodies, so a write inside one is not reported.",
 	},
 	{
 		ID: "SA5001",

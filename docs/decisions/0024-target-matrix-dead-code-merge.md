@@ -88,11 +88,13 @@ which is the intended trade-off: a matrix reports less dead code than its
 noisiest target. A target that fails to analyse contributes nothing and fails
 the run, as before.
 
-A target counts as compiling a file even when a rule judges nothing there. The
-case that matters is `unreachable-from-main` under a target that loads no main
-package: it reports nothing, so the matrix drops what the other targets report
-in files that target also compiles. Matrices should only list targets that
-build a main package.
+A package rule can abstain from a package it cannot judge under one target,
+and the matrix then judges the rule's findings in that package by the other
+targets alone. `unreachable-from-main` abstains under a target that loads no
+main package, or none in the package's module, so a Linux target does not
+hide what Windows reports when the only main package builds on Windows. The
+abstentions are cached with the target's findings, so cached and uncached
+runs agree.
 
 Semantic contracts still resolve per target. A contract symbol that only one
 target declares fails the other targets.

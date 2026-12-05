@@ -209,6 +209,8 @@ func TestNilMapWriteForgetsNilnessWhenTheMapAddressEscapes(t *testing.T) {
 
 	input := `package sample
 
+import "encoding/json"
+
 func initialize(entries *map[string]int) error {
 	*entries = make(map[string]int)
 	return nil
@@ -233,10 +235,103 @@ func valid() error {
 	throughDeclaration["key"] = 1
 	return nil
 }
+
+func unmarshalled(body []byte) []byte {
+	var envelope map[string]json.RawMessage
+	if json.Unmarshal(body, &envelope) != nil || envelope == nil {
+		return body
+	}
+	envelope["result"] = nil
+
+	var checked map[string]json.RawMessage
+	if err := json.Unmarshal(body, &checked); err != nil {
+		return body
+	}
+	checked["result"] = nil
+
+	var filledInCondition map[string]json.RawMessage
+	if json.Unmarshal(body, &filledInCondition) != nil {
+		body = nil
+	}
+	filledInCondition["result"] = nil
+
+	var guarded map[string]int
+	if guarded == nil {
+		return body
+	}
+	guarded["key"] = 1
+
+	var panicked map[string]int
+	if panicked == nil {
+		panic("nil")
+	}
+	panicked["key"] = 1
+
+	var elseWrite map[string]int
+	if elseWrite == nil {
+		body = nil
+	} else {
+		elseWrite["key"] = 1
+	}
+	return body
+}
 `
 	result := runSemanticCorrectnessRules(t, input, []string{"nil-map-write"})
 	if countPackageDiagnostics(result) != 0 {
 		t.Fatalf("escaped nil-map result = %#v", result)
+	}
+}
+
+func TestNilMapWriteKeepsNilnessAcrossOtherBranches(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+func log() {}
+
+func reported(stop bool, other map[string]int) {
+	var afterReturn map[string]int
+	if stop {
+		return
+	}
+	afterReturn["key"] = 1
+
+	var insideCheck map[string]int
+	if insideCheck == nil {
+		insideCheck["key"] = 1
+	}
+
+	var notLeaving map[string]int
+	if notLeaving == nil {
+		log()
+	}
+	notLeaving["key"] = 1
+
+	var conjunction map[string]int
+	if conjunction == nil && stop {
+		return
+	}
+	conjunction["key"] = 1
+
+	var otherChecked map[string]int
+	if other == nil {
+		panic("other")
+	}
+	otherChecked["key"] = 1
+
+	var jumped map[string]int
+	if jumped == nil {
+		goto fail
+	}
+	return
+fail:
+	log()
+	jumped["key"] = 1
+}
+`
+	result := runSemanticCorrectnessRules(t, input, []string{"nil-map-write"})
+	if count := countPackageDiagnostics(result); count != 6 {
+		t.Fatalf("nil-map-write count = %d, want 6; result = %#v", count, result)
 	}
 }
 
