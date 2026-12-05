@@ -40,9 +40,10 @@ groups nest.
 
 Cleanup that has to outlive the group's cancellation is exempt:
 
-- the rest of a select case that receives from the `Done` channel of the
-  group's context, or of a context derived from it through
-  `errgroup.WithContext` or a `context.With` function;
+- the rest of a select case that receives from the `Done` channel of that
+  group's own context, or of a context derived from it through
+  `errgroup.WithContext` or a `context.With` function, including
+  `WithValue`, which shares its parent's `Done`, but not `WithoutCancel`;
 - the statements after such a receive in the same block;
 - deferred calls and deferred function literals;
 - a parent passed straight to `context.WithoutCancel`.
@@ -69,13 +70,14 @@ Each has a fixture and does not report:
   it reuses the parameter, and in a nested block, where it shadows it;
 - cleanup after `<-groupCtx.Done()`, in the done case of a select written
   before or after the work case, and after a receive on a nested group's
-  context;
+  context or on contexts derived with `WithTimeout` and `WithValue`;
 - `defer release(ctx, lease)`, `defer func() { release(ctx, lease) }()`,
   and `context.WithoutCancel(ctx)`.
 
 The positive fixtures cover the work case of a select in both case orders,
-and a closure whose nested goroutine waits on `groupCtx.Done()` but which
-itself uses the parent. A test asserts the help text.
+a closure whose nested goroutine waits on `groupCtx.Done()` but which
+itself uses the parent, and a closure that waits on another group's
+context, which doesn't exempt it. A test asserts the help text.
 
 ## False-Positive Boundary
 

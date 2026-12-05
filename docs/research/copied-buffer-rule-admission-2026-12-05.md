@@ -39,7 +39,8 @@ elements, at these sites:
   `Alignof`, and to conversions;
 - a returned value, except a move: a local or parameter of the returning
   function itself, whose type holds a `bytes.Buffer` and no
-  `strings.Builder`;
+  `strings.Builder`, whose address the function doesn't take, and which
+  no function literal in it uses;
 - a sent value and a composite literal element;
 - a range value variable;
 - a variable a three-clause `for` statement declares, which Go 1.22 and

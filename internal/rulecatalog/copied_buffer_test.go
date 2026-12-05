@@ -165,6 +165,20 @@ func moved() bytes.Buffer {
 	var local bytes.Buffer
 	return local
 }
+
+var kept *bytes.Buffer
+
+func addressed() bytes.Buffer {
+	var local bytes.Buffer
+	kept = &local
+	return local //@ diag the address lives on
+}
+
+func closed() (bytes.Buffer, func()) {
+	var local bytes.Buffer
+	write := func() { local.WriteString("x") }
+	return local, write //@ diag a closure keeps using it
+}
 `
 	got, want, messages := runAnnotatedRule(
 		t,

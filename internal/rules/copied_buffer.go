@@ -220,7 +220,8 @@ func copiedBufferSource(expression ast.Expr) bool {
 
 // copiedBufferLocal reports whether an expression is a variable of the
 // function itself, a local or a parameter, not one captured from an
-// enclosing function.
+// enclosing function, whose address the function doesn't take and which no
+// function literal in it uses.
 func copiedBufferLocal(info *types.Info, expression ast.Expr, function ast.Node) bool {
 	identifier, _ := ast.Unparen(expression).(*ast.Ident)
 	if identifier == nil {
@@ -240,10 +241,54 @@ func copiedBufferLocal(info *types.Info, expression ast.Expr, function ast.Node)
 	own := info.Scopes[signature]
 	for scope := variable.Parent(); scope != nil; scope = scope.Parent() {
 		if scope == own {
-			return true
+			return !copiedBufferShared(info, function, variable)
 		}
 	}
 	return false
+}
+
+// copiedBufferShared reports whether a function takes a variable's address
+// or uses it inside a function literal, so a returned copy may still share
+// its array with a value that lives on.
+func copiedBufferShared(info *types.Info, function ast.Node, variable *types.Var) bool {
+	shared := false
+	var visit func(node ast.Node, nested bool) bool
+	visit = func(node ast.Node, nested bool) bool {
+		if shared {
+			return false
+		}
+		switch value := node.(type) {
+		case *ast.FuncLit:
+			if node != function {
+				ast.Inspect(
+					value.Body,
+					func(inner ast.Node) bool {
+						return visit(inner, true)
+					},
+				)
+				return false
+			}
+		case *ast.UnaryExpr:
+			if value.Op == token.AND {
+				if identifier, ok := ast.Unparen(value.X).(*ast.Ident);
+					ok && info.Uses[identifier] == variable {
+					shared = true
+				}
+			}
+		case *ast.Ident:
+			if nested && info.Uses[value] == variable {
+				shared = true
+			}
+		}
+		return !shared
+	}
+	ast.Inspect(
+		function,
+		func(node ast.Node) bool {
+			return visit(node, false)
+		},
+	)
+	return shared
 }
 
 // copiedBufferHolds reports whether a value of the type holds the named

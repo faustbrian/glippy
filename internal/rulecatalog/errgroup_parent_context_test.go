@@ -203,6 +203,8 @@ func TestErrgroupParentContextScopesCleanupExemptions(t *testing.T) {
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 )
@@ -274,6 +276,43 @@ func detached(ctx context.Context) error {
 		return handle(context.WithoutCancel(ctx), Job{})
 	})
 	return group.Wait()
+}
+
+type traceKey struct{}
+
+func derivedTimeout(ctx context.Context) error {
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		child, cancel := context.WithTimeout(groupCtx, time.Second)
+		defer cancel()
+		<-child.Done()
+		release(ctx, 1)
+		return nil
+	})
+	return group.Wait()
+}
+
+func derivedValue(ctx context.Context) error {
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		valued := context.WithValue(groupCtx, traceKey{}, 1)
+		<-valued.Done()
+		release(ctx, 1)
+		return nil
+	})
+	return group.Wait()
+}
+
+func otherGroup(ctx context.Context) error {
+	first, groupCtx := errgroup.WithContext(ctx)
+	second, secondCtx := errgroup.WithContext(ctx)
+	second.Go(func() error { return handle(secondCtx, Job{}) })
+	first.Go(func() error {
+		<-secondCtx.Done()
+		release(ctx, 1) //@ diag another group's cancellation doesn't exempt this one
+		return handle(groupCtx, Job{})
+	})
+	return errors.Join(first.Wait(), second.Wait())
 }
 
 func nestedGroups(ctx context.Context) error {

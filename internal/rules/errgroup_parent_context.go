@@ -86,7 +86,6 @@ func (errgroupParentContextRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 	if len(groups) == 0 {
 		return nil, nil
 	}
-	derived := errgroupDerivedContexts(info, file, groups)
 	findings := make([]Finding, 0)
 	reported := make(map[*ast.Ident]bool)
 	var walkErr error
@@ -120,7 +119,7 @@ func (errgroupParentContextRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 			errgroupCheck{
 				info: info,
 				binding: binding,
-				derived: derived,
+				derived: errgroupDerivedContexts(info, file, binding),
 				report: func(identifier *ast.Ident) {
 					if walkErr != nil || reported[identifier] {
 						return
@@ -303,18 +302,16 @@ func (c errgroupCheck) doneReceiveStatement(statement ast.Stmt) bool {
 	return variable != nil && c.derived[variable]
 }
 
-// errgroupDerivedContexts returns the groups' derived contexts and every
-// context the file derives from one of them, through errgroup.WithContext or
-// a context.With function.
+// errgroupDerivedContexts returns a group's derived context and every
+// context the file derives from it, through errgroup.WithContext or a
+// context.With function other than WithoutCancel; WithValue shares its
+// parent's Done channel.
 func errgroupDerivedContexts(
 	info *types.Info,
 	file *ast.File,
-	groups map[*types.Var]errgroupBinding,
+	binding errgroupBinding,
 ) map[*types.Var]bool {
-	derived := make(map[*types.Var]bool)
-	for _, binding := range groups {
-		derived[binding.derived] = true
-	}
+	derived := map[*types.Var]bool{binding.derived: true}
 	for changed := true; changed; {
 		changed = false
 		ast.Inspect(
@@ -369,8 +366,7 @@ func errgroupContextConstructor(info *types.Info, call *ast.CallExpr) bool {
 		function.Pkg() != nil &&
 		function.Pkg().Path() == "context" &&
 		strings.HasPrefix(function.Name(), "With") &&
-		function.Name() != "WithoutCancel" &&
-		function.Name() != "WithValue"
+		function.Name() != "WithoutCancel"
 }
 
 // errgroupWithoutCancel reports whether a call is context.WithoutCancel.
