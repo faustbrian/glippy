@@ -272,6 +272,7 @@ the documented compatibility policy.
 - [write-only-state](#write-only-state)
 - [writer-modifies-buffer](#writer-modifies-buffer)
 - [writer-not-finalized](#writer-not-finalized)
+- [yoda-condition](#yoda-condition)
 - [zero-regexp-match-limit](#zero-regexp-match-limit)
 - [zero-replace-count](#zero-replace-count)
 
@@ -11331,7 +11332,10 @@ detects variable types already inferred from their initializer
 
 A variable declaration does not need an explicit type when Go infers the identical static type from
 its initializer. Removing that duplicate spelling keeps the initializer as the single source of type
-information without changing the variable's type.
+information without changing the variable's type. This covers Staticcheck's ST1023 and also reports
+declarations ST1023 leaves alone: package-level variables, blank identifiers, unqualified named
+untyped constants, untyped comparison and shift results such as var ok bool = a == b, the default
+type spelled through an alias or as int32, and packages that import syscall or unsafe.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -11355,10 +11359,14 @@ None.
 
 ### Known limitations
 
-- The rule requires exactly one variable and one initializer; tuple-producing calls and grouped
-  declarations remain unchanged.
+- The rule requires exactly one variable and one initializer in a spec, so tuple-producing calls and
+  specs with several names, such as var a, b int = 1, 2, are not reported, although Staticcheck's
+  ST1023 reports the latter. Each spec inside var ( ... ) is checked on its own.
 - Untyped nil and initializers whose default type differs from the declared type are excluded.
 - The safe fix is withheld when the removed type region contains a comment.
+- A constant initializer is used only when it is a literal, an unqualified constant name, or a
+  conversion, so typed constant expressions such as time.Second, 5 * time.Second, X + 1 for a typed
+  constant X, or len("abc") are not reported, although ST1023 reports them.
 
 ### Example: Infer the initializer type
 
@@ -15601,6 +15609,60 @@ return nil
 writer := gzip.NewWriter(output)
 if _, err := writer.Write(data); err != nil { return err }
 return writer.Close()
+```
+
+## yoda-condition
+
+detects equality comparisons that put a literal constant on the left
+
+A Yoda condition such as if 42 == x puts the constant first. Languages where assignment is an
+expression use it to turn a mistyped if (x = 42) into a compile error, but Go rejects an assignment
+in a condition, so the order only makes the comparison harder to read. Write x == 42 instead.
+Staticcheck reports the same convention as ST1017.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `swap-yoda-operands` (`safe`): swap the operands so the constant is on the right
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only == and != are reported. The left operand must be a constant written without identifiers, such
+  as 0, "", or 1 << 3, and the right operand must not be one; a named constant on the left, such as
+  math.MaxInt or http.StatusOK, is not reported.
+- Ordering comparisons such as 0 > y are not reported, as in Staticcheck, because swapping them also
+  needs the operator reversed.
+- When a reported comparison sits inside the right operand of another, only the inner one offers a
+  fix, because the two swaps would overlap.
+- Generated files and packages with type errors are excluded.
+
+### Example: Put the variable first
+
+**Incorrect**
+
+```go
+if 0 == count { return }
+```
+
+**Correct**
+
+```go
+if count == 0 { return }
 ```
 
 ## zero-regexp-match-limit

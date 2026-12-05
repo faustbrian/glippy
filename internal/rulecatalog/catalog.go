@@ -105,6 +105,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewInvalidURLRule(),
 		rules.NewSwappedSeekArgumentsRule(),
 		rules.NewInvalidListenAddressRule(),
+		rules.NewYodaConditionRule(),
 		rules.NewZeroReplaceCountRule(),
 		rules.NewZeroRegexpMatchLimitRule(),
 		rules.NewLegacyOctalLiteralRule(),
