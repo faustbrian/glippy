@@ -21,7 +21,7 @@ func (uncheckedLastIndexRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unchecked-last-index",
 		Summary: "detects x[len(x)-k] on a slice or string whose length nothing checks first",
-		Documentation: "items[len(items)-1] panics with index -1 when items is empty, as it is when a query, a carrier response or a filter returns nothing. The rule reports an index x[len(x)-k] with a constant k of at least 1 on a local slice or string unless the function, after x was last set and before the index, compares len(x), a conversion of it, or x with \"\" or nil; the index is inside a range loop over x; or x was last set, in a statement whose block encloses the index with no loop, branch or function literal between them, to a value with at least k elements: an append of at least k values, a literal of at least k elements or bytes, or, for k of 1, a strings or bytes Split or SplitAfter result. An end index on a result that short-result-last-index reports is left to that rule.",
+		Documentation: "items[len(items)-1] panics with index -1 when items is empty, as it is when a query, a carrier response or a filter returns nothing. The rule reports an index x[len(x)-k] with a constant k of at least 1 on a local slice or string unless the function, after x was last set and before the index, compares len(x), a conversion of it, or x with \"\" or nil, or, when x came from splitting or matching a variable, checks that input with strings or bytes Contains, Count, Index, HasPrefix, HasSuffix or Cut, compares it or its TrimSpace with \"\", or matches it with a regexp.Regexp MatchString or Match; the index is inside a range loop over x; or x was last set, in a statement whose block encloses the index with no loop, branch or function literal between them, to a value with at least k elements: an append of at least k values, a literal of at least k elements or bytes, or, for k of 1, a strings or bytes Split or SplitAfter result. An end index on a result that short-result-last-index reports is left to that rule.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -30,7 +30,7 @@ func (uncheckedLastIndexRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only a plain local variable or parameter is followed, within one top-level function, in source order; a field such as s.items is not reported.",
-			"Any comparison of len(x), a conversion of it, or of x with \"\" or nil between the last assignment to x and the index counts as a check, whether or not it guards the index.",
+			"Any comparison of len(x), a conversion of it, or of x with \"\" or nil between the last assignment to x and the index counts as a check, whether or not it guards the index, and so does any check of a split or matched input between that input's last assignment and the index.",
 			"Slice bounds such as s[:len(s)-1] and x[len(x)-1:] are not reported, although they panic on an empty value too.",
 			"Most reports in existing code index stacks, heaps and buffers that are non-empty by construction, so the rule is in the opt-in restriction preset for code that wants every end index guarded locally.",
 			"A length the caller guarantees, for example by documenting a non-empty argument, is not seen, so the index is reported; suppress it with a reason.",
@@ -76,6 +76,7 @@ func lastIndexFindings(
 		facts := collectFunctionFacts(info, function.Body)
 		parents := make(map[ast.Node]ast.Node)
 		nilComparisons := make(map[types.Object][]token.Pos)
+		inputChecks := collectInputChecks(info, function.Body)
 		var indexes []*ast.IndexExpr
 		var stack []ast.Node
 		ast.Inspect(
@@ -151,6 +152,11 @@ func lastIndexFindings(
 			if checkedBetween(facts.lengthComparisons[variable], since, index.Pos()) ||
 				checkedBetween(nilComparisons[variable], since, index.Pos()) ||
 				facts.insideRangeOver(variable, index.Pos()) {
+				continue
+			}
+			if assigned &&
+				last.value != nil &&
+				inputChecked(info, facts, inputChecks, last.value, index.Pos()) {
 				continue
 			}
 			var source *ast.CallExpr
@@ -369,4 +375,169 @@ func shortResultCall(info *types.Info, value ast.Expr, k int64) *ast.CallExpr {
 		return nil
 	}
 	return call
+}
+
+// splitInput returns the variable whose text value splits or matches when
+// value is a strings or bytes Split, SplitAfter, Fields or FieldsFunc call,
+// a filepath.SplitList call, or a regexp.Regexp Find method returning a
+// slice, called on a plain variable, or nil.
+func splitInput(info *types.Info, value ast.Expr) types.Object {
+	call, _ := ast.Unparen(value).(*ast.CallExpr)
+	if call == nil || len(call.Args) == 0 {
+		return nil
+	}
+	object := restrictionCallObject(info, call)
+	producer := shortResultCall(info, call, 2) != nil
+	for _, packagePath := range []string{"strings", "bytes"} {
+		for _, name := range []string{"Split", "SplitAfter"} {
+			if exactPackageFunction(object, packagePath, name) {
+				producer = true
+			}
+		}
+	}
+	if !producer || object == nil {
+		return nil
+	}
+	identifier, _ := ast.Unparen(call.Args[0]).(*ast.Ident)
+	if identifier == nil {
+		return nil
+	}
+	variable, _ := info.ObjectOf(identifier).(*types.Var)
+	if variable == nil {
+		return nil
+	}
+	return variable
+}
+
+// inputChecked reports whether the function checks the input of the split or
+// match call that value is, between that input's last assignment and
+// position: a strings or bytes Contains, Count, Index, HasPrefix, HasSuffix
+// or Cut call on it, a comparison of it, its length or its TrimSpace with an
+// empty value, or a regexp.Regexp MatchString or Match call on it.
+func inputChecked(
+	info *types.Info,
+	facts *functionFacts,
+	checks map[types.Object][]token.Pos,
+	value ast.Expr,
+	position token.Pos,
+) bool {
+	input := splitInput(info, value)
+	if input == nil {
+		return false
+	}
+	since := token.NoPos
+	if last, assigned := facts.lastAssignment(input, position); assigned {
+		since = last.end
+	}
+	return checkedBetween(checks[input], since, position) ||
+		checkedBetween(facts.lengthComparisons[input], since, position)
+}
+
+// inputCheckFunctions are the strings and bytes functions whose call on a
+// text shows what it holds before it is split.
+var inputCheckFunctions = []string{
+	"Contains",
+	"ContainsAny",
+	"ContainsRune",
+	"Count",
+	"Index",
+	"IndexAny",
+	"IndexByte",
+	"IndexRune",
+	"HasPrefix",
+	"HasSuffix",
+	"Cut",
+}
+
+// collectInputChecks maps each variable to the positions of calls and
+// comparisons in body that check its text: a strings or bytes check call on
+// it, a TrimSpace of it compared with an empty value, or a regexp.Regexp
+// MatchString or Match call on it.
+func collectInputChecks(info *types.Info, body *ast.BlockStmt) map[types.Object][]token.Pos {
+	checks := make(map[types.Object][]token.Pos)
+	record := func(argument ast.Expr, position token.Pos) {
+		identifier, _ := ast.Unparen(argument).(*ast.Ident)
+		if identifier == nil {
+			return
+		}
+		if object := info.ObjectOf(identifier); object != nil {
+			checks[object] = append(checks[object], position)
+		}
+	}
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.CallExpr:
+				if len(node.Args) == 0 {
+					return true
+				}
+				object := restrictionCallObject(info, node)
+				for _, packagePath := range []string{"strings", "bytes"} {
+					for _, name := range inputCheckFunctions {
+						if exactPackageFunction(object, packagePath, name) {
+							record(node.Args[0], node.Pos())
+						}
+					}
+				}
+				if regexpMatch(object) {
+					record(node.Args[0], node.Pos())
+				}
+			case *ast.BinaryExpr:
+				if node.Op != token.EQL && node.Op != token.NEQ {
+					return true
+				}
+				for _, pair := range
+					[][2]ast.Expr{{node.X, node.Y}, {node.Y, node.X}} {
+					if !emptyValue(info, pair[1]) {
+						continue
+					}
+					call, _ := ast.Unparen(pair[0]).(*ast.CallExpr)
+					if call == nil || len(call.Args) != 1 {
+						continue
+					}
+					object := restrictionCallObject(info, call)
+					if exactPackageFunction(object, "strings", "TrimSpace") ||
+						exactPackageFunction(object, "bytes", "TrimSpace") {
+						record(call.Args[0], node.Pos())
+					}
+				}
+			}
+			return true
+		},
+	)
+	return checks
+}
+
+// emptyValue reports whether expression is the constant "" or nil.
+func emptyValue(info *types.Info, expression ast.Expr) bool {
+	value := info.Types[ast.Unparen(expression)]
+	if value.IsNil() {
+		return true
+	}
+	return value.Value != nil &&
+		value.Value.Kind() == constant.String &&
+		constant.StringVal(value.Value) == ""
+}
+
+// regexpMatch reports whether object is the MatchString or Match method of
+// regexp.Regexp.
+func regexpMatch(object types.Object) bool {
+	method, _ := object.(*types.Func)
+	if method == nil || (method.Name() != "MatchString" && method.Name() != "Match") {
+		return false
+	}
+	signature, _ := method.Type().(*types.Signature)
+	if signature == nil || signature.Recv() == nil {
+		return false
+	}
+	receiver, _ := types.Unalias(signature.Recv().Type()).(*types.Pointer)
+	if receiver == nil {
+		return false
+	}
+	named, _ := types.Unalias(receiver.Elem()).(*types.Named)
+	return named != nil &&
+		named.Obj().Pkg() != nil &&
+		named.Obj().Pkg().Path() == "regexp" &&
+		named.Obj().Name() == "Regexp"
 }

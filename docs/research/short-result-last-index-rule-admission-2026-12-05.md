@@ -42,14 +42,24 @@ starts with `Find` and that returns a slice. It skips the index when the
 function compares `len(x)`, a conversion of it, or `x` with `nil` between
 the assignment and the index, or when the index sits in a range loop over
 `x`. A `nil` check counts because a Find result is `nil` exactly when
-nothing matched.
+nothing matched. It also skips the index when the split or matched input is
+a plain variable that the function checks between its last assignment and
+the index: with `strings` or `bytes` `Contains`, `Count`, `Index`,
+`HasPrefix`, `HasSuffix` or `Cut`, by comparing it or its `TrimSpace` with
+`""`, or by matching it with a `regexp.Regexp` `MatchString` or `Match`.
+Such a check states what the input holds, although `Contains(s, sep)`
+proves only one separator, so a deeper index after it is not reported
+either.
 
 ## Near Misses
 
 Each has a fixture: a `Split` result indexed at 1, which is never empty, a
 `Fields` result whose length is checked, a `FindStringSubmatch` result
-checked against `nil`, and a `Fields` result assigned in one branch only,
-which `unchecked-last-index` reports instead.
+checked against `nil`, a `Split` result indexed at 2 after `Contains` on
+its input, a `Fields` result after a `TrimSpace` check, a
+`FindStringSubmatch` result after `MatchString`, and a `Fields` result
+assigned in one branch only, which `unchecked-last-index` reports instead.
+A `Split` whose input is checked and then reassigned is a positive.
 
 ## False-Positive Boundary
 
@@ -60,7 +70,8 @@ is not seen, and the index is reported. Slice bounds such as
 ## Frequency And Dogfood
 
 A read-only run over the 12 application monorepo modules, the 139 golib
-modules and Glippy found no reports. None of the 176 sites the earlier
+modules and Glippy found no reports, before and after input checks counted
+as evidence. None of the 176 sites the earlier
 `unchecked-last-index` contract reported, and none of the 45 outside tests,
 has this shape, so the narrow form carries none of the broad rule's noise
 and is admitted as preventive. `go-identity/oauth`, `go-identity/reference`
