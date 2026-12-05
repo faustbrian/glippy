@@ -43,6 +43,7 @@ the documented compatibility policy.
 - [context/no-background](#contextno-background)
 - [context/no-stored-context](#contextno-stored-context)
 - [contradictory-condition](#contradictory-condition)
+- [copied-buffer](#copied-buffer)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
 - [default-case-position](#default-case-position)
@@ -70,6 +71,7 @@ the documented compatibility policy.
 - [empty-critical-section](#empty-critical-section)
 - [empty-deprecation-notice](#empty-deprecation-notice)
 - [empty-spin-loop](#empty-spin-loop)
+- [errgroup-parent-context](#errgroup-parent-context)
 - [error-message-match](#error-message-match)
 - [error-not-last-result](#error-not-last-result)
 - [errors-as-target](#errors-as-target)
@@ -2253,6 +2255,65 @@ value == 1 && value == 2
 value == 1 || value == 2
 ```
 
+## copied-buffer
+
+detects strings.Builder and bytes.Buffer values copied by value
+
+A strings.Builder records its own address on first use and panics when a copy of it is written to. A
+bytes.Buffer copied by value shares its backing array with the original, so writes through one copy
+can overwrite or truncate what the other holds. go vet's copylocks check, which Glippy adapts as
+copied-lock, covers sync types and noCopy values but not these two. The rule reports the same copy
+sites for them: assignments, declarations, call arguments, returns, sends, composite literal
+elements, range values, and value receivers and parameters, including through structs and arrays
+that hold one by value. Pass and store a pointer instead.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Like copylocks, every copy of an existing value is reported, including a copy of a builder or
+  buffer that was never written to, which is harmless; a composite literal or a function call result
+  is a new value and is not reported.
+- A conversion, such as T(value), is not treated as a copy site.
+- Fields reached only through pointers, maps, slices, channels or interfaces are not followed,
+  because copying those does not copy the builder or buffer.
+
+### Example: Pass a builder by pointer
+
+**Incorrect**
+
+```go
+func render(out strings.Builder) {
+	out.WriteString("x")
+}
+```
+
+**Correct**
+
+```go
+func render(out *strings.Builder) {
+	out.WriteString("x")
+}
+```
+
 ## copied-lock
 
 detects locks copied after first use
@@ -3749,6 +3810,69 @@ for {
 ```go
 go serve()
 select {}
+```
+
+## errgroup-parent-context
+
+detects errgroup.WithContext closures that use the parent context
+
+errgroup.WithContext returns a group and a derived context that is canceled as soon as one of the
+group's functions returns an error. A function passed to the group's Go or TryGo that keeps using
+the parent context instead of the derived one is never told that a sibling failed, so it keeps
+working until it finishes on its own and the group's cancellation does nothing. Use the context
+WithContext returned inside the group's functions.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a group and context defined together by golang.org/x/sync/errgroup.WithContext in one
+  assignment, with a parent context held in a variable, are followed; a group stored in a field or
+  passed to another function is not.
+- Only function literals passed directly to the group's Go or TryGo are inspected; a named function
+  or a function value is not.
+- A group whose derived context is discarded with the blank identifier is not reported, because no
+  group context is in scope to use instead.
+- Every use of the parent context variable inside the closure is reported, including one wrapped on
+  purpose, such as context.WithoutCancel(ctx), which needs a reasoned suppression.
+
+### Example: Use the group's context in its functions
+
+**Incorrect**
+
+```go
+group, groupCtx := errgroup.WithContext(ctx)
+group.Go(func() error {
+	return fetch(ctx, id)
+})
+_ = groupCtx
+```
+
+**Correct**
+
+```go
+group, groupCtx := errgroup.WithContext(ctx)
+group.Go(func() error {
+	return fetch(groupCtx, id)
+})
 ```
 
 ## error-message-match

@@ -1,0 +1,136 @@
+package rulecatalog_test
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+func TestCopiedBufferReportsCopySites(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"bytes"
+	"fmt"
+	"strings"
+)
+
+type report struct {
+	out  strings.Builder
+	name string
+}
+
+type pair [2]bytes.Buffer
+
+func (r report) title() string { //@ diag value receiver
+	return r.name
+}
+
+func write(out strings.Builder) {} //@ diag value parameter
+
+func copies(builder *strings.Builder, buffer bytes.Buffer, r *report, ch chan bytes.Buffer) bytes.Buffer { //@ diag buffer parameter
+	copied := *builder //@ diag dereference
+	_ = copied
+	var declared = r.out //@ diag field
+	_ = declared
+	fmt.Println(buffer) //@ diag argument
+	ch <- buffer //@ diag send
+	kept := report{out: r.out} //@ diag composite literal element
+	_ = kept
+	var pairs []pair
+	for _, p := range pairs { //@ diag range value
+		_ = p
+	}
+	whole := *r //@ diag struct holding a builder
+	_ = whole
+	return buffer //@ diag return
+}
+`
+	got, want, messages := runAnnotatedRule(
+		t,
+		"copied-buffer",
+		map[string]string{"sample.go": input},
+	)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("copied-buffer lines = %v, want %v (%v)", got, want, messages)
+	}
+	for key, message := range
+		map[string]string{
+			"sample.go:20": "this parameter copies a strings.Builder by value: writing to the copy panics once the original has been used | strings.Builder",
+			"sample.go:27": "this call copies a bytes.Buffer by value: the copy shares its contents with the original | buffer",
+		} {
+		if messages[key] != message {
+			t.Fatalf("copied-buffer %s = %q, want %q", key, messages[key], message)
+		}
+	}
+}
+
+func TestCopiedBufferIgnoresPointersAndNewValues(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"bytes"
+	"strings"
+)
+
+type holder struct {
+	out *strings.Builder
+	parts []bytes.Buffer
+	byName map[string]bytes.Buffer
+}
+
+func newBuffer() bytes.Buffer { return bytes.Buffer{} }
+
+func (h *holder) write(builder *strings.Builder) string {
+	builder.WriteString("x")
+	fresh := strings.Builder{}
+	_ = fresh.Len()
+	made := newBuffer()
+	_ = made.Len()
+	other := h
+	_ = other
+	_ = len(h.parts)
+	for index := range h.parts {
+		h.parts[index].Reset()
+	}
+	for _, part := range h.byName {
+		_ = part.Len()
+	}
+	return builder.String()
+}
+`
+	got, _, messages := runAnnotatedRule(
+		t,
+		"copied-buffer",
+		map[string]string{"sample.go": input},
+	)
+	if len(got) != 1 || got[0] != "sample.go:28" {
+		t.Fatalf("copied-buffer near misses = %v (%v)", got, messages)
+	}
+}
+
+func TestCopiedBufferMetadata(t *testing.T) {
+	t.Parallel()
+
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule, found := registry.Lookup("copied-buffer")
+	if !found {
+		t.Fatal("copied-buffer is not registered")
+	}
+	metadata := rule.Metadata()
+	if metadata.Requirement != rules.RequireTypes ||
+		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetSuspicious}) ||
+		metadata.DefaultSeverity != rules.SeverityWarn ||
+		len(metadata.Examples) != 1 {
+		t.Fatalf("copied-buffer metadata = %#v", metadata)
+	}
+}

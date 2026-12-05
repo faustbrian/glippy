@@ -214,6 +214,7 @@ rule context-cancel-leak: warn (profile strict)
 rule context-key: warn (profile strict)
 rule context-not-first-parameter: warn (profile strict)
 rule contradictory-condition: warn (profile strict)
+rule copied-buffer: warn (profile strict)
 rule copied-lock: warn (profile strict)
 rule dangerous-remove-all: warn (profile strict)
 rule default-case-position: warn (profile strict)
@@ -234,6 +235,7 @@ rule duration-unit-suffix: warn (profile strict)
 rule elaborate-sleep: warn (profile strict)
 rule empty-critical-section: warn (profile strict)
 rule empty-spin-loop: warn (profile strict)
+rule errgroup-parent-context: warn (profile strict)
 rule error-not-last-result: warn (profile strict)
 rule errors-as-target: warn (profile strict)
 rule errors-is-arguments: warn (profile strict)
@@ -403,8 +405,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/192
-type errors: enabled rules eligible=5/192
+generated files: readable; writes refused; enabled rules eligible=0/194
+type errors: enabled rules eligible=5/194
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -443,6 +445,7 @@ rule context-cancel-leak: warn (profile pedantic)
 rule context-key: warn (profile pedantic)
 rule context-not-first-parameter: warn (profile pedantic)
 rule contradictory-condition: warn (profile pedantic)
+rule copied-buffer: warn (profile pedantic)
 rule copied-lock: warn (profile pedantic)
 rule dangerous-remove-all: warn (profile pedantic)
 rule default-case-position: warn (profile pedantic)
@@ -467,6 +470,7 @@ rule empty-branch: warn (profile pedantic)
 rule empty-critical-section: warn (profile pedantic)
 rule empty-deprecation-notice: warn (profile pedantic)
 rule empty-spin-loop: warn (profile pedantic)
+rule errgroup-parent-context: warn (profile pedantic)
 rule error-message-match: warn (profile pedantic)
 rule error-not-last-result: warn (profile pedantic)
 rule errors-as-target: warn (profile pedantic)
@@ -658,8 +662,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/220
-type errors: enabled rules eligible=5/220
+generated files: readable; writes refused; enabled rules eligible=0/222
+type errors: enabled rules eligible=5/222
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

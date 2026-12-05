@@ -102,6 +102,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewInvalidRegexpRule(),
 		rules.NewInvalidStrconvArgumentRule(),
 		rules.NewErrorNotLastResultRule(),
+		rules.NewErrgroupParentContextRule(),
+		rules.NewCopiedBufferRule(),
 		rules.NewDurationUnitSuffixRule(),
 		rules.NewHTTPStatusLiteralRule(),
 		rules.NewInvisibleCharacterLiteralRule(),
