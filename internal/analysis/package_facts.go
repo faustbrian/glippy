@@ -151,6 +151,7 @@ func (r *packageAnalyzerRule) runPackageFactGraph(
 				_, components, mayExport, err := r.inspectDependencyFactCandidate(
 					root,
 					PackageSourceSet{},
+					loaded.Sources,
 					rootOptions,
 					limits,
 				)
