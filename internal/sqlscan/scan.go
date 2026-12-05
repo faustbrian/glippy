@@ -145,7 +145,11 @@ func (q *Query) Window(name string) *Window {
 // that starts with a parenthesized query and has no set operation, as in
 // (SELECT a FROM t ORDER BY a) LIMIT 10, is a shell whose ORDER BY, LIMIT,
 // OFFSET, FETCH, and locking clauses apply to that one operand. Operand
-// unwraps nested shells and returns the innermost query.
+// unwraps nested shells and returns the innermost query. It copies no
+// clauses: each shell keeps its own trailing clauses, so a caller that needs
+// all of them walks Parent from the operand up to q. A level with its own
+// WITH clause does not start with a parenthesized query, so it is never a
+// shell.
 func (q *Query) Operand() *Query {
 	current := q
 	for len(current.Children) > 0 &&
@@ -422,7 +426,8 @@ func Normalize(token Token) string {
 // decodeUnicodeEscapes decodes the \XXXX, \+XXXXXX, and \\ escapes of a U&
 // identifier with the default escape character. A UESCAPE clause, which
 // changes the escape character, is not applied, and an invalid escape is
-// kept as written.
+// kept as written. UTF-16 surrogate pairs written as two \XXXX
+// escapes are not combined; each half stays as written.
 func decodeUnicodeEscapes(text string) string {
 	var decoded strings.Builder
 	for index := 0; index < len(text); index++ {

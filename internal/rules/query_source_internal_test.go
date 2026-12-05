@@ -52,6 +52,32 @@ type Batch struct{}
 
 func (*Batch) Queue(string, ...any) {}
 `,
+	"github.com/gocql/gocql": `package gocql
+
+import "context"
+
+type Session struct{}
+
+func (*Session) Query(stmt string, values ...interface{}) *Query { return nil }
+
+type Query struct{}
+
+type Conn interface {
+	Exec(ctx context.Context, stmt string, values ...any) error
+}
+`,
+	"github.com/apache/cassandra-gocql-driver/v2": `package gocql
+
+import "context"
+
+type Session struct{}
+
+func (*Session) Query(stmt string, values ...any) *Query { return nil }
+
+func (*Session) ExecContext(ctx context.Context, stmt string, values ...any) error { return nil }
+
+type Query struct{}
+`,
 	"github.com/jackc/pgx/v5/pgxpool": `package pgxpool
 
 import "context"
@@ -295,6 +321,62 @@ func TestQuerySourcesIgnoreOtherFiles(t *testing.T) {
 	}
 	if !reflect.DeepEqual(querySourceNodes, []NodeKind{NodeCallExpr, NodeFile}) {
 		t.Fatalf("querySourceNodes = %v", querySourceNodes)
+	}
+}
+
+func TestQuerySourcesSkipCQLAndTypeParameterWrappers(t *testing.T) {
+	t.Parallel()
+
+	ctx := checkQueryFixture(
+		t,
+		`package sample
+
+import (
+	"context"
+
+	cassandra "github.com/apache/cassandra-gocql-driver/v2"
+	"github.com/gocql/gocql"
+)
+
+type Generic[T any] struct{}
+
+func (Generic[T]) Exec(ctx context.Context, sql string, args ...T) error { return nil }
+
+type Plain struct{}
+
+func (Plain) Exec(ctx context.Context, sql string, args ...any) error { return nil }
+
+func useGeneric[T any](ctx context.Context, generic Generic[T]) {
+	generic.Exec(ctx, "SELECT f FROM t")
+}
+
+func use(
+	ctx context.Context,
+	session *gocql.Session,
+	conn gocql.Conn,
+	modern *cassandra.Session,
+	generic Generic[any],
+	plain Plain,
+) {
+	session.Query("SELECT a FROM t LIMIT 10")
+	conn.Exec(ctx, "SELECT b FROM t LIMIT 10")
+	modern.Query("SELECT c FROM t LIMIT 10")
+	modern.ExecContext(ctx, "DELETE FROM t")
+	generic.Exec(ctx, "SELECT d FROM t")
+	plain.Exec(ctx, "SELECT e FROM t")
+}
+`,
+	)
+	want := []string{
+		`query passed to sample.Generic.Exec: "SELECT d FROM t"`,
+		`query passed to sample.Plain.Exec: "SELECT e FROM t"`,
+	}
+	if got := collectQuerySources(ctx); !reflect.DeepEqual(got, want) {
+		t.Fatalf(
+			"sources =\n%s\nwant\n%s",
+			strings.Join(got, "\n"),
+			strings.Join(want, "\n"),
+		)
 	}
 }
 
