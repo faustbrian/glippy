@@ -1,0 +1,185 @@
+package rules
+
+import (
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+)
+
+type copyIntoEmptySliceRule struct{}
+
+// NewCopyIntoEmptySliceRule constructs the rule for copy calls whose
+// destination has length zero.
+func NewCopyIntoEmptySliceRule() Rule {
+	return copyIntoEmptySliceRule{}
+}
+
+func (copyIntoEmptySliceRule) Metadata() Metadata {
+	return Metadata{
+		ID: "copy-into-empty-slice",
+		Summary: "detects copy into a slice made with length zero, which copies nothing",
+		Documentation: "copy copies min(len(dst), len(src)) elements and ignores capacity. After dst := make([]T, 0, len(src)), copy(dst, src) copies nothing and dst stays empty, so the caller silently gets no data. The rule reports a copy whose destination is a local variable last set, before the copy and with nothing writing it in between, to make with a zero length, an empty composite literal or nil. Make the slice with the source's length, or append instead: dst = append(dst, src...).",
+		DefaultSeverity: SeverityWarn,
+		Presets: []Preset{PresetSuspicious},
+		MinimumGoVersion: "1.25",
+		Requirement: RequireTypes,
+		NodeInterests: []NodeKind{NodeFile},
+		Categories: []Category{CategoryCorrectness, CategorySuspicious},
+		KnownLimitations: []string{
+			"Only a destination that is a plain local variable is followed, within one top-level function, in source order.",
+			"Any assignment, increment or address-of of the variable between the zero-length value and the copy counts as a possible resize, as does passing it to a function by pointer.",
+			"No fix is offered, because whether to size the slice or to append is a program decision.",
+		},
+		Examples: []Example{
+			{
+				Title: "Size the destination",
+				Incorrect: "dst := make([]byte, 0, len(src))\ncopy(dst, src)",
+				Correct: "dst := make([]byte, len(src))\ncopy(dst, src)",
+			},
+		},
+	}
+}
+
+func (copyIntoEmptySliceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+	if ctx == nil || ctx.Info() == nil {
+		return nil, fmt.Errorf("copy-into-empty-slice requires type information")
+	}
+	file, _ := node.(*ast.File)
+	if file == nil {
+		return nil, fmt.Errorf("copy-into-empty-slice requires a file")
+	}
+	info := ctx.Info()
+	findings := make([]Finding, 0)
+	for _, declaration := range file.Decls {
+		function, _ := declaration.(*ast.FuncDecl)
+		if function == nil || function.Body == nil {
+			continue
+		}
+		// empty maps a variable to the end of the statement that last set it
+		// to a zero-length slice; any other write clears it.
+		type write struct {
+			end token.Pos
+			empty bool
+		}
+		writes := make(map[types.Object][]write)
+		var copies []*ast.CallExpr
+		record := func(identifier *ast.Ident, end token.Pos, empty bool) {
+			if object := info.ObjectOf(identifier); object != nil {
+				writes[object] = append(
+					writes[object],
+					write{end: end, empty: empty},
+				)
+			}
+		}
+		ast.Inspect(
+			function.Body,
+			func(node ast.Node) bool {
+				switch node := node.(type) {
+				case *ast.AssignStmt:
+					for index, target := range node.Lhs {
+						identifier, _ := ast.Unparen(target).(*ast.Ident)
+						if identifier == nil {
+							continue
+						}
+						empty := len(node.Lhs) == len(node.Rhs) &&
+							node.Tok != token.ADD_ASSIGN &&
+							zeroLengthSlice(info, node.Rhs[index])
+						record(identifier, node.End(), empty)
+					}
+				case *ast.ValueSpec:
+					for index, name := range node.Names {
+						empty := len(node.Values) == 0 ||
+							len(node.Values) == len(node.Names) &&
+								zeroLengthSlice(
+									info,
+									node.Values[index],
+								)
+						record(name, node.End(), empty)
+					}
+				case *ast.IncDecStmt:
+					if identifier, _ := ast.Unparen(node.X).(*ast.Ident);
+						identifier != nil {
+						record(identifier, node.End(), false)
+					}
+				case *ast.UnaryExpr:
+					if identifier, _ := ast.Unparen(node.X).(*ast.Ident);
+						node.Op == token.AND && identifier != nil {
+						record(identifier, node.Pos(), false)
+					}
+				case *ast.CallExpr:
+					if isBuiltinNamed(info, node, "copy") &&
+						len(node.Args) == 2 {
+						copies = append(copies, node)
+					}
+				}
+				return true
+			},
+		)
+		for _, call := range copies {
+			destination, _ := ast.Unparen(call.Args[0]).(*ast.Ident)
+			if destination == nil {
+				continue
+			}
+			variable, _ := info.ObjectOf(destination).(*types.Var)
+			if variable == nil {
+				continue
+			}
+			if _, isSlice := variable.Type().Underlying().(*types.Slice); !isSlice {
+				continue
+			}
+			var last *write
+			for index := range writes[variable] {
+				candidate := writes[variable][index]
+				if candidate.end <= call.Pos() &&
+					(last == nil || candidate.end > last.end) {
+					last = &writes[variable][index]
+				}
+			}
+			if last == nil || !last.empty {
+				continue
+			}
+			range_, err := ctx.Range(call)
+			if err != nil {
+				return nil, err
+			}
+			findings = append(
+				findings,
+				Finding{
+					MessageKey: "copy-into-empty-slice",
+					Message: fmt.Sprintf(
+						"copy into %s copies nothing, because %s has length zero",
+						destination.Name,
+						destination.Name,
+					),
+					Range: range_,
+					Help: "make the slice with the length to fill, or append the elements instead",
+				},
+			)
+		}
+	}
+	return findings, nil
+}
+
+// zeroLengthSlice reports whether expression is a slice of length zero: nil,
+// an empty composite literal, or make with a constant zero length.
+func zeroLengthSlice(info *types.Info, expression ast.Expr) bool {
+	expression = ast.Unparen(expression)
+	if value, found := info.Types[expression]; found && value.IsNil() {
+		return true
+	}
+	if literal, _ := expression.(*ast.CompositeLit); literal != nil {
+		_, isSlice := info.TypeOf(literal).Underlying().(*types.Slice)
+		return isSlice && len(literal.Elts) == 0
+	}
+	call, _ := expression.(*ast.CallExpr)
+	if call == nil || !isBuiltinNamed(info, call, "make") || len(call.Args) < 2 {
+		return false
+	}
+	if _, isSlice := info.TypeOf(call).Underlying().(*types.Slice); !isSlice {
+		return false
+	}
+	length := info.Types[call.Args[1]].Value
+	return length != nil && constant.Sign(length) == 0
+}

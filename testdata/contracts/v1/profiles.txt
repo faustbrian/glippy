@@ -215,6 +215,7 @@ rule context-key: warn (profile strict)
 rule context-not-first-parameter: warn (profile strict)
 rule contradictory-condition: warn (profile strict)
 rule copied-lock: warn (profile strict)
+rule copy-into-empty-slice: warn (profile strict)
 rule dangerous-remove-all: warn (profile strict)
 rule default-case-position: warn (profile strict)
 rule defer-before-error-check: warn (profile strict)
@@ -298,6 +299,7 @@ rule lock-not-released: warn (profile strict)
 rule log-and-return-error: warn (profile strict)
 rule loop-capture: warn (profile strict)
 rule loop-condition-unchanged: warn (profile strict)
+rule lost-map-value-update: warn (profile strict)
 rule manual-append-loop: warn (profile strict)
 rule manual-bit-length: warn (profile strict)
 rule manual-copy-loop: warn (profile strict)
@@ -349,6 +351,7 @@ rule regexp-compile-in-loop: warn (profile strict)
 rule resource-not-closed: warn (profile strict)
 rule self-assignment: warn (profile strict)
 rule shadowed-error: warn (profile strict)
+rule shared-append-base: warn (profile strict)
 rule shutdown-with-done-context: warn (profile strict)
 rule single-case-select: warn (profile strict)
 rule single-iteration-loop: warn (profile strict)
@@ -403,8 +406,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/192
-type errors: enabled rules eligible=5/192
+generated files: readable; writes refused; enabled rules eligible=0/195
+type errors: enabled rules eligible=5/195
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -444,6 +447,7 @@ rule context-key: warn (profile pedantic)
 rule context-not-first-parameter: warn (profile pedantic)
 rule contradictory-condition: warn (profile pedantic)
 rule copied-lock: warn (profile pedantic)
+rule copy-into-empty-slice: warn (profile pedantic)
 rule dangerous-remove-all: warn (profile pedantic)
 rule default-case-position: warn (profile pedantic)
 rule defer-before-error-check: warn (profile pedantic)
@@ -535,6 +539,7 @@ rule lock-not-released: warn (profile pedantic)
 rule log-and-return-error: warn (profile pedantic)
 rule loop-capture: warn (profile pedantic)
 rule loop-condition-unchanged: warn (profile pedantic)
+rule lost-map-value-update: warn (profile pedantic)
 rule manual-append-loop: warn (profile pedantic)
 rule manual-bit-length: warn (profile pedantic)
 rule manual-copy-loop: warn (profile pedantic)
@@ -595,6 +600,7 @@ rule resource-not-closed: warn (profile pedantic)
 rule self-assignment: warn (profile pedantic)
 rule shadowed-error: warn (profile pedantic)
 rule shadowed-predeclared: warn (profile pedantic)
+rule shared-append-base: warn (profile pedantic)
 rule shutdown-with-done-context: warn (profile pedantic)
 rule single-case-select: warn (profile pedantic)
 rule single-iteration-loop: warn (profile pedantic)
@@ -658,8 +664,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/220
-type errors: enabled rules eligible=5/220
+generated files: readable; writes refused; enabled rules eligible=0/223
+type errors: enabled rules eligible=5/223
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

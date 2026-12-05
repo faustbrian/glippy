@@ -44,6 +44,7 @@ the documented compatibility policy.
 - [context/no-stored-context](#contextno-stored-context)
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
+- [copy-into-empty-slice](#copy-into-empty-slice)
 - [dangerous-remove-all](#dangerous-remove-all)
 - [default-case-position](#default-case-position)
 - [defer-before-error-check](#defer-before-error-check)
@@ -149,6 +150,7 @@ the documented compatibility policy.
 - [log-and-return-error](#log-and-return-error)
 - [loop-capture](#loop-capture)
 - [loop-condition-unchanged](#loop-condition-unchanged)
+- [lost-map-value-update](#lost-map-value-update)
 - [manual-append-loop](#manual-append-loop)
 - [manual-bit-length](#manual-bit-length)
 - [manual-copy-loop](#manual-copy-loop)
@@ -224,6 +226,7 @@ the documented compatibility policy.
 - [self-assignment](#self-assignment)
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
+- [shared-append-base](#shared-append-base)
 - [shutdown-with-done-context](#shutdown-with-done-context)
 - [single-case-select](#single-case-select)
 - [single-iteration-loop](#single-iteration-loop)
@@ -2300,6 +2303,60 @@ func clone(value *state) state { return *value }
 
 ```go
 func share(value *state) *state { return value }
+```
+
+## copy-into-empty-slice
+
+detects copy into a slice made with length zero, which copies nothing
+
+copy copies min(len(dst), len(src)) elements and ignores capacity. After dst := make([]T, 0,
+len(src)), copy(dst, src) copies nothing and dst stays empty, so the caller silently gets no data.
+The rule reports a copy whose destination is a local variable last set, before the copy and with
+nothing writing it in between, to make with a zero length, an empty composite literal or nil. Make
+the slice with the source's length, or append instead: dst = append(dst, src...).
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a destination that is a plain local variable is followed, within one top-level function, in
+  source order.
+- Any assignment, increment or address-of of the variable between the zero-length value and the copy
+  counts as a possible resize, as does passing it to a function by pointer.
+- No fix is offered, because whether to size the slice or to append is a program decision.
+
+### Example: Size the destination
+
+**Incorrect**
+
+```go
+dst := make([]byte, 0, len(src))
+copy(dst, src)
+```
+
+**Correct**
+
+```go
+dst := make([]byte, len(src))
+copy(dst, src)
 ```
 
 ## dangerous-remove-all
@@ -8207,6 +8264,66 @@ for j := 0; j < len(row); i++ {
 for j := 0; j < len(row); j++ {
 ```
 
+## lost-map-value-update
+
+detects field writes to a copy of a struct or array map value that is never stored back
+
+Indexing a map whose values are structs or arrays returns a copy. After v := m[k], v.Status = "sent"
+changes only that copy, so the update is lost unless m[k] = v follows. ineffective-assignment
+follows plain variables, not their fields. The rule reports the first field or element write to a
+local variable initialized from such a map index when the variable is not read after that write: not
+stored back, returned, passed on, or read in any other way.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a local variable declared by := or var directly from a map index, including the comma-ok
+  form, is followed, within one top-level function, in source order.
+- Any read of the variable after the first write counts as a use, so a copy that is only logged
+  after the write is not reported.
+- A write inside a loop whose variable is read earlier in the loop body, on the next iteration, is
+  still reported.
+- Test files are not checked, because tests change copies on purpose to show that a value is
+  isolated.
+- No fix is offered, because storing the value back and switching the map to pointer values are
+  different program decisions.
+
+### Example: Store the updated value back
+
+**Incorrect**
+
+```go
+order := orders[id]
+order.Status = "sent"
+```
+
+**Correct**
+
+```go
+order := orders[id]
+order.Status = "sent"
+orders[id] = order
+```
+
 ## manual-append-loop
 
 detects loops that append a slice one element at a time
@@ -12811,6 +12928,70 @@ return min(value, max)
 ```go
 limit := limits.Max
 return min(value, limit)
+```
+
+## shared-append-base
+
+detects two appends to the same base slice whose results are kept in different variables
+
+append writes into the base slice's backing array when it has spare capacity and only allocates when
+it does not. After first := append(base, x), second := append(base, y) can therefore write y into
+the element first already holds, so first silently changes when second is built, and only for inputs
+that leave base with spare capacity. The rule reports the second append when both results go to
+different variables, base is not reassigned in between, and the first result is still used after the
+second append. Copy base first, or clip it with slices.Clip or base[:len(base):len(base)], so each
+append allocates.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a base that is a local variable, parameter or package variable named directly is followed; a
+  field, an index expression or a call result is not.
+- The appends must sit in the same top-level function, assign their results directly to plain
+  variables, and append at least one value; a single append repeated by a loop is not reported.
+- Source order stands in for control flow, so two appends on exclusive branches whose first result
+  is used after both are still reported.
+- A base whose capacity is known to equal its length, for example one built by a full slice
+  expression, is still reported when it is a plain variable, because the rule does not track
+  capacity.
+- No fix is offered, because whether the results should share elements is a program decision.
+
+### Example: Clip the base before appending twice
+
+**Incorrect**
+
+```go
+left := append(prefix, "left")
+right := append(prefix, "right")
+use(left, right)
+```
+
+**Correct**
+
+```go
+prefix = slices.Clip(prefix)
+left := append(prefix, "left")
+right := append(prefix, "right")
+use(left, right)
 ```
 
 ## shutdown-with-done-context
