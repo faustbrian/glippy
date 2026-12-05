@@ -64,12 +64,10 @@ missing.
 
 ## Deliberate Boundaries
 
-- **A matching directory without Go files is not checked.** Its package does
-  not exist, so there is nothing to anchor a finding in. Reporting from its
-  descendants would repeat the same finding in every child package, and
-  choosing one child would need the listings of its siblings in the cache
-  identity. DEVELOP-6547 tracks checking such directories, which every
-  bounded-context root in the monorepo's domain-first layout is.
+- **A matching directory without Go files was not checked at first.** Its
+  package does not exist, so there is nothing to anchor a finding in.
+  DEVELOP-6547 added an anchor in
+  [its own record](package-layout-gofileless-directories-admission-2026-12-05.md).
 - **Editors notice a directory change at the next analysis.** The language
   server watches Go and configuration files, so creating or removing a
   directory that holds no Go file triggers no analysis by itself; the next

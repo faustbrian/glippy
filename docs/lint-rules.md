@@ -217,6 +217,8 @@ the documented compatibility policy.
 - [sleep-in-test](#sleep-in-test)
 - [sort-wrapper-call](#sort-wrapper-call)
 - [split-declaration-assignment](#split-declaration-assignment)
+- [sprint-of-literal](#sprint-of-literal)
+- [sprintf-of-stringer](#sprintf-of-stringer)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
@@ -942,13 +944,15 @@ places. Move or rename the code to fit the configured layout, or change the layo
 Each package-layouts entry names a package pattern, as in forbidden-types, and the layout of
 matching packages. required-files lists Go file-name patterns, in path.Match syntax, that must each
 match a Go file of the package. required-subpackages lists directory-name patterns that must each
-match a subdirectory of the package, with or without Go files of its own. A closed layout also
-reports every Go file that matches neither required-files nor optional-files, and every package
-below a matching package whose next path segment matches no required-subpackages or subpackages
-pattern, even through directories without Go files; that package reports itself. Each contents entry
-selects Go files by pattern and lists text each must contain (require) or must not contain (deny).
-In every file, subpackage, and text value, {package} stands for the segment the pattern captured. A
-/... pattern takes only contents entries.
+match a subdirectory of the package, with or without Go files of its own. For a matching directory
+that holds no Go file the go command would build, one package reports instead: the one reached by
+descending into the first subdirectory, in name order, until a directory holds such a file. A closed
+layout also reports every Go file that matches neither required-files nor optional-files, and every
+package below a matching package whose next path segment matches no required-subpackages or
+subpackages pattern, even through directories without Go files; that package reports itself. Each
+contents entry selects Go files by pattern and lists text each must contain (require) or must not
+contain (deny). In every file, subpackage, and text value, {package} stands for the segment the
+pattern captured. A /... pattern takes only contents entries.
 
 architecture/import-boundary owns what a package may import; this rule owns which files and
 subpackages a package has and what its files contain.
@@ -977,8 +981,16 @@ None.
 
 ### Known limitations
 
-- A missing required subpackage is reported only when the matching package has a Go file of its own,
-  because the report anchors there.
+- A matching directory without Go files is checked only when descending through first subdirectories
+  reaches a package. The descent reaches none when it ends in a directory with no Go file and no
+  subdirectory, such as an empty or test-only directory, or in a directory whose only Go files the
+  build excludes or that is another module's root.
+- For a matching directory without Go files, only ancestors inside the analyzed package's module are
+  checked, and the finding moves to another file when an earlier subdirectory appears, so a baseline
+  entry for it goes stale.
+- In an editor, an unsaved new Go file in a matching directory without Go files on disk reports the
+  directory twice, from itself and from the descent, until it is saved. In GOPATH mode the editor
+  does not rerun a package when its ancestors change.
 - Directories whose names begin with a dot or an underscore, and testdata directories, never satisfy
   required-subpackages, because the go command ignores them; an empty directory does.
 - In an editor, creating or removing a directory that holds no Go file is noticed at the next
@@ -1274,7 +1286,8 @@ import _ "github.com/lib/pq"
 detects conversions that duplicate bytes.Buffer accessors
 
 bytes.Buffer already exposes both String and Bytes. Converting the result of one accessor to the
-other representation adds an allocation or conversion that the matching accessor avoids.
+other representation adds an allocation or conversion that the matching accessor avoids. It covers
+Staticcheck's S1030, except for Bytes and String methods promoted from an embedded bytes.Buffer.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -8906,7 +8919,8 @@ detects blank identifiers that discard values implicitly discarded by Go
 
 Range clauses and channel receives can discard values without assigning them to the blank
 identifier. Removing the redundant assignment makes the operation's intent direct without changing
-which iteration or receive occurs.
+which iteration or receive occurs. It covers Staticcheck's S1005, except that v, _ := <-ch is not
+reported.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -10555,7 +10569,9 @@ if _, ok := value.(fmt.Stringer); ok {}
 detects comparisons with boolean constants
 
 Comparing a boolean expression with a compile-time true or false value adds no information. Use the
-boolean expression directly, negating it when the comparison reverses its truth value.
+boolean expression directly, negating it when the comparison reverses its truth value. It covers
+Staticcheck's S1002, except that operands of a defined boolean type or of a type parameter whose
+type set is all booleans are not reported.
 
 - Default severity: `warn`
 - Presets: `style`
@@ -11145,7 +11161,9 @@ counts[key]++
 detects nil checks already implied by len comparisons
 
 The built-in len function returns zero for nil slices, maps, and channels. In supported comparisons,
-a preceding nil check therefore cannot change the condition and only duplicates the length test.
+a preceding nil check therefore cannot change the condition and only duplicates the length test. It
+covers Staticcheck's S1009 for identifiers and selectors; Staticcheck also reports other
+side-effect-free operands.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -12342,6 +12360,122 @@ timeout = defaultTimeout
 var timeout time.Duration = defaultTimeout
 ```
 
+## sprint-of-literal
+
+detects fmt.Sprint calls whose only argument is a string literal
+
+fmt.Sprint with a single string operand returns that string unchanged. Called with a string literal,
+it only adds a call and the formatting machinery around a value already written in the source. It
+covers the fmt.Sprint form of Staticcheck's S1039; unnecessary-format covers the fmt.Sprintf form.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `performance`
+
+### Fixes
+
+- `use-string-literal` (`safe`): replace fmt.Sprint("text") with "text"
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a call to the standard library fmt.Sprint whose single argument is a string literal, possibly
+  parenthesized, is reported, as in Staticcheck. String variables and constants are not reported,
+  because fmt.Sprint(s) is sometimes used to copy a substring.
+- The literal is a constant while the call is not, so in a few places the replacement could stop
+  compiling, for example as a duplicate switch case or map key, or indexed out of range. The fix is
+  offered only when the call is an assigned or declared value, a return result, a send value, an
+  argument to a function call other than a built-in or a conversion, or a composite literal element
+  value; elsewhere the call is reported without a fix.
+- A call through a dot import of fmt is reported without a fix, because the fix coordinator does not
+  remove a dot import the fix could leave unused.
+- The fix is withheld when replacing the call would remove a comment.
+
+### Example: Use the literal directly
+
+**Incorrect**
+
+```go
+label := fmt.Sprint("ready")
+```
+
+**Correct**
+
+```go
+label := "ready"
+```
+
+## sprintf-of-stringer
+
+detects fmt.Sprintf("%s", x) calls where x has a String method
+
+fmt.Sprintf with the exact format %s and one argument that implements fmt.Stringer prints the result
+of the argument's String method. Calling String directly says the same thing without the formatting
+machinery. It covers the fmt.Stringer form of Staticcheck's S1025; unnecessary-sprintf covers the
+string and byte-slice forms.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `performance`
+
+### Fixes
+
+- `call-string-method` (`suggestion`): replace fmt.Sprintf("%s", x) with x.String()
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the standard library fmt.Sprintf function with one compile-time %s format and one argument is
+  checked. Arguments that implement fmt.Formatter, reflect.Value, and type parameters are not
+  reported, as in Staticcheck. Unlike Staticcheck, a spread argument list and generated files are
+  not reported.
+- An argument that also implements error is reported without a fix: fmt prints its Error method for
+  %s, so x.String() could return different text. Staticcheck offers the String fix there.
+- Arguments whose static type is an interface or a pointer are reported without a fix, because the
+  value may be nil, or its dynamic type may implement error or fmt.Formatter, and fmt then prints
+  something else instead of calling String.
+- The fix is a suggestion rather than a safe fix because fmt recovers a panic inside String and
+  prints it, while a direct call lets the panic propagate.
+- A call through a dot import of fmt is reported without a fix, because the fix coordinator does not
+  remove a dot import the fix could leave unused.
+- The suggestion is withheld when replacing the call would remove a comment.
+
+### Example: Call the String method
+
+**Incorrect**
+
+```go
+text := fmt.Sprintf("%s", status)
+```
+
+**Correct**
+
+```go
+text := status.String()
+```
+
 ## sql-transaction-not-completed
 
 detects database transactions left without commit or rollback
@@ -12650,7 +12784,9 @@ detects rune-slice conversions used only to range over a string
 
 Ranging directly over a string produces the same decoded rune values as ranging over []rune(string)
 without allocating a rune slice. The byte index differs from the rune-slice index, so the conversion
-is reported only when the index is absent or discarded.
+is reported only when the index is absent or discarded. It covers Staticcheck's S1029 when the
+conversion is written in the range clause; Staticcheck also follows a conversion stored in a
+variable.
 
 - Default severity: `warn`
 - Presets: `performance`
@@ -13472,7 +13608,8 @@ time.Parse("2006-01-02", value)
 detects time.Now().Sub calls that can use time.Since
 
 time.Since expresses elapsed time directly and has the same monotonic-clock behavior as
-time.Now().Sub for a time.Time argument.
+time.Now().Sub for a time.Time argument. It covers Staticcheck's S1012, except that time.Now called
+through a dot import is not reported.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -13518,7 +13655,8 @@ time.Since(start)
 detects Time.Sub(time.Now()) calls that can use time.Until
 
 time.Until expresses duration until a deadline directly and has the same monotonic-clock behavior as
-deadline.Sub(time.Now()).
+deadline.Sub(time.Now()). It covers Staticcheck's S1024, except that time.Now called through a dot
+import is not reported.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -14551,7 +14689,8 @@ detects formatting calls whose constant format contains no directives
 
 fmt.Sprintf adds parsing and formatting machinery only when its format contains directives. A
 compile-time constant format with no percent sign and no formatting arguments is already the
-complete result string.
+complete result string. It covers the fmt.Sprintf form of Staticcheck's S1039; sprint-of-literal
+reports the fmt.Sprint form.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -14602,7 +14741,9 @@ detects fmt.Sprintf calls that only reproduce a string value
 
 fmt.Sprintf with the exact format %s is unnecessary when its only argument is already a string, has
 a string underlying type, or is a byte slice. Direct use or conversion is clearer and avoids the
-formatting machinery.
+formatting machinery. It covers Staticcheck's S1025 except for fmt.Stringer values, which
+sprintf-of-stringer reports, and string or byte-slice types that also implement error, which
+Staticcheck reports and this rule does not.
 
 - Default severity: `warn`
 - Presets: `pedantic`

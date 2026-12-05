@@ -172,6 +172,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewRedundantTypeDeclarationRule(),
 		rules.NewSortWrapperCallRule(),
 		rules.NewSplitDeclarationAssignmentRule(),
+		rules.NewSprintOfLiteralRule(),
+		rules.NewSprintfOfStringerRule(),
 		rules.NewStaticWorkerPoolRule(),
 		rules.NewStringRuneTruncationRule(),
 		rules.NewStructLiteralConversionRule(),

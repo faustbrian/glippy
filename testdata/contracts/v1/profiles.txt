@@ -342,6 +342,8 @@ rule shutdown-with-done-context: warn (profile strict)
 rule single-case-select: warn (profile strict)
 rule sort-wrapper-call: warn (profile strict)
 rule split-declaration-assignment: warn (profile strict)
+rule sprint-of-literal: warn (profile strict)
+rule sprintf-of-stringer: warn (profile strict)
 rule sql-transaction-not-completed: warn (profile strict)
 rule sql-transaction-used-after-completion: warn (profile strict)
 rule standard-library-version: warn (profile strict)
@@ -388,8 +390,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/178
-type errors: enabled rules eligible=5/178
+generated files: readable; writes refused; enabled rules eligible=0/180
+type errors: enabled rules eligible=5/180
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -574,6 +576,8 @@ rule single-case-select: warn (profile pedantic)
 rule sleep-in-test: warn (profile pedantic)
 rule sort-wrapper-call: warn (profile pedantic)
 rule split-declaration-assignment: warn (profile pedantic)
+rule sprint-of-literal: warn (profile pedantic)
+rule sprintf-of-stringer: warn (profile pedantic)
 rule sql-transaction-not-completed: warn (profile pedantic)
 rule sql-transaction-used-after-completion: warn (profile pedantic)
 rule standard-library-version: warn (profile pedantic)
@@ -628,8 +632,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/206
-type errors: enabled rules eligible=5/206
+generated files: readable; writes refused; enabled rules eligible=0/208
+type errors: enabled rules eligible=5/208
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

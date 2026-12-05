@@ -230,3 +230,78 @@ func TestRequiredSubpackagesReturnListingErrors(t *testing.T) {
 		t.Fatalf("Run() = %v", err)
 	}
 }
+
+// runAncestorCheck analyzes the package example.com/a/x/y, whose file is
+// a.go under root/a/x/y, with module as pass.Module.
+func runAncestorCheck(
+	t *testing.T,
+	root string,
+	module *analysis.Module,
+	pattern string,
+) ([]string, error) {
+	t.Helper()
+	fileSet := token.NewFileSet()
+	file, err := parser.ParseFile(
+		fileSet,
+		filepath.Join(root, "a", "x", "y", "a.go"),
+		"package y\n",
+		0,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	analyzer, err := New(
+		[]policy.PackageLayoutPolicy{
+			{Pattern: pattern, RequiredSubpackages: []string{"model"}},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var messages []string
+	_, err = analyzer.Run(
+		&analysis.Pass{
+			Fset: fileSet,
+			Files: []*ast.File{file},
+			Pkg: types.NewPackage("example.com/a/x/y", "y"),
+			Module: module,
+			Report: func(diagnostic analysis.Diagnostic) {
+				messages = append(messages, diagnostic.Message)
+			},
+		},
+	)
+	return messages, err
+}
+
+// TestAncestorChecksStayInsideTheModule covers ancestors above the module
+// root, whose import paths do not follow directories, and an ancestor
+// inside the module, which the first descent reports for.
+func TestAncestorChecksStayInsideTheModule(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "a", "x", "y"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	module := &analysis.Module{Path: "example.com/a"}
+	messages, err := runAncestorCheck(t, root, module, "example.com")
+	if err != nil || len(messages) != 0 {
+		t.Fatalf("outside-module ancestor = %q, %v", messages, err)
+	}
+	messages, err = runAncestorCheck(t, root, module, "example.com/a/x")
+	want := "architecture/package-layout: package example.com/a/x has no subpackage directory matching model, as layout example.com/a/x requires"
+	if err != nil || len(messages) != 1 || messages[0] != want {
+		t.Fatalf("inside-module ancestor = %q, %v", messages, err)
+	}
+}
+
+// TestAncestorChecksReturnListingErrors covers an ancestor directory that
+// cannot be listed, which fails the analysis.
+func TestAncestorChecksReturnListingErrors(t *testing.T) {
+	t.Parallel()
+
+	_, err := runAncestorCheck(t, filepath.Join(t.TempDir(), "missing"), nil, "example.com/a/x")
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Run() = %v", err)
+	}
+}

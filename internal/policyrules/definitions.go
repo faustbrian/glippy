@@ -272,7 +272,10 @@ var definitions = []definition{
 			"and the layout of matching packages. required-files lists Go file-name patterns, in " +
 			"path.Match syntax, that must each match a Go file of the package. " +
 			"required-subpackages lists directory-name patterns that must each match a " +
-			"subdirectory of the package, with or without Go files of its own. A closed layout " +
+			"subdirectory of the package, with or without Go files of its own. For a matching " +
+			"directory that holds no Go file the go command would build, one package reports " +
+			"instead: the one reached by descending into the first subdirectory, in name order, " +
+			"until a directory holds such a file. A closed layout " +
 			"also reports every Go file that matches neither required-files nor optional-files, " +
 			"and every package below a matching package whose next path segment matches no " +
 			"required-subpackages or subpackages pattern, even through directories without Go " +
@@ -288,8 +291,17 @@ var definitions = []definition{
 			Correct: "// example.com/app/users holds users.go only",
 		},
 		limitations: []string{
-			"A missing required subpackage is reported only when the matching package has a Go " +
-				"file of its own, because the report anchors there.",
+			"A matching directory without Go files is checked only when descending through first " +
+				"subdirectories reaches a package. The descent reaches none when it ends in a " +
+				"directory with no Go file and no subdirectory, such as an empty or test-only " +
+				"directory, or in a directory whose only Go files the build excludes or that is " +
+				"another module's root.",
+			"For a matching directory without Go files, only ancestors inside the analyzed " +
+				"package's module are checked, and the finding moves to another file when an " +
+				"earlier subdirectory appears, so a baseline entry for it goes stale.",
+			"In an editor, an unsaved new Go file in a matching directory without Go files on disk " +
+				"reports the directory twice, from itself and from the descent, until it is saved. " +
+				"In GOPATH mode the editor does not rerun a package when its ancestors change.",
 			"Directories whose names begin with a dot or an underscore, and testdata directories, " +
 				"never satisfy required-subpackages, because the go command ignores them; an empty " +
 				"directory does.",

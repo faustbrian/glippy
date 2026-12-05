@@ -280,7 +280,7 @@ func (stringRangeRuneConversionRule) Metadata() Metadata {
 	return Metadata{
 		ID: "string-range-rune-conversion",
 		Summary: "detects rune-slice conversions used only to range over a string",
-		Documentation: "Ranging directly over a string produces the same decoded rune values as ranging over []rune(string) without allocating a rune slice. The byte index differs from the rune-slice index, so the conversion is reported only when the index is absent or discarded.",
+		Documentation: "Ranging directly over a string produces the same decoded rune values as ranging over []rune(string) without allocating a rune slice. The byte index differs from the rune-slice index, so the conversion is reported only when the index is absent or discarded. It covers Staticcheck's S1029 when the conversion is written in the range clause; Staticcheck also follows a conversion stored in a variable.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPerformance},
 		MinimumGoVersion: "1.25",
