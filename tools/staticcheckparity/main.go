@@ -3,13 +3,18 @@
 // It is test tooling and is not part of the Glippy binary.
 //
 //	staticcheckparity table
-//	staticcheckparity compare -glippy BIN [-staticcheck BIN] DIR...
+//	staticcheckparity compare -glippy BIN [-staticcheck BIN] \
+//	    [-goos linux -goarch amd64 -cgo=false] DIR...
 //
 // table prints docs/staticcheck-parity.md. compare runs the pinned
-// Staticcheck with the covered checks and Glippy with their rules on each
-// module directory, normalizes both reports to path, line and check, and
-// lists the findings only one tool reports. It exits 1 on any difference
-// and 2 on a tool or usage failure.
+// Staticcheck with the covered and partial checks and Glippy with the
+// covered checks' rules on each module directory, for one target, and
+// normalizes both reports to path, line and check. A Staticcheck finding
+// of a covered check matches any Glippy finding of one of its rules on the
+// same line. It lists the covered-check findings only one tool reports,
+// ignoring Glippy findings on a line where Staticcheck reports a partial
+// check of the same rule. It exits 1 on any difference and 2 on a tool or
+// usage failure.
 package main
 
 import (
@@ -21,6 +26,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -71,17 +77,36 @@ func runCompare(arguments []string, stdout io.Writer) (int, error) {
 		"",
 		"staticcheck executable at " +
 			StaticcheckVersion +
-			"; default go run of that version",
+			"; default installs that version",
 	)
+	var target Target
+	flags.StringVar(&target.GOOS, "goos", "linux", "analysis GOOS")
+	flags.StringVar(&target.GOARCH, "goarch", "amd64", "analysis GOARCH")
+	flags.BoolVar(&target.CGOEnabled, "cgo", false, "analysis CGO_ENABLED")
 	if err := flags.Parse(arguments); err != nil {
 		return 0, err
 	}
 	if *glippy == "" || flags.NArg() == 0 {
 		return 0, errors.New("compare requires -glippy and module directories")
 	}
-	command := []string{"go", "run", "honnef.co/go/tools/cmd/staticcheck@" + StaticcheckVersion}
+	glippyPath, err := toolPath(*glippy)
+	if err != nil {
+		return 0, err
+	}
+	var command []string
 	if *staticcheck != "" {
-		command = []string{*staticcheck}
+		path, err := toolPath(*staticcheck)
+		if err != nil {
+			return 0, err
+		}
+		command = []string{path}
+	} else {
+		bin, err := installStaticcheck()
+		if err != nil {
+			return 0, err
+		}
+		defer os.RemoveAll(bin)
+		command = []string{filepath.Join(bin, "staticcheck")}
 	}
 	if err := checkStaticcheckVersion(command); err != nil {
 		return 0, err
@@ -90,7 +115,8 @@ func runCompare(arguments []string, stdout io.Writer) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	config, err := writeGlippyConfig(covers)
+	partial := PartialRules()
+	config, err := writeGlippyConfig(covers, target)
 	if err != nil {
 		return 0, err
 	}
@@ -106,13 +132,14 @@ func runCompare(arguments []string, stdout io.Writer) (int, error) {
 		}
 		staticReport, err := runTool(
 			root,
+			target,
 			command[0],
 			append(
 				command[1:],
 				"-f",
 				"json",
 				"-checks",
-				strings.Join(CoveredChecks(), ","),
+				strings.Join(append(CoveredChecks(), PartialChecks()...), ","),
 				"./...",
 			)...,
 		)
@@ -121,7 +148,8 @@ func runCompare(arguments []string, stdout io.Writer) (int, error) {
 		}
 		glippyReport, err := runTool(
 			root,
-			*glippy,
+			target,
+			glippyPath,
 			"lint",
 			"--config=" + config,
 			"--reporter=json",
@@ -130,15 +158,26 @@ func runCompare(arguments []string, stdout io.Writer) (int, error) {
 		if err != nil {
 			return 0, fmt.Errorf("glippy in %s: %w", root, err)
 		}
-		expected, err := StaticcheckFindings(staticReport, root, CoveredChecks())
+		reported, err := StaticcheckFindings(
+			staticReport,
+			root,
+			append(CoveredChecks(), PartialChecks()...),
+		)
 		if err != nil {
 			return 0, err
 		}
+		expected := slices.DeleteFunc(
+			slices.Clone(reported),
+			func(finding Finding) bool {
+				return !slices.Contains(CoveredChecks(), finding.Checks[0])
+			},
+		)
 		actual, err := GlippyFindings(glippyReport, root, covers)
 		if err != nil {
 			return 0, err
 		}
 		onlyStaticcheck, onlyGlippy := Difference(expected, actual)
+		onlyGlippy = withoutPartialMatches(onlyGlippy, reported, partial)
 		fmt.Fprintf(
 			stdout,
 			"%s: %d staticcheck, %d glippy, %d only staticcheck, %d only glippy\n",
@@ -161,6 +200,23 @@ func runCompare(arguments []string, stdout io.Writer) (int, error) {
 	return exitCode, nil
 }
 
+// installStaticcheck builds the pinned Staticcheck for the host into a new
+// directory, which the caller removes. It is built for the host, not the
+// analyzed target, so it runs whatever -goos and -goarch select.
+func installStaticcheck() (string, error) {
+	bin, err := os.MkdirTemp("", "staticcheckparity-bin-")
+	if err != nil {
+		return "", err
+	}
+	install := exec.Command("go", "install", "honnef.co/go/tools/cmd/staticcheck@"+StaticcheckVersion)
+	install.Env = append(os.Environ(), "GOBIN="+bin, "GOWORK=off", "GOFLAGS=", "GOOS=", "GOARCH=")
+	if output, err := install.CombinedOutput(); err != nil {
+		os.RemoveAll(bin)
+		return "", fmt.Errorf("install staticcheck %s: %w: %s", StaticcheckVersion, err, bytes.TrimSpace(output))
+	}
+	return bin, nil
+}
+
 // checkStaticcheckVersion refuses a Staticcheck other than the pinned one,
 // whose checks the mapping describes.
 func checkStaticcheckVersion(command []string) error {
@@ -179,15 +235,36 @@ func checkStaticcheckVersion(command []string) error {
 	return nil
 }
 
+// Target is the build configuration both tools analyze.
+type Target struct {
+	GOOS, GOARCH string
+	CGOEnabled bool
+}
+
+// toolPath makes a tool path absolute, because the tools run in each
+// module directory; a bare name is looked up on PATH.
+func toolPath(path string) (string, error) {
+	if !strings.ContainsRune(path, filepath.Separator) {
+		return path, nil
+	}
+	return filepath.Abs(path)
+}
+
 // writeGlippyConfig writes a configuration that enables exactly the rules
-// that cover a compared check.
-func writeGlippyConfig(covers map[string][]string) (string, error) {
+// that cover a compared check, for target.
+func writeGlippyConfig(covers map[string][]string, target Target) (string, error) {
 	directory, err := os.MkdirTemp("", "staticcheckparity-")
 	if err != nil {
 		return "", err
 	}
 	var config strings.Builder
-	config.WriteString("version = 1\n\n[lint]\npresets = []\n\n[lint.rules]\n")
+	fmt.Fprintf(
+		&config,
+		"version = 1\n\n[analysis]\ngoos = %q\ngoarch = %q\ncgo-enabled = %t\n\n[lint]\npresets = []\n\n[lint.rules]\n",
+		target.GOOS,
+		target.GOARCH,
+		target.CGOEnabled,
+	)
 	for _, rule := range sortedKeys(covers) {
 		fmt.Fprintf(&config, "%q = \"warn\"\n", rule)
 	}
@@ -199,23 +276,35 @@ func writeGlippyConfig(covers map[string][]string) (string, error) {
 	return path, nil
 }
 
-// runTool runs one analysis with the environment both tools must share.
-// Exit statuses 0 and 1, findings, are both successful analyses.
-func runTool(directory, binary string, arguments ...string) ([]byte, error) {
+// runTool runs one analysis with the environment both tools must share:
+// Glippy ignores the go env file, toolchain switching and packages drivers,
+// so Staticcheck must too. Exit status 1 is a successful analysis only when
+// the tool printed a report; both tools exit 1 on a failed load as well.
+func runTool(directory string, target Target, binary string, arguments ...string) ([]byte, error) {
+	cgoEnabled := "0"
+	if target.CGOEnabled {
+		cgoEnabled = "1"
+	}
 	command := exec.Command(binary, arguments...)
 	command.Dir = directory
 	command.Env = append(
 		os.Environ(),
 		"PWD=" + directory,
 		"GOWORK=off",
+		"GOENV=off",
 		"GOFLAGS=",
 		"GOTOOLCHAIN=local",
+		"GOPACKAGESDRIVER=off",
+		"GOOS=" + target.GOOS,
+		"GOARCH=" + target.GOARCH,
+		"CGO_ENABLED=" + cgoEnabled,
 	)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	output, err := command.Output()
 	var exitError *exec.ExitError
-	if err != nil && !(errors.As(err, &exitError) && exitError.ExitCode() == 1) {
+	if err != nil &&
+		!(errors.As(err, &exitError) && exitError.ExitCode() == 1 && len(bytes.TrimSpace(output)) != 0) {
 		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return output, nil

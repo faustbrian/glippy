@@ -94,6 +94,31 @@ func coveredRules(mapping []Check) (map[string][]string, error) {
 	return covers, nil
 }
 
+// PartialChecks returns the IDs of the partially covered checks.
+func PartialChecks() []string {
+	var ids []string
+	for _, check := range checks {
+		if check.Status == Partial {
+			ids = append(ids, check.ID)
+		}
+	}
+	return ids
+}
+
+// PartialRules maps each rule of a partial check to its partial checks.
+func PartialRules() map[string][]string {
+	rules := make(map[string][]string)
+	for _, check := range checks {
+		if check.Status != Partial {
+			continue
+		}
+		for _, rule := range check.Rules {
+			rules[rule] = append(rules[rule], check.ID)
+		}
+	}
+	return rules
+}
+
 func sortedKeys(values map[string][]string) []string {
 	return slices.Sorted(maps.Keys(values))
 }
@@ -131,6 +156,9 @@ func renderTable(mapping []Check) (string, error) {
 				StaticcheckVersion,
 			)
 		}
+		if !slices.Contains([]Status{Covered, Partial, Pending, Gap, OutOfScope}, check.Status) {
+			return "", fmt.Errorf("check %s has unknown status %q", check.ID, check.Status)
+		}
 		if (len(check.Rules) == 0) == (check.Status == Covered || check.Status == Partial) {
 			return "", fmt.Errorf(
 				"check %s: covered and partial checks name rules, others do not",
@@ -144,6 +172,16 @@ func renderTable(mapping []Check) (string, error) {
 			)
 		}
 		byID[check.ID] = check
+	}
+	for _, id := range order {
+		if !slices.ContainsFunc(
+			families,
+			func(family struct{ prefix, title string }) bool {
+				return strings.HasPrefix(id, family.prefix)
+			},
+		) {
+			return "", fmt.Errorf("check %s belongs to no family", id)
+		}
 	}
 	var table strings.Builder
 	table.WriteString(tableIntroduction)
@@ -208,17 +246,20 @@ rule that reports it, or says why none does. It is generated from
 	` there
 after changing the mapping.
 
-- **covered**: the rules report what the check reports. The parity harness
-  compares these checks.
-- **partial**: the rules report some of what the check reports.
+- **covered**: the rules are designed to report what the check reports. The
+  parity harness compares these checks and lists the remaining differences.
+- **partial**: the rules' documented scope is narrower than the check's; the
+  note says how.
 - **pending**: a port is in progress.
 - **gap**: no Glippy rule reports it yet; DEVELOP-6525 tracks the gaps.
 - **out of scope**: Glippy deliberately does not report it, for the reason
   given.
 
-The parity harness runs the pinned Staticcheck with the covered checks and
-Glippy with their rules on module directories, normalizes both reports to
-path, line and check, and lists the findings only one tool reports:
+The parity harness runs the pinned Staticcheck and Glippy with the covered
+checks' rules on module directories for one target, normalizes both reports
+to path, line and check, and lists the covered-check findings only one tool
+reports. A Staticcheck finding matches any Glippy finding of one of its
+rules on the same line:
 
 ` +
 	"```sh" +
@@ -231,5 +272,6 @@ go run . compare -glippy /tmp/glippy testdata/corpus
 	`
 
 A finding that the two tools report on different lines shows up on both
-sides; each difference is either fixed in Glippy or explained.
+sides. The harness only lists differences; DEVELOP-6525 records which are
+fixed in Glippy and which are intended.
 `

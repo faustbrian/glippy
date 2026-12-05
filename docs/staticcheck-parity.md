@@ -5,17 +5,20 @@ rule that reports it, or says why none does. It is generated from
 `tools/staticcheckparity`; run `go run . table > ../../docs/staticcheck-parity.md` there
 after changing the mapping.
 
-- **covered**: the rules report what the check reports. The parity harness
-  compares these checks.
-- **partial**: the rules report some of what the check reports.
+- **covered**: the rules are designed to report what the check reports. The
+  parity harness compares these checks and lists the remaining differences.
+- **partial**: the rules' documented scope is narrower than the check's; the
+  note says how.
 - **pending**: a port is in progress.
 - **gap**: no Glippy rule reports it yet; DEVELOP-6525 tracks the gaps.
 - **out of scope**: Glippy deliberately does not report it, for the reason
   given.
 
-The parity harness runs the pinned Staticcheck with the covered checks and
-Glippy with their rules on module directories, normalizes both reports to
-path, line and check, and lists the findings only one tool reports:
+The parity harness runs the pinned Staticcheck and Glippy with the covered
+checks' rules on module directories for one target, normalizes both reports
+to path, line and check, and lists the covered-check findings only one tool
+reports. A Staticcheck finding matches any Glippy finding of one of its
+rules on the same line:
 
 ```sh
 cd tools/staticcheckparity
@@ -24,7 +27,8 @@ go run . compare -glippy /tmp/glippy testdata/corpus
 ```
 
 A finding that the two tools report on different lines shows up on both
-sides; each difference is either fixed in Glippy or explained.
+sides. The harness only lists differences; DEVELOP-6525 records which are
+fixed in Glippy and which are intended.
 
 ## Correctness (SA)
 
@@ -48,7 +52,7 @@ sides; each difference is either fixed in Glippy or explained.
 | SA1016 | Trapping a signal that cannot be trapped | `uncatchable-signal` | covered |  |
 | SA1017 | Channels used with os/signal.Notify should be buffered | `unbuffered-signal-channel` | covered |  |
 | SA1018 | strings.Replace called with n == 0, which does nothing | `zero-replace-count` | covered |  |
-| SA1019 | Using a deprecated function, variable, constant or field | `api/forbidden-call` | partial | Only symbols a policy lists; deprecated APIs in general are not reported. |
+| SA1019 | Using a deprecated function, variable, constant or field |  | gap | No rule reports uses of deprecated APIs; api/forbidden-call reports only symbols a policy lists. |
 | SA1020 | Using an invalid host:port pair with a net.Listen-related function | `invalid-listen-address` | covered |  |
 | SA1021 | Using bytes.Equal to compare two net.IP | `net-ip-bytes-equal` | covered |  |
 | SA1023 | Modifying the buffer in an io.Writer implementation | `writer-modifies-buffer` | covered |  |
@@ -77,13 +81,13 @@ sides; each difference is either fixed in Glippy or explained.
 | SA4009 | A function argument is overwritten before its first use | `overwritten-parameter` | covered |  |
 | SA4010 | The result of append will never be observed anywhere | `ineffective-assignment` | partial | Reports an append result that is assigned and never read, not every unobserved append. |
 | SA4011 | Break statement with no effect. Did you mean to break out of an outer loop? | `ineffective-break` | covered |  |
-| SA4012 | Comparing a value against NaN even though no value is equal to NaN | `nan-comparison` | covered |  |
+| SA4012 | Comparing a value against NaN even though no value is equal to NaN | `nan-comparison` | partial | Reports == and != against math.NaN() only, not ordered comparisons or NaN held in a variable. |
 | SA4013 | Negating a boolean twice (!!b) is the same as writing b. This is either redundant, or a typo. | `double-negation` | covered |  |
 | SA4014 | An if/else if chain has repeated conditions and no side-effects; if the condition didn't match the first time, it won't match the second time, either | `duplicate-condition` | covered |  |
 | SA4015 | Calling functions like math.Ceil on floats converted from integers doesn't do anything useful | `pointless-integer-rounding` | covered |  |
 | SA4016 | Certain bitwise operations, such as x ^ 0, do not do anything useful |  | gap | No rule reports bitwise operations with no effect, such as x ^ 0. |
 | SA4017 | Discarding the return values of a function without side effects, making the call pointless | `discarded-pure-result` | partial | Purity comes from facts for the selected modules and a standard-library table, so some pure calls go unreported. |
-| SA4018 | Self-assignment of variables | `self-assignment` | covered |  |
+| SA4018 | Self-assignment of variables | `self-assignment` | partial | Leaves out effectful operands and map index expressions. |
 | SA4019 | Multiple, identical build constraints in the same file |  | gap | No rule reports duplicate build constraints. |
 | SA4020 | Unreachable case clause in a type switch |  | gap | No rule reports an unreachable type switch case. |
 | SA4021 | 'x = append(y)' is equivalent to 'x = y' | `append-no-values` | covered |  |
@@ -98,13 +102,13 @@ sides; each difference is either fixed in Glippy or explained.
 | SA4030 | Ineffective attempt at generating random number | `invalid-random-bound` | covered |  |
 | SA4031 | Checking never-nil value against nil | `nilness`, `nil-function-comparison` | partial | Reported for functions and where SSA proves the value non-nil. |
 | SA4032 | Comparing runtime.GOOS or runtime.GOARCH against impossible value | `impossible-platform-comparison` | covered |  |
-| SA5000 | Assignment to nil map | `nil-map-write` | covered |  |
+| SA5000 | Assignment to nil map | `nil-map-write` | partial | Follows straight-line code only, so a write inside a loop or branch is not reported. |
 | SA5001 | Deferring Close before checking for a possible error | `defer-before-error-check` | covered |  |
 | SA5002 | The empty for loop ('for {}') spins and can block the scheduler |  | gap | No rule reports an empty for loop that spins. |
 | SA5003 | Defers in infinite loops will never execute | `defer-in-infinite-loop` | covered |  |
 | SA5004 | 'for { select { ...' with an empty default branch spins | `busy-select-loop` | covered |  |
 | SA5005 | The finalizer references the finalized object, preventing garbage collection | `finalizer-captures-object` | covered |  |
-| SA5007 | Infinite recursive call | `infinite-recursion` | covered |  |
+| SA5007 | Infinite recursive call | `infinite-recursion` | partial | Reports only a function whose single statement calls itself. |
 | SA5008 | Invalid struct tag | `invalid-struct-tag` | partial | The go vet structtag checks; Staticcheck's encoding option checks are not reported. |
 | SA5009 | Invalid Printf call | `printf-arguments` | covered |  |
 | SA5010 | Impossible type assertion | `impossible-type-assertion` | covered |  |
@@ -112,7 +116,7 @@ sides; each difference is either fixed in Glippy or explained.
 | SA6000 | Using regexp.Match or related in a loop, should use regexp.Compile | `regexp-compile-in-loop` | covered |  |
 | SA6001 | Missing an optimization opportunity when indexing maps by byte slices |  | gap | No rule reports a missed map lookup optimization for byte slice keys. |
 | SA6002 | Storing non-pointer values in sync.Pool allocates memory | `sync-pool-non-pointer` | covered |  |
-| SA6003 | Converting a string to a slice of runes before ranging over it | `string-range-rune-conversion` | covered |  |
+| SA6003 | Converting a string to a slice of runes before ranging over it | `string-range-rune-conversion` | partial | Reports a direct conversion in the range clause only, not a rune slice built first. |
 | SA6005 | Inefficient string comparison with strings.ToLower or strings.ToUpper | `inefficient-string-comparison` | covered |  |
 | SA6006 | Using io.WriteString to write []byte | `inefficient-io-string-write` | covered |  |
 | SA9001 | Defers in range loops may not run when you expect them to | `defer-in-loop` | covered |  |
@@ -153,7 +157,7 @@ sides; each difference is either fixed in Glippy or explained.
 | S1024 | Replace x.Sub(time.Now()) with time.Until(x) | `time-until` | covered |  |
 | S1025 | Don't use fmt.Sprintf("%s", x) unnecessarily | `unnecessary-sprintf` | covered |  |
 | S1028 | Simplify error construction with fmt.Errorf | `errors-new-sprintf` | covered |  |
-| S1029 | Range over the string directly | `string-range-rune-conversion` | covered |  |
+| S1029 | Range over the string directly | `string-range-rune-conversion` | partial | Reports a direct conversion in the range clause only, not a rune slice built first. |
 | S1030 | Use bytes.Buffer.String or bytes.Buffer.Bytes | `buffer-string-conversion` | covered |  |
 | S1031 | Omit redundant nil check around loop | `redundant-range-guard` | covered |  |
 | S1032 | Use sort.Ints(x), sort.Float64s(x), and sort.Strings(x) | `sort-wrapper-call` | covered |  |
@@ -183,7 +187,7 @@ sides; each difference is either fixed in Glippy or explained.
 | ST1016 | Use consistent method receiver names | `inconsistent-receiver-name` | covered |  |
 | ST1017 | Don't use Yoda conditions |  | pending | Port in progress under DEVELOP-6525. |
 | ST1018 | Avoid zero-width and control characters in string literals | `invisible-character-literal` | covered |  |
-| ST1019 | Importing the same package multiple times |  | out of scope | The compiler accepts the duplicate and goimports removes it; DEVELOP-6521 left it out. |
+| ST1019 | Importing the same package multiple times |  | out of scope | Importing one package under two names is a style choice the compiler accepts; DEVELOP-6521 left it out. |
 | ST1020 | The documentation of an exported function should start with the function's name |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
 | ST1021 | The documentation of an exported type should start with type's name |  | pending | Port in progress under DEVELOP-6525. |
 | ST1022 | The documentation of an exported variable or constant should start with variable's name |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
@@ -214,4 +218,4 @@ sides; each difference is either fixed in Glippy or explained.
 
 ## Summary
 
-Of 161 checks, 108 are covered, 10 partially covered, 4 pending, 15 gaps and 24 out of scope.
+Of 161 checks, 102 are covered, 15 partially covered, 4 pending, 16 gaps and 24 out of scope.

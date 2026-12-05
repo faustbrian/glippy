@@ -53,9 +53,9 @@ func StaticcheckFindings(report []byte, root string, selected []string) ([]Findi
 		if err := json.Unmarshal(line, &diagnostic); err != nil {
 			return nil, fmt.Errorf("decode staticcheck report: %w", err)
 		}
-		if diagnostic.Code == "compile" {
+		if diagnostic.Code == "compile" || diagnostic.Code == "config" {
 			return nil, fmt.Errorf(
-				"staticcheck could not compile: %s",
+				"staticcheck could not analyze: %s",
 				diagnostic.Message,
 			)
 		}
@@ -168,7 +168,8 @@ func GlippyFindings(report []byte, root string, covers map[string][]string) ([]F
 
 // Difference returns the Staticcheck findings no Glippy finding on the same
 // line covers, and the Glippy findings that match no Staticcheck finding on
-// their line.
+// their line. Matching is by line, not count: one Glippy finding matches
+// every Staticcheck finding of its checks on its line.
 func Difference(staticcheck, glippy []Finding) ([]Finding, []Finding) {
 	covered := func(want Finding, have Finding) bool {
 		return want.Path == have.Path &&
@@ -214,6 +215,25 @@ func sortFindings(findings []Finding) {
 		findings,
 		func(left, right Finding) int {
 			return strings.Compare(left.String(), right.String())
+		},
+	)
+}
+
+// withoutPartialMatches drops the Glippy findings on a line where
+// Staticcheck reports a partial check of the same rule, because those
+// findings belong to that check, which is not compared.
+func withoutPartialMatches(onlyGlippy, reported []Finding, partial map[string][]string) []Finding {
+	return slices.DeleteFunc(
+		onlyGlippy,
+		func(have Finding) bool {
+			return slices.ContainsFunc(
+				reported,
+				func(want Finding) bool {
+					return want.Path == have.Path &&
+						want.Line == have.Line &&
+						slices.Contains(partial[have.Source], want.Checks[0])
+				},
+			)
 		},
 	)
 }

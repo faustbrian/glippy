@@ -1,4 +1,4 @@
-// Package corpus holds one finding per compared check that Staticcheck and
+// Package corpus holds findings of a few compared checks that Staticcheck and
 // Glippy both report on the same line, and lines neither reports.
 package corpus
 

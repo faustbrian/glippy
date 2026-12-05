@@ -133,7 +133,7 @@ func TestReportsRejectBrokenInput(t *testing.T) {
 					)
 					return err
 				},
-				"could not compile: boom",
+				"could not analyze: boom",
 			},
 			{
 				"staticcheck outside",
@@ -389,7 +389,7 @@ echo '{"code":"compile","message":"broken"}'
 					good,
 					root,
 				},
-				"could not compile: broken",
+				"could not analyze: broken",
 			},
 		} {
 		var stdout, stderr bytes.Buffer
@@ -457,5 +457,104 @@ func TestRunTable(t *testing.T) {
 	}
 	if !slices.Contains(CoveredChecks(), "U1000") {
 		t.Fatal("U1000 is not compared")
+	}
+}
+
+func TestConfigDiagnosticsAndMultiCheckMatches(t *testing.T) {
+	t.Parallel()
+
+	root, path, digest := writeModule(t)
+	if _, err := StaticcheckFindings(
+		[]byte(`{"code":"config","message":"parse error"}`),
+		root,
+		nil,
+	); err == nil || !strings.Contains(err.Error(), "could not analyze: parse error") {
+		t.Fatalf("config diagnostic error = %v", err)
+	}
+	expected, err := StaticcheckFindings([]byte(staticJSON(path, "SA5009@3", "SA1019@5")), root, []string{"SA5009", "SA1019"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual, err := GlippyFindings(
+		[]byte(glippyJSON(path, digest, "printf-arguments@11", "partial-rule@22")),
+		root,
+		map[string][]string{"printf-arguments": {"SA1006", "SA5009"}, "partial-rule": {"SA4024"}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	covered := expected[:1]
+	onlyStaticcheck, onlyGlippy := Difference(covered, actual)
+	if len(onlyStaticcheck) != 0 || len(onlyGlippy) != 1 {
+		t.Fatalf("difference = %v, %v", onlyStaticcheck, onlyGlippy)
+	}
+	kept := withoutPartialMatches(onlyGlippy, expected, map[string][]string{"partial-rule": {"SA1019"}})
+	if len(kept) != 0 {
+		t.Fatalf("partial match kept %v", kept)
+	}
+	kept = withoutPartialMatches(onlyGlippy, expected, map[string][]string{"partial-rule": {"SA4028"}})
+	if len(kept) != 1 {
+		t.Fatalf("unrelated partial check dropped %v", onlyGlippy)
+	}
+}
+
+// TestRunCompareRunsBothToolsForTheTarget records each tool's arguments and
+// environment, and checks that a failed load exiting 1 with no report is a
+// tool failure.
+func TestRunCompareRunsBothToolsForTheTarget(t *testing.T) {
+	t.Parallel()
+
+	root, _, _ := writeModule(t)
+	record := t.TempDir()
+	staticcheck := fakeTool(t, "staticcheck", `if [ "$1" = -version ]; then echo "(0.8.2)"; exit 0; fi
+echo "$@ GOOS=$GOOS GOARCH=$GOARCH CGO_ENABLED=$CGO_ENABLED GOENV=$GOENV GOPACKAGESDRIVER=$GOPACKAGESDRIVER" > `+record+`/static
+exit 0
+`)
+	glippy := fakeTool(t, "glippy", `config=${2#--config=}
+cp "$config" `+record+`/config.toml
+echo '{"command":"lint","summary":{"complete":true},"diagnostics":[]}'
+`)
+	relative, err := filepath.Rel(".", glippy)
+	if err != nil {
+		relative = glippy
+	}
+	var stdout, stderr bytes.Buffer
+	code := run(
+		[]string{"compare", "-glippy", relative, "-staticcheck", staticcheck, "-goos", "darwin", "-goarch", "arm64", "-cgo", root},
+		&stdout,
+		&stderr,
+	)
+	if code != 0 {
+		t.Fatalf("code %d, %q", code, stderr.String())
+	}
+	static, err := os.ReadFile(filepath.Join(record, "static"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"-f json -checks ", "U1000", "SA4003", "./...", "GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 GOENV=off GOPACKAGESDRIVER=off"} {
+		if !strings.Contains(string(static), want) {
+			t.Errorf("staticcheck ran with %q, missing %q", static, want)
+		}
+	}
+	config, err := os.ReadFile(filepath.Join(record, "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`goos = "darwin"`, `goarch = "arm64"`, "cgo-enabled = true", `"unused-identifier" = "warn"`} {
+		if !strings.Contains(string(config), want) {
+			t.Errorf("config %q is missing %q", config, want)
+		}
+	}
+	if strings.Contains(string(config), `"impossible-comparison"`) {
+		t.Errorf("config enables a rule of a partial check only: %q", config)
+	}
+	failedLoad := fakeTool(t, "failedload", `if [ "$1" = -version ]; then echo "(0.8.2)"; exit 0; fi
+echo "go list failed" >&2
+exit 1
+`)
+	stderr.Reset()
+	if code := run([]string{"compare", "-glippy", glippy, "-staticcheck", failedLoad, root}, &stdout, &stderr); code != 2 ||
+		!strings.Contains(stderr.String(), "go list failed") {
+		t.Fatalf("failed load = %d, %q", code, stderr.String())
 	}
 }

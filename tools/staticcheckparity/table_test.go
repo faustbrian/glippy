@@ -124,6 +124,15 @@ func TestTableRejectsInconsistentMappings(t *testing.T) {
 				"covered and partial checks name rules",
 			},
 			{
+				"unknown status",
+				func(c []Check) []Check {
+					c = slices.Clone(c)
+					c[0] = Check{ID: c[0].ID, Status: "done", Note: "x"}
+					return c
+				},
+				"unknown status",
+			},
+			{
 				"gap without note",
 				func(c []Check) []Check {
 					c = slices.Clone(c)
@@ -156,6 +165,10 @@ func TestCoveredRulesRejectCoveredCheckWithoutRules(t *testing.T) {
 		!slices.Equal(covers["tautological-comparison"], []string{"SA4024", "SA4028"}) ||
 		len(covers) != 1 {
 		t.Fatalf("CoveredRules() = %v, %v", covers, err)
+	}
+	if !slices.Contains(PartialChecks(), "SA4003") ||
+		!slices.Contains(PartialRules()["impossible-comparison"], "SA4003") {
+		t.Fatalf("partial checks = %v", PartialChecks())
 	}
 	if !slices.Equal(coveredChecks(mapping), []string{"SA4024", "SA4028"}) {
 		t.Fatalf("coveredChecks() = %v", coveredChecks(mapping))
