@@ -277,6 +277,8 @@ func TestSecurityRuleMetadata(t *testing.T) {
 				4,
 			},
 			{"world-writable-chmod", []rules.NodeKind{rules.NodeCallExpr}, 3},
+			{"sql-value-interpolation", []rules.NodeKind{rules.NodeCallExpr}, 5},
+			{"math-rand-token", []rules.NodeKind{rules.NodeIndexExpr}, 4},
 		} {
 		metadata, found := registry.Metadata(test.id)
 		if !found ||
@@ -308,6 +310,8 @@ func TestSecurityRulesRejectMissingInputs(t *testing.T) {
 		[]rules.Rule{
 			rules.NewTLSInsecureSkipVerifyRule(),
 			rules.NewWorldWritableChmodRule(),
+			rules.NewSQLValueInterpolationRule(),
+			rules.NewMathRandTokenRule(),
 		} {
 		typed, ok := rule.(rules.TypesRule)
 		if !ok {
