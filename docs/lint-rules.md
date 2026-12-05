@@ -10824,9 +10824,15 @@ None.
 
 ### Known limitations
 
-- os.WriteFile, os.OpenFile, os.Chmod, (*os.File).Chmod, and the matching (*os.Root) methods are
-  checked against 0o600; os.Mkdir, os.MkdirAll, and the matching (*os.Root) methods against 0o750.
-  os.Create and os.CreateTemp take no mode and are not reported.
+- os.WriteFile, io/ioutil.WriteFile, os.OpenFile, os.Chmod, (*os.File).Chmod, and the matching
+  (*os.Root) methods are checked against 0o600; os.Mkdir, os.MkdirAll, and the matching (*os.Root)
+  methods against 0o750. os.Create and os.CreateTemp take no mode and are not reported.
+- Chmod cannot tell a file from a directory, so it is held to 0o600 like a file; a directory that
+  needs 0o750 needs a suppression.
+- OpenFile with a constant flag that lacks os.O_CREATE is not reported, because the mode is used
+  only when the file is created.
+- world-writable-chmod also reports a Chmod whose mode has the others-write bit; enabling both
+  reports such a call twice.
 - Only group and other bits are compared, so an owner-only mode such as 0o700 for an executable is
   not reported. Only constant modes are reported, and the umask is not taken into account.
 - Test files are not reported.
@@ -14763,8 +14769,11 @@ None.
 
 - Only the constant true is reported; a value read from configuration or a flag is a deliberate
   choice and is not reported.
-- A tls.Config literal that also sets VerifyConnection or VerifyPeerCertificate is not reported, nor
-  an assignment when the same function also assigns one of them on the same variable.
+- A tls.Config that the same function gives a non-nil VerifyConnection or VerifyPeerCertificate is
+  not reported, whether either setting is made in the literal or by assigning the field. The config
+  is identified by the variable or field chain the literal is bound to with =, :=, or var, or the
+  chain the field is assigned through; a config passed through a call, a slice, or a map is not
+  matched.
 - Test files are not reported, because tests commonly talk to httptest servers with self-signed
   certificates.
 - Generated files and packages with type errors are excluded.
@@ -16477,8 +16486,11 @@ None.
 
 - Only os.Chmod, (*os.File).Chmod, and (*os.Root).Chmod with a constant mode are reported; a mode
   computed at run time is not.
-- A mode with os.ModeSticky set, as for a shared scratch directory, is not reported. The octal
-  0o1000 bit is not os.ModeSticky and os.Chmod ignores it, so 0o1777 is reported.
+- A mode with os.ModeSticky and the others-execute bit set, as for a shared scratch directory, is
+  not reported; os.ModeSticky|0o666 on a file is. The octal 0o1000 bit is not os.ModeSticky and
+  os.Chmod ignores it, so 0o1777 is reported.
+- The opt-in permissive-file-mode also reports these calls, because a world-writable mode is wider
+  than 0o600; enabling both reports such a call twice.
 - Test files are not reported, because tests reproduce shared mounts such as a writable Kubernetes
   emptyDir.
 - Generated files and packages with type errors are excluded.
