@@ -1,11 +1,12 @@
+// Copyright 2022 The Go Authors. All rights reserved.
 // Copyright 2026 The Go Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
 // Ported from golang.org/x/tools v0.53.0, internal/typeparams/typeset.go and
-// coretype.go. Changes: the package name, only the underlying-type view of a
-// type set, CoreType without the moreiters helper, and a comparable check in
-// CoreType.
+// coretype.go; see THIRD_PARTY_LICENSES.txt. Changes: the package name, only
+// the underlying-type view of a type set, CoreType without the moreiters
+// helper, and comparable filtering in CoreType.
 
 // Package typeset computes the normalized type set of a type and its core
 // type, as the Go type checker defines them.
@@ -76,17 +77,44 @@ func CoreType(t types.Type) types.Type {
 	if !ok {
 		return underlying
 	}
-	core := coreTypeOf(typeSetOf(underlying))
-	// The normalized term set ignores comparable, so a constraint that also
-	// requires comparability keeps a core only when that type is comparable;
-	// otherwise its type set is empty. This check is Glippy's, not part of
-	// the port.
-	if core != nil &&
-		embedsComparable(iface, make(map[*types.Interface]bool)) &&
-		!types.Comparable(core) {
-		return nil
+	set := typeSetOf(underlying)
+	// The normalized term set ignores comparable. A constraint that also
+	// requires comparability keeps only its strictly comparable terms, as
+	// go/types does; this filtering is Glippy's, not part of the port.
+	if len(set.terms) != 0 && embedsComparable(iface, make(map[*types.Interface]bool)) {
+		comparable := termlist{}
+		for _, term := range set.terms {
+			if strictlyComparable(term.typ, make(map[types.Type]bool)) {
+				comparable = append(comparable, term)
+			}
+		}
+		set.terms = comparable
 	}
-	return core
+	return coreTypeOf(set)
+}
+
+// strictlyComparable reports whether values of a type can be compared
+// without a run-time panic: not interfaces, and not structs or arrays that
+// hold one.
+func strictlyComparable(t types.Type, seen map[types.Type]bool) bool {
+	if seen[t] {
+		return true
+	}
+	seen[t] = true
+	switch underlying := t.Underlying().(type) {
+	case *types.Interface:
+		return false
+	case *types.Struct:
+		for index := range underlying.NumFields() {
+			if !strictlyComparable(underlying.Field(index).Type(), seen) {
+				return false
+			}
+		}
+		return true
+	case *types.Array:
+		return strictlyComparable(underlying.Elem(), seen)
+	}
+	return types.Comparable(t)
 }
 
 // embedsComparable reports whether an interface requires comparable,

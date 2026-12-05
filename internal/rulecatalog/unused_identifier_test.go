@@ -521,3 +521,27 @@ func runUnusedIdentifier(t *testing.T, files map[string]string, tests bool) anal
 	}
 	return result
 }
+
+func TestUnusedIdentifierReadsFieldsThroughComparableConstraints(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+type pair struct{ first, second int }
+
+type pairs []pair
+
+func build[T interface {
+	comparable
+	pair | pairs
+}]() T {
+	return T{1, 2}
+}
+
+func Use() bool { return build[pair]() == pair{} }
+`
+	got, _, messages := runAnnotatedRule(t, "unused-identifier", map[string]string{"sample.go": input})
+	if len(got) != 0 {
+		t.Fatalf("unused-identifier reports fields set through a comparable constraint: %v (%v)", got, messages)
+	}
+}

@@ -3,8 +3,8 @@
 // license that can be found in the LICENSE file.
 
 // Ported from golang.org/x/tools v0.53.0, internal/typeparams/normalize.go, which
-// copies cmd/compile/internal/types2. Changes: the package name, and this
-// note in place of the generated-code markers.
+// copies cmd/compile/internal/types2; see THIRD_PARTY_LICENSES.txt. Changes:
+// the package name, and this note in place of the generated-code markers.
 
 package typeset
 

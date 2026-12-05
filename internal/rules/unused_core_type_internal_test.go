@@ -40,6 +40,10 @@ func directions[F interface{ chan int | <-chan int }]()               {}
 func bothDirections[F interface{ chan<- int | <-chan int }]()         {}
 type namedChan chan int
 
+type pair struct{ first, second int }
+
+type pairs []pair
+
 type cbA interface{ ~func(any) | ~func(any, bool) }
 
 type cbB interface{ ~func(any) | ~func(int) }
@@ -49,6 +53,9 @@ func unions[F interface{ cbA; cbB }]()                                  {}
 func inlineUnions[F interface{ ~func(any) | ~func(any, bool); ~func(any) | ~func(int) }]() {}
 func narrowedChannel[F interface{ chan int | <-chan int; chan int }]()   {}
 func oppositeIntersection[F interface{ chan int; <-chan int }]()         {}
+func comparableInts[F interface{ comparable; ~int | ~[]int }]()        {}
+func comparablePair[F interface{ comparable; pair | pairs }]()           {}
+func comparableAnyField[F interface{ comparable; ~struct{ x any } }]()   {}
 func comparableFunc[F interface{ comparable; ~func(any) }]()             {}
 func differentElements[F interface{ chan int | chan string }]()       {}
 `
@@ -77,6 +84,9 @@ func differentElements[F interface{ chan int | chan string }]()       {}
 		"narrowedChannel": "chan int",
 		"oppositeIntersection": "",
 		"comparableFunc": "",
+		"comparableInts": "int",
+		"comparablePair": "struct{first int; second int}",
+		"comparableAnyField": "",
 	}
 	for _, declaration := range file.Decls {
 		function, ok := declaration.(*ast.FuncDecl)
