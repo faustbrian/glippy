@@ -162,6 +162,7 @@ mutex-as-queue	default=warn	presets=nursery	tier=types	fixes=none
 naked-return-in-long-function	default=warn	presets=style	tier=syntax	fixes=none
 nan-comparison	default=warn	presets=correctness	tier=types	fixes=none
 needless-blank-identifier	default=warn	presets=pedantic	tier=types	fixes=suggestion
+negative-search-bound	default=warn	presets=suspicious	tier=types	fixes=none
 net-ip-bytes-equal	default=warn	presets=correctness	tier=types	fixes=suggestion
 nil-context	default=warn	presets=correctness	tier=types	fixes=none
 nil-error-wrap	default=warn	presets=suspicious	tier=ssa	fixes=none
@@ -255,6 +256,7 @@ typed-nil-error-return	default=warn	presets=suspicious	tier=ssa	fixes=none
 unbuffered-signal-channel	default=warn	presets=correctness	tier=types	fixes=suggestion
 uncatchable-signal	default=warn	presets=correctness	tier=types	fixes=none
 unchecked-csv-writer-error	default=warn	presets=correctness	tier=control-flow	fixes=none
+unchecked-index-bound	default=warn	presets=restriction	tier=types	fixes=none
 unchecked-last-index	default=warn	presets=restriction	tier=types	fixes=none
 unchecked-rows-error	default=warn	presets=suspicious	tier=control-flow	fixes=none
 unchecked-scanner-error	default=warn	presets=suspicious	tier=control-flow	fixes=none

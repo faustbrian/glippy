@@ -313,6 +313,7 @@ rule must-use-result: warn (profile strict)
 rule naked-return-in-long-function: warn (profile strict)
   option maximum=30
 rule nan-comparison: warn (profile strict)
+rule negative-search-bound: warn (profile strict)
 rule net-ip-bytes-equal: warn (profile strict)
 rule nil-context: warn (profile strict)
   option include-tests=false
@@ -405,8 +406,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/194
-type errors: enabled rules eligible=5/194
+generated files: readable; writes refused; enabled rules eligible=0/195
+type errors: enabled rules eligible=5/195
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -555,6 +556,7 @@ rule naked-return-in-long-function: warn (profile pedantic)
   option maximum=30
 rule nan-comparison: warn (profile pedantic)
 rule needless-blank-identifier: warn (profile pedantic)
+rule negative-search-bound: warn (profile pedantic)
 rule net-ip-bytes-equal: warn (profile pedantic)
 rule nil-context: warn (profile pedantic)
   option include-tests=false
@@ -662,8 +664,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/222
-type errors: enabled rules eligible=5/222
+generated files: readable; writes refused; enabled rules eligible=0/223
+type errors: enabled rules eligible=5/223
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
