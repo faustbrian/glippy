@@ -4,8 +4,9 @@
 
 Extend `sql-transaction-not-completed` to pgx v5 transactions and keep it
 in the default `correctness` preset at warning severity. The rule now
-treats the result of any function or method returning `(pgx.Tx, error)`
-as a transaction the caller owns. That covers `pgx.Conn.Begin` and
+treats the result of any function or method whose name starts with
+`Begin` and that returns `(pgx.Tx, error)` as a transaction the caller
+owns. That covers `pgx.Conn.Begin` and
 `BeginTx`, `pgxpool.Pool` and `pgxpool.Conn` `Begin` and `BeginTx`,
 savepoints from `pgx.Tx.Begin` and `pgxpool.Tx.Begin`, methods promoted
 from an embedded pool, and the application interfaces and wrappers that
@@ -69,16 +70,21 @@ package that does not import `database/sql`. Near misses cover
 `defer tx.Rollback(ctx)` with a final `Commit`, `Commit` and `Rollback`
 on separate branches, an imported helper that calls `Rollback(ctx)`,
 returning the transaction, a callback-managed transaction, a
-`pgx.BeginFunc` callback, and a transaction stored into a struct field.
+`pgx.BeginFunc` callback, a transaction stored into a struct field, a
+`Tx()` getter method, a `txFromContext` function, and a call through a
+function value.
 The existing `database/sql` and helper-effect fixtures pass unchanged.
 
 ## False-Positive Boundary
 
-A function returning `(pgx.Tx, error)` is assumed to start a transaction
-the caller owns. An accessor that hands out a transaction owned
-elsewhere, for example one read from a context, is therefore reported
-at each caller; a suppression on the accessor's callers or returning
-the transaction through a type that is not `pgx.Tx` avoids it.
+A function named `Begin...` that returns `(pgx.Tx, error)` is assumed to
+start a transaction the caller owns. The name prefix keeps getters such
+as `Tx()`, `Current()` or `TxFromContext()`, which hand out a
+transaction owned elsewhere, out of this default-preset rule. The cost
+is a false negative for wrappers named otherwise, such as `StartTx` or
+`NewTx`, and for calls through a function value. `database/sql`
+wrapper functions or interface methods returning `(*sql.Tx, error)` are
+not followed at all.
 
 A transaction stored into a struct field, captured by a closure, sent
 on a channel or passed to a helper outside the selected modules is a
