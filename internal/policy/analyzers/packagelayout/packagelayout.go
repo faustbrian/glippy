@@ -74,7 +74,7 @@ func New(entries []policy.PackageLayoutPolicy) (*analysis.Analyzer, error) {
 	}
 	// Each analysis run constructs its own analyzer, so the memo never
 	// outlives one run's view of the file system.
-	leads := &packageDescent{}
+	leads := &PackageDescent{}
 	return &analysis.Analyzer{
 		Name: "packagelayout",
 		Doc: Rule.Rationale,
@@ -440,7 +440,7 @@ func checkAncestorSubpackages(
 	pass *analysis.Pass,
 	layout compiledLayout,
 	first packageFile,
-	leads *packageDescent,
+	leads *PackageDescent,
 ) error {
 	if len(layout.requiredSubpackages) == 0 || layout.pattern.Tree() {
 		return nil
@@ -492,7 +492,7 @@ func checkAncestorSubpackages(
 func firstDescent(
 	directories []string,
 	segments []string,
-	leads *packageDescent,
+	leads *PackageDescent,
 ) (directoryListing, bool, error) {
 	var top directoryListing
 	for index, segment := range segments {
@@ -510,7 +510,9 @@ func firstDescent(
 			if subdirectory == segment {
 				break
 			}
-			found, err := leads.reaches(filepath.Join(directories[index], subdirectory))
+			found, err := leads.LeadsToPackage(
+				filepath.Join(directories[index], subdirectory),
+			)
 			if err != nil {
 				return directoryListing{}, false, err
 			}
@@ -522,23 +524,21 @@ func firstDescent(
 	return top, true, nil
 }
 
-// LeadsToPackage reports whether directory, or any package subdirectory
-// below it, holds a Go file the go command would build. The editor uses it
-// to notice when an earlier sibling of a reporting package gains or loses
-// such a file.
-func LeadsToPackage(directory string) (bool, error) {
-	return (&packageDescent{}).reaches(directory)
-}
-
-// packageDescent memoizes, for one analysis run, which directories lead to a
-// Go file the go command would build, so the subtrees passed over by every
-// package's descent are walked once.
-type packageDescent struct {
+// PackageDescent memoizes which directories lead to a Go file the go
+// command would build, so the subtrees passed over by every package's
+// descent are walked once. The analyzer keeps one per analysis run, and the
+// editor one per pass over its cached packages; neither outlives the view of
+// the file system it was filled from. The zero value is ready to use.
+type PackageDescent struct {
 	mu sync.Mutex
 	known map[string]bool
 }
 
-func (d *packageDescent) reaches(directory string) (bool, error) {
+// LeadsToPackage reports whether directory, or any package subdirectory
+// below it, holds a Go file the go command would build. The editor uses it
+// to notice when an earlier sibling of a reporting package gains or loses
+// such a file.
+func (d *PackageDescent) LeadsToPackage(directory string) (bool, error) {
 	d.mu.Lock()
 	found, cached := d.known[directory]
 	d.mu.Unlock()
@@ -554,7 +554,7 @@ func (d *packageDescent) reaches(directory string) (bool, error) {
 		if found {
 			break
 		}
-		found, err = d.reaches(filepath.Join(directory, subdirectory))
+		found, err = d.LeadsToPackage(filepath.Join(directory, subdirectory))
 		if err != nil {
 			return false, err
 		}

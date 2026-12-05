@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -4871,6 +4872,13 @@ func TestLSPWorkspaceRerunsPackageWhenAnEarlierSiblingGainsAPackage(t *testing.T
 	}
 	sourceText := "package adapter\n\nconst Value = 1\n"
 	writeChangedCLIFile(t, path, sourceText)
+	// A later sibling that cannot be listed is never read by the descent,
+	// so it must not keep the cached result current or fail the digest.
+	later := filepath.Join(root, "orders", "zzz")
+	if err := os.Mkdir(later, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(later, 0o755) })
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
@@ -4955,23 +4963,29 @@ func TestLSPAncestorDirectoriesStopAtTheModuleRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	var options lintTaskOptions
-	if got := lspAncestorDirectories(options, nested); len(got) != 0 {
+	if got := lspAncestorDirectories(options, nested, &packagelayout.PackageDescent{});
+		len(got) != 0 {
 		t.Fatalf("ancestors without required subpackages = %v", got)
 	}
 	options.analysis.Policy.PackageLayouts = []policy.PackageLayoutPolicy{
 		{Pattern: "example.com/m", Closed: true},
 		{Pattern: "example.com/m/{package}", RequiredSubpackages: []string{"domain"}},
 	}
-	ancestors := lspAncestorDirectories(options, nested)
+	ancestors := lspAncestorDirectories(options, nested, &packagelayout.PackageDescent{})
 	_, hasRoot := ancestors[root]
 	_, hasParent := ancestors[filepath.Join(root, "a")]
 	if len(ancestors) != 2 || !hasRoot || !hasParent {
 		t.Fatalf("ancestors = %v", ancestors)
 	}
-	if got := lspAncestorDirectories(options, root); len(got) != 0 {
+	if got := lspAncestorDirectories(options, root, &packagelayout.PackageDescent{});
+		len(got) != 0 {
 		t.Fatalf("module root ancestors = %v", got)
 	}
-	if got := lspAncestorDirectories(options, filepath.Join(t.TempDir(), "free"));
+	if got := lspAncestorDirectories(
+		options,
+		filepath.Join(t.TempDir(), "free"),
+		&packagelayout.PackageDescent{},
+	);
 		len(got) != 0 {
 		t.Fatalf("ancestors without a module = %v", got)
 	}
@@ -4984,7 +4998,19 @@ func TestLSPLayoutDirectoryDigestIgnoresWhatTheRuleIgnores(t *testing.T) {
 	t.Parallel()
 
 	directory := t.TempDir()
-	base := lspLayoutDirectoryDigest(directory)
+	digest := func(directory string) cache.Digest {
+		t.Helper()
+		value, err := lspLayoutDirectoryDigest(
+			directory,
+			"",
+			&packagelayout.PackageDescent{},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	base := digest(directory)
 	for _, name := range
 		[]string{
 			".idea/",
@@ -5004,21 +5030,109 @@ func TestLSPLayoutDirectoryDigestIgnoresWhatTheRuleIgnores(t *testing.T) {
 			writeChangedCLIFile(t, path, "package a\n")
 		}
 	}
-	if got := lspLayoutDirectoryDigest(directory); got != base {
+	if got := digest(directory); got != base {
 		t.Fatal("ignored entries changed the digest")
 	}
 	writeChangedCLIFile(t, filepath.Join(directory, "a.go"), "package a\n")
-	withGo := lspLayoutDirectoryDigest(directory)
+	withGo := digest(directory)
 	if withGo == base {
 		t.Fatal("a Go file did not change the digest")
 	}
 	if err := os.Mkdir(filepath.Join(directory, "model"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if lspLayoutDirectoryDigest(directory) == withGo {
+	if digest(directory) == withGo {
 		t.Fatal("a subdirectory did not change the digest")
 	}
-	if lspLayoutDirectoryDigest(filepath.Join(directory, "missing")) != (cache.Digest{}) {
-		t.Fatal("an unlistable directory did not get the zero digest")
+	if _, err := lspLayoutDirectoryDigest(
+		filepath.Join(directory, "missing"),
+		"",
+		&packagelayout.PackageDescent{},
+	);
+		err == nil {
+		t.Fatal("an unlistable directory did not return an error")
+	}
+}
+
+// TestLSPLayoutDirectoryDigestWalksOnlyEarlierSiblings covers the subset of
+// siblings the descent reads: a change below a later sibling, or a later
+// sibling that cannot be listed, leaves the digest alone, while the same
+// change below an earlier sibling changes it.
+func TestLSPLayoutDirectoryDigestWalksOnlyEarlierSiblings(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	for _, name := range []string{"aaa", "bbb", "zzz"} {
+		if err := os.Mkdir(filepath.Join(directory, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	digest := func() cache.Digest {
+		t.Helper()
+		value, err := lspLayoutDirectoryDigest(
+			directory,
+			"bbb",
+			&packagelayout.PackageDescent{},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	base := digest()
+	writeChangedCLIFile(t, filepath.Join(directory, "zzz", "zzz.go"), "package zzz\n")
+	if digest() != base {
+		t.Fatal("a later sibling's package changed the digest")
+	}
+	unreadable := filepath.Join(directory, "zzz", "deep")
+	if err := os.Mkdir(unreadable, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			_ = os.Chmod(unreadable, 0o755)
+		},
+	)
+	if digest() != base {
+		t.Fatal("an unreadable later sibling changed the digest")
+	}
+	writeChangedCLIFile(t, filepath.Join(directory, "aaa", "aaa.go"), "package aaa\n")
+	if digest() == base {
+		t.Fatal("an earlier sibling's package did not change the digest")
+	}
+}
+
+// TestLSPWorkspaceFilesystemIsNotCurrentAfterAStoredZeroAncestor covers an
+// ancestor whose listing failed when the package was cached: the entry
+// stays stale while the listing fails, and once it succeeds no listing
+// matches the stored zero digest, so a sibling change reruns the package.
+func TestLSPWorkspaceFilesystemIsNotCurrentAfterAStoredZeroAncestor(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	packageDirectory := filepath.Join(root, "orders", "bbb")
+	if err := os.MkdirAll(packageDirectory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	orders := filepath.Join(root, "orders")
+	entry := lspWorkspacePackageEntry{ancestorDirectories: map[string]cache.Digest{orders: {}}}
+	earlier := filepath.Join(orders, "aaa")
+	if err := os.Mkdir(earlier, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			_ = os.Chmod(earlier, 0o755)
+		},
+	)
+	if lspWorkspaceFilesystemCurrent(entry, packageDirectory, &packagelayout.PackageDescent{}) {
+		t.Fatal("an ancestor that still cannot be listed counted as current")
+	}
+	if err := os.Chmod(earlier, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeChangedCLIFile(t, filepath.Join(earlier, "aaa.go"), "package aaa\n")
+	if lspWorkspaceFilesystemCurrent(entry, packageDirectory, &packagelayout.PackageDescent{}) {
+		t.Fatal("a stored zero digest matched a sibling change")
 	}
 }

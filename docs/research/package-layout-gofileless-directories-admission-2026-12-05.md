@@ -63,13 +63,16 @@ below it reports for it.
 
 ## Deliberate Boundaries
 
-- **A dead-end descent reports nothing.** The descent ends without a package
-  when, at any depth, the first subdirectory holds no buildable Go file and
-  no subdirectory, such as an empty or test-only directory, or is the root
-  of another module. Choosing a later subdirectory would need the listings
-  of whole sibling subtrees in the cache identity. In the monorepo the only
-  matching directory that reports nothing this way,
-  `location/internal/architecture`, is itself empty.
+- **A dead-end descent reports nothing.** Subdirectories that lead to no Go
+  file the go command would build at any depth, such as empty or test-only
+  ones, are passed over, so the descent ends without a package only when it
+  reaches the root of another module, or a directory whose only Go files the
+  build excludes. In the monorepo no matching directory reports nothing this
+  way.
+- **Vendor directories count.** A `vendor` directory that holds packages
+  leads to a Go file like any other subdirectory, though module-mode `./...`
+  excludes it, so a descent can end in a vendored package that is never
+  analyzed, and then nothing is checked.
 - **A Go file the build excludes still counts as a Go file.** The anchor is
   found from directory listings, so a directory whose only Go files are
   excluded by build constraints stops the descent without being a package.
@@ -123,8 +126,13 @@ as `rate/internal/rate/adjustment`. `forex`, `location`, `postal` and
 adoption cost, not defects.
 
 Each package costs one directory listing per matching ancestor and
-directory between them, and the editor lists each cached package's
-ancestors once per analysis batch.
+directory between them, plus a walk of the subtrees of each earlier sibling
+on the way down, memoized per analysis run, so a subtree passed over by many
+packages is walked once. The editor records, for each cached package's
+ancestors, the subdirectory names, whether each sibling before the one on
+the way down leads to a Go file, and whether the ancestor holds one; it
+walks only those earlier siblings, with one memo per pass over the cached
+packages, and treats an ancestor it cannot list as changed.
 
 ## Compatibility
 
@@ -147,7 +155,9 @@ command would build at any depth and takes the first one that does. Within
 one analysis run, which constructs its own analyzer, which directories lead
 to such a file is memoized by absolute path, so subtrees passed over by many
 packages are walked once. A subdirectory that cannot be listed fails the
-analysis. The editor's ancestor digest records, for each subdirectory,
-whether it leads to such a file, so a Go file appearing in or disappearing
-from an earlier sibling reruns the cached package that reports for the
-ancestor.
+analysis. The editor's ancestor digest records, for each subdirectory before
+the one on the way down, whether it leads to such a file, so a Go file
+appearing in or disappearing from an earlier sibling reruns the cached
+package that reports for the ancestor. Later siblings are never read by the
+descent, so they are not walked, and an ancestor that cannot be listed
+keeps the cached package stale until it can.

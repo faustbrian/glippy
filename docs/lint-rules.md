@@ -1000,7 +1000,9 @@ None.
 - A matching directory without Go files is checked through the first subdirectory that holds, at any
   depth, a Go file the go command would build. Build constraints and nested module roots are not
   considered, so the descent can still end in a directory whose only Go files the build excludes or
-  that is another module's root, and then nothing is checked.
+  that is another module's root, and then nothing is checked. A vendor directory counts like any
+  other, though module-mode ./... excludes it, so the descent can end in a vendored package that is
+  not analyzed.
 - For a matching directory without Go files, only ancestors inside the analyzed package's module are
   checked, and the finding moves to another file when an earlier subdirectory gains or loses a Go
   file the go command would build, at any depth, so a baseline entry for it goes stale.

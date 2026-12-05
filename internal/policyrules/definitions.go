@@ -299,7 +299,9 @@ var definitions = []definition{
 				"holds, at any depth, a Go file the go command would build. Build constraints and nested " +
 				"module roots are not considered, so the descent can still end in a directory " +
 				"whose only Go files the build excludes or that is another module's root, and " +
-				"then nothing is checked.",
+				"then nothing is checked. A vendor directory counts like any other, though " +
+				"module-mode ./... excludes it, so the descent can end in a vendored package that " +
+				"is not analyzed.",
 			"For a matching directory without Go files, only ancestors inside the analyzed " +
 				"package's module are checked, and the finding moves to another file when an " +
 				"earlier subdirectory gains or loses a Go file the go command would build, at any " +
