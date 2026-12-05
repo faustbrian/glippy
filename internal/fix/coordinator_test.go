@@ -1570,6 +1570,79 @@ func roll() int {
 	}
 }
 
+func TestCoordinateKeepsAnAssumedImportWhenAQualifierMayBeItsRealName(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		input string
+		use string
+	}{
+		"another assumed import's name": {
+			use: "v5.Offset",
+			input: `package sample
+
+import (
+	"example.com/tools/git"
+	"github.com/go-git/go-git/v5"
+)
+
+func open() any {
+	return v5.Offset + git.PlainOpen(".")
+}
+`,
+		},
+		"a predeclared name": {
+			use: "v2.Offset",
+			input: `package sample
+
+import "example.com/max/v2"
+
+func largest() int {
+	return v2.Offset + max.Of(1, 2)
+}
+`,
+		},
+	}
+	for name, test := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				result := coordinateRemoval(t, test.input, test.use, fixOptions())
+				if len(result.ImportChanges) != 0 {
+					t.Fatalf(
+						"Coordinate() = %#v, bytes %q",
+						result.ImportChanges,
+						result.Bytes,
+					)
+				}
+			},
+		)
+	}
+}
+
+func TestCoordinatePrunesAStandardLibraryImportBesideAnUnresolvedQualifier(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "strings"
+
+func value(text string) string {
+	return prefix.Value + strings.TrimSpace(text)
+}
+`
+	result := coordinateRemoval(t, input, "strings.TrimSpace(text)", fixOptions())
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportRemove, Path: "strings", Name: "strings"},
+	}
+	if !reflect.DeepEqual(result.ImportChanges, want) ||
+		bytes.Contains(result.Bytes, []byte(`"strings"`)) {
+		t.Fatalf("Coordinate() = %#v, bytes %q", result.ImportChanges, result.Bytes)
+	}
+}
+
 func TestCoordinateKeepsAnUnrecordedImportBesideALocalOfItsName(t *testing.T) {
 	t.Parallel()
 
@@ -1643,6 +1716,32 @@ func keep() any {
 			"Coordinate() of the last use = %#v, bytes %q",
 			pruned.ImportChanges,
 			pruned.Bytes,
+		)
+	}
+	beside := `package sample
+
+import (
+	"fmt"
+
+	"k8s.io/api/core/v1"
+)
+
+func pod() any {
+	return v1.Pod{}
+}
+
+func keep() string {
+	return fmt.Sprint(1)
+}
+`
+	besideStandard := coordinateRemoval(t, beside, "v1.Pod{}", fixOptions())
+	if !reflect.DeepEqual(besideStandard.ImportChanges, want) ||
+		bytes.Contains(besideStandard.Bytes, []byte("core/v1")) ||
+		!bytes.Contains(besideStandard.Bytes, []byte(`"fmt"`)) {
+		t.Fatalf(
+			"Coordinate() beside fmt.Sprint = %#v, bytes %q",
+			besideStandard.ImportChanges,
+			besideStandard.Bytes,
 		)
 	}
 }

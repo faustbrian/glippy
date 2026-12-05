@@ -292,17 +292,44 @@ func rawImportBinding(
 
 // importNames maps an import path to the name of the package it imports,
 // as the typed package records it. Without an entry, an unnamed import is
-// taken to bind the last element of its path, and only that binding is
-// trusted.
+// taken to bind the last element of its path, which is certain only for a
+// standard library path.
 type importNames map[string]string
 
-// name returns the name an unnamed import of path binds, and whether the
-// typed package recorded it.
+// name returns the name an unnamed import of path binds, and whether it is
+// certain: recorded by the typed package, or a standard library path.
 func (n importNames) name(path string) (string, bool) {
 	if name, found := n[path]; found {
 		return name, true
 	}
-	return pathpkg.Base(path), false
+	return pathpkg.Base(path), standardLibraryName(path)
+}
+
+// standardLibraryName reports whether an unnamed import of path certainly
+// binds the path's last element: a standard library path, whose first
+// element has no dot, whose last element is not a major version such as
+// v2. Standard library package names equal their last path element.
+func standardLibraryName(path string) bool {
+	first, _, _ := strings.Cut(path, "/")
+	if strings.Contains(first, ".") {
+		return false
+	}
+	return !majorVersionElement(pathpkg.Base(path))
+}
+
+// majorVersionElement reports whether element has the form v followed by
+// digits.
+func majorVersionElement(element string) bool {
+	digits, found := strings.CutPrefix(element, "v")
+	if !found || digits == "" {
+		return false
+	}
+	for _, character := range digits {
+		if character < '0' || character > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func validateImportRequirement(requirement rules.ImportRequirement) error {
@@ -701,7 +728,10 @@ func selectorNames(syntax *ast.File) map[string][]*ast.Ident {
 // resolves, for example a package-level name declared in another file, a
 // qualifier inside the type arguments of an unknown generic type, or the
 // real name of an import whose name was assumed wrongly, stays a use of a
-// candidate with its name and makes the file's qualifiers unresolved.
+// candidate with its name and makes the file's qualifiers unresolved. So
+// does a qualifier that resolves to a predeclared name, which a real import
+// name such as max shadows, or to an import whose name was assumed, which
+// may be another import's real name.
 func editedImportUses(
 	fileSet *token.FileSet,
 	syntax *ast.File,
@@ -754,9 +784,25 @@ func editedImportUses(
 	}
 	unresolved := false
 	if uncertain {
+		assumed := make(map[types.Object]bool)
+		for _, specification := range syntax.Imports {
+			if certainBinding(specification, names) {
+				continue
+			}
+			object := info.Implicits[specification]
+			if specification.Name != nil {
+				object = info.Defs[specification.Name]
+			}
+			if object != nil {
+				assumed[object] = true
+			}
+		}
 		for _, qualifiers := range selectors {
 			for _, qualifier := range qualifiers {
-				if object := info.Uses[qualifier]; object == nil {
+				object := info.Uses[qualifier]
+				if object == nil ||
+					object.Parent() == types.Universe ||
+					assumed[object] {
 					unresolved = true
 				}
 			}

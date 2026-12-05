@@ -133,11 +133,14 @@ sorting, merging, renaming, or otherwise organizing existing imports.
 Import coordination MUST NOT remove blank imports, dot imports, cgo imports,
 pre-existing unused imports, two imports that bind the same name, or one
 import from multiple specifications sharing a physical line. An import's name
-is known when the import writes it or typed analysis recorded the imported
-package's name. Without either, the coordinator assumes the path's last
-element and MUST NOT remove the import while any selector qualifier in the
-fixed file stays unresolved against that assumption, because the qualifier
-may be the import's real name. It MAY remove the complete declaration when
+is known when the import writes it, typed analysis recorded the imported
+package's name, or the path is a standard library path, whose first element
+has no dot and whose last element is not a major version such as `v2`.
+Otherwise the coordinator assumes the path's last element and MUST NOT
+remove the import while any selector qualifier in the fixed file stays
+unresolved against that assumption, resolves to a predeclared name, or
+resolves to another import whose name is assumed, because the qualifier may
+be the import's real name. It MAY remove the complete declaration when
 every import in that declaration became unused. A withheld cleanup therefore remains visible through final
 validation instead of broadening into general import organization.
 
