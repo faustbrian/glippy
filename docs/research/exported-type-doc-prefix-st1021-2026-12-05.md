@@ -49,12 +49,13 @@ include-main = true
 ```
 
 One difference remains. ST1021 needs an ASCII space after the name, while
-the rule accepts any whitespace or punctuation, the end of the comment, or a
-line break. So `// Client`, `// Client.`, `// Client's options`,
-`// Client, the ...`, `// Client_v2 is ...`, and `// A Client.` pass here but
+the rule accepts any whitespace, punctuation other than an underscore, the
+end of the comment, or a line break. So `// Client`, `// Client.`,
+`// Client's options`, `// Client, the ...`, and `// A Client.` pass here but
 are reported by Staticcheck. Making the check stricter would change the
-rule's default findings, so the difference is documented instead. Accepting
-`_` after the name is a defect of its own, DEVELOP-6558.
+rule's default findings, so the difference is documented instead. An
+underscore after the name continues the identifier, so `// Client_v2 is ...`
+is reported, as in Staticcheck (DEVELOP-6558).
 
 The prefix check then still applies to exported functions, methods,
 constants, and variables. That is close to Staticcheck's ST1020 and ST1022,

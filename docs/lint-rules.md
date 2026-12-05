@@ -4360,8 +4360,9 @@ exported struct-field and interface-method coverage. It can also require declara
 comments to begin with the documented name, following established Go documentation conventions. With
 require-documentation disabled it checks only that existing documentation begins with the name. For
 exported types, which may start with A, An, or The, that covers Staticcheck's ST1021, except that
-any whitespace or punctuation may follow the name where ST1021 needs a space; the same check applies
-to functions, methods, constants, variables, and, unless include-members is disabled, members.
+any whitespace or punctuation other than an underscore may follow the name where ST1021 needs a
+space; the same check applies to functions, methods, constants, variables, and, unless
+include-members is disabled, members.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -15569,6 +15570,13 @@ None.
   print, and scan APIs are excluded to keep pedantic noise bounded.
 - Calls with arguments, dynamic formats, and percent escapes are excluded.
 - The suggestion is withheld when replacing the call would remove a comment.
+- The format is a constant while the call is not, so the suggestion is offered only where a constant
+  string behaves like the call's result: an assigned or declared value, a return result, a send
+  value, an argument to a function call other than a built-in or a conversion, or a composite
+  literal element value. Elsewhere, such as a switch case, a map key, an indexed operand, or an
+  argument to len, the call is reported without a fix.
+- A call through a dot import of fmt is reported without a fix, because the fix coordinator does not
+  remove a dot import the fix could leave unused.
 - When the accepted fix makes its qualified fmt import unused, the fix coordinator removes only that
   fix-owned import; unrelated import organization remains out of scope.
 
