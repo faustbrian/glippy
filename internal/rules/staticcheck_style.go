@@ -6,6 +6,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -38,6 +39,10 @@ func NewErrorNotLastResultRule() Rule {
 func NewDurationUnitSuffixRule() Rule {
 	return durationUnitSuffixRule{}
 }
+
+// defaultAllowedHTTPStatusCodes is Staticcheck's default
+// http_status_code_whitelist.
+var defaultAllowedHTTPStatusCodes = []string{"200", "400", "404", "500"}
 
 // NewHTTPStatusLiteralRule constructs the rule for numeric HTTP status codes
 // passed to net/http helpers.
@@ -339,7 +344,7 @@ func (httpStatusLiteralRule) Metadata() Metadata {
 		RequireTypes,
 		[]NodeKind{NodeCallExpr},
 		[]string{
-			"The well-known codes 200, 400, 404, and 500 are not reported, matching Staticcheck's default allow list; the list is not configurable.",
+			"Codes in allowed-codes are not reported; the default, 200, 400, 404, and 500, matches Staticcheck's default http_status_code_whitelist.",
 			"Only an integer literal, optionally behind a unary plus, written directly as the status argument is reported, and only for codes that have a net/http constant.",
 		},
 		Example{
@@ -348,6 +353,15 @@ func (httpStatusLiteralRule) Metadata() Metadata {
 			Correct: "http.Error(w, \"invalid input\", http.StatusUnprocessableEntity)",
 		},
 	)
+	allowedCodesDefault := StringsOption(slices.Clone(defaultAllowedHTTPStatusCodes))
+	metadata.Options = []OptionMetadata{
+		{
+			Name: "allowed-codes",
+			Summary: "decimal status codes that may be written as numbers, like Staticcheck's http_status_code_whitelist",
+			Kind: OptionStrings,
+			Default: &allowedCodesDefault,
+		},
+	}
 	metadata.Fixes = []FixMetadata{
 		{
 			Name: useHTTPStatusConstantFix,
@@ -383,9 +397,21 @@ func (httpStatusLiteralRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	if !ok || literal.Kind != token.INT {
 		return nil, nil
 	}
+	allowed, found := ctx.StringsOption("allowed-codes")
+	if !found {
+		return nil, fmt.Errorf("http-status-literal requires the allowed-codes option")
+	}
+	for _, entry := range allowed {
+		if _, err := strconv.ParseInt(entry, 10, 64); err != nil {
+			return nil, fmt.Errorf(
+				"http-status-literal allowed-codes entry %q is not a decimal status code",
+				entry,
+			)
+		}
+	}
 	code, exact := constant.Int64Val(ctx.Info().Types[argument].Value)
 	name, known := httpStatusNames[code]
-	if !exact || !known || code == 200 || code == 400 || code == 404 || code == 500 {
+	if !exact || !known || slices.Contains(allowed, strconv.FormatInt(code, 10)) {
 		return nil, nil
 	}
 	range_, err := ctx.Range(argument)
