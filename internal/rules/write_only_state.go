@@ -375,11 +375,20 @@ func (s *writeOnlyAnalysis) collectReads(file *ast.File) {
 				}
 			case *ast.ValueSpec:
 				if value.Type != nil {
-					for _, initializer := range value.Values {
-						s.interfaceRead(
-							s.info.TypeOf(value.Type),
-							initializer,
-						)
+					declared := s.info.TypeOf(value.Type)
+					if tuple, ok := s.multiValue(value.Values); ok {
+						// Each value of a multi-value call converts to the
+						// declared type on its own.
+						for element := range tuple.Variables() {
+							s.interfaceElementRead(
+								declared,
+								element.Type(),
+							)
+						}
+					} else {
+						for _, initializer := range value.Values {
+							s.interfaceRead(declared, initializer)
+						}
 					}
 				}
 			case *ast.IndexExpr:
@@ -462,21 +471,51 @@ func (s *writeOnlyAnalysis) callReads(call *ast.CallExpr) {
 	if !ok {
 		return
 	}
-	for index, argument := range call.Args {
-		var parameter types.Type
-		switch {
-		case signature.Variadic() && index >= signature.Params().Len() - 1:
-			last := signature.Params().At(signature.Params().Len() - 1).Type()
-			if call.Ellipsis.IsValid() {
-				parameter = last
-			} else if slice, ok := last.(*types.Slice); ok {
-				parameter = slice.Elem()
-			}
-		case index < signature.Params().Len():
-			parameter = signature.Params().At(index).Type()
+	if tuple, ok := s.multiValue(call.Args); ok {
+		// A multi-value call spread into parameters converts each value to
+		// its own parameter.
+		for index := range tuple.Len() {
+			s.interfaceElementRead(
+				callParameter(signature, index, false),
+				tuple.At(index).Type(),
+			)
 		}
-		s.interfaceRead(parameter, argument)
+		return
 	}
+	for index, argument := range call.Args {
+		s.interfaceRead(callParameter(signature, index, call.Ellipsis.IsValid()), argument)
+	}
+}
+
+// multiValue returns the result types of a single multi-value call that
+// supplies every value of an argument or initializer list.
+func (s *writeOnlyAnalysis) multiValue(values []ast.Expr) (*types.Tuple, bool) {
+	if len(values) != 1 {
+		return nil, false
+	}
+	tuple, ok := s.info.TypeOf(values[0]).(*types.Tuple)
+	return tuple, ok
+}
+
+// callParameter returns the type the argument at index converts to: the
+// element type past the last fixed parameter of a variadic call, or the
+// slice itself when the call spreads one with an ellipsis.
+func callParameter(signature *types.Signature, index int, ellipsis bool) types.Type {
+	parameters := signature.Params()
+	switch {
+	case signature.Variadic() && index >= parameters.Len() - 1:
+		last := parameters.At(parameters.Len() - 1).Type()
+		if ellipsis {
+			return last
+		}
+		if slice, ok := last.(*types.Slice); ok {
+			return slice.Elem()
+		}
+		return nil
+	case index < parameters.Len():
+		return parameters.At(index).Type()
+	}
+	return nil
 }
 
 // literalReads handles interface-typed elements of composite literals.
@@ -564,8 +603,7 @@ func (s *writeOnlyAnalysis) interfaceRead(target types.Type, value ast.Expr) {
 	if target == nil || value == nil {
 		return
 	}
-	// A multi-value call spread into parameters converts each value.
-	if _, tuple := s.info.TypeOf(value).(*types.Tuple); !tuple && !types.IsInterface(target) {
+	if !types.IsInterface(target) {
 		return
 	}
 	s.readAllFields(s.info.TypeOf(value))
@@ -584,12 +622,8 @@ func (s *writeOnlyAnalysis) readAllFields(type_ types.Type) {
 		return
 	}
 	s.reflected[type_] = true
-	if tuple, ok := type_.(*types.Tuple); ok {
-		for variable := range tuple.Variables() {
-			s.readAllFields(variable.Type())
-		}
-		return
-	}
+	// Callers split multi-value results per position, so a tuple never
+	// reaches this point in well-typed code.
 	switch value := type_.Underlying().(type) {
 	case *types.Pointer:
 		s.readAllFields(value.Elem())
