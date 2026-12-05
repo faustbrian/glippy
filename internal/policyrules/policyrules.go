@@ -40,6 +40,9 @@ type definition struct {
 	// native marks a rule written for Glippy rather than ported from
 	// go-analysis.
 	native bool
+	// compiledSyntax marks an analyzer that builds its own SSA program from
+	// the pass and so needs every compiled file, including cgo output.
+	compiledSyntax bool
 }
 
 // commonLimitations apply to every policy rule because they are properties of
@@ -65,6 +68,7 @@ func Rules() ([]rules.Rule, error) {
 			analysis.AnalyzerAdapterOptions{
 				Metadata: current.metadata(),
 				ReadOnlyAudited: true,
+				CompiledSyntax: current.compiledSyntax,
 			},
 		)
 		if err != nil {

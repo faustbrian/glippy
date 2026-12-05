@@ -473,8 +473,15 @@ func (r *packageAnalyzerRule) runPackage(
 	// hold every compiled file, including cgo-processed ones, as the
 	// go/analysis checker provides. Their diagnostics outside the owned
 	// editable files are dropped below.
+	compiledOnly := make(map[string]struct{})
 	if r.compiledSyntax {
 		syntax = slices.Clone(pkg.Syntax)
+		for _, file := range pkg.Syntax {
+			path := pkg.Fset.PositionFor(file.Pos(), false).Filename
+			if _, editable := byPath[path]; !editable {
+				compiledOnly[path] = struct{}{}
+			}
+		}
 	}
 	if len(r.steps) == 0 {
 		return nil, fmt.Errorf("adapted package has no analyzer execution plan")
@@ -622,11 +629,9 @@ func (r *packageAnalyzerRule) runPackage(
 
 	diagnostics := make([]rules.Diagnostic, 0, len(upstream))
 	for _, diagnostic := range upstream {
-		if r.compiledSyntax {
-			position := pkg.Fset.PositionFor(diagnostic.Pos, false)
-			if _, editable := byPath[filepath.Clean(position.Filename)]; !editable {
-				continue
-			}
+		position := pkg.Fset.PositionFor(diagnostic.Pos, false)
+		if _, compiled := compiledOnly[position.Filename]; compiled {
+			continue
 		}
 		file, finding, err := r.packageFinding(pkg.Fset, byPath, diagnostic)
 		if err != nil {

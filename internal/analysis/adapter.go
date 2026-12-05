@@ -38,6 +38,11 @@ type AnalyzerAdapterOptions struct {
 	ReadOnlyAudited bool
 	DependencyFactFilter *AnalyzerDependencyFactFilter
 	ExternalFactExecution *AnalyzerExternalFactExecution
+	// CompiledSyntax gives a policy analyzer every compiled file of a
+	// package, including cgo-processed ones, for an analyzer that builds its
+	// own SSA program from pass.Files. Its diagnostics in compiled files that
+	// are not owned editable files are dropped.
+	CompiledSyntax bool
 }
 
 // AnalyzerDependencyFactFilter proves from exact dependency source bytes that
@@ -97,8 +102,8 @@ type packageAnalyzerRule struct {
 	// set only for organization policy rules.
 	policyFactory PolicyAnalyzerFactory
 	// compiledSyntax gives the analyzer every compiled file of a package,
-	// including cgo-processed ones, and drops its diagnostics outside the
-	// owned editable files. Organization policy rules set it.
+	// including cgo-processed ones, and drops its diagnostics in compiled
+	// files that are not owned editable files.
 	compiledSyntax bool
 }
 

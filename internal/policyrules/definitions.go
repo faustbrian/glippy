@@ -40,6 +40,7 @@ import (
 var definitions = []definition{
 	{
 		rule: backenderror.Rule,
+		compiledSyntax: true,
 		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
 			var sources []backenderror.Flow
 			for _, source := range configured.BackendErrorSources {
@@ -84,6 +85,8 @@ var definitions = []definition{
 			"Tracing visits at most 256 values per returned error and stops silently beyond that.",
 			"Exported functions containing a defer statement, and errors read back through " +
 				"pointers, closures, or address-taken locals, are not traced.",
+			"With cgo enabled, code in files that import C is analyzed, but findings in those " +
+				"files are not reported.",
 		},
 	},
 	{
@@ -770,6 +773,7 @@ var definitions = []definition{
 	},
 	{
 		rule: floatamount.Rule,
+		compiledSyntax: true,
 		construct: fresh(floatamount.Analyzer),
 		owner: "platform-architecture",
 		documentation: "Two violations are reported. First, a call to a go-money root package function " +
@@ -794,6 +798,8 @@ var definitions = []definition{
 			"Local variables, unnamed parameters and results, maps, embedded fields, names ending in a " +
 				"currency code such as PriceUSD, integer amounts, and floats that never reach go-money are " +
 				"not reported.",
+			"With cgo enabled, code in files that import C is analyzed, but findings in those " +
+				"files are not reported.",
 		},
 	},
 	{

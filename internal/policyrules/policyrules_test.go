@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -955,20 +956,36 @@ func TestTransitiveDeniedModulesSeeBodyOnlyImports(t *testing.T) {
 	}
 }
 
-// TestPolicyRulesAnalyzeCgoPackages covers a package with a cgo file. Policy
-// analyzers that build SSA from their pass need every compiled file, or the
-// package's cgo variables have no SSA member and the analyzer panics.
+// TestPolicyRulesAnalyzeCgoPackages covers a package with a cgo file. The
+// policy analyzers that build SSA from their pass need every compiled file, or
+// the package's cgo variables have no SSA member and the analyzer panics.
+// Findings positioned in cgo output are not reported.
 func TestPolicyRulesAnalyzeCgoPackages(t *testing.T) {
 	t.Parallel()
 
+	compiler, err := exec.Command("go", "env", "CC").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath(strings.Fields(string(compiler) + " cc")[0]); err != nil {
+		t.Skipf("cgo needs a C compiler: %v", err)
+	}
 	root := t.TempDir()
 	for name, contents := range
 		map[string]string{
-			"go.mod": "module example.com/cg\n\ngo 1.26.0\n",
-			"svc/a.go": "package svc\n\nfunc Fetch() error { return nil }\n\n" +
+			"go.mod": "module example.com/cg\n\ngo 1.26.0\n\n" +
+				"require github.com/faustbrian/go-money/v3 v3.0.0\n\n" +
+				"replace github.com/faustbrian/go-money/v3 => ./money\n",
+			"money/go.mod": "module github.com/faustbrian/go-money/v3\n\ngo 1.26.0\n",
+			"money/money.go": "package money\n\nfunc Parse(string) (int, error) { return 0, nil }\n",
+			"svc/a.go": "package svc\n\nimport \"github.com/faustbrian/go-money/v3\"\n\n" +
+				"type Invoice struct{ Amount float64 }\n\n" +
+				"func Fetch() error { _, err := money.Parse(\"1\"); return err }\n\n" +
 				"func Load() error { return Fetch() }\n",
 			"svc/c.go": "package svc\n\n/*\nstatic int one(void) { return 1; }\n*/\n" +
-				"import \"C\"\n\nvar Y = C.one()\n",
+				"import \"C\"\n\nvar Y = C.one()\n\n" +
+				"type Refund struct{ Amount float64 }\n\n" +
+				"func LoadC() error { return Fetch() }\n",
 		} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o700); err != nil {
 			t.Fatal(err)
@@ -985,6 +1002,7 @@ func TestPolicyRulesAnalyzeCgoPackages(t *testing.T) {
 			Presets: []rules.Preset{},
 			Overrides: map[string]rules.Severity{
 				"api/backend-error-boundary": rules.SeverityWarn,
+				"money/no-float-amount": rules.SeverityWarn,
 			},
 			Policy: policy.Policy{
 				BackendErrorBoundaries: []string{"example.com/cg/svc"},
@@ -995,28 +1013,25 @@ func TestPolicyRulesAnalyzeCgoPackages(t *testing.T) {
 		},
 		analysis.PackageLoadOptions{
 			Dir: root,
-			Patterns: []string{"./..."},
+			Patterns: []string{"./svc"},
 			ModuleMode: analysis.ModuleReadonly,
-			Env: append(os.Environ(), "CGO_ENABLED=1"),
+			Env: append(os.Environ(), "CGO_ENABLED=1", "GOENV=off"),
 		},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var messages []string
+	var reported []string
 	for _, file := range result.Files {
 		for _, diagnostic := range file.Diagnostics {
-			messages = append(
-				messages,
-				filepath.Base(file.Path) + ": " + diagnostic.Message,
+			reported = append(
+				reported,
+				filepath.Base(file.Path) + ": " + diagnostic.RuleID,
 			)
 		}
 	}
-	want := []string{
-		"a.go: api/backend-error-boundary: example.com/cg/svc.Fetch result 1 " +
-			"crosses exported boundary example.com/cg/svc.Load",
-	}
-	if !slices.Equal(messages, want) {
-		t.Fatalf("cgo package messages = %q, want %q", messages, want)
+	want := []string{"a.go: money/no-float-amount", "a.go: api/backend-error-boundary"}
+	if !slices.Equal(reported, want) {
+		t.Fatalf("cgo package findings = %q, want %q", reported, want)
 	}
 }
