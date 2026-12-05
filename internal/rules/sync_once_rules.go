@@ -12,6 +12,8 @@ type panickingSyncOnceRule struct{}
 
 type onceCachedErrorRule struct{}
 
+type onceCachedContextErrorRule struct{}
+
 // NewPanickingSyncOnceRule constructs the rule for sync.Once functions that
 // can panic.
 func NewPanickingSyncOnceRule() Rule {
@@ -24,11 +26,19 @@ func NewOnceCachedErrorRule() Rule {
 	return onceCachedErrorRule{}
 }
 
+// NewOnceCachedContextErrorRule constructs the rule for sync.Once functions
+// that keep the first caller's context error for every later caller.
+func NewOnceCachedContextErrorRule() Rule {
+	return onceCachedContextErrorRule{}
+}
+
+const syncOnceRetryExample = "var (\n\tclientMu sync.Mutex\n\tclient   *Client\n)\n\nfunc Connect() (*Client, error) {\n\tclientMu.Lock()\n\tdefer clientMu.Unlock()\n\tif client != nil {\n\t\treturn client, nil\n\t}\n\tconnected, err := dial(address)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tclient = connected\n\treturn client, nil\n}"
+
 func (panickingSyncOnceRule) Metadata() Metadata {
 	return Metadata{
 		ID: "panicking-sync-once",
 		Summary: "detects sync.Once functions that can panic",
-		Documentation: "sync.Once.Do marks the Once done even when its function panics. After a panic during initialization every later caller skips the function and sees whatever half-built state it left, and the panic is never repeated, so the failure surfaces far from its cause. sync.OnceFunc, sync.OnceValue and sync.OnceValues repeat the panic on every call instead, and returning an error from initialization makes the failure explicit. This restriction rule reports explicit panic calls, and calls of Must-style functions with a non-constant argument, inside a function literal passed to sync.Once.Do.",
+		Documentation: "sync.Once.Do marks the Once done even when its function panics. After a panic during initialization every later caller skips the function and sees whatever half-built state it left, and the panic is never repeated, so the failure surfaces far from its cause. sync.OnceFunc, sync.OnceValue and sync.OnceValues repeat the panic on every call instead, and returning an error from initialization makes the failure explicit. This restriction rule reports explicit panic calls and calls of Must functions inside a function literal passed to sync.Once.Do.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -37,12 +47,13 @@ func (panickingSyncOnceRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
 			"Only function literals passed directly to sync.Once.Do are inspected; a named function or method value is not followed.",
-			"Only explicit panic calls and calls of functions whose name starts with Must are recognized; other callees that can panic, index or nil dereference panics, and panics in nested function literals are not.",
-			"A Must call whose arguments are all constants, such as regexp.MustCompile with a literal pattern, is not reported, because it either always or never panics and tests find it.",
+			"Only explicit panic calls and calls of Must functions are recognized, following undocumented-must-call: Must alone or Must followed by an uppercase letter, digit or underscore; other callees that can panic, index or nil dereference panics, and panics in nested function literals are not.",
+			"A Must function, not a method, called only with constant arguments, such as regexp.MustCompile with a literal pattern, is not reported, because it either always or never panics and tests find it; neither is a testing helper that takes a testing value first.",
+			"Calls after a top-level deferred recover in the literal are not reported, because the panic stays inside the function.",
 		},
 		Examples: []Example{
 			{
-				Title: "Make initialization failure explicit",
+				Title: "Return initialization failures instead of panicking",
 				Incorrect: "once.Do(func() {\n\tconfig = template.Must(template.ParseFiles(path))\n})",
 				Correct: "loadConfig := sync.OnceValues(func() (*template.Template, error) {\n\treturn template.ParseFiles(path)\n})",
 			},
@@ -50,29 +61,66 @@ func (panickingSyncOnceRule) Metadata() Metadata {
 	}
 }
 
+func onceCachedLimitations(narrow bool) []string {
+	limitations := []string{
+		"Only function literals passed directly to sync.Once.Do are inspected; a named function or method value is not followed, and sync.OnceValue and sync.OnceValues are out of scope because their cached error is explicit.",
+		"Only initialization is reported: one call whose results are stored in an error variable and in at least one other variable or field. A finalization such as a Close that keeps only its error, which callers are meant to see again, is not reported.",
+		"The error variable must outlive the function that calls Do and live at least as long as the Once value's root, as a package variable or one captured from an outer function, and be read outside the literal in the same file; an error stored through a field or a pointer is not followed.",
+		"A file that resets the Once value, as in once = sync.Once{} or *o = sync.Once{}, retries after a failure, so its Do calls are not reported.",
+		"Test files are skipped, because a cached fixture error only affects the test run.",
+	}
+	if narrow {
+		return append(
+			limitations,
+			"Only a cached call with a context.Context argument is reported; once-cached-error covers the others.",
+		)
+	}
+	return append(
+		limitations,
+		"A cached call with a context.Context argument is reported by once-cached-context-error instead.",
+		"A failure that cannot be transient, such as parsing embedded data, is still reported when its error is cached this way, and needs a reasoned suppression.",
+	)
+}
+
 func (onceCachedErrorRule) Metadata() Metadata {
 	return Metadata{
 		ID: "once-cached-error",
 		Summary: "detects sync.Once functions that keep the first error for every caller",
-		Documentation: "A function passed to sync.Once.Do runs once, so an error it stores in a variable shared with later callers is kept forever. When the first call dials a server, loads credentials or fetches remote configuration and hits a transient failure, every later request returns that same error until the process restarts, although the code reads as if each caller tried. Use sync.OnceValues and decide explicitly whether a failure is cached, or retry the initialization while it has not succeeded.",
+		Documentation: "A function passed to sync.Once.Do runs once, so an error it stores in a variable shared with later callers is kept forever. When the first call dials a server, loads credentials or fetches remote configuration and hits a transient failure, every later request returns that same error until the process restarts, although the code reads as if each caller tried. Keep the value only after it succeeds, for example under a mutex, or retry while initialization has not succeeded.",
+		DefaultSeverity: SeverityWarn,
+		Presets: []Preset{PresetRestriction},
+		MinimumGoVersion: "1.25",
+		Requirement: RequireTypes,
+		NodeInterests: []NodeKind{NodeFile},
+		Categories: []Category{CategoryCorrectness, CategorySuspicious},
+		KnownLimitations: onceCachedLimitations(false),
+		Examples: []Example{
+			{
+				Title: "Don't cache a failed dial",
+				Incorrect: "once.Do(func() {\n\tclient, dialErr = dial(address)\n})\nreturn client, dialErr",
+				Correct: syncOnceRetryExample,
+			},
+		},
+	}
+}
+
+func (onceCachedContextErrorRule) Metadata() Metadata {
+	return Metadata{
+		ID: "once-cached-context-error",
+		Summary: "detects sync.Once functions that keep the first caller's context error for every caller",
+		Documentation: "A function passed to sync.Once.Do runs with the first caller's context. When it initializes a value from a call that takes that context and stores the call's error in a variable later callers read, the first caller's cancellation or deadline becomes every later caller's error: one canceled request breaks the value for the life of the process. Initialize with a context that is not the caller's, such as context.WithoutCancel, or keep the value only after it succeeds.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
-		KnownLimitations: []string{
-			"Only function literals passed directly to sync.Once.Do are inspected; a named function or method value is not followed.",
-			"Only initialization is reported: one call whose results are stored in an error variable and in at least one other variable or field. A finalization such as a Close that keeps only its error, which callers are meant to see again, is not reported.",
-			"The error variable must outlive the function that calls Do, as a package variable or one captured from an outer function, and be read outside the literal in the same file; an error stored through a field or a pointer is not followed.",
-			"Test files are skipped, because a cached fixture error only affects the test run.",
-			"A failure that cannot be transient, such as parsing embedded data, is still reported when its error is cached this way, and needs a reasoned suppression.",
-		},
+		KnownLimitations: onceCachedLimitations(true),
 		Examples: []Example{
 			{
-				Title: "Don't cache a failed dial",
-				Incorrect: "once.Do(func() {\n\tclient, dialErr = dial(address)\n})\nreturn client, dialErr",
-				Correct: "connect := sync.OnceValues(func() (*Client, error) {\n\treturn dial(address)\n})",
+				Title: "Don't cache the first caller's cancellation",
+				Incorrect: "once.Do(func() {\n\tclient, dialErr = dialContext(ctx, address)\n})\nreturn client, dialErr",
+				Correct: syncOnceRetryExample,
 			},
 		},
 	}
@@ -86,10 +134,10 @@ func (panickingSyncOnceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	info := ctx.Info()
 	findings := make([]Finding, 0)
 	for _, once := range syncOnceCalls(info, file) {
-		literal := once.literal
+		recovered := syncOnceRecoverAt(ctx, once.literal.Body)
 		var walkErr error
 		ast.Inspect(
-			literal.Body,
+			once.literal.Body,
 			func(node ast.Node) bool {
 				if walkErr != nil {
 					return false
@@ -98,7 +146,7 @@ func (panickingSyncOnceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 					return false
 				}
 				call, ok := node.(*ast.CallExpr)
-				if !ok {
+				if !ok || recovered.IsValid() && call.Pos() > recovered {
 					return true
 				}
 				name, panics := syncOncePanicCall(info, call)
@@ -132,17 +180,50 @@ func (panickingSyncOnceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	return findings, nil
 }
 
+// syncOnceRecoverAt returns the position of the first top-level deferred
+// recover in a literal's body, or token.NoPos.
+func syncOnceRecoverAt(ctx *TypesContext, body *ast.BlockStmt) token.Pos {
+	for _, statement := range body.List {
+		if deferred, ok := statement.(*ast.DeferStmt);
+			ok && deferRecovers(ctx, deferred.Call) {
+			return deferred.End()
+		}
+	}
+	return token.NoPos
+}
+
 func (onceCachedErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+	return onceCachedErrors(ctx, node, "once-cached-error", false)
+}
+
+func (onceCachedContextErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+	return onceCachedErrors(ctx, node, "once-cached-context-error", true)
+}
+
+// onceCachedErrors reports initialization errors cached by sync.Once.Do.
+// The context form reports only calls that take a context.Context; the other
+// form reports the rest.
+func onceCachedErrors(
+	ctx *TypesContext,
+	node ast.Node,
+	rule string,
+	contextual bool,
+) ([]Finding, error) {
 	file, ok := node.(*ast.File)
 	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("once-cached-error requires a file and type information")
+		return nil, fmt.Errorf("%s requires a file and type information", rule)
 	}
-	info := ctx.Info()
-	findings := make([]Finding, 0)
 	if strings.HasSuffix(ctx.File().Path(), "_test.go") {
 		return nil, nil
 	}
+	info := ctx.Info()
+	reset := syncOnceResets(info, file)
+	findings := make([]Finding, 0)
 	for _, once := range syncOnceCalls(info, file) {
+		root := syncOnceRoot(info, once.operand)
+		if key := syncOnceKey(info, once.operand); key != nil && reset[key] {
+			continue
+		}
 		literal := once.literal
 		cached := make(map[*types.Var]*ast.Ident)
 		order := make([]*types.Var, 0)
@@ -156,7 +237,8 @@ func (onceCachedErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 				if !ok || len(assign.Rhs) != 1 || len(assign.Lhs) < 2 {
 					return true
 				}
-				if _, call := ast.Unparen(assign.Rhs[0]).(*ast.CallExpr); !call {
+				call, ok := ast.Unparen(assign.Rhs[0]).(*ast.CallExpr)
+				if !ok || syncOnceTakesContext(info, call) != contextual {
 					return true
 				}
 				// An initialization stores a value beside its error; a
@@ -178,7 +260,9 @@ func (onceCachedErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 							continue
 						}
 						if syncOnceErrorType(variable.Type()) {
-							errorTarget, errorVariable = identifier, variable
+							if syncOnceOutlives(variable, root) {
+								errorTarget, errorVariable = identifier, variable
+							}
 						} else {
 							initializes = true
 						}
@@ -207,16 +291,19 @@ func (onceCachedErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 			if err != nil {
 				return nil, err
 			}
+			message := "%s keeps the first error from sync.Once.Do, so every later caller gets it even after a transient failure"
+			help := "keep the value only after it succeeds, for example under a mutex, or retry until initialization succeeds"
+			if contextual {
+				message = "%s keeps the first caller's error from sync.Once.Do, so that caller's cancellation or deadline becomes every later caller's error"
+				help = "initialize with a context that is not the caller's, such as context.WithoutCancel, or keep the value only after it succeeds"
+			}
 			findings = append(
 				findings,
 				Finding{
-					MessageKey: "once-cached-error",
-					Message: fmt.Sprintf(
-						"%s keeps the first error from sync.Once.Do, so every later caller gets it even after a transient failure",
-						variable.Name(),
-					),
+					MessageKey: rule,
+					Message: fmt.Sprintf(message, variable.Name()),
 					Range: range_,
-					Help: "use sync.OnceValues and decide explicitly whether a failure is cached, or retry until initialization succeeds",
+					Help: help,
 				},
 			)
 		}
@@ -224,10 +311,11 @@ func (onceCachedErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 	return findings, nil
 }
 
-// syncOnceCall is a function literal passed directly to sync.Once.Do and the
-// innermost function that makes the call.
+// syncOnceCall is a function literal passed directly to sync.Once.Do, the
+// Once operand, and the innermost function that makes the call.
 type syncOnceCall struct {
 	literal *ast.FuncLit
+	operand ast.Expr
 	enclosing ast.Node
 }
 
@@ -265,6 +353,9 @@ func syncOnceCalls(info *types.Info, file *ast.File) []syncOnceCall {
 					calls,
 					syncOnceCall{
 						literal: literal,
+						operand: ast.Unparen(
+							call.Fun,
+						).(*ast.SelectorExpr).X,
 						enclosing: functions[len(functions) - 1],
 					},
 				)
@@ -273,6 +364,98 @@ func syncOnceCalls(info *types.Info, file *ast.File) []syncOnceCall {
 		},
 	)
 	return calls
+}
+
+// syncOnceKey identifies a Once value by its variable or struct field,
+// looking through dereferences and parentheses.
+func syncOnceKey(info *types.Info, expression ast.Expr) types.Object {
+	switch value := ast.Unparen(expression).(type) {
+	case *ast.StarExpr:
+		return syncOnceKey(info, value.X)
+	case *ast.Ident:
+		return info.Uses[value]
+	case *ast.SelectorExpr:
+		if selection := info.Selections[value];
+			selection != nil && selection.Kind() == types.FieldVal {
+			return fieldOrigin(selection.Obj())
+		}
+	}
+	return nil
+}
+
+// syncOnceRoot returns the variable a Once operand is reached from, such as s
+// in s.once.
+func syncOnceRoot(info *types.Info, expression ast.Expr) *types.Var {
+	switch value := ast.Unparen(expression).(type) {
+	case *ast.StarExpr:
+		return syncOnceRoot(info, value.X)
+	case *ast.SelectorExpr:
+		return syncOnceRoot(info, value.X)
+	case *ast.Ident:
+		variable, _ := info.Uses[value].(*types.Var)
+		return variable
+	}
+	return nil
+}
+
+// syncOnceOutlives reports whether an error variable lives at least as long
+// as the Once value's root: a package variable always does, and a local one
+// must be declared in a scope that encloses the root's declaration.
+func syncOnceOutlives(variable, root *types.Var) bool {
+	if variable.Pkg() != nil && variable.Parent() == variable.Pkg().Scope() {
+		return true
+	}
+	if root == nil || root.Pkg() == nil || root.Parent() == root.Pkg().Scope() {
+		return false
+	}
+	return variable.Parent() != nil && variable.Parent().Contains(root.Pos())
+}
+
+// syncOnceResets returns the Once values a file assigns a new value to, such
+// as once = sync.Once{} or *o = sync.Once{}.
+func syncOnceResets(info *types.Info, file *ast.File) map[types.Object]bool {
+	reset := make(map[types.Object]bool)
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			assign, ok := node.(*ast.AssignStmt)
+			if !ok || assign.Tok == token.DEFINE {
+				return true
+			}
+			for _, target := range assign.Lhs {
+				if !syncOnceValue(info.TypeOf(target)) {
+					continue
+				}
+				if key := syncOnceKey(info, target); key != nil {
+					reset[key] = true
+				}
+			}
+			return true
+		},
+	)
+	return reset
+}
+
+func syncOnceValue(type_ types.Type) bool {
+	named, _ := types.Unalias(type_).(*types.Named)
+	return named != nil &&
+		named.Obj().Pkg() != nil &&
+		named.Obj().Pkg().Path() == "sync" &&
+		named.Obj().Name() == "Once"
+}
+
+// syncOnceTakesContext reports whether a call passes a context.Context.
+func syncOnceTakesContext(info *types.Info, call *ast.CallExpr) bool {
+	for _, argument := range call.Args {
+		named, _ := types.Unalias(info.TypeOf(argument)).(*types.Named)
+		if named != nil &&
+			named.Obj().Pkg() != nil &&
+			named.Obj().Pkg().Path() == "context" &&
+			named.Obj().Name() == "Context" {
+			return true
+		}
+	}
+	return false
 }
 
 // syncOnceDo reports whether a call is the Do method of sync.Once.
@@ -302,42 +485,23 @@ func syncOnceDo(info *types.Info, call *ast.CallExpr) bool {
 }
 
 // syncOncePanicCall reports whether a call is the builtin panic or a Must
-// function called with a non-constant argument, and names it.
+// function or method that may panic, and names it.
 func syncOncePanicCall(info *types.Info, call *ast.CallExpr) (string, bool) {
-	var identifier *ast.Ident
-	switch fun := ast.Unparen(call.Fun).(type) {
-	case *ast.Ident:
-		identifier = fun
-	case *ast.SelectorExpr:
-		identifier = fun.Sel
-	case *ast.IndexExpr:
-		if inner, ok := ast.Unparen(fun.X).(*ast.Ident); ok {
-			identifier = inner
-		} else if inner, ok := ast.Unparen(fun.X).(*ast.SelectorExpr); ok {
-			identifier = inner.Sel
+	if identifier, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
+		if builtin, ok := info.Uses[identifier].(*types.Builtin); ok {
+			return "panic", builtin.Name() == "panic"
 		}
 	}
-	if identifier == nil {
+	function := mustCallee(info, call)
+	if function == nil {
 		return "", false
 	}
-	switch object := info.Uses[identifier].(type) {
-	case *types.Builtin:
-		return "panic", object.Name() == "panic"
-	case *types.Func:
-		if !strings.HasPrefix(object.Name(), "Must") {
-			return "", false
-		}
-		for _, argument := range call.Args {
-			if tv, found := info.Types[argument]; !found || tv.Value == nil {
-				name := object.Name()
-				if object.Pkg() != nil {
-					name = object.Pkg().Name() + "." + name
-				}
-				return name, true
-			}
-		}
+	signature, _ := function.Type().(*types.Signature)
+	if signature != nil && signature.Recv() == nil && constantArguments(info, call) ||
+		testingHelperSignature(signature) {
+		return "", false
 	}
-	return "", false
+	return mustCalleeName(function), true
 }
 
 func syncOnceErrorType(type_ types.Type) bool {

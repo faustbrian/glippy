@@ -594,6 +594,14 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA4019 | `duplicate-build-constraint` | suspicious | admitted, see [record](research/duplicate-build-constraint-rule-admission-2026-12-05.md) |
 | SA9009 | `invalid-directive`, key `ineffectual-directive` | correctness | covered, see [record](research/ineffectual-directive-admission-2026-12-05.md) |
 
+## Scaling And Stability Queue
+
+| Ticket | Rule | Preset | State |
+| --- | --- | --- | --- |
+| DEVELOP-6621 | `panicking-sync-once` | restriction | admitted, see [record](research/panicking-sync-once-rule-admission-2026-12-05.md) |
+| DEVELOP-6621 | `once-cached-error` | restriction | admitted, see [record](research/once-cached-error-rule-admission-2026-12-05.md) |
+| DEVELOP-6621 | `once-cached-context-error` | suspicious | admitted, see [record](research/once-cached-context-error-rule-admission-2026-12-05.md) |
+
 ## Admission Evidence
 
 Before implementation, each candidate receives its own record under

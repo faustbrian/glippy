@@ -1,7 +1,9 @@
 package rulecatalog_test
 
 import (
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/rulecatalog"
@@ -192,7 +194,8 @@ func TestSyncOnceRulesMetadata(t *testing.T) {
 	for id, preset := range
 		map[string]rules.Preset{
 			"panicking-sync-once": rules.PresetRestriction,
-			"once-cached-error": rules.PresetSuspicious,
+			"once-cached-error": rules.PresetRestriction,
+			"once-cached-context-error": rules.PresetSuspicious,
 		} {
 		rule, found := registry.Lookup(id)
 		if !found {
@@ -204,6 +207,186 @@ func TestSyncOnceRulesMetadata(t *testing.T) {
 			metadata.DefaultSeverity != rules.SeverityWarn ||
 			len(metadata.Examples) != 1 {
 			t.Fatalf("%s metadata = %#v", id, metadata)
+		}
+	}
+}
+
+func TestPanickingSyncOnceFollowsMustConventionsAndRecovery(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"sync"
+	"testing"
+)
+
+type loader struct{}
+
+func (loader) MustLoad() int { return 1 }
+
+type pool struct{}
+
+func (pool) MustAcquire(name string) int { return 1 }
+
+func MustacheRender(template string) string { return template }
+
+func MustPair[A, B any](a A, b B) (A, B) { return a, b }
+
+func MustHelper(t *testing.T, value int) int { return value }
+
+var (
+	once     sync.Once
+	recovery sync.Once
+	config   loader
+	db       pool
+	value    int
+	text     string
+)
+
+func load(t *testing.T, name string) {
+	once.Do(func() {
+		value = config.MustLoad() //@ diag zero-argument method
+		value = db.MustAcquire("primary") //@ diag method with a constant argument
+		text = MustacheRender(name)
+		value, text = MustPair[int, string](value, name) //@ diag index list instantiation
+		value = MustHelper(t, value)
+	})
+	recovery.Do(func() {
+		defer func() { _ = recover() }()
+		panic("recovered inside the function")
+	})
+}
+`
+	got, want, messages := runAnnotatedRule(
+		t,
+		"panicking-sync-once",
+		map[string]string{"sample.go": input},
+	)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("panicking-sync-once lines = %v, want %v (%v)", got, want, messages)
+	}
+}
+
+func TestOnceCachedErrorsSplitContextCallsAndHonorResets(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"sync"
+)
+
+type Client struct{}
+
+func dial(string) (*Client, error) { return &Client{}, nil }
+
+func dialContext(context.Context, string) (*Client, error) { return &Client{}, nil }
+
+var (
+	contextOnce sync.Once
+	contextual  *Client
+	contextErr  error
+)
+
+func ConnectContext(ctx context.Context, address string) (*Client, error) {
+	contextOnce.Do(func() {
+		contextual, contextErr = dialContext(ctx, address) //@ context
+	})
+	return contextual, contextErr
+}
+
+var (
+	resetOnce sync.Once
+	resetting *Client
+	resetErr  error
+)
+
+func ConnectReset(address string) (*Client, error) {
+	resetOnce.Do(func() { resetting, resetErr = dial(address) })
+	if resetErr != nil {
+		resetOnce = sync.Once{}
+	}
+	return resetting, resetErr
+}
+
+type embedded struct {
+	sync.Once
+	client *Client
+}
+
+var promoted embedded
+
+var promotedErr error
+
+func ConnectPromoted(address string) (*Client, error) {
+	promoted.Do(func() { promoted.client, promotedErr = dial(address) }) //@ plain
+	return promoted.client, promotedErr
+}
+
+type Once = sync.Once
+
+var (
+	aliasOnce Once
+	aliased   *Client
+	aliasErr  error
+)
+
+func ConnectAlias(address string) (*Client, error) {
+	aliasOnce.Do(func() { aliased, aliasErr = dial(address) }) //@ plain
+	return aliased, aliasErr
+}
+
+type runner struct{}
+
+func (runner) Do(f func()) { f() }
+
+type doer interface{ Do(func()) }
+
+var (
+	ownRunner  runner
+	someDoer   doer
+	own        *Client
+	ownErr     error
+	viaDoer    *Client
+	viaDoerErr error
+)
+
+func ConnectOwn(address string) (*Client, error) {
+	ownRunner.Do(func() { own, ownErr = dial(address) })
+	someDoer.Do(func() { viaDoer, viaDoerErr = dial(address) })
+	return own, ownErr
+}
+
+var packageOnce sync.Once
+
+var shared *Client
+
+func ConnectLocalError(address string) (*Client, error) {
+	var err error
+	run := func() (*Client, error) {
+		packageOnce.Do(func() { shared, err = dial(address) })
+		return shared, err
+	}
+	return run()
+}
+`
+	files := map[string]string{"sample.go": input}
+	for rule, marker := range
+		map[string]string{
+			"once-cached-error": "//@ plain",
+			"once-cached-context-error": "//@ context",
+		} {
+		got, _, messages := runAnnotatedRule(t, rule, files)
+		want := make([]string, 0)
+		for index, line := range strings.Split(input, "\n") {
+			if strings.Contains(line, marker) {
+				want = append(want, fmt.Sprintf("sample.go:%d", index + 1))
+			}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s lines = %v, want %v (%v)", rule, got, want, messages)
 		}
 	}
 }

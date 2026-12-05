@@ -29,15 +29,27 @@ covers it.
 
 Inside a function literal passed directly to `sync.Once.Do`, not counting
 nested literals, the rule looks for an assignment of one call's results to
-two or more targets: an `error` variable, and at least one other variable or
-field, the value being initialized. It reports the error target when:
+two or more targets: an `error` variable, and at least one other variable
+or field, the value being initialized. It reports the error target when:
 
-- the error variable is declared outside the function that calls `Do`, as a
-  package variable or one captured from an outer function, so it outlives
-  each call;
+- the error variable is declared outside the function that calls `Do`;
+- the error variable lives at least as long as the Once value's root: a
+  package variable always does, and a local one must be declared in a
+  scope that encloses the root's declaration;
 - the same file reads the variable outside the literal.
 
-Test files are skipped.
+A file that assigns a new value to the Once, as in `once = sync.Once{}`,
+`*o = sync.Once{}` or `s.once = sync.Once{}`, retries after a failure, so
+its `Do` calls are skipped. Test files are skipped too. A cached call with
+a `context.Context` argument is left to the narrow form,
+`once-cached-context-error`, which has its own record.
+
+`sync.OnceValue` and `sync.OnceValues` are out of scope: they also cache an
+error, but they return it explicitly, so the caching is visible.
+
+Once detection follows the method: a `Do` promoted from an embedded
+`sync.Once`, or called on an alias of it, is recognized. A user type's own
+`Do` and a `Do` called through an interface are not.
 
 ## Near Misses
 
@@ -48,8 +60,12 @@ Each has a fixture and does not report:
   `Close` are meant to see the first result again.
 - **Per-call variable:** an error declared in the function that calls `Do`,
   which is fresh on every call.
+- **Shorter-lived error:** a local error with a package-level Once, which is
+  fresh for each outer call.
 - **Unread error:** an error that nothing reads outside the literal.
 - **Local error:** an error declared inside the literal.
+- **Reset Once:** a Once the file resets after a failure.
+- **Other Do methods:** a user type's `Do` and a `Do` through an interface.
 - **Test fixture:** a fixture cached in a `_test.go` file.
 
 ## False-Positive Boundary
@@ -64,10 +80,13 @@ the error, and a variable that outlives the call, removed all of them.
 
 ## Preset
 
-A cached transient error is an availability defect, but adding a rule to
-the default `correctness` preset is an adoption-affecting change under the
-[compatibility policy](../compatibility-policy.md). The rule is admitted to
-the opt-in `suspicious` preset with the correctness category.
+Both findings in the corpus are intended, and the
+[roadmap](../rule-roadmap.md) admits a rule to `suspicious` only with
+reviewed real occurrences of the defect. The rule asks for a discipline,
+not caching a failure without deciding to, so it is admitted to the opt-in
+`restriction` preset with the correctness category. The narrow form for
+context errors, where caching is almost never intended, is admitted to
+`suspicious` as `once-cached-context-error`.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
@@ -79,7 +98,9 @@ suppressions.
 ## Fix
 
 No fix is offered. Whether to retry, back off, or cache a permanent failure
-is a decision the author has to make.
+is a decision the author has to make. The documented alternative keeps the
+value only after it succeeds, under a mutex, so a failed attempt is retried
+by the next caller; `sync.OnceValues` would cache the error just the same.
 
 ## Frequency And Dogfood
 
@@ -97,5 +118,6 @@ Neither is a defect.
 
 ## Compatibility
 
-This is a new opt-in rule in the suspicious preset and does not change the
+This is a new opt-in rule in the restriction preset and does not change the
 default preset or any existing rule, so it is a minor change.
+

@@ -32,17 +32,33 @@ Inside a function literal passed directly to `sync.Once.Do`, not counting
 nested function literals, the rule reports:
 
 - each call of the builtin `panic`;
-- each call of a function or method whose name starts with `Must` with at
-  least one non-constant argument, such as `regexp.MustCompile(pattern)`,
-  `template.Must(...)`, or a generic `Must(parse())`.
+- each call of a Must function or method, named as `undocumented-must-call`
+  defines it: `Must` alone or followed by an uppercase letter, digit or
+  underscore, including generic instantiations such as `MustPair[A, B]`.
+
+Two kinds of Must call are exempt. A Must function, not a method, called
+only with constant arguments either always or never panics, and tests
+catch it. A Must helper whose first parameter is a `testing` value fails
+the test instead of panicking.
+
+Calls after a top-level deferred `recover` in the literal are not
+reported, because their panic stays inside the function.
 
 ## Near Misses
 
-Each has a fixture and does not report: a `Must` call whose arguments are
-all constants, such as `regexp.MustCompile("^[a-z]+$")`, which always or
-never panics and which tests and `invalid-regexp` catch; a panic inside a
-nested function literal, such as a deferred recover; and the same panic in
-`sync.OnceFunc`, which repeats it on every call.
+Each has a fixture and does not report:
+
+- `regexp.MustCompile("^[a-z]+$")` with a constant pattern, which
+  `invalid-regexp` also checks;
+- `MustacheRender`, whose name only starts with the letters;
+- a testing helper `MustHelper(t, value)`;
+- a panic after a leading `defer func() { _ = recover() }()`;
+- a panic inside a nested function literal;
+- the same panic in `sync.OnceFunc`, which repeats it on every call.
+
+The positive fixtures add a zero-argument method `config.MustLoad()`, a
+method with a constant argument `db.MustAcquire("primary")`, and a generic
+`MustPair[int, string](...)`.
 
 ## False-Positive Boundary
 
