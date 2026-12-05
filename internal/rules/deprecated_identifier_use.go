@@ -48,7 +48,8 @@ func (deprecatedIdentifierUseRule) Metadata() Metadata {
 			"A deprecated standard-library object is reported only when Glippy's table records the Go version that deprecated it, and only when the file's Go version, the later of the module's go directive and the file's build constraint, has reached that version; a module without a go directive reports none of them.",
 			"Only the first \"Deprecated: \" paragraph of a doc comment counts, and notices on declarations inside functions, in anonymous struct types, or in a trailing line comment are not seen.",
 			"syscall is not treated as deprecated, because its constants such as SIGKILL have no portable replacement; io/ioutil is reported at its import only, while deprecated-ioutil reports each use.",
-			"Generated files are not checked unless generated-file analysis is enabled.",
+			"A package whose import path has no dot, such as one in a module named app, is treated as standard library, so its deprecations are reported only when the version table lists them.",
+			"Generated files are not checked.",
 			"No fix is offered because the replacement API differs per deprecation.",
 		},
 		Examples: []Example{
@@ -289,10 +290,12 @@ func (c *deprecationCheck) literalKeys(
 	goVersion string,
 ) error {
 	info := c.ctx.Info()
+	// An elided element of a []*T literal records the type *T.
 	type_ := info.TypeOf(literal)
 	if type_ == nil {
 		return nil
 	}
+	type_ = dereferenceAll(type_)
 	if _, ok := type_.Underlying().(*types.Struct); !ok {
 		return nil
 	}
@@ -445,9 +448,11 @@ func deprecatedName(info *types.Info, selector *ast.SelectorExpr, object types.O
 	)
 }
 
+// dereferenceAll strips pointers, including named pointer types and aliases
+// of pointers, down to the pointed-to type.
 func dereferenceAll(type_ types.Type) types.Type {
 	for {
-		pointer, ok := type_.(*types.Pointer)
+		pointer, ok := type_.Underlying().(*types.Pointer)
 		if !ok {
 			return type_
 		}

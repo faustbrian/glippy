@@ -8,8 +8,9 @@ This distribution includes software from the following projects:
 * golang.org/x/sync v0.25.0
 * golang.org/x/sys v0.50.0
 * golang.org/x/tools v0.53.0
-* honnef.co/go/tools v0.8.2 (Staticcheck), for the standard-library
-  deprecation table in internal/rules/deprecated_identifier_use_stdlib.go
+* honnef.co/go/tools v0.8.2 (Staticcheck), for the deprecated-identifier-use
+  rule ported from SA1019: its logic, messages, standard-library deprecation
+  table, and test fixture
 * The Go toolchain and standard library
 
 go-toml

@@ -13,9 +13,11 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-// deprecatedIdentifierUseFixture follows Staticcheck's SA1019 test data and
-// adds the uses Staticcheck misses: a promoted field, a pointer method on a
-// value, a field of a generic struct, and a key of an elided struct literal.
+// deprecatedIdentifierUseFixture follows Staticcheck's SA1019 test data, with
+// its go1.8 standard-library file as stdlib and its deprecation-fact test
+// data as the facts package, and adds the uses Staticcheck misses: a promoted
+// field, a pointer method on a value, a field of a generic struct, and keys of
+// elided struct literals.
 var deprecatedIdentifierUseFixture = map[string]string{
 	"another/another.go": `// Package another is a nice package.
 //
@@ -76,6 +78,42 @@ var (
 	D = 4
 )
 `,
+	"facts/facts.go": `package facts
+
+// Deprecated: Don't use this.
+func Fn2() {}
+
+// This is a function.
+//
+// Deprecated: Don't use this.
+//
+// Here is how you might use it instead.
+func Fn3() {}
+
+// Handle cases like the os package's SEEK constants, where a group comment
+// marks every name in the group.
+
+// Deprecated: Don't use this.
+var (
+	SEEK_A = 0
+	SEEK_B = 1
+	SEEK_C = 2
+)
+
+// Deprecated: Don't use this.
+type (
+	Pair struct{ X, Y int }
+	Cube struct{ X, Y, Z int }
+)
+
+// Deprecated: Don't use this.
+var SEEK_D = 3
+var SEEK_E = 4
+var SEEK_F = 5
+
+// Not a notice: Deprecated: in the middle of a paragraph.
+func Fn4() {}
+`,
 	"generic/generic.go": `package generic
 
 type S[T any] struct {
@@ -107,10 +145,6 @@ type S3[T, U any] struct {
 	Field3 string
 }
 `,
-	"go.mod": `module example.com/app
-
-go 1.25.0
-`,
 	"later/later.go": `//go:build go1.26
 
 package later
@@ -121,6 +155,38 @@ import (
 )
 
 func Encrypt() { _, _ = rsa.EncryptPKCS1v15(rand.Reader, nil, nil) }
+`,
+	"pkg/facts_use.go": `package pkg
+
+import (
+	"archive/zip"
+
+	"example.com/app/external"
+	"example.com/app/facts"
+)
+
+type headerAlias = *zip.FileHeader
+
+type headerPointer *zip.FileHeader
+
+func useFacts() {
+	facts.Fn2()
+	facts.Fn3()
+	facts.Fn4()
+	_ = facts.SEEK_A + facts.SEEK_B + facts.SEEK_C + facts.SEEK_D + facts.SEEK_E + facts.SEEK_F
+	_ = facts.Pair{}
+	_ = facts.Cube{}
+	var alias headerAlias
+	_ = alias.CompressedSize
+	var pointer headerPointer
+	_ = pointer.CompressedSize
+	_ = []*external.SD{{D: "pointer"}}
+}
+
+// Deprecated: package-level uses after this function are still reported.
+func old() { _ = external.Value }
+
+var _ = external.Value
 `,
 	"pkg/pkg.go": `// Deprecated: this package is deprecated.
 package pkg
@@ -210,6 +276,59 @@ func TestBar(t *testing.T) {
 	_ = s.Field
 }
 `,
+	"stdlib/stdlib.go": `package stdlib
+
+import (
+	"compress/flate"
+	"crypto/x509"
+	"database/sql/driver"
+	"net/http"
+	"os"
+	"syscall"
+)
+
+var _ = syscall.StringByteSlice("")
+
+func fn1(err error) {
+	var r http.Request
+	var rp *http.Request
+	_ = r.Cancel
+	_ = rp.Cancel
+	_ = syscall.StringByteSlice("")
+	_ = os.SEEK_SET
+	_ = os.SEEK_CUR
+	_ = os.SEEK_END
+	if err == http.ErrWriteAfterFlush {
+		println()
+	}
+	var _ flate.ReadError
+
+	var tr *http.Transport
+	tr.CancelRequest(nil)
+
+	var conn driver.Conn
+	conn.Begin()
+
+	_ = x509.CertificateRequest{}.Attributes
+}
+
+// Deprecated: Don't use this.
+func fn2() {
+	_ = syscall.StringByteSlice("")
+
+	anon := func(x int) {
+		println(x)
+		_ = syscall.StringByteSlice("")
+
+		anon := func(x int) {
+			println(x)
+			_ = syscall.StringByteSlice("")
+		}
+		anon(2)
+	}
+	anon(1)
+}
+`,
 }
 
 func TestDeprecatedIdentifierUseReportsLikeStaticcheck(t *testing.T) {
@@ -219,6 +338,18 @@ func TestDeprecatedIdentifierUseReportsLikeStaticcheck(t *testing.T) {
 	got := deprecatedIdentifierUseFindings(t, deprecatedIdentifierUseFixture, result)
 	want := []string{
 		"later/later.go:10:25 crypto/rsa.EncryptPKCS1v15 has been deprecated since Go 1.26 because it shouldn't be used: PKCS #1 v1.5",
+		"pkg/facts_use.go:15:2 example.com/app/facts.Fn2 is deprecated: Don't use this.",
+		"pkg/facts_use.go:16:2 example.com/app/facts.Fn3 is deprecated: Don't use this.",
+		"pkg/facts_use.go:18:6 example.com/app/facts.SEEK_A is deprecated: Don't use this.",
+		"pkg/facts_use.go:18:21 example.com/app/facts.SEEK_B is deprecated: Don't use this.",
+		"pkg/facts_use.go:18:36 example.com/app/facts.SEEK_C is deprecated: Don't use this.",
+		"pkg/facts_use.go:18:51 example.com/app/facts.SEEK_D is deprecated: Don't use this.",
+		"pkg/facts_use.go:19:6 example.com/app/facts.Pair is deprecated: Don't use this.",
+		"pkg/facts_use.go:20:6 example.com/app/facts.Cube is deprecated: Don't use this.",
+		"pkg/facts_use.go:22:6 (archive/zip.FileHeader).CompressedSize has been deprecated since Go 1.1: Use CompressedSize64 instead.",
+		"pkg/facts_use.go:24:6 (archive/zip.FileHeader).CompressedSize has been deprecated since Go 1.1: Use CompressedSize64 instead.",
+		"pkg/facts_use.go:25:22 (example.com/app/external.SD).D is deprecated: external don't use me",
+		"pkg/facts_use.go:31:9 example.com/app/external.Value is deprecated: use Value2.",
 		"pkg/pkg.go:8:2 io/ioutil has been deprecated since Go 1.19: As of Go 1.16",
 		"pkg/pkg.go:11:4 example.com/app/assist is deprecated: Alas, it is deprecated.",
 		"pkg/pkg.go:12:6 example.com/app/another is deprecated: Alas, it is deprecated.",
@@ -243,6 +374,18 @@ func TestDeprecatedIdentifierUseReportsLikeStaticcheck(t *testing.T) {
 		"pkg/pkg.go:57:6 (example.com/app/generic.S[int]).Field2 is deprecated: don't use me",
 		"pkg/pkg.go:58:33 (example.com/app/generic.S2[int]).Field2 is deprecated: don't use me",
 		"pkg/pkg.go:59:39 (example.com/app/generic.S3[int, bool]).Field3 is deprecated: don't use me",
+		"stdlib/stdlib.go:12:9 syscall.StringByteSlice has been deprecated since Go 1.1: Use ByteSliceFromString instead.",
+		"stdlib/stdlib.go:17:6 (net/http.Request).Cancel has been deprecated since Go 1.7: Set the Request's context",
+		"stdlib/stdlib.go:18:6 (net/http.Request).Cancel has been deprecated since Go 1.7: Set the Request's context",
+		"stdlib/stdlib.go:19:6 syscall.StringByteSlice has been deprecated since Go 1.1: Use ByteSliceFromString instead.",
+		"stdlib/stdlib.go:20:6 os.SEEK_SET has been deprecated since Go 1.7: Use io.SeekStart, io.SeekCurrent, and io.SeekEnd.",
+		"stdlib/stdlib.go:21:6 os.SEEK_CUR has been deprecated since Go 1.7: Use io.SeekStart, io.SeekCurrent, and io.SeekEnd.",
+		"stdlib/stdlib.go:22:6 os.SEEK_END has been deprecated since Go 1.7: Use io.SeekStart, io.SeekCurrent, and io.SeekEnd.",
+		"stdlib/stdlib.go:23:12 net/http.ErrWriteAfterFlush has been deprecated since Go 1.7: ErrWriteAfterFlush is no longer",
+		"stdlib/stdlib.go:26:8 compress/flate.ReadError has been deprecated since Go 1.6: No longer returned.",
+		"stdlib/stdlib.go:29:2 (*net/http.Transport).CancelRequest has been deprecated since Go 1.6 and an alternative has been available since Go 1.5:",
+		"stdlib/stdlib.go:32:2 (database/sql/driver.Conn).Begin has been deprecated since Go 1.8: Drivers should implement ConnBeginTx",
+		"stdlib/stdlib.go:34:6 (crypto/x509.CertificateRequest).Attributes has been deprecated since Go 1.5 and an alternative has been available since Go 1.3:",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("deprecated-identifier-use findings =\n%s", strings.Join(got, "\n"))

@@ -483,8 +483,8 @@ Calls to the exact package functions or Type.Method symbols listed in forbidden-
 with their replacement, outside the reviewed caller packages. Aliases, dot imports, methods, and
 generic calls are resolved through type information.
 
-Staticcheck SA1019 remains authoritative for documented Go deprecations; this rule owns
-organization-specific migrations.
+deprecated-identifier-use, the port of Staticcheck SA1019, owns documented Go deprecations; this
+rule owns organization-specific migrations.
 
 Configured by [lint.policy] `forbidden-apis`. Owner: platform-architecture.
 
@@ -2762,7 +2762,9 @@ None.
   inside functions, in anonymous struct types, or in a trailing line comment are not seen.
 - syscall is not treated as deprecated, because its constants such as SIGKILL have no portable
   replacement; io/ioutil is reported at its import only, while deprecated-ioutil reports each use.
-- Generated files are not checked unless generated-file analysis is enabled.
+- A package whose import path has no dot, such as one in a module named app, is treated as standard
+  library, so its deprecations are reported only when the version table lists them.
+- Generated files are not checked.
 - No fix is offered because the replacement API differs per deprecation.
 
 ### Example: Use the replacement the notice names

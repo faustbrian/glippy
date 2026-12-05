@@ -68,21 +68,44 @@ next to an identically named field that is not deprecated, map literals,
 the package's own deprecated field used from its code and from internal
 and external tests, generic methods and generic struct literal keys, and
 `io/ioutil` reported at its import only, because its functions are not in
-the version table. Each line Staticcheck v0.8.2 reports on the fixture is
-reported at the same position.
+the version table. The `go1.8` standard-library file is ported as written,
+and every one of its expected messages fires at Go 1.25: package-level
+selectors, a field read through a pointer, the interface method
+`driver.Conn.Begin`, the pointer method `Transport.CancelRequest` through a
+pointer, the "no longer" message for `http.ErrWriteAfterFlush`, and nested
+closures inside a deprecated function. The fact collector's test data
+supplies a dependency package with a notice in the middle of a doc comment,
+`var` and `type` groups marked by their group comment, and a `var` after a
+deprecated one that is not marked. The `go1.3` and `go1.4` files are
+skipped, because the rule only runs on Go 1.25 and later, where every
+deprecation they cover has long applied. Each line Staticcheck v0.8.2
+reports on the fixture is reported at the same position.
 
-The rule also reports four uses Staticcheck misses, each with a fixture:
+The rule also reports uses Staticcheck misses, each with a fixture:
 
 - a promoted field, such as `zip.File`'s `CompressedSize`, because
   Staticcheck names it after the outer type and so misses its table entry;
 - a pointer method called on a value, such as `FileHeader.ModTime`, for the
   same reason;
 - a field of a generic struct whose type uses the type parameter, the case
-  Staticcheck issue 1215 leaves open; and
-- a key in a struct literal whose type is elided inside a slice literal.
+  Staticcheck issue 1215 leaves open;
+- keys in a struct literal whose type is elided inside a slice literal,
+  including elided `*T` elements; and
+- package-level uses that follow a deprecated function in the same file.
+  Staticcheck resets its enclosing-function marker only once per file, so
+  it treats every later top-level declaration as inside that function.
 
-Method names in messages use the generic declaration, such as `S[T]`, where
-Staticcheck prints the instantiation.
+Messages name promoted fields and methods after the type that declares
+them, so the fixture's `o.D` on `external.Outer` reads
+`(example.com/app/external.SD).D` where Staticcheck prints
+`(example.com/app/external.Outer).D`. Methods of generic types use the
+declaration, such as `S[T]`, where Staticcheck prints the instantiation.
+The trailing space Staticcheck leaves after a notice that ends its comment
+is trimmed.
+
+SA1019 itself reports in generated files and exempts only the protobuf
+import that `protoc-gen-go` writes. Glippy does not check generated files
+at all, so that exemption is not needed.
 
 ## Near Misses
 
@@ -90,8 +113,12 @@ These do not report, and each has a fixture: the package's own deprecated
 field, its use from internal and external tests, a deprecated call inside a
 deprecated function, a same-named field that is not deprecated, map literal
 keys, a dot-imported deprecated function, `ioutil.ReadAll` with no table
-entry, and a Go 1.26 deprecation in a Go 1.25 module. The same deprecation
-in a file built only for Go 1.26 is reported.
+entry, `syscall` imported for `StringByteSlice`, a mid-sentence
+`Deprecated:` in prose, a `var` declared after a deprecated one, and a Go
+1.26 deprecation in a Go 1.25 module. The same deprecation in a file built
+only for Go 1.26 is reported. A package whose path has no dot is treated as
+standard library, as Staticcheck does, so a deprecation in a local module
+named, for example, `app` is reported only if the table lists it.
 
 ## False-Positive Boundary
 
@@ -101,7 +128,19 @@ package that delegates to a compatibility one, needs a reasoned
 suppression; Staticcheck's `//lint:ignore` and `//lint:file-ignore`
 directives are not read.
 
-HIT_RUN
+## Frequency And Dogfood
+
+A read-only run over all 264 modules under the private application
+monorepo's applications and the reusable `go-*` modules, with tests,
+reported 285 uses; Staticcheck v0.8.2 reported 86, all of which the rule
+also reports. The monorepo has none. Of the 199 extra reports, 182 are lines
+that Staticcheck finds too but that the modules suppress with
+`//lint:ignore SA1019` or `//lint:file-ignore SA1019`, mostly successor
+packages delegating to their supported compatibility API. The other 17 are
+the divergences above: 16 promoted reads of `ecdsa.PrivateKey`'s raw
+coordinates, which Go 1.26 deprecated, and one interface assertion after a
+deprecated method. The ECDSA reads encode or compare keys rather than
+modify them, so they are migrations, not defects, and no issue was filed.
 
 ## Preset
 
