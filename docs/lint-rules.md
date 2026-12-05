@@ -187,6 +187,7 @@ the documented compatibility policy.
 - [observability/high-cardinality-label](#observabilityhigh-cardinality-label)
 - [obsolete-timer-drain](#obsolete-timer-drain)
 - [odd-pair-argument](#odd-pair-argument)
+- [open-redirect](#open-redirect)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
@@ -10563,6 +10564,67 @@ strings.NewReplacer("a", "b", "c")
 
 ```go
 strings.NewReplacer("a", "b", "c", "d")
+```
+
+## open-redirect
+
+detects redirects to a URL taken from the request without a check
+
+http.Redirect to a URL read from the request, such as a next or return_to parameter, lets anyone
+build a link on this site that sends the visitor to a site of their choosing: an open redirect,
+which phishing pages use to borrow the site's name, and which can leak tokens in the URL to the
+other site. Redirect only to relative paths on this site, or parse the URL and compare its host with
+an allow list before redirecting.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The URL argument of net/http Redirect and RedirectHandler is checked. Request input is followed as
+  in path-traversal: from the *http.Request parameters of the function or of function literals
+  inside it, within one function declaration.
+- The URL counts as checked when a variable it is built from is passed to strings.HasPrefix,
+  strings.HasSuffix, or strings.EqualFold, or when the Host, Hostname, IsAbs, Scheme, or Opaque of a
+  *url.URL parsed from it is read anywhere in the function. Whether the check rejects every external
+  URL, for example //example.com after a HasPrefix("/") check, is not verified.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Allow only paths on this site
+
+**Incorrect**
+
+```go
+http.Redirect(w, r, r.FormValue("next"), http.StatusFound)
+```
+
+**Correct**
+
+```go
+next := r.FormValue("next")
+target, err := url.Parse(next)
+if err != nil || target.IsAbs() || target.Host != "" {
+	next = "/"
+}
+http.Redirect(w, r, next, http.StatusFound)
 ```
 
 ## overlapping-encoder-slices

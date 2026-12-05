@@ -605,6 +605,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6617 | request-context-in-goroutine | suspicious | admitted, see [record](research/request-context-in-goroutine-rule-admission-2026-12-05.md) |
 | DEVELOP-6617 | retried-request-without-getbody | suspicious | admitted, see [record](research/retried-request-without-getbody-rule-admission-2026-12-05.md) |
 | DEVELOP-6617 | debug-endpoint-import | suspicious | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | open-redirect | suspicious | admitted, see [record](research/open-redirect-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 

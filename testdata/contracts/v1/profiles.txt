@@ -325,6 +325,7 @@ rule non-slice-sort: warn (profile strict)
 rule non-strict-sort-comparator: warn (profile strict)
 rule numcpu-parallelism: warn (profile strict)
 rule obsolete-timer-drain: warn (profile strict)
+rule open-redirect: warn (profile strict)
 rule overlapping-encoder-slices: warn (profile strict)
 rule oversized-shift: warn (profile strict)
 rule overwritten-error: warn (profile strict)
@@ -409,8 +410,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/198
-type errors: enabled rules eligible=5/198
+generated files: readable; writes refused; enabled rules eligible=0/199
+type errors: enabled rules eligible=5/199
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -571,6 +572,7 @@ rule non-slice-sort: warn (profile pedantic)
 rule non-strict-sort-comparator: warn (profile pedantic)
 rule numcpu-parallelism: warn (profile pedantic)
 rule obsolete-timer-drain: warn (profile pedantic)
+rule open-redirect: warn (profile pedantic)
 rule overlapping-encoder-slices: warn (profile pedantic)
 rule oversized-shift: warn (profile pedantic)
 rule overwritten-error: warn (profile pedantic)
@@ -670,8 +672,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/226
-type errors: enabled rules eligible=5/226
+generated files: readable; writes refused; enabled rules eligible=0/227
+type errors: enabled rules eligible=5/227
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

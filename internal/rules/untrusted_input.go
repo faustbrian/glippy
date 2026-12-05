@@ -154,31 +154,43 @@ func newCheckedUntrustedInput(
 		}
 		for changed := true; changed; {
 			changed = false
-			ast.Inspect(body, func(node ast.Node) bool {
-				assignment, ok := node.(*ast.AssignStmt)
-				if !ok {
+			ast.Inspect(
+				body,
+				func(node ast.Node) bool {
+					assignment, ok := node.(*ast.AssignStmt)
+					if !ok {
+						return true
+					}
+					for _, target := range assignment.Lhs {
+						identifier, ok := ast.Unparen(target).(*ast.Ident)
+						if !ok ||
+							!tracker.validated[info.ObjectOf(
+								identifier,
+							)] {
+							continue
+						}
+						for _, value := range assignment.Rhs {
+							ast.Inspect(
+								value,
+								func(inner ast.Node) bool {
+									if identifier, ok := inner.(*ast.Ident);
+										ok {
+										if object, ok := info.Uses[identifier].(*types.Var);
+											ok &&
+												!tracker.validated[object] &&
+												!tracker.requests[object] {
+											tracker.validated[object] = true
+											changed = true
+										}
+									}
+									return true
+								},
+							)
+						}
+					}
 					return true
-				}
-				for _, target := range assignment.Lhs {
-					identifier, ok := ast.Unparen(target).(*ast.Ident)
-					if !ok || !tracker.validated[info.ObjectOf(identifier)] {
-						continue
-					}
-					for _, value := range assignment.Rhs {
-						ast.Inspect(value, func(inner ast.Node) bool {
-							if identifier, ok := inner.(*ast.Ident); ok {
-								if object, ok := info.Uses[identifier].(*types.Var); ok &&
-									!tracker.validated[object] && !tracker.requests[object] {
-									tracker.validated[object] = true
-									changed = true
-								}
-							}
-							return true
-						})
-					}
-				}
-				return true
-			})
+				},
+			)
 		}
 	}
 	for changed := true; changed; {

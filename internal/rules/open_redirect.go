@@ -39,7 +39,9 @@ func (openRedirectRule) Metadata() Metadata {
 func (openRedirectRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	declaration, ok := node.(*ast.FuncDecl)
 	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("open-redirect requires a function declaration and type information")
+		return nil, fmt.Errorf(
+			"open-redirect requires a function declaration and type information",
+		)
 	}
 	if declaration.Body == nil || isTestSourceFile(ctx) {
 		return nil, nil
@@ -57,28 +59,34 @@ func (openRedirectRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, e
 	}
 	findings := make([]Finding, 0)
 	var failure error
-	ast.Inspect(declaration.Body, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok || failure != nil {
-			return failure == nil
-		}
-		argument := redirectTarget(info, call)
-		if argument == nil || input.kind(argument)&taintRequest == 0 {
+	ast.Inspect(
+		declaration.Body,
+		func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok || failure != nil {
+				return failure == nil
+			}
+			argument := redirectTarget(info, call)
+			if argument == nil || input.kind(argument) & taintRequest == 0 {
+				return true
+			}
+			range_, err := ctx.Range(argument)
+			if err != nil {
+				failure = err
+				return false
+			}
+			findings = append(
+				findings,
+				Finding{
+					MessageKey: "open-redirect",
+					Message: "the redirect target comes from the request without a check that it stays on this site",
+					Range: range_,
+					Help: "redirect only to relative paths, or parse the URL and compare its host with an allow list",
+				},
+			)
 			return true
-		}
-		range_, err := ctx.Range(argument)
-		if err != nil {
-			failure = err
-			return false
-		}
-		findings = append(findings, Finding{
-			MessageKey: "open-redirect",
-			Message: "the redirect target comes from the request without a check that it stays on this site",
-			Range: range_,
-			Help: "redirect only to relative paths, or parse the URL and compare its host with an allow list",
-		})
-		return true
-	})
+		},
+	)
 	if failure != nil {
 		return nil, failure
 	}
@@ -114,26 +122,29 @@ func isRedirectValidator(function *types.Func) bool {
 // absoluteness the function reads.
 func checkedRedirectURLs(info *types.Info, body *ast.BlockStmt) []types.Object {
 	checked := make([]types.Object, 0)
-	ast.Inspect(body, func(node ast.Node) bool {
-		selector, ok := node.(*ast.SelectorExpr)
-		if !ok {
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			selector, ok := node.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			switch selector.Sel.Name {
+			case "Host", "Hostname", "IsAbs", "Scheme", "Opaque":
+			default:
+				return true
+			}
+			base, ok := ast.Unparen(selector.X).(*ast.Ident)
+			if !ok {
+				return true
+			}
+			object, ok := info.Uses[base].(*types.Var)
+			if ok && isURLType(object.Type()) {
+				checked = append(checked, object)
+			}
 			return true
-		}
-		switch selector.Sel.Name {
-		case "Host", "Hostname", "IsAbs", "Scheme", "Opaque":
-		default:
-			return true
-		}
-		base, ok := ast.Unparen(selector.X).(*ast.Ident)
-		if !ok {
-			return true
-		}
-		object, ok := info.Uses[base].(*types.Var)
-		if ok && isURLType(object.Type()) {
-			checked = append(checked, object)
-		}
-		return true
-	})
+		},
+	)
 	return checked
 }
 
@@ -142,6 +153,8 @@ func isURLType(type_ types.Type) bool {
 		type_ = pointer.Elem()
 	}
 	named, _ := types.Unalias(type_).(*types.Named)
-	return named != nil && named.Obj().Pkg() != nil &&
-		named.Obj().Pkg().Path() == "net/url" && named.Obj().Name() == "URL"
+	return named != nil &&
+		named.Obj().Pkg() != nil &&
+		named.Obj().Pkg().Path() == "net/url" &&
+		named.Obj().Name() == "URL"
 }

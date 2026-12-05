@@ -51,8 +51,10 @@ func handler(r *http.Request) http.Handler {
 		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.Message != "the redirect target comes from the request without a check that it stays on this site" ||
-			diagnostic.Help != "redirect only to relative paths, or parse the URL and compare its host with an allow list" {
+		if diagnostic.Message !=
+			"the redirect target comes from the request without a check that it stays on this site" ||
+			diagnostic.Help !=
+				"redirect only to relative paths, or parse the URL and compare its host with an allow list" {
 			t.Fatalf("open-redirect diagnostic = %#v", diagnostic)
 		}
 	}
@@ -61,8 +63,11 @@ func handler(r *http.Request) http.Handler {
 func TestOpenRedirectIgnoresCheckedAndConstantTargets(t *testing.T) {
 	t.Parallel()
 
-	result := runSecurityRule(t, "open-redirect", map[string]string{
-		"sample.go": `package sample
+	result := runSecurityRule(
+		t,
+		"open-redirect",
+		map[string]string{
+			"sample.go": `package sample
 
 import (
 	"net/http"
@@ -107,11 +112,16 @@ func canonical(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, target.String(), http.StatusPermanentRedirect)
 }
 `,
-		"sample_test.go": "package sample\n\nimport \"net/http\"\n\nfunc redirectTest(w http.ResponseWriter, r *http.Request) {\n\thttp.Redirect(w, r, r.FormValue(\"next\"), http.StatusFound)\n}\n",
-	})
+			"sample_test.go": "package sample\n\nimport \"net/http\"\n\nfunc redirectTest(w http.ResponseWriter, r *http.Request) {\n\thttp.Redirect(w, r, r.FormValue(\"next\"), http.StatusFound)\n}\n",
+		},
+	)
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
-			t.Fatalf("open-redirect near misses in %s = %#v", file.Path, file.Diagnostics)
+			t.Fatalf(
+				"open-redirect near misses in %s = %#v",
+				file.Path,
+				file.Diagnostics,
+			)
 		}
 	}
 }
@@ -127,7 +137,10 @@ func TestOpenRedirectMetadata(t *testing.T) {
 	if !found ||
 		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetSuspicious}) ||
 		!reflect.DeepEqual(metadata.NodeInterests, []rules.NodeKind{rules.NodeFuncDecl}) ||
-		!reflect.DeepEqual(metadata.Categories, []rules.Category{rules.CategorySafety, rules.CategorySuspicious}) ||
+		!reflect.DeepEqual(
+			metadata.Categories,
+			[]rules.Category{rules.CategorySafety, rules.CategorySuspicious},
+		) ||
 		len(metadata.KnownLimitations) != 4 {
 		t.Fatalf("open-redirect metadata = %#v, found = %v", metadata, found)
 	}
