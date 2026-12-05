@@ -87,6 +87,10 @@ func New(entries []policy.PackageLayoutPolicy) (*analysis.Analyzer, error) {
 					return nil, err
 				}
 				checkSubpackage(pass, layout, files[0])
+				if err := checkAncestorSubpackages(pass, layout, files[0]);
+					err != nil {
+					return nil, err
+				}
 			}
 			return nil, nil
 		},
@@ -325,8 +329,20 @@ func checkLayout(pass *analysis.Pass, layout compiledLayout, files []packageFile
 			}
 		}
 	}
-	if err := checkRequiredSubpackages(pass, layout, captured, files[0]); err != nil {
-		return err
+	if len(layout.requiredSubpackages) != 0 {
+		directory := filepath.Dir(files[0].path)
+		listing, err := listDirectory(directory)
+		if err != nil {
+			return err
+		}
+		reportMissingSubpackages(
+			pass,
+			layout,
+			captured,
+			pass.Pkg.Path(),
+			listing.subdirectories,
+			files[0],
+		)
 	}
 	for _, content := range layout.contents {
 		if err := checkContent(pass, content, captured, files); err != nil {
@@ -336,28 +352,22 @@ func checkLayout(pass *analysis.Pass, layout compiledLayout, files []packageFile
 	return nil
 }
 
-// checkRequiredSubpackages reports each required-subpackages pattern that
-// matches no subdirectory of the package's directory. Any directory the go
-// command could hold a package in counts, with or without Go files of its
-// own, so a required subpackage may hold only deeper packages. The editor's
-// workspace cache, the only cache that holds policy diagnostics, includes
-// subdirectory names in its identity, so a cached result is not reused
-// after the listing changes.
-func checkRequiredSubpackages(
+// reportMissingSubpackages reports each required-subpackages pattern that
+// matches none of subdirectories, the listing of packagePath's directory,
+// at the package name of anchor. Any directory the go command could hold a
+// package in counts, with or without Go files of its own, so a required
+// subpackage may hold only deeper packages. The editor's workspace cache,
+// the only cache that holds policy diagnostics, includes the listings of a
+// package's directory and its ancestors in its identity, so a cached result
+// is not reused after one changes.
+func reportMissingSubpackages(
 	pass *analysis.Pass,
 	layout compiledLayout,
 	captured string,
-	first packageFile,
-) error {
-	if len(layout.requiredSubpackages) == 0 {
-		return nil
-	}
-	directory := filepath.Dir(first.path)
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		return fmt.Errorf("list package directory %s: %w", directory, err)
-	}
-	subdirectories := packageSubdirectories(entries)
+	packagePath string,
+	subdirectories []string,
+	anchor packageFile,
+) {
 	for _, pattern := range expand(layout.requiredSubpackages, captured) {
 		if slices.ContainsFunc(
 			subdirectories,
@@ -370,15 +380,124 @@ func checkRequiredSubpackages(
 		}
 		reportAt(
 			pass,
-			first.syntax.Name,
+			anchor.syntax.Name,
 			"%s: package %s has no subpackage directory matching %s, as layout %s requires",
 			ruleID,
-			pass.Pkg.Path(),
+			packagePath,
 			pattern,
 			layout.pattern,
 		)
 	}
+}
+
+// directoryListing is what the rule reads of one directory.
+type directoryListing struct {
+	subdirectories []string
+	goFiles bool
+}
+
+// listDirectory lists a directory's package subdirectories, sorted, and
+// whether it holds a Go file the go command would build: one that is not a
+// test file and whose name does not begin with a dot or an underscore.
+func listDirectory(directory string) (directoryListing, error) {
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return directoryListing{}, fmt.Errorf(
+			"list package directory %s: %w",
+			directory,
+			err,
+		)
+	}
+	listing := directoryListing{subdirectories: packageSubdirectories(entries)}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() &&
+			strings.HasSuffix(name, ".go") &&
+			!strings.HasSuffix(name, "_test.go") &&
+			!strings.HasPrefix(name, ".") &&
+			!strings.HasPrefix(name, "_") {
+			listing.goFiles = true
+		}
+	}
+	return listing, nil
+}
+
+// checkAncestorSubpackages checks the required subpackages of each ancestor
+// directory that matches the layout but holds no Go file the go command
+// would build, so it is not a package that could report itself. One package
+// reports for it: the one reached by descending from the ancestor into the
+// first subdirectory, in name order, until a directory holds such a file. A
+// descent that ends, at any depth, in a directory without such a file and
+// without subdirectories reaches no package and reports nothing.
+// Only ancestors inside the package's module are checked, because import
+// paths above a module root do not follow directories; without a module,
+// as in GOPATH mode, import paths follow directories throughout.
+func checkAncestorSubpackages(pass *analysis.Pass, layout compiledLayout, first packageFile) error {
+	if len(layout.requiredSubpackages) == 0 || layout.pattern.Tree() {
+		return nil
+	}
+	segments := strings.Split(pass.Pkg.Path(), "/")
+	directories := make([]string, len(segments))
+	directories[len(segments) - 1] = filepath.Dir(first.path)
+	for depth := len(segments) - 2; depth >= 0; depth-- {
+		directories[depth] = filepath.Dir(directories[depth + 1])
+	}
+	for depth := 1; depth < len(segments); depth++ {
+		ancestor := strings.Join(segments[:depth], "/")
+		if pass.Module != nil &&
+			pass.Module.Path != "" &&
+			!withinModule(ancestor, pass.Module.Path) {
+			continue
+		}
+		captured, ok := layout.pattern.Match(ancestor)
+		if !ok {
+			continue
+		}
+		listing, anchored, err := firstDescent(directories[depth - 1:], segments[depth:])
+		if err != nil {
+			return err
+		}
+		if anchored {
+			reportMissingSubpackages(
+				pass,
+				layout,
+				captured,
+				ancestor,
+				listing.subdirectories,
+				first,
+			)
+		}
+	}
 	return nil
+}
+
+// firstDescent reports whether the package at the end of segments is the
+// one that reports for the directory directories[0]: that directory and
+// every directory between it and the package hold no Go file, and each
+// segment is the first subdirectory of its parent. It returns the
+// listing of directories[0].
+func firstDescent(directories []string, segments []string) (directoryListing, bool, error) {
+	var top directoryListing
+	for index, segment := range segments {
+		listing, err := listDirectory(directories[index])
+		if err != nil {
+			return directoryListing{}, false, err
+		}
+		if index == 0 {
+			top = listing
+		}
+		if listing.goFiles ||
+			len(listing.subdirectories) == 0 ||
+			listing.subdirectories[0] != segment {
+			return directoryListing{}, false, nil
+		}
+	}
+	return top, true, nil
+}
+
+// withinModule reports whether path is the module path or below it.
+func withinModule(path, module string) bool {
+	return path == module || strings.HasPrefix(path, module + "/")
 }
 
 // packageSubdirectories returns the names of the directories that can hold a
