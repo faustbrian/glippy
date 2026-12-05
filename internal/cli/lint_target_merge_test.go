@@ -657,3 +657,46 @@ func TestRunLintTargetMatrixCachesTargetsWithoutMainPackage(t *testing.T) {
 		}
 	}
 }
+
+// TestRunLintTargetMatrixTypeErrorsDoNotAbstain pins that a target whose
+// load has type errors judges nothing yet still counts, so the matrix does
+// not report code that target may use.
+func TestRunLintTargetMatrixTypeErrorsDoNotAbstain(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module example.com/app\n\ngo 1.26.0\n",
+		"cmd/app/main.go": "package main\n\nimport \"example.com/app/internal/helper\"\n\nfunc main() { helper.Run() }\n",
+		"cmd/app/main_windows.go": "package main\n\nimport \"example.com/app/internal/helper\"\n\n" +
+			"func init() {\n\thelper.WindowsOnly()\n\tvar broken int = \"x\"\n\t_ = broken\n}\n",
+		"internal/helper/helper.go": "package helper\n\nfunc Run() {}\n\nfunc WindowsOnly() {}\n",
+	}
+	for name, content := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeChangedCLIFile(t, path, content)
+	}
+	linux := "\n[[analysis.targets]]\ngoos = \"linux\"\ngoarch = \"amd64\"\n"
+	windows := "\n[[analysis.targets]]\ngoos = \"windows\"\ngoarch = \"amd64\"\n"
+	rulesConfiguration := "\n[lint.rules]\nunreachable-from-main = \"warn\"\n"
+	finding := "function WindowsOnly is not reachable from any main package"
+	_, stdout, _ := runDeadCodeMatrixLint(t, root, "version = 1\n" + linux + rulesConfiguration)
+	if !strings.Contains(stdout, finding) {
+		t.Fatalf("linux-only lint lacks %q\nstdout:\n%s", finding, stdout)
+	}
+	_, stdout, _ = runDeadCodeMatrixLint(
+		t,
+		root,
+		"version = 1\n" + linux + windows + rulesConfiguration,
+	)
+	if strings.Contains(stdout, finding) {
+		t.Fatalf(
+			"matrix lint reports %q although windows has type errors\nstdout:\n%s",
+			finding,
+			stdout,
+		)
+	}
+}
