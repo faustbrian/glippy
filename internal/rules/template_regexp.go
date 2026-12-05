@@ -233,10 +233,10 @@ func (dynamicRegexpRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, 
 						info,
 						declaration.Type.Params,
 						declaration.Body,
-						noValidation,
+						taintPolicy{},
 					)
 				}
-				if input.kind(pattern) & taintRequest == 0 {
+				if input.kind(pattern) & (taintRequest | taintRequestPath) == 0 {
 					return true
 				}
 				finding = Finding{
@@ -282,11 +282,5 @@ func quotedPattern(info *types.Info, pattern ast.Expr) bool {
 			function.Pkg().Path() == "regexp" &&
 			function.Name() == "QuoteMeta"
 	}
-	return false
-}
-
-// noValidation accepts no call as a check; regexp.QuoteMeta already ends the
-// chain because untrustedInput does not follow values through package regexp.
-func noValidation(*types.Func) bool {
 	return false
 }
