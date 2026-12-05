@@ -602,6 +602,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6609 | world-writable-chmod | suspicious | admitted, see [record](research/world-writable-chmod-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | permissive-file-mode | restriction | admitted, see [record](research/permissive-file-mode-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | path-traversal | suspicious | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | unsafe-template-conversion | suspicious | admitted, see [record](research/unsafe-template-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | text-template-response | suspicious | admitted, see [record](research/unsafe-template-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | dynamic-regexp | suspicious | admitted, see [record](research/dynamic-regexp-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 

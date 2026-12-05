@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 
 	"golang.org/x/tools/go/types/typeutil"
@@ -171,7 +172,7 @@ func (dynamicRegexpRule) Metadata() Metadata {
 		"regexp.MustCompile panics when the pattern does not parse, which is right for a constant pattern checked at startup and wrong for one built at run time, where a bad value takes down the goroutine or the process. Use regexp.Compile and handle the error. A pattern taken from an HTTP request is worse: the client chooses what is matched, and although Go's regexp runs in linear time, a large or deeply repeated pattern still costs memory and CPU to compile and run. Quote request text with regexp.QuoteMeta to match it literally.",
 		[]NodeKind{NodeFuncDecl},
 		[]string{
-			"MustCompile and MustCompilePOSIX with a non-constant pattern are reported in function bodies; package-level variables are initialized once at startup and are not reported, nor are patterns built only from constants.",
+			"MustCompile and MustCompilePOSIX with a non-constant pattern are reported in function bodies; package-level variables are initialized once at startup and are not reported, nor are patterns concatenated only from constants and regexp.QuoteMeta results, which always parse.",
 			"Compile and CompilePOSIX are reported when the pattern derives from a *http.Request parameter of the function or of a function literal inside it, followed as in path-traversal, unless it passes through regexp.QuoteMeta.",
 			"The restriction rule undocumented-must-call also reports runtime Must calls that lack a Panic: comment; both can report one call.",
 			"Test files are not reported.",
@@ -216,7 +217,7 @@ func (dynamicRegexpRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, 
 			var finding Finding
 			switch function.Name() {
 			case "MustCompile", "MustCompilePOSIX":
-				if info.Types[pattern].Value != nil {
+				if quotedPattern(info, pattern) {
 					return true
 				}
 				finding = Finding{
@@ -260,6 +261,28 @@ func (dynamicRegexpRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, 
 		return nil, failure
 	}
 	return findings, nil
+}
+
+// quotedPattern reports whether pattern is a constant or a concatenation of
+// constants and regexp.QuoteMeta results, which always parses.
+func quotedPattern(info *types.Info, pattern ast.Expr) bool {
+	pattern = ast.Unparen(pattern)
+	if info.Types[pattern].Value != nil {
+		return true
+	}
+	switch current := pattern.(type) {
+	case *ast.BinaryExpr:
+		return current.Op == token.ADD &&
+			quotedPattern(info, current.X) &&
+			quotedPattern(info, current.Y)
+	case *ast.CallExpr:
+		function, _ := typeutil.Callee(info, current).(*types.Func)
+		return function != nil &&
+			function.Pkg() != nil &&
+			function.Pkg().Path() == "regexp" &&
+			function.Name() == "QuoteMeta"
+	}
+	return false
 }
 
 // noValidation accepts no call as a check; regexp.QuoteMeta already ends the

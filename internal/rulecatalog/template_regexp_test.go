@@ -264,6 +264,7 @@ func loadPattern() string { return word }
 
 func search(r *http.Request, s string) {
 	_ = regexp.MustCompile("^" + word + "$")
+	_ = regexp.MustCompile("(?i)" + regexp.QuoteMeta(s) + "$")
 	_, _ = regexp.Compile("^" + regexp.QuoteMeta(r.FormValue("q")) + "$")
 	_, _ = regexp.Compile(s)
 }
