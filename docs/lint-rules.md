@@ -57,6 +57,7 @@ the documented compatibility policy.
 - [direct-panic](#direct-panic)
 - [discarded-error](#discarded-error)
 - [discarded-pure-result](#discarded-pure-result)
+- [distinct-on-without-order-by](#distinct-on-without-order-by)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [double-negation](#double-negation)
 - [duplicate-build-constraint](#duplicate-build-constraint)
@@ -276,6 +277,7 @@ the documented compatibility policy.
 - [unnecessary-conversion](#unnecessary-conversion)
 - [unnecessary-format](#unnecessary-format)
 - [unnecessary-sprintf](#unnecessary-sprintf)
+- [unordered-aggregate](#unordered-aggregate)
 - [unreachable-code](#unreachable-code)
 - [unreachable-from-main](#unreachable-from-main)
 - [unreachable-type-case](#unreachable-type-case)
@@ -286,6 +288,7 @@ the documented compatibility policy.
 - [unused-result](#unused-result)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
+- [window-without-order](#window-without-order)
 - [write-only-state](#write-only-state)
 - [writer-modifies-buffer](#writer-modifies-buffer)
 - [writer-not-finalized](#writer-not-finalized)
@@ -3019,6 +3022,63 @@ strings.TrimSpace(name)
 
 ```go
 name = strings.TrimSpace(name)
+```
+
+## distinct-on-without-order-by
+
+detects constant SQL DISTINCT ON whose ORDER BY does not choose the kept row
+
+SELECT DISTINCT ON (expressions) keeps the first row of each group, and PostgreSQL documents that
+the first row is unpredictable unless ORDER BY sorts each group so the desired row comes first. That
+takes an ORDER BY that starts with the DISTINCT ON expressions and continues with more terms. The
+rule reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers
+with the same method shape, and in sqlc-generated query constants, and reports DISTINCT ON at a
+query level without ORDER BY, or whose ORDER BY has no term beyond the DISTINCT ON expressions.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names
+  and parameter shapes, and sqlc-generated query constants.
+- Extra ORDER BY terms are trusted to break ties; an extra term that is not unique within a group is
+  not reported.
+- An ORDER BY whose leading terms differ from the DISTINCT ON expressions fails in PostgreSQL itself
+  and is not checked here.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Say which row each group keeps
+
+**Incorrect**
+
+```go
+rows, err := pool.Query(ctx, "SELECT DISTINCT ON (customer_id) customer_id, id FROM orders ORDER BY customer_id")
+```
+
+**Correct**
+
+```go
+rows, err := pool.Query(ctx, "SELECT DISTINCT ON (customer_id) customer_id, id FROM orders ORDER BY customer_id, created_at DESC, id DESC")
 ```
 
 ## domain/typed-identifier
@@ -15896,6 +15956,67 @@ text := fmt.Sprintf("%s", value)
 text := value
 ```
 
+## unordered-aggregate
+
+detects constant SQL order-sensitive aggregates without ORDER BY inside the call
+
+array_agg, string_agg, json_agg, jsonb_agg, json_object_agg, and xmlagg keep their input rows in the
+order they arrive, and without ORDER BY inside the call that order is unspecified and changes with
+plans, parallel workers, and data growth. The resulting arrays, strings, and JSON documents then
+differ between runs, which breaks comparisons, hashes, caches, and API output. The rule reads
+compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with the same
+method shape, and in sqlc-generated query constants, and reports such a call without ORDER BY in its
+argument list and without an OVER window. A call whose query level reads only from one parenthesized
+subquery with ORDER BY is not reported, because PostgreSQL documents that sorted input from a
+subquery usually works. jsonb_object_agg is not checked: jsonb orders object keys itself. Many
+results are consumed as sets, such as arrays used with = ANY, so the rule is in the opt-in
+restriction preset.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names
+  and parameter shapes, and sqlc-generated query constants.
+- A result whose consumer ignores element order, such as an array used only with = ANY, is still
+  reported; add ORDER BY or suppress the finding.
+- Aggregates called with an OVER window are left to the window's ordering and are not reported.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Order the aggregate's input
+
+**Incorrect**
+
+```go
+row := pool.QueryRow(ctx, "SELECT array_agg(tag) FROM post_tags WHERE post_id = $1", id)
+```
+
+**Correct**
+
+```go
+row := pool.QueryRow(ctx, "SELECT array_agg(tag ORDER BY tag) FROM post_tags WHERE post_id = $1", id)
+```
+
 ## unreachable-code
 
 detects statements that execution cannot reach
@@ -16570,6 +16691,64 @@ group.Done()
 var group sync.WaitGroup
 group.Add(1)
 group.Done()
+```
+
+## window-without-order
+
+detects constant SQL order-dependent window functions over a window without ORDER BY
+
+row_number, ntile, lag, lead, first_value, last_value, and nth_value depend on the order of rows in
+their window, and without ORDER BY in the window that order is unspecified, so `row_number() OVER
+()` or `OVER (PARTITION BY a)` numbers and picks rows arbitrarily from one run to the next. rank,
+dense_rank, percent_rank, and cume_dist without ORDER BY treat every row as a peer and return the
+same value for all rows. The rule reads compile-time constant SQL passed to pgx v5 and database/sql
+query methods, to wrappers with the same method shape, and in sqlc-generated query constants, and
+reports such a call whose OVER window, including a named window from the WINDOW clause and the
+windows it builds on, has no ORDER BY.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names
+  and parameter shapes, and sqlc-generated query constants.
+- A window name that the query level's WINDOW clause does not define is not resolved, and the call
+  is not reported.
+- An ORDER BY that does not break ties is accepted.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Order the window
+
+**Incorrect**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id, row_number() OVER (PARTITION BY customer_id) FROM orders")
+```
+
+**Correct**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id, row_number() OVER (PARTITION BY customer_id ORDER BY created_at, id) FROM orders")
 ```
 
 ## write-only-state
