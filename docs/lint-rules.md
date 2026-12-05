@@ -15490,9 +15490,11 @@ None.
 
 - Only == and != are reported. The left operand must be a constant written without identifiers, such
   as 0, "", or 1 << 3, and the right operand must not be one; a named constant on the left, such as
-  io.EOF or MaxSize, is not reported.
+  math.MaxInt or http.StatusOK, is not reported.
 - Ordering comparisons such as 0 > y are not reported, as in Staticcheck, because swapping them also
   needs the operator reversed.
+- When a reported comparison sits inside the right operand of another, only the inner one offers a
+  fix, because the two swaps would overlap.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Put the variable first

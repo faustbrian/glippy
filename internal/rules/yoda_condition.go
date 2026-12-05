@@ -24,8 +24,9 @@ func (yodaConditionRule) Metadata() Metadata {
 		RequireTypes,
 		[]NodeKind{NodeBinaryExpr},
 		[]string{
-			"Only == and != are reported. The left operand must be a constant written without identifiers, such as 0, \"\", or 1 << 3, and the right operand must not be one; a named constant on the left, such as io.EOF or MaxSize, is not reported.",
+			"Only == and != are reported. The left operand must be a constant written without identifiers, such as 0, \"\", or 1 << 3, and the right operand must not be one; a named constant on the left, such as math.MaxInt or http.StatusOK, is not reported.",
 			"Ordering comparisons such as 0 > y are not reported, as in Staticcheck, because swapping them also needs the operator reversed.",
+			"When a reported comparison sits inside the right operand of another, only the inner one offers a fix, because the two swaps would overlap.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Example{
@@ -51,9 +52,7 @@ func (yodaConditionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, 
 			"yoda-condition requires a binary expression and type information",
 		)
 	}
-	if (comparison.Op != token.EQL && comparison.Op != token.NEQ) ||
-		!literalConstant(ctx, comparison.X) ||
-		literalConstant(ctx, comparison.Y) {
+	if !yodaComparison(ctx, comparison) {
 		return nil, nil
 	}
 	whole, err := ctx.Range(comparison)
@@ -68,33 +67,53 @@ func (yodaConditionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, 
 	if err != nil {
 		return nil, err
 	}
+	finding := Finding{
+		MessageKey: "yoda-condition",
+		Message: "don't use Yoda conditions",
+		Range: whole,
+		Help: "put the constant on the right of the comparison",
+	}
+	// A Yoda comparison inside the right operand has its own swap, and the two
+	// fixes would overlap, so only the innermost one is offered.
+	nested := false
+	ast.Inspect(
+		comparison.Y,
+		func(node ast.Node) bool {
+			inner, ok := node.(*ast.BinaryExpr)
+			nested = nested || ok && yodaComparison(ctx, inner)
+			return !nested
+		},
+	)
+	if nested {
+		return []Finding{finding}, nil
+	}
 	text := ctx.File().Bytes()
-	return []Finding{
+	moved := string(text[left.Start:left.End])
+	// Comparisons group left to right, so a comparison that may stand
+	// unparenthesized on the left needs parentheses on the right.
+	if operand, ok := comparison.X.(*ast.BinaryExpr);
+		ok && operand.Op.Precedence() <= comparison.Op.Precedence() {
+		moved = "(" + moved + ")"
+	}
+	finding.Fixes = []Fix{
 		{
-			MessageKey: "yoda-condition",
-			Message: "don't use Yoda conditions",
-			Range: whole,
-			Help: "put the constant on the right of the comparison",
-			Fixes: []Fix{
-				{
-					Name: swapYodaOperandsFix,
-					Safety: FixSafe,
-					Edits: []Edit{
-						{
-							Range: left,
-							NewText: string(
-								text[right.Start:right.End],
-							),
-						},
-						{
-							Range: right,
-							NewText: string(text[left.Start:left.End]),
-						},
-					},
-				},
+			Name: swapYodaOperandsFix,
+			Safety: FixSafe,
+			Edits: []Edit{
+				{Range: left, NewText: string(text[right.Start:right.End])},
+				{Range: right, NewText: moved},
 			},
 		},
-	}, nil
+	}
+	return []Finding{finding}, nil
+}
+
+// yodaComparison reports whether a comparison is == or != with a literal
+// constant on the left and anything else on the right.
+func yodaComparison(ctx *TypesContext, comparison *ast.BinaryExpr) bool {
+	return (comparison.Op == token.EQL || comparison.Op == token.NEQ) &&
+		literalConstant(ctx, comparison.X) &&
+		!literalConstant(ctx, comparison.Y)
 }
 
 // literalConstant reports whether an expression has a constant value and is

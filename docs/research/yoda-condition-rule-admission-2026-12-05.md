@@ -31,16 +31,18 @@ value and contains no identifier.
 
 ## Near Misses
 
-These do not report, and each has a fixture adapted from Staticcheck's
-tests: comparisons between two literal constants such as `"" == ""`,
-ordering comparisons such as `0 > y`, named constants on the left such as
-`maxSize == y`, constants that call a builtin such as `len("abc") == y`, and
-comparisons already written with the constant on the right.
+These do not report, and each has a fixture. From Staticcheck's tests:
+comparisons between two literal constants such as `"" == ""`, and ordering
+comparisons such as `0 > y`. Added for this rule: named constants on the left
+such as `maxSize == y`, constants that call a builtin such as
+`len("abc") == y`, and comparisons already written with the constant on the
+right.
 
 ## Parity With Staticcheck
 
-On the fixture, Staticcheck v0.8.1 and the rule report the same six
-comparisons.
+On the fixture, Staticcheck v0.8.1 and the rule report the same eleven
+comparisons, including a comparison nested in another's operand and a
+comparison used as the left operand of another.
 
 ## Preset
 
@@ -59,7 +61,12 @@ later, and honors ordinary suppressions.
 The safe `swap-yoda-operands` fix exchanges the two operands' source text.
 Equality is symmetric and Go evaluates a constant operand without side
 effects, so the swap keeps the result. Comments between the operands stay in
-place.
+place. Comparisons group left to right, so a left operand that is itself a
+comparison, as in `0 == 0 == b`, is parenthesized when it moves right:
+`b == (0 == 0)`. When a reported comparison sits inside the right operand of
+another, only the inner one offers a fix, because the two swaps would
+overlap; a second fix run then fixes the outer one. A fixture checks the
+whole fixed file, which compiles.
 
 ## Frequency, Cost, And Dogfood
 
