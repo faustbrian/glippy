@@ -89,7 +89,8 @@ found fewer sources than the first load, which had kept every dependency's.
 This is DEVELOP-6557, where `missing-sum-type-case` beside
 `unused-interface-or-generic` failed every `glippy lint` run; the command
 line runs `printf-arguments` out of process, so it escaped there. The fact
-roots are now compared with the retained sources at the reloaded paths, and
+roots are now compared with the retained sources at the reloaded paths,
+the reload must also contain every first-load root file, and
 `TestOddPairArgumentRunsBesideDependencyFactAnalyzers` pins
 `printf-arguments` and `missing-sum-type-case` beside two dependency-syntax
 rules.

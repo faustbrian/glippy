@@ -59,8 +59,9 @@ Staticcheck marks. It differs in one documented way: Staticcheck also follows
 a local interface variable back to the struct assigned to it, such as
 `var v any = event{}` followed by `json.Marshal(v)`; Glippy checks the static
 type, unwrapping only an explicit conversion such as `json.Marshal(any(v))`.
-Messages name the
-type relative to the current package and the methods that would make it
+Method-expression calls such as `(*json.Encoder).Encode(enc, v)` check
+`v`; Staticcheck checks and reports the encoder. Messages name the type
+relative to the current package and the methods that would make it
 encodable, where Staticcheck prints the full type path.
 
 ## False-Positive Boundary
