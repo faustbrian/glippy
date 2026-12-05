@@ -1,8 +1,11 @@
 package rulecatalog_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
 // redundantTypeST1023Input is Staticcheck's ST1023 fixture
@@ -77,5 +80,66 @@ func TestRedundantTypeDeclarationCoversStaticcheckST1023(t *testing.T) {
 		if lines[index] != want[index] {
 			t.Fatalf("redundant-type-declaration lines = %v, want %v", lines, want)
 		}
+	}
+}
+
+// redundantTypeST1023Probes pins the documented differences. Staticcheck
+// v0.8.1 reports lines 13, 14, 15, 16, 22 and 24; the Glippy rule reports
+// lines 17, 18, 19, 20 and 24.
+const redundantTypeST1023Probes = `package sample
+
+import (
+	"math"
+	"time"
+)
+
+const X int = 1
+
+type Count = int
+
+func f(a, b int, s uint) int {
+	var d time.Duration = time.Second
+	var t time.Duration = 5 * time.Second
+	var n int = X + 1
+	var l int = len("abc")
+	var ok bool = a == b
+	var sh int = 1 << s
+	var r int32 = 'a'
+	var c Count = 1
+	var p float64 = math.Pi
+	var u, v int = 1, 2
+	var (
+		g int = 1
+	)
+	_, _, _, _, _, _, _, _, _, _, _ = d, t, n, l, ok, sh, r, c, p, u, v
+	return g
+}
+`
+
+func TestRedundantTypeDeclarationPinsST1023Differences(t *testing.T) {
+	t.Parallel()
+
+	result := runOnePedanticRule(t, "redundant-type-declaration", redundantTypeST1023Probes)
+	lines := make([]int, 0)
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		lines = append(
+			lines,
+			strings.Count(redundantTypeST1023Probes[:diagnostic.Range.Start], "\n") + 1,
+		)
+	}
+	if fmt.Sprint(lines) != fmt.Sprint([]int{17, 18, 19, 20, 24}) {
+		t.Fatalf("redundant-type-declaration probe lines = %v", lines)
+	}
+	syscall := runOnePedanticRule(
+		t,
+		"redundant-type-declaration",
+		"package sample\n\nimport _ \"syscall\"\n\nfunc fn() {\n\tvar x int = 1\n\t_ = x\n}\n",
+	)
+	if len(syscall.Files[0].Diagnostics) != 1 {
+		t.Fatalf("syscall package result = %#v", syscall.Files[0].Diagnostics)
+	}
+	metadata := rules.NewRedundantTypeDeclarationRule().Metadata()
+	if !strings.Contains(metadata.Documentation, "ST1023") {
+		t.Fatalf("redundant-type-declaration documentation = %q", metadata.Documentation)
 	}
 }

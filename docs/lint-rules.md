@@ -11307,9 +11307,10 @@ detects variable types already inferred from their initializer
 
 A variable declaration does not need an explicit type when Go infers the identical static type from
 its initializer. Removing that duplicate spelling keeps the initializer as the single source of type
-information without changing the variable's type. This covers Staticcheck's ST1023 and reports more:
-package-level variables, blank identifiers, named untyped constants, and packages that import
-syscall or unsafe, which ST1023 leaves alone.
+information without changing the variable's type. This covers Staticcheck's ST1023 and also reports
+declarations ST1023 leaves alone: package-level variables, blank identifiers, unqualified named
+untyped constants, untyped comparison and shift results such as var ok bool = a == b, the default
+type spelled through an alias or as int32 or uint8, and packages that import syscall or unsafe.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -11333,12 +11334,14 @@ None.
 
 ### Known limitations
 
-- The rule requires exactly one variable and one initializer; tuple-producing calls and grouped
-  declarations remain unchanged.
+- The rule requires exactly one variable and one initializer in a spec, so tuple-producing calls and
+  specs with several names, such as var a, b int = 1, 2, are not reported, although Staticcheck's
+  ST1023 reports the latter. Each spec inside var ( ... ) is checked on its own.
 - Untyped nil and initializers whose default type differs from the declared type are excluded.
 - The safe fix is withheld when the removed type region contains a comment.
-- Unlike Staticcheck's ST1023, a declaration with several variables, such as var a, b int = 1, 2, is
-  not reported.
+- A constant initializer is used only when it is a literal, an unqualified constant name, or a
+  conversion, so typed constant expressions such as time.Second, 5 * time.Second, X + 1 for a typed
+  constant X, or len("abc") are not reported, although ST1023 reports them.
 
 ### Example: Infer the initializer type
 
