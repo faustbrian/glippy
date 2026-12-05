@@ -190,6 +190,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewSprintfOfStringerRule(),
 		rules.NewJSONNumberPrecisionLossRule(),
 		rules.NewPromotedJSONMarshalerRule(),
+		rules.NewIneffectiveArrayOmitemptyRule(),
 		rules.NewStaticWorkerPoolRule(),
 		rules.NewStringRuneTruncationRule(),
 		rules.NewStructLiteralConversionRule(),

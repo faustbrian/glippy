@@ -3,7 +3,9 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
+	"reflect"
 	"strings"
 )
 
@@ -19,7 +21,7 @@ func (jsonNumberPrecisionLossRule) Metadata() Metadata {
 	return Metadata{
 		ID: "json-number-precision-loss",
 		Summary: "detects JSON decoded into interface values without UseNumber in functions that convert the numbers to integers",
-		Documentation: "encoding/json stores a JSON number decoded into an interface value, such as any, map[string]any or []any, as a float64 unless the decoder calls UseNumber. A float64 holds integers exactly only up to 2^53, so larger identifiers, amounts in minor units and timestamps in nanoseconds come back rounded without an error. The rule reports json.Unmarshal, and Decode on a json.Decoder that never calls UseNumber, when the target holds interface values and the same function converts a value asserted to float64 into an integer type, which shows it reads integers from the numbers.",
+		Documentation: "encoding/json stores a JSON number decoded into an interface value, such as any, map[string]any or []any, as a float64 unless the decoder calls UseNumber. A float64 holds integers exactly only up to 2^53, so larger identifiers, amounts in minor units and timestamps in nanoseconds come back rounded without an error. The rule reports json.Unmarshal, and Decode on a json.Decoder that never calls UseNumber, when the target holds interface values and the same function converts to an integer type a value it asserted to float64 from that target, which shows it reads integers from the numbers.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetNursery},
 		MinimumGoVersion: "1.25",
@@ -27,9 +29,9 @@ func (jsonNumberPrecisionLossRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Integer use is recognized only as a conversion to an integer type of a float64 type assertion, of a variable assigned from one, or of a float64 type switch binding, anywhere in the same top-level function, including its function literals; a number formatted or compared as a float, or passed elsewhere and converted there, is not seen, and a conversion of an unrelated value counts.",
-			"A decoder counts as using numbers when UseNumber is called on the same variable anywhere in the function; a decoder passed in from another function is assumed not to.",
-			"Interface values are found through pointers, maps, slices, arrays and the exported fields of structs; a type with its own UnmarshalJSON or UnmarshalText method is not searched.",
+			"Integer use is recognized only as a conversion to an integer type of a float64 type assertion on a value reached from the decode target's variable, of a variable assigned from such an assertion, or of the binding of a float64 type switch case on one, in the same top-level function, including its function literals; a number passed elsewhere and converted there is not seen.",
+			"A decoder counts as using numbers when UseNumber is called on the same variable or field path, such as c.dec, anywhere in the function; a decoder passed in from another function is assumed not to.",
+			"Interface values are found through pointers, maps, slices, arrays, exported struct fields not tagged json:\"-\" and embedded structs; a type with its own UnmarshalJSON or UnmarshalText method is not searched, and fields that a shallower field of the same name hides from encoding/json are still searched.",
 			"Test files are not checked, because tests commonly decode into maps and compare small known numbers.",
 			"No fix is offered, because UseNumber changes every number in the decoded value to json.Number.",
 		},
@@ -61,11 +63,7 @@ func (jsonNumberPrecisionLossRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 		if function == nil || function.Body == nil {
 			continue
 		}
-		calls, readsFloat := jsonNumberDecodes(info, function.Body)
-		if !readsFloat {
-			continue
-		}
-		for _, call := range calls {
+		for _, call := range jsonNumberDecodes(info, function.Body) {
 			range_, err := ctx.Range(call)
 			if err != nil {
 				return nil, err
@@ -85,14 +83,17 @@ func (jsonNumberPrecisionLossRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 }
 
 // jsonNumberDecodes returns the decode calls in body whose target holds
-// interface values and whose decoder does not use json.Number, and whether
-// body converts a value asserted to float64 to an integer type, which shows
-// that it reads integers from the decoded numbers.
-func jsonNumberDecodes(info *types.Info, body *ast.BlockStmt) ([]*ast.CallExpr, bool) {
+// interface values, whose decoder does not use json.Number, and whose target
+// variable body reads integers from: it converts to an integer type a float64
+// type assertion on a value reached from that variable, a variable assigned
+// from one, or the binding of a float64 type switch case on one.
+func jsonNumberDecodes(info *types.Info, body *ast.BlockStmt) []*ast.CallExpr {
 	var candidates []*ast.CallExpr
-	useNumber := make(map[types.Object]bool)
-	decoders := make(map[*ast.CallExpr]types.Object)
-	floats := make(map[types.Object]bool)
+	useNumber := make(map[string]bool)
+	decoders := make(map[*ast.CallExpr]string)
+	// floats maps a variable holding a float64 asserted from a decoded value
+	// to the variable that value was reached from.
+	floats := make(map[types.Object]types.Object)
 	var conversions []ast.Expr
 	ast.Inspect(
 		body,
@@ -102,24 +103,49 @@ func jsonNumberDecodes(info *types.Info, body *ast.BlockStmt) ([]*ast.CallExpr, 
 				if len(node.Rhs) == 1 && float64Assertion(info, node.Rhs[0]) {
 					if name, _ := node.Lhs[0].(*ast.Ident); name != nil {
 						if object := info.ObjectOf(name); object != nil {
-							floats[object] = true
+							assertion := ast.Unparen(
+								node.Rhs[0],
+							).(*ast.TypeAssertExpr)
+							floats[object] = rootVariable(
+								info,
+								assertion.X,
+							)
 						}
 					}
 				}
-			case *ast.CaseClause:
-				for _, expression := range node.List {
-					value, found := info.Types[expression]
+			case *ast.TypeSwitchStmt:
+				var guard ast.Expr
+				switch assign := node.Assign.(type) {
+				case *ast.AssignStmt:
+					guard = assign.Rhs[0]
+				case *ast.ExprStmt:
+					guard = assign.X
+				}
+				assertion, _ := ast.Unparen(guard).(*ast.TypeAssertExpr)
+				if assertion == nil {
+					return true
+				}
+				for _, statement := range node.Body.List {
+					clause, _ := statement.(*ast.CaseClause)
+					if clause == nil || len(clause.List) != 1 {
+						continue
+					}
+					value, found := info.Types[clause.List[0]]
 					if found && value.IsType() && float64Type(value.Type) {
-						if bound := info.Implicits[node]; bound != nil {
-							floats[bound] = true
+						if bound := info.Implicits[clause]; bound != nil {
+							floats[bound] = rootVariable(
+								info,
+								assertion.X,
+							)
 						}
 					}
 				}
 			case *ast.CallExpr:
-				if conversion, found := info.Types[node.Fun]; found &&
-					conversion.IsType() &&
-					len(node.Args) == 1 &&
-					integerType(conversion.Type) {
+				if conversion, found := info.Types[node.Fun];
+					found &&
+						conversion.IsType() &&
+						len(node.Args) == 1 &&
+						integerType(conversion.Type) {
 					conversions = append(conversions, node.Args[0])
 				}
 				selector, _ := ast.Unparen(node.Fun).(*ast.SelectorExpr)
@@ -141,36 +167,103 @@ func jsonNumberDecodes(info *types.Info, body *ast.BlockStmt) ([]*ast.CallExpr, 
 						map[types.Type]bool{},
 					) {
 						candidates = append(candidates, node)
-						decoders[node] = decoderVariable(info, selector.X)
+						decoders[node] = variablePath(info, selector.X)
 					}
 				case selector != nil && jsonDecoderMethod(object, "UseNumber"):
-					if variable := decoderVariable(info, selector.X);
-						variable != nil {
-						useNumber[variable] = true
+					if path := variablePath(info, selector.X); path != "" {
+						useNumber[path] = true
 					}
 				}
 			}
 			return true
 		},
 	)
-	readsFloat := false
+	integerRoots := make(map[types.Object]bool)
 	for _, argument := range conversions {
 		argument = ast.Unparen(argument)
-		if float64Assertion(info, argument) {
-			readsFloat = true
+		if assertion, _ := argument.(*ast.TypeAssertExpr);
+			assertion != nil && float64Assertion(info, assertion) {
+			if root := rootVariable(info, assertion.X); root != nil {
+				integerRoots[root] = true
+			}
 		}
-		if identifier, _ := argument.(*ast.Ident); identifier != nil && floats[info.Uses[identifier]] {
-			readsFloat = true
+		if identifier, _ := argument.(*ast.Ident); identifier != nil {
+			if root := floats[info.Uses[identifier]]; root != nil {
+				integerRoots[root] = true
+			}
 		}
 	}
 	calls := make([]*ast.CallExpr, 0, len(candidates))
 	for _, call := range candidates {
-		if variable := decoders[call]; variable != nil && useNumber[variable] {
+		if path := decoders[call]; path != "" && useNumber[path] {
+			continue
+		}
+		if !integerRoots[rootVariable(info, call.Args[len(call.Args) - 1])] {
 			continue
 		}
 		calls = append(calls, call)
 	}
-	return calls, readsFloat
+	return calls
+}
+
+// rootVariable returns the variable an expression reaches a value from,
+// through address-of, dereference, index, field selection, type assertion
+// and parentheses, or nil.
+func rootVariable(info *types.Info, expression ast.Expr) types.Object {
+	for {
+		switch current := ast.Unparen(expression).(type) {
+		case *ast.UnaryExpr:
+			if current.Op != token.AND {
+				return nil
+			}
+			expression = current.X
+		case *ast.StarExpr:
+			expression = current.X
+		case *ast.IndexExpr:
+			expression = current.X
+		case *ast.SelectorExpr:
+			if _, isField := info.Selections[current]; !isField {
+				return nil
+			}
+			expression = current.X
+		case *ast.TypeAssertExpr:
+			expression = current.X
+		case *ast.Ident:
+			variable, _ := info.ObjectOf(current).(*types.Var)
+			if variable == nil {
+				return nil
+			}
+			return variable
+		default:
+			return nil
+		}
+	}
+}
+
+// variablePath identifies a decoder by the variable and field path that
+// reach it, such as c.dec, or returns an empty string.
+func variablePath(info *types.Info, expression ast.Expr) string {
+	var fields []string
+	for {
+		switch current := ast.Unparen(expression).(type) {
+		case *ast.SelectorExpr:
+			if _, isField := info.Selections[current]; !isField {
+				return ""
+			}
+			fields = append([]string{current.Sel.Name}, fields...)
+			expression = current.X
+		case *ast.StarExpr:
+			expression = current.X
+		case *ast.Ident:
+			variable, _ := info.ObjectOf(current).(*types.Var)
+			if variable == nil {
+				return ""
+			}
+			return fmt.Sprintf("%p", variable) + "." + strings.Join(fields, ".")
+		default:
+			return ""
+		}
+	}
 }
 
 // jsonDecoderMethod reports whether object is the named method of
@@ -189,19 +282,6 @@ func jsonDecoderMethod(object types.Object, name string) bool {
 		receiver = pointer.Elem()
 	}
 	return exactNamedType(receiver, "encoding/json", "Decoder")
-}
-
-// decoderVariable returns the variable a decoder receiver expression names.
-func decoderVariable(info *types.Info, expression ast.Expr) types.Object {
-	identifier, _ := ast.Unparen(expression).(*ast.Ident)
-	if identifier == nil {
-		return nil
-	}
-	variable, _ := info.ObjectOf(identifier).(*types.Var)
-	if variable == nil {
-		return nil
-	}
-	return variable
 }
 
 // float64Assertion reports whether expression is a type assertion to
@@ -242,13 +322,34 @@ func holdsInterfaceValues(type_ types.Type, seen map[types.Type]bool) bool {
 	case *types.Struct:
 		for index := range underlying.NumFields() {
 			field := underlying.Field(index)
-			if (field.Exported() || field.Embedded()) &&
-				holdsInterfaceValues(field.Type(), seen) {
+			if name, _ := reflect.StructTag(underlying.Tag(index)).Lookup("json");
+				name == "-" {
+				continue
+			}
+			if !field.Exported() && !embeddedStruct(field) {
+				continue
+			}
+			if holdsInterfaceValues(field.Type(), seen) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// embeddedStruct reports whether field is an embedded struct, possibly
+// through a pointer, which encoding/json descends into even when the type is
+// unexported.
+func embeddedStruct(field *types.Var) bool {
+	if !field.Embedded() {
+		return false
+	}
+	embedded := field.Type()
+	if pointer, ok := embedded.Underlying().(*types.Pointer); ok {
+		embedded = pointer.Elem()
+	}
+	_, isStruct := embedded.Underlying().(*types.Struct)
+	return isStruct
 }
 
 // decodesItself reports whether a pointer to type_ implements

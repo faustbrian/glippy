@@ -1,8 +1,15 @@
 package rulecatalog_test
 
 import (
+	"context"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
 func TestJSONNumberPrecisionLossReportsFloatReadInterfaceDecodes(t *testing.T) {
@@ -17,12 +24,18 @@ import (
 )
 
 type envelope struct {
-	ID   any            ` + "`json:\"id\"`" + `
-	Rest map[string]any ` + "`json:\"rest\"`" + `
+	ID   any            ` +
+		"`json:\"id\"`" +
+		`
+	Rest map[string]any ` +
+		"`json:\"rest\"`" +
+		`
 }
 
 type typed struct {
-	ID int64 ` + "`json:\"id\"`" + `
+	ID int64 ` +
+		"`json:\"id\"`" +
+		`
 }
 
 type custom struct{ value any }
@@ -128,18 +141,30 @@ func TestPromotedJSONMarshalerReportsEmbeddedMarshalers(t *testing.T) {
 
 import (
 	"encoding/json"
+	"errors"
+	"sync"
 	"time"
 )
 
 type Event struct {
 	time.Time
-	Name string ` + "`json:\"name\"`" + `
+	Name string ` +
+		"`json:\"name\"`" +
+		`
 }
 
-type Stamp struct {
-	*time.Time
-	note string ` + "`json:\"note\"`" + `
+type Invoice struct {
+	Money
+	Number string ` +
+		"`json:\"number\"`" +
+		`
 }
+
+type Money struct{ cents int64 }
+
+func (m Money) MarshalJSON() ([]byte, error) { return json.Marshal(m.cents) }
+
+func (m *Money) UnmarshalJSON(b []byte) error { return json.Unmarshal(b, &m.cents) }
 
 type Inbound struct {
 	raw
@@ -155,9 +180,28 @@ type Label struct {
 	Count int
 }
 
-type text struct{}
+type text struct{ value string }
 
-func (text) MarshalText() ([]byte, error) { return nil, nil }
+func (t text) MarshalText() ([]byte, error) { return []byte(t.value), nil }
+
+type Nested struct {
+	time.Time
+	meta
+}
+
+type meta struct{ Name string }
+
+type Stamp struct {
+	*time.Time
+	note string ` +
+		"`json:\"note\"`" +
+		`
+}
+
+type Locked struct {
+	time.Time
+	sync.Mutex
+}
 
 type Declared struct {
 	time.Time
@@ -175,7 +219,9 @@ type Alone struct {
 type Private struct {
 	time.Time
 	name string
-	Skip string ` + "`json:\"-\"`" + `
+	Skip string ` +
+		"`json:\"-\"`" +
+		`
 }
 
 type Named struct {
@@ -199,13 +245,33 @@ type Ambiguous struct {
 
 type secret struct{}
 
+var errRefused = errors.New("refused")
+
 func (secret) MarshalJSON() ([]byte, error) { return nil, errRefused }
 
-var errRefused = json.Unmarshal(nil, nil)
+func (*secret) UnmarshalJSON([]byte) error { return errors.New("refused") }
 
 type Guarded struct {
 	secret
 	Name string
+}
+
+type box[T any] struct{ value T }
+
+func (box[T]) MarshalJSON() ([]byte, error) { return nil, errRefused }
+
+type GenericGuarded struct {
+	box[int]
+	Name string
+}
+
+type redacted struct{}
+
+func (redacted) MarshalJSON() ([]byte, error) { return json.Marshal("[redacted]") }
+
+type Credentials struct {
+	redacted
+	Password string
 }
 `
 	result := runOnePedanticRule(t, "promoted-json-marshaler", input)
@@ -215,17 +281,190 @@ type Guarded struct {
 		result,
 		"promoted-json-marshaler",
 		"promoted-json-marshaler",
-		[]string{"time.Time", "*time.Time", "raw", "text"},
+		[]string{"time.Time", "Money", "raw", "text", "time.Time"},
 	)
 	want := []string{
 		"embedded time.Time promotes MarshalJSON and UnmarshalJSON to Event, so encoding/json uses only the embedded value and drops the other fields",
-		"embedded *time.Time promotes MarshalJSON and UnmarshalJSON to Stamp, so encoding/json uses only the embedded value and drops the other fields",
+		"embedded Money promotes MarshalJSON and UnmarshalJSON to Invoice, so encoding/json uses only the embedded value and drops the other fields",
 		"embedded raw promotes UnmarshalJSON to Inbound, so encoding/json uses only the embedded value and drops the other fields",
 		"embedded text promotes MarshalText to Label, so encoding/json uses only the embedded value and drops the other fields",
+		"embedded time.Time promotes MarshalJSON and UnmarshalJSON to Nested, so encoding/json uses only the embedded value and drops the other fields",
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message != want[index] || len(diagnostic.Fixes) != 0 {
 			t.Fatalf("promoted-json-marshaler diagnostic[%d] = %#v", index, diagnostic)
 		}
 	}
+}
+
+func TestJSONNumberPrecisionLossTiesEvidenceToTheTarget(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"encoding/json"
+	"io"
+)
+
+type client struct{ dec *json.Decoder }
+
+type hidden struct {
+	Skipped any ` +
+		"`json:\"-\"`" +
+		`
+}
+
+type tag string
+
+type tagged struct {
+	tag
+}
+
+func fieldDecoder(c *client) int64 {
+	var payload map[string]any
+	_ = c.dec.Decode(&payload)
+	return int64(payload["id"].(float64))
+}
+
+func fieldDecoderUsesNumber(c *client) int64 {
+	var payload map[string]any
+	c.dec.UseNumber()
+	_ = c.dec.Decode(&payload)
+	return int64(payload["id"].(float64))
+}
+
+func unrelatedConversion(body []byte, other any) int64 {
+	var payload map[string]any
+	_ = json.Unmarshal(body, &payload)
+	return int64(other.(float64))
+}
+
+func skippedField(body []byte) int64 {
+	var value hidden
+	_ = json.Unmarshal(body, &value)
+	return int64(value.Skipped.(float64))
+}
+
+func embeddedNonStruct(reader io.Reader) int64 {
+	var value tagged
+	_ = json.NewDecoder(reader).Decode(&value)
+	var other any = 1.0
+	return int64(other.(float64))
+}
+`
+	result := runOnePedanticRule(t, "json-number-precision-loss", input)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"json-number-precision-loss",
+		"json-number-precision-loss",
+		[]string{"c.dec.Decode(&payload)"},
+	)
+}
+
+func TestJSONPitfallRulesInTestFiles(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/jsontests\n\ngo 1.25.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "sample.go"), "package sample\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "sample_test.go"),
+		`package sample
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+)
+
+type Event struct {
+	time.Time
+	Name string
+}
+
+func TestDecode(t *testing.T) {
+	var payload map[string]any
+	_ = json.Unmarshal([]byte("{}"), &payload)
+	_ = int64(payload["id"].(float64))
+}
+`,
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"json-number-precision-loss": rules.SeverityWarn,
+				"promoted-json-marshaler": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reported []string
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			reported = append(
+				reported,
+				filepath.Base(file.Path) + ": " + diagnostic.RuleID,
+			)
+		}
+	}
+	want := []string{"sample_test.go: promoted-json-marshaler"}
+	if !slices.Equal(reported, want) {
+		t.Fatalf("test-file diagnostics = %q, want %q", reported, want)
+	}
+}
+
+func TestIneffectiveArrayOmitemptyReportsFixedArrays(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\n" +
+		"type digest [32]byte\n\n" +
+		"type Record struct {\n" +
+		"\tHash [32]byte `json:\"hash,omitempty\"`\n" +
+		"\tSum digest `json:\",omitempty\" xml:\"sum\"`\n" +
+		"\tEmpty [0]int `json:\"empty,omitempty\"`\n" +
+		"\tItems []int `json:\"items,omitempty\"`\n" +
+		"\tPlain [4]int `json:\"plain\"`\n" +
+		"\tZero [4]int `json:\"zero,omitzero\"`\n" +
+		"\tOther [4]int `xml:\"other,omitempty\"`\n" +
+		"\tNested struct {\n" +
+		"\t\tBytes [2]byte `json:\"bytes,string,omitempty\"`\n" +
+		"\t}\n" +
+		"}\n"
+	result := runOnePedanticRule(t, "ineffective-array-omitempty", input)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"ineffective-array-omitempty",
+		"ineffective-array-omitempty",
+		[]string{
+			"`json:\"hash,omitempty\"`",
+			"`json:\",omitempty\" xml:\"sum\"`",
+			"`json:\"bytes,string,omitempty\"`",
+		},
+	)
 }

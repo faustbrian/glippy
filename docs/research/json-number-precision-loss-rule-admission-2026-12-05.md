@@ -30,13 +30,17 @@ interface values without `UseNumber`.
 
 The rule reports `json.Unmarshal(data, target)` and `Decode(target)` on a
 `*json.Decoder` when the target can store a JSON number in an empty
-interface, through pointers, maps, slices, arrays and exported or embedded
-struct fields, stopping at types with their own `UnmarshalJSON` or
-`UnmarshalText`, and the same top-level function shows that it reads integers
-from the numbers: it converts to an integer type a `float64` type assertion, a
-variable assigned from one, or the binding of a `float64` type switch case. A
-decoder variable on which the function calls `UseNumber` is exempt. Test
-files are skipped.
+interface, through pointers, maps, slices, arrays, exported struct fields
+not tagged `json:"-"` and embedded structs, stopping at types with their own
+`UnmarshalJSON` or `UnmarshalText`, and the same top-level function shows
+that it reads integers from that target: it converts to an integer type a
+`float64` type assertion on a value reached from the target's variable, a
+variable assigned from such an assertion, or the binding of a `float64` type
+switch case on one. A value is reached from a variable through address-of,
+dereference, indexing, field selection, type assertion and parentheses, so
+an integer conversion of an unrelated value does not tie to the decode. A
+decoder on whose variable or field path, such as `c.dec`, the function calls
+`UseNumber` is exempt. Test files are skipped.
 
 ## Use-Site Evidence
 
@@ -51,16 +55,20 @@ identifier, while a float compared or formatted as a float is read as one.
 
 ## Near Misses
 
-Each has a fixture: a decoder with `UseNumber`, a function that never
-converts a decoded number to an integer, a float read only as a float, a
-typed struct target, a target type with its own `UnmarshalJSON`, and a struct
-whose interface field is unexported and so never decoded.
+Each has a fixture: a decoder with `UseNumber`, including one held in a
+struct field, a function that never converts a decoded number to an
+integer, a float read only as a float, an integer conversion of a value
+from a second, typed decode in the same function, a typed struct target, a
+target type with its own `UnmarshalJSON`, a struct whose interface field is
+unexported, a field tagged `json:"-"`, an embedded unexported non-struct,
+and a test file.
 
 ## False-Positive Boundary
 
-Function-level evidence can join an integer conversion of an unrelated value
-to a decode, and the rule does not follow numbers into other functions. Both
-limits are documented.
+The rule does not follow numbers into other functions. It also searches a
+field that a shallower field of the same name hides from `encoding/json`,
+so such a struct can be reported though its interface field is never
+filled; this is documented as a limitation.
 
 ## Frequency And Dogfood
 

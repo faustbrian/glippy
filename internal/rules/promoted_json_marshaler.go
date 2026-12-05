@@ -34,8 +34,8 @@ func (promotedJSONMarshalerRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only named struct types declared in the file are checked, not anonymous struct types.",
-			"A struct whose only other fields are unexported and untagged is not reported, because encoding/json would drop those fields anyway.",
-			"A promoted method declared in the same package whose body only returns an error, a guard that refuses to encode a private value, is not reported, because the outer struct then refuses too.",
+			"A struct whose only other fields are unexported, tagged json:\"-\", or embedded non-struct types that are unexported is not reported, because encoding/json would drop those fields anyway.",
+			"A promoted method declared in the same package whose body is a single return of a nil result and a provably non-nil error, a guard that refuses to encode a private value, is not reported, because the outer struct then refuses too; nor is a MarshalJSON or MarshalText with an unnamed or blank receiver whose body is a single return, which encodes a fixed placeholder such as a redaction whatever the value.",
 			"The rule does not check whether the struct is ever encoded as JSON, so a type used only with other encoders that ignore these methods is still reported.",
 			"No fix is offered, because the remedy, a named field or a method on the outer type, changes the struct's API or its encoding.",
 		},
@@ -156,7 +156,8 @@ func promotedJSONMethods(
 			}
 			if len(index) > 1 &&
 				otherEncodedFields(underlying, fields, index[0]) &&
-				!refusingMethod(info, syntax, method) {
+				!refusingMethod(info, syntax, method) &&
+				!placeholderMarshaler(info, syntax, method) {
 				methodsByField[index[0]] = append(methodsByField[index[0]], name)
 			}
 			break
@@ -175,39 +176,113 @@ func promotedJSONMethods(
 }
 
 // refusingMethod reports whether method is declared in this package with a
-// body that only returns a nil first result and a non-nil error, a guard
-// that makes encoding fail on purpose, as for a value that must not be
-// serialized.
+// body that is a single return of a nil first result, when there are two, and
+// an error that is provably non-nil: a package-level error variable,
+// errors.New, or fmt.Errorf. Such a guard makes encoding fail on purpose, as
+// for a value that must not be serialized. Methods of generic types are
+// matched through their origin.
 func refusingMethod(info *types.Info, syntax *PackageSyntax, method *types.Func) bool {
 	if syntax == nil {
 		return false
 	}
+	signature, _ := method.Type().(*types.Signature)
+	if signature == nil || signature.Results().Len() == 0 || signature.Results().Len() > 2 {
+		return false
+	}
+	origin := method.Origin()
 	for fileIndex := range syntax.Len() {
 		for _, declaration := range syntax.At(fileIndex).Decls {
 			function, _ := declaration.(*ast.FuncDecl)
 			if function == nil ||
 				function.Body == nil ||
-				info.Defs[function.Name] != method {
+				info.Defs[function.Name] != origin {
 				continue
 			}
 			if len(function.Body.List) != 1 {
 				return false
 			}
 			returned, _ := function.Body.List[0].(*ast.ReturnStmt)
-			if returned == nil || len(returned.Results) == 0 {
+			if returned == nil || len(returned.Results) != signature.Results().Len() {
 				return false
 			}
-			first := info.Types[returned.Results[0]]
-			last := info.Types[returned.Results[len(returned.Results) - 1]]
-			return (len(returned.Results) == 1 || first.IsNil()) && !last.IsNil()
+			if len(returned.Results) == 2 && !info.Types[returned.Results[0]].IsNil() {
+				return false
+			}
+			return provablyNonNilError(
+				info,
+				returned.Results[len(returned.Results) - 1],
+			)
 		}
 	}
 	return false
 }
 
+// placeholderMarshaler reports whether method is a MarshalJSON or MarshalText
+// declared in this package whose receiver is unnamed or blank and whose body
+// is a single return, so it encodes a fixed placeholder whatever the value,
+// as a redaction does on purpose.
+func placeholderMarshaler(info *types.Info, syntax *PackageSyntax, method *types.Func) bool {
+	if syntax == nil || (method.Name() != "MarshalJSON" && method.Name() != "MarshalText") {
+		return false
+	}
+	origin := method.Origin()
+	for fileIndex := range syntax.Len() {
+		for _, declaration := range syntax.At(fileIndex).Decls {
+			function, _ := declaration.(*ast.FuncDecl)
+			if function == nil ||
+				function.Body == nil ||
+				info.Defs[function.Name] != origin {
+				continue
+			}
+			if function.Recv == nil || len(function.Recv.List) != 1 {
+				return false
+			}
+			names := function.Recv.List[0].Names
+			if len(names) != 0 && names[0].Name != "_" {
+				return false
+			}
+			if len(function.Body.List) != 1 {
+				return false
+			}
+			_, isReturn := function.Body.List[0].(*ast.ReturnStmt)
+			return isReturn
+		}
+	}
+	return false
+}
+
+// provablyNonNilError reports whether expression is an error that cannot be
+// nil: a package-level variable of a type implementing error, errors.New, or
+// fmt.Errorf.
+func provablyNonNilError(info *types.Info, expression ast.Expr) bool {
+	expression = ast.Unparen(expression)
+	if identifier, _ := expression.(*ast.Ident); identifier != nil {
+		variable, _ := info.ObjectOf(identifier).(*types.Var)
+		return variable != nil &&
+			variable.Parent() != nil &&
+			variable.Pkg() != nil &&
+			variable.Parent() == variable.Pkg().Scope()
+	}
+	if selector, _ := expression.(*ast.SelectorExpr); selector != nil {
+		variable, _ := info.ObjectOf(selector.Sel).(*types.Var)
+		return variable != nil &&
+			!variable.IsField() &&
+			variable.Pkg() != nil &&
+			variable.Parent() == variable.Pkg().Scope()
+	}
+	call, _ := expression.(*ast.CallExpr)
+	if call == nil {
+		return false
+	}
+	object := restrictionCallObject(info, call)
+	return exactPackageFunction(object, "errors", "New") ||
+		exactPackageFunction(object, "fmt", "Errorf")
+}
+
 // otherEncodedFields reports whether the struct has a field other than skip
-// that encoding/json would encode: an exported field or one with a json tag
-// that does not exclude it.
+// that encoding/json would encode: an exported field not tagged json:"-", or
+// an embedded field whose type encoding/json descends into and finds such a
+// field in.
 func otherEncodedFields(structure *types.Struct, fields []*ast.Field, skip int) bool {
 	for index := range structure.NumFields() {
 		if index == skip {
@@ -217,11 +292,38 @@ func otherEncodedFields(structure *types.Struct, fields []*ast.Field, skip int) 
 		if fields[index].Tag != nil {
 			tag, _ = strconv.Unquote(fields[index].Tag.Value)
 		}
-		name, tagged := reflect.StructTag(tag).Lookup("json")
-		if name == "-" {
-			continue
+		if encodedField(structure.Field(index), tag, map[types.Type]bool{}) {
+			return true
 		}
-		if structure.Field(index).Exported() || tagged {
+	}
+	return false
+}
+
+// encodedField reports whether encoding/json encodes something for field:
+// an exported field not tagged json:"-", or an embedded struct, possibly
+// through a pointer, that has such a field at any depth. An embedded
+// non-struct counts only when it is exported.
+func encodedField(field *types.Var, tag string, seen map[types.Type]bool) bool {
+	if name, _ := reflect.StructTag(tag).Lookup("json"); name == "-" {
+		return false
+	}
+	if !field.Embedded() {
+		return field.Exported()
+	}
+	embedded := field.Type()
+	if pointer, ok := embedded.Underlying().(*types.Pointer); ok {
+		embedded = pointer.Elem()
+	}
+	structure, isStruct := embedded.Underlying().(*types.Struct)
+	if !isStruct {
+		return field.Exported()
+	}
+	if seen[embedded] {
+		return false
+	}
+	seen[embedded] = true
+	for index := range structure.NumFields() {
+		if encodedField(structure.Field(index), structure.Tag(index), seen) {
 			return true
 		}
 	}

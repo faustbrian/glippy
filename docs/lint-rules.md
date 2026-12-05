@@ -106,6 +106,7 @@ the documented compatibility policy.
 - [impossible-type-assertion](#impossible-type-assertion)
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
 - [index-for-contains](#index-for-contains)
+- [ineffective-array-omitempty](#ineffective-array-omitempty)
 - [ineffective-assignment](#ineffective-assignment)
 - [ineffective-bitwise-operation](#ineffective-bitwise-operation)
 - [ineffective-break](#ineffective-break)
@@ -5850,6 +5851,56 @@ if strings.Contains(line, "#") {
 }
 ```
 
+## ineffective-array-omitempty
+
+detects json omitempty on fixed-length array fields, which encoding/json never omits
+
+encoding/json omits a field tagged omitempty only when its value is empty: false, 0, a nil pointer
+or interface, or an array, slice, map or string of length zero. An array's length is part of its
+type, so a [N]T field with N greater than zero is never empty and the tag never omits it; a zero
+array such as [32]byte{} is encoded in full. The rule reports such tags. The same mistake on
+struct-typed fields, including time.Time, is reported by modernize's omitzero analyzer.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only json tags are checked; other encoders interpret omitempty in their own ways.
+- No fix is offered: removing the option changes nothing, while omitzero, a pointer or a slice
+  changes the encoding, and which one fits is a program decision.
+
+### Example: Omit the zero value with omitzero
+
+**Incorrect**
+
+```go
+Digest [32]byte `json:"digest,omitempty"`
+```
+
+**Correct**
+
+```go
+Digest [32]byte `json:"digest,omitzero"`
+```
+
 ## ineffective-assignment
 
 detects assigned values that are never read
@@ -7315,8 +7366,8 @@ encoding/json stores a JSON number decoded into an interface value, such as any,
 []any, as a float64 unless the decoder calls UseNumber. A float64 holds integers exactly only up to
 2^53, so larger identifiers, amounts in minor units and timestamps in nanoseconds come back rounded
 without an error. The rule reports json.Unmarshal, and Decode on a json.Decoder that never calls
-UseNumber, when the target holds interface values and the same function converts a value asserted to
-float64 into an integer type, which shows it reads integers from the numbers.
+UseNumber, when the target holds interface values and the same function converts to an integer type
+a value it asserted to float64 from that target, which shows it reads integers from the numbers.
 
 - Default severity: `warn`
 - Presets: `nursery`
@@ -7340,14 +7391,17 @@ None.
 
 ### Known limitations
 
-- Integer use is recognized only as a conversion to an integer type of a float64 type assertion, of
-  a variable assigned from one, or of a float64 type switch binding, anywhere in the same top-level
-  function, including its function literals; a number formatted or compared as a float, or passed
-  elsewhere and converted there, is not seen, and a conversion of an unrelated value counts.
-- A decoder counts as using numbers when UseNumber is called on the same variable anywhere in the
-  function; a decoder passed in from another function is assumed not to.
-- Interface values are found through pointers, maps, slices, arrays and the exported fields of
-  structs; a type with its own UnmarshalJSON or UnmarshalText method is not searched.
+- Integer use is recognized only as a conversion to an integer type of a float64 type assertion on a
+  value reached from the decode target's variable, of a variable assigned from such an assertion, or
+  of the binding of a float64 type switch case on one, in the same top-level function, including its
+  function literals; a number passed elsewhere and converted there is not seen.
+- A decoder counts as using numbers when UseNumber is called on the same variable or field path,
+  such as c.dec, anywhere in the function; a decoder passed in from another function is assumed not
+  to.
+- Interface values are found through pointers, maps, slices, arrays, exported struct fields not
+  tagged json:"-" and embedded structs; a type with its own UnmarshalJSON or UnmarshalText method is
+  not searched, and fields that a shallower field of the same name hides from encoding/json are
+  still searched.
 - Test files are not checked, because tests commonly decode into maps and compare small known
   numbers.
 - No fix is offered, because UseNumber changes every number in the decoded value to json.Number.
@@ -11260,10 +11314,13 @@ None.
 ### Known limitations
 
 - Only named struct types declared in the file are checked, not anonymous struct types.
-- A struct whose only other fields are unexported and untagged is not reported, because
-  encoding/json would drop those fields anyway.
-- A promoted method declared in the same package whose body only returns an error, a guard that
-  refuses to encode a private value, is not reported, because the outer struct then refuses too.
+- A struct whose only other fields are unexported, tagged json:"-", or embedded non-struct types
+  that are unexported is not reported, because encoding/json would drop those fields anyway.
+- A promoted method declared in the same package whose body is a single return of a nil result and a
+  provably non-nil error, a guard that refuses to encode a private value, is not reported, because
+  the outer struct then refuses too; nor is a MarshalJSON or MarshalText with an unnamed or blank
+  receiver whose body is a single return, which encodes a fixed placeholder such as a redaction
+  whatever the value.
 - The rule does not check whether the struct is ever encoded as JSON, so a type used only with other
   encoders that ignore these methods is still reported.
 - No fix is offered, because the remedy, a named field or a method on the outer type, changes the
