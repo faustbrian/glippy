@@ -150,8 +150,9 @@ func run() {
 		unused = append(unused, directive.Reason)
 	}
 	// The used comment is not reported although identical-operands did not
-	// match there; each unused comment is reported once.
-	if !reflect.DeepEqual(unused, []string{"unused waiver", "also unused"}) {
+	// match there, a glob is never reported, as in Staticcheck, and the
+	// unused comment naming two checks is reported once.
+	if !reflect.DeepEqual(unused, []string{"also unused"}) {
 		t.Fatalf("Apply() unused = %#v", unused)
 	}
 }
@@ -168,20 +169,85 @@ func TestStaticcheckRulesReturnsAnIndependentCopy(t *testing.T) {
 	}
 }
 
-func TestStaticcheckLineIgnoreAtEndOfFileOwnsNothing(t *testing.T) {
+func TestStaticcheckLineIgnoreFollowsCommentMapAssociation(t *testing.T) {
 	t.Parallel()
 
-	input := "package sample\n\n//lint:ignore S1000 nothing follows\n// only comments\n"
+	input := `package sample
+
+func run() {
+	call(
+		1,
+	) //lint:ignore S1000 trails a multi-line call
+	first()
+	//lint:ignore S1004 followed by a blank line
+
+	second()
+	//lint:ignore	S1000 a tab is not a separator
+	//lint:ignore  S1000 two spaces give an empty check list
+	third()
+}
+`
 	index, problems := suppressions.Parse(
 		loadFile(t, input),
-		suppressions.ParseOptions{KnownRules: []string{"single-case-select"}},
+		suppressions.ParseOptions{
+			KnownRules: []string{"single-case-select", "compare-for-equal"},
+		},
 	)
-	directives := index.Directives()
-	if len(problems) != 0 ||
-		len(directives) != 1 ||
-		directives[0].Target.Start != len(input) ||
-		directives[0].Target.End != len(input) {
-		t.Fatalf("Parse() = %#v, %#v", directives, problems)
+	if len(problems) != 0 {
+		t.Fatalf("Parse() problems = %#v", problems)
+	}
+	var got []string
+	for _, directive := range index.Directives() {
+		got = append(
+			got,
+			directive.RuleID + " " + input[directive.Target.Start:directive.Target.End],
+		)
+	}
+	want := []string{"single-case-select \tcall(", "compare-for-equal \tfirst()"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Directives() = %#v, want %#v", got, want)
+	}
+}
+
+func TestStaticcheckQuietListsAndRepeatedOwners(t *testing.T) {
+	t.Parallel()
+
+	input := `//lint:file-ignore SA4000 never reported as unused
+package sample
+
+func run() {
+	//lint:ignore SA5001,S1004 SA5001 may match a finding Glippy cannot see
+	first()
+	//lint:ignore S1004,SA9999 SA9999 has no Glippy rule
+	second()
+	//lint:ignore SA4000 also owns the finding the file ignore suppresses
+	third()
+}
+`
+	file := loadFile(t, input)
+	index, problems := suppressions.Parse(
+		file,
+		suppressions.ParseOptions{
+			KnownRules: []string{"compare-for-equal", "identical-operands"},
+		},
+	)
+	if len(problems) != 0 {
+		t.Fatalf("Parse() problems = %#v", problems)
+	}
+	application := index.Apply(
+		[]rules.Diagnostic{
+			diagnostic(file, "identical-operands", rangeOf(input, "third()")),
+		},
+	)
+	if len(application.Suppressed) != 1 ||
+		application.Suppressed[0].Directive.Reason != "never reported as unused" ||
+		len(application.Unused) != 0 {
+		t.Fatalf("Apply() = %#v", application)
+	}
+	if unused := index.Apply(nil).Unused;
+		len(unused) != 1 ||
+			unused[0].Reason != "also owns the finding the file ignore suppresses" {
+		t.Fatalf("Apply(nil) unused = %#v", unused)
 	}
 }
 

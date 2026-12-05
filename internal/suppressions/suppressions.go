@@ -376,10 +376,19 @@ func (i Index) Apply(diagnostics []rules.Diagnostic) Application {
 			},
 		)
 	}
+	// A Staticcheck comment is used when any of its directives owns any
+	// diagnostic, even one an earlier directive suppressed, as Staticcheck
+	// marks every matching ignore.
 	usedGroups := make(map[int]bool)
-	for index, directive := range i.directives {
-		if used[index] && directive.group != 0 {
-			usedGroups[directive.group] = true
+	for _, directive := range i.directives {
+		if directive.group == 0 || usedGroups[directive.group] {
+			continue
+		}
+		for _, diagnostic := range diagnostics {
+			if i.owns(directive, diagnostic) {
+				usedGroups[directive.group] = true
+				break
+			}
 		}
 	}
 	for index, directive := range i.directives {
@@ -399,24 +408,26 @@ func (i Index) Apply(diagnostics []rules.Diagnostic) Application {
 }
 
 func (i Index) matchIndex(diagnostic rules.Diagnostic) (int, bool) {
-	if diagnostic.Path != i.path || diagnostic.Digest != i.digest {
-		return 0, false
-	}
-	if diagnostic.Range.Start < 0 ||
-		diagnostic.Range.End < diagnostic.Range.Start ||
-		diagnostic.Range.End > i.size {
-		return 0, false
-	}
 	for index, directive := range i.directives {
-		if directive.RuleID != diagnostic.RuleID {
-			continue
-		}
-		if diagnostic.Range.Start >= directive.Target.Start &&
-			diagnostic.Range.Start < directive.Target.End {
+		if i.owns(directive, diagnostic) {
 			return index, true
 		}
 	}
 	return 0, false
+}
+
+// owns reports whether the directive suppresses the diagnostic on its own:
+// the same source version and rule, with a valid primary range starting in
+// the directive's target.
+func (i Index) owns(directive Directive, diagnostic rules.Diagnostic) bool {
+	return diagnostic.Path == i.path &&
+		diagnostic.Digest == i.digest &&
+		diagnostic.Range.Start >= 0 &&
+		diagnostic.Range.End >= diagnostic.Range.Start &&
+		diagnostic.Range.End <= i.size &&
+		directive.RuleID == diagnostic.RuleID &&
+		diagnostic.Range.Start >= directive.Target.Start &&
+		diagnostic.Range.Start < directive.Target.End
 }
 
 func knownRuleSet(ruleIDs []string) (map[string]struct{}, *Problem) {

@@ -156,59 +156,95 @@ directives, so code migrating from Staticcheck keeps its waivers:
 return value == value
 ```
 
-Each check in the comma-separated list is mapped to the Glippy rule that
-ports it, using the table below. Checks match case-insensitively and may be
+Each check in the comma-separated list is mapped to the Glippy rules that
+port it, using the table below. Checks match case-insensitively and may be
 glob patterns such as `SA40*`, as in Staticcheck. Checks without a Glippy rule
 are ignored, and a directive is honoured only for the rules the run selects,
 as Staticcheck honours ignores only for enabled checks.
 
 | Directive | Scope |
 | --- | --- |
-| `//lint:ignore CHECKS reason` after code on a line | That line |
-| `//lint:ignore CHECKS reason` on its own line | The next line that is neither blank nor only a comment |
+| `//lint:ignore CHECKS reason` | The line on which the code it annotates starts |
 | `//lint:file-ignore CHECKS reason` anywhere in a file | Complete file |
 
-Staticcheck owns the line of the syntax node a directive annotates; Glippy
-approximates that node with the line rules above. The reason is required, and
-a directive without one is reported as malformed. A line or file directive
-that suppresses nothing is reported once as an unused suppression, unless it
-names U1000, which Staticcheck never reports. Staticcheck directives are not
-part of the formatter's ownership check, so prefer `//glippy:` directives for
-new waivers.
+As in Staticcheck, a directive annotates the syntax node that Go's comment
+map associates it with: usually the statement or declaration below it, or the
+one it trails. Words are separated by single spaces, and a directive without
+a reason is reported as malformed.
 
-| Staticcheck check | Glippy rule |
+A line directive that suppresses nothing is reported once as an unused
+suppression, as Staticcheck reports it. Like Staticcheck, Glippy never reports
+a file directive, a check list with a glob, or one naming U1000 as unused. It
+also never reports a list naming a check without a Glippy rule, because that
+check may have matched a finding Glippy cannot see. Staticcheck directives are
+not part of the formatter's ownership check, so prefer `//glippy:` directives
+for new waivers.
+
+| Staticcheck check | Glippy rules |
 | --- | --- |
+| SA1000 | [`invalid-regexp`](lint-rules.md#invalid-regexp) |
 | SA1001 | [`invalid-template`](lint-rules.md#invalid-template) |
 | SA1002 | [`invalid-time-parse-layout`](lint-rules.md#invalid-time-parse-layout) |
+| SA1003 | [`invalid-binary-write`](lint-rules.md#invalid-binary-write) |
+| SA1004 | [`time-duration-unit`](lint-rules.md#time-duration-unit) |
 | SA1005 | [`exec-command-shell-string`](lint-rules.md#exec-command-shell-string) |
 | SA1007 | [`invalid-url`](lint-rules.md#invalid-url) |
+| SA1008 | [`http-canonical-header-key`](lint-rules.md#http-canonical-header-key) |
+| SA1010 | [`zero-regexp-match-limit`](lint-rules.md#zero-regexp-match-limit) |
 | SA1011 | [`invalid-utf8-cutset`](lint-rules.md#invalid-utf8-cutset) |
+| SA1012 | [`nil-context`](lint-rules.md#nil-context) |
 | SA1013 | [`swapped-seek-arguments`](lint-rules.md#swapped-seek-arguments) |
+| SA1016 | [`uncatchable-signal`](lint-rules.md#uncatchable-signal) |
+| SA1018 | [`zero-replace-count`](lint-rules.md#zero-replace-count) |
 | SA1020 | [`invalid-listen-address`](lint-rules.md#invalid-listen-address) |
+| SA1021 | [`net-ip-bytes-equal`](lint-rules.md#net-ip-bytes-equal) |
 | SA1023 | [`writer-modifies-buffer`](lint-rules.md#writer-modifies-buffer) |
+| SA1024 | [`exact-suffix-as-cutset`](lint-rules.md#exact-suffix-as-cutset) |
 | SA1025 | [`timer-reset-result`](lint-rules.md#timer-reset-result) |
 | SA1026 | [`unsupported-marshal`](lint-rules.md#unsupported-marshal) |
+| SA1028 | [`non-slice-sort`](lint-rules.md#non-slice-sort) |
+| SA1029 | [`context-key`](lint-rules.md#context-key) |
+| SA1030 | [`invalid-strconv-argument`](lint-rules.md#invalid-strconv-argument) |
+| SA1031 | [`overlapping-encoder-slices`](lint-rules.md#overlapping-encoder-slices) |
+| SA1032 | [`errors-is-arguments`](lint-rules.md#errors-is-arguments) |
 | SA2002 | [`goroutine-test-termination`](lint-rules.md#goroutine-test-termination) |
 | SA3001 | [`benchmark-n-assignment`](lint-rules.md#benchmark-n-assignment) |
 | SA4000 | [`identical-operands`](lint-rules.md#identical-operands) |
 | SA4001 | [`ineffective-copy`](lint-rules.md#ineffective-copy) |
+| SA4003 | [`impossible-comparison`](lint-rules.md#impossible-comparison) |
+| SA4006 | [`ineffective-assignment`](lint-rules.md#ineffective-assignment), [`overwritten-error`](lint-rules.md#overwritten-error) |
 | SA4008 | [`loop-condition-unchanged`](lint-rules.md#loop-condition-unchanged) |
 | SA4009 | [`overwritten-parameter`](lint-rules.md#overwritten-parameter) |
+| SA4011 | [`ineffective-break`](lint-rules.md#ineffective-break) |
 | SA4013 | [`double-negation`](lint-rules.md#double-negation) |
+| SA4014 | [`duplicate-condition`](lint-rules.md#duplicate-condition) |
 | SA4015 | [`pointless-integer-rounding`](lint-rules.md#pointless-integer-rounding) |
 | SA4017 | [`discarded-pure-result`](lint-rules.md#discarded-pure-result) |
+| SA4018 | [`self-assignment`](lint-rules.md#self-assignment) |
+| SA4023 | [`typed-nil-error-return`](lint-rules.md#typed-nil-error-return) |
 | SA4024 | [`tautological-comparison`](lint-rules.md#tautological-comparison) |
 | SA4028 | [`tautological-comparison`](lint-rules.md#tautological-comparison) |
+| SA4030 | [`invalid-random-bound`](lint-rules.md#invalid-random-bound) |
 | SA4032 | [`impossible-platform-comparison`](lint-rules.md#impossible-platform-comparison) |
+| SA5004 | [`busy-select-loop`](lint-rules.md#busy-select-loop) |
+| SA5005 | [`finalizer-captures-object`](lint-rules.md#finalizer-captures-object) |
+| SA9002 | [`non-octal-file-mode`](lint-rules.md#non-octal-file-mode) |
 | SA9004 | [`partially-typed-const-group`](lint-rules.md#partially-typed-const-group) |
+| SA9007 | [`dangerous-remove-all`](lint-rules.md#dangerous-remove-all) |
+| SA9008 | [`failed-type-assertion-value`](lint-rules.md#failed-type-assertion-value) |
+| SA9010 | [`deferred-function-not-called`](lint-rules.md#deferred-function-not-called) |
 | S1000 | [`single-case-select`](lint-rules.md#single-case-select) |
 | S1001 | [`manual-copy-loop`](lint-rules.md#manual-copy-loop) |
+| S1002 | [`redundant-bool-comparison`](lint-rules.md#redundant-bool-comparison) |
 | S1003 | [`index-for-contains`](lint-rules.md#index-for-contains) |
 | S1004 | [`compare-for-equal`](lint-rules.md#compare-for-equal) |
+| S1005 | [`needless-blank-identifier`](lint-rules.md#needless-blank-identifier) |
 | S1006 | [`for-true-loop`](lint-rules.md#for-true-loop) |
 | S1007 | [`escaped-regexp-literal`](lint-rules.md#escaped-regexp-literal) |
 | S1008 | [`if-return-condition`](lint-rules.md#if-return-condition) |
+| S1009 | [`redundant-nil-check`](lint-rules.md#redundant-nil-check) |
 | S1011 | [`manual-append-loop`](lint-rules.md#manual-append-loop) |
+| S1012 | [`time-since`](lint-rules.md#time-since) |
 | S1016 | [`struct-literal-conversion`](lint-rules.md#struct-literal-conversion) |
 | S1017 | [`manual-trim`](lint-rules.md#manual-trim) |
 | S1018 | [`manual-slide-loop`](lint-rules.md#manual-slide-loop) |
@@ -216,7 +252,10 @@ new waivers.
 | S1020 | [`redundant-assertion-nil-check`](lint-rules.md#redundant-assertion-nil-check) |
 | S1021 | [`split-declaration-assignment`](lint-rules.md#split-declaration-assignment) |
 | S1023 | [`redundant-jump`](lint-rules.md#redundant-jump) |
+| S1024 | [`time-until`](lint-rules.md#time-until) |
+| S1025 | [`unnecessary-sprintf`](lint-rules.md#unnecessary-sprintf) |
 | S1028 | [`errors-new-sprintf`](lint-rules.md#errors-new-sprintf) |
+| S1030 | [`buffer-string-conversion`](lint-rules.md#buffer-string-conversion) |
 | S1031 | [`redundant-range-guard`](lint-rules.md#redundant-range-guard) |
 | S1032 | [`sort-wrapper-call`](lint-rules.md#sort-wrapper-call) |
 | S1033 | [`redundant-delete-guard`](lint-rules.md#redundant-delete-guard) |
@@ -229,6 +268,7 @@ new waivers.
 | ST1008 | [`error-not-last-result`](lint-rules.md#error-not-last-result) |
 | ST1011 | [`duration-unit-suffix`](lint-rules.md#duration-unit-suffix) |
 | ST1013 | [`http-status-literal`](lint-rules.md#http-status-literal) |
+| ST1016 | [`inconsistent-receiver-name`](lint-rules.md#inconsistent-receiver-name) |
 | ST1018 | [`invisible-character-literal`](lint-rules.md#invisible-character-literal) |
 | U1000 | [`unused-identifier`](lint-rules.md#unused-identifier) |
 

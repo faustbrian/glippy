@@ -22,20 +22,16 @@ func TestStaticcheckSuppressionRulesAreRegistered(t *testing.T) {
 		t.Fatal(err)
 	}
 	for check, ruleIDs := range suppressions.StaticcheckRules() {
+		links := make([]string, 0, len(ruleIDs))
 		for _, ruleID := range ruleIDs {
 			if _, found := registry.Metadata(ruleID); !found {
 				t.Errorf("%s maps to unregistered rule %q", check, ruleID)
 			}
-			row := "| " +
-				check +
-				" | [`" +
-				ruleID +
-				"`](lint-rules.md#" +
-				ruleID +
-				") |"
-			if !strings.Contains(string(documentation), row) {
-				t.Errorf("docs/suppressions.md lacks the row %q", row)
-			}
+			links = append(links, "[`" + ruleID + "`](lint-rules.md#" + ruleID + ")")
+		}
+		row := "| " + check + " | " + strings.Join(links, ", ") + " |"
+		if !strings.Contains(string(documentation), row) {
+			t.Errorf("docs/suppressions.md lacks the row %q", row)
 		}
 	}
 }

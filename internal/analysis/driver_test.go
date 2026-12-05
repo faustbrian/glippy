@@ -395,3 +395,60 @@ func TestRunRoutesTypedOptionsToSyntaxRules(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRunLimitsStaticcheckDirectivesToSelectedRules(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+func run() {
+	//lint:ignore S1000 the selected rule finds nothing here
+	first()
+	//lint:ignore S1004 the rule for S1004 is turned off
+	second()
+}
+`
+	file, err := source.Load("sample.go", []byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiet := func(*rules.Context, ast.Node) ([]rules.Finding, error) {
+		return nil, nil
+	}
+	registry, err := rules.NewRegistry(
+		syntaxRule{
+			metadata: analysisMetadata("single-case-select", rules.NodeFuncDecl, false),
+			run: quiet,
+		},
+		syntaxRule{
+			metadata: analysisMetadata("compare-for-equal", rules.NodeFuncDecl, false),
+			run: quiet,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.Run(
+		context.Background(),
+		file,
+		registry,
+		analysis.RunOptions{
+			Preset: rules.PresetCorrectness,
+			Overrides: map[string]rules.Severity{
+				"compare-for-equal": rules.SeverityOff,
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.UnusedSuppressions) != 1 ||
+		result.UnusedSuppressions[0].RuleID != "single-case-select" ||
+		len(result.SuppressionProblems) != 0 {
+		t.Fatalf(
+			"Run() unused = %#v, problems = %#v",
+			result.UnusedSuppressions,
+			result.SuppressionProblems,
+		)
+	}
+}
