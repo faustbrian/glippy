@@ -47,11 +47,54 @@ func Run() string {
 	c.fail(nil)
 	return c.name
 }
+
+type defined struct{ defined int }
+
+type assigned struct{ assigned int }
+
+type returned struct{ returned int }
+
+type kept struct{ kept int }
+
+func loadDefined() (defined, error) { return defined{defined: 1}, nil }
+
+func loadAssigned() (assigned, bool) { return assigned{assigned: 1}, true }
+
+func loadReturned() (returned, error) { return returned{returned: 1}, nil }
+
+func loadKept() (kept, error) { return kept{kept: 1}, nil }
+
+func Defined() bool {
+	v, _ := loadDefined()
+	_ = v
+	return true
+}
+
+func Assigned() any {
+	var v assigned
+	var flag any
+	v, flag = loadAssigned()
+	_ = v
+	return flag
+}
+
+func forward() (returned, error) { return loadReturned() }
+
+func Returned() error {
+	v, err := forward()
+	_ = v
+	return err
+}
+
+func Kept() (any, error) { return loadKept() }
 `
 	got := writeOnlyStateMessages(t, map[string]string{"sample.go": input}, false)
 	want := []string{
+		"sample.go: field assigned is assigned but never read",
+		"sample.go: field defined is assigned but never read",
 		"sample.go: field label is assigned but never read",
 		"sample.go: field retries is assigned but never read",
+		"sample.go: field returned is assigned but never read",
 		"sample.go: field slots is assigned but never read",
 		"sample.go: variable counter is assigned but never read",
 		"sample.go: variable lastError is assigned but never read",
@@ -211,6 +254,18 @@ func Load() error {
 type paired struct{ value int }
 
 func pair() (bool, paired) { return true, paired{value: 1} }
+
+type boxed struct{ value int }
+
+func Boxed() bool {
+	ch := make(chan boxed, 1)
+	ch <- boxed{value: 1}
+	var x any
+	var ok bool
+	x, ok = <-ch
+	_ = x
+	return ok
+}
 
 func Pair(v any) any {
 	var ok bool
