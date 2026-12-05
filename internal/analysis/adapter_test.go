@@ -4595,3 +4595,36 @@ func TestAdaptAnalyzerRejectsImportGraphWithFacts(t *testing.T) {
 		t.Fatalf("AdaptAnalyzer() error = %v", err)
 	}
 }
+
+func TestAdaptAnalyzerRejectsCompiledSyntaxOutsidePolicyRules(t *testing.T) {
+	t.Parallel()
+
+	analyzer := &goanalysis.Analyzer{
+		Name: "compiled",
+		Doc: "asks for compiled syntax",
+		Run: func(*goanalysis.Pass) (any, error) {
+			return nil, nil
+		},
+	}
+	options := adapterOptions("compiled-syntax-analyzer")
+	options.CompiledSyntax = true
+	if _, err := analysis.AdaptAnalyzer(analyzer, options);
+		err == nil || !strings.Contains(err.Error(), "only to policy analyzers") {
+		t.Fatalf("AdaptAnalyzer() compiled syntax error = %v", err)
+	}
+	if _, err := analysis.AdaptAnalyzerFactory(
+		func() *goanalysis.Analyzer {
+			return &goanalysis.Analyzer{
+				Name: "compiled",
+				Doc: "asks for compiled syntax",
+				Run: func(*goanalysis.Pass) (any, error) {
+					return nil, nil
+				},
+			}
+		},
+		options,
+	);
+		err == nil || !strings.Contains(err.Error(), "only to policy analyzers") {
+		t.Fatalf("AdaptAnalyzerFactory() compiled syntax error = %v", err)
+	}
+}

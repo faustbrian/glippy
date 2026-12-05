@@ -79,6 +79,8 @@ func AdaptPolicyAnalyzerFactory(
 		}
 		return analyzer
 	}
+	compiledSyntax := options.CompiledSyntax
+	options.CompiledSyntax = false
 	adapted, err := AdaptAnalyzerFactory(emptyPolicyFactory, options)
 	if admissionErr != nil {
 		return nil, fmt.Errorf(
@@ -98,7 +100,7 @@ func AdaptPolicyAnalyzerFactory(
 		)
 	}
 	packageRule.policyFactory = factory
-	packageRule.compiledSyntax = options.CompiledSyntax
+	packageRule.compiledSyntax = compiledSyntax
 	// Admission is over; runtime graphs come only from policyInstance. The
 	// admission closure, which records errors in shared state, must not run
 	// again.

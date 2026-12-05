@@ -371,6 +371,12 @@ func adaptAnalyzer(
 	if analyzer == nil {
 		return nil, fmt.Errorf("adapt go/analysis: nil analyzer")
 	}
+	if options.CompiledSyntax {
+		return nil, fmt.Errorf(
+			"adapt go/analysis %q: compiled syntax is available only to policy analyzers",
+			analyzer.Name,
+		)
+	}
 	if err := goanalysis.Validate([]*goanalysis.Analyzer{analyzer}); err != nil {
 		return nil, fmt.Errorf("adapt go/analysis: %w", err)
 	}
