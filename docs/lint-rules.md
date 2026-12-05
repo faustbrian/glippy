@@ -4934,12 +4934,13 @@ http.StatusUnprocessableEntity names it. Staticcheck reports the same convention
 
 ### Configuration
 
-None.
+- `allowed-codes` (`strings`; optional, default `["200", "400", "404", "500"]`): decimal status
+  codes that may be written as numbers, like Staticcheck's http_status_code_whitelist
 
 ### Known limitations
 
-- The well-known codes 200, 400, 404, and 500 are not reported, matching Staticcheck's default allow
-  list; the list is not configurable.
+- Codes in allowed-codes are not reported; the default, 200, 400, 404, and 500, matches
+  Staticcheck's default http_status_code_whitelist.
 - Only an integer literal, optionally behind a unary plus, written directly as the status argument
   is reported, and only for codes that have a net/http constant.
 
