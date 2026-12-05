@@ -246,7 +246,7 @@ import "os"
 func write(path string, root *os.Root, file *os.File) {
 	_ = os.WriteFile(path, nil, 0o644)
 	_, _ = os.OpenFile(path, os.O_CREATE, 0o640)
-	_ = os.Chmod(path, 0o700)
+	_ = os.Chmod(path, 0o710)
 	_ = file.Chmod(0o666)
 	_ = os.Mkdir(path, 0o755)
 	_ = os.MkdirAll(path, 0o777)
@@ -260,7 +260,7 @@ func write(path string, root *os.Root, file *os.File) {
 	}{
 		{"permissive-file-mode", "0o644", "file mode 0o644 grants more than 0o600"},
 		{"permissive-file-mode", "0o640", "file mode 0o640 grants more than 0o600"},
-		{"permissive-file-mode", "0o700", "file mode 0o700 grants more than 0o600"},
+		{"permissive-file-mode", "0o710", "file mode 0o710 grants more than 0o600"},
 		{"permissive-file-mode", "0o666", "file mode 0o666 grants more than 0o600"},
 		{
 			"permissive-directory-mode",
@@ -311,6 +311,7 @@ import "os"
 func write(path string, mode os.FileMode) {
 	_ = os.WriteFile(path, nil, 0o600)
 	_ = os.WriteFile(path, nil, 0o400)
+	_ = os.WriteFile(path, nil, 0o700)
 	_ = os.Mkdir(path, 0o750)
 	_ = os.MkdirAll(path, 0o700)
 	_ = os.Chmod(path, mode)

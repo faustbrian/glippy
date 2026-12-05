@@ -10850,14 +10850,14 @@ const (
 
 ## permissive-file-mode
 
-detects file modes wider than 0o600 and directory modes wider than 0o750
+detects file modes that grant group or other users access and directory modes wider than 0o750
 
 Some deployments require every file a service writes to be readable only by its owner, so that
 another process or user on the host cannot read keys, exports, or temporary data. This restriction
-rule reports file creation and permission changes whose constant mode grants more than 0o600 for a
-file or 0o750 for a directory, the thresholds gosec uses for G301, G302, and G306. Go's own
-convention passes 0o666 and 0o777 and lets the umask narrow them, so the rule is opt-in for code
-that does not rely on the umask.
+rule reports file creation and permission changes whose constant mode grants group or other users
+more than 0o600 allows for a file or 0o750 for a directory, the thresholds gosec uses for G301,
+G302, and G306. Go's own convention passes 0o666 and 0o777 and lets the umask narrow them, so the
+rule is opt-in for code that does not rely on the umask.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -10884,7 +10884,8 @@ None.
 - os.WriteFile, os.OpenFile, os.Chmod, (*os.File).Chmod, and the matching (*os.Root) methods are
   checked against 0o600; os.Mkdir, os.MkdirAll, and the matching (*os.Root) methods against 0o750.
   os.Create and os.CreateTemp take no mode and are not reported.
-- Only constant modes are reported, and the umask is not taken into account.
+- Only group and other bits are compared, so an owner-only mode such as 0o700 for an executable is
+  not reported. Only constant modes are reported, and the umask is not taken into account.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 
