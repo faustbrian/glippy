@@ -17,6 +17,7 @@ type exportedDocumentationOptions struct {
 	includeMain bool
 	includeMembers bool
 	requireNamePrefix bool
+	requireDocumentation bool
 }
 
 // NewExportedAPIDocumentationRule constructs the exported API documentation
@@ -31,7 +32,7 @@ func (exportedAPIDocumentationRule) Metadata() Metadata {
 	return Metadata{
 		ID: "exported-api-documentation",
 		Summary: "requires documentation for exported API declarations",
-		Documentation: "Exported declarations form a package's user-facing contract. This restriction rule requires documentation on exported functions, methods, types, constants, and variables, with optional exported struct-field and interface-method coverage. It can also require declaration-specific comments to begin with the documented name, following established Go documentation conventions.",
+		Documentation: "Exported declarations form a package's user-facing contract. This restriction rule requires documentation on exported functions, methods, types, constants, and variables, with optional exported struct-field and interface-method coverage. It can also require declaration-specific comments to begin with the documented name, following established Go documentation conventions. With require-documentation disabled it checks only that existing documentation begins with the name. For exported types, which may start with A, An, or The, that is Staticcheck's ST1021; the same check applies to functions, methods, constants, variables, and, unless include-members is disabled, members.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -60,6 +61,12 @@ func (exportedAPIDocumentationRule) Metadata() Metadata {
 			{
 				Name: "require-name-prefix",
 				Summary: "require declaration-specific documentation to begin with the exported name",
+				Kind: OptionBoolean,
+				Default: &trueDefault,
+			},
+			{
+				Name: "require-documentation",
+				Summary: "report exported declarations without documentation; disable it to check only the name prefix of existing documentation",
 				Kind: OptionBoolean,
 				Default: &trueDefault,
 			},
@@ -139,6 +146,7 @@ func exportedDocumentationPolicy(ctx *Context) (exportedDocumentationOptions, er
 		{name: "include-main", target: &result.includeMain},
 		{name: "include-members", target: &result.includeMembers},
 		{name: "require-name-prefix", target: &result.requireNamePrefix},
+		{name: "require-documentation", target: &result.requireDocumentation},
 	}
 	for _, option := range options {
 		value, found := ctx.BooleanOption(option.name)
@@ -149,6 +157,11 @@ func exportedDocumentationPolicy(ctx *Context) (exportedDocumentationOptions, er
 			)
 		}
 		*option.target = value
+	}
+	if !result.requireDocumentation && !result.requireNamePrefix {
+		return exportedDocumentationOptions{}, fmt.Errorf(
+			"exported-api-documentation needs require-documentation or require-name-prefix enabled",
+		)
 	}
 	return result, nil
 }
@@ -170,7 +183,7 @@ func exportedFunctionDocumentationFinding(
 		declaration.Name,
 		declaration.Doc,
 		kind,
-		options.requireNamePrefix,
+		options,
 		false,
 	)
 }
@@ -204,7 +217,7 @@ func exportedGeneralDocumentationFindings(
 					specification.Name,
 					documentation,
 					"type",
-					options.requireNamePrefix,
+					options,
 					grouped,
 				)
 				if err != nil {
@@ -218,7 +231,7 @@ func exportedGeneralDocumentationFindings(
 				memberFindings, memberErr := exportedMemberDocumentationFindings(
 					ctx,
 					specification,
-					options.requireNamePrefix,
+					options,
 				)
 				if memberErr != nil {
 					return nil, memberErr
@@ -246,7 +259,7 @@ func exportedGeneralDocumentationFindings(
 					name,
 					documentation,
 					kind,
-					options.requireNamePrefix,
+					options,
 					grouped,
 				)
 				if err != nil {
@@ -278,7 +291,7 @@ func declarationDocumentation(
 func exportedMemberDocumentationFindings(
 	ctx *Context,
 	specification *ast.TypeSpec,
-	requireNamePrefix bool,
+	options exportedDocumentationOptions,
 ) ([]Finding, error) {
 	var fields *ast.FieldList
 	kind := "field"
@@ -311,7 +324,7 @@ func exportedMemberDocumentationFindings(
 				name,
 				documentation,
 				kind,
-				requireNamePrefix,
+				options,
 				grouped,
 			)
 			if err != nil {
@@ -340,7 +353,7 @@ func exportedDocumentationFinding(
 	name *ast.Ident,
 	documentation *ast.CommentGroup,
 	kind string,
-	requireNamePrefix bool,
+	options exportedDocumentationOptions,
 	grouped bool,
 ) (Finding, bool, error) {
 	if name == nil {
@@ -353,6 +366,9 @@ func exportedDocumentationFinding(
 	text := documentationText(documentation)
 	messageKind := strings.ReplaceAll(kind, " ", "-")
 	if text == "" {
+		if !options.requireDocumentation {
+			return Finding{}, false, nil
+		}
 		return Finding{
 			MessageKey: "missing-" + messageKind + "-documentation",
 			Message: fmt.Sprintf(
@@ -364,7 +380,7 @@ func exportedDocumentationFinding(
 			Help: "add a doc comment describing the exported contract",
 		}, true, nil
 	}
-	if !requireNamePrefix ||
+	if !options.requireNamePrefix ||
 		grouped ||
 		documentationBeginsWithName(text, name.Name, kind == "type") {
 		return Finding{}, false, nil
