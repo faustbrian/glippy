@@ -7848,9 +7848,9 @@ err) guard whose last statement is return, break, continue, or goto. Returning t
 once transfers ownership to the caller.
 
 golangci-lint sqlclosecheck remains authoritative for rows, statements, named statements, and pgx
-query results. Glippy's sql-transaction-not-completed proves database/sql completion on every path;
-this rule owns the configured immediate-defer contract, so enabling both can report one missing
-rollback twice.
+query results. Glippy's sql-transaction-not-completed proves pgx and database/sql completion on
+every path; this rule owns the configured immediate-defer contract, so enabling both can report one
+missing rollback twice.
 
 Configured by [lint.policy] `transactions`. Owner: platform-runtime.
 
@@ -13529,11 +13529,15 @@ text := status.String()
 
 detects database transactions left without commit or rollback
 
-database/sql requires every successful transaction to end with Tx.Commit or Tx.Rollback. A locally
-owned transaction that reaches a normal return without either call can retain a connection, locks,
-and transaction state. This rule follows direct DB.Begin, DB.BeginTx, and Conn.BeginTx results
-through the shared control-flow graph after a conventional acquisition-error guard and consumes
-versioned helper effects and returned-alias contracts.
+pgx v5 and database/sql both require every successful transaction to end with Commit or Rollback. A
+locally owned transaction that reaches a normal return without either call can retain a pooled
+connection, locks, and transaction state. This rule follows the result of any function or method
+whose name starts with begin, in any letter case, and that returns (pgx.Tx, error), which covers pgx
+and pgxpool Begin and BeginTx, savepoints from Tx.Begin, and application wrappers around them, and
+of database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx, including methods promoted through
+embedding. It follows the transaction through the shared control-flow graph after a conventional
+acquisition-error guard and consumes versioned helper effects and returned-alias contracts. A
+deferred Rollback covers every path.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -13557,9 +13561,10 @@ None.
 
 ### Known limitations
 
-- The initial contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx
-  assignments or one-spec initialized local var declarations followed immediately by an err != nil
-  guard whose body returns; declarations containing multiple specifications and parallel
+- The contract recognizes calls to a function or method whose name starts with begin, in any letter
+  case, and that returns (pgx.Tx, error), and database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx
+  calls, in assignments or one-spec initialized local var declarations followed immediately by an
+  err != nil guard whose body returns; declarations containing multiple specifications and parallel
   multi-expression declarations remain conservative.
 - A statically resolved helper in a selected local-source module that provably borrows the
   transaction leaves the obligation open; guaranteed Commit, Rollback, or transfer must cover every
@@ -13568,7 +13573,36 @@ None.
   same transaction variable; new alias bindings remain outside the tracked ownership identity.
 - Dynamic calls, interface dispatch, recursion, wrapper finalizers, and helpers outside selected
   modules retain the conservative ownership-transfer behavior when no summary is available.
+- pgx.BeginFunc and pgx.BeginTxFunc manage completion inside the callback and are not candidates. A
+  function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx,
+  error) is assumed to start a transaction the caller owns; getters such as Tx, Current or
+  TxFromContext are not candidates, and wrappers named otherwise, such as StartTx or NewTx, are
+  missed. A transaction stored in a field transfers ownership and is not followed further.
+- database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx,
+  including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are
+  not followed.
 - Generated files and packages with type errors are excluded.
+
+### Example: Roll back an uncommitted pgx transaction
+
+**Incorrect**
+
+```go
+tx, err := pool.Begin(ctx)
+if err != nil { return err }
+_, err = tx.Exec(ctx, query)
+return err
+```
+
+**Correct**
+
+```go
+tx, err := pool.Begin(ctx)
+if err != nil { return err }
+defer tx.Rollback(ctx)
+if _, err = tx.Exec(ctx, query); err != nil { return err }
+return tx.Commit(ctx)
+```
 
 ### Example: Rollback an uncommitted transaction
 
@@ -15293,11 +15327,11 @@ return writer.Error()
 
 detects database row iteration without a checked terminal error
 
-database/sql.Rows.Next returns false both when iteration is complete and when iteration stops
-because of an error. Code that returns normally after the loop must observe Rows.Err or it can
-silently accept a partial result set. This rule follows the shared control-flow graph from each
-direct Rows.Next loop and reports when any normally returning path can bypass observation of the
-matching Rows.Err result.
+pgx v5 Rows.Next and database/sql Rows.Next return false both when iteration is complete and when
+iteration stops because of an error. Code that returns normally after the loop must observe Rows.Err
+or it can silently accept a partial result set. This rule follows the shared control-flow graph from
+each direct Rows.Next loop and reports when any normally returning path can bypass observation of
+the matching Rows.Err result.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -15321,8 +15355,25 @@ None.
 
 ### Known limitations
 
-- The initial contract recognizes direct identifier-backed database/sql.Rows.Next and Rows.Err
-  calls; aliases stored in fields, containers, or other variables are not tracked.
+- A rows value received as a parameter is borrowed when the function never calls Close on it, and
+  its loop is not reported because the owner that closes the rows is expected to check Err; a helper
+  that iterates borrowed rows and is the only place able to check Err is therefore missed.
+- The contract recognizes direct identifier-backed pgx v5 Rows and database/sql Rows Next and Err
+  calls, including methods promoted through an embedded Rows; pgx.CollectRows, pgx.ForEachRow, and
+  other helpers that check the error themselves have no loop to report; aliases stored in fields,
+  containers, or other variables are not tracked.
+- Returning the rows, or passing them to a call whose effect summary does not prove a borrow, hands
+  them off after the loop, and the receiver of the hand-off is expected to check Err.
+- For pgx rows whose last acquisition in source order before the loop passes a constant query
+  argument containing RETURNING, when the loop can exit through a break that is not directly
+  preceded by rows.Close(), an Err check counts only after a direct rows.Close() on that path; pgx
+  stores the error of an abandoned stream in Close, so Err before Close can miss a failed write. A
+  SELECT page abandoned early keeps the earlier contract, because its unread rows carry no effect,
+  and so do database/sql rows. RETURNING is recognized by a word match on the constant query
+  argument that does not yet skip comments or string literals, so a non-constant query is not held
+  to Close first.
+- A loop variable initialized from a borrowed parameter, as in for r := rows; r.Next(); {}, is
+  treated as owned because the rule does not follow aliases; such a loop reports.
 - A direct assignment to the rows variable invalidates later checks against a replacement value;
   writes through range targets and indirect aliases are not modeled.
 - Passing Rows.Err to another call counts as observing the result; the rule does not inspect the
