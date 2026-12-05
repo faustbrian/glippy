@@ -180,6 +180,8 @@ oversized-shift	default=warn	presets=correctness	tier=types	fixes=none
 overwritten-error	default=warn	presets=suspicious	tier=ssa	fixes=none
 overwritten-parameter	default=warn	presets=suspicious	tier=ssa	fixes=none
 partially-typed-const-group	default=warn	presets=suspicious	tier=types	fixes=suggestion
+path-traversal	default=warn	presets=suspicious	tier=types	fixes=none
+permissive-file-mode	default=warn	presets=restriction	tier=types	fixes=none
 pointer-to-reference-type	default=warn	presets=pedantic	tier=types	fixes=none
 pointless-integer-rounding	default=warn	presets=suspicious	tier=types	fixes=none
 pooled-value-escape	default=warn	presets=suspicious	tier=types	fixes=none

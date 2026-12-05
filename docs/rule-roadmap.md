@@ -594,6 +594,15 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA4019 | `duplicate-build-constraint` | suspicious | admitted, see [record](research/duplicate-build-constraint-rule-admission-2026-12-05.md) |
 | SA9009 | `invalid-directive`, key `ineffectual-directive` | correctness | covered, see [record](research/ineffectual-directive-admission-2026-12-05.md) |
 
+## Scaling And Stability Queue
+
+| Ticket | Rule | Preset | State |
+| --- | --- | --- | --- |
+| DEVELOP-6609 | tls-insecure-skip-verify | suspicious | admitted, see [record](research/tls-insecure-skip-verify-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | world-writable-chmod | suspicious | admitted, see [record](research/world-writable-chmod-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | permissive-file-mode | restriction | admitted, see [record](research/permissive-file-mode-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | path-traversal | suspicious | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
+
 ## Admission Evidence
 
 Before implementation, each candidate receives its own record under

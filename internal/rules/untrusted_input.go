@@ -24,9 +24,9 @@ const (
 // string-building functions of fmt, strings, path, path/filepath, and
 // net/url. A variable passed to a validation call is treated as checked.
 type untrustedInput struct {
-	info      *types.Info
-	requests  map[types.Object]bool
-	tainted   map[types.Object]taintKind
+	info *types.Info
+	requests map[types.Object]bool
+	tainted map[types.Object]taintKind
 	validated map[types.Object]bool
 	// checkedFields holds archive entry fields, by entry variable and
 	// field name, that a validation call checks directly or through a
@@ -44,9 +44,9 @@ func newUntrustedInput(
 	validator func(*types.Func) bool,
 ) *untrustedInput {
 	tracker := &untrustedInput{
-		info:      info,
-		requests:  map[types.Object]bool{},
-		tainted:   map[types.Object]taintKind{},
+		info: info,
+		requests: map[types.Object]bool{},
+		tainted: map[types.Object]taintKind{},
 		validated: map[types.Object]bool{},
 		checkedFields: map[checkedField]bool{},
 		validator: validator,
@@ -54,7 +54,8 @@ func newUntrustedInput(
 	if parameters != nil {
 		for _, field := range parameters.List {
 			for _, name := range field.Names {
-				if object := info.Defs[name]; object != nil && isHTTPRequestType(object.Type()) {
+				if object := info.Defs[name];
+					object != nil && isHTTPRequestType(object.Type()) {
 					tracker.requests[object] = true
 				}
 			}
@@ -63,100 +64,140 @@ func newUntrustedInput(
 	if body == nil {
 		return tracker
 	}
-	ast.Inspect(body, func(node ast.Node) bool {
-		if literal, ok := node.(*ast.FuncLit); ok {
-			for _, field := range literal.Type.Params.List {
-				for _, name := range field.Names {
-					if object := info.Defs[name]; object != nil && isHTTPRequestType(object.Type()) {
-						tracker.requests[object] = true
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if literal, ok := node.(*ast.FuncLit); ok {
+				for _, field := range literal.Type.Params.List {
+					for _, name := range field.Names {
+						if object := info.Defs[name];
+							object != nil &&
+								isHTTPRequestType(object.Type()) {
+							tracker.requests[object] = true
+						}
 					}
 				}
 			}
-		}
-		return true
-	})
-	ast.Inspect(body, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok {
 			return true
-		}
-		function, _ := typeutil.Callee(info, call).(*types.Func)
-		if function == nil || !validator(function) {
-			return true
-		}
-		for _, argument := range call.Args {
-			ast.Inspect(argument, func(inner ast.Node) bool {
-				if identifier, ok := inner.(*ast.Ident); ok {
-					if object, ok := info.Uses[identifier].(*types.Var); ok {
-						tracker.validated[object] = true
-					}
-				}
-				tracker.checkFields(inner)
+		},
+	)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
 				return true
-			})
-		}
-		return true
-	})
-	ast.Inspect(body, func(node ast.Node) bool {
-		assignment, ok := node.(*ast.AssignStmt)
-		if !ok {
+			}
+			function, _ := typeutil.Callee(info, call).(*types.Func)
+			if function == nil || !validator(function) {
+				return true
+			}
+			for _, argument := range call.Args {
+				ast.Inspect(
+					argument,
+					func(inner ast.Node) bool {
+						if identifier, ok := inner.(*ast.Ident); ok {
+							if object, ok := info.Uses[identifier].(*types.Var);
+								ok {
+								tracker.validated[object] = true
+							}
+						}
+						tracker.checkFields(inner)
+						return true
+					},
+				)
+			}
 			return true
-		}
-		for _, target := range assignment.Lhs {
-			identifier, ok := ast.Unparen(target).(*ast.Ident)
-			if !ok || !tracker.validated[info.ObjectOf(identifier)] {
-				continue
+		},
+	)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			assignment, ok := node.(*ast.AssignStmt)
+			if !ok {
+				return true
 			}
-			for _, value := range assignment.Rhs {
-				ast.Inspect(value, func(inner ast.Node) bool {
-					tracker.checkFields(inner)
-					return true
-				})
+			for _, target := range assignment.Lhs {
+				identifier, ok := ast.Unparen(target).(*ast.Ident)
+				if !ok || !tracker.validated[info.ObjectOf(identifier)] {
+					continue
+				}
+				for _, value := range assignment.Rhs {
+					ast.Inspect(
+						value,
+						func(inner ast.Node) bool {
+							tracker.checkFields(inner)
+							return true
+						},
+					)
+				}
 			}
-		}
-		return true
-	})
+			return true
+		},
+	)
 	for changed := true; changed; {
 		changed = false
-		ast.Inspect(body, func(node ast.Node) bool {
-			switch statement := node.(type) {
-			case *ast.AssignStmt:
-				if len(statement.Lhs) == len(statement.Rhs) {
-					for index, target := range statement.Lhs {
-						changed = tracker.mark(target, tracker.kind(statement.Rhs[index])) || changed
+		ast.Inspect(
+			body,
+			func(node ast.Node) bool {
+				switch statement := node.(type) {
+				case *ast.AssignStmt:
+					if len(statement.Lhs) == len(statement.Rhs) {
+						for index, target := range statement.Lhs {
+							changed = tracker.mark(
+								target,
+								tracker.kind(statement.Rhs[index]),
+							) ||
+								changed
+						}
+					} else if len(statement.Rhs) == 1 {
+						kind := tracker.kind(statement.Rhs[0])
+						for _, target := range statement.Lhs {
+							changed = tracker.mark(target, kind) ||
+								changed
+						}
 					}
-				} else if len(statement.Rhs) == 1 {
-					kind := tracker.kind(statement.Rhs[0])
-					for _, target := range statement.Lhs {
-						changed = tracker.mark(target, kind) || changed
+				case *ast.ValueSpec:
+					for index, name := range statement.Names {
+						if index < len(statement.Values) &&
+							len(statement.Values) ==
+								len(statement.Names) {
+							changed = tracker.mark(
+								name,
+								tracker.kind(
+									statement.Values[index],
+								),
+							) ||
+								changed
+						} else if len(statement.Values) == 1 {
+							changed = tracker.mark(
+								name,
+								tracker.kind(statement.Values[0]),
+							) ||
+								changed
+						}
+					}
+				case *ast.RangeStmt:
+					kind := tracker.kind(statement.X)
+					if statement.Key != nil {
+						changed = tracker.mark(statement.Key, kind) ||
+							changed
+					}
+					if statement.Value != nil {
+						changed = tracker.mark(statement.Value, kind) ||
+							changed
 					}
 				}
-			case *ast.ValueSpec:
-				for index, name := range statement.Names {
-					if index < len(statement.Values) && len(statement.Values) == len(statement.Names) {
-						changed = tracker.mark(name, tracker.kind(statement.Values[index])) || changed
-					} else if len(statement.Values) == 1 {
-						changed = tracker.mark(name, tracker.kind(statement.Values[0])) || changed
-					}
-				}
-			case *ast.RangeStmt:
-				kind := tracker.kind(statement.X)
-				if statement.Key != nil {
-					changed = tracker.mark(statement.Key, kind) || changed
-				}
-				if statement.Value != nil {
-					changed = tracker.mark(statement.Value, kind) || changed
-				}
-			}
-			return true
-		})
+				return true
+			},
+		)
 	}
 	return tracker
 }
 
 type checkedField struct {
 	entry types.Object
-	name  string
+	name string
 }
 
 // checkFields records node when it reads an archive entry field from a
@@ -180,7 +221,7 @@ func (t *untrustedInput) mark(target ast.Expr, kind taintKind) bool {
 		return false
 	}
 	object := t.info.ObjectOf(identifier)
-	if object == nil || t.validated[object] || t.tainted[object]&kind == kind {
+	if object == nil || t.validated[object] || t.tainted[object] & kind == kind {
 		return false
 	}
 	t.tainted[object] |= kind
@@ -198,13 +239,18 @@ func (t *untrustedInput) kind(expression ast.Expr) taintKind {
 		return t.tainted[object]
 	case *ast.SelectorExpr:
 		if isArchiveEntryName(t.info, current) {
-			if base, ok := ast.Unparen(current.X).(*ast.Ident); ok &&
-				t.checkedFields[checkedField{t.info.Uses[base], current.Sel.Name}] {
+			if base, ok := ast.Unparen(current.X).(*ast.Ident);
+				ok &&
+					t.checkedFields[checkedField{
+						t.info.Uses[base],
+						current.Sel.Name,
+					}] {
 				return 0
 			}
 			return taintArchive
 		}
-		if base, ok := ast.Unparen(current.X).(*ast.Ident); ok && t.requests[t.info.Uses[base]] {
+		if base, ok := ast.Unparen(current.X).(*ast.Ident);
+			ok && t.requests[t.info.Uses[base]] {
 			if current.Sel.Name == "Body" || current.Sel.Name == "Method" {
 				return 0
 			}
@@ -243,10 +289,18 @@ func (t *untrustedInput) callKind(call *ast.CallExpr) taintKind {
 		return 0
 	}
 	if selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
-		if selection := t.info.Selections[selector]; selection != nil && selection.Kind() == types.MethodVal {
-			if base, ok := ast.Unparen(selector.X).(*ast.Ident); ok && t.requests[t.info.Uses[base]] {
+		if selection := t.info.Selections[selector];
+			selection != nil && selection.Kind() == types.MethodVal {
+			if base, ok := ast.Unparen(selector.X).(*ast.Ident);
+				ok && t.requests[t.info.Uses[base]] {
 				switch function.Name() {
-				case "Context", "WithContext", "Clone", "ParseForm", "ParseMultipartForm", "Write", "WriteProxy":
+				case "Context",
+					"WithContext",
+					"Clone",
+					"ParseForm",
+					"ParseMultipartForm",
+					"Write",
+					"WriteProxy":
 					return 0
 				}
 				return taintRequest
@@ -263,7 +317,9 @@ func (t *untrustedInput) callKind(call *ast.CallExpr) taintKind {
 			return 0
 		}
 	case "fmt":
-		if function.Name() != "Sprint" && function.Name() != "Sprintf" && function.Name() != "Sprintln" {
+		if function.Name() != "Sprint" &&
+			function.Name() != "Sprintf" &&
+			function.Name() != "Sprintln" {
 			return 0
 		}
 	case "strings", "net/url":
@@ -282,8 +338,10 @@ func isHTTPRequestType(type_ types.Type) bool {
 		type_ = pointer.Elem()
 	}
 	named, _ := types.Unalias(type_).(*types.Named)
-	return named != nil && named.Obj().Pkg() != nil &&
-		named.Obj().Pkg().Path() == "net/http" && named.Obj().Name() == "Request"
+	return named != nil &&
+		named.Obj().Pkg() != nil &&
+		named.Obj().Pkg().Path() == "net/http" &&
+		named.Obj().Name() == "Request"
 }
 
 // isArchiveEntryName reports whether selector reads the Name or Linkname of

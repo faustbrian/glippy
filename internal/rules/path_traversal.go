@@ -39,16 +39,30 @@ func (pathTraversalRule) Metadata() Metadata {
 }
 
 var pathTraversalSinks = map[string]bool{
-	"Open": true, "OpenFile": true, "Create": true, "ReadFile": true, "WriteFile": true,
-	"ReadDir": true, "Remove": true, "RemoveAll": true, "Mkdir": true, "MkdirAll": true,
-	"Rename": true, "Symlink": true, "Link": true, "Chmod": true, "Chtimes": true,
+	"Open": true,
+	"OpenFile": true,
+	"Create": true,
+	"ReadFile": true,
+	"WriteFile": true,
+	"ReadDir": true,
+	"Remove": true,
+	"RemoveAll": true,
+	"Mkdir": true,
+	"MkdirAll": true,
+	"Rename": true,
+	"Symlink": true,
+	"Link": true,
+	"Chmod": true,
+	"Chtimes": true,
 	"Truncate": true,
 }
 
 func (pathTraversalRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	declaration, ok := node.(*ast.FuncDecl)
 	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("path-traversal requires a function declaration and type information")
+		return nil, fmt.Errorf(
+			"path-traversal requires a function declaration and type information",
+		)
 	}
 	if declaration.Body == nil || isTestSourceFile(ctx) {
 		return nil, nil
@@ -60,36 +74,39 @@ func (pathTraversalRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, 
 	}
 	findings := make([]Finding, 0)
 	var failure error
-	ast.Inspect(declaration.Body, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok || failure != nil {
-			return failure == nil
-		}
-		for _, argument := range pathTraversalArguments(info, call) {
-			kind := input.kind(argument)
-			if kind == 0 {
-				continue
+	ast.Inspect(
+		declaration.Body,
+		func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok || failure != nil {
+				return failure == nil
 			}
-			range_, err := ctx.Range(argument)
-			if err != nil {
-				failure = err
-				return false
+			for _, argument := range pathTraversalArguments(info, call) {
+				kind := input.kind(argument)
+				if kind == 0 {
+					continue
+				}
+				range_, err := ctx.Range(argument)
+				if err != nil {
+					failure = err
+					return false
+				}
+				finding := Finding{
+					MessageKey: "request-path",
+					Message: "a file path is built from request input without checking that it stays inside its directory",
+					Range: range_,
+					Help: "check the name with filepath.IsLocal, or open it through an os.Root",
+				}
+				if kind & taintRequest == 0 {
+					finding.MessageKey = "archive-path"
+					finding.Message = "a file path is built from an archive entry name without checking that it stays inside the extraction directory"
+					finding.Help = "reject names that fail filepath.IsLocal, or extract through an os.Root"
+				}
+				findings = append(findings, finding)
 			}
-			finding := Finding{
-				MessageKey: "request-path",
-				Message: "a file path is built from request input without checking that it stays inside its directory",
-				Range: range_,
-				Help: "check the name with filepath.IsLocal, or open it through an os.Root",
-			}
-			if kind&taintRequest == 0 {
-				finding.MessageKey = "archive-path"
-				finding.Message = "a file path is built from an archive entry name without checking that it stays inside the extraction directory"
-				finding.Help = "reject names that fail filepath.IsLocal, or extract through an os.Root"
-			}
-			findings = append(findings, finding)
-		}
-		return true
-	})
+			return true
+		},
+	)
 	if failure != nil {
 		return nil, failure
 	}
@@ -112,7 +129,9 @@ func pathTraversalArguments(info *types.Info, call *ast.CallExpr) []ast.Expr {
 			return nil
 		}
 		arguments := make([]ast.Expr, 0, 2)
-		for index := 0; index < signature.Params().Len() && index < len(call.Args); index++ {
+		for index := 0;
+			index < signature.Params().Len() && index < len(call.Args);
+			index++ {
 			basic, _ := signature.Params().At(index).Type().(*types.Basic)
 			if basic != nil && basic.Kind() == types.String {
 				arguments = append(arguments, call.Args[index])
@@ -133,8 +152,10 @@ func isPathValidator(function *types.Func) bool {
 	}
 	switch function.Pkg().Path() {
 	case "path/filepath":
-		return function.Name() == "IsLocal" || function.Name() == "Localize" ||
-			function.Name() == "Rel" || function.Name() == "IsAbs"
+		return function.Name() == "IsLocal" ||
+			function.Name() == "Localize" ||
+			function.Name() == "Rel" ||
+			function.Name() == "IsAbs"
 	case "strings":
 		return function.Name() == "HasPrefix" || function.Name() == "Contains"
 	}
@@ -143,11 +164,15 @@ func isPathValidator(function *types.Func) bool {
 
 func mentionsArchiveEntries(info *types.Info, body *ast.BlockStmt) bool {
 	found := false
-	ast.Inspect(body, func(node ast.Node) bool {
-		if selector, ok := node.(*ast.SelectorExpr); ok && isArchiveEntryName(info, selector) {
-			found = true
-		}
-		return !found
-	})
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if selector, ok := node.(*ast.SelectorExpr);
+				ok && isArchiveEntryName(info, selector) {
+				found = true
+			}
+			return !found
+		},
+	)
 	return found
 }
