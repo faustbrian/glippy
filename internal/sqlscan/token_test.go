@@ -158,6 +158,12 @@ func TestNormalize(t *testing.T) {
 		`U&"x"`: "x",
 		`"open`: "open",
 		`""`: "",
+		`U&"d\0061t\+000061"`: "data",
+		`U&"a\\b"`: `a\b`,
+		`U&"\zz12"`: `\zz12`,
+		`U&"\00"`: `\00`,
+		`U&"\+110000"`: `\+110000`,
+		`U&"a\"`: `a\`,
 	}
 	for source, want := range tests {
 		token := sqlscan.Tokenize(source)[0]

@@ -87,6 +87,28 @@ func TestScriptTargetName(t *testing.T) {
 	}
 }
 
+func TestQueryOperand(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{
+		"(SELECT a FROM t ORDER BY a) LIMIT 10": "SELECT a FROM t ORDER BY a",
+		"((SELECT a FROM t)) OFFSET 5": "SELECT a FROM t",
+		"(SELECT 1) UNION (SELECT 2) LIMIT 1": "",
+		"SELECT a FROM t LIMIT 10": "",
+		"WITH c AS (SELECT 1) SELECT * FROM c": "",
+	}
+	for source, want := range tests {
+		script := sqlscan.Scan(source)
+		got := ""
+		if operand := script.Statements[0].Query.Operand(); operand != nil {
+			got = script.Text(operand.Range)
+		}
+		if got != want {
+			t.Errorf("Operand(%q) = %q, want %q", source, got, want)
+		}
+	}
+}
+
 func TestScriptOrderExpression(t *testing.T) {
 	t.Parallel()
 

@@ -149,7 +149,10 @@ func (w *levelWalker) clauseAt(index int) (ClauseKind, int) {
 // from reports whether a FROM clause starts at index. IS [NOT] DISTINCT FROM
 // compares two values; it starts no clause.
 func (w *levelWalker) from(index int) bool {
-	return w.scanner.is(index, "FROM") && !w.scanner.is(index - 1, "DISTINCT")
+	s := w.scanner
+	return s.is(index, "FROM") &&
+		!s.is(index - 2, "IS", "DISTINCT") &&
+		!s.is(index - 3, "IS", "NOT", "DISTINCT")
 }
 
 // selectClauseAt recognizes the clauses of SELECT and VALUES levels.
@@ -416,18 +419,8 @@ var nonCalls = map[string]bool{
 func (w *levelWalker) call(index int) *Call {
 	s := w.scanner
 	token := s.tokens[index]
-	if !name(token) ||
-		!s.kind(index + 1, TokenLeftParen) ||
-		token.Kind == TokenWord && nonCalls[strings.ToUpper(token.Text)] {
-		return nil
-	}
-	start := index
-	for s.kind(start - 1, TokenDot) && name(s.at(start - 2)) {
-		start -= 2
-	}
-	// A type modifier, column list, or alias column list is no call.
-	if previous := s.at(start - 1);
-		previous.Kind == TokenCast || previous.Is("AS") || previous.Is("INTO") {
+	start, ok := s.callName(index + 1)
+	if !ok {
 		return nil
 	}
 	open := index + 1
