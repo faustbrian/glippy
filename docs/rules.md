@@ -90,7 +90,6 @@ whole group. The `recommended` profile enables some of its rules.
 | [`benchmark-n-assignment`](lint-rules.md#benchmark-n-assignment) | `strict`, `pedantic` | none | detects assignments to testing.B.N |
 | [`busy-select-loop`](lint-rules.md#busy-select-loop) | `strict`, `pedantic` | none | detects conditionless for-select loops with an empty default |
 | [`case-folded-literal-mismatch`](lint-rules.md#case-folded-literal-mismatch) | `strict`, `pedantic` | none | detects constant strings compared with a case-folded value they can never equal |
-| [`check-then-insert-race`](lint-rules.md#check-then-insert-race) | `strict`, `pedantic` | none | detects inserts that run only after a lookup on the same table found no row |
 | [`constant-negative-zero`](lint-rules.md#constant-negative-zero) | `strict`, `pedantic` | none | detects constants such as -0.0 that try to express negative zero |
 | [`context-key`](lint-rules.md#context-key) | `strict`, `pedantic` | none | detects unsafe keys passed to context.WithValue |
 | [`dangerous-remove-all`](lint-rules.md#dangerous-remove-all) | `strict`, `pedantic` | none | detects deletion of complete user or system directories |
@@ -308,6 +307,7 @@ rule by its ID in `[lint.rules]`.
 | --- | --- | --- | --- |
 | [`blank-error-discard`](lint-rules.md#blank-error-discard) | none | none | detects error values explicitly assigned to blank identifiers |
 | [`blank-import-in-library`](lint-rules.md#blank-import-in-library) | none | none | forbids blank imports outside package main and tests |
+| [`check-then-insert-race`](lint-rules.md#check-then-insert-race) | none | none | detects inserts that run only after a lookup on the same table found no row |
 | [`constant-or-unread-parameter`](lint-rules.md#constant-or-unread-parameter) | none | none | detects parameters of unexported functions that are never read or always receive one constant, and results no caller uses |
 | [`context-background`](lint-rules.md#context-background) | none | none | forbids creating root work with context.Background |
 | [`context-todo`](lint-rules.md#context-todo) | none | none | forbids unresolved placeholder contexts |

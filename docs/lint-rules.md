@@ -1541,7 +1541,7 @@ functions that take an advisory lock, lock the table, or run a serializable tran
 Use INSERT ... ON CONFLICT, or serialize the check and the insert.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `restriction`
 - Minimum Go: `1.25`
 - Analysis tier: control flow
 - Node interests: none
@@ -1550,7 +1550,7 @@ Use INSERT ... ON CONFLICT, or serialize the check and the insert.
 - Generated files: excluded
 - Type-error packages: excluded
 - Target matrix: union
-- Categories: `correctness`, `suspicious`
+- Categories: `correctness`
 
 ### Fixes
 

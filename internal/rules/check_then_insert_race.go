@@ -25,10 +25,10 @@ func (checkThenInsertRaceRule) Metadata() Metadata {
 		Summary: "detects inserts that run only after a lookup on the same table found no row",
 		Documentation: "Looking for a row and inserting it when the lookup returns pgx.ErrNoRows or sql.ErrNoRows is a race: two concurrent requests, or a redelivered message, both see no row and both insert. The result is a duplicate booking or charge, or a unique-violation error the caller does not expect. This rule reports an INSERT INTO a table, without ON CONFLICT, that runs inside an if statement testing ErrNoRows after a SELECT from the same table in the same function. Constant SQL text is read; functions that take an advisory lock, lock the table, or run a serializable transaction are skipped. Use INSERT ... ON CONFLICT, or serialize the check and the insert.",
 		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetSuspicious},
+		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireControlFlow,
-		Categories: []Category{CategoryCorrectness, CategorySuspicious},
+		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"Query text is read through querySources and internal/sqlscan, only from constant query arguments of pgx, database/sql and wrapper calls, including named constants such as sqlc-generated queries; queries built at run time are not checked.",
 			"The insert must sit in the body of an if statement whose condition mentions pgx.ErrNoRows or sql.ErrNoRows, or after an if statement in the same block that returns when the error is not ErrNoRows; switch cases, empty scans, inserts made by a helper and checks in another function are not followed.",

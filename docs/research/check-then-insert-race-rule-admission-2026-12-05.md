@@ -2,7 +2,7 @@
 
 ## Decision
 
-Admit `check-then-insert-race` to the opt-in `suspicious` preset at
+Admit `check-then-insert-race` to the opt-in `restriction` preset at
 warning severity. The rule reports an `INSERT INTO` a table, without an
 `ON CONFLICT` clause, that runs only when an earlier `SELECT` from the
 same table in the same function returned `pgx.ErrNoRows` or
@@ -91,23 +91,22 @@ correctly not reported.
 
 ## Preset
 
-`suspicious`, because the reported shape is probably wrong even where
-the corpus hit is safe today. An `INSERT` without `ON CONFLICT` that runs
-after a no-rows `SELECT` is race-free only while every caller serializes
-the work. That guarantee lives outside the function, is not visible at
-the call site, and breaks silently when a new caller, a retry or a
-redelivered message reaches the function without the lock or
-serializable transaction. The one corpus hit, location's
-`persistVersionWithHash`, is safe only because both of its current
-callers use `runSerializable` with a `FOR UPDATE` lock. The fix is cheap
-and local: `INSERT ... ON CONFLICT DO NOTHING` with a `RETURNING` or a
-follow-up `SELECT` makes the function correct whoever calls it, and the
-table already has the unique constraint that `ON CONFLICT` needs. A
-suppression documents a deliberate reliance on the caller.
+`restriction`. An `INSERT` without `ON CONFLICT` after a no-rows `SELECT`
+is race-free only while every caller serializes the work, so the shape
+is worth flagging for teams that want insert-if-absent written with
+`ON CONFLICT` everywhere. But the rule cannot see a caller's
+serializable transaction or lock, and its only corpus hit, location's
+`persistVersionWithHash`, is exactly that case: safe because both
+callers use `runSerializable` with a `FOR UPDATE` lock. The record
+therefore cannot show that every report is a real defect, which a
+default-reachable preset requires, so the rule is opt-in. The fix it
+asks for is cheap and local: `INSERT ... ON CONFLICT DO NOTHING` with a
+`RETURNING` or a follow-up `SELECT`.
 
 ## Compatibility
 
-A new rule in an opt-in preset. It ships in a minor release.
+A new rule in the opt-in `restriction` preset. It adds findings only for
+projects that enable that preset and ships in a minor release.
 
 ## Cost
 
