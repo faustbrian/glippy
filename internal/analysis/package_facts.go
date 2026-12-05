@@ -264,7 +264,12 @@ func (r *packageAnalyzerRule) packageCacheKey(
 	}
 	key, err := cache.BuildKey(
 		cache.KeyInput{
-			Namespace: "typed-analyzer-v2:" + r.metadata.ID + ":" + pkg.ID,
+			Namespace: "typed-analyzer-v2:" +
+				r.metadata.ID +
+				":" +
+				r.filePolicyIdentity() +
+				":" +
+				pkg.ID,
 			ToolVersion: plan.options.ToolVersion,
 			BuildGoVersion: plan.options.BuildGoVersion,
 			SourceGoVersion: plan.options.SourceGoVersion,
@@ -314,6 +319,17 @@ func (r *packageAnalyzerRule) packageCacheBaseKey(
 		return cache.Key{}, false
 	}
 	return key, true
+}
+
+// filePolicyIdentity records which files the rule reports on, so a cached
+// result is not restored after its generated-file or type-error policy
+// changes.
+func (r *packageAnalyzerRule) filePolicyIdentity() string {
+	return fmt.Sprintf(
+		"generated=%t,type-errors=%t",
+		r.metadata.RunOnGenerated,
+		r.metadata.RunDespiteTypeErrors,
+	)
 }
 
 func (r *packageAnalyzerRule) dependencyFactFilterIdentity() string {
