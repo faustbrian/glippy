@@ -227,6 +227,7 @@ rule discarded-error: warn (profile strict)
 rule discarded-pure-result: warn (profile strict)
 rule double-negation: warn (profile strict)
 rule duplicate-condition: warn (profile strict)
+rule duplicate-cutset-character: warn (profile strict)
 rule duration-unit-suffix: warn (profile strict)
 rule elaborate-sleep: warn (profile strict)
 rule error-not-last-result: warn (profile strict)
@@ -295,6 +296,7 @@ rule manual-copy-loop: warn (profile strict)
 rule manual-hypot: warn (profile strict)
 rule manual-slide-loop: warn (profile strict)
 rule manual-trim: warn (profile strict)
+rule map-key-conversion-not-inlined: warn (profile strict)
 rule mismatched-bit-width: warn (profile strict)
 rule mixed-atomic-access: warn (profile strict)
 rule must-use-result: warn (profile strict)
@@ -390,8 +392,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/180
-type errors: enabled rules eligible=5/180
+generated files: readable; writes refused; enabled rules eligible=0/182
+type errors: enabled rules eligible=5/182
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -443,6 +445,7 @@ rule discarded-error: warn (profile pedantic)
 rule discarded-pure-result: warn (profile pedantic)
 rule double-negation: warn (profile pedantic)
 rule duplicate-condition: warn (profile pedantic)
+rule duplicate-cutset-character: warn (profile pedantic)
 rule duplicated-sentinel-error: warn (profile pedantic)
 rule duration-unit-suffix: warn (profile pedantic)
 rule elaborate-sleep: warn (profile pedantic)
@@ -520,6 +523,7 @@ rule manual-hypot: warn (profile pedantic)
 rule manual-min-max: warn (profile pedantic)
 rule manual-slide-loop: warn (profile pedantic)
 rule manual-trim: warn (profile pedantic)
+rule map-key-conversion-not-inlined: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
 rule mixed-atomic-access: warn (profile pedantic)
 rule mixed-receiver-type: warn (profile pedantic)
@@ -632,8 +636,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/208
-type errors: enabled rules eligible=5/208
+generated files: readable; writes refused; enabled rules eligible=0/210
+type errors: enabled rules eligible=5/210
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

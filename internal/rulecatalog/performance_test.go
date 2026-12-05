@@ -21,12 +21,20 @@ import (
 	"sync"
 )
 
-func defects(text string, writer io.Writer, data []byte, pool *sync.Pool) {
+func defects(
+	text string,
+	writer io.Writer,
+	data []byte,
+	pool *sync.Pool,
+	counts map[string]int,
+) {
 	for range data { defer func() {}() }
 	for range data { regexp.MatchString("constant", text) }
 	pool.Put(data)
 	for _, runeValue := range []rune(text) { _ = runeValue }
 	io.WriteString(writer, string(data))
+	key := string(data)
+	_ = counts[key]
 }
 `
 
@@ -423,6 +431,9 @@ func TestPerformanceRulesExposeStableMetadata(t *testing.T) {
 				rules.CategoryPerformance,
 			}
 		}
+		if ruleID == "map-key-conversion-not-inlined" {
+			wantRequirement = rules.RequireSSA
+		}
 		if metadata.DefaultSeverity != rules.SeverityWarn ||
 			!slices.Equal(metadata.Presets, wantPresets) ||
 			metadata.MinimumGoVersion != "1.25" ||
@@ -668,6 +679,7 @@ func performanceRuleIDs() []string {
 	return []string{
 		"defer-in-loop",
 		"inefficient-io-string-write",
+		"map-key-conversion-not-inlined",
 		"regexp-compile-in-loop",
 		"string-range-rune-conversion",
 		"sync-pool-non-pointer",

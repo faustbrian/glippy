@@ -539,7 +539,8 @@ SA2002, `testing-goroutine-call` only reports goroutines started in
 functions with a `*testing.T` or `*testing.B` parameter. Each is ported in
 this order, with fixtures adapted from Staticcheck's own tests.
 DEVELOP-6525 extends the queue with the remaining ST1015, ST1017, ST1021
-and ST1023, and records SA3000 as not applicable.
+and ST1023, records SA3000 as not applicable, and adds SA1024 and
+SA6001.
 
 | Check | Candidate | Group | Status |
 | --- | --- | --- | --- |
@@ -573,6 +574,8 @@ and ST1023, and records SA3000 as not applicable.
 | SA3000 | none | not applicable | Go 1.15 made `os.Exit` in `TestMain` unnecessary, see [record](research/staticcheck-st1023-sa3000-coverage-2026-12-05.md) |
 | ST1015 | `default-case-position` | style | admitted, see [record](research/default-case-position-rule-admission-2026-12-05.md) |
 | ST1017 | `yoda-condition` | style | admitted, see [record](research/yoda-condition-rule-admission-2026-12-05.md) |
+| SA1024 | `duplicate-cutset-character` | suspicious | admitted, see [record](research/duplicate-cutset-character-rule-admission-2026-12-05.md) |
+| SA6001 | `map-key-conversion-not-inlined` | performance | admitted, see [record](research/map-key-conversion-not-inlined-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 

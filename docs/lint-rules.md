@@ -58,6 +58,7 @@ the documented compatibility policy.
 - [domain/typed-identifier](#domaintyped-identifier)
 - [double-negation](#double-negation)
 - [duplicate-condition](#duplicate-condition)
+- [duplicate-cutset-character](#duplicate-cutset-character)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [duration-unit-suffix](#duration-unit-suffix)
 - [elaborate-sleep](#elaborate-sleep)
@@ -147,6 +148,7 @@ the documented compatibility policy.
 - [manual-min-max](#manual-min-max)
 - [manual-slide-loop](#manual-slide-loop)
 - [manual-trim](#manual-trim)
+- [map-key-conversion-not-inlined](#map-key-conversion-not-inlined)
 - [messaging/outbox-only](#messagingoutbox-only)
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
@@ -3041,6 +3043,65 @@ if ready { use() } else if ready { retry() }
 
 ```go
 if ready { use() } else if retryable { retry() }
+```
+
+## duplicate-cutset-character
+
+detects constant Trim cutsets that list a character more than once
+
+strings.Trim, TrimLeft, and TrimRight, and their bytes package equivalents, treat their second
+argument as a set of characters to remove, not as a prefix or suffix. Listing a character twice
+changes nothing, so a repeated character usually means the cutset was written as a string to remove,
+as in strings.TrimLeft(url, "http://"), which also strips any leading h, t, p, colon, or slash from
+what follows. Use TrimPrefix or TrimSuffix to remove an exact string. This is Staticcheck's SA1024.
+invalid-utf8-cutset reports invalid UTF-8 bytes in the same argument, so those bytes are not counted
+as repeated characters here. exact-suffix-as-cutset reports the narrower case where a HasSuffix
+guard proves the argument is a suffix and offers its TrimSuffix rewrite, which also clears this
+finding.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a constant passed directly, including a named constant, is checked; a cutset held in a local
+  variable is not, while Staticcheck follows local variables.
+- The bytes package's Trim, TrimLeft, and TrimRight are also checked, while Staticcheck checks only
+  the strings package.
+- Invalid UTF-8 bytes are left to invalid-utf8-cutset and are not counted as repeats, while
+  Staticcheck counts each one as a repeated U+FFFD.
+- No fix is offered: removing the repeated characters keeps behavior but hides the likely mistake,
+  and switching to TrimPrefix or TrimSuffix changes behavior.
+
+### Example: Remove an exact prefix
+
+**Incorrect**
+
+```go
+host := strings.TrimLeft(url, "http://")
+```
+
+**Correct**
+
+```go
+host := strings.TrimPrefix(url, "http://")
 ```
 
 ## duplicated-sentinel-error
@@ -8074,6 +8135,68 @@ if strings.HasPrefix(name, prefix) {
 
 ```go
 name = strings.TrimPrefix(name, prefix)
+```
+
+## map-key-conversion-not-inlined
+
+detects byte slice to string conversions stored in a variable that is only used to read a map
+
+Converting a byte slice to a string copies the bytes, which usually allocates. The compiler skips
+that copy when the conversion is written directly as the key of a map read, m[string(b)], because
+the string cannot outlive the lookup. Storing the conversion first, k := string(b) followed by m[k],
+loses that optimization, so the stored form costs a copy that the inline form does not, even when
+the key is used several times. The rule reports a conversion to string from a byte slice, or from a
+type parameter whose type set holds one, when every use of the result is a map read, including a
+comma-ok read, indexed by a plain variable. Any other use, such as a map write, a delete, a
+comparison, a call argument, a closure capture, or a value merged with another at a branch, needs
+the string itself, so the conversion is not reported. This is Staticcheck's SA6001.
+
+- Default severity: `warn`
+- Presets: `performance`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Inlining the conversion reads the byte slice at each lookup, so the suggestion assumes the slice
+  is not changed between the conversion and the lookups; the rule does not check that, as in
+  Staticcheck.
+- Only conversions to the predeclared string type are reported; a conversion to a named string type
+  used as a map key is not, as in Staticcheck.
+- A slice of uint8 written without the byte alias is reported, while Staticcheck reports only slices
+  whose element is written as byte or a type defined from it.
+- Package-level variable initializers are not checked.
+- No fix is offered because moving the conversion into each lookup changes behavior if the byte
+  slice changes in between.
+
+### Example: Convert in the map index
+
+**Incorrect**
+
+```go
+key := string(name)
+count := counts[key]
+```
+
+**Correct**
+
+```go
+count := counts[string(name)]
 ```
 
 ## messaging/outbox-only
