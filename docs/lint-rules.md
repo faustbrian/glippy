@@ -91,7 +91,9 @@ the documented compatibility policy.
 - [http-error-without-return](#http-error-without-return)
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
+- [http-response-body-not-drained](#http-response-body-not-drained)
 - [http-response-body-used-after-close](#http-response-body-used-after-close)
+- [http-response-status-not-checked](#http-response-status-not-checked)
 - [http-status-literal](#http-status-literal)
 - [http/client-timeout](#httpclient-timeout)
 - [http/no-default-client](#httpno-default-client)
@@ -4978,6 +4980,74 @@ defer response.Body.Close()
 return use(response.Body)
 ```
 
+## http-response-body-not-drained
+
+detects HTTP response bodies closed without being read
+
+The HTTP transport reuses a connection only when the previous response body was read to the end
+before it was closed. Closing a body that was never read, typically on an early return after a bad
+status, makes the transport discard the connection, so under load every such request opens a new TCP
+and TLS connection. The rule follows a response from a call that returns an *http.Response and an
+error, checked with a returning err != nil guard, and reports an explicit Body.Close, or a return
+that runs a deferred Body.Close, on a path where the body has not been read, drained or passed to
+another function.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Any use of the Body other than Close counts as reading it, including a decoder that stops before
+  the end and a deferred call that drains it, whatever the order of the deferred calls; only a body
+  never touched before it is closed is reported.
+- Passing the response to another function counts as reading the body, because the function may
+  drain it.
+- Paths are joined, so a deferred Close registered on one path and an unread body on another can be
+  reported together at a return they share.
+- It is a restriction rule because closing an unread body is correct, only slower, and an error path
+  that runs rarely does not need the connection.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Drain the body before returning
+
+**Incorrect**
+
+```go
+response, err := client.Do(request)
+if err != nil { return err }
+defer response.Body.Close()
+if response.StatusCode != http.StatusOK { return errStatus }
+```
+
+**Correct**
+
+```go
+response, err := client.Do(request)
+if err != nil { return err }
+defer response.Body.Close()
+if response.StatusCode != http.StatusOK {
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
+	return errStatus
+}
+```
+
 ## http-response-body-used-after-close
 
 detects operations on definitely closed HTTP response bodies
@@ -5042,6 +5112,71 @@ response, err := http.Get(url)
 if err != nil { return err }
 _, err = io.ReadAll(response.Body)
 response.Body.Close()
+```
+
+## http-response-status-not-checked
+
+detects HTTP response bodies decoded or read before the status code is checked
+
+An HTTP client call returns a response for every status the server sends, including 4xx and 5xx
+errors. Decoding the body without looking at StatusCode or Status first treats an error page as
+success: JSON decodes into zero values, or fails with a parse error that hides the server's real
+answer. The rule follows a response from a call that returns an *http.Response and an error, checked
+with a returning err != nil guard, and reports a JSON or XML decoder, io.ReadAll,
+bytes.Buffer.ReadFrom or io.Copy on its Body on a path where neither StatusCode nor Status has been
+read and the response has not been passed to another function.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Responses are tracked from any call that returns an *http.Response and an error, such as
+  http.Client.Do or a Do method of a client interface, followed directly by a returning err != nil
+  guard.
+- Reading StatusCode or Status anywhere on the path counts as a check, whatever is done with it,
+  including in a condition that only some paths evaluate. Draining the body into io.Discard is not a
+  read. Passing the response to another function also counts, because the function may check it;
+  decode helpers that receive only the Body are not treated as reads.
+- A read in a deferred call, a goroutine or a nested function literal is not reported.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Check the status before decoding
+
+**Incorrect**
+
+```go
+response, err := client.Do(request)
+if err != nil { return err }
+defer response.Body.Close()
+return json.NewDecoder(response.Body).Decode(&result)
+```
+
+**Correct**
+
+```go
+response, err := client.Do(request)
+if err != nil { return err }
+defer response.Body.Close()
+if response.StatusCode != http.StatusOK { return fmt.Errorf("status %d", response.StatusCode) }
+return json.NewDecoder(response.Body).Decode(&result)
 ```
 
 ## http-status-literal
