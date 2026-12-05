@@ -2371,9 +2371,9 @@ scope. The same applies to the Context methods of database/sql and sqlx. databas
 keep methods such as Query, Exec, QueryRow, Prepare, Begin, Ping, Get and Select that run with
 context.Background internally; the rule reports a call to one of these that has a Context variant
 while a context is in scope. A context is in scope when a context.Context variable or an
-*http.Request variable is declared before the call. Calls in deferred cleanup are not reported: pgx
-closes a connection whose Rollback or Close is canceled, so cleanup deliberately uses a root
-context.
+*http.Request variable is declared before the call. Calls in a defer statement, and pgx Rollback and
+Close calls anywhere, are not reported: pgx closes a connection whose Rollback or Close is canceled,
+so cleanup deliberately uses a root context.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -2400,14 +2400,16 @@ None.
 
 - A root context is reported only when it is written directly as the call's context argument; a root
   context stored in a variable first, or returned by a helper, is not followed.
-- A call in a defer statement or inside a deferred function literal is not reported, because cleanup
-  such as defer tx.Rollback(context.Background()) must run even after the caller's context is
-  canceled.
-- A context reached across a goroutine or callback function literal, such as one passed to t.Cleanup
-  or a shutdown hook, is reported without a fix, because that code may run after the caller returns.
-  The fix is also withheld when more than one context is visible, and when an existing argument
-  would not fit the Context variant's parameters, as with sqlx.Get given a Queryer that is not a
-  QueryerContext.
+- Calls in a defer statement, including inside a deferred function literal, are not reported, and
+  neither are pgx Rollback and Close calls anywhere, such as _ = tx.Rollback(context.Background())
+  on an error branch, because cleanup must run even after the caller's context is canceled.
+- The context in scope is taken from the nearest function that has one, preferring a context.Context
+  over an *http.Request in that function. A context reached across a goroutine or callback function
+  literal, such as one passed to t.Cleanup, http.HandleFunc or a shutdown hook, is reported without
+  a fix and with help that names context.WithoutCancel, because that code may run after the caller
+  returns. The fix is also withheld when more than one context of the chosen kind is visible, when
+  one of the other kind is nearer, and when an existing argument would not fit the Context variant's
+  parameters, as with sqlx.Get given a Queryer that is not a QueryerContext.
 - Context-free calls made where no context is in scope, such as in main or init, are left to
   database-call-without-context-variant.
 - Method values such as f := db.Query, and calls through wrappers and interfaces declared outside
@@ -2491,6 +2493,8 @@ None.
 ### Known limitations
 
 - No fix is offered, because the function first has to accept a context.
+- Calls in a defer statement where a context is in scope are reported by neither this rule nor
+  database-call-without-context.
 - It is a restriction rule because a command-line tool or migration run from main may reasonably
   have no context to pass.
 - Test files, generated files and packages with type errors are excluded.

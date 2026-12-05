@@ -36,7 +36,7 @@ func (databaseCallWithoutContextRule) Metadata() Metadata {
 	return Metadata{
 		ID: databaseCallWithoutContextID,
 		Summary: "detects database calls that drop a context that is in scope",
-		Documentation: "A database call that does not carry the caller's context keeps running after the request is canceled or its deadline passes, and holds its pooled connection the whole time; under load, abandoned queries drain the pool. pgx v5 takes a context on every call, so the rule reports a pgx call whose context argument is context.Background() or context.TODO() written directly while a context is in scope. The same applies to the Context methods of database/sql and sqlx. database/sql and sqlx also keep methods such as Query, Exec, QueryRow, Prepare, Begin, Ping, Get and Select that run with context.Background internally; the rule reports a call to one of these that has a Context variant while a context is in scope. A context is in scope when a context.Context variable or an *http.Request variable is declared before the call. Calls in deferred cleanup are not reported: pgx closes a connection whose Rollback or Close is canceled, so cleanup deliberately uses a root context.",
+		Documentation: "A database call that does not carry the caller's context keeps running after the request is canceled or its deadline passes, and holds its pooled connection the whole time; under load, abandoned queries drain the pool. pgx v5 takes a context on every call, so the rule reports a pgx call whose context argument is context.Background() or context.TODO() written directly while a context is in scope. The same applies to the Context methods of database/sql and sqlx. database/sql and sqlx also keep methods such as Query, Exec, QueryRow, Prepare, Begin, Ping, Get and Select that run with context.Background internally; the rule reports a call to one of these that has a Context variant while a context is in scope. A context is in scope when a context.Context variable or an *http.Request variable is declared before the call. Calls in a defer statement, and pgx Rollback and Close calls anywhere, are not reported: pgx closes a connection whose Rollback or Close is canceled, so cleanup deliberately uses a root context.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -57,8 +57,8 @@ func (databaseCallWithoutContextRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"A root context is reported only when it is written directly as the call's context argument; a root context stored in a variable first, or returned by a helper, is not followed.",
-			"A call in a defer statement or inside a deferred function literal is not reported, because cleanup such as defer tx.Rollback(context.Background()) must run even after the caller's context is canceled.",
-			"A context reached across a goroutine or callback function literal, such as one passed to t.Cleanup or a shutdown hook, is reported without a fix, because that code may run after the caller returns. The fix is also withheld when more than one context is visible, and when an existing argument would not fit the Context variant's parameters, as with sqlx.Get given a Queryer that is not a QueryerContext.",
+			"Calls in a defer statement, including inside a deferred function literal, are not reported, and neither are pgx Rollback and Close calls anywhere, such as _ = tx.Rollback(context.Background()) on an error branch, because cleanup must run even after the caller's context is canceled.",
+			"The context in scope is taken from the nearest function that has one, preferring a context.Context over an *http.Request in that function. A context reached across a goroutine or callback function literal, such as one passed to t.Cleanup, http.HandleFunc or a shutdown hook, is reported without a fix and with help that names context.WithoutCancel, because that code may run after the caller returns. The fix is also withheld when more than one context of the chosen kind is visible, when one of the other kind is nearer, and when an existing argument would not fit the Context variant's parameters, as with sqlx.Get given a Queryer that is not a QueryerContext.",
 			"Context-free calls made where no context is in scope, such as in main or init, are left to database-call-without-context-variant.",
 			"Method values such as f := db.Query, and calls through wrappers and interfaces declared outside database/sql, sqlx and pgx, such as sqlc's DBTX, are not reported.",
 			"Test files, generated files and packages with type errors are excluded. Tests commonly run setup queries with a root context.",
@@ -92,6 +92,7 @@ func (databaseCallWithoutContextVariantRule) Metadata() Metadata {
 		Categories: []Category{CategoryPerformance},
 		KnownLimitations: []string{
 			"No fix is offered, because the function first has to accept a context.",
+			"Calls in a defer statement where a context is in scope are reported by neither this rule nor database-call-without-context.",
 			"It is a restriction rule because a command-line tool or migration run from main may reasonably have no context to pass.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
@@ -224,7 +225,7 @@ func databaseCallFinding(
 		return nil, nil
 	}
 	rootName := rootContextFunction(info, root)
-	if rootName == "" {
+	if rootName == "" || pgxCleanupCall(function) {
 		return nil, nil
 	}
 	range_, err := ctx.Range(root)
@@ -253,8 +254,10 @@ func databaseCallFinding(
 				Edits: []Edit{{Range: range_, NewText: scope.replacement}},
 			},
 		}
-	} else {
+	} else if scope.crossed {
 		finding.Help = "pass the caller's context, or context.WithoutCancel of it for work that must outlive the caller"
+	} else {
+		finding.Help = "pass the caller's context so the query stops when the caller is canceled"
 	}
 	return finding, nil
 }
@@ -288,7 +291,12 @@ func contextFreeFinding(
 	if selector == nil ||
 		!scope.fixable ||
 		!variantAcceptsArguments(ctx.Info(), call, variantFunction, extra) {
-		if !scope.fixable {
+		if scope.crossed {
+			finding.Help = fmt.Sprintf(
+				"pass the caller's context, or context.WithoutCancel of it for work that must outlive the caller, to %s",
+				variant,
+			)
+		} else if !scope.fixable {
 			finding.Help = fmt.Sprintf("pass the caller's context to %s", variant)
 		}
 		return finding, nil
@@ -473,12 +481,14 @@ func databaseCallName(function *types.Func, receiver types.Type) string {
 type databaseContextScope struct {
 	found bool
 	deferred bool
+	crossed bool
 	name string
 	replacement string
 	fixable bool
 }
 
 type databaseContextCandidate struct {
+	level int
 	name string
 	replacement string
 	request bool
@@ -498,86 +508,107 @@ func databaseContextInScope(
 ) databaseContextScope {
 	info := ctx.Info()
 	boundaries := make(map[*types.Scope]bool)
+	functions := make(map[*types.Scope]bool)
 	result := databaseContextScope{}
 	for index, node := range stack {
 		switch value := node.(type) {
 		case *ast.DeferStmt:
 			result.deferred = true
+		case *ast.FuncDecl:
+			if scope := info.Scopes[value.Type]; scope != nil {
+				functions[scope] = true
+			}
 		case *ast.FuncLit:
+			scope := info.Scopes[value.Type]
+			if scope == nil {
+				continue
+			}
+			functions[scope] = true
 			if index > 0 && callbackLiteral(stack, index, value) {
-				if scope := info.Scopes[value.Type]; scope != nil {
-					boundaries[scope] = true
-				}
+				boundaries[scope] = true
 			}
 		}
 	}
 	packageScope := ctx.Package().Scope()
+	innermost := packageScope.Innermost(call.Pos())
 	candidates := make([]databaseContextCandidate, 0)
-	seen := make(map[string]bool)
 	crossed := false
-	for scope := packageScope.Innermost(call.Pos());
+	level := 0
+	for scope := innermost;
 		scope != nil && scope != packageScope && scope != types.Universe;
 		scope = scope.Parent() {
 		for _, name := range scope.Names() {
-			if seen[name] {
-				continue
-			}
-			seen[name] = true
 			variable, _ := scope.Lookup(name).(*types.Var)
 			if variable == nil || name == "_" || variable.Pos() >= call.Pos() {
 				continue
 			}
+			if _, visible := innermost.LookupParent(name, call.Pos());
+				visible != variable {
+				continue
+			}
+			candidate := databaseContextCandidate{
+				name: name,
+				replacement: name,
+				crossed: crossed,
+				level: level,
+			}
 			switch {
 			case isStandardContext(variable.Type()):
-				candidates = append(
-					candidates,
-					databaseContextCandidate{
-						name: name,
-						replacement: name,
-						crossed: crossed,
-					},
-				)
 			case namedReceiver(variable.Type(), netHTTPPackagePath, "Request") &&
 				responsePointerType(variable.Type()):
-				candidates = append(
-					candidates,
-					databaseContextCandidate{
-						name: name + ".Context()",
-						replacement: name + ".Context()",
-						request: true,
-						crossed: crossed,
-					},
-				)
+				candidate.name = name + ".Context()"
+				candidate.replacement = candidate.name
+				candidate.request = true
+			default:
+				continue
 			}
+			candidates = append(candidates, candidate)
 		}
 		if boundaries[scope] {
 			crossed = true
 		}
-	}
-	contexts := make([]databaseContextCandidate, 0, len(candidates))
-	requests := make([]databaseContextCandidate, 0, len(candidates))
-	for _, candidate := range candidates {
-		if candidate.request {
-			requests = append(requests, candidate)
-		} else {
-			contexts = append(contexts, candidate)
+		if functions[scope] {
+			level++
 		}
 	}
-	var chosen databaseContextCandidate
-	switch {
-	case len(contexts) > 0:
-		chosen = contexts[0]
-		result.fixable = len(contexts) == 1
-	case len(requests) > 0:
-		chosen = requests[0]
-		result.fixable = len(requests) == 1
-	default:
+	if len(candidates) == 0 {
 		return result
 	}
+	nearest := candidates[0].level
+	for _, candidate := range candidates {
+		nearest = min(nearest, candidate.level)
+	}
+	chosen := -1
+	for index, candidate := range candidates {
+		if candidate.level == nearest && !candidate.request {
+			chosen = index
+			break
+		}
+	}
+	if chosen < 0 {
+		for index, candidate := range candidates {
+			if candidate.level == nearest {
+				chosen = index
+				break
+			}
+		}
+	}
+	picked := candidates[chosen]
 	result.found = true
-	result.name = chosen.name
-	result.replacement = chosen.replacement
-	result.fixable = result.fixable && !chosen.crossed
+	result.name = picked.name
+	result.replacement = picked.replacement
+	result.crossed = picked.crossed
+	result.fixable = !picked.crossed
+	for index, candidate := range candidates {
+		if index == chosen {
+			continue
+		}
+		if candidate.request == picked.request || index < chosen {
+			// Another visible context of the same kind, or a nearer one of the
+			// other kind, makes the choice ambiguous.
+			result.fixable = false
+		}
+	}
 	return result
 }
 
@@ -604,4 +635,16 @@ func callbackLiteral(stack []ast.Node, index int, literal *ast.FuncLit) bool {
 func responsePointerType(type_ types.Type) bool {
 	_, pointer := types.Unalias(type_).(*types.Pointer)
 	return pointer
+}
+
+// pgxCleanupCall reports whether a function is a pgx Rollback or Close,
+// which must run with a context that is not canceled: pgx closes the
+// connection instead of returning it to the pool when cleanup is canceled.
+func pgxCleanupCall(function *types.Func) bool {
+	signature, _ := function.Type().(*types.Signature)
+	return signature != nil &&
+		signature.Recv() != nil &&
+		function.Pkg() != nil &&
+		strings.HasPrefix(function.Pkg().Path() + "/", pgxPackagePathPrefix + "/") &&
+		(function.Name() == "Rollback" || function.Name() == "Close")
 }

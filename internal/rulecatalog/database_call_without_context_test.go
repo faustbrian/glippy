@@ -365,10 +365,13 @@ func two(ctx context.Context, shutdown context.Context, pool *pgxpool.Pool) {
 		"database-call-root-context",
 		[]string{"context.Background()", "context.Background()", "context.Background()"},
 	)
+	wantHelp := []string{
+		"pass the caller's context, or context.WithoutCancel of it for work that must outlive the caller",
+		"pass the caller's context, or context.WithoutCancel of it for work that must outlive the caller",
+		"pass the caller's context so the query stops when the caller is canceled",
+	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
-		if len(diagnostic.Fixes) != 0 ||
-			diagnostic.Help !=
-				"pass the caller's context, or context.WithoutCancel of it for work that must outlive the caller" {
+		if len(diagnostic.Fixes) != 0 || diagnostic.Help != wantHelp[index] {
 			t.Fatalf(
 				"database-call-without-context diagnostic[%d] = %#v",
 				index,
@@ -758,6 +761,129 @@ func TestMigrate(t *testing.T) {
 			len(diagnostic.Fixes) != 0 {
 			t.Fatalf(
 				"database-call-without-context-variant diagnostic[%d] = %#v",
+				index,
+				diagnostic,
+			)
+		}
+	}
+}
+
+func TestDatabaseCallWithoutContextResolvesTheNearestContext(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func loop(ctx context.Context, pool *pgxpool.Pool, ids []string) {
+	for range ids {
+		_, _ = pool.Exec(context.Background(), "SELECT 1")
+		ctx, cancel := context.WithTimeout(ctx, time.Second)
+		_ = ctx
+		cancel()
+	}
+}
+
+func routes(ctx context.Context, pool *pgxpool.Pool) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		_, _ = pool.Exec(context.Background(), "SELECT 2")
+	}
+}
+
+func register(ctx context.Context, pool *pgxpool.Pool) {
+	http.HandleFunc("/", func(writer http.ResponseWriter, request *http.Request) {
+		_, _ = pool.Exec(context.Background(), "SELECT 3")
+	})
+}
+
+func detached(ctx context.Context, db *sql.DB) {
+	go func() { _, _ = db.Exec("SELECT 4") }()
+}
+
+func cleanup(t *testing.T, ctx context.Context, db *sql.DB) {
+	t.Cleanup(func() { _ = db.Ping() })
+}
+
+func handle(writer http.ResponseWriter, request *http.Request, db *sql.DB) {
+	go func() { _, _ = db.Exec("SELECT 5") }()
+}
+
+func rollback(ctx context.Context, pool *pgxpool.Pool, conn *pgx.Conn) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "SELECT 6"); err != nil {
+		_ = tx.Rollback(context.Background())
+		return err
+	}
+	_ = conn.Close(context.Background())
+	return tx.Commit(ctx)
+}
+`
+	root := databaseContextModule(t, map[string]string{"sample/sample.go": input})
+	result := runDatabaseCallWithoutContext(t, root, "database-call-without-context")
+	crossedHelp := "pass the caller's context, or context.WithoutCancel of it for work that must outlive the caller"
+	want := []struct {
+		message string
+		fix string
+		help string
+	}{
+		{
+			"pgxpool.Pool.Exec gets context.Background() although ctx is in scope",
+			"ctx",
+			"pass ctx so the query stops when the caller is canceled",
+		},
+		{
+			"pgxpool.Pool.Exec gets context.Background() although request.Context() is in scope",
+			"request.Context()",
+			"pass request.Context() so the query stops when the caller is canceled",
+		},
+		{
+			"pgxpool.Pool.Exec gets context.Background() although request.Context() is in scope",
+			"request.Context()",
+			"pass request.Context() so the query stops when the caller is canceled",
+		},
+		{
+			"sql.DB.Exec runs with context.Background although ctx is in scope; use ExecContext",
+			"",
+			crossedHelp + ", to ExecContext",
+		},
+		{
+			"sql.DB.Ping runs with context.Background although ctx is in scope; use PingContext",
+			"",
+			crossedHelp + ", to PingContext",
+		},
+		{
+			"sql.DB.Exec runs with context.Background although request.Context() is in scope; use ExecContext",
+			"",
+			crossedHelp + ", to ExecContext",
+		},
+	}
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != len(want) {
+		t.Fatalf("database-call-without-context diagnostics = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		fix := ""
+		if len(diagnostic.Fixes) == 1 {
+			edits := diagnostic.Fixes[0].Edits
+			fix = edits[len(edits) - 1].NewText
+		}
+		if diagnostic.Message != want[index].message ||
+			fix != want[index].fix ||
+			diagnostic.Help != want[index].help {
+			t.Fatalf(
+				"database-call-without-context diagnostic[%d] = %#v",
 				index,
 				diagnostic,
 			)

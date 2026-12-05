@@ -33,11 +33,13 @@ the database calls themselves.
 
 A context is in scope at a call when a `context.Context` variable, or an
 `*http.Request` variable through its `Context` method, is declared before the
-call and visible there. Parameters and locals both count, and a function
-literal sees the contexts of its enclosing functions.
+call and is what its name resolves to at the call. Parameters and locals both
+count, and a function literal sees the contexts of its enclosing functions.
+The context used is taken from the nearest function that has one, preferring
+a `context.Context` over a request in that function.
 
 `database-call-without-context` reports, outside test files and outside
-deferred code:
+calls in a defer statement:
 
 1. A call to a function or method of pgx v5 (`github.com/jackc/pgx/v5` and its
    subpackages such as `pgxpool` and `pgconn`), database/sql or sqlx whose
@@ -59,23 +61,27 @@ context, so a call site is reported by at most one of the two rules.
 
 ## Decisions
 
-- Deferred cleanup. A call in a defer statement or anywhere inside a deferred
-  function literal is not reported. In pgx v5 a `Rollback` or `Close` whose
+- Cleanup. Calls in a defer statement, including inside a deferred function
+  literal, are not reported, and neither are pgx `Rollback` and `Close` calls
+  with a root context anywhere. In pgx v5 a `Rollback` or `Close` whose
   context is already canceled closes the pooled connection instead of
-  returning it, so `defer tx.Rollback(context.Background())` and
-  `defer conn.Close(context.Background())` are the correct patterns.
+  returning it, so `defer tx.Rollback(context.Background())`,
+  `_ = tx.Rollback(context.Background())` on an error branch and
+  `conn.Close(context.Background())` are the correct patterns. A deferred
+  call with a context in scope is reported by neither rule.
 - Goroutine and callback boundaries. A context reached across a function
   literal launched with `go`, or passed as an argument to a call such as
   `t.Cleanup` or a shutdown hook, may already be canceled when the literal
-  runs. Such a call is reported without a fix, and the help names
-  `context.WithoutCancel` for work that must outlive the caller.
+  runs. Such a call is reported without a fix, and only then does the help
+  name `context.WithoutCancel` for work that must outlive the caller.
 - Fixes. `use-context-variant` renames the method to its Context variant and
   inserts the context as the first argument, with `nil` options for `BeginTx`,
   `BeginTxx` and `MustBeginTx`. `pass-scope-context` replaces the root context
   with the context in scope, `request.Context()` for a request. Both are
   suggestions: a query that inherits the caller's context stops when the
   caller is canceled, which is the point, but it changes behavior for work
-  that must finish. A fix is withheld when more than one context is visible,
+  that must finish. A fix is withheld when more than one context of the
+  chosen kind is visible, when one of the other kind is nearer,
   when the context comes across a boundary, and when an existing argument is
   not assignable to the variant's parameter, as with `sqlx.Get` given a
   `Queryer` that is not a `QueryerContext`.
@@ -123,7 +129,14 @@ after `ctx` is re-declared by `context.WithCancel`, a handler whose fix is
 `request.Context()`, and a local context from `context.WithTimeout`.
 
 Root-context positives without a fix: inside a goroutine literal, inside a
-`t.Cleanup` callback, and with two contexts visible.
+`t.Cleanup` callback, and with two contexts visible. A call before a loop
+body's `ctx, cancel := context.WithTimeout(ctx, ...)` still gets the outer
+`ctx`, and a handler literal returned from `routes(ctx)` and one registered
+with `http.HandleFunc` get `request.Context()`.
+
+Context-free positives without a fix, with help naming
+`context.WithoutCancel`: inside a goroutine, inside a `t.Cleanup` callback,
+and inside a goroutine in a handler, crossing into its request.
 
 Context-free positives: database/sql `DB.Query`, `DB.Exec`, `Tx.QueryRow`,
 `Stmt.Exec`, `Tx.Stmt`, `DB.Begin`, `DB.Ping` and `DB.Prepare`; sqlx
@@ -135,8 +148,10 @@ gets no fix. Both fixes are applied and the fixed files are compared whole.
 sqlx `Get` in a function without a context and a `Ping` in `init`.
 
 Near misses: `defer tx.Rollback(context.Background())`, the same inside a
-deferred function literal, `defer conn.Close(context.Background())`, and a
-deferred context-free `Exec`; a root context in a function without a context,
+deferred function literal, `defer conn.Close(context.Background())`,
+`_ = tx.Rollback(context.Background())` on an error branch,
+`conn.Close(context.Background())` outside a defer, and a deferred
+context-free `Exec`; a root context in a function without a context,
 with a blank context parameter, stored in a variable first, before a context
 is declared, or where `ctx` is shadowed by a string;
 `context.WithoutCancel(ctx)`; a lookalike `Exec` on a local type; pgx methods
