@@ -1338,3 +1338,54 @@ func switched(value any) int {
 		t.Fatalf("Coordinate() shadowed result = %#v, bytes %q", result, result.Bytes)
 	}
 }
+
+func TestCoordinatePrunesAnImportWhosePackageNameDiffersFromItsPath(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		path string
+		use string
+		name string
+	}{
+		{path: "math/rand/v2", use: "rand.IntN(6)", name: "rand"},
+		{path: "gopkg.in/yaml.v3", use: "yaml.Marshal(nil)", name: "yaml"},
+		{path: "github.com/example/go-dice", use: "dice.Roll()", name: "dice"},
+	}
+	for _, test := range tests {
+		input := "package sample\n\nimport \"" +
+			test.path +
+			"\"\n\nfunc roll() any {\n\treturn " +
+			test.use +
+			"\n}\n"
+		file := loadSource(t, input)
+		result, err := fixengine.Coordinate(
+			file,
+			[]fixengine.Selection{
+				selection(
+					file,
+					"remove-use",
+					"rewrite",
+					rules.FixSafe,
+					edit(input, test.use, "4"),
+				),
+			},
+			fixOptions(),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []fixengine.ImportChange{
+			{Action: fixengine.ImportRemove, Path: test.path, Name: test.name},
+		}
+		if !reflect.DeepEqual(result.ImportChanges, want) ||
+			bytes.Contains(result.Bytes, []byte(test.path)) ||
+			len(result.Applied) != 1 {
+			t.Errorf(
+				"Coordinate(%s) result = %#v, bytes %q",
+				test.path,
+				result,
+				result.Bytes,
+			)
+		}
+	}
+}

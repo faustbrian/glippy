@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
@@ -268,11 +269,52 @@ func rawImportBinding(specification *ast.ImportSpec) (string, string, bool) {
 	if err != nil || path == "" {
 		return "", "", false
 	}
-	name := pathpkg.Base(path)
+	name := assumedPackageName(path)
 	if specification.Name != nil {
 		name = specification.Name.Name
 	}
 	return path, name, true
+}
+
+// assumedPackageName returns the package name an unnamed import of path is
+// assumed to bind, following the convention goimports uses: the last path
+// element, the one before it when that element is a major version such as
+// v2, without a go- prefix and cut at the first character that cannot start
+// or continue an identifier, so math/rand/v2 binds rand, gopkg.in/yaml.v3
+// binds yaml and github.com/x/go-bar binds bar. A package whose name breaks
+// the convention is never counted as used, so its import is kept.
+func assumedPackageName(path string) string {
+	name := pathpkg.Base(path)
+	if majorVersion(name) && pathpkg.Dir(path) != "." {
+		name = pathpkg.Base(pathpkg.Dir(path))
+	}
+	name = strings.TrimPrefix(name, "go-")
+	if end := strings.IndexFunc(
+		name,
+		func(character rune) bool {
+			return !unicode.IsLetter(character) &&
+				!unicode.IsDigit(character) &&
+				character != '_'
+		},
+	);
+		end >= 0 {
+		name = name[:end]
+	}
+	return name
+}
+
+// majorVersion reports whether a path element is a module major version
+// suffix such as v2.
+func majorVersion(element string) bool {
+	if len(element) < 2 || element[0] != 'v' {
+		return false
+	}
+	for _, character := range element[1:] {
+		if character < '0' || character > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func validateImportRequirement(requirement rules.ImportRequirement) error {
@@ -698,7 +740,7 @@ func editedImportUses(
 type standInImporter struct{}
 
 func (standInImporter) Import(path string) (*types.Package, error) {
-	package_ := types.NewPackage(path, pathpkg.Base(path))
+	package_ := types.NewPackage(path, assumedPackageName(path))
 	package_.MarkComplete()
 	return package_, nil
 }
