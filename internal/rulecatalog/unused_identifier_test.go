@@ -540,8 +540,16 @@ func build[T interface {
 
 func Use() bool { return build[pair]() == pair{} }
 `
-	got, _, messages := runAnnotatedRule(t, "unused-identifier", map[string]string{"sample.go": input})
+	got, _, messages := runAnnotatedRule(
+		t,
+		"unused-identifier",
+		map[string]string{"sample.go": input},
+	)
 	if len(got) != 0 {
-		t.Fatalf("unused-identifier reports fields set through a comparable constraint: %v (%v)", got, messages)
+		t.Fatalf(
+			"unused-identifier reports fields set through a comparable constraint: %v (%v)",
+			got,
+			messages,
+		)
 	}
 }
