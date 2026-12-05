@@ -1251,7 +1251,13 @@ func validateExactKeys(path string, input []byte) error {
 		}
 	}
 	if err := parser.Error(); err != nil {
-		return locatedDecodeError(path, err)
+		result := &Error{Path: path, Message: err.Error(), cause: err}
+		var parseErr *unstable.ParserError
+		if errors.As(err, &parseErr) && len(parseErr.Highlight) != 0 {
+			start := parser.Shape(parser.Range(parseErr.Highlight)).Start
+			result.Line, result.Column = start.Line, start.Column
+		}
+		return result
 	}
 	return nil
 }
@@ -1323,8 +1329,12 @@ func exactKeyPath(
 	keys unstable.Iterator,
 ) ([]string, reflect.Type, error) {
 	names := slices.Clone(prefix)
+	var anchor *unstable.Node
 	for keys.Next() {
 		key := keys.Node()
+		if anchor == nil {
+			anchor = key
+		}
 		name := string(key.Data)
 		names = append(names, name)
 		current = schemaElement(current)
@@ -1335,7 +1345,8 @@ func exactKeyPath(
 		case reflect.Struct:
 			field, found := exactSchemaField(current, name)
 			if !found {
-				start := parser.Shape(key.Raw).Start
+				// Like the decoder, report the start of the whole key.
+				start := parser.Shape(anchor.Raw).Start
 				return nil, nil, &Error{
 					Path: path,
 					Line: start.Line,

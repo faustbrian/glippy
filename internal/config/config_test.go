@@ -1351,14 +1351,14 @@ func TestParseRejectsKeysInTheWrongLetterCase(t *testing.T) {
 			name: "dotted key",
 			input: "version = 1\nlint.Fail-on = \"error\"\n",
 			wantLine: 2,
-			wantColumn: 6,
+			wantColumn: 1,
 			wantMessage: `unknown configuration field "lint.Fail-on"`,
 		},
 		{
 			name: "array table",
 			input: "version = 1\n[[analysis.Targets]]\ngoos = \"linux\"\ngoarch = \"amd64\"\n",
 			wantLine: 2,
-			wantColumn: 12,
+			wantColumn: 3,
 			wantMessage: `unknown configuration field "analysis.Targets"`,
 		},
 		{
@@ -1367,6 +1367,41 @@ func TestParseRejectsKeysInTheWrongLetterCase(t *testing.T) {
 			wantLine: 4,
 			wantColumn: 1,
 			wantMessage: `unknown configuration field "lint.overrides.Rules"`,
+		},
+		{
+			name: "policy key",
+			input: "version = 1\n[lint.policy]\nEntrypoints = [\"cmd/app\"]\n",
+			wantLine: 3,
+			wantColumn: 1,
+			wantMessage: `unknown configuration field "lint.policy.Entrypoints"`,
+		},
+		{
+			name: "policy array table key",
+			input: "version = 1\n[[lint.policy.packages]]\nPattern = \"internal/...\"\n",
+			wantLine: 3,
+			wantColumn: 1,
+			wantMessage: `unknown configuration field "lint.policy.packages.Pattern"`,
+		},
+		{
+			name: "map entry struct key",
+			input: "version = 1\n[lint.policy.promotions.first]\nVersion = \"1\"\n",
+			wantLine: 3,
+			wantColumn: 1,
+			wantMessage: `unknown configuration field "lint.policy.promotions.first.Version"`,
+		},
+		{
+			name: "inline table in array",
+			input: "version = 1\n[analysis]\ntargets = [{ GOOS = \"linux\", goarch = \"amd64\" }]\n",
+			wantLine: 3,
+			wantColumn: 14,
+			wantMessage: `unknown configuration field "analysis.targets.GOOS"`,
+		},
+		{
+			name: "quoted key",
+			input: "\"Version\" = 1\n",
+			wantLine: 1,
+			wantColumn: 1,
+			wantMessage: `unknown configuration field "Version"`,
 		},
 		{
 			name: "inline table key",
@@ -1415,10 +1450,59 @@ func TestParseRejectsKeysInTheWrongLetterCase(t *testing.T) {
 func TestParseKeepsMapKeysInAnyLetterCase(t *testing.T) {
 	t.Parallel()
 
-	input := "version = 1\n[lint.rules]\nineffective-break = \"warn\"\n" +
-		"[lint.rule-options.Some-Rule]\nAny-Option = true\n"
-	if _, err := config.Parse("project/.glippy.toml", []byte(input), config.ParseOptions{});
-		err != nil && strings.Contains(err.Error(), "unknown configuration field") {
+	input := "\"ver\\u0073ion\" = 1\n[lint.rules]\nSome-Rule = \"warn\"\n" +
+		"[lint.rule-options.Some-Rule]\nAny-Option = true\n" +
+		"[[lint.overrides]]\npaths = [\"a.go\"]\n[lint.overrides.rules]\nSome-Rule = \"off\"\n"
+	_, err := config.Parse(
+		"project/.glippy.toml",
+		[]byte(input),
+		config.ParseOptions{
+			KnownRules: []string{"Some-Rule"},
+			RuleOptions: map[string][]rules.OptionMetadata{
+				"Some-Rule": {{Name: "Any-Option", Kind: rules.OptionBoolean}},
+			},
+		},
+	)
+	if err != nil {
 		t.Fatalf("Parse() error = %v", err)
 	}
+}
+
+// TestParseSchemaFieldsNameTheirTOMLKeys keeps the exact-spelling check in
+// step with the decoder: every field the configuration reaches names its key
+// in a tag and is neither embedded nor skipped.
+func TestParseSchemaFieldsNameTheirTOMLKeys(t *testing.T) {
+	t.Parallel()
+
+	seen := make(map[reflect.Type]bool)
+	var visit func(reflect.Type)
+	visit = func(current reflect.Type) {
+		for current.Kind() == reflect.Pointer ||
+			current.Kind() == reflect.Slice ||
+			current.Kind() == reflect.Array ||
+			current.Kind() == reflect.Map {
+			current = current.Elem()
+		}
+		if current.Kind() != reflect.Struct || seen[current] {
+			return
+		}
+		seen[current] = true
+		for index := range current.NumField() {
+			field := current.Field(index)
+			if !field.IsExported() {
+				continue
+			}
+			tag, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
+			if field.Anonymous || tag == "" || tag == "-" {
+				t.Errorf(
+					"%s.%s has toml tag %q",
+					current,
+					field.Name,
+					field.Tag.Get("toml"),
+				)
+			}
+			visit(field.Type)
+		}
+	}
+	visit(config.FileConfigType())
 }
