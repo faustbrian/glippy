@@ -298,7 +298,7 @@ func toolPath(path string) (string, error) {
 }
 
 // writeGlippyConfig writes a configuration that enables exactly the rules
-// that cover a compared check, for target.
+// that cover a compared check, with their parity options, for target.
 func writeGlippyConfig(covers map[string][]string, target Target) (string, error) {
 	directory, err := os.MkdirTemp("", "staticcheckparity-")
 	if err != nil {
@@ -314,6 +314,11 @@ func writeGlippyConfig(covers map[string][]string, target Target) (string, error
 	)
 	for _, rule := range sortedKeys(covers) {
 		fmt.Fprintf(&config, "%q = \"warn\"\n", rule)
+	}
+	for _, rule := range sortedKeysOf(parityOptions) {
+		if _, compared := covers[rule]; compared {
+			fmt.Fprintf(&config, "\n[lint.rule-options.%q]\n%s", rule, parityOptions[rule])
+		}
 	}
 	path := filepath.Join(directory, "glippy.toml")
 	if err := os.WriteFile(path, []byte(config.String()), 0o600); err != nil {

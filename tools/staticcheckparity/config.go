@@ -306,12 +306,14 @@ func migrateConfig(root string, mapping []Check) (Migration, error) {
 	return migration, nil
 }
 
-// parityOptions holds the options that make a rule report only what its
-// Staticcheck checks report, from docs/research/exported-type-doc-prefix-st1021-2026-12-05.md:
-// exported-api-documentation would otherwise also report every exported
-// declaration without documentation.
+// parityOptions holds the options that make a rule report what its
+// Staticcheck checks report. exported-api-documentation would otherwise also
+// report every exported declaration without documentation, from
+// docs/research/exported-type-doc-prefix-st1021-2026-12-05.md, and
+// nil-context would skip the test files SA1012 checks.
 var parityOptions = map[string]string{
 	"exported-api-documentation": "require-documentation = false\ninclude-members = false\ninclude-main = true\n",
+	"nil-context": "include-tests = true\n",
 }
 
 // mixedRules returns, for each rule whose checks are not all enabled or all
