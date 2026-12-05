@@ -113,6 +113,48 @@ type outer struct{ inner }
 func twoLevels(o outer) {
 	o.InsecureSkipVerify = true
 }
+
+type outerPinned struct{ innerPinned }
+
+type innerPinned struct{ *tls.Config }
+
+type pinned struct{ *tls.Config }
+
+type holder struct{ tls *tls.Config }
+
+func assignedWithVerification(check func(tls.ConnectionState) error) *tls.Config {
+	config := &tls.Config{}
+	config.InsecureSkipVerify = true
+	config.VerifyConnection = check
+	return config
+}
+
+func literalThenVerifier(pin func([][]byte, [][]*x509.Certificate) error) *tls.Config {
+	cfg := &tls.Config{InsecureSkipVerify: true}
+	cfg.VerifyPeerCertificate = pin
+	return cfg
+}
+
+func verifierLiteralThenSkip(check func(tls.ConnectionState) error) *tls.Config {
+	var cfg = &tls.Config{VerifyConnection: check}
+	cfg.InsecureSkipVerify = true
+	return cfg
+}
+
+func fieldBound(h *holder, check func(tls.ConnectionState) error) {
+	h.tls = &tls.Config{InsecureSkipVerify: true}
+	h.tls.VerifyConnection = check
+}
+
+func promotedVerified(p pinned, check func(tls.ConnectionState) error) {
+	p.InsecureSkipVerify = true
+	p.VerifyConnection = check
+}
+
+func twoLevelsVerified(o outerPinned, check func(tls.ConnectionState) error) {
+	o.InsecureSkipVerify = true
+	o.VerifyConnection = check
+}
 `
 	result := runSecurityRule(
 		t,
@@ -142,13 +184,19 @@ func twoLevels(o outer) {
 			"h.tls.InsecureSkipVerify",
 			"InsecureSkipVerify: true",
 			"o.InsecureSkipVerify",
+			"config.InsecureSkipVerify",
+			"InsecureSkipVerify: true",
+			"cfg.InsecureSkipVerify",
+			"InsecureSkipVerify: true",
+			"p.InsecureSkipVerify",
+			"o.InsecureSkipVerify",
 		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message !=
 			"TLS certificate verification is switched off, so any certificate is accepted" ||
 			diagnostic.Help !=
-				"trust the server's certificate authority through RootCAs, or verify the peer in VerifyConnection" ||
+				"trust the server's certificate authority through RootCAs, set VerifyConnection in the same tls.Config literal, or suppress with the reason" ||
 			len(diagnostic.Fixes) != 0 {
 			t.Fatalf("tls-insecure-skip-verify diagnostic = %#v", diagnostic)
 		}
@@ -188,48 +236,6 @@ func peerVerification() *tls.Config {
 		InsecureSkipVerify: true,
 		VerifyPeerCertificate: func([][]byte, [][]*x509.Certificate) error { return nil },
 	}
-}
-
-func assignedWithVerification(check func(tls.ConnectionState) error) *tls.Config {
-	config := &tls.Config{}
-	config.InsecureSkipVerify = true
-	config.VerifyConnection = check
-	return config
-}
-
-func literalThenVerifier(pin func([][]byte, [][]*x509.Certificate) error) *tls.Config {
-	cfg := &tls.Config{InsecureSkipVerify: true}
-	cfg.VerifyPeerCertificate = pin
-	return cfg
-}
-
-func verifierLiteralThenSkip(check func(tls.ConnectionState) error) *tls.Config {
-	var cfg = &tls.Config{VerifyConnection: check}
-	cfg.InsecureSkipVerify = true
-	return cfg
-}
-
-type holder struct{ tls *tls.Config }
-
-func fieldBound(h *holder, check func(tls.ConnectionState) error) {
-	h.tls = &tls.Config{InsecureSkipVerify: true}
-	h.tls.VerifyConnection = check
-}
-
-type pinned struct{ *tls.Config }
-
-func promotedVerified(p pinned, check func(tls.ConnectionState) error) {
-	p.InsecureSkipVerify = true
-	p.VerifyConnection = check
-}
-
-type innerPinned struct{ *tls.Config }
-
-type outerPinned struct{ innerPinned }
-
-func twoLevelsVerified(o outerPinned, check func(tls.ConnectionState) error) {
-	o.InsecureSkipVerify = true
-	o.VerifyConnection = check
 }
 
 func otherType() options {
