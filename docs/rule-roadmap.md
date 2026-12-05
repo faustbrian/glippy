@@ -601,6 +601,11 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6616 | `shared-append-base` | suspicious | admitted, see [record](research/shared-append-base-rule-admission-2026-12-05.md) |
 | DEVELOP-6616 | `copy-into-empty-slice` | suspicious | admitted, see [record](research/copy-into-empty-slice-rule-admission-2026-12-05.md) |
 | DEVELOP-6616 | `lost-map-value-update` | suspicious | admitted, see [record](research/lost-map-value-update-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `unchecked-rows-error` (pgx v5 rows) | suspicious | admitted, see [record](research/unchecked-rows-error-pgx-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `sql-transaction-not-completed` (pgx v5 transactions) | correctness | admitted, see [record](research/sql-transaction-not-completed-pgx-rule-admission-2026-12-05.md) |
+| DEVELOP-6615 | `json-number-precision-loss` | nursery | admitted, see [record](research/json-number-precision-loss-rule-admission-2026-12-05.md) |
+| DEVELOP-6615 | `promoted-json-marshaler` | suspicious | admitted, see [record](research/promoted-json-marshaler-rule-admission-2026-12-05.md) |
+| DEVELOP-6615 | `ineffective-array-omitempty` | suspicious | admitted, see [record](research/ineffective-array-omitempty-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 
