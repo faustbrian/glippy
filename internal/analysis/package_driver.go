@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"github.com/faustbrian/glippy/internal/cache"
 	"context"
 	"fmt"
 	"runtime/debug"
@@ -25,6 +26,10 @@ type PackageResult struct {
 	SourceProblems []PackageSourceProblem
 	Sources PackageSourceSet
 	Files []Result
+	// DirectoryReads holds, by rule ID, the directories that adapted package
+	// analyzers listed and a digest of what each read there; see
+	// [DirectoryReadsResult].
+	DirectoryReads map[string]map[string]cache.Digest
 }
 
 // RunPackages resolves a typed rule plan, loads its maximum prerequisite once,
@@ -206,6 +211,8 @@ func RunPackages(
 	for _, diagnostic := range nativeDiagnostics {
 		nativeByPath[diagnostic.Path] = append(nativeByPath[diagnostic.Path], diagnostic)
 	}
+	readsRecorder := &directoryReadsRecorder{}
+	ctx = withDirectoryReads(ctx, readsRecorder)
 	packageAnalyzerDiagnostics, err := runPackageAnalyzers(
 		ctx,
 		loaded,
@@ -252,6 +259,7 @@ func RunPackages(
 			files = append(files, ownedPackageSource{source: file})
 		}
 	}
+	result.DirectoryReads = readsRecorder.snapshot()
 	if err := captureProfilePhase(ctx, ProfilePhasePackageAnalyzers); err != nil {
 		return result, err
 	}
