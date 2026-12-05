@@ -45,6 +45,7 @@ the documented compatibility policy.
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
+- [database-pool-cap-unset](#database-pool-cap-unset)
 - [database-pool-per-call](#database-pool-per-call)
 - [database-pool-per-request](#database-pool-per-request)
 - [default-case-position](#default-case-position)
@@ -238,6 +239,7 @@ the documented compatibility policy.
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
 - [standard-method-signature](#standard-method-signature)
+- [statement-outside-transaction](#statement-outside-transaction)
 - [static-worker-pool](#static-worker-pool)
 - [string-range-rune-conversion](#string-range-rune-conversion)
 - [string-rune-truncation](#string-rune-truncation)
@@ -2359,16 +2361,78 @@ if err != nil { return err }
 defer os.RemoveAll(directory)
 ```
 
+## database-pool-cap-unset
+
+detects connection pools opened without an explicit connection cap
+
+database/sql, sqlx and pgx's stdlib driver open an unlimited number of connections by default.
+pgxpool caps a pool at the larger of four and runtime.NumCPU() unless the configuration or the
+connection string says otherwise, and NumCPU counts the node's cores, not the container's CPU quota,
+so the same image opens far more connections on a large node. Neither default is tied to what the
+database server allows, so several replicas under load can exceed its connection limit and every new
+connection fails. This opt-in rule reports pool constructors whose result never receives
+SetMaxOpenConns in the opening function, pgxpool configurations that never have MaxConns assigned
+there, and pgxpool connection strings that are not constants naming pool_max_conns.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The cap must be set in the same function that opens the pool, on the same identifier or
+  field-selector path that receives it; a pool whose cap is set by the caller, or carried in a
+  connection string read from configuration, is reported.
+- Test files are excluded: a pool opened by a test lives for one test and is sized by the test
+  database, not by production load.
+- Generated files and packages with type errors are excluded.
+
+### Example: Cap the pool explicitly
+
+**Incorrect**
+
+```go
+config, err := pgxpool.ParseConfig(dsn)
+if err != nil { return nil, err }
+return pgxpool.NewWithConfig(ctx, config)
+```
+
+**Correct**
+
+```go
+config, err := pgxpool.ParseConfig(dsn)
+if err != nil { return nil, err }
+config.MaxConns = maxConns
+return pgxpool.NewWithConfig(ctx, config)
+```
+
 ## database-pool-per-call
 
-detects functions that open and close a database pool within one call
+detects functions that open and close a database pool or connection within one call
 
-A function other than main that opens a database pool or connection with sql.Open, sql.OpenDB,
-pgxpool.New, pgxpool.NewWithConfig, pgx.Connect or pgx.ConnectConfig and closes it before returning
-creates a pool per call. When such a function runs per request or per job, every call pays the
-connection handshake and the process can exceed the server's connection limit. This opt-in rule
-reports such constructors whose result is closed in the same function. One-shot commands that open a
-pool for their single run are correct and report too, which is why the rule is opt-in.
+A function other than main and init that opens a database pool or dedicated connection, with
+sql.Open, sql.OpenDB, pgx's stdlib.OpenDB, sqlx's Open and Connect, pgxpool's New and NewWithConfig,
+or pgx.Connect and pgx.ConnectConfig, and closes it before returning creates one per call. When such
+a function runs per request or per job, every call pays the connection handshake and the process can
+exceed the server's connection limit. This opt-in rule reports such constructors whose result is a
+local variable the same function closes and does not let escape. One-shot commands that open a pool
+for their single run are correct and report too, which is why the rule is opt-in.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -2392,8 +2456,11 @@ None.
 
 ### Known limitations
 
-- The pool must be assigned to a local variable that the same function closes, directly or with
-  defer; a pool closed by a helper or a cleanup function is not followed.
+- The result must be assigned to a variable declared in the function that the same function closes,
+  directly or with defer; a pool closed by a helper or a cleanup function is not followed.
+- A result that escapes is not reported: one that is returned or is a named result, stored into a
+  field, map, slice, composite literal or channel, or captured by a function literal that is
+  returned or stored, since the caller then owns it.
 - main.main, init functions and test files are excluded; command handlers that open a pool once per
   invocation are reported.
 - Generated files and packages with type errors are excluded.
@@ -2423,13 +2490,16 @@ func count(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 
 detects database pools opened inside loops or HTTP handlers
 
-sql.Open, sql.OpenDB, pgxpool.New, pgxpool.NewWithConfig, pgx.Connect and pgx.ConnectConfig each
-open new server connections and, for pools, start background maintenance. Calling one inside a loop
-or for every HTTP request multiplies connections by the request rate, pays a TCP, TLS and
-authentication handshake on every call, and under load takes Postgres past max_connections. A pool
-belongs to the process: open it once at startup and share it. This rule reports those constructors
-when they are called inside a for or range loop body, or inside a function or function literal that
-takes an http.ResponseWriter and an *http.Request.
+sql.Open, sql.OpenDB, pgx's stdlib.OpenDB, sqlx's Open and Connect, and pgxpool's New and
+NewWithConfig each create a connection pool that opens new server connections and runs background
+maintenance. Creating one for every HTTP request, or opening and closing one on every loop
+iteration, multiplies connections by the request or iteration rate, pays a TCP, TLS and
+authentication handshake each time, and under load takes the database server past its connection
+limit. A pool belongs to the process: open it once at startup and share it. This rule reports a pool
+constructor called in a function or function literal that takes an http.ResponseWriter and an
+*http.Request, including literals nested in such a handler, and a pool constructor in a loop body
+whose result is a variable declared in that loop body and closed or discarded there, when no
+constructor argument depends on a variable the loop declares or assigns.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -2455,8 +2525,13 @@ None.
 
 - Handlers are recognized by their (http.ResponseWriter, *http.Request) parameters; message and RPC
   handlers with other signatures, and constructors reached through helpers, are not followed.
-- A loop is the enclosing for or range statement in the same function; a constructor in a function
-  literal that runs inside a loop is checked against the literal's own body only.
+- A loop is reported only when the pool is opened and closed or discarded inside the same loop body
+  with arguments that do not change between iterations; pools opened per tenant, per DSN, or in a
+  retry loop that keeps the first success are not reported.
+- Dedicated connections from pgx.Connect and pgx.ConnectConfig are not reported, because a
+  per-subscriber LISTEN connection is deliberate.
+- An embedded database/sql driver such as SQLite opens files rather than network connections, so a
+  pool per request is cheaper there; such calls still report.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Share the pool opened at startup
@@ -13464,11 +13539,12 @@ detects database transactions left without commit or rollback
 pgx v5 and database/sql both require every successful transaction to end with Commit or Rollback. A
 locally owned transaction that reaches a normal return without either call can retain a pooled
 connection, locks, and transaction state. This rule follows the result of any function or method
-returning (pgx.Tx, error), which covers pgx and pgxpool Begin and BeginTx, savepoints from Tx.Begin,
-and application wrappers around them, and of database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx,
-including methods promoted through embedding. It follows the transaction through the shared
-control-flow graph after a conventional acquisition-error guard and consumes versioned helper
-effects and returned-alias contracts. A deferred Rollback covers every path.
+whose name starts with Begin and that returns (pgx.Tx, error), which covers pgx and pgxpool Begin
+and BeginTx, savepoints from Tx.Begin, and application wrappers around them, and of database/sql
+DB.Begin, DB.BeginTx, and Conn.BeginTx, including methods promoted through embedding. It follows the
+transaction through the shared control-flow graph after a conventional acquisition-error guard and
+consumes versioned helper effects and returned-alias contracts. A deferred Rollback covers every
+path.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -13504,9 +13580,13 @@ None.
 - Dynamic calls, interface dispatch, recursion, wrapper finalizers, and helpers outside selected
   modules retain the conservative ownership-transfer behavior when no summary is available.
 - pgx.BeginFunc and pgx.BeginTxFunc manage completion inside the callback and are not candidates. A
-  function returning (pgx.Tx, error) is assumed to start a transaction the caller owns, so an
-  accessor that returns a transaction owned elsewhere is reported; a transaction stored in a field
-  transfers ownership and is not followed further.
+  function or method whose name starts with Begin and that returns (pgx.Tx, error) is assumed to
+  start a transaction the caller owns; getters such as Tx, Current or TxFromContext are not
+  candidates, and wrappers named otherwise, such as StartTx or NewTx, are missed. A transaction
+  stored in a field transfers ownership and is not followed further.
+- database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx,
+  including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are
+  not followed.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Roll back an uncommitted pgx transaction
@@ -13710,6 +13790,72 @@ func (value) WriteTo(io.Writer) error
 
 ```go
 func (value) WriteTo(io.Writer) (int64, error)
+```
+
+## statement-outside-transaction
+
+detects pool statements issued while a transaction from the same pool is open
+
+A transaction begun on a *pgxpool.Pool or *sql.DB holds one pooled connection. A Query, QueryRow,
+Exec, SendBatch or CopyFrom call made on the same pool before that transaction commits or rolls back
+borrows a second connection, so it does not see the transaction's uncommitted writes, and its own
+writes are not rolled back with the transaction. Each request on this path needs two connections at
+once; when as many requests as the pool has connections each hold their transaction and wait for a
+second connection, none can proceed, and every one of them waits until its context expires, or
+indefinitely without a deadline. This rule follows each transaction from its acquisition guard
+through the shared control-flow graph and reports statement calls on the same pool expression until
+Commit, Rollback, or an ownership transfer ends the transaction. A deferred Rollback does not end it
+early.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The pool is matched by the identifier or field-selector path used to begin the transaction, such
+  as pool or s.pool; a copy of the pool in another variable, a pool passed to a helper, and wrappers
+  around the pool are not followed.
+- Transactions are the ones sql-transaction-not-completed tracks: calls returning (pgx.Tx, error)
+  and database/sql Begin methods, followed by a returning error guard; only a Begin made directly on
+  a *pgxpool.Pool or *sql.DB names the pool to watch.
+- Statements inside function literals, goroutines and deferred calls are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Run the statement inside the transaction
+
+**Incorrect**
+
+```go
+tx, err := pool.Begin(ctx)
+if err != nil { return err }
+defer tx.Rollback(ctx)
+_, err = pool.Exec(ctx, insertAudit)
+```
+
+**Correct**
+
+```go
+tx, err := pool.Begin(ctx)
+if err != nil { return err }
+defer tx.Rollback(ctx)
+_, err = tx.Exec(ctx, insertAudit)
 ```
 
 ## static-worker-pool
@@ -15288,6 +15434,16 @@ None.
   calls, including methods promoted through an embedded Rows; pgx.CollectRows, pgx.ForEachRow, and
   other helpers that check the error themselves have no loop to report; aliases stored in fields,
   containers, or other variables are not tracked.
+- Returning the rows, or passing them to a call whose effect summary does not prove a borrow, hands
+  them off after the loop, and the receiver of the hand-off is expected to check Err.
+- For pgx rows of a constant data-modifying query with RETURNING, when the loop can exit through
+  break, an Err check counts only after a direct rows.Close() on that path; pgx stores the error of
+  an abandoned stream in Close, so Err before Close can miss a failed write. A SELECT page abandoned
+  early keeps the earlier contract, because its unread rows carry no effect, and so do database/sql
+  rows. RETURNING is recognized by a word match on constant text, so a non-constant query is not
+  held to Close first.
+- A loop variable initialized from a borrowed parameter, as in for r := rows; r.Next(); {}, is
+  treated as owned because the rule does not follow aliases; such a loop reports.
 - A direct assignment to the rows variable invalidates later checks against a replacement value;
   writes through range targets and indirect aliases are not modeled.
 - Passing Rows.Err to another call counts as observing the result; the rule does not inspect the

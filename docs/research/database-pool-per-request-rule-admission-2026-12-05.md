@@ -3,46 +3,67 @@
 ## Decision
 
 Admit `database-pool-per-request` to the opt-in `suspicious` preset at
-warning severity. The rule reports `sql.Open`, `sql.OpenDB`,
-`pgxpool.New`, `pgxpool.NewWithConfig`, `pgx.Connect` and
-`pgx.ConnectConfig` when the call sits inside a `for` or `range` loop
-body, or inside a function or function literal that takes an
-`http.ResponseWriter` and an `*http.Request`. It is the narrow,
-low-noise form of the ticket's pool-per-call candidate; the broad form
-is `database-pool-per-call` in `restriction`. Generated files and
-ill-typed packages are excluded, and no fix is offered.
+warning severity. The rule reports a pool constructor (`sql.Open`,
+`sql.OpenDB`, pgx's `stdlib.OpenDB`, sqlx's `Open`, `Connect` and
+`MustConnect`, and pgxpool's `New` and `NewWithConfig` in v4 and v5) in
+two shapes: called in a function or function literal that takes an
+`http.ResponseWriter` and an `*http.Request`, including literals nested
+in such a handler, and called in a loop body that opens the same pool on
+every iteration. It is the narrow, low-noise form of the ticket's
+pool-per-call candidate; the broad form is `database-pool-per-call` in
+`restriction`. Constructors come from the shared table in
+`internal/rules/database_lifecycle.go`. Generated files and ill-typed
+packages are excluded, and no fix is offered.
 
 ## Defect And Sources
 
-Each of these constructors opens new server connections, and the pool
-constructors also start background health checks. `database/sql`
-documents that the returned `DB` is safe for concurrent use and should
-be opened once and shared; pgxpool documents the pool as the long-lived
-object an application creates at startup. Opening one per loop iteration
-or per request multiplies connections by the request rate, pays a TCP,
-TLS and authentication handshake on every call, and under load takes
-Postgres past `max_connections`, after which every connection attempt
+Each pool constructor creates a pool that opens new server connections
+and runs background health checks. `database/sql` documents that the
+returned `DB` is safe for concurrent use and should be opened once and
+shared; pgxpool documents the pool as the long-lived object an
+application creates at startup. A pool per request multiplies
+connections by the request rate and pays a TCP, TLS and authentication
+handshake on every call, and a pool opened and closed on every loop
+iteration does the same per iteration. Under load the database server's
+connection limit is exceeded, after which every connection attempt
 fails.
 
 No standard analyzer, Staticcheck check or golangci-lint linter reports
 this.
 
-## Contract And Fixture
+## Contract
+
+The loop shape requires three things: the result is a variable declared
+in the loop body, or `_`, or the call is a bare statement; the variable
+is closed in the same loop body; and no constructor argument references
+a variable that the loop declares or assigns. That keeps a pool per
+tenant or per DSN, a retry loop that keeps the first successful pool,
+and pools collected into a slice out of the rule.
+
+Dedicated connections from `pgx.Connect` and `pgx.ConnectConfig` are
+not reported, because a per-subscriber `LISTEN` connection is
+deliberate. They remain in `database-pool-per-call`.
+
+## Fixture
 
 `internal/rulecatalog/database_pool_per_call_test.go` uses a stub pgx v5
-module. Positives cover `pgxpool.New` in a handler function, `pgx.Connect`
-in a `range` loop, `sql.Open` in a `for` loop, and `NewWithConfig` in an
-`http.HandlerFunc` literal. Near misses cover a startup function, a
-constructor in a loop header rather than its body, a function that takes
-only an `http.ResponseWriter`, and a constructor in a goroutine literal
-inside a loop, which is checked against the literal's own body.
+module. Positives cover `pgxpool.New` in a handler, `sql.Open` in a
+goroutine literal and `pgxpool.New` in a nested handler literal inside a
+handler, a bare-statement constructor and the same-DSN open and close
+per iteration in a `range` loop, a discarded `sql.Open` in a `for` loop,
+and `NewWithConfig` in an `http.HandlerFunc` literal. Near misses cover a
+pool per tenant, a retry loop that keeps the first success, a DSN the
+loop reassigns, pools kept in a slice or an outer variable, a `var`
+declaration and a field target in a loop, `pgx.Connect` in a handler, a
+startup function, a constructor in a loop header, and a function that
+takes only an `http.ResponseWriter`.
 
 ## False-Positive Boundary
 
-A loop that retries opening a pool until it succeeds is deliberate and
-reports; a suppression records it. Message and RPC handlers with other
-signatures, and constructors reached through helpers, are false
-negatives.
+An embedded `database/sql` driver such as SQLite opens files rather than
+network connections, so a pool per request costs less there; such calls
+still report. Message and RPC handlers with other signatures, and
+constructors reached through helpers, are false negatives.
 
 ## Hit Run
 
@@ -53,16 +74,18 @@ in earlier runs. This rule reported no findings.
 
 ## Preset
 
-`suspicious`. The shape is almost always a defect, but startup retry
-loops exist, so it stays opt-in.
+`suspicious`. The shape is almost always a defect, and the narrowed loop
+form leaves out the legitimate per-tenant and retry loops.
 
 ## Compatibility
 
-A new rule in an opt-in preset. It ships in a minor release.
+A new rule in an opt-in preset. It ships in a minor release. The strict
+and pedantic profiles now include it.
 
 ## Cost
 
-One walk of each function body with the enclosing-node stack. No CFG
+One walk of each function body with the enclosing-node stack, plus one
+walk of the enclosing loop per constructor found inside a loop. No CFG
 search or SSA.
 
 ## Revisit Triggers

@@ -5,24 +5,11 @@ import (
 	"go/ast"
 	"go/types"
 	"strings"
-
-	"golang.org/x/tools/go/types/typeutil"
 )
 
 type databasePoolPerRequestRule struct{}
 
 type databasePoolPerCallRule struct{}
-
-// poolConstructors lists the functions that open a database connection
-// pool or a dedicated connection.
-var poolConstructors = map[string]bool{
-	databaseSQLPackagePath + ".Open": true,
-	databaseSQLPackagePath + ".OpenDB": true,
-	pgxpoolPackagePath + ".New": true,
-	pgxpoolPackagePath + ".NewWithConfig": true,
-	pgxPackagePath + ".Connect": true,
-	pgxPackagePath + ".ConnectConfig": true,
-}
 
 // NewDatabasePoolPerRequestRule constructs the rule that reports database
 // pools opened inside loops and HTTP handlers.
@@ -40,7 +27,7 @@ func (databasePoolPerRequestRule) Metadata() Metadata {
 	return Metadata{
 		ID: "database-pool-per-request",
 		Summary: "detects database pools opened inside loops or HTTP handlers",
-		Documentation: "sql.Open, sql.OpenDB, pgxpool.New, pgxpool.NewWithConfig, pgx.Connect and pgx.ConnectConfig each open new server connections and, for pools, start background maintenance. Calling one inside a loop or for every HTTP request multiplies connections by the request rate, pays a TCP, TLS and authentication handshake on every call, and under load takes Postgres past max_connections. A pool belongs to the process: open it once at startup and share it. This rule reports those constructors when they are called inside a for or range loop body, or inside a function or function literal that takes an http.ResponseWriter and an *http.Request.",
+		Documentation: "sql.Open, sql.OpenDB, pgx's stdlib.OpenDB, sqlx's Open and Connect, and pgxpool's New and NewWithConfig each create a connection pool that opens new server connections and runs background maintenance. Creating one for every HTTP request, or opening and closing one on every loop iteration, multiplies connections by the request or iteration rate, pays a TCP, TLS and authentication handshake each time, and under load takes the database server past its connection limit. A pool belongs to the process: open it once at startup and share it. This rule reports a pool constructor called in a function or function literal that takes an http.ResponseWriter and an *http.Request, including literals nested in such a handler, and a pool constructor in a loop body whose result is a variable declared in that loop body and closed or discarded there, when no constructor argument depends on a variable the loop declares or assigns.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -48,7 +35,9 @@ func (databasePoolPerRequestRule) Metadata() Metadata {
 		Categories: []Category{CategoryPerformance, CategorySuspicious},
 		KnownLimitations: []string{
 			"Handlers are recognized by their (http.ResponseWriter, *http.Request) parameters; message and RPC handlers with other signatures, and constructors reached through helpers, are not followed.",
-			"A loop is the enclosing for or range statement in the same function; a constructor in a function literal that runs inside a loop is checked against the literal's own body only.",
+			"A loop is reported only when the pool is opened and closed or discarded inside the same loop body with arguments that do not change between iterations; pools opened per tenant, per DSN, or in a retry loop that keeps the first success are not reported.",
+			"Dedicated connections from pgx.Connect and pgx.ConnectConfig are not reported, because a per-subscriber LISTEN connection is deliberate.",
+			"An embedded database/sql driver such as SQLite opens files rather than network connections, so a pool per request is cheaper there; such calls still report.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -64,15 +53,16 @@ func (databasePoolPerRequestRule) Metadata() Metadata {
 func (databasePoolPerCallRule) Metadata() Metadata {
 	return Metadata{
 		ID: "database-pool-per-call",
-		Summary: "detects functions that open and close a database pool within one call",
-		Documentation: "A function other than main that opens a database pool or connection with sql.Open, sql.OpenDB, pgxpool.New, pgxpool.NewWithConfig, pgx.Connect or pgx.ConnectConfig and closes it before returning creates a pool per call. When such a function runs per request or per job, every call pays the connection handshake and the process can exceed the server's connection limit. This opt-in rule reports such constructors whose result is closed in the same function. One-shot commands that open a pool for their single run are correct and report too, which is why the rule is opt-in.",
+		Summary: "detects functions that open and close a database pool or connection within one call",
+		Documentation: "A function other than main and init that opens a database pool or dedicated connection, with sql.Open, sql.OpenDB, pgx's stdlib.OpenDB, sqlx's Open and Connect, pgxpool's New and NewWithConfig, or pgx.Connect and pgx.ConnectConfig, and closes it before returning creates one per call. When such a function runs per request or per job, every call pays the connection handshake and the process can exceed the server's connection limit. This opt-in rule reports such constructors whose result is a local variable the same function closes and does not let escape. One-shot commands that open a pool for their single run are correct and report too, which is why the rule is opt-in.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireControlFlow,
 		Categories: []Category{CategoryPerformance},
 		KnownLimitations: []string{
-			"The pool must be assigned to a local variable that the same function closes, directly or with defer; a pool closed by a helper or a cleanup function is not followed.",
+			"The result must be assigned to a variable declared in the function that the same function closes, directly or with defer; a pool closed by a helper or a cleanup function is not followed.",
+			"A result that escapes is not reported: one that is returned or is a named result, stored into a field, map, slice, composite literal or channel, or captured by a function literal that is returned or stored, since the caller then owns it.",
 			"main.main, init functions and test files are excluded; command handlers that open a pool once per invocation are reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -99,13 +89,19 @@ func (databasePoolPerRequestRule) RunControlFlow(ctx *ControlFlowContext) ([]Fin
 		ctx.Body(),
 		nil,
 		func(node ast.Node, stack []ast.Node) bool {
-			if _, nested := node.(*ast.FuncLit); nested {
-				return false
+			if literal, nested := node.(*ast.FuncLit); nested {
+				// A literal inside a handler runs per request too, unless it
+				// is a handler itself and reports on its own.
+				return handler && !httpHandlerFunction(info, literal)
 			}
 			call, _ := node.(*ast.CallExpr)
-			if call != nil &&
-				poolConstructorCall(info, call) &&
-				(handler || insideLoopBody(stack)) {
+			if call == nil {
+				return true
+			}
+			constructor, found := databaseConstructorCall(info, call)
+			if found &&
+				constructor.pool &&
+				(handler || perIterationPool(info, call, stack)) {
 				calls = append(calls, call)
 			}
 			return true
@@ -115,7 +111,9 @@ func (databasePoolPerRequestRule) RunControlFlow(ctx *ControlFlowContext) ([]Fin
 		ctx,
 		calls,
 		"pool-per-request",
-		"database pool is opened inside a loop or request handler",
+		func(databaseConstructor) string {
+			return "database pool is opened per request or per loop iteration"
+		},
 		"open the pool once at startup and pass it to the code that needs it",
 	)
 }
@@ -144,14 +142,15 @@ func (databasePoolPerCallRule) RunControlFlow(ctx *ControlFlowContext) ([]Findin
 			}
 			statement, _ := node.(ast.Stmt)
 			acquisition, found := localCallAcquisitionAtStatement(statement)
-			if found &&
-				poolConstructorCall(info, acquisition.call) &&
-				acquisition.identifiers[0] != nil &&
-				bodyClosesObject(
-					info,
-					body,
-					info.ObjectOf(acquisition.identifiers[0]),
-				) {
+			if !found || acquisition.identifiers[0] == nil {
+				return true
+			}
+			object := info.ObjectOf(acquisition.identifiers[0])
+			_, constructor := databaseConstructorCall(info, acquisition.call)
+			if constructor &&
+				declaredIn(object, body) &&
+				bodyClosesObject(info, body, object) &&
+				!poolEscapes(info, body, object) {
 				calls = append(calls, acquisition.call)
 			}
 			return true
@@ -161,7 +160,12 @@ func (databasePoolPerCallRule) RunControlFlow(ctx *ControlFlowContext) ([]Findin
 		ctx,
 		calls,
 		"pool-per-call",
-		"database pool is opened and closed within one call",
+		func(constructor databaseConstructor) string {
+			if constructor.pool {
+				return "database pool is opened and closed within one call"
+			}
+			return "database connection is opened and closed within one call"
+		},
 		"open the pool once and pass it in, or accept the cost in a one-shot command",
 	)
 }
@@ -170,11 +174,12 @@ func poolFindings(
 	ctx *ControlFlowContext,
 	calls []*ast.CallExpr,
 	messageKey string,
-	message string,
+	message func(databaseConstructor) string,
 	help string,
 ) ([]Finding, error) {
 	findings := make([]Finding, 0, len(calls))
 	for _, call := range calls {
+		constructor, _ := databaseConstructorCall(ctx.Info(), call)
 		range_, err := ctx.Range(call)
 		if err != nil {
 			return nil, err
@@ -183,7 +188,7 @@ func poolFindings(
 			findings,
 			Finding{
 				MessageKey: messageKey,
-				Message: message,
+				Message: message(constructor),
 				Range: range_,
 				Help: help,
 			},
@@ -192,29 +197,159 @@ func poolFindings(
 	return findings, nil
 }
 
-func poolConstructorCall(info *types.Info, call *ast.CallExpr) bool {
-	function, _ := typeutil.Callee(info, call).(*types.Func)
-	return function != nil &&
-		function.Pkg() != nil &&
-		function.Signature().Recv() == nil &&
-		poolConstructors[function.Pkg().Path() + "." + function.Name()]
+// perIterationPool reports whether call opens a pool inside a loop body
+// whose result is a variable declared in that body and closed or
+// discarded there, with arguments that do not depend on anything the loop
+// declares or assigns, so every iteration opens the same pool again.
+func perIterationPool(info *types.Info, call *ast.CallExpr, stack []ast.Node) bool {
+	loop, body := innermostLoopBody(stack)
+	if body == nil {
+		return false
+	}
+	changing := loopVaryingObjects(info, loop, body)
+	for _, argument := range call.Args {
+		if expressionUsesAny(info, argument, changing) {
+			return false
+		}
+	}
+	parent := stack[len(stack) - 1]
+	if _, discarded := parent.(*ast.ExprStmt); discarded {
+		return true
+	}
+	assignment, _ := parent.(*ast.AssignStmt)
+	if assignment == nil || len(assignment.Rhs) != 1 {
+		return false
+	}
+	target, _ := assignment.Lhs[0].(*ast.Ident)
+	if target == nil {
+		return false
+	}
+	if target.Name == "_" {
+		return true
+	}
+	object := info.ObjectOf(target)
+	return declaredIn(object, body) && bodyClosesObject(info, body, object)
 }
 
-// insideLoopBody reports whether the innermost enclosing loop statement in
-// stack contains the current node in its body rather than its header.
-func insideLoopBody(stack []ast.Node) bool {
+// innermostLoopBody returns the innermost for or range statement in stack
+// whose body encloses the current node.
+func innermostLoopBody(stack []ast.Node) (ast.Stmt, *ast.BlockStmt) {
 	for index := len(stack) - 1; index > 0; index-- {
-		var body *ast.BlockStmt
 		switch loop := stack[index - 1].(type) {
 		case *ast.ForStmt:
-			body = loop.Body
+			if stack[index] == loop.Body {
+				return loop, loop.Body
+			}
 		case *ast.RangeStmt:
-			body = loop.Body
-		default:
-			continue
+			if stack[index] == loop.Body {
+				return loop, loop.Body
+			}
 		}
-		if stack[index] == body {
+	}
+	return nil, nil
+}
+
+// loopVaryingObjects returns the variables a loop declares in its header or
+// body, or assigns anywhere in it.
+func loopVaryingObjects(
+	info *types.Info,
+	loop ast.Stmt,
+	body *ast.BlockStmt,
+) map[types.Object]bool {
+	result := make(map[types.Object]bool)
+	ast.Inspect(
+		loop,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.Ident:
+				if object := info.Defs[node]; object != nil {
+					result[object] = true
+				}
+			case *ast.AssignStmt:
+				for _, target := range node.Lhs {
+					if root := expressionRootObject(info, target); root != nil {
+						result[root] = true
+					}
+				}
+			case *ast.IncDecStmt:
+				if root := expressionRootObject(info, node.X); root != nil {
+					result[root] = true
+				}
+			}
 			return true
+		},
+	)
+	return result
+}
+
+func expressionUsesAny(info *types.Info, expression ast.Expr, objects map[types.Object]bool) bool {
+	found := false
+	ast.Inspect(
+		expression,
+		func(node ast.Node) bool {
+			identifier, _ := node.(*ast.Ident)
+			found = found || identifier != nil && objects[info.Uses[identifier]]
+			return !found
+		},
+	)
+	return found
+}
+
+// declaredIn reports whether object is declared within node.
+func declaredIn(object types.Object, node ast.Node) bool {
+	return object != nil && node.Pos() <= object.Pos() && object.Pos() < node.End()
+}
+
+// poolEscapes reports whether object leaves the function: returned, stored
+// into a field, map, slice, composite literal or channel, or captured by a
+// function literal that is returned or stored. A named result is not
+// declared in the body, so the caller never reaches this check for one.
+func poolEscapes(info *types.Info, body *ast.BlockStmt, object types.Object) bool {
+	escapes := false
+	ast.PreorderStack(
+		body,
+		nil,
+		func(node ast.Node, stack []ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.ReturnStmt:
+				for _, result := range node.Results {
+					escapes = escapes || directObject(info, result) == object
+				}
+			case *ast.SendStmt:
+				escapes = escapes || directObject(info, node.Value) == object
+			case *ast.CompositeLit:
+				escapes = escapes || expressionUsesObject(info, node, object)
+			case *ast.AssignStmt:
+				for index, target := range node.Lhs {
+					if _, local := target.(*ast.Ident);
+						local || index >= len(node.Rhs) {
+						continue
+					}
+					escapes = escapes ||
+						directObject(info, node.Rhs[index]) == object
+				}
+			case *ast.FuncLit:
+				escapes = escapes ||
+					expressionUsesObject(info, node.Body, object) &&
+						storedOrReturned(stack)
+			}
+			return !escapes
+		},
+	)
+	return escapes
+}
+
+// storedOrReturned reports whether the node under stack is returned or
+// assigned to something other than a local variable.
+func storedOrReturned(stack []ast.Node) bool {
+	switch parent := stack[len(stack) - 1].(type) {
+	case *ast.ReturnStmt, *ast.CompositeLit, *ast.KeyValueExpr, *ast.SendStmt:
+		return true
+	case *ast.AssignStmt:
+		for _, target := range parent.Lhs {
+			if _, local := target.(*ast.Ident); !local {
+				return true
+			}
 		}
 	}
 	return false

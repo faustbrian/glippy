@@ -3,6 +3,7 @@ package rulecatalog_test
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
@@ -112,20 +113,27 @@ func handle(w http.ResponseWriter, r *http.Request) {
 	pool, err := pgxpool.New(r.Context(), "dsn")
 	if err != nil { return }
 	defer pool.Close()
+	go func() { _, _ = sql.Open("pgx", "nested") }()
+	inner := func(w http.ResponseWriter, r *http.Request) { _, _ = pgxpool.New(r.Context(), "inner") }
+	_ = inner
 }
 
-func perTenant(ctx context.Context, tenants []string) {
-	for _, tenant := range tenants {
-		conn, err := pgx.Connect(ctx, tenant)
-		if err != nil { return }
-		_ = conn.Close(ctx)
+type poolHolder struct{ pool *pgxpool.Pool }
+
+func samePerIteration(ctx context.Context, ids []int, h *poolHolder) {
+	for range ids {
+		pgxpool.New(ctx, "statement")
+		var declared, _ = pgxpool.New(ctx, "declared")
+		declared.Close()
+		h.pool, _ = pgxpool.New(ctx, "field")
 	}
-}
-
-func retry(ctx context.Context) {
-	for attempt := 0; attempt < 3; attempt++ {
-		db, err := sql.Open("pgx", "dsn")
-		if err == nil { _ = db.Close(); return }
+	for range ids {
+		pool, err := pgxpool.New(ctx, "dsn")
+		if err != nil { return }
+		pool.Close()
+	}
+	for i := 0; i < len(ids); i++ {
+		_, _ = sql.Open("pgx", "discarded")
 	}
 }
 
@@ -134,6 +142,49 @@ var routes = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 	pool, _ := pgxpool.NewWithConfig(r.Context(), config)
 	pool.Close()
 })
+
+func perTenant(ctx context.Context, tenants []string) {
+	for _, tenant := range tenants {
+		pool, err := pgxpool.New(ctx, tenant)
+		if err != nil { return }
+		pool.Close()
+	}
+}
+
+func retry(ctx context.Context) (*sql.DB, error) {
+	var db *sql.DB
+	for attempt := 0; attempt < 3; attempt++ {
+		opened, err := sql.Open("pgx", "dsn")
+		if err == nil { db = opened; break }
+	}
+	return db, nil
+}
+
+func dsnAssigned(ctx context.Context, ids []int) {
+	dsn := "a"
+	for range ids {
+		dsn = dsn + "b"
+		pool, _ := pgxpool.New(ctx, dsn)
+		pool.Close()
+	}
+}
+
+func kept(ctx context.Context, ids []int) []*pgxpool.Pool {
+	var pools []*pgxpool.Pool
+	var last *pgxpool.Pool
+	for range ids {
+		pool, _ := pgxpool.New(ctx, "dsn")
+		pools = append(pools, pool)
+		last, _ = pgxpool.New(ctx, "dsn")
+		last.Close()
+	}
+	return pools
+}
+
+func listeners(ctx context.Context, w http.ResponseWriter, r *http.Request) {
+	conn, _ := pgx.Connect(r.Context(), "dsn")
+	_ = conn.Close(ctx)
+}
 
 func startup(ctx context.Context) (*pgxpool.Pool, error) {
 	return pgxpool.New(ctx, "dsn")
@@ -147,12 +198,6 @@ func header(ctx context.Context) {
 func writerOnly(w http.ResponseWriter) {
 	_, _ = pgxpool.New(context.Background(), "dsn")
 }
-
-func spawned(ctx context.Context, tenants []string) {
-	for range tenants {
-		go func() { _, _ = pgxpool.New(ctx, "dsn") }()
-	}
-}
 `
 	root := poolConstructorModule(t, map[string]string{"sample/sample.go": input})
 	result := runPoolConstructorRule(t, root, "database-pool-per-request", "./sample/...")
@@ -164,8 +209,11 @@ func spawned(ctx context.Context, tenants []string) {
 		"pool-per-request",
 		[]string{
 			`pgxpool.New(r.Context(), "dsn")`,
-			`pgx.Connect(ctx, tenant)`,
-			`sql.Open("pgx", "dsn")`,
+			`sql.Open("pgx", "nested")`,
+			`pgxpool.New(r.Context(), "inner")`,
+			`pgxpool.New(ctx, "statement")`,
+			`pgxpool.New(ctx, "dsn")`,
+			`sql.Open("pgx", "discarded")`,
 			`pgxpool.NewWithConfig(r.Context(), config)`,
 		},
 	)
@@ -207,6 +255,64 @@ func open(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil { return nil, err }
 	return pool, nil
+}
+
+func openWithPing(dsn string) (*sql.DB, error) {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil { return nil, err }
+	if err := db.Ping(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func provide(dsn string) (*sql.DB, func(), error) {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil { return nil, nil, err }
+	cleanup := func() { _ = db.Close() }
+	return db, cleanup, nil
+}
+
+func named(dsn string) (db *sql.DB, err error) {
+	db, err = sql.Open("pgx", dsn)
+	if err != nil { _ = db.Close() }
+	return
+}
+
+type holder struct{ db *sql.DB; cleanup func() }
+
+func stored(dsn string, h *holder, pools chan *sql.DB, all map[string]*sql.DB) {
+	first, _ := sql.Open("pgx", dsn)
+	h.db = first
+	first.Close()
+	second, _ := sql.Open("pgx", dsn)
+	pools <- second
+	second.Close()
+	third, _ := sql.Open("pgx", dsn)
+	all["x"] = third
+	third.Close()
+	fourth, _ := sql.Open("pgx", dsn)
+	_ = holder{db: fourth}
+	fourth.Close()
+	fifth, _ := sql.Open("pgx", dsn)
+	h.cleanup = func() { fifth.Close() }
+	sixth, _ := sql.Open("pgx", "sixth")
+	local := func() { sixth.Close() }
+	local()
+}
+
+func closer(dsn string) func() {
+	seventh, _ := sql.Open("pgx", dsn)
+	_ = seventh.Ping()
+	return func() { seventh.Close() }
+}
+
+var DB *sql.DB
+
+func Setup(dsn string) {
+	DB, _ = sql.Open("pgx", dsn)
+	DB.Close()
 }
 
 func init() {
@@ -282,8 +388,13 @@ func main() {
 			`pgxpool.New(ctx, dsn)`,
 			`pgx.Connect(ctx, dsn)`,
 			`sql.Open("pgx", dsn)`,
+			`sql.Open("pgx", "sixth")`,
 			`pgxpool.New(ctx, "dsn")`,
 			`pgxpool.New(ctx, "callback")`,
 		},
 	)
+	if message := result.Files[0].Diagnostics[1].Message;
+		!strings.Contains(message, "connection is opened") {
+		t.Fatalf("pgx.Connect message = %q", message)
+	}
 }
