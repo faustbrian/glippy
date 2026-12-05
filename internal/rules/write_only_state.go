@@ -355,7 +355,9 @@ func (s *writeOnlyAnalysis) collectReads(file *ast.File) {
 				} else if len(value.Rhs) == 1 {
 					// A multi-value call assigned to an interface target.
 					for _, target := range value.Lhs {
-						if types.IsInterface(s.info.TypeOf(target)) {
+						// A blank target has no type.
+						if target := s.info.TypeOf(target);
+							target != nil && types.IsInterface(target) {
 							s.readAllFields(s.info.TypeOf(value.Rhs[0]))
 						}
 					}

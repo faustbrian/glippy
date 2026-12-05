@@ -126,6 +126,15 @@ func Run(ch chan any) any {
 }
 
 func modify(value *int) { *value = 2 }
+
+func Lookup(m map[int]int, values chan int, boxes map[int]any) (bool, bool, any) {
+	var ok, open bool
+	var box any
+	_, ok = m[0]
+	_, open = <-values
+	box, _ = boxes[0]
+	return ok, open, box
+}
 `
 	got := writeOnlyStateMessages(t, map[string]string{"sample.go": input}, false)
 	if len(got) != 0 {
@@ -197,6 +206,19 @@ func Load() error {
 	x, err = load()
 	_ = x
 	return err
+}
+
+type paired struct{ value int }
+
+func pair() (bool, paired) { return true, paired{value: 1} }
+
+func Pair(v any) any {
+	var ok bool
+	var x any
+	_, ok = v.(int)
+	_, x = pair()
+	_ = ok
+	return x
 }
 `
 	got := writeOnlyStateMessages(t, map[string]string{"sample.go": input}, false)
