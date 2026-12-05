@@ -323,6 +323,41 @@ func TestExportedAPIDocumentationPrefixOnlyMatchesStaticcheckST1021(t *testing.T
 	}
 }
 
+func TestExportedAPIDocumentationRejectsALongerIdentifierAfterTheName(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+// Old_layout keeps the previous layout.
+type Old struct{}
+
+// The Widget_v2 type replaces this one.
+type Widget struct{}
+
+// Run_all runs every job.
+func Run() {}
+
+// Limit's value caps retries.
+const Limit = 3
+
+// Ready, when true, starts the job.
+var Ready bool
+
+// Stop.
+func Stop() {}
+`
+	result := runExportedAPIDocumentation(
+		t,
+		"sample.go",
+		input,
+		map[string]bool{"require-documentation": false},
+	)
+	if got := diagnosticNames(input, result);
+		!reflect.DeepEqual(got, []string{"Old", "Widget", "Run"}) {
+		t.Fatalf("longer identifier names = %#v", got)
+	}
+}
+
 func TestExportedAPIDocumentationHonorsFileAndSuppressionPolicy(t *testing.T) {
 	t.Parallel()
 
