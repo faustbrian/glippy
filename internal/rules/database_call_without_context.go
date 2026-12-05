@@ -489,6 +489,7 @@ type databaseContextScope struct {
 
 type databaseContextCandidate struct {
 	level int
+	depth int
 	name string
 	replacement string
 	request bool
@@ -534,6 +535,7 @@ func databaseContextInScope(
 	candidates := make([]databaseContextCandidate, 0)
 	crossed := false
 	level := 0
+	depth := 0
 	for scope := innermost;
 		scope != nil && scope != packageScope && scope != types.Universe;
 		scope = scope.Parent() {
@@ -551,6 +553,7 @@ func databaseContextInScope(
 				replacement: name,
 				crossed: crossed,
 				level: level,
+				depth: depth,
 			}
 			switch {
 			case isStandardContext(variable.Type()):
@@ -570,6 +573,7 @@ func databaseContextInScope(
 		if functions[scope] {
 			level++
 		}
+		depth++
 	}
 	if len(candidates) == 0 {
 		return result
@@ -603,7 +607,7 @@ func databaseContextInScope(
 		if index == chosen {
 			continue
 		}
-		if candidate.request == picked.request || index < chosen {
+		if candidate.request == picked.request || candidate.depth < picked.depth {
 			// Another visible context of the same kind, or a nearer one of the
 			// other kind, makes the choice ambiguous.
 			result.fixable = false

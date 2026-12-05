@@ -890,3 +890,44 @@ func rollback(ctx context.Context, pool *pgxpool.Pool, conn *pgx.Conn) error {
 		}
 	}
 }
+
+func TestDatabaseCallWithoutContextComparesScopeDepth(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"time"
+)
+
+func handle(writer http.ResponseWriter, r *http.Request, db *sql.DB) {
+	timeoutCtx, cancel := context.WithTimeout(r.Context(), time.Second)
+	defer cancel()
+	_, _ = db.ExecContext(context.Background(), "SELECT 1")
+	_ = timeoutCtx
+}
+
+func inner(ctx context.Context, db *sql.DB, requests []*http.Request) {
+	for _, request := range requests {
+		_, _ = db.ExecContext(context.Background(), "SELECT 2")
+		_ = request
+	}
+}
+`
+	root := databaseContextModule(t, map[string]string{"sample/sample.go": input})
+	result := runDatabaseCallWithoutContext(t, root, "database-call-without-context")
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != 2 {
+		t.Fatalf("database-call-without-context diagnostics = %#v", diagnostics)
+	}
+	if len(diagnostics[0].Fixes) != 1 ||
+		diagnostics[0].Fixes[0].Edits[0].NewText != "timeoutCtx" {
+		t.Fatalf("sibling context fix = %#v", diagnostics[0])
+	}
+	if len(diagnostics[1].Fixes) != 0 {
+		t.Fatalf("nearer request should withhold the fix: %#v", diagnostics[1])
+	}
+}
