@@ -576,3 +576,75 @@ func TestDecompressionWithoutLimitLeavesRequestBodiesToTheNarrowRule(t *testing.
 		t.Fatalf("decompression-without-limit diagnostics = %#v", diagnostics)
 	}
 }
+
+func TestDecompressionWithoutLimitIgnoresClosureAndPointerLimits(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"compress/gzip"
+	"io"
+)
+
+func applyLimit(reader *io.Reader) { *reader = io.LimitReader(*reader, 1<<20) }
+
+func closure(source io.Reader) {
+	var reader io.Reader
+	reader, _ = gzip.NewReader(source)
+	limit := func() { reader = io.LimitReader(reader, 1<<20) }
+	limit()
+	_, _ = io.ReadAll(reader)
+}
+
+func pointer(source io.Reader) {
+	var reader io.Reader
+	reader, _ = gzip.NewReader(source)
+	applyLimit(&reader)
+	_, _ = io.ReadAll(reader)
+}
+`
+	result := runUnboundedRead(t, "decompression-without-limit", input, false)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
+		t.Fatalf(
+			"decompression-without-limit negative result = %#v",
+			result.Files[0].Diagnostics,
+		)
+	}
+}
+
+func TestUnboundedBodyReadKeysPromotedBodies(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"io"
+	"net/http"
+)
+
+type requestContext struct{ *http.Request }
+
+func promotedLimit(writer http.ResponseWriter, c requestContext) {
+	c.Body = http.MaxBytesReader(writer, c.Body, 1<<20)
+	_, _ = io.ReadAll(c.Request.Body)
+}
+
+func explicitLimit(writer http.ResponseWriter, c requestContext) {
+	c.Request.Body = http.MaxBytesReader(writer, c.Request.Body, 1<<20)
+	_, _ = io.ReadAll(c.Body)
+}
+
+func unlimited(c requestContext) {
+	_, _ = io.ReadAll(c.Body)
+}
+`
+	result := runUnboundedRead(t, "unbounded-body-read", input, false)
+	if len(result.Files[0].Diagnostics) != 1 {
+		t.Fatalf("unbounded-body-read diagnostics = %#v", result.Files[0].Diagnostics)
+	}
+	if got := result.Files[0].Diagnostics[0].Range.Start;
+		got != strings.LastIndex(input, "io.ReadAll(c.Body)") {
+		t.Fatalf("unbounded-body-read reported at %d, want the unlimited read", got)
+	}
+}

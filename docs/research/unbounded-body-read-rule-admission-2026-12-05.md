@@ -24,7 +24,8 @@ The rule `unbounded-body-read` reports `io.ReadAll`, `ioutil.ReadAll`,
 `*http.Request` or `*http.Response` and no assignment to that same `Body`
 field comes before the read. The field is identified by its root variable and
 field path, so `request.Body`, `c.Request.Body` and `s.resp.Body` are each
-their own key. Readers are looked through `bufio.NewReader`,
+their own key, and a `Body` promoted from an embedded `*http.Request` gets the
+same key as its explicit spelling. Readers are looked through `bufio.NewReader`,
 `bufio.NewReaderSize`, `io.NopCloser` and `io.TeeReader`; `io.LimitReader`,
 `http.MaxBytesReader` and an `&io.LimitedReader{...}` literal are limits.
 
@@ -68,7 +69,7 @@ directly and through `bufio`, `NopCloser` and `TeeReader`, a read of one field
 path after another was limited, and a closure created before the limit.
 
 Near misses: a body limited with `MaxBytesReader` first, a field path limited
-first, a closure created after its enclosing function's limit, a read through
+first, a promoted `Body` limited through either spelling, a closure created after its enclosing function's limit, a read through
 `io.LimitReader` and an `&io.LimitedReader` literal, a drain into
 `io.Discard`, a copy into an `http.ResponseWriter`, a `Body` field of a
 non-HTTP type, a string reader, a body reassigned to a limited reader first,

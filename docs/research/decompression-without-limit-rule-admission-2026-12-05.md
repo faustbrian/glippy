@@ -1,7 +1,7 @@
 # Decompression Without Limit Rule Admission, 2026-12-05
 
 This record covers two rules: the opt-in `decompression-without-limit` and
-its narrow default form, `decompressed-request-body-without-limit`.
+its narrow suspicious form, `decompressed-request-body-without-limit`.
 
 ## Problem
 
@@ -53,8 +53,10 @@ in the same function. `io.LimitReader`, `http.MaxBytesReader` and an
   embedded asset is reported; a project decides whether its decompressed
   inputs are trusted.
 - A variable assigned more than once is not followed, so a decompressor later
-  replaced by a limited reader is not reported. A declaration without values
-  does not count as an assignment.
+  replaced by a limited reader is not reported. Assignments inside function
+  literals count, and a variable whose address is taken is not followed,
+  since code elsewhere may replace it. A declaration without values does not
+  count as an assignment.
 - `io.Discard` and an `http.ResponseWriter` as the destination are not
   reported; they cost CPU but hold no memory or disk.
 - Readers passed to helpers or stored in fields are not followed.
@@ -87,7 +89,8 @@ of the body, and a gzip reader whose source is a `MaxBytesReader` after the
 body was reassigned to one.
 
 Near misses: a read through `io.LimitReader`, a drain into `io.Discard`, a
-variable reassigned to a limited reader, a plain string reader, a field read
+variable reassigned to a limited reader, directly, in a closure or through a
+pointer passed to a helper, a plain string reader, a field read
 from the gzip header, reads in a `_test.go` file, a limited read of a
 decompressed request body, and a decompressed response body, which only the
 opt-in rule reports.

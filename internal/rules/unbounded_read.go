@@ -516,11 +516,15 @@ func httpBodyFieldKey(info *types.Info, expression ast.Expr) (string, string) {
 	if selector == nil || selector.Sel.Name != "Body" {
 		return "", ""
 	}
+	owner := info.TypeOf(selector.X)
+	if selection := info.Selections[selector]; selection != nil {
+		owner = fieldOwner(selection)
+	}
 	kind := ""
 	switch {
-	case namedReceiver(info.TypeOf(selector.X), "net/http", "Request"):
+	case namedReceiver(owner, "net/http", "Request"):
 		kind = "request"
-	case namedReceiver(info.TypeOf(selector.X), "net/http", "Response"):
+	case namedReceiver(owner, "net/http", "Response"):
 		kind = "response"
 	default:
 		return "", ""
@@ -551,7 +555,7 @@ func fieldPathKey(info *types.Info, expression ast.Expr) (string, bool) {
 		if !ok {
 			return "", false
 		}
-		return prefix + "." + value.Sel.Name, true
+		return prefix + embeddedFieldPath(selection) + "." + value.Sel.Name, true
 	case *ast.StarExpr:
 		return fieldPathKey(info, value.X)
 	}
@@ -634,45 +638,61 @@ func assignedBefore(assignments []bodyAssignment, functions []ast.Node, position
 func onceAssignedValues(info *types.Info, body *ast.BlockStmt) map[types.Object]ast.Expr {
 	values := make(map[types.Object]ast.Expr)
 	counts := make(map[types.Object]int)
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			if _, nested := node.(*ast.FuncLit); nested {
-				return false
-			}
-			var targets []ast.Expr
-			var rights []ast.Expr
-			switch statement := node.(type) {
-			case *ast.AssignStmt:
-				targets, rights = statement.Lhs, statement.Rhs
-			case *ast.ValueSpec:
-				if len(statement.Values) == 0 {
-					return true
-				}
-				for _, name := range statement.Names {
-					targets = append(targets, name)
-				}
-				rights = statement.Values
-			default:
-				return true
-			}
-			for index, target := range targets {
-				object := directObject(info, target)
-				if object == nil {
-					continue
-				}
-				counts[object]++
-				if index == 0 && len(rights) == 1 {
-					values[object] = rights[0]
-				} else if len(rights) == len(targets) {
-					values[object] = rights[index]
-				} else {
-					values[object] = nil
+	nested := false
+	var inspect func(ast.Node) bool
+	inspect = func(node ast.Node) bool {
+		if literal, ok := node.(*ast.FuncLit); ok {
+			// Assignments inside a function literal to variables of the
+			// enclosing body still count against those variables.
+			saved := nested
+			nested = true
+			ast.Inspect(literal.Body, inspect)
+			nested = saved
+			return false
+		}
+		var targets []ast.Expr
+		var rights []ast.Expr
+		switch statement := node.(type) {
+		case *ast.UnaryExpr:
+			if statement.Op == token.AND {
+				if object := directObject(info, statement.X); object != nil {
+					counts[object] += 2
 				}
 			}
 			return true
-		},
-	)
+		case *ast.AssignStmt:
+			targets, rights = statement.Lhs, statement.Rhs
+		case *ast.ValueSpec:
+			if len(statement.Values) == 0 {
+				return true
+			}
+			for _, name := range statement.Names {
+				targets = append(targets, name)
+			}
+			rights = statement.Values
+		default:
+			return true
+		}
+		for index, target := range targets {
+			object := directObject(info, target)
+			if object == nil {
+				continue
+			}
+			counts[object]++
+			if nested {
+				counts[object]++
+			}
+			if index == 0 && len(rights) == 1 {
+				values[object] = rights[0]
+			} else if len(rights) == len(targets) {
+				values[object] = rights[index]
+			} else {
+				values[object] = nil
+			}
+		}
+		return true
+	}
+	ast.Inspect(body, inspect)
 	result := make(map[types.Object]ast.Expr)
 	for object, value := range values {
 		if counts[object] == 1 && value != nil {
@@ -718,4 +738,47 @@ func decompressorConstructor(info *types.Info, call *ast.CallExpr) (string, ast.
 		}
 	}
 	return "", nil
+}
+
+// embeddedFieldPath returns the embedded field names a field selection
+// passes through, such as ".Request" for c.Body promoted from an embedded
+// *http.Request, so both spellings of a field get the same key.
+func embeddedFieldPath(selection *types.Selection) string {
+	index := selection.Index()
+	path := ""
+	type_ := selection.Recv()
+	for _, position := range index[:len(index) - 1] {
+		structure, _ := structUnder(type_)
+		if structure == nil || position >= structure.NumFields() {
+			return path
+		}
+		field := structure.Field(position)
+		path += "." + field.Name()
+		type_ = field.Type()
+	}
+	return path
+}
+
+// fieldOwner returns the type whose struct declares the selected field,
+// following any embedded fields the selection passes through.
+func fieldOwner(selection *types.Selection) types.Type {
+	index := selection.Index()
+	type_ := selection.Recv()
+	for _, position := range index[:len(index) - 1] {
+		structure, _ := structUnder(type_)
+		if structure == nil || position >= structure.NumFields() {
+			return type_
+		}
+		type_ = structure.Field(position).Type()
+	}
+	return type_
+}
+
+func structUnder(type_ types.Type) (*types.Struct, bool) {
+	type_ = types.Unalias(type_)
+	if pointer, ok := type_.(*types.Pointer); ok {
+		type_ = types.Unalias(pointer.Elem())
+	}
+	structure, ok := type_.Underlying().(*types.Struct)
+	return structure, ok
 }
