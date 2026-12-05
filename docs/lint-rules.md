@@ -32,6 +32,7 @@ the documented compatibility policy.
 - [channel-used-after-close](#channel-used-after-close)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
+- [constant-negative-zero](#constant-negative-zero)
 - [constant-or-unread-parameter](#constant-or-unread-parameter)
 - [context-background](#context-background)
 - [context-cancel-leak](#context-cancel-leak)
@@ -57,6 +58,7 @@ the documented compatibility policy.
 - [discarded-pure-result](#discarded-pure-result)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [double-negation](#double-negation)
+- [duplicate-build-constraint](#duplicate-build-constraint)
 - [duplicate-condition](#duplicate-condition)
 - [duplicate-cutset-character](#duplicate-cutset-character)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
@@ -64,7 +66,9 @@ the documented compatibility policy.
 - [elaborate-sleep](#elaborate-sleep)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
+- [empty-critical-section](#empty-critical-section)
 - [empty-deprecation-notice](#empty-deprecation-notice)
+- [empty-spin-loop](#empty-spin-loop)
 - [error-message-match](#error-message-match)
 - [error-not-last-result](#error-not-last-result)
 - [errors-as-target](#errors-as-target)
@@ -102,9 +106,11 @@ the documented compatibility policy.
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
 - [index-for-contains](#index-for-contains)
 - [ineffective-assignment](#ineffective-assignment)
+- [ineffective-bitwise-operation](#ineffective-bitwise-operation)
 - [ineffective-break](#ineffective-break)
 - [ineffective-copy](#ineffective-copy)
 - [ineffective-recover](#ineffective-recover)
+- [ineffective-sort-conversion](#ineffective-sort-conversion)
 - [ineffective-url-query-mutation](#ineffective-url-query-mutation)
 - [ineffective-value-receiver-assignment](#ineffective-value-receiver-assignment)
 - [inefficient-io-string-write](#inefficient-io-string-write)
@@ -136,6 +142,7 @@ the documented compatibility policy.
 - [lifecycle/no-process-control](#lifecycleno-process-control)
 - [lifecycle/transaction-rollback](#lifecycletransaction-rollback)
 - [lifecycle/unbounded-goroutine-fanout](#lifecycleunbounded-goroutine-fanout)
+- [literal-division-truncates-to-zero](#literal-division-truncates-to-zero)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [log-and-return-error](#log-and-return-error)
@@ -216,6 +223,7 @@ the documented compatibility policy.
 - [shadowed-predeclared](#shadowed-predeclared)
 - [shutdown-with-done-context](#shutdown-with-done-context)
 - [single-case-select](#single-case-select)
+- [single-iteration-loop](#single-iteration-loop)
 - [sleep-in-test](#sleep-in-test)
 - [sort-wrapper-call](#sort-wrapper-call)
 - [split-declaration-assignment](#split-declaration-assignment)
@@ -264,6 +272,7 @@ the documented compatibility policy.
 - [unnecessary-sprintf](#unnecessary-sprintf)
 - [unreachable-code](#unreachable-code)
 - [unreachable-from-main](#unreachable-from-main)
+- [unreachable-type-case](#unreachable-type-case)
 - [unsafe-host-port](#unsafe-host-port)
 - [unsupported-marshal](#unsupported-marshal)
 - [unused-identifier](#unused-identifier)
@@ -1622,6 +1631,60 @@ if bytes.Compare(got, want) != 0 {
 if !bytes.Equal(got, want) {
 	return errMismatch
 }
+```
+
+## constant-negative-zero
+
+detects constants such as -0.0 that try to express negative zero
+
+Floating-point zero has a sign, but Go constants are exact and have no negative zero, so -0.0,
+float64(-0), and -float64(0) are all positive zero at run time. Use math.Copysign(0, -1) to get a
+negative zero, or write 0 if a sign was not intended. Staticcheck reports the same mistake as
+SA4026.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `unary-expr`, `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Staticcheck's spellings are reported: -0.0, -float32(0) and -float64(0) with 0 or 0.0, and
+  float32(-0) and float64(-0), with any parentheses. Other spellings of zero, such as -0. or -0e0,
+  and negated named constants are not reported.
+- The conversion must name the predeclared float32 or float64 type, so a local type that shadows
+  either name is not reported.
+- No fix is offered: math.Copysign changes the value to a negative zero, which may not be what the
+  code needs.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use math.Copysign
+
+**Incorrect**
+
+```go
+lower := -0.0
+```
+
+**Correct**
+
+```go
+lower := math.Copysign(0, -1)
 ```
 
 ## constant-or-unread-parameter
@@ -2997,6 +3060,68 @@ if !!ready {
 if !ready {
 ```
 
+## duplicate-build-constraint
+
+detects legacy // +build lines that repeat an earlier line
+
+In a file without a //go:build line, every legacy // +build line in the header must hold for the
+file to build, and the terms on one line are alternatives, so their order does not matter; with a
+//go:build line, the // +build lines are stale copies that should agree with it. A line with the
+same terms as an earlier line adds nothing; it usually comes from a merge or a copy that was meant
+to state a different constraint. Staticcheck SA4019 reports the same repetition.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `correctness`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only // +build line comments before the package clause and its doc comment are compared; the go
+  command ignores +build text in block comments, and a repeated //go:build line is a build error
+  that invalid-build-constraint reports.
+- Lines are compared as sorted term lists, so // +build linux,amd64 and // +build amd64,linux, or //
+  +build linux linux and // +build linux, count as different, as in Staticcheck.
+- A line is recognized as the go command recognizes it, with any whitespace around +build and a bare
+  // +build that never builds; Staticcheck recognizes only // +build or //+build followed by a
+  single space, so it misses repeats in the other forms.
+- Each repeating line is reported once, at that line, rather than once per pair as Staticcheck does.
+- No fix is offered because the repeated line may have been meant to state a different constraint.
+
+### Example: State each constraint once
+
+**Incorrect**
+
+```go
+// +build linux darwin
+// +build darwin linux
+
+package sample
+```
+
+**Correct**
+
+```go
+// +build linux darwin
+
+package sample
+```
+
 ## duplicate-condition
 
 detects repeated conditions in an if/else-if chain
@@ -3380,6 +3505,66 @@ if ready {}
 if ready { run() }
 ```
 
+## empty-critical-section
+
+detects a Lock call directly followed by the matching Unlock
+
+mu.Lock() followed directly by mu.Unlock() protects nothing. It is almost always a typo for
+mu.Lock() followed by defer mu.Unlock(). An empty critical section can be used on purpose to wait
+until another goroutine releases the lock, but that is rare and needs a comment and a suppression.
+Staticcheck reports the same mistake as SA2001.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The two calls must be adjacent statements in one block statement and call Lock and Unlock, or
+  RLock and RUnlock, methods or package functions without parameters or results, on receivers
+  written the same way. Any statement between them, even one that does nothing, prevents a report.
+  Statements directly in a case or select clause are not checked, as in Staticcheck.
+- Receivers are compared by their source text, so x.m().Lock() followed by x.m().Unlock() is
+  reported even though each call to m may return a different lock, as in Staticcheck, and receivers
+  that differ only in spacing or comments are not reported.
+- Staticcheck skips the standard library's sync_test package, whose tests use empty critical
+  sections on purpose; this rule has no such exception because it never analyzes the standard
+  library's tests.
+
+### Example: Defer the unlock
+
+**Incorrect**
+
+```go
+mu.Lock()
+mu.Unlock()
+update()
+```
+
+**Correct**
+
+```go
+mu.Lock()
+defer mu.Unlock()
+update()
+```
+
 ## empty-deprecation-notice
 
 detects deprecation paragraphs with no explanation
@@ -3437,6 +3622,62 @@ func Open(path string) (*File, error)
 //
 // Deprecated: Use OpenFile, which reports permission errors.
 func Open(path string) (*File, error)
+```
+
+## empty-spin-loop
+
+detects empty for loops that spin, using a whole CPU core
+
+An empty for {} loop spins as fast as it can and keeps a CPU core busy. To wait forever, use select
+{}; to wait for an event, block on a channel or a sync primitive. An empty loop whose condition only
+reads variables or fields is no better: nothing in the loop changes the condition, so it either
+never ends or depends on a data race with another goroutine. Staticcheck reports the same mistake as
+SA5002.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only loops with an empty body and no init or post statement are reported, as in Staticcheck.
+- A condition that calls anything, including a conversion, receives from a channel, or takes an
+  address may change between iterations, so it is not reported. A false constant condition, for
+  false {}, is a debugging aid and is not reported either.
+- Staticcheck reports a loop with a condition twice, once for the condition and once for the
+  spinning; this rule reports it once with both reasons.
+
+### Example: Block instead of spinning
+
+**Incorrect**
+
+```go
+go serve()
+for {
+}
+```
+
+**Correct**
+
+```go
+go serve()
+select {}
 ```
 
 ## error-message-match
@@ -4757,12 +4998,13 @@ http.StatusUnprocessableEntity names it. Staticcheck reports the same convention
 
 ### Configuration
 
-None.
+- `allowed-codes` (`strings`; optional, default `["200", "400", "404", "500"]`): decimal status
+  codes that may be written as numbers, like Staticcheck's http_status_code_whitelist
 
 ### Known limitations
 
-- The well-known codes 200, 400, 404, and 500 are not reported, matching Staticcheck's default allow
-  list; the list is not configurable.
+- Codes in allowed-codes are not reported; the default, 200, 400, 404, and 500, matches
+  Staticcheck's default http_status_code_whitelist.
 - Only an integer literal, optionally behind a unary plus, written directly as the status argument
   is reported, and only for codes that have a net/http constant.
 
@@ -5585,6 +5827,79 @@ name = normalize(input)
 return name
 ```
 
+## ineffective-bitwise-operation
+
+detects bitwise AND, OR and XOR with zero
+
+x & 0 is always 0, and x | 0 and x ^ 0 are always x, so the operation does nothing useful. It
+usually means the wrong mask was written, or that a flag constant declared as iota has the value 0
+where 1 << iota was meant. Staticcheck reports the same mistake as SA4016. bad-bit-mask reports a
+masked value compared with a constant whose outcome is fixed, such as x & 0 == 0; that comparison is
+left to it, so this rule does not report its x & 0 a second time. identical-operands reports an
+operation whose two operands are the same, such as 0 & 0, and that case is left to it as well.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a zero on the right is reported: an integer literal such as 0 or 0x0, or a constant of the
+  same package declared alone as name = iota. A zero on the left, other named constants, and
+  zero-valued expressions are not reported, as in Staticcheck.
+- Shifts such as x << 0 are not reported, as in Staticcheck, because they are often one step of a
+  pattern such as x << 0 | x << 8 | x << 16.
+- A type parameter counts as an integer only when every term of its constraint, including terms of
+  embedded constraints, is an integer type. Staticcheck intersects the terms, so it also reports a
+  constraint such as interface{ ~int | ~string; ~int }, which this rule does not.
+- An x & 0 that bad-bit-mask reports through its comparison with a constant, and an operation with
+  identical operands that identical-operands reports, such as 0 & 0, are left to those rules. When
+  the other rule is turned off, suppressed, or not enabled, as when this rule is enabled on its own
+  under the default or recommended profile, they are not reported.
+- No fix is offered: the operation is usually a wrong mask or flag value, and removing it would hide
+  that.
+- Generated files and packages with type errors are excluded.
+
+### Example: Declare flags as powers of two
+
+**Incorrect**
+
+```go
+const (
+	Read Flag = iota
+	Write
+)
+
+mode := flags & Read
+```
+
+**Correct**
+
+```go
+const (
+	Read Flag = 1 << iota
+	Write
+)
+
+mode := flags & Read
+```
+
 ## ineffective-break
 
 detects unlabeled breaks that cannot exit the surrounding loop
@@ -5746,6 +6061,59 @@ defer func() { handle := func() { if r := recover(); r != nil { log.Print(r) } }
 
 ```go
 defer func() { if r := recover(); r != nil { log.Print(r) } }()
+```
+
+## ineffective-sort-conversion
+
+detects x = sort.StringSlice(x) and its int and float64 forms, which do not sort
+
+sort.Float64Slice, sort.IntSlice, and sort.StringSlice are types, not functions. x =
+sort.StringSlice(x) converts x and assigns it back unchanged, so nothing is sorted. Call
+sort.Strings(x), sort.Ints(x), or sort.Float64s(x), or slices.Sort(x). Staticcheck reports the same
+mistake as SA4029.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+- `call-sort-function` (`suggestion`): replace the assignment with a call to the matching sort
+  function
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a plain assignment of a variable to the conversion of the same variable is reported, as in
+  Staticcheck, looking through parentheses and type aliases. A variable whose type is already the
+  sort type, such as a sort.StringSlice, is not reported.
+- The fix is a suggestion because it makes the code sort, which it did not do before. It is offered
+  only when the conversion names the type through the sort package's name, and not when a comment
+  would be lost.
+
+### Example: Call the sort function
+
+**Incorrect**
+
+```go
+names = sort.StringSlice(names)
+```
+
+**Correct**
+
+```go
+sort.Strings(names)
 ```
 
 ## ineffective-url-query-mutation
@@ -6147,7 +6515,9 @@ detects invalid placement or use of Go toolchain directives
 
 Known Go toolchain directives have placement and package contracts that determine whether the
 toolchain honors them. Glippy adapts the standard directive analyzer so invalid //go:debug
-directives are reported through the shared syntax pipeline.
+directives are reported through the shared syntax pipeline. A line comment in the first column that
+would be a directive except for whitespace after //, such as // go:linkname, is reported too,
+because the toolchain ignores it, as in Staticcheck SA9009.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -6173,6 +6543,15 @@ None.
 
 - The upstream analyzer currently validates known //go:debug contracts and intentionally leaves
   unknown future directives alone.
+- A spaced directive is recognized only in a line comment that starts in the first column and
+  continues with a lowercase directive name ended by whitespace or the end of the comment, so
+  indented comments, block comments, and prose such as // go: is fast or a wrapped line //
+  go:generate. are not reported; Staticcheck reports the wrapped line. Prose that wraps to start a
+  line with a directive name and a space, such as // go:embed patterns, is reported.
+- An indented spaced directive, such as // go:embed static inside a var block, is not reported, as
+  in Staticcheck, although the toolchain honors indented directives that have no space after //.
+- Spaced directives in generated files are not reported, because the rule skips generated files;
+  Staticcheck SA9009 reports them.
 - The syntax-tier adapter checks discovered Go files independently; directives in non-Go package
   files are not yet inspected.
 
@@ -6190,6 +6569,22 @@ package library
 ```go
 //go:debug panicnil=1
 package main
+```
+
+### Example: Write directives without a space after the slashes
+
+**Incorrect**
+
+```go
+// go:noinline
+func slow() {}
+```
+
+**Correct**
+
+```go
+//go:noinline
+func slow() {}
 ```
 
 ## invalid-listen-address
@@ -7385,6 +7780,62 @@ for _, item := range request.Items {
 	group.Go(func() error { return process(item) })
 }
 err := group.Wait()
+```
+
+## literal-division-truncates-to-zero
+
+detects divisions of integer literals that truncate to zero
+
+Dividing two integer literals is integer division, even where the result becomes a float, so 2 / 3
+is 0 in _ = 2 / 3, const c float64 = 2 / 3, and math.Pow(x, 1/2). A fraction was almost certainly
+meant; writing one operand as a float literal, such as 2.0 / 3, keeps it. Staticcheck reports the
+same mistake as SA4025. integer-division-before-conversion reports an integer division converted to
+a float, such as float64(2 / 3), at the conversion; that case is left to it, so this rule does not
+report the division a second time.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Both operands must be integer literals, optionally signed or parenthesized. Divisions involving
+  named constants are not reported, as in Staticcheck, and nor are divisions that truncate to a
+  nonzero value, such as 4 / 3.
+- A division that integer-division-before-conversion reports, such as float64(2 / 3), is left to
+  that rule. When that rule is turned off, suppressed, or not enabled, as when this rule is enabled
+  on its own under the default or recommended profile, the division is not reported.
+- No fix is offered, because the intended value is not known.
+- Generated files and packages with type errors are excluded.
+
+### Example: Write a float literal
+
+**Incorrect**
+
+```go
+root := math.Pow(x, 1/2)
+```
+
+**Correct**
+
+```go
+root := math.Pow(x, 1.0/2)
 ```
 
 ## lock-held-across-blocking-call
@@ -12315,6 +12766,75 @@ for job := range jobs {
 }
 ```
 
+## single-iteration-loop
+
+detects loops that exit unconditionally after one iteration
+
+A loop whose body ends in an unconditional break or return runs at most once. When the body also
+branches, the exit was usually meant to sit inside one of the branches, or the loop was meant to be
+an if. Ranging over a map or a function iterator to take one element is a common idiom and is not
+reported. Staticcheck reports the same mistake as SA4004.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a break or return directly in the loop body is an unconditional exit, and only when the body
+  has at least two statements and one of them is an if, for, range, switch, or select statement, as
+  in Staticcheck.
+- A goto anywhere in the loop, an unlabeled continue anywhere in it, even in a nested loop or
+  function literal, or a continue labeled for this loop prevents a report.
+- Range loops are reported only over slices, arrays, pointers to arrays, strings, integers, and
+  channels, including type parameters whose every type is one of those. Ranging over a map or a
+  function iterator to take one element is an idiom.
+- Staticcheck does not look at loops nested in a loop it skips; this rule judges every loop on its
+  own.
+- For a type parameter, every type named in its constraint's unions counts, even one the
+  constraint's other terms exclude, so a constraint such as interface{ ~[]int | ~map[int]int; ~[]int
+  } is treated as allowing a map and is not reported, while Staticcheck computes the exact type set.
+
+### Example: Move the exit into the branch
+
+**Incorrect**
+
+```go
+for _, item := range items {
+	if item.ready {
+		use(item)
+	}
+	break
+}
+```
+
+**Correct**
+
+```go
+for _, item := range items {
+	if item.ready {
+		use(item)
+		break
+	}
+}
+```
+
 ## sleep-in-test
 
 detects tests that wait with time.Sleep
@@ -15088,6 +15608,68 @@ func LegacyLoad() {} // no main package calls it
 ```go
 // internal/store/store.go
 func Load() {}
+```
+
+## unreachable-type-case
+
+detects type switch cases that an earlier interface case always matches first
+
+A type switch tries its cases in source order. When an earlier case names an interface that a later
+case's type implements, every value of the later type matches the earlier case, so the later case
+never runs. case io.Reader before case *os.File, or before case io.ReadCloser, is the usual form;
+two interfaces with the same methods, such as two named error types, are another. Put the more
+specific case first. Staticcheck reports the same mistake as SA4020.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `type-switch-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A case is reported once for each earlier case that always matches first, as in Staticcheck.
+- A case listing several types is reported when an earlier case matches any one of them first, even
+  if another of its types can still reach it, as in Staticcheck.
+- An earlier case whose type is a type parameter is never treated as matching first, because its
+  type is unknown until instantiation.
+
+### Example: Put the specific case first
+
+**Incorrect**
+
+```go
+switch v := value.(type) {
+case io.Reader:
+	read(v)
+case *os.File:
+	stat(v)
+}
+```
+
+**Correct**
+
+```go
+switch v := value.(type) {
+case *os.File:
+	stat(v)
+case io.Reader:
+	read(v)
+}
 ```
 
 ## unsafe-host-port

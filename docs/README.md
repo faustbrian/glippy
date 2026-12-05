@@ -32,6 +32,8 @@ decided and released; you don't need them to use it.
 - [Formatter rules](formatter-rules.md): the layout the formatter produces.
 - [Go vet compatibility](go-vet-compatibility.md): which `go vet` analyzers
   Glippy covers and which it does not.
+- [Staticcheck parity](staticcheck-parity.md): which Glippy rule covers each
+  Staticcheck check, and the harness that compares their findings.
 
 ## Integrate
 
