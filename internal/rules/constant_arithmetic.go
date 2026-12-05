@@ -49,7 +49,7 @@ func (ineffectiveBitwiseOperationRule) Metadata() Metadata {
 			"Only a zero on the right is reported: an integer literal such as 0 or 0x0, or a constant of the same package declared alone as name = iota. A zero on the left, other named constants, and zero-valued expressions are not reported, as in Staticcheck.",
 			"Shifts such as x << 0 are not reported, as in Staticcheck, because they are often one step of a pattern such as x << 0 | x << 8 | x << 16.",
 			"A type parameter counts as an integer only when every term of its constraint, including terms of embedded constraints, is an integer type. Staticcheck intersects the terms, so it also reports a constraint such as interface{ ~int | ~string; ~int }, which this rule does not.",
-			"An x & 0 that bad-bit-mask reports through its comparison with a constant, and an operation with identical operands that identical-operands reports, such as 0 & 0, are left to those rules. With the other rule turned off or suppressed, they are not reported.",
+			"An x & 0 that bad-bit-mask reports through its comparison with a constant, and an operation with identical operands that identical-operands reports, such as 0 & 0, are left to those rules. When the other rule is turned off, suppressed, or not enabled, as when this rule is enabled on its own under the default or recommended profile, they are not reported.",
 			"No fix is offered: the operation is usually a wrong mask or flag value, and removing it would hide that.",
 			"Generated files and packages with type errors are excluded.",
 		},

@@ -72,8 +72,10 @@ same range and is in the same `suspicious` preset. Staticcheck reports
 both SA4000 and SA4016 there.
 
 The rule checks whether the other rule would report the expression, not
-whether it is enabled. With `bad-bit-mask` or `identical-operands` turned
-off or suppressed on that line, these cases are not reported at all.
+whether it is enabled. When `bad-bit-mask` or `identical-operands` is
+turned off, suppressed on that line, or not enabled, as when this rule is
+enabled on its own under the `default` or `recommended` profile, these
+cases are not reported at all.
 
 ## Parity With Staticcheck
 

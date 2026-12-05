@@ -5620,8 +5620,9 @@ None.
   embedded constraints, is an integer type. Staticcheck intersects the terms, so it also reports a
   constraint such as interface{ ~int | ~string; ~int }, which this rule does not.
 - An x & 0 that bad-bit-mask reports through its comparison with a constant, and an operation with
-  identical operands that identical-operands reports, such as 0 & 0, are left to those rules. With
-  the other rule turned off or suppressed, they are not reported.
+  identical operands that identical-operands reports, such as 0 & 0, are left to those rules. When
+  the other rule is turned off, suppressed, or not enabled, as when this rule is enabled on its own
+  under the default or recommended profile, they are not reported.
 - No fix is offered: the operation is usually a wrong mask or flag value, and removing it would hide
   that.
 - Generated files and packages with type errors are excluded.
