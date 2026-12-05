@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	pathpkg "path"
 	"sort"
 	"strconv"
@@ -471,7 +472,14 @@ func pruneNewlyUnusedImports(
 	edits := make([]unusedImportEdit, 0)
 	err = edited.ReadSyntaxView(
 		func(fileSet *token.FileSet, syntax *ast.File) error {
-			editedUses := selectorNames(syntax)
+			var candidates []importIdentity
+			for _, specification := range syntax.Imports {
+				identity, eligible := importSpecIdentity(specification)
+				if eligible && !required[identity] && originalUses[identity] {
+					candidates = append(candidates, identity)
+				}
+			}
+			editedUses := editedImportUses(fileSet, syntax, candidates)
 			for _, declaration := range syntax.Decls {
 				imports, ok := declaration.(*ast.GenDecl)
 				if !ok || imports.Tok != token.IMPORT {
@@ -484,7 +492,7 @@ func pruneNewlyUnusedImports(
 					if !eligible ||
 						required[identity] ||
 						!originalUses[identity] ||
-						editedUses[identity.name] {
+						editedUses[identity] {
 						continue
 					}
 					unused[index] = identity
@@ -586,7 +594,7 @@ func importUses(file *source.File) (map[importIdentity]bool, error) {
 			uses := selectorNames(syntax)
 			for _, specification := range syntax.Imports {
 				identity, eligible := importSpecIdentity(specification)
-				if eligible && uses[identity.name] {
+				if eligible && len(uses[identity.name]) > 0 {
 					result[identity] = true
 				}
 			}
@@ -599,8 +607,10 @@ func importUses(file *source.File) (map[importIdentity]bool, error) {
 	return result, nil
 }
 
-func selectorNames(syntax *ast.File) map[string]bool {
-	result := make(map[string]bool)
+// selectorNames maps each name that qualifies a selector to those qualifying
+// identifiers.
+func selectorNames(syntax *ast.File) map[string][]*ast.Ident {
+	result := make(map[string][]*ast.Ident)
 	ast.Inspect(
 		syntax,
 		func(node ast.Node) bool {
@@ -610,12 +620,87 @@ func selectorNames(syntax *ast.File) map[string]bool {
 			}
 			identifier, _ := ast.Unparen(selector.X).(*ast.Ident)
 			if identifier != nil {
-				result[identifier.Name] = true
+				result[identifier.Name] = append(
+					result[identifier.Name],
+					identifier,
+				)
 			}
 			return true
 		},
 	)
 	return result
+}
+
+// editedImportUses reports which of the candidate imports the edited file
+// still uses. A selector qualified by an import's name is a use unless the
+// file's scopes resolve its qualifier to another object, such as a local
+// that shadows the import. The file is type-checked alone against empty
+// stand-in packages, and only when a candidate's name still qualifies a
+// selector; a qualifier the type checker never resolves, for example inside
+// the type arguments of an unknown generic type, stays a use.
+func editedImportUses(
+	fileSet *token.FileSet,
+	syntax *ast.File,
+	candidates []importIdentity,
+) map[importIdentity]bool {
+	selectors := selectorNames(syntax)
+	result := make(map[importIdentity]bool)
+	var info *types.Info
+	imported := make(map[importIdentity]*types.PkgName)
+	for _, candidate := range candidates {
+		if len(selectors[candidate.name]) == 0 {
+			continue
+		}
+		if info == nil {
+			info = &types.Info{
+				Defs: make(map[*ast.Ident]types.Object),
+				Uses: make(map[*ast.Ident]types.Object),
+				Implicits: make(map[ast.Node]types.Object),
+			}
+			configuration := types.Config{
+				Importer: standInImporter{},
+				Error: func(error) {},
+				FakeImportC: true,
+			}
+			_, _ = configuration.Check(
+				syntax.Name.Name,
+				fileSet,
+				[]*ast.File{syntax},
+				info,
+			)
+			for _, specification := range syntax.Imports {
+				identity, eligible := importSpecIdentity(specification)
+				if !eligible {
+					continue
+				}
+				object := info.Implicits[specification]
+				if specification.Name != nil {
+					object = info.Defs[specification.Name]
+				}
+				if name, ok := object.(*types.PkgName); ok {
+					imported[identity] = name
+				}
+			}
+		}
+		for _, qualifier := range selectors[candidate.name] {
+			object, resolved := info.Uses[qualifier]
+			if !resolved || object == nil || object == imported[candidate] {
+				result[candidate] = true
+				break
+			}
+		}
+	}
+	return result
+}
+
+// standInImporter imports every path as an empty package named after the
+// path's last element.
+type standInImporter struct{}
+
+func (standInImporter) Import(path string) (*types.Package, error) {
+	package_ := types.NewPackage(path, pathpkg.Base(path))
+	package_.MarkComplete()
+	return package_, nil
 }
 
 func importSpecIdentity(specification *ast.ImportSpec) (importIdentity, bool) {

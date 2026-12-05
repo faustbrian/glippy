@@ -16,13 +16,16 @@ type SelectionOptions struct {
 }
 
 // SelectSafe chooses the only safe named fix offered by each diagnostic.
-func SelectSafe(diagnostics []rules.Diagnostic) ([]Selection, error) {
+func SelectSafe(diagnostics []rules.Diagnostic) ([]Selection, []Rejection) {
 	return Select(diagnostics, SelectionOptions{AllowSafe: true})
 }
 
-// Select chooses the only authorized named fix offered by each diagnostic.
-func Select(diagnostics []rules.Diagnostic, options SelectionOptions) ([]Selection, error) {
+// Select chooses the only authorized named fix offered by each diagnostic. A
+// diagnostic that offers several authorized fixes is ambiguous: none of them
+// is selected, and each is returned as an ambiguous rejection.
+func Select(diagnostics []rules.Diagnostic, options SelectionOptions) ([]Selection, []Rejection) {
 	selections := make([]Selection, 0, len(diagnostics))
+	rejections := make([]Rejection, 0)
 	for _, diagnostic := range diagnostics {
 		authorizedNames := make([]string, 0, 1)
 		for _, offered := range diagnostic.Fixes {
@@ -40,16 +43,25 @@ func Select(diagnostics []rules.Diagnostic, options SelectionOptions) ([]Selecti
 			)
 		default:
 			slices.Sort(authorizedNames)
-			return nil, fmt.Errorf(
-				"diagnostic %q at bytes %d:%d offers multiple authorized fixes: %s",
-				diagnostic.RuleID,
-				diagnostic.Range.Start,
-				diagnostic.Range.End,
+			message := fmt.Sprintf(
+				"the diagnostic offers several enabled fixes (%s), so none is applied; apply one by hand or through an editor code action",
 				strings.Join(authorizedNames, ", "),
 			)
+			for _, name := range authorizedNames {
+				rejections = append(
+					rejections,
+					Rejection{
+						RuleID: diagnostic.RuleID,
+						FixName: name,
+						Range: diagnostic.Range,
+						Reason: RejectionAmbiguous,
+						Message: message,
+					},
+				)
+			}
 		}
 	}
-	return selections, nil
+	return selections, rejections
 }
 
 func safetyAuthorized(safety rules.FixSafety, options SelectionOptions) bool {

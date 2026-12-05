@@ -1267,10 +1267,7 @@ func (b *lspBackend) CodeActions(
 			)
 		}
 	}
-	safeSelections, err := fixengine.SelectSafe(state.result.Diagnostics)
-	if err != nil {
-		safeSelections = nil
-	}
+	safeSelections, _ := fixengine.SelectSafe(state.result.Diagnostics)
 	if len(safeSelections) > 0 {
 		coordinated, err := b.coordinateEditorFixes(
 			ctx,

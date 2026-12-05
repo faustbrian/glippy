@@ -6765,12 +6765,12 @@ func TestCoordinateLintFixPreviewRetainsAppliedProvenanceForStaleSource(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	selections, err := fixengine.Select(
+	selections, ambiguous := fixengine.Select(
 		result.Diagnostics,
 		fixengine.SelectionOptions{AllowSafe: true},
 	)
-	if err != nil {
-		t.Fatal(err)
+	if len(ambiguous) != 0 {
+		t.Fatalf("Select() ambiguous = %#v", ambiguous)
 	}
 	changed := []byte("package sample\nfunc run(){newer()}\n")
 	if err := os.WriteFile(path, changed, 0o600); err != nil {
@@ -6975,7 +6975,7 @@ func TestRunLintExplicitFixModesUseFixReporter(t *testing.T) {
 	}
 }
 
-func TestRunLintFixPrevalidatesAmbiguousEnabledAlternativesBeforeWriting(t *testing.T) {
+func TestRunLintFixReportsAmbiguousEnabledAlternativesAndFixesTheRest(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -7027,9 +7027,16 @@ func TestRunLintFixPrevalidatesAmbiguousEnabledAlternativesBeforeWriting(t *test
 		registry,
 	)
 
-	if exitCode != ExitInternalError ||
-		stdout.Len() != 0 ||
-		!strings.Contains(stderr.String(), "multiple authorized fixes") {
+	wantRejections := []string{
+		"rejected fix[second-fix/alternative/ambiguous]",
+		"rejected fix[second-fix/rewrite/ambiguous]",
+	}
+	for _, want := range wantRejections {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("runLintFix(ambiguous) lacks %q", want)
+		}
+	}
+	if exitCode != ExitFindings || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintFix(ambiguous) exit = %d, stdout = %q, stderr = %q",
 			exitCode,
@@ -7037,13 +7044,17 @@ func TestRunLintFixPrevalidatesAmbiguousEnabledAlternativesBeforeWriting(t *test
 			stderr.String(),
 		)
 	}
-	for path, input := range map[string][]byte{firstPath: firstInput, secondPath: secondInput} {
+	want := map[string]string{
+		firstPath: "package sample\n\nfunc first() {\n\tprimary()\n}\n",
+		secondPath: string(secondInput),
+	}
+	for path, input := range want {
 		got, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Equal(got, input) {
-			t.Fatalf("runLintFix(ambiguous) changed %s: %q", path, got)
+		if string(got) != input {
+			t.Fatalf("runLintFix(ambiguous) %s = %q, want %q", path, got, input)
 		}
 	}
 }
@@ -9526,5 +9537,201 @@ func TestRunLintKeepsProjectContractsSyntaxOnlyUntilAnEffectConsumerNeedsThem(t 
 			stdout.String(),
 			stderr.String(),
 		)
+	}
+}
+
+func TestRunLintFixReportsAmbiguousSuggestionsWithoutFailing(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/sample\n\ngo 1.26.0\n",
+	)
+	path := filepath.Join(root, "sample.go")
+	input := "package sample\n\nfunc Convert(n int) string { return string(n) }\n"
+	writeChangedCLIFile(t, path, input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, diff := range []bool{false, true} {
+		var stdout bytes.Buffer
+		var stderr bytes.Buffer
+		exitCode := runLintFix(
+			context.Background(),
+			lintInvocation{
+				fixSuggestions: true,
+				diff: diff,
+				only: []string{"suspicious-string-conversion"},
+				paths: []string{filepath.Join(root, "...")},
+				reporter: glippyreport.Text,
+			},
+			&stdout,
+			&stderr,
+			registry,
+		)
+		for _, name := range []string{"format-code-point", "format-number-decimal"} {
+			want := "rejected fix[suspicious-string-conversion/" +
+				name +
+				"/ambiguous]: " +
+				"the diagnostic offers several enabled fixes (format-code-point, format-number-decimal), " +
+				"so none is applied; apply one by hand or through an editor code action"
+			if !strings.Contains(stdout.String(), want) {
+				t.Errorf("runLintFix(diff %t) lacks %q", diff, want)
+			}
+		}
+		if exitCode != ExitFindings || stderr.Len() != 0 {
+			t.Fatalf(
+				"runLintFix(diff %t) exit = %d, stdout = %q, stderr = %q",
+				diff,
+				exitCode,
+				stdout.String(),
+				stderr.String(),
+			)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != input {
+			t.Fatalf("runLintFix(diff %t) source = %q, error = %v", diff, got, err)
+		}
+	}
+}
+
+func TestRunLintFixReportsAmbiguousSuggestionsInJSON(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/sample\n\ngo 1.26.0\n",
+	)
+	path := filepath.Join(root, "sample.go")
+	writeChangedCLIFile(
+		t,
+		path,
+		"package sample\n\nfunc Convert(n int) string { return string(n) }\n",
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := runLintFix(
+		context.Background(),
+		lintInvocation{
+			fixSuggestions: true,
+			only: []string{"suspicious-string-conversion"},
+			paths: []string{filepath.Join(root, "...")},
+			reporter: glippyreport.JSON,
+		},
+		&stdout,
+		&stderr,
+		registry,
+	)
+	var report glippyreport.LintResult
+	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+		t.Fatalf(
+			"decode report: %v; stdout = %q, stderr = %q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	if exitCode != ExitFindings ||
+		len(report.RejectedFixes) != 2 ||
+		report.Summary.RejectedFixes != 2 ||
+		len(report.Files) != 1 ||
+		report.Files[0].Status != glippyreport.LintFileUnchanged {
+		t.Fatalf("runLintFix(JSON) exit = %d, report = %#v", exitCode, report)
+	}
+	for index, name := range []string{"format-code-point", "format-number-decimal"} {
+		rejected := report.RejectedFixes[index]
+		if rejected.FixName != name || rejected.Reason != fixengine.RejectionAmbiguous {
+			t.Fatalf("runLintFix(JSON) rejected[%d] = %#v", index, rejected)
+		}
+	}
+}
+
+func TestRunLintFixAppliesOneFixAndReportsAnAmbiguousOneInTheSameFile(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	path := filepath.Join(root, "a.go")
+	if err := os.WriteFile(
+		path,
+		[]byte("package sample\nfunc run(){firstTarget();secondTarget()}\n"),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	firstRule := newCLIFixRuleFor("first-fix", "firstTarget", "primary", rules.FixSafe)
+	secondRule := cliAlternativeFixRule{
+		cliFixRule: newCLIFixRuleFor(
+			"second-fix",
+			"secondTarget",
+			"secondary",
+			rules.FixSafe,
+		),
+		secondSafety: rules.FixSuggestion,
+	}
+	secondRule.metadata.Fixes = append(
+		secondRule.metadata.Fixes,
+		rules.FixMetadata{
+			Name: "alternative",
+			Description: "replace the target call with an alternative",
+			Safety: rules.FixSuggestion,
+		},
+	)
+	registry, err := rules.NewRegistry(firstRule, secondRule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := runLintFix(
+		context.Background(),
+		lintInvocation{
+			fix: true,
+			fixSuggestions: true,
+			paths: []string{path},
+			reporter: glippyreport.JSON,
+		},
+		&stdout,
+		&stderr,
+		registry,
+	)
+	var report glippyreport.LintResult
+	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+		t.Fatalf(
+			"decode report: %v; stdout = %q, stderr = %q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	if exitCode != ExitFindings ||
+		len(report.AppliedFixes) != 1 ||
+		report.AppliedFixes[0].RuleID != "first-fix" ||
+		len(report.RejectedFixes) != 2 ||
+		len(report.Files) != 1 ||
+		report.Files[0].Status != glippyreport.LintFileFixed {
+		t.Fatalf("runLintFix(mixed) exit = %d, report = %#v", exitCode, report)
+	}
+	for _, rejected := range report.RejectedFixes {
+		if rejected.RuleID != "second-fix" ||
+			rejected.Reason != fixengine.RejectionAmbiguous {
+			t.Fatalf("runLintFix(mixed) rejected = %#v", rejected)
+		}
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "package sample\n\nfunc run() {\n\tprimary()\n\tsecondTarget()\n}\n"
+	if string(got) != want {
+		t.Fatalf("runLintFix(mixed) source = %q, want %q", got, want)
 	}
 }

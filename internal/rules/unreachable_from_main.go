@@ -57,7 +57,7 @@ func (unreachableFromMainRule) Metadata() Metadata {
 			"Reachability is judged from the main packages in the load, so lint the whole module; a load without a main package reports nothing, and a load that omits some main packages reports what only those reach. A configured root in a loaded package that matches no function is reported on that package.",
 			"Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are not seen; list such entry points in roots.",
 			"The result holds for one GOOS, GOARCH, cgo, and build-tag selection, so code used only under another is reported unless analysis.targets lists it; a target matrix reports only what every target compiling the file reports, and a root is unmatched only when no target compiling its package resolves it.",
-			"A target matrix entry that loads no main package judges nothing, yet still counts as compiling its files, so the matrix drops the other targets' findings in those files; list only targets that build a main package.",
+			"A target matrix entry that loads no main package, or no main package in a module, abstains for that module's packages, so the matrix judges their findings and unmatched roots by the other targets alone.",
 			"Methods promoted into a generic exported type from an embedded internal type are not entry points, so they are reported when only that type's users could call them.",
 			"Configured roots declared only in test files are reported as unmatched while include-tests is off, because test files are then not loaded into the analysis.",
 			"A module nested below the application's path can import its internal packages; its public API counts as an entry point only when the load includes it, for example through a go.work workspace.",
@@ -102,7 +102,11 @@ func (unreachableFromMainRule) RunPackage(ctx *PackageContext) ([]PackageFinding
 		return nil, err
 	}
 	reachability := value.(*mainReachability)
+	if reachability.illTyped {
+		return []PackageFinding{}, nil
+	}
 	if !reachability.analyzed || !reachability.mainModules[packageModulePath(ctx)] {
+		ctx.Abstain()
 		return []PackageFinding{}, nil
 	}
 	findings, err := unmatchedRootFindings(
@@ -242,6 +246,9 @@ type mainReachabilityKey struct {
 
 type mainReachability struct {
 	analyzed bool
+	// illTyped reports that the load has a selected package with type
+	// errors, which disables the rule without abstaining from the target.
+	illTyped bool
 	mainModules map[string]bool
 	reachable map[mainReachabilityKey]bool
 	// used holds the declaration positions of package-level types,
@@ -274,7 +281,7 @@ func analyzeMainReachability(
 			continue
 		}
 		if view.IllTyped() {
-			return &mainReachability{}, nil
+			return &mainReachability{illTyped: true}, nil
 		}
 		selected = append(selected, view)
 	}

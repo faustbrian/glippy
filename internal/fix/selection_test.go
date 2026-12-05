@@ -29,10 +29,10 @@ func TestSelectSafeFixesChoosesOneUnambiguousSafeFixPerDiagnostic(t *testing.T) 
 		},
 	}
 
-	selections, err := fixengine.SelectSafe(diagnostics)
+	selections, ambiguous := fixengine.SelectSafe(diagnostics)
 
-	if err != nil {
-		t.Fatal(err)
+	if len(ambiguous) != 0 {
+		t.Fatalf("SelectSafe() ambiguous = %#v", ambiguous)
 	}
 	if len(selections) != 1 ||
 		selections[0].Diagnostic.RuleID != "safe-rule" ||
@@ -55,11 +55,9 @@ func TestSelectSafeFixesRejectsAmbiguousAutomaticChoices(t *testing.T) {
 		},
 	}
 
-	selections, err := fixengine.SelectSafe(diagnostics)
+	selections, ambiguous := fixengine.SelectSafe(diagnostics)
 
-	if err == nil || !strings.Contains(err.Error(), "ambiguous-rule") || len(selections) != 0 {
-		t.Fatalf("SelectSafe() = %#v, %v", selections, err)
-	}
+	assertAmbiguous(t, selections, ambiguous, "ambiguous-rule", "first", "second")
 }
 
 func TestSelectFixesChoosesOnlyExplicitlyAuthorizedSafetyClasses(t *testing.T) {
@@ -107,9 +105,9 @@ func TestSelectFixesChoosesOnlyExplicitlyAuthorizedSafetyClasses(t *testing.T) {
 			func(t *testing.T) {
 				t.Parallel()
 
-				selections, err := fixengine.Select(diagnostics, test.options)
-				if err != nil {
-					t.Fatal(err)
+				selections, ambiguous := fixengine.Select(diagnostics, test.options)
+				if len(ambiguous) != 0 {
+					t.Fatalf("Select() ambiguous = %#v", ambiguous)
 				}
 				if len(selections) != len(test.want) {
 					t.Fatalf("Select() = %#v, want %v", selections, test.want)
@@ -138,12 +136,59 @@ func TestSelectFixesRejectsAmbiguousAuthorizedAlternatives(t *testing.T) {
 		rules.Fix{Name: "suggestion", Safety: rules.FixSuggestion},
 	)
 
-	selections, err := fixengine.Select(
+	selections, ambiguous := fixengine.Select(
 		[]rules.Diagnostic{diagnostic},
 		fixengine.SelectionOptions{AllowSafe: true, AllowSuggestion: true},
 	)
-	if err == nil || !strings.Contains(err.Error(), "ambiguous-rule") || len(selections) != 0 {
-		t.Fatalf("Select() = %#v, %v", selections, err)
+	assertAmbiguous(t, selections, ambiguous, "ambiguous-rule", "safe", "suggestion")
+}
+
+func TestSelectFixesSkipsAmbiguousSuggestionsAndKeepsOtherDiagnostics(t *testing.T) {
+	t.Parallel()
+
+	ambiguous := rules.Diagnostic{
+		RuleID: "two-suggestions",
+		Range: source.Range{Start: 1, End: 2},
+		Fixes: []rules.Fix{
+			{Name: "second", Safety: rules.FixSuggestion},
+			{Name: "first", Safety: rules.FixSuggestion},
+		},
+	}
+	single := diagnosticWithFix("one-suggestion", rules.FixSuggestion, "only")
+	selections, rejected := fixengine.Select(
+		[]rules.Diagnostic{ambiguous, single},
+		fixengine.SelectionOptions{AllowSuggestion: true},
+	)
+	if len(selections) != 1 ||
+		selections[0].Diagnostic.RuleID != "one-suggestion" ||
+		selections[0].FixName != "only" {
+		t.Fatalf("Select() = %#v", selections)
+	}
+	assertAmbiguous(t, nil, rejected, "two-suggestions", "first", "second")
+	if rejected[0].Range != ambiguous.Range {
+		t.Fatalf("Select() ambiguous range = %#v", rejected[0].Range)
+	}
+}
+
+func assertAmbiguous(
+	t *testing.T,
+	selections []fixengine.Selection,
+	rejected []fixengine.Rejection,
+	ruleID string,
+	names ...string,
+) {
+	t.Helper()
+	if len(selections) != 0 || len(rejected) != len(names) {
+		t.Fatalf("Select() = %#v, rejected %#v", selections, rejected)
+	}
+	for index, name := range names {
+		got := rejected[index]
+		if got.RuleID != ruleID ||
+			got.FixName != name ||
+			got.Reason != fixengine.RejectionAmbiguous ||
+			!strings.Contains(got.Message, strings.Join(names, ", ")) {
+			t.Fatalf("Select() rejected[%d] = %#v", index, got)
+		}
 	}
 }
 

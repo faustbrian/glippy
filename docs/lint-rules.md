@@ -5160,8 +5160,10 @@ Process-global HTTP defaults hide connection, timeout, and shutdown ownership.
 Process-global HTTP defaults hide connection, timeout, and shutdown ownership. Construct and inject
 an explicit http.Client and cloned transport with reviewed timeouts.
 
-http.DefaultClient and http.DefaultTransport are resolved as typed package variables. The exact
-ownership transfer http.DefaultTransport.(*http.Transport).Clone() is accepted.
+http.DefaultClient and http.DefaultTransport are resolved as typed package variables. The ownership
+transfer http.DefaultTransport.(*http.Transport).Clone() is accepted, also when the assertion first
+defines a local variable, checked or not, that is only ever cloned. A reference that a constant fmt
+format prints only with %T names its type and is not reported.
 
 golangci-lint noctx remains authoritative for contextless HTTP convenience calls; this rule owns
 direct use of the shared globals.
@@ -5191,6 +5193,11 @@ None.
 ### Known limitations
 
 - Convenience functions such as http.Get are left to golangci-lint noctx.
+- A local variable holding the asserted transport is an owned clone only when every use calls Clone
+  on it; passing it anywhere else reports the assertion.
+- Only fmt's Printf, Sprintf, Errorf, Fprintf and Appendf with a constant format, no explicit
+  argument indexes and no spread arguments exempt a %T argument; log.Printf, testing's Fatalf and
+  other wrappers still report it.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
@@ -15762,9 +15769,9 @@ None.
   another is reported unless analysis.targets lists it; a target matrix reports only what every
   target compiling the file reports, and a root is unmatched only when no target compiling its
   package resolves it.
-- A target matrix entry that loads no main package judges nothing, yet still counts as compiling its
-  files, so the matrix drops the other targets' findings in those files; list only targets that
-  build a main package.
+- A target matrix entry that loads no main package, or no main package in a module, abstains for
+  that module's packages, so the matrix judges their findings and unmatched roots by the other
+  targets alone.
 - Methods promoted into a generic exported type from an embedded internal type are not entry points,
   so they are reported when only that type's users could call them.
 - Configured roots declared only in test files are reported as unmatched while include-tests is off,
