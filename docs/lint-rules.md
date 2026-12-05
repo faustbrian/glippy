@@ -8840,6 +8840,8 @@ None.
   is not followed.
 - The indexed value must be a string or a slice or array of bytes or runes; picking from a slice of
   other values, such as servers for load balancing, is not reported.
+- Random bytes filled by (*math/rand.Rand).Read or math/rand/v2's (*ChaCha8).Read are not reported;
+  the package function math/rand.Read is deprecated, and deprecated-identifier-use reports it.
 - Test files are not reported, because tests often build random fixture strings.
 - Generated files and packages with type errors are excluded.
 
@@ -13622,10 +13624,15 @@ None.
   not.
 - The query is followed through +, fmt.Sprintf, and a local variable assigned with =, :=, and += in
   the same function, in source order; strings.Builder, helper functions, and assignments in other
-  functions are not followed.
+  functions are not followed. A Sprintf format with explicit argument indexes such as %[1]s or a *
+  width is kept whole as one operand rather than split.
+- A value built into a variable that several queries in one function use is reported once, at the
+  first query.
 - Operands that are not strings, %d and other numeric verbs, strconv results, pgx
-  Identifier.Sanitize results, and lib/pq QuoteLiteral and QuoteIdentifier results are not reported.
-  A string operand after = that names an identifier, as in SET search_path = schema, is reported.
+  Identifier.Sanitize results, lib/pq QuoteLiteral and QuoteIdentifier results, strings.Repeat of a
+  constant, and strings.Join with a constant separator of a local slice whose every element is
+  placeholder text, such as "$" + strconv.Itoa(i), are not reported. A string operand after = that
+  names an identifier, as in SET search_path = schema, is reported.
 - Test files are not reported, because tests build DDL fixtures such as CREATE ROLE ... PASSWORD,
   which PostgreSQL does not accept as parameters.
 - Generated files and packages with type errors are excluded.

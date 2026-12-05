@@ -64,6 +64,25 @@ golib modules, nested modules included, reported nothing. The production
 `math/rand` uses there are retry and circuit-breaker jitter, cache expiry
 spread, relay backoff, and a benchmark report. The rule is preventive.
 
+## Frequency, Cost, And Dogfood
+
+The run covered Glippy itself, which is one of the golib modules, and
+reported nothing there. Eight golib modules did not load because their
+local dependencies are out of step, so they were not checked: `go-identity/apikey/postgres`, `go-identity/http/scim`,
+`go-identity/http/session`, `go-identity/oauth`, `go-identity/reference`,
+`go-identity/risk/postgres`, `go-library-tools/release/compatibility-consumer`,
+and `go-passkey`.
+
+Cost probe: on Track, the largest application module, a warm run of
+`glippy lint --only=math-rand-token` took 1.2 to 1.6 seconds against 1.4 to 2.3
+seconds for `--only=yoda-condition` over the same packages, so the rule's
+cost is within run-to-run variation; package loading dominates. The rule looks only at index expressions whose index is a direct call.
+
+## Compiler And Go Vet Boundary
+
+The compiler and `go vet` accept any use of `math/rand`; `go vet` has no
+check for predictable randomness on any supported Go version.
+
 ## Preset
 
 `suspicious`, with the safety and suspicious categories.

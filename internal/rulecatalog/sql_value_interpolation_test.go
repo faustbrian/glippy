@@ -298,7 +298,10 @@ func TestFixture(t *testing.T) {
 func TestSQLValueInterpolationAcceptsPlaceholderLists(t *testing.T) {
 	t.Parallel()
 
-	result := runSQLValueInterpolation(t, map[string]string{"sample.go": `package sample
+	result := runSQLValueInterpolation(
+		t,
+		map[string]string{
+			"sample.go": `package sample
 
 import (
 	"context"
@@ -329,7 +332,9 @@ func concatenated(ctx context.Context, conn *pgx.Conn, ids []any) {
 	}
 	_, _ = conn.Exec(ctx, "DELETE FROM t WHERE id IN ("+strings.Join(placeholders, ", ")+")", ids...)
 }
-`})
+`,
+		},
+	)
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("placeholder lists = %#v", file.Diagnostics)

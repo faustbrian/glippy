@@ -69,7 +69,8 @@ func (sqlValueInterpolationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 			text.WriteString(fragment.text)
 			continue
 		}
-		if builder.safeHole(fragment) || !sqlValuePosition(text.String()) ||
+		if builder.safeHole(fragment) ||
+			!sqlValuePosition(text.String()) ||
 			builder.reportedEarlier(fragment.hole) {
 			text.WriteString("x")
 			continue
@@ -202,7 +203,7 @@ func (b sqlFragmentBuilder) fragments(
 		if current.Op == token.ADD && isStringType(b.info.TypeOf(current)) {
 			result := make([]sqlFragment, 0)
 			for _, operand := range flattenConcatenation(current) {
-				result = append(result, b.fragments(operand, depth+1, partial)...)
+				result = append(result, b.fragments(operand, depth + 1, partial)...)
 			}
 			return result
 		}
@@ -437,7 +438,8 @@ func (b sqlFragmentBuilder) safeHole(fragment sqlFragment) bool {
 		case "Repeat":
 			return len(call.Args) == 2 && b.info.Types[call.Args[0]].Value != nil
 		case "Join":
-			return len(call.Args) == 2 && b.info.Types[call.Args[1]].Value != nil &&
+			return len(call.Args) == 2 &&
+				b.info.Types[call.Args[1]].Value != nil &&
 				b.placeholderList(call.Args[0])
 		}
 	case "strconv":
@@ -507,8 +509,8 @@ func flattenConcatenation(expression *ast.BinaryExpr) []ast.Expr {
 	operands := make([]ast.Expr, 0, 8)
 	stack := []ast.Expr{expression}
 	for len(stack) > 0 {
-		current := ast.Unparen(stack[len(stack)-1])
-		stack = stack[:len(stack)-1]
+		current := ast.Unparen(stack[len(stack) - 1])
+		stack = stack[:len(stack) - 1]
 		if binary, ok := current.(*ast.BinaryExpr); ok && binary.Op == token.ADD {
 			stack = append(stack, binary.Y, binary.X)
 			continue
@@ -541,51 +543,61 @@ func (b sqlFragmentBuilder) placeholderList(expression ast.Expr) bool {
 	}
 	elements := 0
 	all := true
-	ast.Inspect(b.body, func(node ast.Node) bool {
-		assignment, ok := node.(*ast.AssignStmt)
-		if !ok || !all {
-			return all
-		}
-		for index, target := range assignment.Lhs {
-			var value ast.Expr
-			if len(assignment.Lhs) == len(assignment.Rhs) {
-				value = ast.Unparen(assignment.Rhs[index])
+	ast.Inspect(
+		b.body,
+		func(node ast.Node) bool {
+			assignment, ok := node.(*ast.AssignStmt)
+			if !ok || !all {
+				return all
 			}
-			switch current := ast.Unparen(target).(type) {
-			case *ast.Ident:
-				if b.info.ObjectOf(current) != variable {
-					continue
+			for index, target := range assignment.Lhs {
+				var value ast.Expr
+				if len(assignment.Lhs) == len(assignment.Rhs) {
+					value = ast.Unparen(assignment.Rhs[index])
 				}
-				switch value := value.(type) {
-				case *ast.CallExpr:
-					builtin, _ := b.info.Uses[sqlCalleeIdentifier(value.Fun)].(*types.Builtin)
-					switch {
-					case builtin != nil && builtin.Name() == "make":
-					case builtin != nil && builtin.Name() == "append" && len(value.Args) > 0:
-						for _, element := range value.Args[1:] {
+				switch current := ast.Unparen(target).(type) {
+				case *ast.Ident:
+					if b.info.ObjectOf(current) != variable {
+						continue
+					}
+					switch value := value.(type) {
+					case *ast.CallExpr:
+						builtin, _ := b.
+							info.
+							Uses[sqlCalleeIdentifier(
+							value.Fun,
+						)].(*types.Builtin)
+						switch {
+						case builtin != nil && builtin.Name() == "make":
+						case builtin != nil &&
+							builtin.Name() == "append" &&
+							len(value.Args) > 0:
+							for _, element := range value.Args[1:] {
+								elements++
+								all = all && safe(element)
+							}
+						default:
+							all = false
+						}
+					case *ast.CompositeLit:
+						for _, element := range value.Elts {
 							elements++
 							all = all && safe(element)
 						}
 					default:
 						all = false
 					}
-				case *ast.CompositeLit:
-					for _, element := range value.Elts {
+				case *ast.IndexExpr:
+					if base, ok := ast.Unparen(current.X).(*ast.Ident);
+						ok && b.info.Uses[base] == variable {
 						elements++
-						all = all && safe(element)
+						all = all && value != nil && safe(value)
 					}
-				default:
-					all = false
-				}
-			case *ast.IndexExpr:
-				if base, ok := ast.Unparen(current.X).(*ast.Ident); ok && b.info.Uses[base] == variable {
-					elements++
-					all = all && value != nil && safe(value)
 				}
 			}
-		}
-		return all
-	})
+			return all
+		},
+	)
 	return all && elements > 0
 }
 
@@ -602,22 +614,25 @@ func (b sqlFragmentBuilder) reportedEarlier(hole ast.Expr) bool {
 		return false
 	}
 	found := false
-	ast.Inspect(b.body, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if found || !ok || call.Pos() >= b.call.Pos() {
-			return !found && (node == nil || node.Pos() < b.call.Pos())
-		}
-		query := sqlQueryArgument(b.info, call)
-		if query == nil {
-			return true
-		}
-		earlier := sqlFragmentBuilder{info: b.info, body: b.body, call: call}
-		for _, fragment := range earlier.fragments(query, 0, nil) {
-			if fragment.hole == hole {
-				found = true
+	ast.Inspect(
+		b.body,
+		func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if found || !ok || call.Pos() >= b.call.Pos() {
+				return !found && (node == nil || node.Pos() < b.call.Pos())
 			}
-		}
-		return !found
-	})
+			query := sqlQueryArgument(b.info, call)
+			if query == nil {
+				return true
+			}
+			earlier := sqlFragmentBuilder{info: b.info, body: b.body, call: call}
+			for _, fragment := range earlier.fragments(query, 0, nil) {
+				if fragment.hole == hole {
+					found = true
+				}
+			}
+			return !found
+		},
+	)
 	return found
 }
