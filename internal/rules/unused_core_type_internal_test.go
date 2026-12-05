@@ -60,6 +60,7 @@ func comparableFunc[F interface{ comparable; ~func(any) }]()             {}
 func differentElements[F interface{ chan int | chan string }]()       {}
 func comparableParamStruct[F interface{ comparable; ~struct{ x T } | ~[]int }, T comparable]() {}
 func comparableParamArray[F interface{ comparable; ~[2]T | ~[]int }, T comparable]() {}
+func comparableParamAny[F interface{ comparable; ~struct{ x T } }, T any]() {}
 `
 	fileSet := token.NewFileSet()
 	file, err := parser.ParseFile(fileSet, "sample.go", source, 0)
@@ -91,6 +92,7 @@ func comparableParamArray[F interface{ comparable; ~[2]T | ~[]int }, T comparabl
 		"comparableAnyField": "",
 		"comparableParamStruct": "struct{x T}",
 		"comparableParamArray": "[2]T",
+		"comparableParamAny": "",
 	}
 	for _, declaration := range file.Decls {
 		function, ok := declaration.(*ast.FuncDecl)
