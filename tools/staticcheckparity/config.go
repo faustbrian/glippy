@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"io/fs"
 	"os"
@@ -144,31 +143,34 @@ func migrateConfig(root string, mapping []Check) (Migration, error) {
 	if err != nil {
 		return Migration{}, err
 	}
+	var migration Migration
 	files := make(map[string]staticcheckConfig)
 	err = filepath.WalkDir(
 		root,
-		func(path string, entry fs.DirEntry, walkErr error) error {
+		func(file string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return walkErr
 			}
-			if entry.IsDir() || entry.Name() != "staticcheck.conf" {
+			if entry.IsDir() {
+				if file != root && skippedDirectory(file, entry.Name()) {
+					return filepath.SkipDir
+				}
 				return nil
 			}
-			contents, err := os.ReadFile(path)
+			if entry.Name() != "staticcheck.conf" {
+				return nil
+			}
+			directory, err := filepath.Rel(root, filepath.Dir(file))
 			if err != nil {
 				return err
 			}
-			var parsed staticcheckConfig
-			decoder := toml.NewDecoder(bytes.NewReader(contents))
-			decoder.DisallowUnknownFields()
-			if err := decoder.Decode(&parsed); err != nil {
-				return fmt.Errorf("%s: %w", path, err)
-			}
-			directory, err := filepath.Rel(root, filepath.Dir(path))
+			directory = filepath.ToSlash(directory)
+			parsed, notes, err := readStaticcheckConfig(file, directory)
 			if err != nil {
 				return err
 			}
-			files[filepath.ToSlash(directory)] = parsed
+			migration.Notes = append(migration.Notes, notes...)
+			files[directory] = parsed
 			return nil
 		},
 	)
@@ -193,32 +195,12 @@ func migrateConfig(root string, mapping []Check) (Migration, error) {
 	}
 	parentDirectory := func(directory string) string {
 		for directory != "." {
-			directory = filepath.ToSlash(filepath.Dir(directory))
+			directory = path.Dir(directory)
 			if _, found := files[directory]; found {
 				return directory
 			}
 		}
 		return "."
-	}
-
-	var output strings.Builder
-	var migration Migration
-	rootConfig := effective(".")
-	rootStates := ruleStates(enabledChecks(rootConfig.Checks, ids), mapping)
-	output.WriteString("[lint.rules]\n")
-	for _, rule := range sortedKeysOf(rootStates) {
-		fmt.Fprintf(&output, "%q = %s\n", rule, severity(rootStates[rule]))
-	}
-	if !slices.Equal(
-		rootConfig.HTTPStatusCodeWhitelist,
-		defaultStaticcheckConfig.HTTPStatusCodeWhitelist,
-	) {
-		output.WriteString("\n[lint.rule-options.\"http-status-literal\"]\n")
-		fmt.Fprintf(
-			&output,
-			"allowed-codes = %s\n",
-			tomlStrings(rootConfig.HTTPStatusCodeWhitelist),
-		)
 	}
 
 	directories := sortedKeysOf(files)
@@ -228,50 +210,52 @@ func migrateConfig(root string, mapping []Check) (Migration, error) {
 			return strings.Count(left, "/") - strings.Count(right, "/")
 		},
 	)
+	if !slices.Contains(directories, ".") {
+		directories = append([]string{"."}, directories...)
+	}
+	var overrides strings.Builder
+	var rootStates map[string]bool
+	enabledAnywhere := make(map[string]bool)
 	for _, directory := range directories {
+		label := path.Join(directory, "staticcheck.conf")
 		config := effective(directory)
-		for _, setting := range
-			[]struct {
-				name string
-				values []string
-			}{
-				{"initialisms", files[directory].Initialisms},
-				{"dot_import_whitelist", files[directory].DotImportWhitelist},
-			} {
-			if setting.values != nil {
-				migration.Notes = append(
-					migration.Notes,
-					fmt.Sprintf(
-						"%s: %s configures a check Glippy leaves out of scope and has no effect",
-						path.Join(directory, "staticcheck.conf"),
-						setting.name,
-					),
-				)
-			}
+		enabled := enabledChecks(config.Checks, ids)
+		states := ruleStates(enabled, mapping)
+		for rule, on := range states {
+			enabledAnywhere[rule] = enabledAnywhere[rule] || on
 		}
-		for _, code := range config.HTTPStatusCodeWhitelist {
-			if _, err := strconv.ParseInt(code, 10, 64); err != nil {
-				return Migration{}, fmt.Errorf(
-					"%s: http_status_code_whitelist entry %q is not a decimal status code",
-					path.Join(directory, "staticcheck.conf"),
-					code,
+		var parentMixed map[string]string
+		if directory != "." {
+			parentMixed = mixedRules(
+				enabledChecks(effective(parentDirectory(directory)).Checks, ids),
+				mapping,
+			)
+		}
+		mixed := mixedRules(enabled, mapping)
+		for _, rule := range sortedKeysOf(mixed) {
+			if mixed[rule] != parentMixed[rule] {
+				migration.Unmigrated = append(
+					migration.Unmigrated,
+					fmt.Sprintf("%s: %s %s", label, rule, mixed[rule]),
 				)
 			}
 		}
 		if directory == "." {
+			rootStates = states
 			continue
 		}
 		parent := effective(parentDirectory(directory))
-		if !slices.Equal(config.HTTPStatusCodeWhitelist, parent.HTTPStatusCodeWhitelist) {
+		if states["http-status-literal"] &&
+			!slices.Equal(
+				statusCodes(config.HTTPStatusCodeWhitelist),
+				statusCodes(parent.HTTPStatusCodeWhitelist),
+			) {
 			migration.Unmigrated = append(
 				migration.Unmigrated,
-				fmt.Sprintf(
-					"%s: http_status_code_whitelist differs from its parent, and Glippy rule options apply to the whole module",
-					path.Join(directory, "staticcheck.conf"),
-				),
+				label +
+					": http_status_code_whitelist differs from its parent, and Glippy rule options apply to the whole module",
 			)
 		}
-		states := ruleStates(enabledChecks(config.Checks, ids), mapping)
 		parentStates := ruleStates(enabledChecks(parent.Checks, ids), mapping)
 		var changed []string
 		for _, rule := range sortedKeysOf(states) {
@@ -282,14 +266,169 @@ func migrateConfig(root string, mapping []Check) (Migration, error) {
 		if len(changed) == 0 {
 			continue
 		}
-		fmt.Fprintf(&output, "\n[[lint.overrides]]\npaths = [%q]\n\n", directory + "/**")
-		output.WriteString("[lint.overrides.rules]\n")
+		if strings.ContainsAny(directory, "*?[]{}\\") {
+			migration.Unmigrated = append(
+				migration.Unmigrated,
+				label +
+					": the directory name cannot be written as a Glippy path pattern",
+			)
+			continue
+		}
+		fmt.Fprintf(&overrides, "\n[[lint.overrides]]\npaths = [%q]\n\n", directory + "/**")
+		overrides.WriteString("[lint.overrides.rules]\n")
 		for _, rule := range changed {
-			fmt.Fprintf(&output, "%q = %s\n", rule, severity(states[rule]))
+			fmt.Fprintf(&overrides, "%q = %s\n", rule, severity(states[rule]))
 		}
 	}
+
+	var output strings.Builder
+	output.WriteString("[lint.rules]\n")
+	for _, rule := range sortedKeysOf(rootStates) {
+		fmt.Fprintf(&output, "%q = %s\n", rule, severity(rootStates[rule]))
+	}
+	codes := statusCodes(effective(".").HTTPStatusCodeWhitelist)
+	if !slices.Equal(codes, statusCodes(defaultStaticcheckConfig.HTTPStatusCodeWhitelist)) {
+		output.WriteString("\n[lint.rule-options.\"http-status-literal\"]\n")
+		fmt.Fprintf(&output, "allowed-codes = %s\n", tomlStrings(codes))
+	}
+	for _, rule := range sortedKeysOf(parityOptions) {
+		if enabledAnywhere[rule] {
+			fmt.Fprintf(
+				&output,
+				"\n[lint.rule-options.%q]\n%s",
+				rule,
+				parityOptions[rule],
+			)
+		}
+	}
+	output.WriteString(overrides.String())
+	slices.Sort(migration.Notes)
 	migration.TOML = output.String()
 	return migration, nil
+}
+
+// parityOptions holds the options that make a rule report only what its
+// Staticcheck checks report, from docs/research/exported-type-doc-prefix-st1021-2026-12-05.md:
+// exported-api-documentation would otherwise also report every exported
+// declaration without documentation.
+var parityOptions = map[string]string{
+	"exported-api-documentation": "require-documentation = false\ninclude-members = false\ninclude-main = true\n",
+}
+
+// mixedRules returns, for each rule whose checks are not all enabled or all
+// disabled, why Glippy cannot carry over the selection: one rule reports
+// every check it covers.
+func mixedRules(enabled map[string]bool, mapping []Check) map[string]string {
+	on := make(map[string][]string)
+	off := make(map[string][]string)
+	for _, check := range mapping {
+		if check.Status != Covered && check.Status != Partial {
+			continue
+		}
+		for _, rule := range check.Rules {
+			if enabled[check.ID] {
+				on[rule] = append(on[rule], check.ID)
+			} else {
+				off[rule] = append(off[rule], check.ID)
+			}
+		}
+	}
+	mixed := make(map[string]string)
+	for rule, checks := range on {
+		if len(off[rule]) != 0 {
+			mixed[rule] = "stays on for " +
+				strings.Join(checks, ", ") +
+				" and also reports the disabled " +
+				strings.Join(off[rule], ", ")
+		}
+	}
+	return mixed
+}
+
+// statusCodes returns the sorted, distinct entries of a status code list that
+// Staticcheck can match: decimal numbers in the form strconv.FormatInt
+// writes. Other entries never match a code, so they are dropped.
+func statusCodes(list []string) []string {
+	codes := make([]string, 0, len(list))
+	for _, entry := range list {
+		if value, err := strconv.ParseInt(entry, 10, 64);
+			err == nil &&
+				strconv.FormatInt(value, 10) == entry &&
+				!slices.Contains(codes, entry) {
+			codes = append(codes, entry)
+		}
+	}
+	slices.Sort(codes)
+	return codes
+}
+
+// skippedDirectory reports whether the walk leaves out a directory that
+// Staticcheck does not lint as part of this module: testdata, vendor, names
+// starting with a dot or an underscore, and nested modules.
+func skippedDirectory(file, name string) bool {
+	if name == "testdata" ||
+		name == "vendor" ||
+		strings.HasPrefix(name, ".") ||
+		strings.HasPrefix(name, "_") {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(file, "go.mod"))
+	return err == nil
+}
+
+// readStaticcheckConfig decodes one staticcheck.conf and notes keys
+// Staticcheck ignores and status codes it can never match.
+func readStaticcheckConfig(file, directory string) (staticcheckConfig, []string, error) {
+	label := path.Join(directory, "staticcheck.conf")
+	contents, err := os.ReadFile(file)
+	if err != nil {
+		return staticcheckConfig{}, nil, err
+	}
+	var keys map[string]any
+	if err := toml.Unmarshal(contents, &keys); err != nil {
+		return staticcheckConfig{}, nil, fmt.Errorf("%s: %w", label, err)
+	}
+	var parsed staticcheckConfig
+	if err := toml.Unmarshal(contents, &parsed); err != nil {
+		return staticcheckConfig{}, nil, fmt.Errorf("%s: %w", label, err)
+	}
+	var notes []string
+	for _, key := range sortedKeysOf(keys) {
+		switch key {
+		case "checks", "http_status_code_whitelist":
+		case "initialisms", "dot_import_whitelist":
+			notes = append(
+				notes,
+				fmt.Sprintf(
+					"%s: %s configures a check Glippy leaves out of scope and has no effect",
+					label,
+					key,
+				),
+			)
+		default:
+			notes = append(
+				notes,
+				fmt.Sprintf(
+					"%s: %s is not a Staticcheck setting and is ignored, as Staticcheck ignores it",
+					label,
+					key,
+				),
+			)
+		}
+	}
+	for _, entry := range parsed.HTTPStatusCodeWhitelist {
+		if entry != "inherit" && !slices.Contains(statusCodes([]string{entry}), entry) {
+			notes = append(
+				notes,
+				fmt.Sprintf(
+					"%s: http_status_code_whitelist entry %q is not a decimal status code and never matches, as in Staticcheck",
+					label,
+					entry,
+				),
+			)
+		}
+	}
+	return parsed, notes, nil
 }
 
 func severity(enabled bool) string {

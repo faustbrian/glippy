@@ -151,10 +151,15 @@ func TestMigrateConfigFollowsChecksAndInheritance(t *testing.T) {
 		}
 	}
 	wantNotes := []string{
-		"service/staticcheck.conf: initialisms configures a check Glippy leaves out of scope and has no effect",
 		"service/internal/staticcheck.conf: dot_import_whitelist configures a check Glippy leaves out of scope and has no effect",
+		"service/staticcheck.conf: initialisms configures a check Glippy leaves out of scope and has no effect",
 	}
-	if !reflect.DeepEqual(migration.Notes, wantNotes) || len(migration.Unmigrated) != 0 {
+	// S1000 is disabled at the root, but elaborate-sleep also ports S1037.
+	wantUnmigrated := []string{
+		"staticcheck.conf: elaborate-sleep stays on for S1037 and also reports the disabled S1000",
+	}
+	if !reflect.DeepEqual(migration.Notes, wantNotes) ||
+		!reflect.DeepEqual(migration.Unmigrated, wantUnmigrated) {
 		t.Fatalf("notes = %#v, unmigrated = %#v", migration.Notes, migration.Unmigrated)
 	}
 }
@@ -165,6 +170,14 @@ func TestMigrateConfigReportsWhatGlippyCannotExpress(t *testing.T) {
 	root := t.TempDir()
 	writeConfig(t, root, ".", "http_status_code_whitelist = [\"200\"]\n")
 	writeConfig(t, root, "api", "http_status_code_whitelist = [\"inherit\", \"422\"]\n")
+	if err := os.WriteFile(
+		filepath.Join(root, "api", "api.go"),
+		[]byte("package api\n"),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
 	migration, err := MigrateConfig(root)
 	if err != nil {
 		t.Fatal(err)
@@ -184,11 +197,7 @@ func TestMigrateConfigRejectsInvalidFiles(t *testing.T) {
 	t.Parallel()
 
 	for name, contents := range
-		map[string]string{
-			"unknown key": "checks = [\"all\"]\nunknown = true\n",
-			"bad status": "http_status_code_whitelist = [\"OK\"]\n",
-			"bad toml": "checks = [\n",
-		} {
+		map[string]string{"bad toml": "checks = [\n", "wrong type": "checks = \"all\"\n"} {
 		root := t.TempDir()
 		writeConfig(t, root, ".", contents)
 		if _, err := MigrateConfig(root); err == nil {
@@ -197,6 +206,122 @@ func TestMigrateConfigRejectsInvalidFiles(t *testing.T) {
 	}
 	if _, err := MigrateConfig(filepath.Join(t.TempDir(), "missing")); err == nil {
 		t.Fatal("MigrateConfig(missing) error = nil")
+	}
+}
+
+func TestMigrateConfigNotesWhatStaticcheckIgnores(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeConfig(
+		t,
+		root,
+		".",
+		"unknown = true\nhttp_status_code_whitelist = [\"0404\", \"OK\", \"422\", \"200\", \"422\"]\n",
+	)
+	migration, err := MigrateConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantNotes := []string{
+		"staticcheck.conf: http_status_code_whitelist entry \"0404\" is not a decimal status code and never matches, as in Staticcheck",
+		"staticcheck.conf: http_status_code_whitelist entry \"OK\" is not a decimal status code and never matches, as in Staticcheck",
+		"staticcheck.conf: unknown is not a Staticcheck setting and is ignored, as Staticcheck ignores it",
+	}
+	if !reflect.DeepEqual(migration.Notes, wantNotes) ||
+		!strings.Contains(migration.TOML, "allowed-codes = [\"200\", \"422\"]\n") {
+		t.Fatalf("migration = %#v", migration)
+	}
+}
+
+func TestMigrateConfigReportsSharedRulesAndSetsParityOptions(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeConfig(t, root, ".", "checks = [\"inherit\", \"ST1021\", \"-SA5009\"]\n")
+	writeConfig(t, root, "docs", "checks = [\"inherit\", \"ST1020\", \"ST1022\"]\n")
+	migration, err := MigrateConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotRules []string
+	for _, line := range migration.Unmigrated {
+		gotRules = append(gotRules, strings.SplitN(line, " stays on", 2)[0])
+	}
+	if !reflect.DeepEqual(
+		gotRules,
+		[]string{
+			"staticcheck.conf: exported-api-documentation",
+			"staticcheck.conf: printf-arguments",
+		},
+	) {
+		t.Fatalf("unmigrated = %#v", migration.Unmigrated)
+	}
+	if !strings.Contains(
+		migration.TOML,
+		"[lint.rule-options.\"exported-api-documentation\"]\nrequire-documentation = false\ninclude-members = false\ninclude-main = true\n",
+	) {
+		t.Fatalf("migration lacks the parity options:\n%s", migration.TOML)
+	}
+	// Without any documentation check the options are left out.
+	plain, err := MigrateConfig(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plain.TOML, "exported-api-documentation\"]") {
+		t.Fatalf("default migration sets parity options:\n%s", plain.TOML)
+	}
+}
+
+func TestMigrateConfigSkipsDirectoriesStaticcheckDoesNotLint(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for _, directory := range []string{"testdata", "vendor/x", ".git", "_old", "nested"} {
+		writeConfig(t, root, directory, "checks = [\"-all\"]\n")
+	}
+	if err := os.WriteFile(
+		filepath.Join(root, "nested", "go.mod"),
+		[]byte("module nested\n"),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	writeConfig(t, root, "odd[1]", "checks = [\"inherit\", \"-SA4000\"]\n")
+	writeConfig(
+		t,
+		root,
+		"same",
+		"http_status_code_whitelist = [\"500\", \"404\", \"400\", \"200\"]\n",
+	)
+	writeConfig(
+		t,
+		root,
+		"quiet",
+		"checks = [\"inherit\", \"-ST1013\"]\nhttp_status_code_whitelist = [\"422\"]\n",
+	)
+	migration, err := MigrateConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(migration.TOML, "testdata") ||
+		strings.Contains(migration.TOML, "vendor") ||
+		strings.Contains(migration.TOML, "nested") ||
+		strings.Contains(migration.TOML, "odd") ||
+		strings.Contains(migration.TOML, "same/**") ||
+		!strings.Contains(migration.TOML, "paths = [\"quiet/**\"]") {
+		t.Fatalf("migration TOML:\n%s", migration.TOML)
+	}
+	// A reordered default list is no change, and a different list is fine
+	// where http-status-literal is off.
+	if !reflect.DeepEqual(
+		migration.Unmigrated,
+		[]string{
+			"odd[1]/staticcheck.conf: the directory name cannot be written as a Glippy path pattern",
+		},
+	) {
+		t.Fatalf("unmigrated = %#v", migration.Unmigrated)
 	}
 }
 

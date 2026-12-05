@@ -43,21 +43,34 @@ go run . config /path/to/module > /tmp/staticcheck.toml
 Merge its tables into the module's `.glippy.toml`, combining them with any
 `[lint.rules]` table already there.
 
-Every setting has an equivalent:
+Each setting maps as follows:
 
 - `checks` becomes `[lint.rules]`: each rule of a covered or partial
   check is `warn` when one of its checks is enabled and `off` otherwise.
-  A subdirectory's file becomes a `[[lint.overrides]]` entry for that
-  directory, listing what differs from its nearest configured parent.
+  Every such rule is listed, so Staticcheck's defaults also turn off rules a
+  Glippy profile would enable, such as the ones for ST1016. A subdirectory's
+  file becomes a `[[lint.overrides]]` entry for that directory, listing
+  what differs from its nearest configured parent; put these entries after
+  any existing overrides so they win for those directories.
+- One Glippy rule that covers several checks cannot follow a selection that
+  enables some of them and disables others. The command reports each such
+  rule as not migrated, naming the disabled checks it still reports, and
+  exits 1. A directory name that cannot be written as a path pattern is
+  reported the same way.
+- When `exported-api-documentation` is enabled for ST1020, ST1021, or
+  ST1022, its options are set so it reports only what those checks report.
 - `http_status_code_whitelist` becomes the `allowed-codes` option of
   `http-status-literal`. Rule options apply to the whole module, so a
-  subdirectory with a different list is reported as not migrated and the
-  command exits 1.
+  subdirectory where the rule is on with a different list is reported as
+  not migrated. Entries that are not decimal codes never match, in
+  Staticcheck too, and are dropped with a note.
 - `initialisms` and `dot_import_whitelist` configure ST1003 and
   ST1001, which Glippy leaves out of scope, so they need no equivalent; the
-  command notes them.
+  command notes them, and keys Staticcheck ignores.
 
-Files above the directory are not read. Staticcheck's
+The walk skips `testdata`, `vendor`, directories whose name starts with a
+dot or an underscore, and nested modules, as Staticcheck does not lint them
+as part of the module. Files above the directory are not read. Staticcheck's
 `//lint:ignore` and `//lint:file-ignore` directives keep working; see the
 [suppression documentation](suppressions.md#staticcheck-directives).
 

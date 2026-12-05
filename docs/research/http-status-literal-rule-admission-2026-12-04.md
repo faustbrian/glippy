@@ -32,8 +32,8 @@ and other net/http functions.
 On Staticcheck's ST1013 fixture the rule reports exactly Staticcheck's
 positives. Like Staticcheck's `http_status_code_whitelist`, the
 `allowed-codes` option takes decimal codes and defaults to Staticcheck's
-list; a fixture pins a custom list, and an entry that is not a decimal code
-fails the run.
+list; a fixture pins a custom list. An entry that is not a decimal code
+fails the run once the rule meets a literal status code.
 
 ## Preset
 
