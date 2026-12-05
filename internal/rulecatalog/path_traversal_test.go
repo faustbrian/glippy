@@ -95,6 +95,7 @@ func TestPathTraversalIgnoresCheckedAndTrustedPaths(t *testing.T) {
 		"sample.go": `package sample
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"errors"
 	"net/http"
@@ -150,6 +151,22 @@ func checkedArchive(archive *zip.Reader, target string) error {
 		}
 	}
 	return nil
+}
+
+func symlinkChecked(header *tar.Header, path string) error {
+	target := filepath.Clean(filepath.Join(filepath.Dir(path), header.Linkname))
+	if target == ".." || strings.HasPrefix(target, ".."+string(filepath.Separator)) {
+		return errors.New("escapes")
+	}
+	return os.Symlink(header.Linkname, path)
+}
+
+func absoluteChecked(header *tar.Header, target string) error {
+	if !filepath.IsLocal(header.Name) {
+		return errors.New("unsafe entry")
+	}
+	_, err := os.Create(filepath.Join(target, header.Name))
+	return err
 }
 
 func listing(archive *zip.Reader) []string {

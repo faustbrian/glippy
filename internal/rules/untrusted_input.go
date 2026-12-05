@@ -28,6 +28,10 @@ type untrustedInput struct {
 	requests  map[types.Object]bool
 	tainted   map[types.Object]taintKind
 	validated map[types.Object]bool
+	// checkedFields holds archive entry fields, by entry variable and
+	// field name, that a validation call checks directly or through a
+	// validated variable assigned from them.
+	checkedFields map[checkedField]bool
 	validator func(*types.Func) bool
 }
 
@@ -44,6 +48,7 @@ func newUntrustedInput(
 		requests:  map[types.Object]bool{},
 		tainted:   map[types.Object]taintKind{},
 		validated: map[types.Object]bool{},
+		checkedFields: map[checkedField]bool{},
 		validator: validator,
 	}
 	if parameters != nil {
@@ -86,8 +91,28 @@ func newUntrustedInput(
 						tracker.validated[object] = true
 					}
 				}
+				tracker.checkFields(inner)
 				return true
 			})
+		}
+		return true
+	})
+	ast.Inspect(body, func(node ast.Node) bool {
+		assignment, ok := node.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		for _, target := range assignment.Lhs {
+			identifier, ok := ast.Unparen(target).(*ast.Ident)
+			if !ok || !tracker.validated[info.ObjectOf(identifier)] {
+				continue
+			}
+			for _, value := range assignment.Rhs {
+				ast.Inspect(value, func(inner ast.Node) bool {
+					tracker.checkFields(inner)
+					return true
+				})
+			}
 		}
 		return true
 	})
@@ -129,6 +154,23 @@ func newUntrustedInput(
 	return tracker
 }
 
+type checkedField struct {
+	entry types.Object
+	name  string
+}
+
+// checkFields records node when it reads an archive entry field from a
+// variable.
+func (t *untrustedInput) checkFields(node ast.Node) {
+	selector, ok := node.(*ast.SelectorExpr)
+	if !ok || !isArchiveEntryName(t.info, selector) {
+		return
+	}
+	if base, ok := ast.Unparen(selector.X).(*ast.Ident); ok {
+		t.checkedFields[checkedField{t.info.Uses[base], selector.Sel.Name}] = true
+	}
+}
+
 func (t *untrustedInput) mark(target ast.Expr, kind taintKind) bool {
 	if kind == 0 {
 		return false
@@ -156,6 +198,10 @@ func (t *untrustedInput) kind(expression ast.Expr) taintKind {
 		return t.tainted[object]
 	case *ast.SelectorExpr:
 		if isArchiveEntryName(t.info, current) {
+			if base, ok := ast.Unparen(current.X).(*ast.Ident); ok &&
+				t.checkedFields[checkedField{t.info.Uses[base], current.Sel.Name}] {
+				return 0
+			}
 			return taintArchive
 		}
 		if base, ok := ast.Unparen(current.X).(*ast.Ident); ok && t.requests[t.info.Uses[base]] {

@@ -25,7 +25,7 @@ func (pathTraversalRule) Metadata() Metadata {
 		[]string{
 			"Request input is read only from the *http.Request parameters of the function or of function literals inside it; a request passed through a struct, a helper, or a context value is not followed.",
 			"Values are followed through assignments, range statements, concatenation, conversions, selectors, methods called on them, and the string functions of fmt, strings, path, path/filepath, and net/url, within one function declaration; values returned from other functions are not.",
-			"A variable passed anywhere in the function to filepath.IsLocal, filepath.Localize, filepath.Rel, strings.HasPrefix, or strings.Contains counts as checked, whether or not the check guards the file call.",
+			"A variable passed anywhere in the function to filepath.IsLocal, filepath.Localize, filepath.Rel, filepath.IsAbs, strings.HasPrefix, or strings.Contains counts as checked, whether or not the check guards the file call; an archive entry's Name or Linkname counts as checked when it is passed to one of them or assigned into a checked variable.",
 			"The file calls are os.Open, OpenFile, Create, ReadFile, WriteFile, ReadDir, Remove, RemoveAll, Mkdir, MkdirAll, Rename, Symlink, Link, Chmod, Chtimes, and Truncate, and the name argument of net/http ServeFile; os.Root methods are not reported.",
 			"Test files and function literals outside a function declaration are not reported.",
 			"Generated files and packages with type errors are excluded.",
@@ -133,7 +133,8 @@ func isPathValidator(function *types.Func) bool {
 	}
 	switch function.Pkg().Path() {
 	case "path/filepath":
-		return function.Name() == "IsLocal" || function.Name() == "Localize" || function.Name() == "Rel"
+		return function.Name() == "IsLocal" || function.Name() == "Localize" ||
+			function.Name() == "Rel" || function.Name() == "IsAbs"
 	case "strings":
 		return function.Name() == "HasPrefix" || function.Name() == "Contains"
 	}
