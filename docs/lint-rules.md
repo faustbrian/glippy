@@ -1272,8 +1272,7 @@ detects conversions that duplicate bytes.Buffer accessors
 
 bytes.Buffer already exposes both String and Bytes. Converting the result of one accessor to the
 other representation adds an allocation or conversion that the matching accessor avoids. It covers
-Staticcheck's S1030 for values whose type is bytes.Buffer or a pointer to it; Staticcheck also
-reports the accessors when a struct embeds bytes.Buffer.
+Staticcheck's S1030, except for Bytes and String methods promoted from an embedded bytes.Buffer.
 
 - Default severity: `warn`
 - Presets: `pedantic`
