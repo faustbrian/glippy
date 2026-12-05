@@ -87,7 +87,20 @@ func verify(key, message, received, stored []byte) bool {
 		subtle.ConstantTimeCompare(expected, received) == 1 &&
 		bytes.Equal(digest[:], stored) &&
 		bytes.Equal(plain.Sum(nil), stored) &&
-		len(expected) == len(received)
+		len(expected) == len(received) &&
+		bytes.Equal(expected, nil) &&
+		string(expected) != ""
+}
+
+func doubleHMAC(key, message, received []byte) bool {
+	verifierKey := make([]byte, 32)
+	expected := hmac.New(sha256.New, key)
+	expected.Write(message)
+	left := hmac.New(sha256.New, verifierKey)
+	left.Write(expected.Sum(nil))
+	right := hmac.New(sha256.New, verifierKey)
+	right.Write(received)
+	return bytes.Equal(left.Sum(nil), right.Sum(nil))
 }
 `,
 			"sample_test.go": "package sample\n\nimport (\n\t\"bytes\"\n\t\"crypto/hmac\"\n\t\"crypto/sha256\"\n)\n\nfunc check(key []byte) bool {\n\tmac := hmac.New(sha256.New, key)\n\treturn bytes.Equal(mac.Sum(nil), key)\n}\n",
@@ -186,22 +199,27 @@ func normalized(r request, signatureText string) bool {
 	}
 }
 
-func TestFixedAEADNonceReportsNoncesThatNeverChange(t *testing.T) {
+func TestFixedAEADNonceReportsProvableReuse(t *testing.T) {
 	t.Parallel()
 
 	input := `package sample
 
-import "crypto/cipher"
+import (
+	"crypto/aes"
+	"crypto/cipher"
+)
 
 var packageNonce = make([]byte, 12)
+
+type sealer struct{ aead cipher.AEAD }
 
 func zero(aead cipher.AEAD, plaintext []byte) []byte {
 	nonce := make([]byte, aead.NonceSize())
 	return aead.Seal(nil, nonce, plaintext, nil)
 }
 
-func literal(aead cipher.AEAD, plaintext []byte) []byte {
-	return aead.Seal(nil, []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, plaintext, nil)
+func literal(s sealer, plaintext []byte) []byte {
+	return s.aead.Seal(nil, []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, plaintext, nil)
 }
 
 func constant(aead cipher.AEAD, plaintext []byte) []byte {
@@ -211,23 +229,48 @@ func constant(aead cipher.AEAD, plaintext []byte) []byte {
 func shared(aead cipher.AEAD, plaintext []byte) []byte {
 	return aead.Seal(nil, packageNonce, plaintext, nil)
 }
+
+func looped(key []byte, messages [][]byte) [][]byte {
+	block, _ := aes.NewCipher(key)
+	aead, _ := cipher.NewGCM(block)
+	nonce := make([]byte, aead.NonceSize())
+	sealed := make([][]byte, 0, len(messages))
+	for _, message := range messages {
+		sealed = append(sealed, aead.Seal(nil, nonce, message, nil))
+	}
+	return sealed
+}
+
+func twice(key, first, second []byte) ([]byte, []byte) {
+	block, _ := aes.NewCipher(key)
+	aead, _ := cipher.NewGCM(block)
+	nonce := make([]byte, aead.NonceSize())
+	return aead.Seal(nil, nonce, first, nil), aead.Seal(nil, nonce, second, nil)
+}
 `
 	result := runSecurityRule(t, "fixed-aead-nonce", map[string]string{"sample.go": input})
-	want := []string{
-		"nonce",
-		"[]byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}",
-		"[]byte(\"fixed-nonce!\")",
-		"packageNonce",
+	want := []struct {
+		text, reason string
+	}{
+		{"nonce", "the AEAD outlives this call"},
+		{"[]byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}", "the AEAD outlives this call"},
+		{"[]byte(\"fixed-nonce!\")", "the AEAD outlives this call"},
+		{"packageNonce", "the AEAD outlives this call"},
+		{"nonce", "Seal runs in a loop"},
+		{"nonce", "more than one Seal uses it"},
+		{"nonce", "more than one Seal uses it"},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
 		t.Fatalf("fixed-aead-nonce diagnostics = %#v", diagnostics)
 	}
 	for index, diagnostic := range diagnostics {
-		if input[diagnostic.Range.Start:diagnostic.Range.End] != want[index] ||
+		if input[diagnostic.Range.Start:diagnostic.Range.End] != want[index].text ||
 			diagnostic.MessageKey != "fixed-aead-nonce" ||
 			diagnostic.Message !=
-				"the AEAD nonce is the same for every message, which breaks the encryption's secrecy and integrity" ||
+				"the AEAD nonce never changes and " +
+					want[index].reason +
+					", so messages reuse it under one key" ||
 			diagnostic.Help !=
 				"fill a fresh nonce from crypto/rand for every Seal, or use a counter that never repeats under the key" {
 			t.Fatalf("fixed-aead-nonce diagnostic %d = %#v", index, diagnostic)
@@ -235,20 +278,21 @@ func shared(aead cipher.AEAD, plaintext []byte) []byte {
 	}
 }
 
-func TestFixedAEADNonceIgnoresFreshAndCounterNonces(t *testing.T) {
-	t.Parallel()
-
-	result := runSecurityRule(
-		t,
-		"fixed-aead-nonce",
-		map[string]string{
-			"sample.go": `package sample
+const aeadNearMisses = `package sample
 
 import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/binary"
 	"io"
+	"sync"
+
+	"golang.org/x/crypto/chacha20poly1305"
+)
+
+var (
+	counterLock  sync.Mutex
+	counterNonce = make([]byte, 12)
 )
 
 func random(aead cipher.AEAD, plaintext []byte) ([]byte, error) {
@@ -273,6 +317,27 @@ func counter(aead cipher.AEAD, plaintext []byte, sequence uint64) []byte {
 	return aead.Seal(nil, nonce, plaintext, nil)
 }
 
+func incremented(aead cipher.AEAD, messages [][]byte) [][]byte {
+	nonce := make([]byte, aead.NonceSize())
+	sealed := make([][]byte, 0, len(messages))
+	for _, message := range messages {
+		nonce[len(nonce)-1]++
+		sealed = append(sealed, aead.Seal(nil, nonce, message, nil))
+	}
+	return sealed
+}
+
+func advance() {
+	counterLock.Lock()
+	defer counterLock.Unlock()
+	binary.BigEndian.PutUint64(counterNonce[4:], binary.BigEndian.Uint64(counterNonce[4:])+1)
+}
+
+func mutexCounter(aead cipher.AEAD, plaintext []byte) []byte {
+	advance()
+	return aead.Seal(nil, counterNonce, plaintext, nil)
+}
+
 func copied(aead cipher.AEAD, plaintext, source []byte) []byte {
 	nonce := make([]byte, aead.NonceSize())
 	copy(nonce, source)
@@ -283,18 +348,60 @@ func parameter(aead cipher.AEAD, nonce, plaintext []byte) []byte {
 	return aead.Seal(nil, nonce, plaintext, nil)
 }
 
-func sliced(aead cipher.AEAD, buffer, plaintext []byte) []byte {
-	nonce := buffer[:aead.NonceSize()]
-	return aead.Seal(nil, nonce, plaintext, nil)
+func variableLiteral(aead cipher.AEAD, value byte, plaintext []byte) []byte {
+	return aead.Seal(nil, []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, value}, plaintext, nil)
 }
-`,
-			"sample_test.go": "package sample\n\nimport \"crypto/cipher\"\n\nfunc sealTest(aead cipher.AEAD) []byte { return aead.Seal(nil, make([]byte, 12), nil, nil) }\n",
-		},
-	)
+
+func singleUse(fileKey, plaintext []byte) ([]byte, error) {
+	aead, err := chacha20poly1305.New(fileKey)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, chacha20poly1305.NonceSize)
+	return aead.Seal(nil, nonce, plaintext, nil), nil
+}
+`
+
+func TestFixedAEADNonceIgnoresFreshCounterAndSingleUseNonces(t *testing.T) {
+	t.Parallel()
+
+	result := runSecurityRule(t, "fixed-aead-nonce", aeadFixture(aeadNearMisses))
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("fixed-aead-nonce near misses = %#v", file.Diagnostics)
 		}
+	}
+}
+
+func TestFixedAEADNonceLocalReportsSingleUseKeys(t *testing.T) {
+	t.Parallel()
+
+	result := runSecurityRule(t, "fixed-aead-nonce-local", aeadFixture(aeadNearMisses))
+	var diagnostics []string
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			diagnostics = append(
+				diagnostics,
+				diagnostic.Message + " | " + diagnostic.Help,
+			)
+		}
+	}
+	if len(diagnostics) != 1 ||
+		diagnostics[0] !=
+			"the AEAD nonce is fixed, which is safe only if this key encrypts exactly one message | fill a fresh nonce from crypto/rand, or document why the key is used once" {
+		t.Fatalf("fixed-aead-nonce-local diagnostics = %q", diagnostics)
+	}
+}
+
+// aeadFixture adds a stub golang.org/x/crypto module so fixtures can build a
+// ChaCha20-Poly1305 AEAD without a network dependency.
+func aeadFixture(source string) map[string]string {
+	return map[string]string{
+		"sample.go": source,
+		"sample_test.go": "package sample\n\nimport \"crypto/cipher\"\n\nfunc sealTest(aead cipher.AEAD) []byte { return aead.Seal(nil, make([]byte, 12), nil, nil) }\n",
+		"go.mod": "module example.com/security\n\ngo 1.25.0\n\nrequire golang.org/x/crypto v0.0.0\n\nreplace golang.org/x/crypto => ./x/crypto\n",
+		"x/crypto/go.mod": "module golang.org/x/crypto\n\ngo 1.25.0\n",
+		"x/crypto/chacha20poly1305/chacha.go": "package chacha20poly1305\n\nimport \"crypto/cipher\"\n\nconst NonceSize = 12\n\nfunc New(key []byte) (cipher.AEAD, error) { return nil, nil }\n",
 	}
 }
 
@@ -316,7 +423,7 @@ func TestCryptoMisuseMetadata(t *testing.T) {
 				"timing-unsafe-mac-compare",
 				[]rules.NodeKind{rules.NodeBinaryExpr, rules.NodeCallExpr},
 				rules.PresetSuspicious,
-				4,
+				5,
 			},
 			{
 				"timing-unsafe-secret-compare",
@@ -328,6 +435,12 @@ func TestCryptoMisuseMetadata(t *testing.T) {
 				"fixed-aead-nonce",
 				[]rules.NodeKind{rules.NodeCallExpr},
 				rules.PresetSuspicious,
+				4,
+			},
+			{
+				"fixed-aead-nonce-local",
+				[]rules.NodeKind{rules.NodeCallExpr},
+				rules.PresetRestriction,
 				4,
 			},
 		} {
@@ -348,6 +461,7 @@ func TestCryptoMisuseMetadata(t *testing.T) {
 			rules.NewTimingUnsafeMACCompareRule(),
 			rules.NewTimingUnsafeSecretCompareRule(),
 			rules.NewFixedAEADNonceRule(),
+			rules.NewFixedAEADNonceLocalRule(),
 		} {
 		typed, ok := rule.(rules.TypesRule)
 		if !ok {

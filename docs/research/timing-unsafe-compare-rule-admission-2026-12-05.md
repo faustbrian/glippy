@@ -39,9 +39,19 @@ The rule reports `==`, `!=`, `bytes.Equal`, `bytes.EqualFold`, or
 `strings.EqualFold` when an operand is the `Sum` of a hash created with
 `crypto/hmac.New` in the same function, directly or through local variables,
 `string` and `[]byte` conversions, and hex, base64, or base32
-`EncodeToString`. Near misses with fixtures: `hmac.Equal`,
+`EncodeToString`. It does not report a comparison with a constant or `nil`,
+or one where both operands are HMAC sums: double-HMAC verification, which
+re-MACs both values under a fresh key before comparing them, makes the
+comparison's timing independent of the secret. Near misses with fixtures: `hmac.Equal`,
 `subtle.ConstantTimeCompare`, plain SHA-256 digests and `sha256.New().Sum`,
-length comparisons, and test files.
+length comparisons, comparisons with `nil` and `""`, double-HMAC
+verification, and test files.
+
+A stored verifier, such as a MAC saved in a database row and later compared
+with a freshly computed one, is reported when the fresh one is an HMAC sum
+in the same function. That comparison still leaks timing to whoever
+supplies the input being MACed, so the report stands; a design that
+compares two values the attacker cannot influence can suppress it.
 
 ## `timing-unsafe-secret-compare` (restriction)
 
@@ -49,7 +59,9 @@ The rule reports the same comparisons when both operands are non-constant
 strings or byte slices and one is named like a secret: its variable, field,
 or method name contains the word token, secret, password, passwd, signature,
 hmac, mac, csrf, otp, or apikey (or api followed by key), with words split at
-camel case, digits, and underscores. Comparisons with a constant are
+camel case, digits, and underscores; the word `mac` also matches network
+names such as `macAddr`, which are reported and need a suppression.
+Comparisons with a constant are
 presence or type checks and are not reported, and neither are normalization
 checks that compare a value with a transformation of itself, such as
 `strings.TrimSpace(token) == token` or a decode and re-encode round trip

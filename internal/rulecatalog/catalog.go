@@ -158,6 +158,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewTimingUnsafeMACCompareRule(),
 		rules.NewTimingUnsafeSecretCompareRule(),
 		rules.NewFixedAEADNonceRule(),
+		rules.NewFixedAEADNonceLocalRule(),
 		rules.NewNonSliceSortRule(),
 		rules.NewNonStrictSortComparatorRule(),
 		rules.NewObsoleteTimerDrainRule(),
