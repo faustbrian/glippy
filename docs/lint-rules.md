@@ -15174,13 +15174,14 @@ None.
   containers, or other variables are not tracked.
 - Returning the rows, or passing them to a call whose effect summary does not prove a borrow, hands
   them off after the loop, and the receiver of the hand-off is expected to check Err.
-- For pgx rows whose reaching acquisition passes a constant query argument containing RETURNING,
-  when the loop can exit through a break that is not directly preceded by rows.Close(), an Err check
-  counts only after a direct rows.Close() on that path; pgx stores the error of an abandoned stream
-  in Close, so Err before Close can miss a failed write. A SELECT page abandoned early keeps the
-  earlier contract, because its unread rows carry no effect, and so do database/sql rows. RETURNING
-  is recognized by a word match on the constant query argument that does not yet skip comments or
-  string literals, so a non-constant query is not held to Close first.
+- For pgx rows whose last acquisition in source order before the loop passes a constant query
+  argument containing RETURNING, when the loop can exit through a break that is not directly
+  preceded by rows.Close(), an Err check counts only after a direct rows.Close() on that path; pgx
+  stores the error of an abandoned stream in Close, so Err before Close can miss a failed write. A
+  SELECT page abandoned early keeps the earlier contract, because its unread rows carry no effect,
+  and so do database/sql rows. RETURNING is recognized by a word match on the constant query
+  argument that does not yet skip comments or string literals, so a non-constant query is not held
+  to Close first.
 - A loop variable initialized from a borrowed parameter, as in for r := rows; r.Next(); {}, is
   treated as owned because the rule does not follow aliases; such a loop reports.
 - A direct assignment to the rows variable invalidates later checks against a replacement value;

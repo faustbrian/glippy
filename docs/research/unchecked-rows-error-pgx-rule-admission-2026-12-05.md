@@ -50,8 +50,9 @@ rows are only logged afterwards. Near misses cover
 `return rows.Err()`, an `Err` check in a condition, `pgx.CollectRows`,
 borrowed pgx and `database/sql` rows parameters in a function and a
 function literal, the `RETURNING` loop with `rows.Close()` before
-`Err` and a labeled break, a `RETURNING` loop whose breaks are each
-directly preceded by `rows.Close()`, a `SELECT` loop whose reaching
+`Err` and a labeled break, a `RETURNING` loop whose breaks, including labeled breaks
+from a `switch` case and a `select` case, are each directly preceded by
+`rows.Close()`, the pinned `if`/`else` acquisition miss, a `SELECT` loop whose reaching
 acquisition is not the later `RETURNING` query, inner breaks that leave only nested loops,
 a `SELECT` page and a non-constant query that break before `Err`, rows
 handed to a helper or returned after the loop, and a local type with
@@ -89,8 +90,8 @@ protocol messages and stores any error it meets, which a preceding `Err`
 call cannot see. For a data-modifying statement with `RETURNING`, that
 error means the write failed after the rows already read, so checking
 `Err` before `Close` can accept a failed write. For pgx rows whose
-reaching acquisition, the last one before the loop, passes a constant
-query argument containing `RETURNING`, when the loop can exit through a
+last acquisition in source order before the loop passes a constant query
+argument containing `RETURNING`, when the loop can exit through a
 `break` that targets it and is not directly preceded by a non-deferred
 `rows.Close()`, the rule counts an `Err` check only after a direct,
 non-deferred `rows.Close()` on the same path. The help text reads
@@ -100,7 +101,11 @@ non-deferred `rows.Close()` on the same path. The help text reads
 not skip comments or string literals. Rather than add another SQL
 tokenizer while `internal/sqlscan` from DEVELOP-6629 is in review, moving
 the match onto it is deferred to DEVELOP-6646, together with near misses
-for `returning` in a comment, a literal and a dollar-quoted body. A deferred `Close`
+for `returning` in a comment, a literal and a dollar-quoted body.
+Source order stands in for reaching definitions: when the rows are
+acquired in both branches of an `if`/`else`, only the later branch's
+query is read, so an `INSERT ... RETURNING` in the earlier branch is
+missed. That miss is pinned by a fixture and deferred to DEVELOP-6648. A deferred `Close`
 runs after the `return` evaluates `Err` and does not count. A `SELECT`
 page abandoned early is exempt: its unread rows have no effect. A
 non-constant query is not held to this rule because its kind is

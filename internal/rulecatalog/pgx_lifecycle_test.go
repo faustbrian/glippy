@@ -264,15 +264,39 @@ func closeBeforeBreak(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
 	if err != nil { return nil, err }
 	defer rows.Close()
 	var ids []int
+loop:
 	for rows.Next() {
 		if len(ids) == 1 { rows.Close(); break }
 		switch len(ids) {
 		case 2:
 			rows.Close()
-			break
+			break loop
+		}
+		select {
+		case <-ctx.Done():
+			rows.Close()
+			break loop
+		default:
 		}
 		ids = append(ids, 0)
 	}
+	return ids, rows.Err()
+}
+
+func branchAcquisitions(ctx context.Context, pool *pgxpool.Pool, insert bool) ([]int, error) {
+	var rows pgx.Rows
+	var err error
+	if insert {
+		rows, err = pool.Query(ctx, "INSERT INTO t (v) VALUES (1) RETURNING id")
+	} else {
+		rows, err = pool.Query(ctx, "SELECT id FROM t")
+	}
+	if err != nil { return nil, err }
+	defer rows.Close()
+	var ids []int
+	for rows.Next() { break }
+	// DEVELOP-6648: the INSERT branch reaches this loop too, but only the
+	// last acquisition in source order is read, so this is not reported.
 	return ids, rows.Err()
 }
 

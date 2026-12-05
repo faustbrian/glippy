@@ -278,8 +278,9 @@ func nodeClosesIterationObject(info *types.Info, node ast.Node, receiver types.O
 }
 
 // returningQueryResult reports whether the last acquisition of object in
-// body before the loop at position is a call whose query argument is a
-// constant containing a RETURNING clause.
+// source order before the loop at position is a call whose query argument
+// is a constant containing a RETURNING clause. Source order stands in for
+// reaching definitions; DEVELOP-6648 tracks the difference.
 func returningQueryResult(
 	info *types.Info,
 	body *ast.BlockStmt,
@@ -396,6 +397,8 @@ func closedBeforeBreak(
 	case *ast.BlockStmt:
 		statements = parent.List
 	case *ast.CaseClause:
+		statements = parent.Body
+	case *ast.CommClause:
 		statements = parent.Body
 	}
 	index := slices.Index(statements, branch)
