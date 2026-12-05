@@ -418,6 +418,8 @@ import "fmt"
 
 type label string
 
+func use(string) {}
+
 func run(text string) int {
 	switch text {
 	case fmt.Sprintf("a"), "a":
@@ -428,6 +430,10 @@ func run(text string) int {
 	_ = fmt.Sprintf("sub")[1:9]
 	_ = label(fmt.Sprintf("named"))
 	_ = fmt.Sprintf("left") + text
+	switch text {
+	case fmt.Sprintf("x" + "y"), "xy":
+	}
+	use(fmt.Sprintf("p" + "q"))
 	assigned := fmt.Sprintf("assigned")
 	_ = []string{assigned, fmt.Sprintf("element")}
 	return keys[text] + len(fmt.Sprintf("ab"))
@@ -444,6 +450,8 @@ func run(text string) int {
 		{call: `fmt.Sprintf("sub")`},
 		{call: `fmt.Sprintf("named")`},
 		{call: `fmt.Sprintf("left")`},
+		{call: `fmt.Sprintf("x" + "y")`},
+		{call: `fmt.Sprintf("p" + "q")`, fixed: true},
 		{call: `fmt.Sprintf("assigned")`, fixed: true},
 		{call: `fmt.Sprintf("element")`, fixed: true},
 		{call: `fmt.Sprintf("ab")`},
@@ -468,12 +476,32 @@ func run(text string) int {
 	applied := applyAllSuggestedFixes(t, result)
 	if !strings.Contains(applied, `assigned := "assigned"`) ||
 		!strings.Contains(applied, `[]string{assigned, "element"}`) ||
+		!strings.Contains(applied, `use("p" + "q")`) ||
 		!strings.Contains(applied, `case fmt.Sprintf("a"), "a":`) {
 		t.Fatalf("unnecessary-format fixed source = %q", applied)
 	}
 	second := runOnePedanticRule(t, "unnecessary-format", applied)
-	if len(second.Files) != 1 || len(second.Files[0].Diagnostics) != 7 {
+	if len(second.Files) != 1 || len(second.Files[0].Diagnostics) != 8 {
 		t.Fatalf("fixed unnecessary-format result = %#v", second)
+	}
+}
+
+func TestUnnecessaryFormatReportsDotImportedSprintfWithoutFix(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import . "fmt"
+
+func run() string {
+	return Sprintf("ready")
+}
+`
+	result := runOnePedanticRule(t, "unnecessary-format", input)
+	if len(result.Files[0].Diagnostics) != 1 ||
+		len(result.Files[0].Diagnostics[0].Fixes) != 0 ||
+		len(result.Files[0].Diagnostics[0].WithheldFixes) != 0 {
+		t.Fatalf("unnecessary-format dot import result = %#v", result)
 	}
 }
 

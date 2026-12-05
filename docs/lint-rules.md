@@ -15574,6 +15574,8 @@ None.
   value, an argument to a function call other than a built-in or a conversion, or a composite
   literal element value. Elsewhere, such as a switch case, a map key, an indexed operand, or an
   argument to len, the call is reported without a fix.
+- A call through a dot import of fmt is reported without a fix, because the fix coordinator does not
+  remove a dot import the fix could leave unused.
 - When the accepted fix makes its qualified fmt import unused, the fix coordinator removes only that
   fix-owned import; unrelated import organization remains out of scope.
 

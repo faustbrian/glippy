@@ -953,6 +953,7 @@ func (unnecessaryFormatRule) Metadata() Metadata {
 			"Calls with arguments, dynamic formats, and percent escapes are excluded.",
 			"The suggestion is withheld when replacing the call would remove a comment.",
 			"The format is a constant while the call is not, so the suggestion is offered only where a constant string behaves like the call's result: an assigned or declared value, a return result, a send value, an argument to a function call other than a built-in or a conversion, or a composite literal element value. Elsewhere, such as a switch case, a map key, an indexed operand, or an argument to len, the call is reported without a fix.",
+			"A call through a dot import of fmt is reported without a fix, because the fix coordinator does not remove a dot import the fix could leave unused.",
 			"When the accepted fix makes its qualified fmt import unused, the fix coordinator removes only that fix-owned import; unrelated import organization remains out of scope.",
 		},
 		Examples: []Example{
@@ -992,7 +993,7 @@ func (unnecessaryFormatRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		Range: range_,
 		Help: "use the constant format operand directly",
 	}
-	if !constantStringFixable(ctx, call) {
+	if dotImportedCall(call.Fun) || !constantStringFixable(ctx, call) {
 		return []Finding{finding}, nil
 	}
 	operandRange, err := ctx.Range(call.Args[0])
