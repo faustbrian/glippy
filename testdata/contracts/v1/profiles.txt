@@ -226,6 +226,7 @@ rule discarded-error: warn (profile strict)
   option include-tests=false
 rule discarded-pure-result: warn (profile strict)
 rule double-negation: warn (profile strict)
+rule duplicate-build-constraint: warn (profile strict)
 rule duplicate-condition: warn (profile strict)
 rule duration-unit-suffix: warn (profile strict)
 rule elaborate-sleep: warn (profile strict)
@@ -393,8 +394,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/183
-type errors: enabled rules eligible=5/183
+generated files: readable; writes refused; enabled rules eligible=0/184
+type errors: enabled rules eligible=5/184
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -445,6 +446,7 @@ rule discarded-error: warn (profile pedantic)
   option include-tests=false
 rule discarded-pure-result: warn (profile pedantic)
 rule double-negation: warn (profile pedantic)
+rule duplicate-build-constraint: warn (profile pedantic)
 rule duplicate-condition: warn (profile pedantic)
 rule duplicated-sentinel-error: warn (profile pedantic)
 rule duration-unit-suffix: warn (profile pedantic)
@@ -638,8 +640,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/211
-type errors: enabled rules eligible=5/211
+generated files: readable; writes refused; enabled rules eligible=0/212
+type errors: enabled rules eligible=5/212
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

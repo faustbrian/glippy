@@ -53,6 +53,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDirectPanicRule(),
 		rules.NewDiscardedErrorRule(),
 		rules.NewDiscardedPureResultRule(),
+		rules.NewDuplicateBuildConstraintRule(),
 		rules.NewDuplicatedSentinelErrorRule(),
 		rules.NewEmptyBranchRule(),
 		rules.NewEmptyDeprecationNoticeRule(),

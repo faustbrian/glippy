@@ -540,6 +540,7 @@ functions with a `*testing.T` or `*testing.B` parameter. Each is ported in
 this order, with fixtures adapted from Staticcheck's own tests.
 DEVELOP-6525 extends the queue with the remaining ST1015, ST1017, ST1021
 and ST1023, and records SA3000 as not applicable.
+It also admits SA4019 and covers SA9009 in `invalid-directive`.
 
 | Check | Candidate | Group | Status |
 | --- | --- | --- | --- |
@@ -576,6 +577,8 @@ and ST1023, and records SA3000 as not applicable.
 | SA2001 | `empty-critical-section` | suspicious | admitted, see [record](research/empty-critical-section-rule-admission-2026-12-05.md) |
 | SA5002 | `empty-spin-loop` | suspicious | admitted, see [record](research/empty-spin-loop-rule-admission-2026-12-05.md) |
 | SA4029 | `ineffective-sort-conversion` | suspicious | admitted, see [record](research/ineffective-sort-conversion-rule-admission-2026-12-05.md) |
+| SA4019 | `duplicate-build-constraint` | suspicious | admitted, see [record](research/duplicate-build-constraint-rule-admission-2026-12-05.md) |
+| SA9009 | `invalid-directive`, key `ineffectual-directive` | correctness | covered, see [record](research/ineffectual-directive-admission-2026-12-05.md) |
 
 ## Admission Evidence
 
