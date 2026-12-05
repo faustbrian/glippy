@@ -86,9 +86,19 @@ correctly not reported.
 
 ## Preset
 
-`suspicious`. The shape is a real race whenever nothing upstream
-serializes it, but callers that serialize the work are invisible to a
-function-local rule.
+`suspicious`, because the reported shape is probably wrong even where
+the corpus hit is safe today. An `INSERT` without `ON CONFLICT` that runs
+after a no-rows `SELECT` is race-free only while every caller serializes
+the work. That guarantee lives outside the function, is not visible at
+the call site, and breaks silently when a new caller, a retry or a
+redelivered message reaches the function without the lock or
+serializable transaction. The one corpus hit, location's
+`persistVersionWithHash`, is safe only because both of its current
+callers use `runSerializable` with a `FOR UPDATE` lock. The fix is cheap
+and local: `INSERT ... ON CONFLICT DO NOTHING` with a `RETURNING` or a
+follow-up `SELECT` makes the function correct whoever calls it, and the
+table already has the unique constraint that `ON CONFLICT` needs. A
+suppression documents a deliberate reliance on the caller.
 
 ## Compatibility
 
