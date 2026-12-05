@@ -1,0 +1,360 @@
+package rulecatalog_test
+
+import (
+	"context"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+func TestTLSInsecureSkipVerifyReportsConstantTrue(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"crypto/tls"
+	"net/http"
+)
+
+type wrapper struct{ tls *tls.Config }
+
+func literal() *tls.Config {
+	return &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}
+}
+
+func value() tls.Config {
+	return tls.Config{InsecureSkipVerify: !false}
+}
+
+func transport() *http.Transport {
+	return &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+}
+
+func assigned(w *wrapper) {
+	w.tls = &tls.Config{}
+	w.tls.InsecureSkipVerify = true
+}
+
+func nilVerifier() *tls.Config {
+	return &tls.Config{InsecureSkipVerify: true, VerifyConnection: nil}
+}
+
+func declared() tls.Config {
+	var config tls.Config
+	config.InsecureSkipVerify, config.ServerName = true, "example.com"
+	return config
+}
+`
+	result := runSecurityRule(
+		t,
+		"tls-insecure-skip-verify",
+		map[string]string{"sample.go": input},
+	)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"tls-insecure-skip-verify",
+		"insecure-skip-verify",
+		[]string{
+			"InsecureSkipVerify: true",
+			"InsecureSkipVerify: !false",
+			"InsecureSkipVerify: true",
+			"w.tls.InsecureSkipVerify = true",
+			"InsecureSkipVerify: true",
+			"config.InsecureSkipVerify, config.ServerName = true, \"example.com\"",
+		},
+	)
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message !=
+			"TLS certificate verification is switched off, so any certificate is accepted" ||
+			diagnostic.Help !=
+				"trust the server's certificate authority through RootCAs, or verify the peer in VerifyConnection" ||
+			len(diagnostic.Fixes) != 0 {
+			t.Fatalf("tls-insecure-skip-verify diagnostic = %#v", diagnostic)
+		}
+	}
+}
+
+func TestTLSInsecureSkipVerifyIgnoresNearMisses(t *testing.T) {
+	t.Parallel()
+
+	result := runSecurityRule(
+		t,
+		"tls-insecure-skip-verify",
+		map[string]string{
+			"sample.go": `package sample
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+)
+
+type options struct{ InsecureSkipVerify bool }
+
+func configured(insecure bool) *tls.Config {
+	return &tls.Config{InsecureSkipVerify: insecure}
+}
+
+func explicitFalse() *tls.Config {
+	return &tls.Config{InsecureSkipVerify: false}
+}
+
+func customVerification(check func(tls.ConnectionState) error) *tls.Config {
+	return &tls.Config{InsecureSkipVerify: true, VerifyConnection: check}
+}
+
+func peerVerification() *tls.Config {
+	return &tls.Config{
+		InsecureSkipVerify: true,
+		VerifyPeerCertificate: func([][]byte, [][]*x509.Certificate) error { return nil },
+	}
+}
+
+func assignedWithVerification(check func(tls.ConnectionState) error) *tls.Config {
+	config := &tls.Config{}
+	config.InsecureSkipVerify = true
+	config.VerifyConnection = check
+	return config
+}
+
+func otherType() options {
+	value := options{InsecureSkipVerify: true}
+	value.InsecureSkipVerify = true
+	return value
+}
+
+`,
+			"sample_test.go": `package sample
+
+import (
+	"crypto/tls"
+	"testing"
+)
+
+func TestServer(t *testing.T) {
+	_ = &tls.Config{InsecureSkipVerify: true}
+}
+`,
+		},
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf(
+				"tls-insecure-skip-verify near misses in %s = %#v",
+				file.Path,
+				file.Diagnostics,
+			)
+		}
+	}
+}
+
+func TestWorldWritableChmodReportsOthersWriteBit(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"io/fs"
+	operating "os"
+)
+
+const shared = 0o666
+
+func change(path string, file *operating.File, root *operating.Root) {
+	_ = operating.Chmod(path, 0o777)
+	_ = operating.Chmod(path, shared)
+	_ = file.Chmod(0o602)
+	_ = root.Chmod("name", fs.FileMode(0o1777))
+	_ = operating.Chmod(path, 0o750|0o002)
+}
+`
+	result := runSecurityRule(t, "world-writable-chmod", map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"world-writable-chmod",
+		"world-writable-mode",
+		[]string{"0o777", "shared", "0o602", "fs.FileMode(0o1777)", "0o750|0o002"},
+	)
+	want := []string{
+		"mode 0o777 lets every user write to the file",
+		"mode 0o666 lets every user write to the file",
+		"mode 0o602 lets every user write to the file",
+		"mode 0o1777 lets every user write to the file",
+		"mode 0o752 lets every user write to the file",
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message != want[index] ||
+			diagnostic.Help !=
+				"drop the others-write bit, for example 0o644 for a file or 0o755 for a directory" {
+			t.Fatalf("world-writable-chmod diagnostic %d = %#v", index, diagnostic)
+		}
+	}
+}
+
+func TestWorldWritableChmodIgnoresNearMisses(t *testing.T) {
+	t.Parallel()
+
+	result := runSecurityRule(
+		t,
+		"world-writable-chmod",
+		map[string]string{
+			"sample.go": `package sample
+
+import "os"
+
+type store struct{}
+
+func (store) Chmod(path string, mode os.FileMode) error { return nil }
+
+func change(path string, mode os.FileMode, info os.FileInfo) {
+	_ = os.Chmod(path, 0o644)
+	_ = os.Chmod(path, 0o770)
+	_ = os.Chmod(path, mode)
+	_ = os.Chmod(path, info.Mode().Perm()&^0o222)
+	_ = os.Chmod(path, os.ModeSticky|0o777)
+	_ = os.WriteFile(path, nil, 0o666)
+	_ = os.MkdirAll(path, 0o777)
+	_, _ = os.OpenFile(path, os.O_CREATE, 0o666)
+	_ = store{}.Chmod(path, 0o777)
+}
+`,
+		},
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("world-writable-chmod near misses = %#v", file.Diagnostics)
+		}
+	}
+}
+
+func TestSecurityRulesHonorSuppressionsAndGeneratedFiles(t *testing.T) {
+	t.Parallel()
+
+	result := runSecurityRule(
+		t,
+		"tls-insecure-skip-verify",
+		map[string]string{
+			"suppressed.go": "package sample\n\nimport \"crypto/tls\"\n\nfunc suppressed() *tls.Config {\n\t//glippy:ignore tls-insecure-skip-verify -- the caller opted in\n\treturn &tls.Config{InsecureSkipVerify: true}\n}\n",
+			"generated.go": "// Code generated by tool; DO NOT EDIT.\n\npackage sample\n\nimport \"crypto/tls\"\n\nfunc generated() *tls.Config { return &tls.Config{InsecureSkipVerify: true} }\n",
+		},
+	)
+	suppressed := 0
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("suppressed or generated result = %#v", result)
+		}
+		suppressed += len(file.Suppressed)
+	}
+	if suppressed != 1 {
+		t.Fatalf("suppressed = %d, result = %#v", suppressed, result)
+	}
+}
+
+func TestSecurityRuleMetadata(t *testing.T) {
+	t.Parallel()
+
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range
+		[]struct {
+			id string
+			interests []rules.NodeKind
+			limitations int
+		}{
+			{
+				"tls-insecure-skip-verify",
+				[]rules.NodeKind{rules.NodeCompositeLit, rules.NodeAssignStmt},
+				4,
+			},
+			{"world-writable-chmod", []rules.NodeKind{rules.NodeCallExpr}, 3},
+		} {
+		metadata, found := registry.Metadata(test.id)
+		if !found ||
+			metadata.DefaultSeverity != rules.SeverityWarn ||
+			!reflect.DeepEqual(
+				metadata.Presets,
+				[]rules.Preset{rules.PresetSuspicious},
+			) ||
+			metadata.MinimumGoVersion != "1.25" ||
+			metadata.Requirement != rules.RequireTypes ||
+			!reflect.DeepEqual(metadata.NodeInterests, test.interests) ||
+			!reflect.DeepEqual(
+				metadata.Categories,
+				[]rules.Category{rules.CategorySafety, rules.CategorySuspicious},
+			) ||
+			metadata.RunOnGenerated ||
+			metadata.RunDespiteTypeErrors ||
+			len(metadata.Fixes) != 0 ||
+			len(metadata.KnownLimitations) != test.limitations {
+			t.Fatalf("%s metadata = %#v, found = %v", test.id, metadata, found)
+		}
+	}
+}
+
+func TestSecurityRulesRejectMissingInputs(t *testing.T) {
+	t.Parallel()
+
+	for _, rule := range
+		[]rules.Rule{
+			rules.NewTLSInsecureSkipVerifyRule(),
+			rules.NewWorldWritableChmodRule(),
+		} {
+		typed, ok := rule.(rules.TypesRule)
+		if !ok {
+			t.Fatalf("%s is not a types rule", rule.Metadata().ID)
+		}
+		if _, err := typed.RunTypes(nil, nil); err == nil {
+			t.Fatalf("%s accepted a missing context", rule.Metadata().ID)
+		}
+	}
+}
+
+func runSecurityRule(t *testing.T, ruleID string, files map[string]string) analysis.PackageResult {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/security\n\ngo 1.25.0\n")
+	for name, content := range files {
+		writeFixture(t, filepath.Join(root, name), content)
+	}
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.LoadDiagnostics) != 0 || len(result.SourceProblems) != 0 {
+		t.Fatalf(
+			"%s package load = diagnostics %#v, source problems %#v",
+			ruleID,
+			result.LoadDiagnostics,
+			result.SourceProblems,
+		)
+	}
+	return result
+}

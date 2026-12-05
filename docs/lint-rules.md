@@ -256,6 +256,7 @@ the documented compatibility policy.
 - [time-until](#time-until)
 - [timer-channel-len](#timer-channel-len)
 - [timer-reset-result](#timer-reset-result)
+- [tls-insecure-skip-verify](#tls-insecure-skip-verify)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
 - [too-many-results](#too-many-results)
@@ -283,6 +284,7 @@ the documented compatibility policy.
 - [unused-result](#unused-result)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
+- [world-writable-chmod](#world-writable-chmod)
 - [write-only-state](#write-only-state)
 - [writer-modifies-buffer](#writer-modifies-buffer)
 - [writer-not-finalized](#writer-not-finalized)
@@ -14672,6 +14674,59 @@ if !timer.Reset(delay) {
 timer.Reset(delay)
 ```
 
+## tls-insecure-skip-verify
+
+detects tls.Config values that switch off certificate verification
+
+Setting InsecureSkipVerify to true makes a TLS client accept any certificate for any host, so anyone
+on the network path can read and change the traffic. Trust a private certificate authority through
+RootCAs instead, or keep InsecureSkipVerify and verify the peer yourself in VerifyConnection or
+VerifyPeerCertificate. gosec reports the same setting as G402.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the constant true is reported; a value read from configuration or a flag is a deliberate
+  choice and is not reported.
+- A tls.Config literal that also sets VerifyConnection or VerifyPeerCertificate is not reported, nor
+  an assignment when the same function also assigns one of them on the same variable.
+- Test files are not reported, because tests commonly talk to httptest servers with self-signed
+  certificates.
+- Generated files and packages with type errors are excluded.
+
+### Example: Trust the private certificate authority
+
+**Incorrect**
+
+```go
+config := &tls.Config{InsecureSkipVerify: true}
+```
+
+**Correct**
+
+```go
+config := &tls.Config{RootCAs: pool}
+```
+
 ## too-many-lines
 
 detects functions with too many logical source lines
@@ -16329,6 +16384,59 @@ group.Done()
 var group sync.WaitGroup
 group.Add(1)
 group.Done()
+```
+
+## world-writable-chmod
+
+detects permission changes that make a file writable by every user
+
+Chmod sets permission bits exactly, without the process umask, so a mode with the others-write bit
+(0o002) lets every local user and every process in a shared container change or replace the file.
+Drop the bit, or create the file with the mode you need. File creation calls such as os.WriteFile,
+os.OpenFile, and os.MkdirAll are not reported: their mode passes through the umask, and 0o666 or
+0o777 there is the Go convention for letting the umask decide. gosec reports permissive modes as
+G302.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only os.Chmod, (*os.File).Chmod, and (*os.Root).Chmod with a constant mode are reported; a mode
+  computed at run time is not.
+- A mode with os.ModeSticky set, as for a shared scratch directory, is not reported. The octal
+  0o1000 bit is not os.ModeSticky and os.Chmod ignores it, so 0o1777 is reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Leave out the others-write bit
+
+**Incorrect**
+
+```go
+err := os.Chmod(path, 0o666)
+```
+
+**Correct**
+
+```go
+err := os.Chmod(path, 0o644)
 ```
 
 ## write-only-state

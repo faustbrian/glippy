@@ -150,6 +150,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewNilErrorWrapRule(),
 		rules.NewNetIPBytesEqualRule(),
 		rules.NewNonOctalFileModeRule(),
+		rules.NewTLSInsecureSkipVerifyRule(),
+		rules.NewWorldWritableChmodRule(),
 		rules.NewNonSliceSortRule(),
 		rules.NewNonStrictSortComparatorRule(),
 		rules.NewObsoleteTimerDrainRule(),

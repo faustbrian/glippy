@@ -245,6 +245,7 @@ time-since	default=warn	presets=pedantic	tier=types	fixes=suggestion
 time-until	default=warn	presets=pedantic	tier=types	fixes=suggestion
 timer-channel-len	default=warn	presets=suspicious	tier=types	fixes=none
 timer-reset-result	default=warn	presets=suspicious	tier=ssa	fixes=none
+tls-insecure-skip-verify	default=warn	presets=suspicious	tier=types	fixes=none
 too-many-lines	default=warn	presets=complexity	tier=syntax	fixes=none
 too-many-parameters	default=warn	presets=complexity	tier=syntax	fixes=none
 too-many-results	default=warn	presets=complexity	tier=syntax	fixes=none
@@ -272,6 +273,7 @@ unused-interface-or-generic	default=warn	presets=restriction	tier=types	fixes=no
 unused-result	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-misuse	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-negative-counter	default=warn	presets=correctness	tier=control-flow	fixes=none
+world-writable-chmod	default=warn	presets=suspicious	tier=types	fixes=none
 write-only-state	default=warn	presets=restriction	tier=types	fixes=none
 writer-modifies-buffer	default=warn	presets=suspicious	tier=ssa	fixes=none
 writer-not-finalized	default=warn	presets=correctness	tier=control-flow	fixes=none
