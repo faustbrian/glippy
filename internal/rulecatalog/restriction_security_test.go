@@ -1,0 +1,171 @@
+package rulecatalog_test
+
+import (
+	"testing"
+)
+
+func TestMathRandUseReportsEveryCall(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	legacy "math/rand"
+	"math/rand/v2"
+	"time"
+)
+
+func spread(generator *rand.Rand) time.Duration {
+	_ = legacy.Intn(10)
+	_ = rand.N(time.Second)
+	_ = generator.Float64()
+	source := rand.NewPCG(1, 2)
+	_ = source
+	return time.Duration(rand.Int64N(int64(time.Second)))
+}
+`
+	result := runSecurityRule(t, "math-rand-use", map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"math-rand-use",
+		"math-rand-use",
+		[]string{
+			"legacy.Intn",
+			"rand.N",
+			"generator.Float64",
+			"rand.NewPCG",
+			"rand.Int64N",
+		},
+	)
+	want := []string{
+		"math/rand",
+		"math/rand/v2",
+		"math/rand/v2",
+		"math/rand/v2",
+		"math/rand/v2",
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message != want[index] + " produces predictable numbers" ||
+			diagnostic.Help !=
+				"use crypto/rand, or suppress with the reason the numbers may be predictable" {
+			t.Fatalf("math-rand-use diagnostic %d = %#v", index, diagnostic)
+		}
+	}
+}
+
+func TestMathRandUseIgnoresCryptoRandAndTests(t *testing.T) {
+	t.Parallel()
+
+	result := runSecurityRule(
+		t,
+		"math-rand-use",
+		map[string]string{
+			"sample.go": `package sample
+
+import (
+	crypto "crypto/rand"
+	"math/rand/v2"
+)
+
+func token(generator *rand.Rand) string {
+	method := generator.IntN
+	_ = method
+	return crypto.Text()
+}
+`,
+			"sample_test.go": "package sample\n\nimport (\n\t\"math/rand/v2\"\n\t\"testing\"\n)\n\nfunc TestShuffle(t *testing.T) { _ = rand.IntN(3) }\n",
+		},
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("math-rand-use near misses = %#v", file.Diagnostics)
+		}
+	}
+}
+
+func TestSQLStringBuildingReportsEveryStringSplice(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type store struct{ Schema, Table, Column, Name string }
+
+func queries(ctx context.Context, conn *pgx.Conn, s store, limit int) {
+	_, _ = conn.Query(ctx, "SELECT id FROM "+s.Schema+".orders WHERE id = $1", 1)
+	_, _ = conn.Exec(ctx, fmt.Sprintf("DROP TABLE %s", s.Table))
+	_, _ = conn.Exec(ctx, fmt.Sprintf("CREATE SCHEMA %[1]s; CREATE TABLE %[1]s.t ()", s.Column))
+	_, _ = conn.Query(ctx, "SELECT id FROM t WHERE name = '"+s.Name+"' LIMIT "+strconv.Itoa(limit))
+	_, _ = conn.Query(ctx, fmt.Sprintf("SELECT id FROM t LIMIT %d", limit))
+	_, _ = conn.Exec(ctx, "DROP TABLE "+pgx.Identifier{"t"}.Sanitize())
+}
+`
+	result := runSQLValueInterpolationRule(
+		t,
+		"sql-string-building",
+		map[string]string{"sample.go": input},
+	)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-string-building",
+		"sql-string-building",
+		[]string{
+			"s.Schema",
+			"s.Table",
+			"fmt.Sprintf(\"CREATE SCHEMA %[1]s; CREATE TABLE %[1]s.t ()\", s.Column)",
+			"s.Name",
+		},
+	)
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message != "the SQL text includes a non-constant string" ||
+			diagnostic.Help !=
+				"pass values as query parameters and keep the SQL constant, or suppress with how the string is checked" {
+			t.Fatalf("sql-string-building diagnostic = %#v", diagnostic)
+		}
+	}
+}
+
+func TestSQLStringBuildingIgnoresConstantSQLAndTests(t *testing.T) {
+	t.Parallel()
+
+	result := runSQLValueInterpolationRule(
+		t,
+		"sql-string-building",
+		map[string]string{
+			"sample.go": `package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+const table = "orders"
+
+func queries(ctx context.Context, conn *pgx.Conn, name string) {
+	_, _ = conn.Query(ctx, "SELECT id FROM "+table+" WHERE name = $1", name)
+	query := "SELECT id FROM t"
+	query += " WHERE name = $1"
+	_, _ = conn.Query(ctx, query, name)
+}
+`,
+			"sample_test.go": "package sample\n\nimport (\n\t\"context\"\n\n\t\"github.com/jackc/pgx/v5\"\n)\n\nfunc drop(ctx context.Context, conn *pgx.Conn, table string) {\n\t_, _ = conn.Exec(ctx, \"DROP TABLE \"+table)\n}\n",
+		},
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("sql-string-building near misses = %#v", file.Diagnostics)
+		}
+	}
+}

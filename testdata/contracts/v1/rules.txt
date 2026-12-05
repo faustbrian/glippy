@@ -148,6 +148,7 @@ manual-trim	default=warn	presets=style	tier=types	fixes=safe
 map-key-conversion-not-inlined	default=warn	presets=performance	tier=ssa	fixes=none
 marshal-without-exported-fields	default=warn	presets=suspicious	tier=types	fixes=none
 math-rand-token	default=warn	presets=suspicious	tier=types	fixes=none
+math-rand-use	default=warn	presets=restriction	tier=types	fixes=none
 messaging/outbox-only	default=warn	presets=policy	tier=types	fixes=none
 mismatched-bit-width	default=warn	presets=suspicious	tier=types	fixes=none
 missing-enum-map-key	default=warn	presets=restriction	tier=types	fixes=none
@@ -223,6 +224,7 @@ sort-wrapper-call	default=warn	presets=style	tier=types	fixes=safe
 split-declaration-assignment	default=warn	presets=style	tier=types	fixes=safe
 sprint-of-literal	default=warn	presets=style	tier=types	fixes=safe
 sprintf-of-stringer	default=warn	presets=style	tier=types	fixes=suggestion
+sql-string-building	default=warn	presets=restriction	tier=types	fixes=none
 sql-transaction-not-completed	default=warn	presets=correctness	tier=control-flow	fixes=none
 sql-transaction-used-after-completion	default=warn	presets=correctness	tier=control-flow	fixes=none
 sql-value-interpolation	default=warn	presets=suspicious	tier=types	fixes=none

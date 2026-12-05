@@ -41,7 +41,9 @@ func (mathRandUseRule) Metadata() Metadata {
 func (mathRandUseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	call, ok := node.(*ast.CallExpr)
 	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("math-rand-use requires a call expression and type information")
+		return nil, fmt.Errorf(
+			"math-rand-use requires a call expression and type information",
+		)
 	}
 	if isTestSourceFile(ctx) {
 		return nil, nil
@@ -58,12 +60,14 @@ func (mathRandUseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, er
 	if err != nil {
 		return nil, err
 	}
-	return []Finding{{
-		MessageKey: "math-rand-use",
-		Message: path + " produces predictable numbers",
-		Range: range_,
-		Help: "use crypto/rand, or suppress with the reason the numbers may be predictable",
-	}}, nil
+	return []Finding{
+		{
+			MessageKey: "math-rand-use",
+			Message: path + " produces predictable numbers",
+			Range: range_,
+			Help: "use crypto/rand, or suppress with the reason the numbers may be predictable",
+		},
+	}, nil
 }
 
 type sqlStringBuildingRule struct{}
@@ -81,7 +85,7 @@ func (sqlStringBuildingRule) Metadata() Metadata {
 		"Building SQL with + or fmt.Sprintf from non-constant strings makes the statement depend on how those strings were checked. This restriction rule reports every such splice, identifiers included, so that a codebase can require constant SQL or a reviewed suppression for each dynamic table, schema, or column name, as gosec does with G201 and G202. The suspicious rule sql-value-interpolation reports the narrow case of a value spliced where a query parameter belongs.",
 		[]NodeKind{NodeCallExpr},
 		[]string{
-			"The same queries and builders as sql-value-interpolation are recognized: database/sql, pgx v5, pgxpool, and pgx Batch.Queue, followed through +, fmt.Sprintf, and local variables.",
+			"The same queries and builders as sql-value-interpolation are recognized: database/sql, pgx v5, pgxpool, and pgx Batch.Queue, followed through +, fmt.Sprintf, and local variables. A query that is entirely a parameter, a field, or the result of a helper function is reported as one non-constant string.",
 			"Operands that are not strings, numeric verbs, strconv results, pgx Identifier.Sanitize results, and lib/pq QuoteLiteral and QuoteIdentifier results are not reported.",
 			"A schema or table name validated when a store is built is reported and needs a suppression with the reason.",
 			"Test files are not reported.",
@@ -100,7 +104,9 @@ func (sqlStringBuildingRule) Metadata() Metadata {
 func (sqlStringBuildingRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	call, ok := node.(*ast.CallExpr)
 	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("sql-string-building requires a call expression and type information")
+		return nil, fmt.Errorf(
+			"sql-string-building requires a call expression and type information",
+		)
 	}
 	if isTestSourceFile(ctx) {
 		return nil, nil
@@ -124,12 +130,15 @@ func (sqlStringBuildingRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		if err != nil {
 			return nil, err
 		}
-		findings = append(findings, Finding{
-			MessageKey: "sql-string-building",
-			Message: "a non-constant string is spliced into the SQL text",
-			Range: range_,
-			Help: "pass values as query parameters and keep the SQL constant, or suppress with how the string is checked",
-		})
+		findings = append(
+			findings,
+			Finding{
+				MessageKey: "sql-string-building",
+				Message: "the SQL text includes a non-constant string",
+				Range: range_,
+				Help: "pass values as query parameters and keep the SQL constant, or suppress with how the string is checked",
+			},
+		)
 	}
 	return findings, nil
 }

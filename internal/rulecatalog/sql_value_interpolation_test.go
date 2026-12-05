@@ -148,6 +148,15 @@ func closed(ctx context.Context, conn *pgx.Conn, column string) {
 
 func runSQLValueInterpolation(t *testing.T, files map[string]string) analysis.PackageResult {
 	t.Helper()
+	return runSQLValueInterpolationRule(t, "sql-value-interpolation", files)
+}
+
+func runSQLValueInterpolationRule(
+	t *testing.T,
+	ruleID string,
+	files map[string]string,
+) analysis.PackageResult {
+	t.Helper()
 	root := queryInLoopModule(t, files)
 	if err := os.WriteFile(
 		filepath.Join(root, "pgx", "batch_identifier.go"),
@@ -168,9 +177,7 @@ func runSQLValueInterpolation(t *testing.T, files map[string]string) analysis.Pa
 		registry,
 		analysis.RunOptions{
 			Presets: []rules.Preset{},
-			Overrides: map[string]rules.Severity{
-				"sql-value-interpolation": rules.SeverityWarn,
-			},
+			Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
 			SourceGoVersion: "go1.25",
 		},
 		analysis.PackageLoadOptions{
