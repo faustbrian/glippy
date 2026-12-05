@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/build/constraint"
 	"slices"
 	"strings"
 )
@@ -19,7 +20,7 @@ func (duplicateBuildConstraintRule) Metadata() Metadata {
 	return Metadata{
 		ID: "duplicate-build-constraint",
 		Summary: "detects legacy // +build lines that repeat an earlier line",
-		Documentation: "Every legacy // +build line in a file header must hold for the file to build, and the terms on one line are alternatives, so their order does not matter. A line with the same terms as an earlier line adds nothing; it usually comes from a merge or a copy that was meant to state a different constraint. Staticcheck SA4019 reports the same repetition.",
+		Documentation: "In a file without a //go:build line, every legacy // +build line in the header must hold for the file to build, and the terms on one line are alternatives, so their order does not matter; with a //go:build line, the // +build lines are stale copies that should agree with it. A line with the same terms as an earlier line adds nothing; it usually comes from a merge or a copy that was meant to state a different constraint. Staticcheck SA4019 reports the same repetition.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -28,7 +29,8 @@ func (duplicateBuildConstraintRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only // +build line comments before the package clause and its doc comment are compared; the go command ignores +build text in block comments, and a repeated //go:build line is a build error that invalid-build-constraint reports.",
-			"Lines are compared as sets of terms, so // +build linux,amd64 and // +build amd64,linux count as different, as in Staticcheck.",
+			"Lines are compared as sorted term lists, so // +build linux,amd64 and // +build amd64,linux, or // +build linux linux and // +build linux, count as different, as in Staticcheck.",
+			"A line is recognized as the go command recognizes it, with any whitespace around +build and a bare // +build that never builds; Staticcheck recognizes only // +build or //+build followed by a single space, so it misses repeats in the other forms.",
 			"Each repeating line is reported once, at that line, rather than once per pair as Staticcheck does.",
 			"No fix is offered because the repeated line may have been meant to state a different constraint.",
 		},
@@ -101,18 +103,14 @@ func (duplicateBuildConstraintRule) RunSyntax(ctx *Context, node ast.Node) ([]Fi
 	return findings, nil
 }
 
-// legacyBuildTerms returns the sorted terms of a // +build line comment.
+// legacyBuildTerms returns the sorted terms of a // +build line comment, as
+// the go command recognizes the line.
 func legacyBuildTerms(text string) ([]string, bool) {
-	body, ok := strings.CutPrefix(text, "//")
-	if !ok {
+	if !constraint.IsPlusBuild(text) {
 		return nil, false
 	}
-	body = strings.TrimPrefix(body, " ")
-	body, ok = strings.CutPrefix(body, "+build ")
-	if !ok {
-		return nil, false
-	}
-	terms := strings.Fields(body)
+	body := strings.TrimSpace(strings.TrimPrefix(text, "//"))
+	terms := strings.Fields(strings.TrimPrefix(body, "+build"))
 	slices.Sort(terms)
 	return terms, true
 }

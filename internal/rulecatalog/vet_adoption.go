@@ -61,6 +61,8 @@ func invalidDirectiveRule() (rules.Rule, error) {
 			KnownLimitations: []string{
 				"The upstream analyzer currently validates known //go:debug contracts and intentionally leaves unknown future directives alone.",
 				"A spaced directive is recognized only in a line comment that starts in the first column and continues with a lowercase directive name ended by whitespace or the end of the comment, so indented comments, block comments, and prose such as // go: is fast or a wrapped line // go:generate. are not reported; Staticcheck reports the wrapped line. Prose that wraps to start a line with a directive name and a space, such as // go:embed patterns, is reported.",
+				"An indented spaced directive, such as \t// go:embed static inside a var block, is not reported, as in Staticcheck, although the toolchain honors indented directives that have no space after //.",
+				"Spaced directives in generated files are not reported, because the rule skips generated files; Staticcheck SA9009 reports them.",
 				"The syntax-tier adapter checks discovered Go files independently; directives in non-Go package files are not yet inspected.",
 			},
 			Examples: []rules.Example{

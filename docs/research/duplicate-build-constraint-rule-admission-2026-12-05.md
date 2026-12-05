@@ -2,9 +2,9 @@
 
 ## Defect
 
-Every legacy `// +build` line in a file header must hold for the file to
-build, and the terms on one line are alternatives. A line whose terms repeat
-an earlier line adds nothing:
+In a file without a `//go:build` line, every legacy `// +build` line in the
+header must hold for the file to build, and the terms on one line are
+alternatives. A line whose terms repeat an earlier line adds nothing:
 
 ```go
 // +build linux darwin
@@ -15,7 +15,9 @@ package sample
 
 The repetition usually comes from a merge or a copy that was meant to state a
 different constraint, so the file may build in more configurations than its
-author intended. This ports Staticcheck's SA4019 for DEVELOP-6525.
+author intended. When the file also has a `//go:build` line, the go command
+follows that line and the `// +build` lines are stale copies, so a repeat
+there is noise that hides what the copies were meant to say. This ports Staticcheck's SA4019 for DEVELOP-6525.
 
 ## Existing Coverage
 
@@ -30,9 +32,12 @@ test data, which also carries a matching `//go:build` line. A repeated
 ## Contract
 
 The rule reads the line comments before the package clause and before the
-package doc comment, as Staticcheck's preamble does. A comment counts when it
-starts with `//`, then at most one space, then `+build ` and its terms. Two
-such lines repeat when their sorted term lists are equal. Each line that
+package doc comment, as Staticcheck's preamble does. A comment counts when
+the go command's `constraint.IsPlusBuild` accepts it: `//`, any whitespace,
+`+build`, and then whitespace and terms or nothing. Two such lines repeat
+when their sorted term lists are equal, so a repeated bare `// +build`, which
+never builds, is reported too. Staticcheck accepts only `//` and at most one
+space before `+build `, so it misses repeats such as `//\t+build linux`. Each line that
 repeats an earlier one is reported once, at that line, naming the earlier
 line. Staticcheck reports the file once per repeating pair; the trigger set is
 the same, only the count and position differ.
@@ -41,12 +46,14 @@ the same, only the count and position differ.
 
 These do not report, and each has a fixture: different terms, a subset such
 as `linux darwin` followed by `linux`, the comma forms `linux,amd64` and
-`amd64,linux`, which Staticcheck also treats as different, `+build` text in a
-block comment, which the go command ignores, `// +buildlinux` and a bare
+`amd64,linux`, and `linux linux` beside `linux`, which Staticcheck also treats
+as different, `+build` text in a
+block comment, which the go command ignores, `// +buildlinux`, a single bare
 `// +build`, a `//go:build` line next to one matching `// +build` line, a
 `// +build` line inside the package doc comment, and one after the package
 clause. The positive fixtures are Staticcheck's SA4019 test data, a line
-written as `//+build`, and repeats spread over separate comment groups.
+written as `//+build`, tab-separated forms, a repeated bare `// +build`, and
+repeats spread over separate comment groups.
 
 ## False-Positive Boundary
 

@@ -35,6 +35,22 @@ func TestInvalidDirectiveReportsInvalidGoDebugPackage(t *testing.T) {
 	input := "//go:debug panicnil=1\npackage sample\n\nfunc run() {}\n"
 	result := runAdoptionSyntaxRule(t, "invalid-directive", input)
 	assertSingleSyntaxDiagnostic(t, result, input, "invalid-directive", "//go:debug")
+	if diagnostic := result.Diagnostics[0];
+		diagnostic.MessageKey != "directive" ||
+			diagnostic.Help !=
+				"https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/directive" {
+		t.Fatalf("invalid-directive diagnostic = %#v", diagnostic)
+	}
+
+	both := "//go:debug panicnil=1\npackage sample\n\n// go:noinline\nfunc run() {}\n"
+	result = runAdoptionSyntaxRule(t, "invalid-directive", both)
+	keys := make([]string, 0, len(result.Diagnostics))
+	for _, diagnostic := range result.Diagnostics {
+		keys = append(keys, diagnostic.MessageKey)
+	}
+	if !reflect.DeepEqual(keys, []string{"directive", "ineffectual-directive"}) {
+		t.Fatalf("invalid-directive message keys = %#v", keys)
+	}
 }
 
 func TestInvalidDirectiveReportsSpacedDirectives(t *testing.T) {

@@ -60,6 +60,18 @@ package sample
 		!reflect.DeepEqual(got, want) {
 		t.Fatalf("duplicate-build-constraint ranges = %#v, want %#v", got, want)
 	}
+
+	// The go command also accepts tabs around +build and a bare line, which
+	// never builds; Staticcheck misses these repeats.
+	toolchain := "//\t+build linux\n// +build\tlinux\n// +build\n//\t+build\n\npackage sample\n"
+	result = runDuplicateBuildConstraint(t, "sample.go", toolchain)
+	if got, want := diagnosticNames(
+		toolchain,
+		result,
+	), []string{"// +build\tlinux", "//\t+build"};
+		!reflect.DeepEqual(got, want) {
+		t.Fatalf("duplicate-build-constraint ranges = %#v, want %#v", got, want)
+	}
 }
 
 func TestDuplicateBuildConstraintIgnoresDistinctAndNonConstraintLines(t *testing.T) {
@@ -70,6 +82,7 @@ func TestDuplicateBuildConstraintIgnoresDistinctAndNonConstraintLines(t *testing
 			"distinct": "// +build linux\n// +build amd64\n\npackage sample\n",
 			"comma order": "// +build linux,amd64\n// +build amd64,linux\n\npackage sample\n",
 			"subset": "// +build linux darwin\n// +build linux\n\npackage sample\n",
+			"repeated term": "// +build linux linux\n// +build linux\n\npackage sample\n",
 			"block comment": "// +build linux\n/* +build linux */\n\npackage sample\n",
 			"no space": "// +build linux\n// +buildlinux\n// +build\n\npackage sample\n",
 			"go build line": "//go:build linux\n// +build linux\n\npackage sample\n",

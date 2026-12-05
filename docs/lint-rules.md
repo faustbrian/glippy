@@ -3000,10 +3000,11 @@ if !ready {
 
 detects legacy // +build lines that repeat an earlier line
 
-Every legacy // +build line in a file header must hold for the file to build, and the terms on one
-line are alternatives, so their order does not matter. A line with the same terms as an earlier line
-adds nothing; it usually comes from a merge or a copy that was meant to state a different
-constraint. Staticcheck SA4019 reports the same repetition.
+In a file without a //go:build line, every legacy // +build line in the header must hold for the
+file to build, and the terms on one line are alternatives, so their order does not matter; with a
+//go:build line, the // +build lines are stale copies that should agree with it. A line with the
+same terms as an earlier line adds nothing; it usually comes from a merge or a copy that was meant
+to state a different constraint. Staticcheck SA4019 reports the same repetition.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -3030,8 +3031,11 @@ None.
 - Only // +build line comments before the package clause and its doc comment are compared; the go
   command ignores +build text in block comments, and a repeated //go:build line is a build error
   that invalid-build-constraint reports.
-- Lines are compared as sets of terms, so // +build linux,amd64 and // +build amd64,linux count as
-  different, as in Staticcheck.
+- Lines are compared as sorted term lists, so // +build linux,amd64 and // +build amd64,linux, or //
+  +build linux linux and // +build linux, count as different, as in Staticcheck.
+- A line is recognized as the go command recognizes it, with any whitespace around +build and a bare
+  // +build that never builds; Staticcheck recognizes only // +build or //+build followed by a
+  single space, so it misses repeats in the other forms.
 - Each repeating line is reported once, at that line, rather than once per pair as Staticcheck does.
 - No fix is offered because the repeated line may have been meant to state a different constraint.
 
@@ -6175,6 +6179,10 @@ None.
   indented comments, block comments, and prose such as // go: is fast or a wrapped line //
   go:generate. are not reported; Staticcheck reports the wrapped line. Prose that wraps to start a
   line with a directive name and a space, such as // go:embed patterns, is reported.
+- An indented spaced directive, such as // go:embed static inside a var block, is not reported, as
+  in Staticcheck, although the toolchain honors indented directives that have no space after //.
+- Spaced directives in generated files are not reported, because the rule skips generated files;
+  Staticcheck SA9009 reports them.
 - The syntax-tier adapter checks discovered Go files independently; directives in non-Go package
   files are not yet inspected.
 

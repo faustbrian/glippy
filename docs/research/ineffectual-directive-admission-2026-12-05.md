@@ -56,10 +56,16 @@ then a space, such as `// go:embed patterns are relative`, is reported.
 That shape is rare, a scan of the module cache found none outside test data,
 and a suppression or rewrapping clears it.
 
+An indented spaced directive, such as `\t// go:embed static` inside a `var`
+block, is not reported, as in Staticcheck, although the toolchain honors an
+indented directive written without the space.
+
 ## Tier, Generated Files, Versions, And Suppressions
 
 The report shares the `invalid-directive` adapter: syntax-tier, file-local,
 generated files skipped, Go 1.25 and later, and ordinary suppressions.
+Staticcheck reports spaced directives in generated files; Glippy does not,
+like every rule that skips generated files.
 
 ## Fix
 
