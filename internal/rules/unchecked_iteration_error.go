@@ -13,6 +13,9 @@ type iterationErrorSpec struct {
 	typeName string
 	iterationMethod string
 	errorMethod string
+	// exemptBorrowedParameters skips a receiver that is a parameter the
+	// function never closes; its owner checks the error.
+	exemptBorrowedParameters bool
 }
 
 type iterationErrorCandidate struct {
@@ -45,7 +48,9 @@ func runUncheckedIterationError(
 	for _, spec := range specs {
 		for _, candidate := range
 			iterationErrorCandidates(ctx.Body(), ctx.Graph(), ctx.Info(), spec) {
-			if !iterationErrorPathReturnsUnchecked(candidate, ctx.Info(), spec) {
+			if spec.exemptBorrowedParameters &&
+				borrowedIterationParameter(ctx, candidate.receiver) ||
+				!iterationErrorPathReturnsUnchecked(candidate, ctx.Info(), spec) {
 				continue
 			}
 			range_, err := ctx.Range(candidate.call)
@@ -113,18 +118,12 @@ func iterationMethodReceiver(
 		return nil, false
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil {
-		return nil, false
-	}
-	selection := info.Selections[selector]
-	if selection == nil || !namedReceiver(selection.Recv(), spec.packagePath, spec.typeName) {
-		return nil, false
-	}
-	function, _ := selection.Obj().(*types.Func)
+	function, _ := selectionObject(info.Selections[selector]).(*types.Func)
 	if function == nil ||
 		function.Pkg() == nil ||
 		function.Pkg().Path() != spec.packagePath ||
-		function.Name() != methodName {
+		function.Name() != methodName ||
+		!namedReceiver(declaredReceiver(function), spec.packagePath, spec.typeName) {
 		return nil, false
 	}
 	receiver := directObject(info, selector.X)
@@ -273,4 +272,33 @@ func nodeReassignsIterationObject(info *types.Info, node ast.Node, object types.
 		}
 	}
 	return false
+}
+
+// borrowedIterationParameter reports whether receiver is a parameter of the
+// analyzed function that the function never closes. Such a value is
+// borrowed: the owner that closes it is expected to check its error.
+func borrowedIterationParameter(ctx *ControlFlowContext, receiver types.Object) bool {
+	var parameters *ast.FieldList
+	switch function := ctx.Function().(type) {
+	case *ast.FuncDecl:
+		parameters = function.Type.Params
+	case *ast.FuncLit:
+		parameters = function.Type.Params
+	}
+	if parameters == nil ||
+		receiver.Pos() < parameters.Pos() ||
+		receiver.Pos() >= parameters.End() {
+		return false
+	}
+	closed := false
+	ast.Inspect(
+		ctx.Body(),
+		func(node ast.Node) bool {
+			call, _ := node.(*ast.CallExpr)
+			closed = closed ||
+				call != nil && closeCallUsesObject(ctx.Info(), call, receiver)
+			return !closed
+		},
+	)
+	return !closed
 }

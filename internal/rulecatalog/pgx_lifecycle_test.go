@@ -55,6 +55,12 @@ type Tx interface {
 	Query(context.Context, string, ...any) (Rows, error)
 }
 
+type TxBeginner interface {
+	Begin(context.Context) (Tx, error)
+}
+
+func BeginFunc(context.Context, TxBeginner, func(Tx) error) error { return nil }
+
 func CollectRows[T any](Rows, func(Rows) (T, error)) ([]T, error) { return nil, nil }
 `,
 	)
@@ -81,6 +87,10 @@ type Conn struct{}
 func (*Conn) Begin(context.Context) (pgx.Tx, error) { return nil, nil }
 func (*Conn) BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error) { return nil, nil }
 func (*Conn) Release() {}
+
+type Tx struct{}
+
+func (*Tx) Begin(context.Context) (pgx.Tx, error) { return nil, nil }
 `,
 	)
 	for name, content := range files {
@@ -162,6 +172,32 @@ func sqlUnchecked(rows *sql.Rows) {
 	for sqlRows := rows; sqlRows.Next(); {}
 }
 
+func ownedParameter(ownedRows pgx.Rows) {
+	defer ownedRows.Close()
+	for ownedRows.Next() {}
+}
+
+func borrowedRows(rows pgx.Rows) {
+	for rows.Next() {}
+}
+
+func borrowedSQLRows(rows *sql.Rows) {
+	for rows.Next() {}
+}
+
+var visit = func(rows pgx.Rows) {
+	for rows.Next() {}
+}
+
+type cursor struct{ pgx.Rows }
+
+func promotedNext(ctx context.Context, pool *pgxpool.Pool) {
+	rows, _ := pool.Query(ctx, "SELECT 1")
+	wrappedRows := cursor{rows}
+	defer wrappedRows.Close()
+	for wrappedRows.Next() {}
+}
+
 func checked(ctx context.Context, pool *pgxpool.Pool) error {
 	rows, err := pool.Query(ctx, "SELECT 1")
 	if err != nil { return err }
@@ -197,7 +233,14 @@ func unrelated(rows *lookalike) {
 		result,
 		"unchecked-rows-error",
 		"rows-error-not-checked",
-		[]string{"connRows.Next()", "poolRows.Next()", "txRows.Next()", "sqlRows.Next()"},
+		[]string{
+			"connRows.Next()",
+			"poolRows.Next()",
+			"txRows.Next()",
+			"sqlRows.Next()",
+			"ownedRows.Next()",
+			"wrappedRows.Next()",
+		},
 	)
 }
 
@@ -294,15 +337,73 @@ func callbackManaged(ctx context.Context, pool *pgxpool.Pool) error {
 
 func run(context.Context, func(pgx.Tx) error) error { return nil }
 
+func connBeginMissing(ctx context.Context, conn *pgx.Conn) error {
+	connBeginTx, err := conn.Begin(ctx)
+	if err != nil { return err }
+	_, _ = connBeginTx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
+}
+
+func acquiredBeginMissing(ctx context.Context, conn *pgxpool.Conn) error {
+	acquiredBeginTx, err := conn.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil { return err }
+	_, _ = acquiredBeginTx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
+}
+
+func poolSavepointMissing(ctx context.Context, outer *pgxpool.Tx) error {
+	poolSavepointTx, err := outer.Begin(ctx)
+	if err != nil { return err }
+	_, _ = poolSavepointTx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
+}
+
 type wrapper struct{}
 
 func (*wrapper) Begin(context.Context) (pgx.Tx, error) { return nil, nil }
 
-func lookalike(ctx context.Context, db *wrapper) error {
-	tx, err := db.Begin(ctx)
+func wrapped(ctx context.Context, db *wrapper) error {
+	wrapperTx, err := db.Begin(ctx)
 	if err != nil { return err }
-	_, _ = tx.Exec(ctx, "UPDATE t SET v = 1")
+	_, _ = wrapperTx.Exec(ctx, "UPDATE t SET v = 1")
 	return nil
+}
+
+type beginner interface {
+	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
+}
+
+func throughInterface(ctx context.Context, db beginner) error {
+	interfaceTx, err := db.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil { return err }
+	_, _ = interfaceTx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
+}
+
+type embeddedPool struct{ *pgxpool.Pool }
+
+func promoted(ctx context.Context, db embeddedPool) error {
+	promotedTx, err := db.Begin(ctx)
+	if err != nil { return err }
+	_, _ = promotedTx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
+}
+
+func beginFunc(ctx context.Context, pool *pgxpool.Pool) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE t SET v = 1")
+		return err
+	})
+}
+
+type unitOfWork struct{ tx pgx.Tx }
+
+func storedInField(ctx context.Context, pool *pgxpool.Pool) (*unitOfWork, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil { return nil, err }
+	work := &unitOfWork{}
+	work.tx = tx
+	return work, nil
 }
 `
 	root := pgxLifecycleModule(
@@ -337,6 +438,12 @@ func Complete(ctx context.Context, tx pgx.Tx) { _ = tx.Rollback(ctx) }
 			"acquiredTx",
 			"savepointTx",
 			"borrowedTx",
+			"connBeginTx",
+			"acquiredBeginTx",
+			"poolSavepointTx",
+			"wrapperTx",
+			"interfaceTx",
+			"promotedTx",
 		},
 	)
 }
@@ -368,5 +475,48 @@ func poolOnly(ctx context.Context, pool *pgxpool.Pool) error {
 		"sql-transaction-not-completed",
 		"transaction-not-completed",
 		[]string{"poolOnlyTx"},
+	)
+}
+
+func TestSQLTransactionNotCompletedFollowsPromotedBeginWithoutDirectImport(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "example.com/pgxlifecycle/store"
+
+func promoted(db store.DB) error {
+	promotedTx, err := db.Begin()
+	if err != nil { return err }
+	_, _ = promotedTx.Exec("UPDATE t SET v = 1")
+	return nil
+}
+
+func completed(db store.DB) error {
+	tx, err := db.Begin()
+	if err != nil { return err }
+	return tx.Commit()
+}
+`
+	root := pgxLifecycleModule(
+		t,
+		map[string]string{
+			"sample/sample.go": input,
+			"store/store.go": `package store
+
+import "database/sql"
+
+type DB struct{ *sql.DB }
+`,
+		},
+	)
+	result := runPGXLifecycleRule(t, root, "sql-transaction-not-completed")
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-transaction-not-completed",
+		"transaction-not-completed",
+		[]string{"promotedTx"},
 	)
 }

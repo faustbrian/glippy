@@ -13341,11 +13341,12 @@ detects database transactions left without commit or rollback
 
 pgx v5 and database/sql both require every successful transaction to end with Commit or Rollback. A
 locally owned transaction that reaches a normal return without either call can retain a pooled
-connection, locks, and transaction state. This rule follows direct pgx Conn.Begin and Conn.BeginTx,
-pgxpool Pool and Conn Begin and BeginTx, pgx Tx.Begin savepoints, and database/sql DB.Begin,
-DB.BeginTx, and Conn.BeginTx results through the shared control-flow graph after a conventional
-acquisition-error guard and consumes versioned helper effects and returned-alias contracts. A
-deferred Rollback covers every path.
+connection, locks, and transaction state. This rule follows the result of any function or method
+returning (pgx.Tx, error), which covers pgx and pgxpool Begin and BeginTx, savepoints from Tx.Begin,
+and application wrappers around them, and of database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx,
+including methods promoted through embedding. It follows the transaction through the shared
+control-flow graph after a conventional acquisition-error guard and consumes versioned helper
+effects and returned-alias contracts. A deferred Rollback covers every path.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -13369,10 +13370,10 @@ None.
 
 ### Known limitations
 
-- The contract recognizes direct pgx v5 Begin and BeginTx calls whose result is pgx.Tx and direct
-  database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx assignments or one-spec initialized local var
-  declarations followed immediately by an err != nil guard whose body returns; declarations
-  containing multiple specifications and parallel multi-expression declarations remain conservative.
+- The contract recognizes calls returning (pgx.Tx, error) and database/sql DB.Begin, DB.BeginTx, and
+  Conn.BeginTx calls in assignments or one-spec initialized local var declarations followed
+  immediately by an err != nil guard whose body returns; declarations containing multiple
+  specifications and parallel multi-expression declarations remain conservative.
 - A statically resolved helper in a selected local-source module that provably borrows the
   transaction leaves the obligation open; guaranteed Commit, Rollback, or transfer must cover every
   normally returning helper path.
@@ -13380,8 +13381,10 @@ None.
   same transaction variable; new alias bindings remain outside the tracked ownership identity.
 - Dynamic calls, interface dispatch, recursion, wrapper finalizers, and helpers outside selected
   modules retain the conservative ownership-transfer behavior when no summary is available.
-- pgx.BeginFunc and pgx.BeginTxFunc manage completion inside the callback and are not candidates; a
-  pgx.Tx obtained through a type assertion or interface wrapper is not tracked.
+- pgx.BeginFunc and pgx.BeginTxFunc manage completion inside the callback and are not candidates. A
+  function returning (pgx.Tx, error) is assumed to start a transaction the caller owns, so an
+  accessor that returns a transaction owned elsewhere is reported; a transaction stored in a field
+  transfers ownership and is not followed further.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Roll back an uncommitted pgx transaction
@@ -15156,9 +15159,13 @@ None.
 
 ### Known limitations
 
+- A rows value received as a parameter is borrowed when the function never calls Close on it, and
+  its loop is not reported because the owner that closes the rows is expected to check Err; a helper
+  that iterates borrowed rows and is the only place able to check Err is therefore missed.
 - The contract recognizes direct identifier-backed pgx v5 Rows and database/sql Rows Next and Err
-  calls; pgx.CollectRows, pgx.ForEachRow, and other helpers that check the error themselves have no
-  loop to report; aliases stored in fields, containers, or other variables are not tracked.
+  calls, including methods promoted through an embedded Rows; pgx.CollectRows, pgx.ForEachRow, and
+  other helpers that check the error themselves have no loop to report; aliases stored in fields,
+  containers, or other variables are not tracked.
 - A direct assignment to the rows variable invalidates later checks against a replacement value;
   writes through range targets and indirect aliases are not modeled.
 - Passing Rows.Err to another call counts as observing the result; the rule does not inspect the
