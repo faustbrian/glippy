@@ -18,49 +18,64 @@ No Glippy rule checks nonces.
 
 A fixed nonce is a defect only when one key seals more than one message with
 it. Some designs use a key exactly once and a fixed nonce on purpose: age
-derives a fresh key for every file and seals each chunk with a counter
-nonce, and HPKE-style one-shot keys seal a single message. AES-GCM-SIV
-tolerates a repeated nonce, leaking only whether two plaintexts are equal,
-but it is not in the standard library. So this record admits two rules:
+wraps each file key for each recipient with a zero nonce, because every
+recipient's wrapping key is fresh and seals only that one file key, and
+HPKE-style one-shot keys seal a single message. AES-GCM-SIV tolerates a
+repeated nonce, leaking only whether two plaintexts are equal, but it is not
+in the standard library. A first review cycle showed that reporting every
+fixed nonce with an AEAD from a parameter or a helper reported these
+designs, so this record admits two rules with a narrow split:
 
 - `fixed-aead-nonce` (suspicious) reports a fixed nonce only when reuse is
-  provable: the AEAD lives beyond the call, as a field, a package-level
-  variable, or a parameter, so the same key seals other messages; or the
-  same nonce reaches `Seal` inside a loop or in more than one `Seal` in the
-  function. The message names which of these applies.
-- `fixed-aead-nonce-local` (restriction) reports a fixed nonce with an AEAD
-  built in the same function that seals once, the single-use-key shape, so
-  a codebase can review each key's lifetime. Its message says the nonce is
-  safe only if the key encrypts exactly one message.
+  provable: (a) the `Seal` receiver is a field of a value from outside the
+  function, or a package-level variable; (b) the same receiver seals twice
+  with fixed nonces, not necessarily the same one, in one statement list or
+  in a block that contains the other `Seal`; or (c) the `Seal` runs in a
+  loop and the receiver is declared and assigned only outside that loop.
+  The message names which of these applies.
+- `fixed-aead-nonce-local` (restriction) reports every other fixed nonce:
+  an AEAD from a parameter, a call result, or a local value, which may hold
+  a single-use key, so a codebase can review each key's lifetime. Its
+  message says the nonce is safe only if the key encrypts exactly one
+  message. A one-shot wrapper struct passed in from outside is reported by
+  the suspicious rule through its field and needs a suppression.
 
 ## Contract
 
 Both rules check the nonce argument of `Seal` on `crypto/cipher.AEAD`. A
 nonce is fixed when it is:
 
-- a composite literal whose every element is constant, or a conversion of a
-  constant such as `[]byte("fixed")`;
+- a composite literal whose every element is constant, a conversion of a
+  constant such as `[]byte("fixed")`, or `make`;
 - a package-level variable that no function in the package passes to a
-  call, copies into, writes or increments an element of, or reassigns; or
+  call, calls a method on, copies into, writes or increments an element of,
+  reassigns, or reads in another assignment; or
 - a local variable assigned only from `make` or such a literal, which its
   function treats the same way.
 
-`Seal` and `Open` on an AEAD do not count as filling a nonce, so a nonce
-passed to two `Seal` calls stays fixed. A nonce sliced into another
-variable counts as filled, which is a known gap.
+`Seal` and `Open` on an AEAD do not count as filling a nonce. Any other
+assignment that reads the nonce counts as filling it, so a fixed nonce
+copied or sliced into another variable is missed.
 
 ## Near Misses
 
-Each has a fixture: nonces filled with `rand.Read` or `io.ReadFull`; a
-counter nonce written with `binary.BigEndian.PutUint64`; a counter nonce
-incremented with `nonce[i]++` in a loop; a package-level counter nonce
-advanced under a mutex in another function; a nonce filled with `copy`; a
-nonce parameter; a literal with a non-constant element; a nonce sliced from
-another buffer; and test files. The single-use ChaCha20-Poly1305 key, an
-AEAD built and used once with a zero nonce, is a near miss for
-`fixed-aead-nonce` and a finding for `fixed-aead-nonce-local`. Positives
-include an AEAD in a parameter or a field, a package-level nonce, a nonce
-reused in a loop, and one nonce passed to two `Seal` calls.
+Each has a fixture. Filled nonces, for both rules: `rand.Read` and
+`io.ReadFull`; a counter written with `binary.BigEndian.PutUint64`; a
+counter incremented with `nonce[i]++` in a loop; a package-level counter
+advanced under a mutex in another function; a package-level nonce filled in
+`init` in a second file; `copy`; a method call that receives the nonce; a
+nonce read into another variable that is then filled; a nonce parameter;
+and a literal with a non-constant element. Single-use shapes, which the
+suspicious rule leaves alone and `fixed-aead-nonce-local` reports: an AEAD
+parameter; a `wrap(aead, fileKey)` helper; age's multi-recipient loop, which
+builds a fresh AEAD inside the loop for each recipient; two keys sharing one
+zero nonce; exclusive `if`/`else` branches that each seal once;
+`mustGCM(key).Seal`; a local struct that holds the AEAD; and a single-use
+ChaCha20-Poly1305 key. Positives for the suspicious rule: a field of a
+parameter struct, by value and by pointer; a package-level AEAD; a
+package-level nonce; a nonce passed to `Open` and then `Seal`; a `Seal` in a
+loop over an AEAD built before it; and one AEAD sealing with two different
+zero nonces.
 
 ## False-Positive Boundary
 

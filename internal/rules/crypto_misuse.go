@@ -387,8 +387,9 @@ func NewFixedAEADNonceLocalRule() Rule {
 
 func (rule fixedAEADNonceRule) Metadata() Metadata {
 	shared := []string{
-		"Only the nonce argument of Seal on crypto/cipher.AEAD is checked. A nonce is fixed when it is a composite literal of constants, a conversion of a constant, a package-level variable that no function in the package passes to a call, copies into, writes an element of, increments, or reassigns, or a local variable assigned only from make or a composite literal that its function treats the same way. Seal and Open on an AEAD do not count as filling it.",
-		"A nonce taken from a parameter or a field is not followed, and a nonce that is sliced into another variable counts as filled, so a fixed nonce reached through a slice is missed.",
+		"Only the nonce argument of Seal on crypto/cipher.AEAD is checked. A nonce is fixed when it is a composite literal of constants, a conversion of a constant, make, a package-level variable that no function in the package passes to a call, calls a method on, copies into, writes or increments an element of, reassigns, or reads into another assignment, or a local variable assigned only from make or a composite literal that its function treats the same way. Seal and Open on an AEAD do not count as filling it.",
+		"A nonce taken from a parameter or a field is not followed, and any assignment that reads the nonce counts as filling it, so a fixed nonce copied or sliced into another variable is missed.",
+		"A one-shot wrapper struct passed in from outside the function, whose AEAD field seals a single message, is reported by fixed-aead-nonce through the field and needs a suppression; one built in the function goes to fixed-aead-nonce-local.",
 		"Test files are not reported.",
 		"Generated files and packages with type errors are excluded.",
 	}
@@ -402,7 +403,7 @@ func (rule fixedAEADNonceRule) Metadata() Metadata {
 			Example{
 				Title: "Draw a fresh nonce unless the key is single-use",
 				Incorrect: "aead, _ := chacha20poly1305.New(key)\nsealed := aead.Seal(nil, make([]byte, aead.NonceSize()), plaintext, nil)",
-				Correct: "// The key is derived for this one file and never reused.\naead, _ := chacha20poly1305.New(fileKey)\nsealed := aead.Seal(nil, make([]byte, aead.NonceSize()), plaintext, nil)",
+				Correct: "aead, _ := chacha20poly1305.New(fileKey)\nnonce := make([]byte, aead.NonceSize())\nif _, err := rand.Read(nonce); err != nil {\n\treturn nil, err\n}\nsealed := aead.Seal(nil, nonce, plaintext, nil)",
 			},
 		)
 		metadata.Presets = []Preset{PresetRestriction}
@@ -411,7 +412,7 @@ func (rule fixedAEADNonceRule) Metadata() Metadata {
 	return securityMetadata(
 		"fixed-aead-nonce",
 		"detects AEAD encryption that reuses a fixed nonce under one key",
-		"An AEAD such as AES-GCM or ChaCha20-Poly1305 must never encrypt two messages under one key with the same nonce. Reusing a GCM nonce reveals the XOR of the two plaintexts and lets an attacker recover the authentication key and forge messages. This rule reports a fixed nonce (a literal, a zero nonce made with make and never filled, or an unchanging package-level variable) when the key provably seals more than one message with it: the AEAD lives beyond the call, as a field, a package-level variable, or a parameter, or the same nonce reaches Seal in a loop or in more than one Seal. Fill a fresh nonce from crypto/rand for every Seal, or use a counter that never repeats under the key. A fixed nonce with an AEAD built in the same function for a single-use key is left to the opt-in fixed-aead-nonce-local.",
+		"An AEAD such as AES-GCM or ChaCha20-Poly1305 must never encrypt two messages under one key with the same nonce. Reusing a GCM nonce reveals the XOR of the two plaintexts and lets an attacker recover the authentication key and forge messages. This rule reports a fixed nonce (a literal, a zero nonce made with make and never filled, or an unchanging package-level variable) when the key provably seals more than one message with it: the AEAD is a field of a value from outside the function or a package-level variable, the same AEAD seals twice with fixed nonces in one statement list or in nested blocks, or the Seal runs in a loop over an AEAD declared and assigned outside the loop. Fill a fresh nonce from crypto/rand for every Seal, or use a counter that never repeats under the key. A fixed nonce with an AEAD from a parameter, a call result, or a local value, which may hold a single-use key, is left to the opt-in fixed-aead-nonce-local.",
 		[]NodeKind{NodeCallExpr},
 		shared,
 		Example{
@@ -433,13 +434,12 @@ func (rule fixedAEADNonceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 	if isTestSourceFile(ctx) || !isAEADMethod(ctx.Info(), call, "Seal") || len(call.Args) != 4 {
 		return nil, nil
 	}
-	info := ctx.Info()
 	body := enclosingFunctionBody(ctx.Syntax(), call)
 	nonce := ast.Unparen(call.Args[1])
 	if !fixedNonce(ctx, body, nonce) {
 		return nil, nil
 	}
-	reason := aeadReuse(info, body, call, nonce)
+	reason := aeadReuse(ctx, body, call)
 	if rule.local != (reason == "") {
 		return nil, nil
 	}
@@ -488,58 +488,160 @@ func isAEADMethod(info *types.Info, call *ast.CallExpr, name string) bool {
 }
 
 // aeadReuse returns why the key provably seals more than one message with
-// the nonce, or "" when the AEAD is local to the function and seals once.
-func aeadReuse(info *types.Info, body *ast.BlockStmt, seal *ast.CallExpr, nonce ast.Expr) string {
-	selector := ast.Unparen(seal.Fun).(*ast.SelectorExpr)
-	receiver, isIdentifier := ast.Unparen(selector.X).(*ast.Ident)
-	local := false
-	if isIdentifier && body != nil {
-		if variable, ok := info.Uses[receiver].(*types.Var);
-			ok && variable.Pos() >= body.Pos() && variable.Pos() <= body.End() {
-			local = true
-		}
+// a fixed nonce, or "" when it may seal only one: the receiver is a field
+// of a non-local value or a package-level variable; the same receiver
+// seals again with a fixed nonce in the same statement list or in a block
+// that contains this one; or the Seal runs in a loop over a receiver
+// declared and assigned only outside it.
+func aeadReuse(ctx *TypesContext, body *ast.BlockStmt, seal *ast.CallExpr) string {
+	info := ctx.Info()
+	receiver := ast.Unparen(ast.Unparen(seal.Fun).(*ast.SelectorExpr).X)
+	local := func(identifier *ast.Ident) bool {
+		variable, ok := info.Uses[identifier].(*types.Var)
+		return ok &&
+			body != nil &&
+			variable.Pos() >= body.Pos() &&
+			variable.Pos() <= body.End()
 	}
-	if !local {
-		return "the AEAD outlives this call"
+	switch current := receiver.(type) {
+	case *ast.SelectorExpr:
+		if root := chainRootIdentifier(current); root != nil && !local(root) {
+			if _, isPackage := info.Uses[root].(*types.PkgName); isPackage {
+				return "the AEAD is a package-level variable"
+			}
+			return "the AEAD is a field that outlives this call"
+		}
+	case *ast.Ident:
+		if variable, ok := info.Uses[current].(*types.Var);
+			ok && variable.Pkg() != nil && variable.Parent() == variable.Pkg().Scope() {
+			return "the AEAD is a package-level variable"
+		}
 	}
 	if body == nil {
 		return ""
 	}
-	inLoop := false
-	seals := 0
-	var nonceObject types.Object
-	if identifier, ok := nonce.(*ast.Ident); ok {
-		nonceObject = info.Uses[identifier]
+	key := configKey(info, receiver)
+	if key == "" {
+		return ""
 	}
+	own := innermostBlock(body, seal)
+	again := false
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
-			switch current := node.(type) {
+			other, ok := node.(*ast.CallExpr)
+			if !ok ||
+				again ||
+				other == seal ||
+				!isAEADMethod(info, other, "Seal") ||
+				len(other.Args) != 4 {
+				return !again
+			}
+			if configKey(info, ast.Unparen(other.Fun).(*ast.SelectorExpr).X) != key ||
+				!fixedNonce(ctx, body, ast.Unparen(other.Args[1])) {
+				return true
+			}
+			block := innermostBlock(body, other)
+			if block == own || nodeSpans(own, other) || nodeSpans(block, seal) {
+				again = true
+			}
+			return !again
+		},
+	)
+	if again {
+		return "the same AEAD seals again with a fixed nonce"
+	}
+	var loop ast.Node
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node.(type) {
 			case *ast.ForStmt, *ast.RangeStmt:
-				if current.Pos() <= seal.Pos() && seal.End() <= current.End() {
-					inLoop = true
-				}
-			case *ast.CallExpr:
-				if !isAEADMethod(info, current, "Seal") || len(current.Args) != 4 {
-					return true
-				}
-				if identifier, ok := ast.Unparen(current.Args[1]).(*ast.Ident);
-					ok &&
-						nonceObject != nil &&
-						info.Uses[identifier] == nonceObject {
-					seals++
+				if node.Pos() <= seal.Pos() && seal.End() <= node.End() {
+					loop = node
 				}
 			}
 			return true
 		},
 	)
-	switch {
-	case inLoop:
-		return "Seal runs in a loop"
-	case seals > 1:
-		return "more than one Seal uses it"
+	if loop == nil {
+		return ""
 	}
-	return ""
+	root := chainRootIdentifier(receiver)
+	if root == nil {
+		return ""
+	}
+	object := info.Uses[root]
+	if object == nil || nodeSpans(loop, object) {
+		return ""
+	}
+	assignedInside := false
+	ast.Inspect(
+		loop,
+		func(node ast.Node) bool {
+			assignment, ok := node.(*ast.AssignStmt)
+			if !ok || assignedInside {
+				return !assignedInside
+			}
+			for _, target := range assignment.Lhs {
+				if base := chainRootIdentifier(target);
+					base != nil && info.ObjectOf(base) == object {
+					assignedInside = true
+				}
+			}
+			return !assignedInside
+		},
+	)
+	if assignedInside {
+		return ""
+	}
+	return "Seal runs in a loop over the same AEAD"
+}
+
+// chainRootIdentifier returns the identifier a selector chain starts from.
+func chainRootIdentifier(expression ast.Expr) *ast.Ident {
+	for {
+		switch current := ast.Unparen(expression).(type) {
+		case *ast.Ident:
+			return current
+		case *ast.SelectorExpr:
+			expression = current.X
+		case *ast.StarExpr:
+			expression = current.X
+		default:
+			return nil
+		}
+	}
+}
+
+// innermostBlock returns the innermost block in body that contains node.
+func innermostBlock(body *ast.BlockStmt, node ast.Node) *ast.BlockStmt {
+	block := body
+	ast.Inspect(
+		body,
+		func(candidate ast.Node) bool {
+			if candidate == nil ||
+				candidate.Pos() > node.Pos() ||
+				candidate.End() < node.End() {
+				return false
+			}
+			if current, ok := candidate.(*ast.BlockStmt); ok {
+				block = current
+			}
+			return true
+		},
+	)
+	return block
+}
+
+// nodeSpans reports whether outer spans the position of inner.
+func nodeSpans(
+	outer ast.Node,
+	inner interface {
+		Pos() token.Pos
+	},
+) bool {
+	return outer != nil && outer.Pos() <= inner.Pos() && inner.Pos() < outer.End()
 }
 
 func fixedNonce(ctx *TypesContext, body *ast.BlockStmt, nonce ast.Expr) bool {
@@ -548,6 +650,12 @@ func fixedNonce(ctx *TypesContext, body *ast.BlockStmt, nonce ast.Expr) bool {
 	case *ast.CompositeLit:
 		return constantElements(info, current)
 	case *ast.CallExpr:
+		if identifier, ok := ast.Unparen(current.Fun).(*ast.Ident); ok {
+			if builtin, ok := info.Uses[identifier].(*types.Builtin);
+				ok && builtin.Name() == "make" {
+				return true
+			}
+		}
 		return info.Types[current.Fun].IsType() &&
 			len(current.Args) == 1 &&
 			info.Types[current.Args[0]].Value != nil
@@ -636,6 +744,11 @@ func nonceFilled(info *types.Info, root ast.Node, nonce *types.Var) bool {
 					isAEADMethod(info, current, "Open") {
 					return true
 				}
+				if selector, ok := ast.Unparen(current.Fun).(*ast.SelectorExpr);
+					ok && refers(selector.X) {
+					filled = true
+					return false
+				}
 				if identifier, ok := ast.Unparen(current.Fun).(*ast.Ident); ok {
 					if builtin, ok := info.Uses[identifier].(*types.Builtin);
 						ok && builtin.Name() != "copy" {
@@ -663,8 +776,7 @@ func nonceFilled(info *types.Info, root ast.Node, nonce *types.Var) bool {
 					}
 				}
 				for _, value := range current.Rhs {
-					if slice, ok := ast.Unparen(value).(*ast.SliceExpr);
-						ok && refers(slice.X) {
+					if refersOutsideAEAD(info, value, nonce) {
 						filled = true
 					}
 				}
@@ -767,6 +879,32 @@ func containsExpression(info *types.Info, expression ast.Expr, selector *ast.Sel
 				candidate != selector &&
 				candidate.Sel.Name == selector.Sel.Name &&
 				info.Uses[candidateBase] == info.Uses[base] {
+				found = true
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// refersOutsideAEAD reports whether expression mentions nonce other than as
+// an argument of an AEAD Seal or Open call.
+func refersOutsideAEAD(info *types.Info, expression ast.Expr, nonce *types.Var) bool {
+	found := false
+	ast.Inspect(
+		expression,
+		func(node ast.Node) bool {
+			if found {
+				return false
+			}
+			if call, ok := node.(*ast.CallExpr);
+				ok &&
+					(isAEADMethod(info, call, "Seal") ||
+						isAEADMethod(info, call, "Open")) {
+				return false
+			}
+			if identifier, ok := node.(*ast.Ident);
+				ok && info.Uses[identifier] == nonce {
 				found = true
 			}
 			return !found

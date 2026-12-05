@@ -1,6 +1,7 @@
 package rulecatalog_test
 
 import (
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -211,23 +212,30 @@ import (
 
 var packageNonce = make([]byte, 12)
 
+var shared cipher.AEAD
+
 type sealer struct{ aead cipher.AEAD }
 
-func zero(aead cipher.AEAD, plaintext []byte) []byte {
-	nonce := make([]byte, aead.NonceSize())
-	return aead.Seal(nil, nonce, plaintext, nil)
+func field(s sealer, plaintext []byte) []byte {
+	return s.aead.Seal(nil, make([]byte, 12), plaintext, nil)
 }
 
-func literal(s sealer, plaintext []byte) []byte {
+func literal(s *sealer, plaintext []byte) []byte {
 	return s.aead.Seal(nil, []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, plaintext, nil)
 }
 
-func constant(aead cipher.AEAD, plaintext []byte) []byte {
-	return aead.Seal(nil, []byte("fixed-nonce!"), plaintext, nil)
+func packageAEAD(plaintext []byte) []byte {
+	return shared.Seal(nil, []byte("fixed-nonce!"), plaintext, nil)
 }
 
-func shared(aead cipher.AEAD, plaintext []byte) []byte {
-	return aead.Seal(nil, packageNonce, plaintext, nil)
+func packageNonceField(s sealer, plaintext []byte) []byte {
+	return s.aead.Seal(nil, packageNonce, plaintext, nil)
+}
+
+func openThenSeal(s sealer, ciphertext, plaintext []byte) []byte {
+	nonce := make([]byte, 12)
+	_, _ = s.aead.Open(nil, nonce, ciphertext, nil)
+	return s.aead.Seal(nil, nonce, plaintext, nil)
 }
 
 func looped(key []byte, messages [][]byte) [][]byte {
@@ -241,26 +249,38 @@ func looped(key []byte, messages [][]byte) [][]byte {
 	return sealed
 }
 
-func twice(key, first, second []byte) ([]byte, []byte) {
+func twoNonces(key, first, second []byte) ([]byte, []byte) {
 	block, _ := aes.NewCipher(key)
 	aead, _ := cipher.NewGCM(block)
-	nonce := make([]byte, aead.NonceSize())
-	return aead.Seal(nil, nonce, first, nil), aead.Seal(nil, nonce, second, nil)
+	n1 := make([]byte, aead.NonceSize())
+	n2 := make([]byte, aead.NonceSize())
+	one := aead.Seal(nil, n1, first, nil)
+	two := aead.Seal(nil, n2, second, nil)
+	return one, two
 }
 `
-	result := runSecurityRule(t, "fixed-aead-nonce", map[string]string{"sample.go": input})
+	result := runSecurityRule(t, "fixed-aead-nonce", aeadFixture(input))
 	want := []struct {
 		text, reason string
 	}{
-		{"nonce", "the AEAD outlives this call"},
-		{"[]byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}", "the AEAD outlives this call"},
-		{"[]byte(\"fixed-nonce!\")", "the AEAD outlives this call"},
-		{"packageNonce", "the AEAD outlives this call"},
-		{"nonce", "Seal runs in a loop"},
-		{"nonce", "more than one Seal uses it"},
-		{"nonce", "more than one Seal uses it"},
+		{"make([]byte, 12)", "the AEAD is a field that outlives this call"},
+		{
+			"[]byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}",
+			"the AEAD is a field that outlives this call",
+		},
+		{"[]byte(\"fixed-nonce!\")", "the AEAD is a package-level variable"},
+		{"packageNonce", "the AEAD is a field that outlives this call"},
+		{"nonce", "the AEAD is a field that outlives this call"},
+		{"nonce", "Seal runs in a loop over the same AEAD"},
+		{"n1", "the same AEAD seals again with a fixed nonce"},
+		{"n2", "the same AEAD seals again with a fixed nonce"},
 	}
-	diagnostics := result.Files[0].Diagnostics
+	var diagnostics []rules.Diagnostic
+	for _, file := range result.Files {
+		if filepath.Base(file.Path) == "sample.go" {
+			diagnostics = file.Diagnostics
+		}
+	}
 	if len(diagnostics) != len(want) {
 		t.Fatalf("fixed-aead-nonce diagnostics = %#v", diagnostics)
 	}
@@ -273,12 +293,17 @@ func twice(key, first, second []byte) ([]byte, []byte) {
 					", so messages reuse it under one key" ||
 			diagnostic.Help !=
 				"fill a fresh nonce from crypto/rand for every Seal, or use a counter that never repeats under the key" {
-			t.Fatalf("fixed-aead-nonce diagnostic %d = %#v", index, diagnostic)
+			t.Fatalf(
+				"fixed-aead-nonce diagnostic %d = %q %#v",
+				index,
+				input[diagnostic.Range.Start:diagnostic.Range.End],
+				diagnostic,
+			)
 		}
 	}
 }
 
-const aeadNearMisses = `package sample
+const aeadFilledNonces = `package sample
 
 import (
 	"crypto/cipher"
@@ -286,43 +311,43 @@ import (
 	"encoding/binary"
 	"io"
 	"sync"
-
-	"golang.org/x/crypto/chacha20poly1305"
 )
+
+type sealer struct{ aead cipher.AEAD }
 
 var (
 	counterLock  sync.Mutex
 	counterNonce = make([]byte, 12)
 )
 
-func random(aead cipher.AEAD, plaintext []byte) ([]byte, error) {
-	nonce := make([]byte, aead.NonceSize())
+func random(s sealer, plaintext []byte) ([]byte, error) {
+	nonce := make([]byte, s.aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	return aead.Seal(nonce, nonce, plaintext, nil), nil
+	return s.aead.Seal(nonce, nonce, plaintext, nil), nil
 }
 
-func readFull(aead cipher.AEAD, plaintext []byte) ([]byte, error) {
-	nonce := make([]byte, aead.NonceSize())
+func readFull(s sealer, plaintext []byte) ([]byte, error) {
+	nonce := make([]byte, s.aead.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return nil, err
 	}
-	return aead.Seal(nil, nonce, plaintext, nil), nil
+	return s.aead.Seal(nil, nonce, plaintext, nil), nil
 }
 
-func counter(aead cipher.AEAD, plaintext []byte, sequence uint64) []byte {
-	nonce := make([]byte, aead.NonceSize())
+func counter(s sealer, plaintext []byte, sequence uint64) []byte {
+	nonce := make([]byte, s.aead.NonceSize())
 	binary.BigEndian.PutUint64(nonce[4:], sequence)
-	return aead.Seal(nil, nonce, plaintext, nil)
+	return s.aead.Seal(nil, nonce, plaintext, nil)
 }
 
-func incremented(aead cipher.AEAD, messages [][]byte) [][]byte {
-	nonce := make([]byte, aead.NonceSize())
+func incremented(s sealer, messages [][]byte) [][]byte {
+	nonce := make([]byte, s.aead.NonceSize())
 	sealed := make([][]byte, 0, len(messages))
 	for _, message := range messages {
 		nonce[len(nonce)-1]++
-		sealed = append(sealed, aead.Seal(nil, nonce, message, nil))
+		sealed = append(sealed, s.aead.Seal(nil, nonce, message, nil))
 	}
 	return sealed
 }
@@ -333,23 +358,120 @@ func advance() {
 	binary.BigEndian.PutUint64(counterNonce[4:], binary.BigEndian.Uint64(counterNonce[4:])+1)
 }
 
-func mutexCounter(aead cipher.AEAD, plaintext []byte) []byte {
+func mutexCounter(s sealer, plaintext []byte) []byte {
 	advance()
-	return aead.Seal(nil, counterNonce, plaintext, nil)
+	return s.aead.Seal(nil, counterNonce, plaintext, nil)
 }
 
-func copied(aead cipher.AEAD, plaintext, source []byte) []byte {
-	nonce := make([]byte, aead.NonceSize())
+func copied(s sealer, plaintext, source []byte) []byte {
+	nonce := make([]byte, s.aead.NonceSize())
 	copy(nonce, source)
+	return s.aead.Seal(nil, nonce, plaintext, nil)
+}
+
+type nonceSource struct{ value []byte }
+
+func (n nonceSource) fill([]byte) {}
+
+func methodFilled(s sealer, source nonceSource, plaintext []byte) []byte {
+	nonce := make([]byte, 12)
+	source.fill(nonce)
+	return s.aead.Seal(nil, nonce, plaintext, nil)
+}
+
+func aliased(s sealer, plaintext []byte) []byte {
+	nonce := make([]byte, 12)
+	view := nonce
+	_, _ = rand.Read(view)
+	return s.aead.Seal(nil, nonce, plaintext, nil)
+}
+
+func parameter(s sealer, nonce, plaintext []byte) []byte {
+	return s.aead.Seal(nil, nonce, plaintext, nil)
+}
+
+func variableLiteral(s sealer, value byte, plaintext []byte) []byte {
+	return s.aead.Seal(nil, []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, value}, plaintext, nil)
+}
+
+func otherFileNonce(s sealer, plaintext []byte) []byte {
+	return s.aead.Seal(nil, fileNonce, plaintext, nil)
+}
+`
+
+const aeadOtherFile = `package sample
+
+import "crypto/rand"
+
+var fileNonce = make([]byte, 12)
+
+func init() {
+	if _, err := rand.Read(fileNonce); err != nil {
+		panic(err)
+	}
+}
+`
+
+const aeadSingleUse = `package sample
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+
+	"golang.org/x/crypto/chacha20poly1305"
+)
+
+func zero(aead cipher.AEAD, plaintext []byte) []byte {
+	nonce := make([]byte, aead.NonceSize())
 	return aead.Seal(nil, nonce, plaintext, nil)
 }
 
-func parameter(aead cipher.AEAD, nonce, plaintext []byte) []byte {
-	return aead.Seal(nil, nonce, plaintext, nil)
+func wrap(aead cipher.AEAD, fileKey []byte) []byte {
+	return aead.Seal(nil, make([]byte, chacha20poly1305.NonceSize), fileKey, nil)
 }
 
-func variableLiteral(aead cipher.AEAD, value byte, plaintext []byte) []byte {
-	return aead.Seal(nil, []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, value}, plaintext, nil)
+func recipients(wrapKeys [][]byte, fileKey []byte) [][]byte {
+	stanzas := make([][]byte, 0, len(wrapKeys))
+	nonce := make([]byte, chacha20poly1305.NonceSize)
+	for _, wrapKey := range wrapKeys {
+		aead, _ := chacha20poly1305.New(wrapKey)
+		stanzas = append(stanzas, aead.Seal(nil, nonce, fileKey, nil))
+	}
+	return stanzas
+}
+
+func twoKeys(first, second, plaintext []byte) ([]byte, []byte) {
+	nonce := make([]byte, chacha20poly1305.NonceSize)
+	one, _ := chacha20poly1305.New(first)
+	two, _ := chacha20poly1305.New(second)
+	return one.Seal(nil, nonce, plaintext, nil), two.Seal(nil, nonce, plaintext, nil)
+}
+
+func exclusive(key, plaintext []byte, compact bool) []byte {
+	aead, _ := chacha20poly1305.New(key)
+	nonce := make([]byte, chacha20poly1305.NonceSize)
+	if compact {
+		return aead.Seal(nil, nonce, plaintext[:1], nil)
+	} else {
+		return aead.Seal(nil, nonce, plaintext, nil)
+	}
+}
+
+func mustGCM(key []byte) cipher.AEAD {
+	block, _ := aes.NewCipher(key)
+	aead, _ := cipher.NewGCM(block)
+	return aead
+}
+
+func called(key, plaintext []byte) []byte {
+	return mustGCM(key).Seal(nil, make([]byte, 12), plaintext, nil)
+}
+
+type box struct{ aead cipher.AEAD }
+
+func localBox(key, plaintext []byte) []byte {
+	b := box{aead: mustGCM(key)}
+	return b.aead.Seal(nil, make([]byte, 12), plaintext, nil)
 }
 
 func singleUse(fileKey, plaintext []byte) ([]byte, error) {
@@ -362,34 +484,50 @@ func singleUse(fileKey, plaintext []byte) ([]byte, error) {
 }
 `
 
-func TestFixedAEADNonceIgnoresFreshCounterAndSingleUseNonces(t *testing.T) {
+func TestFixedAEADNonceIgnoresFilledNonces(t *testing.T) {
 	t.Parallel()
 
-	result := runSecurityRule(t, "fixed-aead-nonce", aeadFixture(aeadNearMisses))
-	for _, file := range result.Files {
-		if len(file.Diagnostics) != 0 {
-			t.Fatalf("fixed-aead-nonce near misses = %#v", file.Diagnostics)
+	for _, rule := range []string{"fixed-aead-nonce", "fixed-aead-nonce-local"} {
+		files := aeadFixture(aeadFilledNonces)
+		files["other.go"] = aeadOtherFile
+		result := runSecurityRule(t, rule, files)
+		for _, file := range result.Files {
+			if len(file.Diagnostics) != 0 {
+				t.Fatalf(
+					"%s filled nonces in %s = %#v",
+					rule,
+					file.Path,
+					file.Diagnostics,
+				)
+			}
 		}
 	}
 }
 
-func TestFixedAEADNonceLocalReportsSingleUseKeys(t *testing.T) {
+func TestFixedAEADNonceLeavesSingleUseKeysToTheLocalRule(t *testing.T) {
 	t.Parallel()
 
-	result := runSecurityRule(t, "fixed-aead-nonce-local", aeadFixture(aeadNearMisses))
-	var diagnostics []string
-	for _, file := range result.Files {
-		for _, diagnostic := range file.Diagnostics {
-			diagnostics = append(
-				diagnostics,
-				diagnostic.Message + " | " + diagnostic.Help,
-			)
+	suspicious := runSecurityRule(t, "fixed-aead-nonce", aeadFixture(aeadSingleUse))
+	for _, file := range suspicious.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("fixed-aead-nonce single-use near misses = %#v", file.Diagnostics)
 		}
 	}
-	if len(diagnostics) != 1 ||
-		diagnostics[0] !=
-			"the AEAD nonce is fixed, which is safe only if this key encrypts exactly one message | fill a fresh nonce from crypto/rand, or document why the key is used once" {
-		t.Fatalf("fixed-aead-nonce-local diagnostics = %q", diagnostics)
+	local := runSecurityRule(t, "fixed-aead-nonce-local", aeadFixture(aeadSingleUse))
+	count := 0
+	for _, file := range local.Files {
+		for _, diagnostic := range file.Diagnostics {
+			count++
+			if diagnostic.Message !=
+				"the AEAD nonce is fixed, which is safe only if this key encrypts exactly one message" ||
+				diagnostic.Help !=
+					"fill a fresh nonce from crypto/rand, or document why the key is used once" {
+				t.Fatalf("fixed-aead-nonce-local diagnostic = %#v", diagnostic)
+			}
+		}
+	}
+	if count != 10 {
+		t.Fatalf("fixed-aead-nonce-local findings = %d, want 10", count)
 	}
 }
 
@@ -435,13 +573,13 @@ func TestCryptoMisuseMetadata(t *testing.T) {
 				"fixed-aead-nonce",
 				[]rules.NodeKind{rules.NodeCallExpr},
 				rules.PresetSuspicious,
-				4,
+				5,
 			},
 			{
 				"fixed-aead-nonce-local",
 				[]rules.NodeKind{rules.NodeCallExpr},
 				rules.PresetRestriction,
-				4,
+				5,
 			},
 		} {
 		metadata, found := registry.Metadata(test.id)
