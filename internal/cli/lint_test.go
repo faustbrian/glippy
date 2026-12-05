@@ -9653,3 +9653,85 @@ func TestRunLintFixReportsAmbiguousSuggestionsInJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestRunLintFixAppliesOneFixAndReportsAnAmbiguousOneInTheSameFile(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	path := filepath.Join(root, "a.go")
+	if err := os.WriteFile(
+		path,
+		[]byte("package sample\nfunc run(){firstTarget();secondTarget()}\n"),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	firstRule := newCLIFixRuleFor("first-fix", "firstTarget", "primary", rules.FixSafe)
+	secondRule := cliAlternativeFixRule{
+		cliFixRule: newCLIFixRuleFor(
+			"second-fix",
+			"secondTarget",
+			"secondary",
+			rules.FixSafe,
+		),
+		secondSafety: rules.FixSuggestion,
+	}
+	secondRule.metadata.Fixes = append(
+		secondRule.metadata.Fixes,
+		rules.FixMetadata{
+			Name: "alternative",
+			Description: "replace the target call with an alternative",
+			Safety: rules.FixSuggestion,
+		},
+	)
+	registry, err := rules.NewRegistry(firstRule, secondRule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := runLintFix(
+		context.Background(),
+		lintInvocation{
+			fix: true,
+			fixSuggestions: true,
+			paths: []string{path},
+			reporter: glippyreport.JSON,
+		},
+		&stdout,
+		&stderr,
+		registry,
+	)
+	var report glippyreport.LintResult
+	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+		t.Fatalf(
+			"decode report: %v; stdout = %q, stderr = %q",
+			err,
+			stdout.String(),
+			stderr.String(),
+		)
+	}
+	if exitCode != ExitFindings ||
+		len(report.AppliedFixes) != 1 ||
+		report.AppliedFixes[0].RuleID != "first-fix" ||
+		len(report.RejectedFixes) != 2 ||
+		len(report.Files) != 1 ||
+		report.Files[0].Status != glippyreport.LintFileFixed {
+		t.Fatalf("runLintFix(mixed) exit = %d, report = %#v", exitCode, report)
+	}
+	for _, rejected := range report.RejectedFixes {
+		if rejected.RuleID != "second-fix" ||
+			rejected.Reason != fixengine.RejectionAmbiguous {
+			t.Fatalf("runLintFix(mixed) rejected = %#v", rejected)
+		}
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "package sample\n\nfunc run() {\n\tprimary()\n\tsecondTarget()\n}\n"
+	if string(got) != want {
+		t.Fatalf("runLintFix(mixed) source = %q, want %q", got, want)
+	}
+}
