@@ -126,6 +126,15 @@ func Run(ch chan any) any {
 }
 
 func modify(value *int) { *value = 2 }
+
+func Lookup(m map[int]int, values chan int, boxes map[int]any) (bool, bool, any) {
+	var ok, open bool
+	var box any
+	_, ok = m[0]
+	_, open = <-values
+	box, _ = boxes[0]
+	return ok, open, box
+}
 `
 	got := writeOnlyStateMessages(t, map[string]string{"sample.go": input}, false)
 	if len(got) != 0 {
