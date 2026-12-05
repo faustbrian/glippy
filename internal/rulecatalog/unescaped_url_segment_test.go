@@ -188,3 +188,57 @@ func helper(id string) { _, _ = http.Get("https://example.com/x/" + id) }
 		}
 	}
 }
+
+func TestUnescapedURLSegmentReportsDataFieldsAndConversions(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"fmt"
+	"net/http"
+)
+
+type ShipmentID string
+
+type shipment struct{ TrackingNumber string }
+
+type client struct{ base string }
+
+func (c client) fetch(s shipment, raw []byte, id ShipmentID, scheme, host string) {
+	_, _ = http.Get(c.base + "/track/" + s.TrackingNumber)
+	_, _ = http.Get(fmt.Sprintf("%s/labels/%q", c.base, s.TrackingNumber))
+	number := s.TrackingNumber
+	_, _ = http.Get(c.base + "/pdf/" + number)
+	_, _ = http.Get(c.base + "/raw/" + string(raw))
+	_, _ = http.Get(fmt.Sprintf("%s://%s/v1/%s", scheme, host, s.TrackingNumber))
+	converted := string(id)
+	_, _ = http.Get(c.base + "/ids/" + converted)
+	_, _ = http.Get(fmt.Sprintf("%[1]s/x/%[2]s", c.base, s.TrackingNumber))
+	_, _ = http.Get("https://example.com?q=" + s.TrackingNumber)
+}
+`
+	result := runUnescapedURLSegment(t, map[string]string{"sample.go": input})
+	diagnostics := result.Files[0].Diagnostics
+	want := []string{
+		"s.TrackingNumber",
+		"s.TrackingNumber",
+		"number",
+		"string(raw)",
+		"s.TrackingNumber",
+		"s.TrackingNumber",
+	}
+	if len(diagnostics) != len(want) {
+		t.Fatalf("unescaped-url-segment diagnostics = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		if got := input[diagnostic.Range.Start:diagnostic.Range.End]; got != want[index] {
+			t.Fatalf(
+				"unescaped-url-segment diagnostic[%d] covers %q, want %q",
+				index,
+				got,
+				want[index],
+			)
+		}
+	}
+}

@@ -27,7 +27,7 @@ func (unescapedURLSegmentRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unescaped-url-segment",
 		Summary: "detects strings inserted into request URL paths or queries without escaping",
-		Documentation: "A tracking number, postcode or other value concatenated or formatted into a request URL path or query without url.PathEscape or url.QueryEscape breaks when it contains /, ?, #, % or a space, and can call a different endpoint than intended. The rule reports a string operand of + or a %s or %v argument of fmt.Sprintf that builds the URL argument of http.NewRequest, http.NewRequestWithContext, or the Get, Head, Post and PostForm functions and http.Client methods, when the operand lies after the scheme and host and is not an escaping call, a constant, a struct field, or a value of a named string type.",
+		Documentation: "A tracking number, postcode or other value concatenated or formatted into a request URL path or query without url.PathEscape or url.QueryEscape breaks when it contains /, ?, #, % or a space, and can call a different endpoint than intended. The rule reports a string operand of + or a %s, %v or %q argument of fmt.Sprintf that builds the URL argument of http.NewRequest, http.NewRequestWithContext, or the Get, Head, Post and PostForm functions and http.Client methods, when the operand lies after the scheme and host and is not an escaping call, a constant, a field of the method's receiver, or a value of a named string type.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -36,8 +36,8 @@ func (unescapedURLSegmentRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
 			"The URL argument is followed through one local variable assigned once in the same function; URLs built in helpers or other functions are not followed.",
-			"The first non-constant operand, and any operand before the first / after the scheme, is treated as the base URL or host and is not reported.",
-			"Escaped operands are calls to url.PathEscape, url.QueryEscape, url.Values.Encode, url.URL.String, EscapedPath and RequestURI, strconv formatting functions, and local variables assigned once from one of them. Struct fields are treated as configuration, such as a base URL, and values of named string types as already-safe identifiers.",
+			"A non-constant operand with no text before it is the base URL, and an operand between :// and the first /, ? or # is the host; neither is reported. A fmt.Sprintf format with explicit argument indexes or starred widths is not followed.",
+			"Escaped operands are calls to url.PathEscape, url.QueryEscape, url.Values.Encode, url.URL.String, EscapedPath and RequestURI, and strconv formatting functions. Fields of the method's receiver are treated as configuration, such as a base URL, while fields of other values, such as shipment.TrackingNumber, are reported. Values of named string types, and conversions from them, are treated as already-safe identifiers, so a type TrackingNumber string silences the rule. A local variable assigned once is judged by its value.",
 			"A path built elsewhere and passed in as a plain string, such as a path parameter, is reported even when its builder escaped it, which is why this is a restriction rule.",
 			"strings.Join and url.JoinPath are not followed.",
 			"Test files, generated files and packages with type errors are excluded.",
@@ -63,13 +63,22 @@ func (unescapedURLSegmentRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 	info := ctx.Info()
 	findings := make([]Finding, 0)
 	var failure error
+	var receiver types.Object
 	ast.Inspect(
 		file,
 		func(node ast.Node) bool {
 			var body *ast.BlockStmt
 			switch function := node.(type) {
+			case *ast.GenDecl:
+				receiver = nil
 			case *ast.FuncDecl:
 				body = function.Body
+				receiver = nil
+				if function.Recv != nil &&
+					len(function.Recv.List) == 1 &&
+					len(function.Recv.List[0].Names) == 1 {
+					receiver = info.Defs[function.Recv.List[0].Names[0]]
+				}
 			case *ast.FuncLit:
 				body = function.Body
 			}
@@ -101,7 +110,12 @@ func (unescapedURLSegmentRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 						}
 					}
 					for _, operand := range
-						unescapedURLOperands(info, argument, assignments) {
+						unescapedURLOperands(
+							info,
+							argument,
+							assignments,
+							receiver,
+						) {
 						range_, err := ctx.Range(operand)
 						if err != nil {
 							failure = err
@@ -233,6 +247,7 @@ func unescapedURLOperands(
 	info *types.Info,
 	expression ast.Expr,
 	assignments map[types.Object]ast.Expr,
+	receiver types.Object,
 ) []ast.Expr {
 	operands := urlOperands(info, expression)
 	if operands == nil {
@@ -245,8 +260,11 @@ func unescapedURLOperands(
 	for _, operand := range operands {
 		if operand.constant {
 			text += operand.text
-			scheme := strings.Index(text, "://")
-			inPath = base || scheme < 0 || strings.Contains(text[scheme + 3:], "/")
+			if scheme := strings.Index(text, "://"); scheme >= 0 {
+				inPath = strings.ContainsAny(text[scheme + 3:], "/?#")
+			} else {
+				inPath = true
+			}
 			continue
 		}
 		if text == "" && !base {
@@ -259,7 +277,7 @@ func unescapedURLOperands(
 			// The host, between the scheme and the first path separator.
 			continue
 		}
-		if !safeURLOperand(info, operand.expression, assignments) {
+		if !safeURLOperand(info, operand.expression, assignments, receiver, 4) {
 			result = append(result, operand.expression)
 		}
 	}
@@ -328,8 +346,12 @@ func sprintfURLOperands(info *types.Info, call *ast.CallExpr) []urlOperand {
 			continue
 		}
 		for index < len(text) &&
-			strings.ContainsRune("+-# 0123456789.*[]", rune(text[index])) {
+			strings.ContainsRune("+-# 0123456789.", rune(text[index])) {
 			index++
+		}
+		if index < len(text) && (text[index] == '[' || text[index] == '*') {
+			// Explicit argument indexes and starred widths are not followed.
+			return nil
 		}
 		if index >= len(text) || argument >= len(call.Args) {
 			return nil
@@ -339,7 +361,7 @@ func sprintfURLOperands(info *types.Info, call *ast.CallExpr) []urlOperand {
 		verb := text[index]
 		value := call.Args[argument]
 		argument++
-		if verb == 's' || verb == 'v' {
+		if verb == 's' || verb == 'v' || verb == 'q' {
 			result = append(result, urlOperand{expression: ast.Unparen(value)})
 		} else {
 			result = append(result, urlOperand{text: "x", constant: true})
@@ -348,13 +370,16 @@ func sprintfURLOperands(info *types.Info, call *ast.CallExpr) []urlOperand {
 	return append(result, urlOperand{text: literal.String(), constant: true})
 }
 
-// safeURLOperand reports whether an operand needs no escaping: a non-string
-// or named string value, a struct field, an escaping or formatting call, or
-// a local variable assigned once from one of those.
+// safeURLOperand reports whether an operand needs no escaping: a value of
+// a non-string or named string type, a conversion from a named string type,
+// a field of the method receiver, an escaping or formatting call, or a local
+// variable assigned once from one of those.
 func safeURLOperand(
 	info *types.Info,
 	expression ast.Expr,
 	assignments map[types.Object]ast.Expr,
+	receiver types.Object,
+	depth int,
 ) bool {
 	expression = ast.Unparen(expression)
 	if !basicString(info.TypeOf(expression)) {
@@ -364,21 +389,36 @@ func safeURLOperand(
 	case *ast.SelectorExpr:
 		if selection := info.Selections[value];
 			selection != nil && selection.Kind() == types.FieldVal {
-			return true
+			return receiver != nil && rootObject(info, value) == receiver
 		}
 	case *ast.Ident:
-		if assigned := assignments[info.ObjectOf(value)]; assigned != nil {
-			if call, ok := ast.Unparen(assigned).(*ast.CallExpr); ok {
-				return escapingCall(info, call)
-			}
+		if assigned := assignments[info.ObjectOf(value)]; assigned != nil && depth > 0 {
+			return safeURLOperand(info, assigned, assignments, receiver, depth - 1)
 		}
 	case *ast.CallExpr:
 		if len(value.Args) == 1 && info.Types[value.Fun].IsType() {
-			return safeURLOperand(info, value.Args[0], assignments)
+			named, _ := types.Unalias(info.TypeOf(value.Args[0])).(*types.Named)
+			return named != nil && basicString(named.Underlying())
 		}
 		return escapingCall(info, value)
 	}
 	return false
+}
+
+// rootObject returns the variable at the root of a selector chain.
+func rootObject(info *types.Info, expression ast.Expr) types.Object {
+	for {
+		switch value := ast.Unparen(expression).(type) {
+		case *ast.SelectorExpr:
+			expression = value.X
+		case *ast.StarExpr:
+			expression = value.X
+		case *ast.Ident:
+			return info.ObjectOf(value)
+		default:
+			return nil
+		}
+	}
 }
 
 func escapingCall(info *types.Info, call *ast.CallExpr) bool {

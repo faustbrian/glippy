@@ -15435,11 +15435,11 @@ detects strings inserted into request URL paths or queries without escaping
 
 A tracking number, postcode or other value concatenated or formatted into a request URL path or
 query without url.PathEscape or url.QueryEscape breaks when it contains /, ?, #, % or a space, and
-can call a different endpoint than intended. The rule reports a string operand of + or a %s or %v
-argument of fmt.Sprintf that builds the URL argument of http.NewRequest, http.NewRequestWithContext,
-or the Get, Head, Post and PostForm functions and http.Client methods, when the operand lies after
-the scheme and host and is not an escaping call, a constant, a struct field, or a value of a named
-string type.
+can call a different endpoint than intended. The rule reports a string operand of + or a %s, %v or
+%q argument of fmt.Sprintf that builds the URL argument of http.NewRequest,
+http.NewRequestWithContext, or the Get, Head, Post and PostForm functions and http.Client methods,
+when the operand lies after the scheme and host and is not an escaping call, a constant, a field of
+the method's receiver, or a value of a named string type.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -15465,12 +15465,15 @@ None.
 
 - The URL argument is followed through one local variable assigned once in the same function; URLs
   built in helpers or other functions are not followed.
-- The first non-constant operand, and any operand before the first / after the scheme, is treated as
-  the base URL or host and is not reported.
+- A non-constant operand with no text before it is the base URL, and an operand between :// and the
+  first /, ? or # is the host; neither is reported. A fmt.Sprintf format with explicit argument
+  indexes or starred widths is not followed.
 - Escaped operands are calls to url.PathEscape, url.QueryEscape, url.Values.Encode, url.URL.String,
-  EscapedPath and RequestURI, strconv formatting functions, and local variables assigned once from
-  one of them. Struct fields are treated as configuration, such as a base URL, and values of named
-  string types as already-safe identifiers.
+  EscapedPath and RequestURI, and strconv formatting functions. Fields of the method's receiver are
+  treated as configuration, such as a base URL, while fields of other values, such as
+  shipment.TrackingNumber, are reported. Values of named string types, and conversions from them,
+  are treated as already-safe identifiers, so a type TrackingNumber string silences the rule. A
+  local variable assigned once is judged by its value.
 - A path built elsewhere and passed in as a plain string, such as a path parameter, is reported even
   when its builder escaped it, which is why this is a restriction rule.
 - strings.Join and url.JoinPath are not followed.
