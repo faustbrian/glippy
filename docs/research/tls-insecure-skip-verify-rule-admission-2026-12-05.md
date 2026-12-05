@@ -38,13 +38,24 @@ Each has a fixture:
   `cfg.VerifyPeerCertificate = pin`, a literal setting the verifier
   followed by `cfg.InsecureSkipVerify = true`, a literal assigned to a field
   such as `h.tls`, and a promoted field. The config is matched by its whole
-  variable and field chain, so `e.client.InsecureSkipVerify` with
+  variable and field chain, by object identity and with each embedded
+  field step, so `e.client.InsecureSkipVerify` with
   `e.server.VerifyConnection` is still reported;
 - a field named `InsecureSkipVerify` on another type; and
 - test files, where `httptest` servers with self-signed certificates are the
   normal setup.
 
 A literal that sets `VerifyConnection: nil` is still reported.
+
+The exemption is refused, and the setting reported, when the chain or any
+prefix of it is bound more than once in the function, when the verifier is
+assigned before the binding, or when the config is copied before the
+verifier is set. Fixtures cover each refusal: a `switch` whose pinned case
+sets a verifier and whose default case does not; a verifier literal
+rebound to an insecure one; `a.VerifyConnection = x; a = other;
+a.InsecureSkipVerify = true`; the same through a rebound prefix `h`; and a
+value copy taken before the verifier is assigned. A promoted field two
+embedding levels deep is matched both when reported and when exempt.
 
 ## Difference From gosec
 
