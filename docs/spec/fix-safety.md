@@ -131,10 +131,14 @@ grouped declaration; otherwise it MUST add independent declarations without
 sorting, merging, renaming, or otherwise organizing existing imports.
 
 Import coordination MUST NOT remove blank imports, dot imports, cgo imports,
-pre-existing unused imports, imports whose package name cannot be proven from
-syntax, or one import from multiple specifications sharing a physical line. It
-MAY remove the complete declaration when every import in that declaration
-became unused. A withheld cleanup therefore remains visible through final
+pre-existing unused imports, two imports that bind the same name, or one
+import from multiple specifications sharing a physical line. An import's name
+is known when the import writes it or typed analysis recorded the imported
+package's name. Without either, the coordinator assumes the path's last
+element and MUST NOT remove the import while any selector qualifier in the
+fixed file stays unresolved against that assumption, because the qualifier
+may be the import's real name. It MAY remove the complete declaration when
+every import in that declaration became unused. A withheld cleanup therefore remains visible through final
 validation instead of broadening into general import organization.
 
 A rule that declares a fix but cannot construct it safely for one exact source

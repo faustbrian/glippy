@@ -506,13 +506,22 @@ func pruneNewlyUnusedImports(
 	err = edited.ReadSyntaxView(
 		func(fileSet *token.FileSet, syntax *ast.File) error {
 			var candidates []importIdentity
+			uncertain := false
 			for _, specification := range syntax.Imports {
 				identity, eligible := importSpecIdentity(specification, names)
 				if eligible && !required[identity] && originalUses[identity] {
 					candidates = append(candidates, identity)
+					uncertain = uncertain ||
+						!certainBinding(specification, names)
 				}
 			}
-			editedUses, shadowed := editedImportUses(fileSet, syntax, candidates, names)
+			editedUses, unresolved := editedImportUses(
+				fileSet,
+				syntax,
+				candidates,
+				names,
+				uncertain,
+			)
 			bound := make(map[string]int, len(syntax.Imports))
 			for _, specification := range syntax.Imports {
 				if identity, eligible := importSpecIdentity(specification, names);
@@ -532,16 +541,18 @@ func pruneNewlyUnusedImports(
 						specification,
 						names,
 					)
-					// Two imports binding one name, or an uncertain binding
-					// that a local declaration shadows, cannot be told
-					// apart from their uses, so neither is pruned.
+					// Two imports binding one name cannot be told apart
+					// from their uses, so neither is pruned. An import whose
+					// name is only assumed is pruned only when every
+					// qualifier left in the file resolves, because a
+					// qualifier that does not may be its real name.
 					if !eligible ||
 						required[identity] ||
 						!originalUses[identity] ||
 						editedUses[identity] ||
 						bound[identity.name] > 1 ||
 						!certainBinding(specification, names) &&
-							shadowed[identity.name] {
+							unresolved {
 						continue
 					}
 					unused[index] = identity
@@ -681,57 +692,58 @@ func selectorNames(syntax *ast.File) map[string][]*ast.Ident {
 }
 
 // editedImportUses reports which of the candidate imports the edited file
-// still uses. A selector qualified by an import's name is a use unless the
+// still uses, and whether any selector qualifier in the file stays
+// unresolved. A selector qualified by an import's name is a use unless the
 // file's scopes resolve its qualifier to another object, such as a local
 // that shadows the import. The file is type-checked alone against empty
-// stand-in packages, and only when a candidate's name still qualifies a
-// selector; a qualifier the type checker never resolves, for example inside
-// the type arguments of an unknown generic type, stays a use.
+// stand-in packages when a candidate's name still qualifies a selector or a
+// candidate's name is uncertain. A qualifier the type checker never
+// resolves, for example a package-level name declared in another file, a
+// qualifier inside the type arguments of an unknown generic type, or the
+// real name of an import whose name was assumed wrongly, stays a use of a
+// candidate with its name and makes the file's qualifiers unresolved.
 func editedImportUses(
 	fileSet *token.FileSet,
 	syntax *ast.File,
 	candidates []importIdentity,
 	names importNames,
-) (map[importIdentity]bool, map[string]bool) {
+	uncertain bool,
+) (map[importIdentity]bool, bool) {
 	selectors := selectorNames(syntax)
 	result := make(map[importIdentity]bool)
-	var info *types.Info
-	imported := make(map[importIdentity]*types.PkgName)
+	needed := uncertain
 	for _, candidate := range candidates {
-		if len(selectors[candidate.name]) == 0 {
+		needed = needed || len(selectors[candidate.name]) > 0
+	}
+	if !needed {
+		return result, false
+	}
+	info := &types.Info{
+		Defs: make(map[*ast.Ident]types.Object),
+		Uses: make(map[*ast.Ident]types.Object),
+		Implicits: make(map[ast.Node]types.Object),
+	}
+	configuration := types.Config{
+		Importer: standInImporter{names: names},
+		Error: func(error) {},
+		FakeImportC: true,
+	}
+	_, _ = configuration.Check(syntax.Name.Name, fileSet, []*ast.File{syntax}, info)
+	imported := make(map[importIdentity]*types.PkgName)
+	for _, specification := range syntax.Imports {
+		identity, eligible := importSpecIdentity(specification, names)
+		if !eligible {
 			continue
 		}
-		if info == nil {
-			info = &types.Info{
-				Defs: make(map[*ast.Ident]types.Object),
-				Uses: make(map[*ast.Ident]types.Object),
-				Implicits: make(map[ast.Node]types.Object),
-			}
-			configuration := types.Config{
-				Importer: standInImporter{names: names},
-				Error: func(error) {},
-				FakeImportC: true,
-			}
-			_, _ = configuration.Check(
-				syntax.Name.Name,
-				fileSet,
-				[]*ast.File{syntax},
-				info,
-			)
-			for _, specification := range syntax.Imports {
-				identity, eligible := importSpecIdentity(specification, names)
-				if !eligible {
-					continue
-				}
-				object := info.Implicits[specification]
-				if specification.Name != nil {
-					object = info.Defs[specification.Name]
-				}
-				if name, ok := object.(*types.PkgName); ok {
-					imported[identity] = name
-				}
-			}
+		object := info.Implicits[specification]
+		if specification.Name != nil {
+			object = info.Defs[specification.Name]
 		}
+		if name, ok := object.(*types.PkgName); ok {
+			imported[identity] = name
+		}
+	}
+	for _, candidate := range candidates {
 		for _, qualifier := range selectors[candidate.name] {
 			object, resolved := info.Uses[qualifier]
 			if !resolved || object == nil || object == imported[candidate] {
@@ -740,7 +752,17 @@ func editedImportUses(
 			}
 		}
 	}
-	return result, declaredNames(syntax)
+	unresolved := false
+	if uncertain {
+		for _, qualifiers := range selectors {
+			for _, qualifier := range qualifiers {
+				if object := info.Uses[qualifier]; object == nil {
+					unresolved = true
+				}
+			}
+		}
+	}
+	return result, unresolved
 }
 
 // certainBinding reports whether the name an import binds is certain:
@@ -748,58 +770,6 @@ func editedImportUses(
 func certainBinding(specification *ast.ImportSpec, names importNames) bool {
 	_, _, certain, _ := rawImportBinding(specification, names)
 	return certain
-}
-
-// declaredNames returns every name the file declares other than its
-// imports, including locals and parameters, which can shadow an import.
-func declaredNames(syntax *ast.File) map[string]bool {
-	imported := make(map[*ast.Ident]bool, len(syntax.Imports))
-	for _, specification := range syntax.Imports {
-		if specification.Name != nil {
-			imported[specification.Name] = true
-		}
-	}
-	declared := make(map[string]bool)
-	ast.Inspect(
-		syntax,
-		func(node ast.Node) bool {
-			switch node := node.(type) {
-			case *ast.ValueSpec:
-				for _, name := range node.Names {
-					declared[name.Name] = true
-				}
-			case *ast.TypeSpec:
-				declared[node.Name.Name] = true
-			case *ast.FuncDecl:
-				if node.Recv == nil {
-					declared[node.Name.Name] = true
-				}
-			case *ast.Field:
-				for _, name := range node.Names {
-					declared[name.Name] = true
-				}
-			case *ast.AssignStmt:
-				if node.Tok == token.DEFINE {
-					for _, target := range node.Lhs {
-						if name, _ := target.(*ast.Ident); name != nil {
-							declared[name.Name] = true
-						}
-					}
-				}
-			case *ast.RangeStmt:
-				for _, target := range []ast.Expr{node.Key, node.Value} {
-					if name, _ := target.(*ast.Ident);
-						name != nil && node.Tok == token.DEFINE {
-						declared[name.Name] = true
-					}
-				}
-			case *ast.LabeledStmt:
-				declared[node.Label.Name] = true
-			}
-			return true
-		},
-	)
-	return declared
 }
 
 // standInImporter imports every path as an empty package with the name the

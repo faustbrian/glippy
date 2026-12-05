@@ -1339,6 +1339,63 @@ func switched(value any) int {
 	}
 }
 
+func TestCoordinatePrunesAssumedImportsShadowedByParametersAndBindings(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "strings"
+
+type box struct{ Builder int }
+
+func run(text string) string {
+	return strings.TrimSpace(text)
+}
+
+func parameter(strings box) int { return strings.Builder }
+
+func ranged(values []box) int {
+	for _, strings := range values {
+		return strings.Builder
+	}
+	return 0
+}
+
+func switched(value any) int {
+	switch strings := value.(type) {
+	case box:
+		return strings.Builder
+	}
+	return 0
+}
+`
+	file := loadSource(t, input)
+	result, err := fixengine.Coordinate(
+		file,
+		[]fixengine.Selection{
+			selection(
+				file,
+				"remove-strings-use",
+				"rewrite",
+				rules.FixSafe,
+				edit(input, `strings.TrimSpace(text)`, "text"),
+			),
+		},
+		fixOptions(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportRemove, Path: "strings", Name: "strings"},
+	}
+	if !reflect.DeepEqual(result.ImportChanges, want) ||
+		bytes.Contains(result.Bytes, []byte(`import "strings"`)) ||
+		len(result.Applied) != 1 {
+		t.Fatalf("Coordinate() shadowed result = %#v, bytes %q", result, result.Bytes)
+	}
+}
+
 func typedFixOptions(names map[string]string) fixengine.Options {
 	options := fixOptions()
 	options.PackageNames = names
@@ -1441,13 +1498,75 @@ func setup() any {
 	return gin.Default()
 }
 `
+	// ginprometheus stays unresolved against the assumed names, and it could
+	// be the real name of either import, so gin is kept.
 	result := coordinateRemoval(t, input, "gin.Default()", fixOptions())
+	if len(result.ImportChanges) != 0 ||
+		!bytes.Contains(result.Bytes, []byte("gin-gonic/gin")) ||
+		!bytes.Contains(result.Bytes, []byte("go-gin-prometheus")) {
+		t.Fatalf("Coordinate() = %#v, bytes %q", result.ImportChanges, result.Bytes)
+	}
+	typed := coordinateRemoval(
+		t,
+		input,
+		"gin.Default()",
+		typedFixOptions(
+			map[string]string{
+				"github.com/gin-gonic/gin": "gin",
+				"github.com/zsais/go-gin-prometheus": "ginprometheus",
+			},
+		),
+	)
 	want := []fixengine.ImportChange{
 		{Action: fixengine.ImportRemove, Path: "github.com/gin-gonic/gin", Name: "gin"},
 	}
-	if !reflect.DeepEqual(result.ImportChanges, want) ||
-		!bytes.Contains(result.Bytes, []byte("go-gin-prometheus")) {
-		t.Fatalf("Coordinate() = %#v, bytes %q", result.ImportChanges, result.Bytes)
+	if !reflect.DeepEqual(typed.ImportChanges, want) ||
+		!bytes.Contains(typed.Bytes, []byte("go-gin-prometheus")) {
+		t.Fatalf("typed Coordinate() = %#v, bytes %q", typed.ImportChanges, typed.Bytes)
+	}
+}
+
+func TestCoordinateKeepsAnAssumedImportWhenAQualifierStaysUnresolved(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{
+		"declared in another file": `package sample
+
+import "math/rand/v2"
+
+func roll() int {
+	return v2.Offset + rand.IntN(6)
+}
+`,
+		"declared in the same file": `package sample
+
+import "math/rand/v2"
+
+var v2 = struct{ Offset int }{}
+
+func roll() int {
+	return v2.Offset + rand.IntN(6)
+}
+`,
+	}
+	for name, input := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				result := coordinateRemoval(t, input, "v2.Offset", fixOptions())
+				if len(result.ImportChanges) != 0 ||
+					!bytes.Contains(result.Bytes, []byte(`"math/rand/v2"`)) ||
+					!bytes.Contains(result.Bytes, []byte("rand.IntN(6)")) {
+					t.Fatalf(
+						"Coordinate() = %#v, bytes %q",
+						result.ImportChanges,
+						result.Bytes,
+					)
+				}
+			},
+		)
 	}
 }
 
