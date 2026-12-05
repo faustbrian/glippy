@@ -42,7 +42,7 @@ would encode, the rule reports the embedded field once, naming every
 promoted method. A field counts as encoded when it is exported and not
 tagged `json:"-"`, when it is an embedded struct, possibly through a
 pointer, with such a field at any depth, or when it is an exported embedded
-non-struct. Unexported fields count even when tagged, because
+non-struct. Unexported fields do not count even when tagged, because
 `encoding/json` ignores them. Test files are checked, because a promoted
 marshaler in a fixture type hides fields from the test's assertions too.
 
@@ -52,9 +52,10 @@ Each has a fixture: a struct that declares both methods itself, a struct
 whose only field is the embedded one, a struct whose other fields are
 unexported, including a tagged unexported field, or tagged `json:"-"`, a
 struct whose other embedded field is a `sync.Mutex`, a named field of type
-`time.Time`, and two embedded fields whose `MarshalJSON` methods are
-ambiguous and so not promoted. An embedded struct with an exported field
-and a nested embedded struct with one are positives.
+`time.Time`, two embedded fields whose `MarshalJSON` methods are ambiguous
+and so not promoted, guards in plain and generic types, and a redaction
+mixin. An embedded struct with an exported field, a nested embedded struct
+with one, and the same through an embedded pointer are positives.
 
 ## Guard And Redaction Methods
 
@@ -63,39 +64,46 @@ type whose `MarshalJSON` returns `ErrPrivateValue`. Those methods are guards
 that refuse to serialize private values, and the outer specifications are
 documented as unredacted private projections, so the promotion is the
 intended outcome. A promoted method declared in the analyzed package is
-exempt when its body is a single return whose error is provably non-nil, a
-package-level error variable, `errors.New` or `fmt.Errorf`, and whose other
-result, if any, is `nil`. A method that returns a value it computed, or an
-error that may be `nil`, is not a guard: the `Money` and `Invoice` fixtures
-show both still reported. Methods of generic types are matched through
-their origin.
+exempt when its body is a single return whose other result, if any, is
+`nil` and whose error is provably non-nil: `errors.New`, `fmt.Errorf`, or a
+package-level variable declared in the package with one of them as its
+initializer, as `ErrPrivateValue` is. A method that returns a value it
+computed, or an error variable that may be `nil`, is not a guard: the
+`Money`, `Invoice` and `Maybe` fixtures show these still reported. Methods
+of generic types are matched through their origin.
 
 The second run reported four structs in
 `mono/apps/rate/internal/rate/request`, in `account.go` and `snapshot.go`,
-that embed `redactedDiagnostics`, whose
-`func (redactedDiagnostics) MarshalJSON() ([]byte, error)` returns the
-encoding of a fixed redaction marker. Encoding only the marker is the
-purpose: the outer credential types must never encode their fields. A
-`MarshalJSON` or `MarshalText` declared in the analyzed package with an
-unnamed or blank receiver and a single return statement cannot depend on
-the value, so it is exempt as a redaction placeholder.
+that embed `redactedDiagnostics`. That type declares `String`, `GoString`,
+`Format`, `LogValue` and `MarshalJSON`, each producing a fixed redaction
+marker, so the outer credential types never print, log or encode their
+fields; hiding them is the purpose. A value-independent marshaler alone is
+not evidence of that intent, because it is also exactly the defect: an
+embedded `kindTag` that encodes `{"kind":"order"}` drops `Order.ID`. The
+rule therefore exempts a promoted method only when the type that declares
+it also implements `fmt.Formatter` and `slog.LogValuer`, the shape of a
+mixin that redacts a value on every channel. The `kindTag`, `version`,
+`zeroMoney` and a type with `LogValue` but no `Format` are still reported;
+the `Credentials` fixture, with the full mixin, is not.
 
 ## False-Positive Boundary
 
 The rule does not prove that the struct is ever encoded as JSON, so a type
 used only with encoders that ignore these methods is still reported. A
 deliberate whole-value encoding through an embedded type that is neither a
-guard nor a placeholder is rare enough to suppress with a reason.
+guard nor a redaction mixin is rare enough to suppress with a reason.
 
 ## Frequency And Dogfood
 
 A read-only run over the 12 application monorepo modules, the 139 golib
 modules and Glippy found three reports with the first contract, all the
 `go-passkey` guards, and four with the second, all the `rate` redactions
-above. With the final contract it found none, so the rule is preventive.
+above. With the final contract, which exempts both through the guard and
+mixin rules, it found none, so the rule is preventive.
 `go-identity/oauth`, `go-identity/reference` and `go-passkey` did not load
 in the final run because of in-progress cross-module changes; the
-`go-passkey` guards were classified from the first run.
+`go-passkey` guards were classified from the first run, and
+`ErrPrivateValue` is declared with `errors.New`, so they stay exempt.
 
 ## Preset
 

@@ -30,6 +30,7 @@ func (ineffectiveArrayOmitemptyRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only json tags are checked; other encoders interpret omitempty in their own ways.",
+			"Unexported fields are skipped, because encoding/json ignores them whatever their tags say.",
 			"No fix is offered: removing the option changes nothing, while omitzero, a pointer or a slice changes the encoding, and which one fits is a program decision.",
 		},
 		Examples: []Example{
@@ -64,7 +65,9 @@ func (ineffectiveArrayOmitemptyRule) RunTypes(ctx *TypesContext, node ast.Node) 
 				return true
 			}
 			for _, field := range structure.Fields.List {
-				if field.Tag == nil || !jsonOmitempty(field.Tag.Value) {
+				if field.Tag == nil ||
+					!jsonOmitempty(field.Tag.Value) ||
+					!anyExportedName(field.Names) {
 					continue
 				}
 				array, _ := info.TypeOf(field.Type).Underlying().(*types.Array)
@@ -113,6 +116,17 @@ func jsonOmitempty(literal string) bool {
 	_, options, _ := strings.Cut(value, ",")
 	for option := range strings.SplitSeq(options, ",") {
 		if option == "omitempty" {
+			return true
+		}
+	}
+	return false
+}
+
+// anyExportedName reports whether a field declares an exported name;
+// encoding/json ignores unexported fields whatever their tags say.
+func anyExportedName(names []*ast.Ident) bool {
+	for _, name := range names {
+		if name.IsExported() {
 			return true
 		}
 	}

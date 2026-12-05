@@ -43,14 +43,16 @@ or Staticcheck check does.
 
 ## Contract
 
-The rule reports the tag of a struct field, in any struct type, whose `json`
-key's options include `omitempty` and whose type has an array underlying type
-of length greater than zero.
+The rule reports the tag of an exported struct field, in any struct type,
+whose `json` key's options include `omitempty` and whose type has an array
+underlying type of length greater than zero. Unexported fields are skipped,
+because `encoding/json` ignores them whatever their tags say.
 
 ## Near Misses
 
 Each has a fixture: a zero-length array, a slice, an untagged array, an array
-tagged `omitzero`, and an array whose `omitempty` is on an `xml` key.
+tagged `omitzero`, an array whose `omitempty` is on an `xml` key, and an
+unexported array field.
 
 ## False-Positive Boundary
 

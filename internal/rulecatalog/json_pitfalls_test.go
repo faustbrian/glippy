@@ -142,6 +142,8 @@ func TestPromotedJSONMarshalerReportsEmbeddedMarshalers(t *testing.T) {
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -269,10 +271,68 @@ type redacted struct{}
 
 func (redacted) MarshalJSON() ([]byte, error) { return json.Marshal("[redacted]") }
 
+func (redacted) Format(state fmt.State, _ rune) { fmt.Fprint(state, "[redacted]") }
+
+func (redacted) LogValue() slog.Value { return slog.StringValue("[redacted]") }
+
 type Credentials struct {
 	redacted
 	Password string
 }
+
+type Order struct {
+	kindTag
+	ID string
+}
+
+type kindTag struct{}
+
+func (kindTag) MarshalJSON() ([]byte, error) { return []byte("{\"kind\":\"order\"}"), nil }
+
+type Payload struct {
+	version
+	Data string
+}
+
+type version struct{}
+
+func (version) MarshalJSON() ([]byte, error) { return json.Marshal(2) }
+
+type Price struct {
+	zeroMoney
+	Currency string
+}
+
+type zeroMoney struct{}
+
+func (zeroMoney) MarshalText() ([]byte, error) { return []byte("0"), nil }
+
+type PtrNested struct {
+	time.Time
+	*meta
+}
+
+var errLater error
+
+type Maybe struct {
+	maybe
+	Name string
+}
+
+type maybe struct{}
+
+func (maybe) MarshalJSON() ([]byte, error) { return nil, errLater }
+
+type Partial struct {
+	halfRedacted
+	Secret string
+}
+
+type halfRedacted struct{}
+
+func (halfRedacted) MarshalJSON() ([]byte, error) { return json.Marshal("[redacted]") }
+
+func (halfRedacted) LogValue() slog.Value { return slog.StringValue("[redacted]") }
 `
 	result := runOnePedanticRule(t, "promoted-json-marshaler", input)
 	assertRuleRanges(
@@ -281,7 +341,19 @@ type Credentials struct {
 		result,
 		"promoted-json-marshaler",
 		"promoted-json-marshaler",
-		[]string{"time.Time", "Money", "raw", "text", "time.Time"},
+		[]string{
+			"time.Time",
+			"Money",
+			"raw",
+			"text",
+			"time.Time",
+			"kindTag",
+			"version",
+			"zeroMoney",
+			"time.Time",
+			"maybe",
+			"halfRedacted",
+		},
 	)
 	want := []string{
 		"embedded time.Time promotes MarshalJSON and UnmarshalJSON to Event, so encoding/json uses only the embedded value and drops the other fields",
@@ -289,6 +361,12 @@ type Credentials struct {
 		"embedded raw promotes UnmarshalJSON to Inbound, so encoding/json uses only the embedded value and drops the other fields",
 		"embedded text promotes MarshalText to Label, so encoding/json uses only the embedded value and drops the other fields",
 		"embedded time.Time promotes MarshalJSON and UnmarshalJSON to Nested, so encoding/json uses only the embedded value and drops the other fields",
+		"embedded kindTag promotes MarshalJSON to Order, so encoding/json uses only the embedded value and drops the other fields",
+		"embedded version promotes MarshalJSON to Payload, so encoding/json uses only the embedded value and drops the other fields",
+		"embedded zeroMoney promotes MarshalText to Price, so encoding/json uses only the embedded value and drops the other fields",
+		"embedded time.Time promotes MarshalJSON and UnmarshalJSON to PtrNested, so encoding/json uses only the embedded value and drops the other fields",
+		"embedded maybe promotes MarshalJSON to Maybe, so encoding/json uses only the embedded value and drops the other fields",
+		"embedded halfRedacted promotes MarshalJSON to Partial, so encoding/json uses only the embedded value and drops the other fields",
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message != want[index] || len(diagnostic.Fixes) != 0 {
@@ -450,6 +528,7 @@ func TestIneffectiveArrayOmitemptyReportsFixedArrays(t *testing.T) {
 		"\tPlain [4]int `json:\"plain\"`\n" +
 		"\tZero [4]int `json:\"zero,omitzero\"`\n" +
 		"\tOther [4]int `xml:\"other,omitempty\"`\n" +
+		"\thidden [4]int `json:\"hidden,omitempty\"`\n" +
 		"\tNested struct {\n" +
 		"\t\tBytes [2]byte `json:\"bytes,string,omitempty\"`\n" +
 		"\t}\n" +

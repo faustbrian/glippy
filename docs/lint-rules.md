@@ -5884,6 +5884,7 @@ None.
 ### Known limitations
 
 - Only json tags are checked; other encoders interpret omitempty in their own ways.
+- Unexported fields are skipped, because encoding/json ignores them whatever their tags say.
 - No fix is offered: removing the option changes nothing, while omitzero, a pointer or a slice
   changes the encoding, and which one fits is a program decision.
 
@@ -11289,7 +11290,8 @@ time.Time, implements json.Marshaler or encoding.TextMarshaler, encoding/json fi
 method on the outer struct and encodes only the embedded value, silently dropping every other field.
 Decoding through a promoted UnmarshalJSON or UnmarshalText fills only the embedded value the same
 way. The rule reports an embedded field that promotes such a method to a struct that has other
-exported or json-tagged fields and does not declare the method itself.
+exported fields, or embedded fields encoding/json descends into, and does not declare the method
+itself.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -11317,10 +11319,10 @@ None.
 - A struct whose only other fields are unexported, tagged json:"-", or embedded non-struct types
   that are unexported is not reported, because encoding/json would drop those fields anyway.
 - A promoted method declared in the same package whose body is a single return of a nil result and a
-  provably non-nil error, a guard that refuses to encode a private value, is not reported, because
-  the outer struct then refuses too; nor is a MarshalJSON or MarshalText with an unnamed or blank
-  receiver whose body is a single return, which encodes a fixed placeholder such as a redaction
-  whatever the value.
+  provably non-nil error, errors.New, fmt.Errorf, or a package-level variable initialized with one,
+  is a guard that refuses to encode a private value and is not reported, because the outer struct
+  then refuses too. Nor is a promoted method of a type that also implements fmt.Formatter and
+  slog.LogValuer, a mixin that redacts the value on every channel.
 - The rule does not check whether the struct is ever encoded as JSON, so a type used only with other
   encoders that ignore these methods is still reported.
 - No fix is offered, because the remedy, a named field or a method on the outer type, changes the
