@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -389,6 +390,13 @@ func TestDeprecatedIdentifierUseReportsLikeStaticcheck(t *testing.T) {
 	}
 	if len(got) != len(want) {
 		t.Fatalf("deprecated-identifier-use findings =\n%s", strings.Join(got, "\n"))
+	}
+	// A notice ends at its paragraph, so Fn3's next paragraph is not part of it.
+	if !slices.Contains(
+		got,
+		"pkg/facts_use.go:16:2 example.com/app/facts.Fn3 is deprecated: Don't use this.",
+	) {
+		t.Fatalf("deprecated-identifier-use Fn3 notice missing from %q", got)
 	}
 	for index := range want {
 		if !strings.HasPrefix(got[index], want[index]) {

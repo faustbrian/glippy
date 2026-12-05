@@ -132,15 +132,17 @@ directives are not read.
 
 A read-only run over all 264 modules under the private application
 monorepo's applications and the reusable `go-*` modules, with tests,
-reported 285 uses; Staticcheck v0.8.2 reported 86, all of which the rule
-also reports. The monorepo has none. Of the 199 extra reports, 182 are lines
+reported 299 uses; Staticcheck v0.8.2 reported 86, all of which the rule
+also reports. The monorepo has none. Of the 213 extra reports, 182 are lines
 that Staticcheck finds too but that the modules suppress with
 `//lint:ignore SA1019` or `//lint:file-ignore SA1019`, mostly successor
-packages delegating to their supported compatibility API. The other 17 are
+packages delegating to their supported compatibility API. The other 31 are
 the divergences above: 16 promoted reads of `ecdsa.PrivateKey`'s raw
-coordinates, which Go 1.26 deprecated, and one interface assertion after a
-deprecated method. The ECDSA reads encode or compare keys rather than
-modify them, so they are migrations, not defects, and no issue was filed.
+coordinates, which Go 1.26 deprecated, 14 keys of elided ECDSA key literals
+in a test file that already suppresses SA1019 for its invalid-key
+fixtures, and one interface assertion after a deprecated method. The ECDSA
+uses encode, compare, or deliberately corrupt keys rather than misuse them,
+so they are migrations, not defects, and no issue was filed.
 
 ## Preset
 
