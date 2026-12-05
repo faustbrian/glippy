@@ -40,7 +40,16 @@ func directions[F interface{ chan int | <-chan int }]()               {}
 func bothDirections[F interface{ chan<- int | <-chan int }]()         {}
 type namedChan chan int
 
+type cbA interface{ ~func(any) | ~func(any, bool) }
+
+type cbB interface{ ~func(any) | ~func(int) }
+
 func bidirectional[F interface{ chan int | namedChan }]()             {}
+func unions[F interface{ cbA; cbB }]()                                  {}
+func inlineUnions[F interface{ ~func(any) | ~func(any, bool); ~func(any) | ~func(int) }]() {}
+func narrowedChannel[F interface{ chan int | <-chan int; chan int }]()   {}
+func oppositeIntersection[F interface{ chan int; <-chan int }]()         {}
+func comparableFunc[F interface{ comparable; ~func(any) }]()             {}
 func differentElements[F interface{ chan int | chan string }]()       {}
 `
 	fileSet := token.NewFileSet()
@@ -63,6 +72,11 @@ func differentElements[F interface{ chan int | chan string }]()       {}
 		"bothDirections": "",
 		"bidirectional": "chan int",
 		"differentElements": "",
+		"unions": "func(any)",
+		"inlineUnions": "func(any)",
+		"narrowedChannel": "chan int",
+		"oppositeIntersection": "",
+		"comparableFunc": "",
 	}
 	for _, declaration := range file.Decls {
 		function, ok := declaration.(*ast.FuncDecl)

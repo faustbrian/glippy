@@ -7,6 +7,8 @@ import (
 	"go/types"
 	"sort"
 	"strings"
+
+	"github.com/faustbrian/glippy/internal/typeset"
 )
 
 type unusedIdentifierRule struct{}
@@ -1157,114 +1159,15 @@ func unusedDereference(type_ types.Type) types.Type {
 	return type_
 }
 
-// unusedCoreType returns a type's underlying type, or for a type parameter the
-// single underlying type shared by every term of its constraint.
+// unusedCoreType returns a type's underlying type, or for a type parameter
+// the core type of its constraint's type set, following embedded constraints,
+// unions and intersections as the type checker does.
 func unusedCoreType(type_ types.Type) types.Type {
 	if type_ == nil {
 		return nil
 	}
-	parameter, ok := types.Unalias(type_).(*types.TypeParam)
-	if !ok {
+	if _, ok := types.Unalias(type_).(*types.TypeParam); !ok {
 		return type_.Underlying()
 	}
-	interface_, ok := parameter.Constraint().Underlying().(*types.Interface)
-	if !ok {
-		return nil
-	}
-	result := unusedInterfaceCore(interface_, make(map[*types.Interface]unusedCore))
-	if !result.ok {
-		return nil
-	}
-	return result.core
-}
-
-// unusedCore is the core type of a constraint interface. hasTerms is false
-// for an interface without type terms, such as a method set or comparable,
-// which does not narrow the core; ok is false when there is no core.
-type unusedCore struct {
-	core types.Type
-	hasTerms bool
-	ok bool
-}
-
-// unusedInterfaceCore returns the single underlying type shared by every type
-// term of a constraint interface, including terms that come from embedded
-// interfaces. memo holds each interface's result, so diamond embeddings are
-// visited once.
-func unusedInterfaceCore(
-	interface_ *types.Interface,
-	memo map[*types.Interface]unusedCore,
-) unusedCore {
-	if result, found := memo[interface_]; found {
-		return result
-	}
-	result := unusedCore{ok: true}
-	memo[interface_] = unusedCore{}
-	for embedded := range interface_.EmbeddedTypes() {
-		union, isUnion := embedded.(*types.Union)
-		if !isUnion {
-			// An element of an intersection: an interface without a core,
-			// such as a union of two function types, or without type terms
-			// leaves the core to the other elements.
-			term := embedded.Underlying()
-			if nested, isInterface := term.(*types.Interface); isInterface {
-				inner := unusedInterfaceCore(nested, memo)
-				if !inner.ok || !inner.hasTerms {
-					continue
-				}
-				term = inner.core
-			}
-			if !unusedMergeCore(&result, term) {
-				memo[interface_] = unusedCore{hasTerms: true}
-				return memo[interface_]
-			}
-			continue
-		}
-		// A union admits every type of every term, so each term needs the
-		// same core, and a term without one leaves the union without one.
-		for term := range union.Terms() {
-			underlying := term.Type().Underlying()
-			if nested, isInterface := underlying.(*types.Interface); isInterface {
-				inner := unusedInterfaceCore(nested, memo)
-				if !inner.ok || !inner.hasTerms {
-					memo[interface_] = unusedCore{hasTerms: true}
-					return memo[interface_]
-				}
-				underlying = inner.core
-			}
-			if !unusedMergeCore(&result, underlying) {
-				memo[interface_] = unusedCore{hasTerms: true}
-				return memo[interface_]
-			}
-		}
-	}
-	memo[interface_] = result
-	return result
-}
-
-// unusedMergeCore adds one underlying type to a core. Types must be
-// identical, except that channels with identical element types merge their
-// directions: a bidirectional channel and a directional one give the
-// directional one, and two different directions give no core.
-func unusedMergeCore(result *unusedCore, underlying types.Type) bool {
-	result.hasTerms = true
-	if result.core == nil || types.Identical(result.core, underlying) {
-		if result.core == nil {
-			result.core = underlying
-		}
-		return true
-	}
-	current, currentChannel := result.core.(*types.Chan)
-	next, nextChannel := underlying.(*types.Chan)
-	if !currentChannel || !nextChannel || !types.Identical(current.Elem(), next.Elem()) {
-		return false
-	}
-	switch {
-	case current.Dir() == types.SendRecv:
-		result.core = next
-	case next.Dir() == types.SendRecv, next.Dir() == current.Dir():
-	default:
-		return false
-	}
-	return true
+	return typeset.CoreType(type_)
 }

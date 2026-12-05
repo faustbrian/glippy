@@ -401,6 +401,19 @@ func applyIntersected[F interface {
 
 func ApplyIntersected() { applyIntersected(func(any) {}) }
 
+type takesAnyOrInt interface{ ~func(any) | ~func(int) }
+
+type throughUnions struct{ value int }
+
+func applyUnions[F interface {
+	takesAnyOrFlag
+	takesAnyOrInt
+}](f F) {
+	f(throughUnions{value: 1})
+}
+
+func ApplyUnions() { applyUnions(func(any) {}) }
+
 func Boxed() bool {
 	ch := make(chan boxed, 1)
 	ch <- boxed{value: 1}
