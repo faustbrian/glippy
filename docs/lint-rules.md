@@ -45,6 +45,8 @@ the documented compatibility policy.
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
+- [decompressed-request-body-without-limit](#decompressed-request-body-without-limit)
+- [decompression-without-limit](#decompression-without-limit)
 - [default-case-position](#default-case-position)
 - [defer-before-error-check](#defer-before-error-check)
 - [defer-in-infinite-loop](#defer-in-infinite-loop)
@@ -88,6 +90,7 @@ the documented compatibility policy.
 - [for-true-loop](#for-true-loop)
 - [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
+- [grow-only-package-state](#grow-only-package-state)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-error-without-return](#http-error-without-return)
 - [http-response-before-error](#http-response-before-error)
@@ -266,6 +269,7 @@ the documented compatibility policy.
 - [too-many-results](#too-many-results)
 - [type-switch-reassertion](#type-switch-reassertion)
 - [typed-nil-error-return](#typed-nil-error-return)
+- [unbounded-body-read](#unbounded-body-read)
 - [unbuffered-signal-channel](#unbuffered-signal-channel)
 - [uncatchable-signal](#uncatchable-signal)
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
@@ -2363,6 +2367,139 @@ defer os.RemoveAll(directory)
 directory, err := os.MkdirTemp("", "project-*")
 if err != nil { return err }
 defer os.RemoveAll(directory)
+```
+
+## decompressed-request-body-without-limit
+
+detects decompressed request bodies read without a size limit
+
+A client controls a request body completely, so a gzip, zlib, flate, bzip2 or LZW request body of a
+few kilobytes can expand into gigabytes when the handler reads the decompressor to the end. Limiting
+the compressed body with http.MaxBytesReader does not bound the decompressed output. Wrap the
+decompressor with io.LimitReader and treat reaching the limit as an error. The rule reports a
+decompressor whose source is the Body field of an *http.Request, read directly or through a local
+variable assigned once from it, whatever wrappers or limits sit between them, when its output is
+read without a limit.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Decompressors are the results of compress/gzip, compress/zlib, compress/flate, compress/bzip2 and
+  compress/lzw NewReader functions, zlib and flate NewReaderDict, and archive/zip File.Open and
+  Reader.Open, used directly, through bufio, NopCloser and TeeReader wrappers, or through a local
+  variable assigned once in the same function. Third-party decompressors such as
+  github.com/klauspost/compress, github.com/andybalholm/brotli and github.com/ulikunitz/xz are not
+  recognized, and archive/tar readers are not decompressors.
+- Reads are io.ReadAll, ioutil.ReadAll, json.NewDecoder, xml.NewDecoder, bytes.Buffer.ReadFrom, and
+  io.Copy or io.CopyBuffer to any destination except io.Discard and an http.ResponseWriter, which
+  streams. A reader wrapped by io.LimitReader, http.MaxBytesReader or an &io.LimitedReader literal
+  is limited; bufio readers, io.NopCloser and io.TeeReader are looked through.
+- Response bodies are not covered: a request-built URL does not make the server untrusted, and
+  proving that a host is controlled by the client needs taint tracking across functions.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Limit the decompressed request body
+
+**Incorrect**
+
+```go
+reader, err := gzip.NewReader(request.Body)
+if err != nil { return err }
+return json.NewDecoder(reader).Decode(&input)
+```
+
+**Correct**
+
+```go
+reader, err := gzip.NewReader(request.Body)
+if err != nil { return err }
+return json.NewDecoder(io.LimitReader(reader, maxBytes)).Decode(&input)
+```
+
+## decompression-without-limit
+
+detects decompressed streams read without a size limit
+
+A few kilobytes of gzip, zlib, flate, bzip2, LZW or zip input can expand into gigabytes. Reading a
+decompressor to the end with io.Copy, io.ReadAll or a decoder lets the input choose how much memory
+or disk the process uses. Wrap the decompressor with io.LimitReader and treat reaching the limit as
+an error. gosec reports io.Copy from compress, archive/zip and archive/tar readers as G110. It is a
+restriction rule because decompressing trusted data, such as an embedded asset, is not wrong; a
+decompressed request body is reported by decompressed-request-body-without-limit instead.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Decompressors are the results of compress/gzip, compress/zlib, compress/flate, compress/bzip2 and
+  compress/lzw NewReader functions, zlib and flate NewReaderDict, and archive/zip File.Open and
+  Reader.Open, used directly, through bufio, NopCloser and TeeReader wrappers, or through a local
+  variable assigned once in the same function. Third-party decompressors such as
+  github.com/klauspost/compress, github.com/andybalholm/brotli and github.com/ulikunitz/xz are not
+  recognized, and archive/tar readers are not decompressors.
+- Reads are io.ReadAll, ioutil.ReadAll, json.NewDecoder, xml.NewDecoder, bytes.Buffer.ReadFrom, and
+  io.Copy or io.CopyBuffer to any destination except io.Discard and an http.ResponseWriter, which
+  streams. A reader wrapped by io.LimitReader, http.MaxBytesReader or an &io.LimitedReader literal
+  is limited; bufio readers, io.NopCloser and io.TeeReader are looked through.
+- A decompressor passed to a helper or stored in a field is not followed.
+- The source of the compressed data is not checked, so trusted input such as an embedded asset is
+  reported too.
+- Test files, generated files and packages with type errors are excluded; tests read bodies from
+  servers and fixtures they control.
+
+### Example: Limit the decompressed size
+
+**Incorrect**
+
+```go
+reader, err := gzip.NewReader(body)
+if err != nil { return err }
+_, err = io.Copy(file, reader)
+```
+
+**Correct**
+
+```go
+reader, err := gzip.NewReader(body)
+if err != nil { return err }
+_, err = io.Copy(file, io.LimitReader(reader, maxBytes))
 ```
 
 ## default-case-position
@@ -4812,6 +4949,82 @@ go func() {
 	}()
 	process(job)
 }()
+```
+
+## grow-only-package-state
+
+detects package-level maps, slices and sync.Maps that are only ever added to
+
+A package-level map, slice or sync.Map that code adds to while the program runs, and that nothing in
+the package ever deletes from, clears or replaces, grows for the life of the process. Keyed by
+request, user or message, it is a memory leak that passes every test and runs the process out of
+memory under real traffic. The rule reports an unexported package variable when a function other
+than init inserts into it, appends to it or stores in it, no code in the package deletes, clears or
+reassigns it, and it never leaves the package's direct uses.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only unexported package variables whose type is a map, a slice, sync.Map or *sync.Map are checked;
+  exported variables may be cleared by other packages.
+- Growth is m[key] = value or an assignment operator or ++ on a map element, v = append(v, ...), and
+  sync.Map Store, LoadOrStore and Swap. Shrinking is delete, clear, a range statement that assigns
+  to the variable, any other assignment to the variable, such as v = nil or v = v[:0], and sync.Map
+  Delete, LoadAndDelete, CompareAndDelete and Clear, anywhere in the package's non-test files,
+  including package-level initializers.
+- Growth at startup is a registry filled once and is not reported: in init functions, in
+  package-level initializers, and in unexported functions whose every reference is a direct call
+  from startup code or from a package-level initializer. A function literal that is not called in
+  place, such as a handler registered in init, and a function started with go, run later and are not
+  startup. Growth through exported functions such as Register is still reported.
+- Assigning make(...), new(...), a composite literal or its address is initialization, not a shrink,
+  at startup and under an if v == nil or nil == v guard; elsewhere it replaces the contents and
+  counts as a shrink.
+- A function that compares len(v) with <, <=, > or >= is treated as bounding the growth it makes.
+- A variable that is passed to a function, assigned to another variable, returned, stored in a
+  composite literal, has its address taken or is used as a method value is not reported, because
+  code the rule does not see may shrink it.
+- A map whose keys come from a small fixed set, such as an enum, grows only to that size; the rule
+  cannot tell, which is why it is a restriction rule.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Evict entries from a package cache
+
+**Incorrect**
+
+```go
+var sessions = map[string]Session{}
+
+func login(id string, session Session) { sessions[id] = session }
+```
+
+**Correct**
+
+```go
+var sessions = map[string]Session{}
+
+func login(id string, session Session) { sessions[id] = session }
+
+func logout(id string) { delete(sessions, id) }
 ```
 
 ## http-canonical-header-key
@@ -15302,6 +15515,74 @@ return problem
 ```go
 if problem != nil { return problem }
 return nil
+```
+
+## unbounded-body-read
+
+detects HTTP bodies read without a size limit
+
+io.ReadAll, a JSON or XML decoder, or io.Copy keeps reading an HTTP body until it ends. A client
+that sends, or a server that returns, a body of gigabytes makes the process allocate or write all of
+it, and a few such requests exhaust memory or disk. Wrap a request body with http.MaxBytesReader, or
+any body with io.LimitReader, before reading it. The rule reports a read of the Body field of an
+*http.Request or *http.Response, reached through a variable and any field path such as
+c.Request.Body, when no assignment to that same Body field comes before the read in the function or
+in an enclosing function before the function literal. It is a restriction rule because a limit
+applied by middleware or by the caller is not visible here.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Reads are io.ReadAll, ioutil.ReadAll, json.NewDecoder, xml.NewDecoder, bytes.Buffer.ReadFrom, and
+  io.Copy or io.CopyBuffer to any destination except io.Discard and an http.ResponseWriter, which
+  streams. A reader wrapped by io.LimitReader, http.MaxBytesReader or an &io.LimitedReader literal
+  is limited; bufio readers, io.NopCloser and io.TeeReader are looked through.
+- Any assignment to the same Body field earlier in the function counts as a limit, as in
+  request.Body = http.MaxBytesReader(writer, request.Body, limit); the assigned value is not checked
+  and paths are not distinguished.
+- A limit applied by middleware, by a caller, or by a server-wide setting is not visible, and a body
+  copied into another variable first is not followed. Suppress a reviewed read with a reason.
+- Test files, generated files and packages with type errors are excluded; tests read bodies from
+  servers and fixtures they control.
+
+### Example: Limit the request body
+
+**Incorrect**
+
+```go
+func handle(writer http.ResponseWriter, request *http.Request) {
+	var input Input
+	_ = json.NewDecoder(request.Body).Decode(&input)
+}
+```
+
+**Correct**
+
+```go
+func handle(writer http.ResponseWriter, request *http.Request) {
+	request.Body = http.MaxBytesReader(writer, request.Body, 1<<20)
+	var input Input
+	_ = json.NewDecoder(request.Body).Decode(&input)
+}
 ```
 
 ## unbuffered-signal-channel
