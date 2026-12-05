@@ -34,7 +34,9 @@ classes expose exactly one named alternative. It selects none when no enabled
 fix exists. When multiple enabled alternatives exist it MUST select none of
 them and MUST report each as rejected with the `ambiguous` reason, because
 choosing one is a review decision an editor code action makes, not a
-deterministic first-choice policy. The rest of the run proceeds.
+deterministic first-choice policy. The rest of the run proceeds. A finding
+MUST offer at most one safe fix; finding validation rejects more as a rule
+failure.
 
 ## Edit Identity
 
