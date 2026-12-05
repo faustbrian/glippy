@@ -680,7 +680,8 @@ var definitions = []definition{
 		owner: "platform-runtime",
 		overlaps: "golangci-lint sqlclosecheck remains authoritative for rows, statements, named " +
 			"statements, and pgx query results. Glippy's sql-transaction-not-completed proves " +
-			"database/sql completion on every path; this rule owns the configured immediate-defer " +
+			"pgx and database/sql completion on every path; this rule owns the configured " +
+			"immediate-defer " +
 			"contract, so enabling both can report one missing rollback twice.",
 		documentation: "After a call to a constructor listed in transactions, the zero-based result " +
 			"must have its rollback-method deferred immediately, either right after the call or after " +
