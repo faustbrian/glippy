@@ -17,6 +17,8 @@ import (
 
 var pattern = regexp.MustCompile("(a)(b)")
 
+var other = regexp.MustCompile("(c)")
+
 func reported(rows []string, name string) (string, byte) {
 	return rows[len(rows)-1], name[len(name)-2]
 }
@@ -190,6 +192,78 @@ func checkedBeforeChange(header, other string) string {
 	pieces := strings.Split(header, "=")
 	return pieces[len(pieces)-2]
 }
+
+func otherSeparator(header string) string {
+	if !strings.Contains(header, ";") {
+		return ""
+	}
+	sections := strings.Split(header, "=")
+	return sections[len(sections)-2]
+}
+
+func failingBranch(header string) string {
+	if !strings.Contains(header, "=") {
+		halves := strings.Split(header, "=")
+		return halves[len(halves)-2]
+	}
+	return ""
+}
+
+func thirdFromEnd(header string) string {
+	if !strings.Contains(header, "=") {
+		return ""
+	}
+	terms := strings.Split(header, "=")
+	return terms[len(terms)-3]
+}
+
+func nonEmptyOnly(header string) string {
+	if header == "" {
+		return ""
+	}
+	tokens := strings.Split(header, "=")
+	return tokens[len(tokens)-2]
+}
+
+func otherReceiver(text string) string {
+	if !other.MatchString(text) {
+		return ""
+	}
+	captures := pattern.FindStringSubmatch(text)
+	return captures[len(captures)-1]
+}
+
+func counted(header string) string {
+	if strings.Count(header, "=") < 2 {
+		return ""
+	}
+	items := strings.Split(header, "=")
+	return items[len(items)-3]
+}
+
+func cutSucceeded(header string) string {
+	if _, _, ok := strings.Cut(header, "="); ok {
+		entries := strings.Split(header, "=")
+		return entries[len(entries)-2]
+	}
+	return ""
+}
+
+func indexedByte(header string) string {
+	if strings.IndexByte(header, '=') < 0 {
+		return ""
+	}
+	cells := strings.Split(header, "=")
+	return cells[len(cells)-2]
+}
+
+func listedNonEmpty(list string) string {
+	if len(list) == 0 {
+		return ""
+	}
+	entries := filepath.SplitList(list)
+	return entries[len(entries)-1]
+}
 `
 
 func TestUncheckedLastIndexReportsUncheckedEndIndexes(t *testing.T) {
@@ -229,18 +303,24 @@ func TestShortResultLastIndexReportsShortResults(t *testing.T) {
 	t.Parallel()
 
 	result := runOnePedanticRule(t, "short-result-last-index", lastIndexInput)
-	assertRuleRanges(
+	assertRangesAfterDeclarations(
 		t,
 		lastIndexInput,
 		result,
 		"short-result-last-index",
 		"short-result-last-index",
 		[]string{
+			"func fields(",
 			"words[len(words)-1]",
 			"parts[len(parts)-2]",
 			"paths[len(paths)-1]",
 			"groups[len(groups)-1]",
 			"pieces[len(pieces)-2]",
+			"sections[len(sections)-2]",
+			"halves[len(halves)-2]",
+			"terms[len(terms)-3]",
+			"tokens[len(tokens)-2]",
+			"captures[len(captures)-1]",
 		},
 	)
 	if result.Files[0].Diagnostics[1].Message !=
