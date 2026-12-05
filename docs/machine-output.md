@@ -439,7 +439,11 @@ invalid-range
 invalid-text
 conflict
 validation
+ambiguous
 ```
+
+`ambiguous` marks each enabled fix of a diagnostic that offers several, none
+of which is applied.
 
 A fix record proves selection and transaction disposition; it does not expose
 the edits. `possibly_fixed` has the same uncertainty rule as

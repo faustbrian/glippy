@@ -28,6 +28,9 @@ const (
 	RejectionInvalidText RejectionReason = "invalid-text"
 	RejectionConflict RejectionReason = "conflict"
 	RejectionValidation RejectionReason = "validation"
+	// RejectionAmbiguous marks a fix that was not selected because its
+	// diagnostic offers several enabled alternatives.
+	RejectionAmbiguous RejectionReason = "ambiguous"
 )
 
 // Selection chooses one named fix from one source-versioned diagnostic.

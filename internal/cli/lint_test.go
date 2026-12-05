@@ -6765,12 +6765,12 @@ func TestCoordinateLintFixPreviewRetainsAppliedProvenanceForStaleSource(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	selections, err := fixengine.Select(
+	selections, ambiguous := fixengine.Select(
 		result.Diagnostics,
 		fixengine.SelectionOptions{AllowSafe: true},
 	)
-	if err != nil {
-		t.Fatal(err)
+	if len(ambiguous) != 0 {
+		t.Fatalf("Select() ambiguous = %#v", ambiguous)
 	}
 	changed := []byte("package sample\nfunc run(){newer()}\n")
 	if err := os.WriteFile(path, changed, 0o600); err != nil {
@@ -6975,7 +6975,7 @@ func TestRunLintExplicitFixModesUseFixReporter(t *testing.T) {
 	}
 }
 
-func TestRunLintFixPrevalidatesAmbiguousEnabledAlternativesBeforeWriting(t *testing.T) {
+func TestRunLintFixReportsAmbiguousEnabledAlternativesAndFixesTheRest(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
@@ -7027,9 +7027,16 @@ func TestRunLintFixPrevalidatesAmbiguousEnabledAlternativesBeforeWriting(t *test
 		registry,
 	)
 
-	if exitCode != ExitInternalError ||
-		stdout.Len() != 0 ||
-		!strings.Contains(stderr.String(), "multiple authorized fixes") {
+	wantRejections := []string{
+		"rejected fix[second-fix/alternative/ambiguous]",
+		"rejected fix[second-fix/rewrite/ambiguous]",
+	}
+	for _, want := range wantRejections {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("runLintFix(ambiguous) lacks %q", want)
+		}
+	}
+	if exitCode != ExitFindings || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintFix(ambiguous) exit = %d, stdout = %q, stderr = %q",
 			exitCode,
@@ -7037,13 +7044,17 @@ func TestRunLintFixPrevalidatesAmbiguousEnabledAlternativesBeforeWriting(t *test
 			stderr.String(),
 		)
 	}
-	for path, input := range map[string][]byte{firstPath: firstInput, secondPath: secondInput} {
+	want := map[string]string{
+		firstPath: "package sample\n\nfunc first() {\n\tprimary()\n}\n",
+		secondPath: string(secondInput),
+	}
+	for path, input := range want {
 		got, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Equal(got, input) {
-			t.Fatalf("runLintFix(ambiguous) changed %s: %q", path, got)
+		if string(got) != input {
+			t.Fatalf("runLintFix(ambiguous) %s = %q, want %q", path, got, input)
 		}
 	}
 }
@@ -9526,5 +9537,62 @@ func TestRunLintKeepsProjectContractsSyntaxOnlyUntilAnEffectConsumerNeedsThem(t 
 			stdout.String(),
 			stderr.String(),
 		)
+	}
+}
+
+func TestRunLintFixReportsAmbiguousSuggestionsWithoutFailing(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/sample\n\ngo 1.26.0\n",
+	)
+	path := filepath.Join(root, "sample.go")
+	input := "package sample\n\nfunc Convert(n int) string { return string(n) }\n"
+	writeChangedCLIFile(t, path, input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, diff := range []bool{false, true} {
+		var stdout bytes.Buffer
+		var stderr bytes.Buffer
+		exitCode := runLintFix(
+			context.Background(),
+			lintInvocation{
+				fixSuggestions: true,
+				diff: diff,
+				only: []string{"suspicious-string-conversion"},
+				paths: []string{filepath.Join(root, "...")},
+				reporter: glippyreport.Text,
+			},
+			&stdout,
+			&stderr,
+			registry,
+		)
+		for _, name := range []string{"format-code-point", "format-number-decimal"} {
+			want := "rejected fix[suspicious-string-conversion/" +
+				name +
+				"/ambiguous]: " +
+				"the diagnostic offers several enabled fixes (format-code-point, format-number-decimal), " +
+				"so none is applied; choose one in an editor code action"
+			if !strings.Contains(stdout.String(), want) {
+				t.Errorf("runLintFix(diff %t) lacks %q", diff, want)
+			}
+		}
+		if exitCode != ExitFindings || stderr.Len() != 0 {
+			t.Fatalf(
+				"runLintFix(diff %t) exit = %d, stdout = %q, stderr = %q",
+				diff,
+				exitCode,
+				stdout.String(),
+				stderr.String(),
+			)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != input {
+			t.Fatalf("runLintFix(diff %t) source = %q, error = %v", diff, got, err)
+		}
 	}
 }
