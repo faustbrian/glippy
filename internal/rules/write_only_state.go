@@ -622,12 +622,8 @@ func (s *writeOnlyAnalysis) readAllFields(type_ types.Type) {
 		return
 	}
 	s.reflected[type_] = true
-	if tuple, ok := type_.(*types.Tuple); ok {
-		for variable := range tuple.Variables() {
-			s.readAllFields(variable.Type())
-		}
-		return
-	}
+	// Callers split multi-value results per position, so a tuple never
+	// reaches this point in well-typed code.
 	switch value := type_.Underlying().(type) {
 	case *types.Pointer:
 		s.readAllFields(value.Elem())

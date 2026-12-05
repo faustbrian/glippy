@@ -106,6 +106,18 @@ func Declared() {
 	var a, b declared = loadDeclared()
 	_, _ = a, b
 }
+
+type receiverSpread struct{ receiverSpread int }
+
+type sink struct{}
+
+func (sink) take(v receiverSpread, ok bool) bool { return ok }
+
+func loadReceiverSpread() (sink, receiverSpread, bool) {
+	return sink{}, receiverSpread{receiverSpread: 1}, true
+}
+
+func ReceiverSpread() bool { return sink.take(loadReceiverSpread()) }
 `
 	got := writeOnlyStateMessages(t, map[string]string{"sample.go": input}, false)
 	want := []string{
@@ -113,6 +125,7 @@ func Declared() {
 		"sample.go: field declared is assigned but never read",
 		"sample.go: field defined is assigned but never read",
 		"sample.go: field label is assigned but never read",
+		"sample.go: field receiverSpread is assigned but never read",
 		"sample.go: field retries is assigned but never read",
 		"sample.go: field returned is assigned but never read",
 		"sample.go: field slots is assigned but never read",
@@ -315,6 +328,22 @@ func loadVariadicTail() (string, variadicTail) { return "", variadicTail{value: 
 func logf(format string, values ...any) {}
 
 func VariadicTail() { logf(loadVariadicTail()) }
+
+type appended struct{ value int }
+
+func loadAppended() ([]any, appended) { return nil, appended{value: 1} }
+
+func Appended() []any { return append(loadAppended()) }
+
+type viaInterface struct{ value int }
+
+type taker interface{ Take(v any, ok bool) }
+
+func loadViaInterface(t taker) (taker, viaInterface, bool) {
+	return t, viaInterface{value: 1}, true
+}
+
+func ViaInterface(t taker) { taker.Take(loadViaInterface(t)) }
 
 func Boxed() bool {
 	ch := make(chan boxed, 1)
