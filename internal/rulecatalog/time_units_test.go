@@ -58,7 +58,11 @@ type seconds = clock.Duration
 type config struct {
 	Timeout clock.Duration
 	Retries int
+	TimeoutSeconds clock.Duration
+	Timeout_secs clock.Duration
 }
+
+const retries clock.Duration = 3
 
 func use(c config, d clock.Duration, s seconds, values []clock.Duration, boxed any) {
 	_ = c.Timeout * clock.Second //@ diag
@@ -81,6 +85,22 @@ func use(c config, d clock.Duration, s seconds, values []clock.Duration, boxed a
 	a, b := d, d
 	a, b = a*2, b*2
 	_ = []clock.Duration{a, b}
+	for _, milliseconds := range values {
+		_ = milliseconds * clock.Millisecond // named count of the unit
+		_ = clock.Second * milliseconds //@ diag the name gives another unit
+	}
+	_ = c.TimeoutSeconds * clock.Second
+	_ = c.Timeout_secs * clock.Second
+	_ = c.TimeoutSeconds * d //@ diag not a unit constant
+	_ = c.TimeoutSeconds * clock.Minute //@ diag
+	_ = retries * clock.Second
+	_ = retries * d
+	_ = clock.Duration(999) * d
+	_ = clock.Microsecond * d //@ diag one microsecond is a duration
+	_ = d * c.TimeoutSeconds.Abs() //@ diag a call
+	_ = d * clock.Duration(1).Abs() //@ diag a call result
+	_ = -clock.Duration(c.Retries) * clock.Second
+	_ = -d * clock.Second //@ diag
 }
 `
 	got, want, messages := runAnnotatedRule(
@@ -119,6 +139,18 @@ type event struct {
 		`
 	Unix int64
 	ts int64
+	SentMilliSeconds int64
+	SentMSec int64
+	sent_milli_seconds int64
+	WaitUsec int64
+	WaitNanoseconds int64
+	Tagged int64 ` +
+		"`json:\"unix\"`" +
+		`
+	TaggedUnderscore int64 ` +
+		"`json:\"created_unix\"`" +
+		`
+	HTTPServerSec int64
 }
 
 type envelope struct {
@@ -140,6 +172,15 @@ func use(e event, env envelope, ms, sec, millis, elapsed_secs int64, t time.Time
 	_ = time.UnixMilli(elapsed_secs) //@ diag snake case
 	_ = time.UnixMilli(t.Unix()) //@ diag
 	_ = time.UnixMilli(createdAtUnix) //@ diag
+	_ = time.Unix(e.SentMilliSeconds, 0) //@ diag split milli and seconds
+	_ = time.Unix(e.SentMSec, 0) //@ diag
+	_ = time.Unix(e.sent_milli_seconds, 0) //@ diag
+	_ = time.UnixMilli(e.SentMilliSeconds)
+	_ = time.Unix(e.WaitUsec, 0)
+	_ = time.Unix(e.WaitNanoseconds, 0)
+	_ = time.UnixMilli(e.Tagged)
+	_ = time.UnixMilli(e.TaggedUnderscore)
+	_ = time.UnixMilli(e.HTTPServerSec) //@ diag
 	_ = time.Unix(e.Items, 0)
 	_ = time.Unix(e.Raw, 0)
 	_ = time.Unix(e.Unix, 0)
@@ -177,8 +218,8 @@ func (event) millisAt(int) int64 { return 0 }
 	}
 	for key, message := range
 		map[string]string{
-			"pkg.go:26": "time.Unix receives e.TimestampMs, which looks like milliseconds | time.Unix(e.TimestampMs, 0)",
-			"pkg.go:34": "time.UnixMilli receives e.Expires, which looks like seconds | time.UnixMilli(e.Expires)",
+			"pkg.go:34": "time.Unix receives e.TimestampMs, which looks like milliseconds | time.Unix(e.TimestampMs, 0)",
+			"pkg.go:42": "time.UnixMilli receives e.Expires, which looks like seconds | time.UnixMilli(e.Expires)",
 		} {
 		if messages[key] != message {
 			t.Fatalf(
@@ -212,6 +253,7 @@ func use(e event, t clock.Time) []clock.Time {
 		clock.UnixMilli(e.Expires),
 		clock.UnixMilli(t. /* kept */ Unix()),
 		clock.Unix(e.SentMs /* unit */, 0),
+		(clock.Unix)(e.SentMs, 0),
 	}
 }
 `
@@ -233,11 +275,12 @@ func use(e event, t clock.Time) []clock.Time {
 		clock.Unix(e.Expires, 0),
 		clock.Unix(t. /* kept */ Unix(), 0),
 		clock.Unix(e.SentMs /* unit */, 0),
+		clock.UnixMilli(e.SentMs),
 	}
 }
 `
 	result := runOnePedanticRule(t, "unix-time-unit-mismatch", input)
-	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 5 {
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 6 {
 		t.Fatalf("unix-time-unit-mismatch result = %#v", result)
 	}
 	withheld := result.Files[0].Diagnostics[4]
@@ -254,7 +297,8 @@ func use(e event, t clock.Time) []clock.Time {
 		) {
 		t.Fatalf("withheld diagnostic = %#v", withheld)
 	}
-	for _, diagnostic := range result.Files[0].Diagnostics[:4] {
+	for _, diagnostic := range
+		append(result.Files[0].Diagnostics[:4:4], result.Files[0].Diagnostics[5]) {
 		if len(diagnostic.Fixes) != 1 || diagnostic.Fixes[0].Safety != rules.FixSuggestion {
 			t.Fatalf("unix-time-unit-mismatch fixes = %#v", diagnostic.Fixes)
 		}

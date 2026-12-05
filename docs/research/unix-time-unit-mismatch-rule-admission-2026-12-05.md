@@ -34,17 +34,21 @@ mismatch at these constructors.
 The unit comes from the argument, looking through parentheses and
 conversions such as `int64(v)`:
 
-- the last word of an identifier or field name: `ms`, `millis`, `milli` or
-  `milliseconds` for milliseconds and `sec`, `secs`, `seconds` or a
-  trailing `Unix` for seconds, in camel case (`TimestampMs`, `SentMS`,
-  `createdAtUnix`) or snake case (`elapsed_secs`);
-- the JSON tag of a struct field, also through embedded fields, ending in
-  `_ms`, `_millis` or `_milliseconds`, or `_sec`, `_secs` or `_seconds`;
-  and
+- the last one or two words of an identifier or field name, split at
+  camel-case and snake-case boundaries and lowercased: a millisecond word
+  (`ms`, `msec`, `msecs`, `milli`, `millis`, `millisec`, `millisecs`,
+  `millisecond` or `milliseconds`) for milliseconds, a second word (`sec`,
+  `secs`, `second` or `seconds`) for seconds, and a trailing `Unix` after
+  another word for seconds. The last two words are checked first, so
+  `MilliSeconds`, `MSec` and `milli_seconds` read as milliseconds, and a
+  microsecond or nanosecond word, such as `WaitUsec`, reads as neither;
+- the JSON tag of a struct field, also through embedded fields, read the
+  same way except that `unix` never implies seconds in a tag; and
 - a direct `t.UnixMilli()` or `t.Unix()` call on a `time.Time`.
 
-A camel-case word must start at an upper-case letter, so `Items` or
-`Terms` never reads as milliseconds.
+Words split at upper-case boundaries, with an upper-case run kept
+together, so `Items` or `Terms` never reads as milliseconds and
+`HTTPServerSec` reads as seconds.
 
 ## Near Misses
 
@@ -86,9 +90,15 @@ test shows the replacements type-check.
 
 A read-only run with `--only=unix-time-unit-mismatch` over the same
 modules (the private application monorepo at `ae64a43e27` and every local
-`go-*` module) reported nothing. The rule guards a mistake that is easy to
-make when a new carrier or payment integration arrives, and the hit run
-shows it adds no noise to existing code.
+`go-*` module) reports nothing, and so does a run over Glippy itself.
+
+No existing defect was found, so the rule is preventive. The monorepo's
+services already decode carrier and payment payloads with millisecond
+durations and timings, such as `duration_ms` fields, and none constructs a
+time from a millisecond epoch yet; the next integration that does is the
+case DEVELOP-6614's comment describes, where `time.Unix(ms, 0)` gives a
+date tens of thousands of years ahead with no error. The empty hit run
+shows the rule adds no noise to existing code.
 
 The rule resolves the callee of each call and reads one argument name or
 tag. The focused benchmark is `BenchmarkUnixTimeUnitMismatchPackageAnalysis`.

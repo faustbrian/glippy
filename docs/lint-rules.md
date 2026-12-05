@@ -3394,12 +3394,14 @@ None.
 
 ### Known limitations
 
-- An operand counts as a count when every identifier and selector in it has a non-duration type, as
-  an untyped constant or an integer variable has, when it converts such an expression with
-  time.Duration, or when it divides by a duration, as in (d + time.Second - 1) / time.Second *
-  time.Second; a time.Duration conversion of a duration is not a count.
-- A count stored in a time.Duration variable, such as retries := time.Duration(3), is reported when
-  multiplied by a duration, as in durationcheck; convert at the multiplication instead.
+- An operand is a count when every identifier and selector in it has a non-duration type, as an
+  untyped constant or an integer variable has; when it is a time.Duration conversion of a count,
+  though not of a duration; when it is a constant below one microsecond; when it is a quotient whose
+  divisor is a duration, as in (d + time.Second - 1) / time.Second; or when its last name words give
+  the unit it is multiplied by, as in milliseconds * time.Millisecond or cfg.TimeoutSeconds *
+  time.Second.
+- Any other count stored in a time.Duration, such as retries := time.Duration(3) multiplied by a
+  variable duration, is reported, as in durationcheck; convert at the multiplication instead.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Multiply a duration by a count
@@ -15520,10 +15522,11 @@ None.
 - The unit is read from the argument's last name, the JSON tag of a struct field, or a direct Unix
   or UnixMilli method call; a conversion such as int64(v) is looked through, but arithmetic and
   other calls are not.
-- Names count as milliseconds when they are ms, millis, milli or milliseconds, or end in Ms, MS,
-  Millis, Milli, Milliseconds or the snake-case forms; they count as seconds when they are sec, secs
-  or seconds, or end in Sec, Secs, Seconds or Unix or the snake-case forms. JSON tags ending in _ms,
-  _millis or _milliseconds, and _sec, _secs or _seconds, count the same way.
+- A name counts as milliseconds when its last one or two camel-case or snake-case words are a
+  millisecond word such as ms, msec, millis or milliseconds, so MilliSeconds, MSec and milli_seconds
+  count, and as seconds when they are sec, secs, second or seconds, or when the last word is Unix
+  after another word, as in createdAtUnix; microsecond and nanosecond words count as neither. A JSON
+  tag counts the same way, except that unix never implies seconds in a tag.
 - time.Unix with a nonzero or non-constant nanosecond argument is not reported, and time.UnixMicro
   is not checked.
 - The suggestion is withheld when the replacement would remove a comment.

@@ -37,38 +37,50 @@ is a count. An operand is a count when:
   type is not `time.Duration`, such as an untyped constant or an `int`
   field (the expression itself is converted to `time.Duration`, so the
   declared type is what tells the units apart);
-- it is a conversion, such as `time.Duration(n)`, of a count; or
-- it divides by a duration, as in `(d + time.Second - 1) / time.Second`,
-  which counts the divisor's unit.
+- it is a conversion, such as `time.Duration(n)`, of a count;
+- it is a constant below one microsecond, such as a retry count declared
+  as `const retries time.Duration = 3`, because no duration is written in
+  nanoseconds that small;
+- it is a quotient whose divisor is a duration, as in
+  `(d + time.Second - 1) / time.Second`, which counts the divisor's unit;
+  or
+- it is a variable or field whose last one or two name words give the
+  unit of the time package constant it is multiplied by, as in
+  `milliseconds * time.Millisecond` or `cfg.TimeoutSeconds * time.Second`:
+  a count kept in a `time.Duration` whose name states the unit.
 
 Any other expression is a count when its type is not `time.Duration`.
 
 ## Near Misses
 
-Not reported: `2 * time.Second`, `foo * time.Second` with an untyped
+Not reported: `2 * time.Second`, `retries * d` with a small constant
+duration, `milliseconds * time.Millisecond`, `foo * time.Second` with an untyped
 constant, `time.Duration(n) * time.Second` and nested arithmetic inside
 the conversion, `d * 2`, `d / time.Second`, rounding to whole seconds with
 `d / time.Second * time.Second`, sums, and `*=` with a count. Reported:
 `time.Duration(d) * time.Second` when `d` is already a duration, a
 duration halved with `d / 2` and then multiplied by a unit, index and type
-assertion operands of type `time.Duration`, and aliases of the type.
+assertion operands of type `time.Duration`, call results, a named count
+multiplied by a different unit or by a variable, `time.Microsecond * d`,
+and aliases of the type.
 
 ## Parity With durationcheck
 
 On durationcheck's own fixture the rule reports exactly the 18 lines
 durationcheck marks and none of its valid cases. It differs in two
 documented ways: it recognizes the `time.Duration` conversion through the
-type checker, so a renamed import of `time` works, and it treats division
-by a duration as a count, which removes the rounding false positive found
-in the hit run below.
+type checker, so a renamed import of `time` works, and it treats three more
+operands as counts: a quotient by a duration, which removes the rounding
+false positive found in the hit run below, a constant below one
+microsecond, and a variable named for the unit it is multiplied by.
 
 ## False-Positive Boundary
 
-A count kept in a variable of type `time.Duration`, such as a
-`[]time.Duration` of millisecond numbers multiplied by
-`time.Millisecond`, is reported, as durationcheck reports it. The product
-is correct, but the count's type claims a unit it does not have; giving it
-an integer type, or a reasoned suppression, resolves the report.
+A count kept in a `time.Duration` whose name does not state its unit,
+such as `n := time.Duration(3)` multiplied by a variable duration, is
+reported, as durationcheck reports it. The product is correct, but the
+count's type claims a unit it does not have; an integer type, a name that
+states the unit, or a reasoned suppression resolves the report.
 
 ## Preset
 
@@ -92,22 +104,24 @@ was meant to be applied.
 
 A read-only run with `--only=duration-times-duration` over every Go module
 in the private application monorepo at `ae64a43e27` (12 modules) and every
-module under the local `go-*` checkouts (253 modules) reported one
-expression. Eight `go-*` modules did not load because their local
-checkouts reference packages missing from sibling checkouts; that is
-checkout drift, not a rule failure.
+module under the local `go-*` checkouts (253 modules) reports nothing, and
+so does a run over Glippy itself. Eight `go-*` modules did not load because
+their local checkouts reference packages missing from sibling checkouts;
+that is checkout drift, not a rule failure.
 
-- `go-concurrency-limit/simulation_test.go` multiplies a range variable
-  over `[]time.Duration` that holds millisecond counts by
-  `time.Millisecond`. The result is right, but the slice's type claims a
-  unit its values do not have; it is the documented false-positive
-  boundary and needs an integer slice or a suppression.
+Earlier versions of the rule reported five expressions there, all correct
+code, which shaped the count exemptions: four `go-identity/http`
+statements of the form `(retry + time.Second - 1) / time.Second *
+time.Second`, which round up to whole seconds, and a
+`go-concurrency-limit` test that multiplies a `milliseconds` variable from
+a `[]time.Duration` by `time.Millisecond`. durationcheck reports all five.
 
-The first run, before division by a duration counted as a count, also
-reported four `go-identity/http` statements of the form
-`(retry + time.Second - 1) / time.Second * time.Second`, which round up to
-whole seconds correctly. durationcheck reports those too; this rule does
-not. The monorepo reported nothing.
+No existing defect was found, so the rule is preventive. The mistake it
+targets is the one DEVELOP-6614's comment describes: configuration in our
+services is decoded into `time.Duration` fields, such as `30s` read as
+`30 * time.Second`, and multiplying such a field by a unit again at the
+call site compiles and gives a timeout that never fires. The empty hit run
+shows the rule costs nothing to adopt.
 
 The rule looks at the operand types of each multiplication, and walks an
 operand only when both are durations. The focused benchmark is

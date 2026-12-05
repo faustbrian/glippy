@@ -1,6 +1,9 @@
 package rules
 
 import (
+	"go/constant"
+	"slices"
+	"time"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -30,8 +33,8 @@ func (durationTimesDurationRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeBinaryExpr, NodeAssignStmt},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"An operand counts as a count when every identifier and selector in it has a non-duration type, as an untyped constant or an integer variable has, when it converts such an expression with time.Duration, or when it divides by a duration, as in (d + time.Second - 1) / time.Second * time.Second; a time.Duration conversion of a duration is not a count.",
-			"A count stored in a time.Duration variable, such as retries := time.Duration(3), is reported when multiplied by a duration, as in durationcheck; convert at the multiplication instead.",
+			"An operand is a count when every identifier and selector in it has a non-duration type, as an untyped constant or an integer variable has; when it is a time.Duration conversion of a count, though not of a duration; when it is a constant below one microsecond; when it is a quotient whose divisor is a duration, as in (d + time.Second - 1) / time.Second; or when its last name words give the unit it is multiplied by, as in milliseconds * time.Millisecond or cfg.TimeoutSeconds * time.Second.",
+			"Any other count stored in a time.Duration, such as retries := time.Duration(3) multiplied by a variable duration, is reported, as in durationcheck; convert at the multiplication instead.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -69,7 +72,9 @@ func (durationTimesDurationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 	if !isTimeDuration(info.TypeOf(left)) ||
 		!isTimeDuration(info.TypeOf(right)) ||
 		durationCount(info, left) ||
-		durationCount(info, right) {
+		durationCount(info, right) ||
+		namedCountOfUnit(info, left, right) ||
+		namedCountOfUnit(info, right, left) {
 		return nil, nil
 	}
 	range_, err := ctx.Range(node)
@@ -94,6 +99,16 @@ func (durationTimesDurationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 // duration: no identifier or selector in it has the time.Duration type,
 // apart from inside a time.Duration conversion of a count.
 func durationCount(info *types.Info, expression ast.Expr) bool {
+	// A constant below one microsecond, such as a retry count declared as a
+	// time.Duration, is a count: no duration is written that way.
+	if value := info.Types[expression].Value; value != nil {
+		if magnitude, exact := constant.Int64Val(constant.ToInt(value));
+			exact &&
+				magnitude > -int64(time.Microsecond) &&
+				magnitude < int64(time.Microsecond) {
+			return true
+		}
+	}
 	switch typed := expression.(type) {
 	case *ast.BasicLit:
 		return true
@@ -120,6 +135,59 @@ func durationCount(info *types.Info, expression ast.Expr) bool {
 		}
 	}
 	return !isTimeDuration(info.TypeOf(expression))
+}
+
+// durationUnits maps the time package's unit constants to the name words
+// that mean a count of that unit.
+var durationUnits = map[string][]string{
+	"Nanosecond": {"nanoseconds", "nanosecond", "nanos", "nsecs", "nsec", "ns"},
+	"Microsecond": {"microseconds", "microsecond", "micros", "usecs", "usec", "us"},
+	"Millisecond": {
+		"milliseconds",
+		"millisecond",
+		"millisecs",
+		"millisec",
+		"millis",
+		"milli",
+		"msecs",
+		"msec",
+		"ms",
+	},
+	"Second": {"seconds", "second", "secs", "sec"},
+	"Minute": {"minutes", "minute", "mins", "min"},
+	"Hour": {"hours", "hour", "hrs"},
+}
+
+// namedCountOfUnit reports whether count is a variable or field whose name
+// ends in the unit that unit, a time package unit constant, multiplies it
+// by, as in milliseconds * time.Millisecond: a count kept in a
+// time.Duration.
+func namedCountOfUnit(info *types.Info, count, unit ast.Expr) bool {
+	var unitName *ast.Ident
+	switch typed := ast.Unparen(unit).(type) {
+	case *ast.Ident:
+		unitName = typed
+	case *ast.SelectorExpr:
+		unitName = typed.Sel
+	default:
+		return false
+	}
+	constant_, ok := info.ObjectOf(unitName).(*types.Const)
+	if !ok || constant_.Pkg() == nil || constant_.Pkg().Path() != "time" {
+		return false
+	}
+	var name string
+	switch typed := ast.Unparen(count).(type) {
+	case *ast.Ident:
+		name = typed.Name
+	case *ast.SelectorExpr:
+		name = typed.Sel.Name
+	default:
+		return false
+	}
+	words := nameWords(name)
+	return slices.Contains(durationUnits[constant_.Name()], lastWords(words, 2)) ||
+		slices.Contains(durationUnits[constant_.Name()], lastWords(words, 1))
 }
 
 func isTimeDuration(type_ types.Type) bool {
@@ -160,7 +228,7 @@ func (unixTimeUnitMismatchRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"The unit is read from the argument's last name, the JSON tag of a struct field, or a direct Unix or UnixMilli method call; a conversion such as int64(v) is looked through, but arithmetic and other calls are not.",
-			"Names count as milliseconds when they are ms, millis, milli or milliseconds, or end in Ms, MS, Millis, Milli, Milliseconds or the snake-case forms; they count as seconds when they are sec, secs or seconds, or end in Sec, Secs, Seconds or Unix or the snake-case forms. JSON tags ending in _ms, _millis or _milliseconds, and _sec, _secs or _seconds, count the same way.",
+			"A name counts as milliseconds when its last one or two camel-case or snake-case words are a millisecond word such as ms, msec, millis or milliseconds, so MilliSeconds, MSec and milli_seconds count, and as seconds when they are sec, secs, second or seconds, or when the last word is Unix after another word, as in createdAtUnix; microsecond and nanosecond words count as neither. A JSON tag counts the same way, except that unix never implies seconds in a tag.",
 			"time.Unix with a nonzero or non-constant nanosecond argument is not reported, and time.UnixMicro is not checked.",
 			"The suggestion is withheld when the replacement would remove a comment.",
 			"Generated files and packages with type errors are excluded.",
@@ -209,7 +277,7 @@ func (unixTimeUnitMismatchRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	if err != nil {
 		return nil, err
 	}
-	functionRange, err := ctx.Range(call.Fun)
+	functionRange, err := ctx.Range(ast.Unparen(call.Fun))
 	if err != nil {
 		return nil, err
 	}
@@ -279,9 +347,9 @@ func constantZero(info *types.Info, expression ast.Expr) bool {
 func argumentEpochUnit(info *types.Info, expression ast.Expr) epochUnit {
 	switch typed := ast.Unparen(expression).(type) {
 	case *ast.Ident:
-		return epochNameUnit(typed.Name)
+		return epochNameUnit(typed.Name, true)
 	case *ast.SelectorExpr:
-		if unit := epochNameUnit(typed.Sel.Name); unit != epochUnknown {
+		if unit := epochNameUnit(typed.Sel.Name, true); unit != epochUnknown {
 			return unit
 		}
 		return epochTagUnit(info, typed)
@@ -319,51 +387,59 @@ func isTimeTimeMethod(method *types.Func) bool {
 		named.Obj().Name() == "Time"
 }
 
-var (
-	millisecondWords = []string{"milliseconds", "millis", "milli", "ms"}
-	secondWords = []string{"seconds", "secs", "sec"}
-)
-
-// epochNameUnit reads a unit from the last word of a camel-case or
-// snake-case name.
-func epochNameUnit(name string) epochUnit {
-	word := lastNameWord(name)
-	for _, candidate := range millisecondWords {
-		if word == candidate {
+// epochNameUnit reads a unit from the last one or two words of a
+// camel-case or snake-case name, so MilliSeconds, MSec and milli_seconds
+// read as milliseconds. A trailing Unix word means seconds when allowUnix
+// is set and the name has another word, as in createdAtUnix.
+func epochNameUnit(name string, allowUnix bool) epochUnit {
+	words := nameWords(name)
+	for _, candidate := range []string{lastWords(words, 2), lastWords(words, 1)} {
+		switch {
+		case slices.Contains(durationUnits["Millisecond"], candidate):
 			return epochMilliseconds
-		}
-	}
-	for _, candidate := range secondWords {
-		if word == candidate {
+		case slices.Contains(durationUnits["Second"], candidate):
 			return epochSeconds
+		case slices.Contains(durationUnits["Microsecond"], candidate),
+			slices.Contains(durationUnits["Nanosecond"], candidate):
+			return epochUnknown
 		}
 	}
-	if word == "unix" && word != strings.ToLower(name) {
+	if allowUnix && len(words) > 1 && words[len(words) - 1] == "unix" {
 		return epochSeconds
 	}
 	return epochUnknown
 }
 
-// lastNameWord returns the last word of name in lower case: the part after
-// the last underscore, or the last camel-case word, keeping a trailing
-// upper-case run such as MS together.
-func lastNameWord(name string) string {
-	if index := strings.LastIndexByte(name, '_'); index >= 0 {
-		return strings.ToLower(name[index + 1:])
-	}
-	runes := []rune(name)
-	end := len(runes)
-	start := end - 1
-	if unicode.IsUpper(runes[start]) {
-		for start > 0 && unicode.IsUpper(runes[start - 1]) {
-			start--
+// nameWords splits a camel-case or snake-case name into lower-case words.
+// An upper-case run is one word, except that its last letter starts the
+// next word when a lower-case letter follows, as in HTTPServer.
+func nameWords(name string) []string {
+	var words []string
+	for _, part := range strings.Split(name, "_") {
+		runes := []rune(part)
+		start := 0
+		for index := 1; index < len(runes); index++ {
+			upper := unicode.IsUpper(runes[index])
+			previousUpper := unicode.IsUpper(runes[index - 1])
+			nextLower := index + 1 < len(runes) && unicode.IsLower(runes[index + 1])
+			if upper && (!previousUpper || nextLower) {
+				words = append(words, strings.ToLower(string(runes[start:index])))
+				start = index
+			}
 		}
-	} else {
-		for start > 0 && !unicode.IsUpper(runes[start]) {
-			start--
+		if start < len(runes) {
+			words = append(words, strings.ToLower(string(runes[start:])))
 		}
 	}
-	return strings.ToLower(string(runes[start:end]))
+	return words
+}
+
+// lastWords joins the last count words, or returns "" when there are fewer.
+func lastWords(words []string, count int) string {
+	if len(words) < count {
+		return ""
+	}
+	return strings.Join(words[len(words) - count:], "")
 }
 
 // epochTagUnit reads a unit from the JSON tag of the selected struct field.
@@ -383,7 +459,7 @@ func epochTagUnit(info *types.Info, selector *ast.SelectorExpr) epochUnit {
 		reflect.StructTag(epochSelectedStruct(type_).Tag(path[len(path) - 1])).Get("json"),
 		",",
 	)
-	return epochNameUnit("_" + name)
+	return epochNameUnit(name, false)
 }
 
 func epochSelectedStruct(type_ types.Type) *types.Struct {
