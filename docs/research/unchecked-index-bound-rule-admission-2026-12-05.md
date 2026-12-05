@@ -29,9 +29,14 @@ directly or through a plain local variable assigned once from it, when:
 - the function neither compares nor switches on the variable before the
   slice;
 - no earlier `Contains`, `ContainsRune`, `ContainsAny`, `ContainsFunc`,
-  `HasPrefix` or `HasSuffix` call from the same package has the same
-  arguments, written the same way or naming the same constant text, such as
-  `"["` and `'['`.
+  `HasPrefix`, `HasSuffix`, `Count` or `Cut` call from the same package has
+  the same arguments, written the same way, naming the same constant text,
+  such as `"["` and `'['`, or written `string([]byte{c})` for the byte `c`
+  of an `IndexByte` or `LastIndexByte` search;
+- no earlier comparison, such as `>= 0`, `!= -1`, `> 0` or `== 0`, tests a
+  call of the same search function with the same arguments;
+- the search is not `Index` or `LastIndex` for `""` or `nil`, which returns
+  0 or the input's length and never -1.
 
 A search call used directly as a bound outside a test file is left to
 `negative-search-bound`, so the two rules never report the same site.
@@ -39,15 +44,20 @@ A search call used directly as a bound outside a test file is left to
 ## Near Misses
 
 Each has a fixture: a compared variable, a variable used in a `switch`, a
-`Contains` guard, a `HasPrefix` guard, a `Contains("[")` guard for
-`LastIndexByte('[')`, a reassigned variable and a search result used as an
-index rather than a slice bound. A guard on other arguments does not count.
+`Contains` guard, a `HasPrefix` guard, a `Contains("/")` guard for
+`IndexByte('/')`, a `string([]byte{c})` guard for `LastIndexByte(c)`, a
+`Count` guard, a `Cut` guard, earlier comparisons of the same call with
+`>= 0`, `!= -1`, `> 0` and `== 0`, searches for `""` and `nil`, a
+reassigned variable and a search result used as an index rather than a
+slice bound. A guard on other arguments does not count.
 
 ## Noise
 
 A read-only run over the 12 application monorepo modules, the 139 golib
 modules and Glippy reported 39 sites, 30 of them in tests, which slice known
-fixture text. None of the 9 production sites is a defect:
+fixture text. Accepting `Count`, `Cut` and comparisons of the same call
+as checks, and skipping searches for `""` and `nil`, left the same 39
+sites. None of the 9 production sites is a defect:
 
 - `s[strings.LastIndex(s, sep)+1:]`, the idiom for the part after the last
   separator or the whole string, used on purpose in

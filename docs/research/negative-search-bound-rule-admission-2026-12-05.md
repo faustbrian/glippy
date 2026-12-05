@@ -22,15 +22,19 @@ No Glippy rule, `go vet` analyzer or Staticcheck check reports it.
 
 Outside test files, the rule reports a low or high slice bound that is
 itself a `strings` or `bytes` search call, unless an earlier `Contains`,
-`ContainsRune`, `ContainsAny`, `ContainsFunc`, `HasPrefix` or `HasSuffix`
-call from the same package in the function has the same arguments, written
-the same way or naming the same constant text.
+`ContainsRune`, `ContainsAny`, `ContainsFunc`, `HasPrefix`, `HasSuffix`,
+`Count` or `Cut` call from the same package in the function has the same
+arguments, written the same way or naming the same text, or an earlier
+comparison tests the same search call. An `Index` or `LastIndex` search for
+`""` or `nil` never returns -1 and is not reported.
 
 ## Near Misses
 
 Each has a fixture: a search result stored in a variable first, a result
-plus a constant, a `Contains` guard, a `HasPrefix` guard, and a test file,
-where a panic only fails the test.
+plus a constant, a `Contains` guard, a `HasPrefix` guard, `Count` and `Cut`
+guards, a byte search guarded with the same text, earlier comparisons of the
+same call, searches for `""` and `nil`, and a test file, where a panic only
+fails the test.
 
 ## False-Positive Boundary
 

@@ -36,7 +36,7 @@ func (uncheckedIndexBoundRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unchecked-index-bound",
 		Summary: "detects a strings or bytes search result used as a slice bound, directly, plus a constant, or through a variable, without a check for -1",
-		Documentation: "strings.Index and its relatives return -1 when nothing is found, so s[:i] panics and s[i+1:] silently returns the whole string when the separator is missing. The rule reports a slice bound that is such a call, or that call plus a constant, directly or through a local variable assigned once from it that the function neither compares nor switches on before the slice, unless an earlier strings or bytes Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix or HasSuffix call on the same arguments shows the search succeeds. Most reports in practice rely on the input format guaranteeing the separator, and s[strings.LastIndex(s, sep)+1:] is a common deliberate idiom for the part after the last separator or the whole string, so the rule is opt-in. A search call used directly as a bound outside a test file, which always panics when nothing is found, is left to negative-search-bound. strings.Cut and bytes.Cut report whether the separator was found.",
+		Documentation: "strings.Index and its relatives return -1 when nothing is found, so s[:i] panics and s[i+1:] silently returns the whole string when the separator is missing. The rule reports a slice bound that is such a call, or that call plus a constant, directly or through a local variable assigned once from it that the function neither compares nor switches on before the slice, unless an earlier strings or bytes Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix, HasSuffix, Count or Cut call on the same arguments, or an earlier comparison of the same search call, shows the search succeeds. An Index or LastIndex search for \"\" or nil never returns -1 and is not reported. Most reports in practice rely on the input format guaranteeing the separator, and s[strings.LastIndex(s, sep)+1:] is a common deliberate idiom for the part after the last separator or the whole string, so the rule is opt-in. A search call used directly as a bound outside a test file, which always panics when nothing is found, is left to negative-search-bound. strings.Cut and bytes.Cut report whether the separator was found.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -58,7 +58,8 @@ func (uncheckedIndexBoundRule) Metadata() Metadata {
 var searchBoundLimitations = []string{
 	"Only a call or a plain local variable assigned once from one, within one top-level function, in source order, is followed.",
 	"Any comparison of the variable, or switch on it, earlier in the function counts as a check, whether or not it tests for -1.",
-	"A Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix or HasSuffix call counts as a check when it comes earlier in the function with arguments written the same way or naming the same constant text, such as \"[\" and '[', whether or not it guards the slice.",
+	"A Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix, HasSuffix, Count or Cut call, or any comparison of the same search call, counts as a check when it comes earlier in the function with arguments written the same way, naming the same constant text, such as \"[\" and '[', or written string([]byte{c}) for the byte c of an IndexByte search, whether or not it guards the slice.",
+	"An Index or LastIndex search for \"\" or nil is not reported, because it returns 0 or the input's length.",
 	"A search for a separator the input format guarantees, such as an exponent in strconv.FormatFloat output, is still reported; strings.Cut states that knowledge in the code.",
 	"No fix is offered, because what a missing separator should do is a program decision.",
 }
@@ -98,6 +99,9 @@ func runSearchBounds(
 		facts := collectFunctionFacts(info, function.Body)
 		var bounds []ast.Expr
 		var guards []*ast.CallExpr
+		// compared holds the search calls that a comparison tests, such
+		// as strings.Index(s, ":") >= 0.
+		var compared []*ast.CallExpr
 		switches := make(map[types.Object][]token.Pos)
 		ast.Inspect(
 			function.Body,
@@ -112,6 +116,21 @@ func runSearchBounds(
 				case *ast.CallExpr:
 					if searchGuard(info, node) {
 						guards = append(guards, node)
+					}
+				case *ast.BinaryExpr:
+					switch node.Op {
+					case token.EQL,
+						token.NEQ,
+						token.LSS,
+						token.LEQ,
+						token.GTR,
+						token.GEQ:
+						for _, side := range []ast.Expr{node.X, node.Y} {
+							if _, call := searchCall(info, side);
+								call != nil {
+								compared = append(compared, call)
+							}
+						}
 					}
 				case *ast.SwitchStmt:
 					if tag, _ := ast.Unparen(node.Tag).(*ast.Ident);
@@ -129,7 +148,10 @@ func runSearchBounds(
 		)
 		for _, bound := range bounds {
 			search, call, withOffset := uncheckedSearch(info, facts, switches, bound)
-			if call == nil || guardedSearch(info, guards, call) {
+			if call == nil ||
+				emptyNeedle(info, search, call) ||
+				guardedSearch(info, guards, call) ||
+				comparedSearch(info, compared, search, call) {
 				continue
 			}
 			direct := !withOffset && ast.Unparen(bound) == call
@@ -232,6 +254,8 @@ var searchGuards = []string{
 	"ContainsFunc",
 	"HasPrefix",
 	"HasSuffix",
+	"Count",
+	"Cut",
 }
 
 func searchGuard(info *types.Info, call *ast.CallExpr) bool {
@@ -267,15 +291,100 @@ func guardedSearch(info *types.Info, guards []*ast.CallExpr, search *ast.CallExp
 	return false
 }
 
-// sameSearchArgument reports whether two search arguments are written the
-// same way, or are constants naming the same text, such as "[" and '['.
-func sameSearchArgument(info *types.Info, left, right ast.Expr) bool {
-	if types.ExprString(left) == types.ExprString(right) {
+// sameSearchArgument reports whether a guard argument and a search
+// argument are written the same way, name the same constant text, such as
+// "[" and '[', or are string([]byte{c}) beside the byte c an IndexByte or
+// LastIndexByte search takes.
+func sameSearchArgument(info *types.Info, guard, search ast.Expr) bool {
+	if types.ExprString(guard) == types.ExprString(search) {
 		return true
 	}
-	leftText, leftKnown := constantText(info, left)
-	rightText, rightKnown := constantText(info, right)
-	return leftKnown && rightKnown && leftText == rightText
+	guardText, guardKnown := constantText(info, guard)
+	searchText, searchKnown := constantText(info, search)
+	if guardKnown && searchKnown {
+		return guardText == searchText
+	}
+	if byteArgument(info, search) {
+		if element := byteSliceString(info, guard); element != nil {
+			return types.ExprString(element) == types.ExprString(search)
+		}
+	}
+	return false
+}
+
+// byteArgument reports whether expression has type byte.
+func byteArgument(info *types.Info, expression ast.Expr) bool {
+	basic, _ := types.Unalias(info.TypeOf(expression)).(*types.Basic)
+	return basic != nil && basic.Kind() == types.Uint8
+}
+
+// byteSliceString returns c when expression is string([]byte{c}), or nil.
+func byteSliceString(info *types.Info, expression ast.Expr) ast.Expr {
+	conversion, _ := ast.Unparen(expression).(*ast.CallExpr)
+	if conversion == nil || len(conversion.Args) != 1 {
+		return nil
+	}
+	target, found := info.Types[conversion.Fun]
+	if !found || !target.IsType() {
+		return nil
+	}
+	if basic, _ := target.Type.Underlying().(*types.Basic);
+		basic == nil || basic.Info() & types.IsString == 0 {
+		return nil
+	}
+	literal, _ := ast.Unparen(conversion.Args[0]).(*ast.CompositeLit)
+	if literal == nil || len(literal.Elts) != 1 {
+		return nil
+	}
+	return literal.Elts[0]
+}
+
+// comparedSearch reports whether a comparison before call tests a call of
+// the same search function with the same arguments.
+func comparedSearch(
+	info *types.Info,
+	compared []*ast.CallExpr,
+	search string,
+	call *ast.CallExpr,
+) bool {
+	for _, earlier := range compared {
+		if earlier.Pos() >= call.Pos() || len(earlier.Args) != len(call.Args) {
+			continue
+		}
+		if name, _ := searchCall(info, earlier); name != search {
+			continue
+		}
+		same := true
+		for index, argument := range earlier.Args {
+			if !sameSearchArgument(info, argument, call.Args[index]) {
+				same = false
+				break
+			}
+		}
+		if same {
+			return true
+		}
+	}
+	return false
+}
+
+// emptyNeedle reports whether call is an Index or LastIndex search for ""
+// or nil, which returns 0 or the input's length and never -1.
+func emptyNeedle(info *types.Info, search string, call *ast.CallExpr) bool {
+	switch search {
+	case "strings.Index", "strings.LastIndex", "bytes.Index", "bytes.LastIndex":
+	default:
+		return false
+	}
+	if len(call.Args) != 2 {
+		return false
+	}
+	needle := ast.Unparen(call.Args[1])
+	if value, found := info.Types[needle]; found && value.IsNil() {
+		return true
+	}
+	text, known := constantText(info, needle)
+	return known && text == ""
 }
 
 // constantText returns the text a constant string, rune or byte argument
@@ -292,6 +401,12 @@ func constantText(info *types.Info, expression ast.Expr) (string, bool) {
 		code, exact := constant.Int64Val(value)
 		if !exact || code < 0 || code > unicode.MaxRune {
 			return "", false
+		}
+		if byteArgument(info, expression) {
+			if code > 255 {
+				return "", false
+			}
+			return string([]byte{byte(code)}), true
 		}
 		return string(rune(code)), true
 	}

@@ -90,6 +90,46 @@ func runeGuard(path string) string {
 	return path
 }
 
+func comparedCalls(header string) string {
+	if strings.Index(header, ":") >= 0 {
+		return header[:strings.Index(header, ":")]
+	}
+	if strings.Index(header, "=") != -1 {
+		return header[strings.Index(header, "=")+1:]
+	}
+	if strings.LastIndex(header, "/") > 0 {
+		return header[:strings.LastIndex(header, "/")]
+	}
+	if strings.Index(header, "#") == 0 {
+		return header[strings.Index(header, "#")+1:]
+	}
+	return header
+}
+
+func countedAndCut(header string) string {
+	if strings.Count(header, ",") > 0 {
+		return header[:strings.Index(header, ",")]
+	}
+	if _, _, found := strings.Cut(header, ";"); found {
+		return header[:strings.Index(header, ";")]
+	}
+	return header
+}
+
+func emptyNeedles(header string, body []byte) (string, []byte) {
+	return header[:strings.Index(header, "")], body[bytes.LastIndex(body, nil):]
+}
+
+func byteGuards(path string, separator byte) string {
+	if strings.Contains(path, "/") {
+		return path[:strings.IndexByte(path, '/')]
+	}
+	if strings.Contains(path, string([]byte{separator})) {
+		return path[strings.LastIndexByte(path, separator)+1:]
+	}
+	return path
+}
+
 func indexed(header string) byte {
 	return header[strings.Index(header, ":")]
 }
