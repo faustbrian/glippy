@@ -58,13 +58,9 @@ type Directive struct {
 	Target source.Range
 	Reason string
 	ExpiresOn string
-	// group links the directives made from one Staticcheck comment, which
-	// is used when any of them suppresses a diagnostic; zero for Glippy
-	// directives.
-	group int
-	// quiet marks a Staticcheck comment that is never reported as unused,
-	// as Staticcheck never reports an unmatched U1000 ignore.
-	quiet bool
+	// staticcheck marks a directive made from a Staticcheck //lint: comment,
+	// which is never reported as unused.
+	staticcheck bool
 }
 
 // ParseOptions supplies registry, reason, and deterministic expiry policy.
@@ -72,10 +68,6 @@ type ParseOptions struct {
 	KnownRules []string
 	RequireReason bool
 	ExpiryCutoff string
-	// SelectedRules limits Staticcheck directives to the rules the run
-	// selected, as Staticcheck honours and reports ignores only for enabled
-	// checks. Nil selects every known rule.
-	SelectedRules []string
 }
 
 // Index is an immutable source-ordered suppression set.
@@ -290,16 +282,7 @@ func Parse(file *source.File, options ParseOptions) (Index, []Problem) {
 		)
 	}
 
-	active := known
-	if options.SelectedRules != nil {
-		active = make(map[string]struct{}, len(options.SelectedRules))
-		for _, ruleID := range options.SelectedRules {
-			if _, registered := known[ruleID]; registered {
-				active[ruleID] = struct{}{}
-			}
-		}
-	}
-	staticcheck, staticcheckProblems := parseStaticcheckDirectives(file, active)
+	staticcheck, staticcheckProblems := parseStaticcheckDirectives(file, known)
 	directives = append(directives, staticcheck...)
 	problems = append(problems, staticcheckProblems...)
 	for _, opened := range openRanges {
@@ -376,33 +359,10 @@ func (i Index) Apply(diagnostics []rules.Diagnostic) Application {
 			},
 		)
 	}
-	// A Staticcheck comment is used when any of its directives owns any
-	// diagnostic, even one an earlier directive suppressed, as Staticcheck
-	// marks every matching ignore.
-	usedGroups := make(map[int]bool)
-	for _, directive := range i.directives {
-		if directive.group == 0 || usedGroups[directive.group] {
-			continue
-		}
-		for _, diagnostic := range diagnostics {
-			if i.owns(directive, diagnostic) {
-				usedGroups[directive.group] = true
-				break
-			}
-		}
-	}
 	for index, directive := range i.directives {
-		if used[index] {
-			continue
+		if !used[index] && !directive.staticcheck {
+			result.Unused = append(result.Unused, directive)
 		}
-		if directive.group != 0 {
-			if usedGroups[directive.group] || directive.quiet {
-				continue
-			}
-			// Report an unused Staticcheck comment once.
-			usedGroups[directive.group] = true
-		}
-		result.Unused = append(result.Unused, directive)
 	}
 	return result
 }

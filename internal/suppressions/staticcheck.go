@@ -11,7 +11,8 @@ import (
 )
 
 // staticcheckRules maps each Staticcheck check to the Glippy rules whose
-// admission record or documentation names it as the same check, so //lint:ignore and //lint:file-ignore directives written for
+// admission record or documentation names it as the same check or as the
+// rule's reference, so //lint:ignore and //lint:file-ignore directives written for
 // Staticcheck suppress the same findings in Glippy.
 var staticcheckRules = map[string][]string{
 	"S1000": {"single-case-select"},
@@ -76,22 +77,32 @@ var staticcheckRules = map[string][]string{
 	"SA4000": {"identical-operands"},
 	"SA4001": {"ineffective-copy"},
 	"SA4003": {"impossible-comparison"},
+	"SA4005": {"ineffective-value-receiver-assignment"},
 	"SA4006": {"ineffective-assignment", "overwritten-error"},
 	"SA4008": {"loop-condition-unchanged"},
 	"SA4009": {"overwritten-parameter"},
+	"SA4010": {"ignored-append-result"},
 	"SA4011": {"ineffective-break"},
+	"SA4012": {"nan-comparison"},
 	"SA4013": {"double-negation"},
 	"SA4014": {"duplicate-condition"},
 	"SA4015": {"pointless-integer-rounding"},
 	"SA4017": {"discarded-pure-result"},
 	"SA4018": {"self-assignment"},
-	"SA4023": {"typed-nil-error-return"},
+	"SA4023": {"impossible-interface-nil-comparison"},
 	"SA4024": {"tautological-comparison"},
 	"SA4028": {"tautological-comparison"},
 	"SA4030": {"invalid-random-bound"},
 	"SA4032": {"impossible-platform-comparison"},
+	"SA5000": {"nil-map-write"},
+	"SA5001": {"defer-before-error-check"},
 	"SA5004": {"busy-select-loop"},
 	"SA5005": {"finalizer-captures-object"},
+	"SA5007": {"infinite-recursion"},
+	"SA6000": {"regexp-compile-in-loop"},
+	"SA6002": {"sync-pool-non-pointer"},
+	"SA6003": {"string-range-rune-conversion"},
+	"SA6006": {"inefficient-io-string-write"},
 	"SA9002": {"non-octal-file-mode"},
 	"SA9004": {"partially-typed-const-group"},
 	"SA9007": {"dangerous-remove-all"},
@@ -157,23 +168,6 @@ func staticcheckRuleIDs(list string, known map[string]struct{}) []string {
 	return result
 }
 
-// quietStaticcheckList reports whether a directive with this check list must
-// never be reported as unused. Staticcheck reports only an unmatched line
-// ignore that names an enabled check: never a glob, which names no check,
-// never U1000, and never a file ignore. A check without a Glippy rule may
-// have matched a Staticcheck finding that Glippy cannot see.
-func quietStaticcheckList(list string) bool {
-	for _, check := range strings.Split(list, ",") {
-		if strings.ContainsAny(check, "*?[\\") || strings.EqualFold(check, "U1000") {
-			return true
-		}
-		if _, mapped := staticcheckRules[strings.ToUpper(check)]; !mapped {
-			return true
-		}
-	}
-	return false
-}
-
 // staticcheckNodeLines maps the start offset of each comment to the start
 // offset of the syntax node it annotates, as Staticcheck associates
 // directives through ast.CommentMap.
@@ -204,8 +198,9 @@ func staticcheckNodeLines(file *source.File) map[int]int {
 // parseStaticcheckDirectives converts //lint:ignore and //lint:file-ignore
 // comments into Glippy directives. A line ignore owns the line on which the
 // syntax node it annotates starts, as in Staticcheck; a file ignore owns the
-// whole file wherever it appears. The directives made from one comment share
-// a group, so the comment counts as used when any of them owns a diagnostic.
+// whole file wherever it appears. They are never reported as unused: a
+// Glippy port may be narrower than its check, report elsewhere, or not be
+// selected, so a waiver Staticcheck still needs can own nothing in Glippy.
 func parseStaticcheckDirectives(
 	file *source.File,
 	known map[string]struct{},
@@ -214,7 +209,6 @@ func parseStaticcheckDirectives(
 	directives := make([]Directive, 0)
 	problems := make([]Problem, 0)
 	var nodeStarts map[int]int
-	group := 0
 	for _, comment := range file.Comments() {
 		command, arguments, found := staticcheckDirective(comment.Raw)
 		if !found {
@@ -245,12 +239,11 @@ func parseStaticcheckDirectives(
 		scope := ScopeFile
 		target := source.Range{Start: 0, End: len(input)}
 		if command == "ignore" {
-			scope, target = ScopeNextLine, lineRange(input, nodeStart)
-			if target == lineRange(input, comment.Range.Start) {
-				scope = ScopeLine
+			scope, target = ScopeLine, lineRange(input, nodeStart)
+			if target.Start > comment.Range.Start {
+				scope = ScopeNextLine
 			}
 		}
-		group++
 		for _, ruleID := range ruleIDs {
 			directives = append(
 				directives,
@@ -260,9 +253,7 @@ func parseStaticcheckDirectives(
 					Range: comment.Range,
 					Target: target,
 					Reason: strings.Join(arguments[1:], " "),
-					group: group,
-					quiet: command == "file-ignore" ||
-						quietStaticcheckList(arguments[0]),
+					staticcheck: true,
 				},
 			)
 		}

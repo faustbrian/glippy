@@ -159,8 +159,7 @@ return value == value
 Each check in the comma-separated list is mapped to the Glippy rules that
 port it, using the table below. Checks match case-insensitively and may be
 glob patterns such as `SA40*`, as in Staticcheck. Checks without a Glippy rule
-are ignored, and a directive is honoured only for the rules the run selects,
-as Staticcheck honours ignores only for enabled checks.
+are ignored.
 
 | Directive | Scope |
 | --- | --- |
@@ -172,13 +171,13 @@ map associates it with: usually the statement or declaration below it, or the
 one it trails. Words are separated by single spaces, and a directive without
 a reason is reported as malformed.
 
-A line directive that suppresses nothing is reported once as an unused
-suppression, as Staticcheck reports it. Like Staticcheck, Glippy never reports
-a file directive, a check list with a glob, or one naming U1000 as unused. It
-also never reports a list naming a check without a Glippy rule, because that
-check may have matched a finding Glippy cannot see. Staticcheck directives are
-not part of the formatter's ownership check, so prefer `//glippy:` directives
-for new waivers.
+Glippy never reports a Staticcheck directive as an unused suppression. A
+Glippy rule can be narrower than the check it ports, report at another
+position, or not be selected, so a waiver that Staticcheck still needs can
+own nothing in Glippy. Staticcheck itself still reports its unmatched ignores.
+To have Glippy report an unused waiver, rewrite it as a `//glippy:` directive,
+which is also part of the formatter's ownership check; Staticcheck directives
+are not.
 
 | Staticcheck check | Glippy rules |
 | --- | --- |
@@ -212,22 +211,32 @@ for new waivers.
 | SA4000 | [`identical-operands`](lint-rules.md#identical-operands) |
 | SA4001 | [`ineffective-copy`](lint-rules.md#ineffective-copy) |
 | SA4003 | [`impossible-comparison`](lint-rules.md#impossible-comparison) |
+| SA4005 | [`ineffective-value-receiver-assignment`](lint-rules.md#ineffective-value-receiver-assignment) |
 | SA4006 | [`ineffective-assignment`](lint-rules.md#ineffective-assignment), [`overwritten-error`](lint-rules.md#overwritten-error) |
 | SA4008 | [`loop-condition-unchanged`](lint-rules.md#loop-condition-unchanged) |
 | SA4009 | [`overwritten-parameter`](lint-rules.md#overwritten-parameter) |
+| SA4010 | [`ignored-append-result`](lint-rules.md#ignored-append-result) |
 | SA4011 | [`ineffective-break`](lint-rules.md#ineffective-break) |
+| SA4012 | [`nan-comparison`](lint-rules.md#nan-comparison) |
 | SA4013 | [`double-negation`](lint-rules.md#double-negation) |
 | SA4014 | [`duplicate-condition`](lint-rules.md#duplicate-condition) |
 | SA4015 | [`pointless-integer-rounding`](lint-rules.md#pointless-integer-rounding) |
 | SA4017 | [`discarded-pure-result`](lint-rules.md#discarded-pure-result) |
 | SA4018 | [`self-assignment`](lint-rules.md#self-assignment) |
-| SA4023 | [`typed-nil-error-return`](lint-rules.md#typed-nil-error-return) |
+| SA4023 | [`impossible-interface-nil-comparison`](lint-rules.md#impossible-interface-nil-comparison) |
 | SA4024 | [`tautological-comparison`](lint-rules.md#tautological-comparison) |
 | SA4028 | [`tautological-comparison`](lint-rules.md#tautological-comparison) |
 | SA4030 | [`invalid-random-bound`](lint-rules.md#invalid-random-bound) |
 | SA4032 | [`impossible-platform-comparison`](lint-rules.md#impossible-platform-comparison) |
+| SA5000 | [`nil-map-write`](lint-rules.md#nil-map-write) |
+| SA5001 | [`defer-before-error-check`](lint-rules.md#defer-before-error-check) |
 | SA5004 | [`busy-select-loop`](lint-rules.md#busy-select-loop) |
 | SA5005 | [`finalizer-captures-object`](lint-rules.md#finalizer-captures-object) |
+| SA5007 | [`infinite-recursion`](lint-rules.md#infinite-recursion) |
+| SA6000 | [`regexp-compile-in-loop`](lint-rules.md#regexp-compile-in-loop) |
+| SA6002 | [`sync-pool-non-pointer`](lint-rules.md#sync-pool-non-pointer) |
+| SA6003 | [`string-range-rune-conversion`](lint-rules.md#string-range-rune-conversion) |
+| SA6006 | [`inefficient-io-string-write`](lint-rules.md#inefficient-io-string-write) |
 | SA9002 | [`non-octal-file-mode`](lint-rules.md#non-octal-file-mode) |
 | SA9004 | [`partially-typed-const-group`](lint-rules.md#partially-typed-const-group) |
 | SA9007 | [`dangerous-remove-all`](lint-rules.md#dangerous-remove-all) |

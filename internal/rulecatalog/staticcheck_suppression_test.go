@@ -21,7 +21,21 @@ func TestStaticcheckSuppressionRulesAreRegistered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for check, ruleIDs := range suppressions.StaticcheckRules() {
+	mapping := suppressions.StaticcheckRules()
+	tableRows := 0
+	for _, line := range strings.Split(string(documentation), "\n") {
+		if strings.HasPrefix(line, "| ") && strings.Contains(line, "](lint-rules.md#") {
+			tableRows++
+		}
+	}
+	if tableRows != len(mapping) {
+		t.Fatalf(
+			"docs/suppressions.md has %d mapping rows, want %d",
+			tableRows,
+			len(mapping),
+		)
+	}
+	for check, ruleIDs := range mapping {
 		links := make([]string, 0, len(ruleIDs))
 		for _, ruleID := range ruleIDs {
 			if _, found := registry.Metadata(ruleID); !found {
@@ -55,7 +69,7 @@ func clean(a, b int) bool {
 	return a == b
 }
 
-//lint:ignore U1000 Staticcheck never reports this one as unused
+//lint:ignore U1000 a Staticcheck directive is never reported as unused
 func kept() {}
 `
 	result := runOnePedanticRule(t, "identical-operands", input)
@@ -64,8 +78,7 @@ func kept() {}
 		file.Suppressed[0].Directive.Reason != "comparing a value with itself on purpose" ||
 		len(file.Diagnostics) != 1 ||
 		file.Diagnostics[0].RuleID != "identical-operands" ||
-		len(file.UnusedSuppressions) != 1 ||
-		file.UnusedSuppressions[0].Reason != "nothing to suppress here" {
+		len(file.UnusedSuppressions) != 0 {
 		t.Fatalf("identical-operands result = %#v", file)
 	}
 }
