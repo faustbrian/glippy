@@ -6,10 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
 )
@@ -144,6 +146,12 @@ type B struct{}
 
 func (A) node() {}
 func (B) node() {}
+
+func generatedSwitch(n Node) {
+	switch n.(type) {
+	case A:
+	}
+}
 `,
 		"use/use.go": `package use
 
@@ -161,6 +169,46 @@ func check(n gen.Node) {
 		if got := runSumTypeRuleOn(t, fixture, pattern, nil);
 			!reflect.DeepEqual(got, want) {
 			t.Errorf("pattern %s diagnostics = %q, want %q", pattern, got, want)
+		}
+	}
+	root := writeSumTypeFixture(t, fixture)
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	for run := range 2 {
+		statistics := analysis.NewStatistics()
+		got := runSumTypeRuleIn(
+			t,
+			root,
+			"./...",
+			nil,
+			&analysis.PackageCacheOptions{
+				Store: store,
+				ToolVersion: "v0.1.0",
+				BuildGoVersion: runtime.Version(),
+				SourceGoVersion: "1.25",
+				Configuration: cache.DigestOf([]byte("configuration")),
+				FormatterMode: "glippy-v1",
+			},
+			statistics,
+		)
+		snapshot := statistics.Snapshot()
+		if !reflect.DeepEqual(got, want) ||
+			(run == 1 && (snapshot.Cache.Hits == 0 || snapshot.Cache.Misses != 0)) {
+			t.Fatalf(
+				"cached run %d diagnostics = %q, cache = %#v",
+				run,
+				got,
+				snapshot.Cache,
+			)
 		}
 	}
 }
@@ -216,14 +264,41 @@ func runSumTypeRuleOn(
 	options map[string]rules.OptionValue,
 ) []string {
 	t.Helper()
+	return runSumTypeRuleIn(t, writeSumTypeFixture(t, fixture), pattern, options, nil, nil)
+}
+
+func writeSumTypeFixture(t *testing.T, fixture map[string]string) string {
+	t.Helper()
 	root := t.TempDir()
 	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/sum\n\ngo 1.25.0\n")
 	for path, content := range fixture {
 		writeFixture(t, filepath.Join(root, filepath.FromSlash(path)), content)
 	}
+	return root
+}
+
+func runSumTypeRuleIn(
+	t *testing.T,
+	root string,
+	pattern string,
+	options map[string]rules.OptionValue,
+	cacheOptions *analysis.PackageCacheOptions,
+	statistics *analysis.Statistics,
+) []string {
+	t.Helper()
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
+	}
+	loadOptions := analysis.PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{pattern},
+		ModuleMode: analysis.ModuleReadonly,
+	}
+	if cacheOptions != nil {
+		loadOptions.Env = append(os.Environ(), "CGO_ENABLED=0", "GOENV=off")
+		loadOptions.GOOS = runtime.GOOS
+		loadOptions.GOARCH = runtime.GOARCH
 	}
 	result, err := analysis.RunPackages(
 		context.Background(),
@@ -237,12 +312,10 @@ func runSumTypeRuleOn(
 				"missing-sum-type-case": rules.NewOptionSet(options),
 			},
 			SourceGoVersion: "go1.25",
+			Cache: cacheOptions,
+			Statistics: statistics,
 		},
-		analysis.PackageLoadOptions{
-			Dir: root,
-			Patterns: []string{pattern},
-			ModuleMode: analysis.ModuleReadonly,
-		},
+		loadOptions,
 	)
 	if err != nil {
 		t.Fatal(err)
