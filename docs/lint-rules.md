@@ -74,6 +74,7 @@ the documented compatibility policy.
 - [empty-spin-loop](#empty-spin-loop)
 - [error-message-match](#error-message-match)
 - [error-not-last-result](#error-not-last-result)
+- [error-type-assertion](#error-type-assertion)
 - [errors-as-target](#errors-as-target)
 - [errors-is-arguments](#errors-is-arguments)
 - [errors-new-sprintf](#errors-new-sprintf)
@@ -228,6 +229,7 @@ the documented compatibility policy.
 - [security/no-unsafe](#securityno-unsafe)
 - [security/sensitive-sink](#securitysensitive-sink)
 - [self-assignment](#self-assignment)
+- [sentinel-error-comparison](#sentinel-error-comparison)
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
 - [shutdown-with-done-context](#shutdown-with-done-context)
@@ -432,8 +434,9 @@ exported function, or an exported method of an exported type, in the packages or
 backend-error-boundaries. SSA follows the result through local assignments, branches, interface
 conversions, generic calls, and the wrappers listed in backend-error-passthroughs.
 
-golangci-lint errorlint remains authoritative for errors.Is, errors.As, and wrapping syntax; this
-rule owns configured backend provenance at exported boundaries.
+sentinel-error-comparison and error-type-assertion own errors.Is and errors.As use, and
+golangci-lint errorlint remains authoritative for wrapping syntax; this rule owns configured backend
+provenance at exported boundaries.
 
 Configured by [lint.policy] `backend-error-boundaries`, `backend-error-sources` and
 `backend-error-passthroughs`. Owner: platform-architecture.
@@ -4011,6 +4014,68 @@ func load() (error, *Config)
 
 ```go
 func load() (*Config, error)
+```
+
+## error-type-assertion
+
+detects type assertions and type switches on an error instead of errors.As
+
+err.(*NotFoundError), and a type switch on err with case *NotFoundError, see only the outermost
+error. As soon as any layer wraps it with fmt.Errorf("...: %w", err), the assertion fails and the
+code silently takes the generic error path. errors.As follows the wrapping chain and the error's own
+As method. This is the type assertion check of go-errorlint.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The asserted value must have the static type error, and the asserted type must implement error.
+  Assertions and cases of the type error itself, which match any non-nil error, are not reported
+  either. Assertions to interfaces without an Error method, such as interface{ Timeout() bool },
+  check a behavior of the outermost error and are not reported; assertions to error interfaces such
+  as net.Error are, because errors.As accepts an interface target too.
+- Test files are not checked: a test that asserts an error's type fails loudly when wrapping is
+  added, and many tests check on purpose that an error is returned unwrapped.
+- Assertions inside an Is(error) bool or As(any) bool method, including function literals in it, are
+  not reported, because those methods implement errors.Is and errors.As.
+- No fix is offered: errors.As needs a target variable, and turning a type switch into a chain of
+  errors.As calls changes which case wins when several match.
+
+### Example: Match wrapped errors with errors.As
+
+**Incorrect**
+
+```go
+if notFound, ok := err.(*NotFoundError); ok {
+	return notFound.ID
+}
+```
+
+**Correct**
+
+```go
+var notFound *NotFoundError
+if errors.As(err, &notFound) {
+	return notFound.ID
+}
 ```
 
 ## errors-as-target
@@ -13103,6 +13168,80 @@ value = value
 
 ```go
 value = replacement
+```
+
+## sentinel-error-comparison
+
+detects errors compared with a sentinel by == or a switch case instead of errors.Is
+
+err == ErrNotFound, and a switch on err with case ErrNotFound, match only the sentinel itself. As
+soon as any layer wraps the error with fmt.Errorf("...: %w", err), the comparison is false and the
+code silently takes the generic error path. errors.Is follows the wrapping chain and the error's own
+Is method. This is the comparison check of go-errorlint.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+- `use-errors-is` (`unsafe`): replace the comparison with errors.Is
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- One operand must have the static type error and the other must name a package-level variable whose
+  type implements error. Comparisons with nil, between two package-level variables, and between two
+  other error values are not reported, unlike go-errorlint, which reports any comparison of two
+  error values. Neither is a local variable that can hold only package-level error variables, such
+  as the value of for _, known := range []error{ErrA, ErrB}.
+- Test files are not checked: a test that compares an error with == fails loudly when wrapping is
+  added, and many tests check on purpose that an error is returned unwrapped.
+- Comparisons inside an Is(error) bool or As(any) bool method, including function literals in it,
+  are not reported, because those methods implement errors.Is and errors.As.
+- A comparison with io.EOF, io.ErrUnexpectedEOF, bufio.ErrBufferFull, database/sql.ErrNoRows, pgx
+  v5's ErrNoRows, http.ErrServerClosed, context.Canceled, context.DeadlineExceeded and a few other
+  sentinels is not reported when the error comes straight from a function documented to return the
+  sentinel unwrapped, such as io.Reader.Read, (*xml.Decoder).Token, (*sql.Row).Scan, pgx.Row.Scan or
+  context.Context.Err. A local variable counts when the assignment that reaches the comparison in
+  straight-line code is such a call, or, when that assignment cannot be determined because of a
+  loop, a branch, a closure or a goto, when every assignment to it in the function is; a parameter,
+  including one of a function literal, counts only through a reaching assignment in the function,
+  and a variable whose address is taken never counts. The list follows go-errorlint v1.8.0, with pgx
+  v5, encoding/xml, x/net/html and bufio.ErrBufferFull added.
+- The fix is unsafe because errors.Is also matches wrapped errors and errors whose Is method accepts
+  the sentinel, which is the intended change but a change in behavior. It is offered only for == and
+  != outside switch cases, and is withheld when a comment lies inside the comparison, when errors is
+  dot or blank imported, or when the name the fix would use for the errors package means something
+  else at the comparison.
+
+### Example: Match wrapped errors with errors.Is
+
+**Incorrect**
+
+```go
+if err == ErrNotFound {
+	return nil
+}
+```
+
+**Correct**
+
+```go
+if errors.Is(err, ErrNotFound) {
+	return nil
+}
 ```
 
 ## shadowed-error
