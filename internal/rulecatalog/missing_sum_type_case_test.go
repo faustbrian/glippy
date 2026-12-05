@@ -202,7 +202,10 @@ func check(n gen.Node) {
 		)
 		snapshot := statistics.Snapshot()
 		if !reflect.DeepEqual(got, want) ||
-			(run == 1 && (snapshot.Cache.Hits == 0 || snapshot.Cache.Misses != 0)) {
+			(run == 1 &&
+				(snapshot.Cache.Hits < 2 ||
+					snapshot.Cache.Hits != snapshot.Cache.Lookups ||
+					snapshot.Cache.Invalidations != 0)) {
 			t.Fatalf(
 				"cached run %d diagnostics = %q, cache = %#v",
 				run,
