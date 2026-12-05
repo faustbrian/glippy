@@ -218,13 +218,17 @@ func renderTable(mapping []Check) (string, error) {
 			)
 		}
 	}
+	pending := ""
+	if counts[Pending] != 0 {
+		pending = fmt.Sprintf(", %d pending", counts[Pending])
+	}
 	fmt.Fprintf(
 		&table,
-		"\n## Summary\n\nOf %d checks, %d are covered, %d partially covered, %d pending, %d gaps and %d out of scope.\n",
+		"\n## Summary\n\nOf %d checks, %d are covered, %d partially covered%s, %d gaps and %d out of scope.\n",
 		len(order),
 		counts[Covered],
 		counts[Partial],
-		counts[Pending],
+		pending,
 		counts[Gap],
 		counts[OutOfScope],
 	)

@@ -217,4 +217,4 @@ fixed in Glippy and which are intended.
 
 ## Summary
 
-Of 161 checks, 102 are covered, 21 partially covered, 0 pending, 16 gaps and 22 out of scope.
+Of 161 checks, 102 are covered, 21 partially covered, 16 gaps and 22 out of scope.

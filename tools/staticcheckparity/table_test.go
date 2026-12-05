@@ -174,3 +174,18 @@ func TestCoveredRulesRejectCoveredCheckWithoutRules(t *testing.T) {
 		t.Fatalf("coveredChecks() = %v", coveredChecks(mapping))
 	}
 }
+
+func TestSummaryCountsPendingOnlyWhenPresent(t *testing.T) {
+	t.Parallel()
+
+	mapping := slices.Clone(checks)
+	mapping[0] = Check{ID: mapping[0].ID, Status: Pending, Note: "x"}
+	table, err := renderTable(mapping)
+	if err != nil || !strings.Contains(table, ", 1 pending,") {
+		t.Fatalf("summary without the pending count: %v", err)
+	}
+	table, err = Table()
+	if err != nil || strings.Contains(table, "pending") {
+		t.Fatalf("summary names pending with none: %v", err)
+	}
+}
