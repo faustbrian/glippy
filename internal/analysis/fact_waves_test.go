@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"golang.org/x/tools/go/packages"
+
+	"github.com/faustbrian/glippy/internal/source"
 )
 
 func TestPackageFactScheduleIsDependencyFirstAndUnique(t *testing.T) {
@@ -94,4 +96,62 @@ func completeFactPackage(path string, imports ...*types.Package) *types.Package 
 	pkg.SetImports(imports)
 	pkg.MarkComplete()
 	return pkg
+}
+
+func TestPackageSourceSubsetGuardsReloadedFactRoots(t *testing.T) {
+	t.Parallel()
+
+	root := loadPackageAnalyzerCacheBytes(t, "/m/root.go", []byte("package root\n"))
+	other := loadPackageAnalyzerCacheBytes(t, "/m/other.go", []byte("package root\n"))
+	dependency := loadPackageAnalyzerCacheBytes(t, "/m/dep/dep.go", []byte("package dep\n"))
+	changed := loadPackageAnalyzerCacheBytes(
+		t,
+		"/m/root.go",
+		[]byte("package root\n\nvar x int\n"),
+	)
+	sources := func(files ...*source.File) PackageSourceSet {
+		set := PackageSourceSet{files: make(map[string]*source.File, len(files))}
+		for _, file := range files {
+			set.paths = append(set.paths, file.Path())
+			set.files[file.Path()] = file
+		}
+		return set
+	}
+	retained := sources(other, root, dependency)
+	owners := map[string]string{"/m/root.go": "root", "/m/other.go": "root"}
+
+	subset, err := packageSourceSubset(retained, sources(other, root), owners)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateReloadedPackageFactSources(subset, sources(other, root)); err != nil {
+		t.Fatalf("matching reload = %v", err)
+	}
+
+	_, err = packageSourceSubset(retained, sources(root), owners)
+	if err == nil || !strings.Contains(err.Error(), `lack source "/m/other.go"`) {
+		t.Fatalf("missing root file error = %v", err)
+	}
+
+	_, err = packageSourceSubset(
+		retained,
+		sources(
+			other,
+			root,
+			loadPackageAnalyzerCacheBytes(t, "/m/new.go", []byte("package root\n")),
+		),
+		owners,
+	)
+	if err == nil || !strings.Contains(err.Error(), `"/m/new.go" was not retained`) {
+		t.Fatalf("unretained file error = %v", err)
+	}
+
+	subset, err = packageSourceSubset(retained, sources(other, changed), owners)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = validateReloadedPackageFactSources(subset, sources(other, changed))
+	if err == nil || !strings.Contains(err.Error(), `"/m/root.go" changed`) {
+		t.Fatalf("changed digest error = %v", err)
+	}
 }

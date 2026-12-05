@@ -109,6 +109,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDuplicateCutsetCharacterRule(),
 		rules.NewMapKeyConversionNotInlinedRule(),
 		rules.NewUnsupportedMarshalRule(),
+		rules.NewMarshalWithoutExportedFieldsRule(),
+		rules.NewOddPairArgumentRule(),
 		rules.NewWriterModifiesBufferRule(),
 		rules.NewTimerResetResultRule(),
 		rules.NewInvalidTemplateRule(),

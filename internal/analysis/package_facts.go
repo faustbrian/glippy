@@ -98,7 +98,12 @@ func (r *packageAnalyzerRule) runPackageFactGraph(
 		}
 		debug.FreeOSMemory()
 	}
-	loaded, rootOptions, err := loadPackageFactRoots(ctx, loadOptions, retainedSources)
+	loaded, rootOptions, err := loadPackageFactRoots(
+		ctx,
+		loadOptions,
+		retainedSources,
+		plan.owners,
+	)
 	if err != nil {
 		return nil, err
 	}

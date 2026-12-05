@@ -157,6 +157,7 @@ the documented compatibility policy.
 - [manual-slide-loop](#manual-slide-loop)
 - [manual-trim](#manual-trim)
 - [map-key-conversion-not-inlined](#map-key-conversion-not-inlined)
+- [marshal-without-exported-fields](#marshal-without-exported-fields)
 - [messaging/outbox-only](#messagingoutbox-only)
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
@@ -184,6 +185,7 @@ the documented compatibility policy.
 - [observability/dynamic-label-name](#observabilitydynamic-label-name)
 - [observability/high-cardinality-label](#observabilityhigh-cardinality-label)
 - [obsolete-timer-drain](#obsolete-timer-drain)
+- [odd-pair-argument](#odd-pair-argument)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
@@ -8723,6 +8725,68 @@ count := counts[key]
 count := counts[string(name)]
 ```
 
+## marshal-without-exported-fields
+
+detects json and xml encoding or decoding of structs that have only unexported fields and no custom marshaling
+
+encoding/json and encoding/xml read and write only exported struct fields. Encoding a struct whose
+fields are all unexported, directly or through embedded structs, produces an empty object, and
+decoding into one silently discards the input, unless the type provides its own marshaling methods.
+Staticcheck reports the same mistake as SA9005.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct calls to json.Marshal, json.MarshalIndent, json.Unmarshal, xml.Marshal,
+  xml.MarshalIndent, xml.Unmarshal, and the Encode and Decode methods of the json and xml Encoder
+  and Decoder are checked, on the static type of the argument.
+- An argument of interface type is not checked, because its dynamic type is unknown, except for an
+  explicit conversion such as json.Marshal(any(v)); Staticcheck also follows a local interface
+  variable back to the struct assigned to it.
+- Structs with no fields at all are not reported, and a struct counts as handled when its method set
+  has the codec's Marshal, Unmarshal, or Text method by name; go vet checks the signatures.
+- As in Staticcheck, the xml.Marshal and xml.MarshalIndent checks still report a struct whose
+  element name alone is the intended output.
+
+### Example: Export the fields the codec should see
+
+**Incorrect**
+
+```go
+type event struct {
+	name string
+}
+json.Marshal(event{name: "start"}) // {}
+```
+
+**Correct**
+
+```go
+type event struct {
+	Name string `json:"name"`
+}
+json.Marshal(event{Name: "start"})
+```
+
 ## messaging/outbox-only
 
 Publishing to a broker outside the transactional outbox can emit events for state changes that roll back, or lose events for changes that commit.
@@ -10372,6 +10436,64 @@ timer.Reset(delay)
 ```go
 timer.Stop()
 timer.Reset(delay)
+```
+
+## odd-pair-argument
+
+detects odd-length slices passed to parameters that must hold pairs
+
+Some functions take a slice of alternating keys and values, such as strings.NewReplacer's old and
+new strings, and panic when the slice has an odd number of elements. The rule learns which
+parameters need pairs from functions that panic when len(p)%2 != 0 on every path, or that pass the
+parameter on to such a function, in the analyzed packages and their dependencies, then reports calls
+whose argument has a statically known odd length. Staticcheck reports the same mistake as SA5012.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A parameter needs pairs only when a top-level if statement of the function body, reached before
+  any return or goto, tests len(p)%2 != 0 or len(p)%2 == 1 and its body ends in panic, or a
+  top-level statement passes the unchanged parameter straight to another parameter that needs pairs;
+  checks behind a helper variable, in a loop or a nested block, or on a parameter the function
+  reassigns are not learned.
+- The length is known for variadic arguments, slice literals, make with a constant length, slices of
+  arrays, and slice expressions with constant bounds, followed through a local variable that is
+  defined once and never reassigned or addressed; any other length is assumed even.
+- Only static calls are checked; calls through interfaces or function values are not.
+- Unlike Staticcheck, slicing a package-level array, or a local captured by a closure, also counts
+  as a known length.
+
+### Example: Pass replacements as pairs
+
+**Incorrect**
+
+```go
+strings.NewReplacer("a", "b", "c")
+```
+
+**Correct**
+
+```go
+strings.NewReplacer("a", "b", "c", "d")
 ```
 
 ## overlapping-encoder-slices
