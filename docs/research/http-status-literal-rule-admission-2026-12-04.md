@@ -18,7 +18,8 @@ No Glippy rule checks status code arguments.
 The rule reports an integer literal, optionally behind a unary plus, passed
 as the status code of
 `http.Error`, `http.Redirect`, `http.StatusText`, or `http.RedirectHandler`
-when net/http has a constant for it and it is not 200, 400, 404, or 500.
+when net/http has a constant for it and its decimal value is not in the
+`allowed-codes` option, which defaults to 200, 400, 404, and 500.
 
 ## Near Misses
 
@@ -29,8 +30,10 @@ and other net/http functions.
 ## Parity With Staticcheck
 
 On Staticcheck's ST1013 fixture the rule reports exactly Staticcheck's
-positives. Staticcheck's allow list is configurable; this one is fixed to
-Staticcheck's default.
+positives. Like Staticcheck's `http_status_code_whitelist`, the
+`allowed-codes` option takes decimal codes and defaults to Staticcheck's
+list; a fixture pins a custom list. An entry that is not a decimal code
+fails the run once the rule meets a literal status code.
 
 ## Preset
 
