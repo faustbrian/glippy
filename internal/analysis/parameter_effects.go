@@ -583,6 +583,12 @@ func directParameterCompletion(
 		if len(call.Args) == 0 {
 			return rules.ParameterEffectClose
 		}
+	case "Release", "Hijack":
+		if len(call.Args) == 0 &&
+			function.Pkg() != nil &&
+			function.Pkg().Path() == "github.com/jackc/pgx/v5/pgxpool" {
+			return rules.ParameterEffectClose
+		}
 	case "Commit", "Rollback":
 		if function.Pkg() != nil &&
 			completesTransaction(function.Pkg().Path(), len(call.Args)) {

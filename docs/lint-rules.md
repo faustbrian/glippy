@@ -191,6 +191,8 @@ the documented compatibility policy.
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
 - [partially-typed-const-group](#partially-typed-const-group)
+- [pgx-conn-not-released](#pgx-conn-not-released)
+- [pgx-rows-not-closed](#pgx-rows-not-closed)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
 - [pooled-value-escape](#pooled-value-escape)
@@ -7724,10 +7726,10 @@ rollback-method deferred immediately, either right after the call or after one e
 err) guard whose last statement is return, break, continue, or goto. Returning the transaction at
 once transfers ownership to the caller.
 
-golangci-lint sqlclosecheck remains authoritative for rows, statements, named statements, and pgx
-query results. Glippy's sql-transaction-not-completed proves pgx and database/sql completion on
-every path; this rule owns the configured immediate-defer contract, so enabling both can report one
-missing rollback twice.
+golangci-lint sqlclosecheck remains authoritative for database/sql rows, statements, and named
+statements; Glippy's pgx-rows-not-closed covers pgx query results. Glippy's
+sql-transaction-not-completed proves pgx and database/sql completion on every path; this rule owns
+the configured immediate-defer contract, so enabling both can report one missing rollback twice.
 
 Configured by [lint.policy] `transactions`. Owner: platform-runtime.
 
@@ -10786,6 +10788,138 @@ const (
 	Red Color = 1
 	Green Color = 2
 )
+```
+
+## pgx-conn-not-released
+
+detects acquired pgxpool connections left unreleased
+
+pgxpool.Pool.Acquire checks a connection out of the pool exclusively for the caller. The connection
+returns to the pool only when Conn.Release runs, so a path that returns without releasing it shrinks
+the pool for the life of the process and eventually makes every Acquire wait. This rule follows
+locally acquired *pgxpool.Conn values through the shared control-flow graph and reports when a
+normally returning path reaches neither Release nor Hijack. A deferred Release covers every path,
+and returning the connection or passing it to a helper outside the selected modules transfers
+ownership.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Candidates are identifier-backed local assignments or one-spec initialized local var declarations
+  of a direct pgxpool.Pool.Acquire call; AcquireFunc and AcquireAllIdle manage or return connections
+  differently and are not candidates.
+- A statically resolved helper in a selected local-source module that provably borrows the
+  connection leaves the obligation open; helpers outside those modules, dynamic calls, and function
+  literals that capture the connection transfer ownership conservatively.
+- Generated files and packages with type errors are excluded.
+
+### Example: Release an acquired connection
+
+**Incorrect**
+
+```go
+conn, err := pool.Acquire(ctx)
+if err != nil { return err }
+_, err = conn.Exec(ctx, query)
+return err
+```
+
+**Correct**
+
+```go
+conn, err := pool.Acquire(ctx)
+if err != nil { return err }
+defer conn.Release()
+_, err = conn.Exec(ctx, query)
+return err
+```
+
+## pgx-rows-not-closed
+
+detects pgx rows left open on a returning path
+
+pgx v5 Rows hold their connection until they are closed. Rows from a pool return the connection only
+when Close runs or Next returns false, so a path that returns early, for example on a Scan error
+inside the loop, keeps the connection checked out and eventually exhausts the pool. This rule
+follows locally acquired pgx.Rows through the shared control-flow graph and reports when a normally
+returning path reaches neither Close nor a false result from Next. A deferred Close covers every
+path, and passing the rows to pgx.CollectRows, pgx.ForEachRow or another helper outside the selected
+modules transfers ownership.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Candidates are identifier-backed local assignments or one-spec initialized local var declarations
+  whose call result has the exact type pgx.Rows; rows received as parameters, stored in fields, or
+  held in containers are not tracked.
+- A false result from a direct rows.Next() or !rows.Next() condition on the same identifier
+  discharges the obligation; a Next result stored in a variable first does not.
+- A statically resolved helper in a selected local-source module that provably borrows the rows
+  leaves the obligation open; helpers outside those modules, dynamic calls, and function literals
+  that capture the rows transfer ownership conservatively.
+- Generated files and packages with type errors are excluded.
+
+### Example: Close rows before an early return
+
+**Incorrect**
+
+```go
+rows, err := pool.Query(ctx, query)
+if err != nil { return err }
+for rows.Next() {
+	if err := rows.Scan(&id); err != nil { return err }
+}
+return rows.Err()
+```
+
+**Correct**
+
+```go
+rows, err := pool.Query(ctx, query)
+if err != nil { return err }
+defer rows.Close()
+for rows.Next() {
+	if err := rows.Scan(&id); err != nil { return err }
+}
+return rows.Err()
 ```
 
 ## pointer-to-reference-type

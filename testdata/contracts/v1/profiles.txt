@@ -51,6 +51,8 @@ rule nil-map-write: warn (profile default)
 rule non-slice-sort: warn (profile default)
 rule overlapping-encoder-slices: warn (profile default)
 rule oversized-shift: warn (profile default)
+rule pgx-conn-not-released: warn (profile default)
+rule pgx-rows-not-closed: warn (profile default)
 rule printf-arguments: warn (profile default)
 rule self-assignment: warn (profile default)
 rule sql-transaction-not-completed: warn (profile default)
@@ -72,8 +74,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/61
-type errors: enabled rules eligible=5/61
+generated files: readable; writes refused; enabled rules eligible=0/63
+type errors: enabled rules eligible=5/63
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -147,6 +149,8 @@ rule non-slice-sort: warn (profile recommended)
 rule overlapping-encoder-slices: warn (profile recommended)
 rule oversized-shift: warn (profile recommended)
 rule overwritten-error: warn (profile recommended)
+rule pgx-conn-not-released: warn (profile recommended)
+rule pgx-rows-not-closed: warn (profile recommended)
 rule printf-arguments: warn (profile recommended)
 rule self-assignment: warn (profile recommended)
 rule shadowed-error: warn (profile recommended)
@@ -176,8 +180,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/80
-type errors: enabled rules eligible=5/80
+generated files: readable; writes refused; enabled rules eligible=0/82
+type errors: enabled rules eligible=5/82
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -329,6 +333,8 @@ rule oversized-shift: warn (profile strict)
 rule overwritten-error: warn (profile strict)
 rule overwritten-parameter: warn (profile strict)
 rule partially-typed-const-group: warn (profile strict)
+rule pgx-conn-not-released: warn (profile strict)
+rule pgx-rows-not-closed: warn (profile strict)
 rule pointless-integer-rounding: warn (profile strict)
 rule pooled-value-escape: warn (profile strict)
 rule print-of-sprintf: warn (profile strict)
@@ -403,8 +409,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/192
-type errors: enabled rules eligible=5/192
+generated files: readable; writes refused; enabled rules eligible=0/194
+type errors: enabled rules eligible=5/194
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -569,6 +575,8 @@ rule oversized-shift: warn (profile pedantic)
 rule overwritten-error: warn (profile pedantic)
 rule overwritten-parameter: warn (profile pedantic)
 rule partially-typed-const-group: warn (profile pedantic)
+rule pgx-conn-not-released: warn (profile pedantic)
+rule pgx-rows-not-closed: warn (profile pedantic)
 rule pointer-to-reference-type: warn (profile pedantic)
 rule pointless-integer-rounding: warn (profile pedantic)
 rule pooled-value-escape: warn (profile pedantic)
@@ -658,8 +666,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/220
-type errors: enabled rules eligible=5/220
+generated files: readable; writes refused; enabled rules eligible=0/222
+type errors: enabled rules eligible=5/222
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
