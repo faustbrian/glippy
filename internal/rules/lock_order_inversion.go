@@ -110,6 +110,19 @@ func (lockOrderInversionRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 	for _, declaration := range declarations {
 		acquired := make([]lockOrderAcquisition, 0)
 		released := make(map[string]bool)
+		// Only an unlock that always runs, a statement of the body itself,
+		// releases the caller's mutex; one in an abort branch doesn't.
+		topLevel := make(map[*ast.CallExpr]bool)
+		if declaration.Body != nil {
+			for _, statement := range declaration.Body.List {
+				if expression, ok := statement.(*ast.ExprStmt); ok {
+					if call, ok := ast.Unparen(expression.X).(*ast.CallExpr);
+						ok {
+						topLevel[call] = true
+					}
+				}
+			}
+		}
 		lockWalker{
 			info: info,
 			acquire: func(lock heldLock, _ *ast.CallExpr, _ []heldLock) {
@@ -122,7 +135,10 @@ func (lockOrderInversionRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 					lockOrderAcquisition{lock: lock, releasedBefore: before},
 				)
 			},
-			release: func(lock heldLock, held []heldLock) {
+			release: func(lock heldLock, call *ast.CallExpr, held []heldLock) {
+				if !topLevel[call] {
+					return
+				}
 				for _, own := range held {
 					if own.key == lock.key {
 						return

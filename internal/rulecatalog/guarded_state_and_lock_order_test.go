@@ -172,6 +172,53 @@ func (q *queue) Items() []int {
 	defer q.Unlock()
 	return q.items //@ diag truncated in place under an embedded mutex
 }
+
+type store struct {
+	mu     sync.Mutex
+	index  map[string]int
+	buf    []byte
+	window []int
+}
+
+func (s *store) Add(key string, value int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.index == nil {
+		s.index = make(map[string]int)
+	}
+	s.index[key] = value
+}
+
+func (s *store) Index() map[string]int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.index //@ diag written after a lazy initialization
+}
+
+func (s *store) Fill(data []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.buf = append(s.buf[:0], data...)
+}
+
+func (s *store) Buf() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf //@ diag overwritten through append to a truncation
+}
+
+func (s *store) Slide(value int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.window = s.window[1:]
+	s.window[0] = value
+}
+
+func (s *store) Window() []int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.window //@ diag a reslice still shares the array
+}
 `,
 		"remote.go": `package sample
 
@@ -513,6 +560,52 @@ func (b *bus) unlockAndNotify() {
 	)
 	if len(got) != 0 {
 		t.Fatalf("lock-order-inversion near misses = %v (%v)", got, messages)
+	}
+}
+
+func TestLockOrderInversionCountsOnlyUnconditionalCalleeReleases(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "sync"
+
+type bus struct {
+	queue sync.Mutex
+	log   sync.Mutex
+}
+
+func failed() bool { return false }
+
+func (b *bus) logThenQueue() {
+	b.log.Lock()
+	b.queue.Lock() //@ diag log then queue
+	b.queue.Unlock()
+	b.log.Unlock()
+}
+
+func (b *bus) publish() {
+	b.queue.Lock()
+	b.record() //@ diag queue then log, the release is only an abort branch
+	b.queue.Unlock()
+}
+
+func (b *bus) record() {
+	if failed() {
+		b.queue.Unlock()
+		return
+	}
+	b.log.Lock()
+	b.log.Unlock()
+}
+`
+	got, want, messages := runAnnotatedRule(
+		t,
+		"lock-order-inversion",
+		map[string]string{"sample.go": input},
+	)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("lock-order-inversion lines = %v, want %v (%v)", got, want, messages)
 	}
 }
 

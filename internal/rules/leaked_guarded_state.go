@@ -81,6 +81,13 @@ func (leakedGuardedStateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 	guarded := make(map[types.Object]heldLock)
 	for _, current := range methods {
 		replaced := make(map[types.Object]bool)
+		// Only a replacement that always runs, a statement of the method
+		// body itself, gives the field a new value for what follows; a
+		// lazy initialization in a branch doesn't.
+		topLevel := make(map[ast.Stmt]bool)
+		for _, statement := range current.declaration.Body.List {
+			topLevel[statement] = true
+		}
 		lockWalker{
 			info: info,
 			statement: func(statement ast.Stmt, held []heldLock) {
@@ -90,6 +97,7 @@ func (leakedGuardedStateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 					current.receiver,
 					statement,
 					replaced,
+					topLevel[statement],
 				)
 				if len(own) == 0 {
 					return
@@ -199,6 +207,7 @@ func leakedGuardedWrites(
 	receiver *types.Var,
 	statement ast.Stmt,
 	replaced map[types.Object]bool,
+	topLevel bool,
 ) []*types.Var {
 	fields := make([]*types.Var, 0)
 	// A write to a field the method already gave a new value, as in
@@ -260,13 +269,21 @@ func leakedGuardedWrites(
 			if field == nil {
 				continue
 			}
+			slice, isSlice := ast.Unparen(right).(*ast.SliceExpr)
+			appended := leakedGuardedAppended(info, receiver, field, right)
 			switch {
 			case leakedGuardedTruncation(info, receiver, field, right):
 				add(field)
-			case leakedGuardedAppend(info, receiver, field, right):
+			case appended != nil &&
+				leakedGuardedTruncation(info, receiver, field, appended):
+				// f = append(f[:0], v...) overwrites the array a caller holds.
+				add(field)
+			case appended != nil:
 			// f = append(f, v) may keep the same array, so later
 			// in-place writes still reach a caller's slice.
-			default:
+			case isSlice && leakedGuardedField(info, receiver, slice.X) == field:
+			// f = f[1:] still shares the array.
+			case topLevel:
 				replaced[fieldOrigin(field)] = true
 			}
 		}
@@ -278,25 +295,29 @@ func leakedGuardedWrites(
 	return fields
 }
 
-// leakedGuardedAppend reports whether an expression appends to the field.
-func leakedGuardedAppend(
+// leakedGuardedAppended returns the first argument of an append to the
+// field, such as f or f[:0] in append(f[:0], v), or nil.
+func leakedGuardedAppended(
 	info *types.Info,
 	receiver *types.Var,
 	field *types.Var,
 	expression ast.Expr,
-) bool {
+) ast.Expr {
 	call, ok := ast.Unparen(expression).(*ast.CallExpr)
 	if !ok || len(call.Args) == 0 {
-		return false
+		return nil
 	}
 	identifier, ok := ast.Unparen(call.Fun).(*ast.Ident)
 	if !ok {
-		return false
+		return nil
 	}
 	builtin, _ := info.Uses[identifier].(*types.Builtin)
-	return builtin != nil &&
-		builtin.Name() == "append" &&
-		leakedGuardedField(info, receiver, call.Args[0]) == field
+	if builtin == nil ||
+		builtin.Name() != "append" ||
+		leakedGuardedField(info, receiver, call.Args[0]) != field {
+		return nil
+	}
+	return call.Args[0]
 }
 
 // leakedGuardedTruncation reports whether an expression is f[:k] or f[0:k] of

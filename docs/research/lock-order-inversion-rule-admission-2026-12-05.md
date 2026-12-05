@@ -57,8 +57,11 @@ It walks every function and function literal in source order:
 It records an edge from every held mutex to each newly locked one, and from
 every held mutex to each mutex that a directly called function or method of
 the package locks itself. A callee that first unlocks one of the caller's
-mutexes, as an unlock-and-notify helper does, takes its own locks without
-holding that one, so that pair gets no edge. When both A→B and B→A exist in the package, it
+mutexes in a statement of its own body, as an unlock-and-notify helper
+does, takes its own locks without holding that one, so that pair gets no
+edge. An unlock inside a branch, such as an abort path that unlocks and
+returns, doesn't count, because the other path still locks under the
+caller's mutex. When both A→B and B→A exist in the package, it
 reports every site of both edges. The opposite site is linked as related
 information in the same file, and named by file and line in another.
 

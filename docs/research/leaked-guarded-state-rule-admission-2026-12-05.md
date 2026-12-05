@@ -47,13 +47,16 @@ in place while holding one of those mutexes. In-place changes are:
 - an in-place `slices`, `sort` or `maps` call, such as `slices.Sort(f)`;
 - a truncation `f = f[:k]` or `f = f[0:k]`, with no max bound.
 
-Replacing the whole field, by copy-on-write, lazy initialization, a
-three-index slice or dropping leading elements as in `f = f[1:]`, is not
+Replacing the whole field, by copy-on-write or lazy initialization, is not
 an in-place change. A caller holding the old slice header or map keeps
-seeing the old data, so it doesn't race. An in-place write that follows
-such a replacement in the same method changes the new value, so it doesn't
-count either. Appending is neither: `f = append(f, v)` may keep the same
-array, so later in-place writes still count.
+seeing the old data, so it doesn't race. An in-place write that follows a
+replacement written directly in the method body changes the new value, so
+it doesn't count; a replacement inside a branch, such as
+`if f == nil { f = make(...) }`, may not run, so a later write still
+counts. Appending, as in `f = append(f, v)`, and reslicing the field, as in
+`f = f[1:]`, keep the same array, so they replace nothing and later
+in-place writes still count. `f = append(f[:0], v...)` overwrites the
+array and counts as an in-place write itself.
 
 The rule reports a return, while a receiver mutex is held, of a guarded
 slice or map field of the receiver, or of a slice expression of one. The
@@ -66,8 +69,9 @@ Each has a fixture and does not report:
 - a copy returned through `maps.Clone`;
 - a field only appended to, replaced copy-on-write, or initialized lazily;
 - a map cloned and then written by index in the same method;
-- a FIFO queue that drops its head with `f = f[1:]`;
-- a reload through a three-index slice;
+- a FIFO queue that drops its head with `f = f[1:]` and writes nothing in
+  place;
+- a reload through a three-index slice followed by an append;
 - a field changed in place only by a method in another file;
 - configuration nothing writes;
 - a return after an explicit unlock, or after a branch that locked,

@@ -32,7 +32,7 @@ type lockWalker struct {
 	// statement is called for each simple statement before its calls.
 	statement func(statement ast.Stmt, held []heldLock)
 	// release is called when a mutex is unlocked, held or not.
-	release func(lock heldLock, held []heldLock)
+	release func(lock heldLock, call *ast.CallExpr, held []heldLock)
 	// breaks holds the break targets the walk is inside, innermost last.
 	breaks *[]lockBreakTarget
 }
@@ -287,7 +287,7 @@ func (w lockWalker) expressions(held []heldLock, expressions ...ast.Expr) []held
 						held = holdLock(held, lock)
 					} else {
 						if w.release != nil {
-							w.release(lock, held)
+							w.release(lock, value, held)
 						}
 						held = releaseLock(held, lock)
 					}
