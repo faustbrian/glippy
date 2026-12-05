@@ -218,7 +218,7 @@ var checks = []Check{
 		ID: "SA4016",
 		Status: Partial,
 		Rules: []string{"ineffective-bitwise-operation"},
-		Note: "A comparison of x & 0 is left to bad-bit-mask and identical operands to identical-operands (SA4000), and a type parameter whose constraint intersects a non-integer term is not reported.",
+		Note: "An equality comparison of x & 0 with a constant is left to bad-bit-mask and identical operands to identical-operands (SA4000), and a type parameter whose constraint intersects a non-integer term is not reported.",
 	},
 	{
 		ID: "SA4017",

@@ -134,7 +134,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4013 | Negating a boolean twice (!!b) is the same as writing b. This is either redundant, or a typo. | `double-negation` | covered |  |
 | SA4014 | An if/else if chain has repeated conditions and no side-effects; if the condition didn't match the first time, it won't match the second time, either | `duplicate-condition` | covered |  |
 | SA4015 | Calling functions like math.Ceil on floats converted from integers doesn't do anything useful | `pointless-integer-rounding` | covered |  |
-| SA4016 | Certain bitwise operations, such as x ^ 0, do not do anything useful | `ineffective-bitwise-operation` | partial | A comparison of x & 0 is left to bad-bit-mask and identical operands to identical-operands (SA4000), and a type parameter whose constraint intersects a non-integer term is not reported. |
+| SA4016 | Certain bitwise operations, such as x ^ 0, do not do anything useful | `ineffective-bitwise-operation` | partial | An equality comparison of x & 0 with a constant is left to bad-bit-mask and identical operands to identical-operands (SA4000), and a type parameter whose constraint intersects a non-integer term is not reported. |
 | SA4017 | Discarding the return values of a function without side effects, making the call pointless | `discarded-pure-result` | partial | Purity comes from facts for the selected modules and a standard-library table, so some pure calls go unreported. |
 | SA4018 | Self-assignment of variables | `self-assignment` | partial | Leaves out effectful operands and map index expressions. |
 | SA4019 | Multiple, identical build constraints in the same file | `duplicate-build-constraint` | covered |  |
