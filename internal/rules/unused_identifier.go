@@ -1171,10 +1171,23 @@ func unusedCoreType(type_ types.Type) types.Type {
 	if !ok {
 		return nil
 	}
-	var core types.Type
+	core, _, ok := unusedInterfaceCore(interface_)
+	if !ok {
+		return nil
+	}
+	return core
+}
+
+// unusedInterfaceCore returns the single underlying type shared by every type
+// term of a constraint interface, including terms that come from embedded
+// interfaces. hasTerms is false for an interface without type terms, such as a
+// method set or comparable, which does not narrow the core; ok is false when
+// the terms disagree.
+func unusedInterfaceCore(interface_ *types.Interface) (core types.Type, hasTerms, ok bool) {
 	for embedded := range interface_.EmbeddedTypes() {
 		terms := []types.Type{embedded}
-		if union, isUnion := embedded.(*types.Union); isUnion {
+		union, isUnion := embedded.(*types.Union)
+		if isUnion {
 			terms = terms[:0]
 			for term := range union.Terms() {
 				terms = append(terms, term.Type())
@@ -1182,15 +1195,29 @@ func unusedCoreType(type_ types.Type) types.Type {
 		}
 		for _, term := range terms {
 			underlying := term.Underlying()
-			if _, isInterface := underlying.(*types.Interface); isInterface {
-				continue
+			if nested, isInterface := underlying.(*types.Interface); isInterface {
+				nestedCore, nestedTerms, nestedOK := unusedInterfaceCore(nested)
+				if !nestedOK {
+					return nil, true, false
+				}
+				if !nestedTerms {
+					// An embedded method set only narrows the type set, but a
+					// union term without type terms, such as any, admits
+					// every type, so the union has no core type.
+					if isUnion {
+						return nil, true, false
+					}
+					continue
+				}
+				underlying = nestedCore
 			}
+			hasTerms = true
 			if core == nil {
 				core = underlying
 			} else if !types.Identical(core, underlying) {
-				return nil
+				return nil, true, false
 			}
 		}
 	}
-	return core
+	return core, hasTerms, true
 }

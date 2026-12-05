@@ -372,6 +372,22 @@ func applySpread[F ~func(any, bool)](f F) { f(loadThroughSpread()) }
 
 func ApplySpread() { applySpread(func(any, bool) {}) }
 
+type takesAny interface{ ~func(any) }
+
+type takesAnyAgain interface{ takesAny }
+
+type throughEmbedded struct{ value int }
+
+func applyEmbedded[F interface{ takesAny }](f F) { f(throughEmbedded{value: 1}) }
+
+func ApplyEmbedded() { applyEmbedded(func(any) {}) }
+
+type throughNested struct{ value int }
+
+func applyNested[F interface{ takesAnyAgain }](f F) { f(throughNested{value: 1}) }
+
+func ApplyNested() { applyNested(func(any) {}) }
+
 func Boxed() bool {
 	ch := make(chan boxed, 1)
 	ch <- boxed{value: 1}
