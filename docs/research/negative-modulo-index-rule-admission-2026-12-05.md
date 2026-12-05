@@ -19,25 +19,45 @@ index with a possibly negative dividend.
 ## Contract
 
 Within one top-level function, the rule reports an index of a non-map value,
-or a slice bound, that is `x % n` where `x` has a signed integer type and is
-not known to be non-negative. Known non-negative values are non-negative
-constants, `len` and `cap` results, range loop indexes, conversions of an
-unsigned value that cannot reach the sign bit on both 32-bit and 64-bit
-platforms, counting a constant right shift or mask of the operand, plain
-local variables only ever set to such values, incremented or increased by
-them, and variables the function compares before the index. A conversion of
-an unsigned value that reaches the sign bit on every platform is left to
-`wrapped-unsigned-modulo-index`, so the two rules never report the same
-site.
+or a slice bound, that is `x % n` where `x` has a signed integer type, or a
+type parameter whose core type is one, and is not known to be non-negative.
+Known non-negative values are:
+
+- non-negative constants, and `len` and `cap` results;
+- the key of a range over a slice, array, array pointer, string or integer;
+  range values, map keys, channel receives and iterator keys do not count;
+- the canonical `(x % n + n)` with `n` non-negative, a remainder or right
+  shift of a non-negative value, and a mask with a non-negative side, such
+  as `x & 0xff`;
+- a signed conversion to the same or a wider width, on every platform, of a
+  non-negative value;
+- a conversion of an unsigned value that cannot reach the sign bit on both
+  32-bit and 64-bit platforms, after an inner narrower unsigned conversion,
+  a constant right shift, mask, remainder or quotient, or a remainder by a
+  converted length narrows it;
+- a plain local variable declared in the function body, with at least one
+  `:=`, `var` or `=` assignment, and only ever set to such values,
+  incremented or increased by them; parameters, named results and package
+  variables never count, even when only incremented;
+- a variable the function compares before the index.
+
+A conversion of an unsigned value that reaches the sign bit on every
+platform is left to `wrapped-unsigned-modulo-index`, so the two rules never
+report the same site. One that reaches it on 32-bit platforms only, such as
+`int(h.Sum32())`, is reported here.
 
 ## Near Misses
 
-Each has a fixture: a conversion of `uint16`, `int(wide>>33)` and
-`int(wide&0x7fffffff)`, a `len` dividend, a constant dividend, a range loop
-sum, an incremented counter, a variable compared first, an unsigned
-remainder and a map key. `int(uint32(x))`, `int(wide>>1)` and
-`int(wide&0xffffffff)` are reported, because each can be negative on 32-bit
-platforms.
+Each has a fixture: a conversion of `uint16`, `int(wide>>33)`,
+`int(wide&0x7fffffff)`, `int(uint64(uint16(wide)))`, `int(wide%1000)`,
+`int(wide/(1<<33))` and `int(wide%uint64(len(items)))`, a `len` dividend, a
+constant dividend, a range loop key sum, an incremented local, a parameter
+compared first, the canonical `(offset%len(items)+len(items))%len(items)`,
+masks of signed values, an unsigned remainder and a map key. Reported
+fixtures cover range values and map keys, an incremented parameter, swapped
+and self-assigned parameters, which once recursed without bound,
+`int(uint32(x))`, `int(h.Sum32())`, `int(wide>>1)`, `int(wide&0xffffffff)`
+and a wrapped local reassigned by a swap.
 
 ## Noise
 

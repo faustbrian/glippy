@@ -21,7 +21,7 @@ func (negativeModuloIndexRule) Metadata() Metadata {
 	return Metadata{
 		ID: "negative-modulo-index",
 		Summary: "detects x % n used as an index or slice bound where the signed x is not known to be non-negative",
-		Documentation: "Go's remainder keeps the sign of the dividend, so -7 % 3 is -1, and items[x%len(items)] panics with a negative index when x is negative. Offsets, differences and counters are typical sources. The rule reports an index or slice bound that is x % n where x has a signed integer type and is not known to be non-negative: a non-negative constant, a len or cap result, a conversion from an unsigned type narrower on every platform, or of an unsigned value shifted right or masked into range, a range loop index, a variable only ever set to such values or incremented, or a variable that the function compares before the index. Most reports in practice are values kept non-negative by invariants the function cannot show, so the rule is opt-in. A conversion of a same-size or wider unsigned value, which wraps to negative for half its inputs, is left to wrapped-unsigned-modulo-index. Use ((x % n) + n) % n or an unsigned type.",
+		Documentation: "Go's remainder keeps the sign of the dividend, so -7 % 3 is -1, and items[x%len(items)] panics with a negative index when x is negative. Offsets, differences and counters are typical sources. The rule reports an index or slice bound that is x % n where x has a signed integer type, or a type parameter whose core type is one, and is not known to be non-negative. Known non-negative values are non-negative constants, len and cap results, the key of a range over a slice, array, array pointer, string or integer, the canonical (x % n + n) with n non-negative, a remainder or right shift of a non-negative value, a mask with a non-negative side, a widening signed conversion of a non-negative value, a conversion of an unsigned value that cannot reach the sign bit on any platform after inner conversions, shifts, masks, remainders and quotients narrow it, a variable declared in the function and only ever set to such values or incremented, and a variable that the function compares before the index. Most reports in practice are values kept non-negative by invariants the function cannot show, so the rule is opt-in. A conversion of an unsigned value that reaches the sign bit on every platform, which is negative for half its inputs, is left to wrapped-unsigned-modulo-index. Use ((x % n) + n) % n or an unsigned type.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -29,10 +29,11 @@ func (negativeModuloIndexRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"The dividend is followed only through plain local variables, within one top-level function, in source order.",
+			"The dividend is followed only through plain local variables declared in the function body, in source order; parameters, named results and package variables are never known to be non-negative, even when only incremented.",
 			"Any comparison of the variable earlier in the function counts as a non-negativity check, whether or not it is one.",
-			"A dividend that is a sum, product, field or call result is reported unless it is a len or cap call, even when the program keeps it non-negative through struct invariants or validation elsewhere.",
-			"A conversion of an unsigned value counts as non-negative only when the operand, after a constant right shift or mask, cannot reach the sign bit on both 32-bit and 64-bit platforms, so int(uint32(x)) and int(wide>>1) are reported.",
+			"A dividend that is a sum other than (x % n + n), a product, a field or a call result is reported unless it is a len or cap call, even when the program keeps it non-negative through struct invariants or validation elsewhere.",
+			"A conversion of an unsigned value counts as non-negative only when the operand cannot reach the sign bit on both 32-bit and 64-bit platforms, so int(uint32(x)) and int(wide>>1) are reported here as negative on 32-bit platforms.",
+			"A type parameter is judged by its core type; one whose type set mixes integer types has none and is not checked.",
 			"No fix is offered, because the intended range for negative values is a program decision.",
 		},
 		Examples: []Example{
@@ -133,12 +134,14 @@ func indexable(type_ types.Type) bool {
 	if type_ == nil {
 		return false
 	}
-	_, isMap := type_.Underlying().(*types.Map)
+	_, isMap := unusedCoreType(type_).(*types.Map)
 	return !isMap
 }
 
+// signedInteger reports whether type_, or the core type of a type
+// parameter, is a signed integer type.
 func signedInteger(type_ types.Type) bool {
-	basic, _ := types.Unalias(type_).Underlying().(*types.Basic)
+	basic, _ := unusedCoreType(type_).(*types.Basic)
 	return basic != nil &&
 		basic.Info() & types.IsInteger != 0 &&
 		basic.Info() & types.IsUnsigned == 0
@@ -165,15 +168,39 @@ func nonNegative(
 		}
 		if value, found := info.Types[expression.Fun];
 			found && value.IsType() && len(expression.Args) == 1 {
-			if _, target := unsignedConversion(
-				info.TypeOf(expression.Args[0]),
-				value.Type,
-			);
+			operand := expression.Args[0]
+			if _, target := unsignedConversion(info.TypeOf(operand), value.Type);
 				target != nil {
-				some, _ := conversionSign(info, expression.Args[0], value.Type)
+				some, _ := conversionSign(info, operand, value.Type)
 				return !some
 			}
-			return false
+			return widerSigned(info.TypeOf(operand), value.Type) &&
+				nonNegative(info, facts, operand, position, visiting)
+		}
+	case *ast.BinaryExpr:
+		switch expression.Op {
+		case token.REM, token.SHR:
+			// The remainder keeps the sign of the dividend.
+			return nonNegative(info, facts, expression.X, position, visiting)
+		case token.AND:
+			return nonNegative(info, facts, expression.X, position, visiting) ||
+				nonNegative(info, facts, expression.Y, position, visiting)
+		case token.ADD:
+			// (x % m) + m, the canonical non-negative remainder.
+			for _, pair := range
+				[][2]ast.Expr{
+					{expression.X, expression.Y},
+					{expression.Y, expression.X},
+				} {
+				remainder, _ := ast.Unparen(pair[0]).(*ast.BinaryExpr)
+				if remainder != nil &&
+					remainder.Op == token.REM &&
+					types.ExprString(ast.Unparen(remainder.Y)) ==
+						types.ExprString(ast.Unparen(pair[1])) &&
+					nonNegative(info, facts, pair[1], position, visiting) {
+					return true
+				}
+			}
 		}
 	case *ast.Ident:
 		variable, _ := info.ObjectOf(expression).(*types.Var)
@@ -183,28 +210,29 @@ func nonNegative(
 		if facts.comparedBefore(facts.comparisons[variable], position) {
 			return true
 		}
-		assignments := facts.assignments[variable]
-		if len(assignments) == 0 {
+		// Parameters, named results and package variables start from a
+		// value the function cannot see, so only a variable declared in
+		// the body counts.
+		if facts.body == nil ||
+			variable.Pos() < facts.body.Pos() ||
+			variable.Pos() >= facts.body.End() {
 			return false
 		}
+		assignments := facts.assignments[variable]
+		declared := false
 		visiting[variable] = true
 		defer delete(visiting, variable)
 		for _, assignment := range assignments {
 			switch assignment.operator {
-			case token.INC, token.RANGE:
+			case token.INC:
 				continue
-			case token.DEFINE, token.ASSIGN:
-				if assignment.value != nil &&
-					nonNegative(
-						info,
-						facts,
-						assignment.value,
-						position,
-						visiting,
-					) {
-					continue
+			case token.RANGE:
+				declared = true
+				continue
+			case token.DEFINE, token.ASSIGN, token.ADD_ASSIGN:
+				if assignment.operator != token.ADD_ASSIGN {
+					declared = true
 				}
-			case token.ADD_ASSIGN:
 				if assignment.value != nil &&
 					nonNegative(
 						info,
@@ -218,9 +246,25 @@ func nonNegative(
 			}
 			return false
 		}
-		return true
+		return declared
 	}
 	return false
+}
+
+// widerSigned reports whether converting a signed integer of type from to
+// the signed integer type to keeps its value on every platform.
+func widerSigned(from, to types.Type) bool {
+	if !signedInteger(from) || !signedInteger(to) {
+		return false
+	}
+	source, _ := unusedCoreType(from).(*types.Basic)
+	target, _ := unusedCoreType(to).(*types.Basic)
+	for _, sizes := range portableSizes {
+		if sizes.Sizeof(target) < sizes.Sizeof(source) {
+			return false
+		}
+	}
+	return true
 }
 
 // portableSizes are the gc sizes on a 32-bit and a 64-bit platform, so a
@@ -230,8 +274,8 @@ var portableSizes = []types.Sizes{types.SizesFor("gc", "386"), types.SizesFor("g
 // unsignedConversion returns the unsigned basic operand type and the signed
 // basic target type of a conversion, or nil.
 func unsignedConversion(from, to types.Type) (*types.Basic, *types.Basic) {
-	source, _ := types.Unalias(from).Underlying().(*types.Basic)
-	target, _ := types.Unalias(to).Underlying().(*types.Basic)
+	source, _ := unusedCoreType(from).(*types.Basic)
+	target, _ := unusedCoreType(to).(*types.Basic)
 	if source == nil ||
 		target == nil ||
 		source.Info() & types.IsInteger == 0 ||
@@ -267,45 +311,121 @@ func conversionSign(info *types.Info, operand ast.Expr, to types.Type) (bool, bo
 
 // conversionNegativeOn reports whether converting operand, of unsigned type
 // source, to the signed type target can give a negative value under sizes:
-// whether the operand can have bits at or above the target's sign bit.
+// whether the operand's value can have bits at or above the target's sign
+// bit.
 func conversionNegativeOn(
 	info *types.Info,
 	sizes types.Sizes,
 	operand ast.Expr,
 	source, target *types.Basic,
 ) bool {
-	signBit := 8 * sizes.Sizeof(target) - 1
-	width := 8 * sizes.Sizeof(source)
-	if binary, _ := ast.Unparen(operand).(*ast.BinaryExpr); binary != nil {
-		switch binary.Op {
+	return unsignedWidth(info, sizes, operand) > 8 * sizes.Sizeof(target) - 1
+}
+
+// unsignedWidth returns the number of low bits an unsigned operand's value
+// can occupy under sizes, narrowed by inner unsigned conversions, constant
+// shifts, masks, remainders and quotients, and remainders by a length.
+func unsignedWidth(info *types.Info, sizes types.Sizes, operand ast.Expr) int64 {
+	operand = ast.Unparen(operand)
+	basic, _ := unusedCoreType(info.TypeOf(operand)).(*types.Basic)
+	if basic == nil || basic.Info() & types.IsUnsigned == 0 {
+		return 64
+	}
+	width := 8 * sizes.Sizeof(basic)
+	if value := info.Types[operand].Value; value != nil && value.Kind() == constant.Int {
+		if bits, exact := constant.Uint64Val(value); exact {
+			return int64(stdbits.Len64(bits))
+		}
+	}
+	switch operand := operand.(type) {
+	case *ast.CallExpr:
+		if conversion, found := info.Types[operand.Fun];
+			found && conversion.IsType() && len(operand.Args) == 1 {
+			inner, _ := unusedCoreType(info.TypeOf(operand.Args[0])).(*types.Basic)
+			if inner != nil && inner.Info() & types.IsUnsigned != 0 {
+				width = min(width, unsignedWidth(info, sizes, operand.Args[0]))
+			}
+			if lengthCall(info, operand.Args[0]) {
+				width = min(width, 8 * sizes.Sizeof(types.Typ[types.Int]) - 1)
+			}
+		}
+	case *ast.BinaryExpr:
+		divisor, divisorKnown := positiveConstant(info, operand.Y)
+		switch operand.Op {
 		case token.SHR:
-			if shift, known := constantInteger(info, binary.Y); known && shift > 0 {
-				width -= shift
+			if shift, known := constantInteger(info, operand.Y); known && shift > 0 {
+				width = max(0, unsignedWidth(info, sizes, operand.X) - shift)
 			}
 		case token.AND:
-			for _, side := range []ast.Expr{binary.X, binary.Y} {
-				mask := info.Types[ast.Unparen(side)].Value
-				if mask != nil && mask.Kind() == constant.Int {
-					if bits, exact := constant.Uint64Val(mask); exact {
-						width = min(width, int64(stdbits.Len64(bits)))
-					}
-				}
+			width = min(
+				width,
+				unsignedWidth(info, sizes, operand.X),
+				unsignedWidth(info, sizes, operand.Y),
+			)
+		case token.REM:
+			width = min(width, unsignedWidth(info, sizes, operand.X))
+			if divisorKnown {
+				width = min(width, int64(stdbits.Len64(divisor - 1)))
+			} else {
+				width = min(width, unsignedWidth(info, sizes, operand.Y))
+			}
+		case token.QUO:
+			width = min(width, unsignedWidth(info, sizes, operand.X))
+			if divisorKnown {
+				width = max(0, width - int64(stdbits.Len64(divisor)) + 1)
 			}
 		}
 	}
-	return width > signBit
+	return width
+}
+
+// lengthCall reports whether expression is a len or cap call, possibly
+// converted, whose value fits a non-negative int.
+func lengthCall(info *types.Info, expression ast.Expr) bool {
+	call, _ := ast.Unparen(expression).(*ast.CallExpr)
+	if call == nil {
+		return false
+	}
+	if isBuiltinNamed(info, call, "len") || isBuiltinNamed(info, call, "cap") {
+		return true
+	}
+	if conversion, found := info.Types[call.Fun];
+		found && conversion.IsType() && len(call.Args) == 1 {
+		return lengthCall(info, call.Args[0])
+	}
+	return false
+}
+
+// positiveConstant returns the value of a positive integer constant.
+func positiveConstant(info *types.Info, expression ast.Expr) (uint64, bool) {
+	value := info.Types[ast.Unparen(expression)].Value
+	if value == nil || value.Kind() != constant.Int {
+		return 0, false
+	}
+	bits, exact := constant.Uint64Val(value)
+	return bits, exact && bits > 0
 }
 
 // wrappedUnsigned reports whether expression is, at position, a conversion
 // to a signed integer type of an unsigned value whose bits reach the sign
 // bit on every platform, such as int(hash.Sum64()), which is negative for
-// half of its inputs, or a variable assigned once from one and not compared before
-// position.
+// half of its inputs, or a variable defined once from one and not compared
+// before position.
 func wrappedUnsigned(
 	info *types.Info,
 	facts *functionFacts,
 	expression ast.Expr,
 	position token.Pos,
+) bool {
+	return wrappedUnsignedVisiting(info, facts, expression, position, map[types.Object]bool{})
+}
+
+func wrappedUnsignedVisiting(
+	info *types.Info,
+	facts *functionFacts,
+	expression ast.Expr,
+	position token.Pos,
+	visiting map[types.Object]bool,
 ) bool {
 	switch expression := ast.Unparen(expression).(type) {
 	case *ast.CallExpr:
@@ -317,19 +437,27 @@ func wrappedUnsigned(
 		return every
 	case *ast.Ident:
 		variable, _ := info.ObjectOf(expression).(*types.Var)
-		if variable == nil || facts.comparedBefore(facts.comparisons[variable], position) {
+		if variable == nil ||
+			visiting[variable] ||
+			facts.comparedBefore(facts.comparisons[variable], position) {
 			return false
 		}
 		assignments := facts.assignments[variable]
 		if len(assignments) != 1 ||
+			assignments[0].operator != token.DEFINE ||
 			assignments[0].value == nil ||
 			assignments[0].end > position {
 			return false
 		}
-		switch assignments[0].operator {
-		case token.DEFINE, token.ASSIGN:
-			return wrappedUnsigned(info, facts, assignments[0].value, position)
-		}
+		visiting[variable] = true
+		defer delete(visiting, variable)
+		return wrappedUnsignedVisiting(
+			info,
+			facts,
+			assignments[0].value,
+			position,
+			visiting,
+		)
 	}
 	return false
 }

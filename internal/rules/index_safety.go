@@ -23,6 +23,8 @@ type functionFacts struct {
 	// position after each assignment; a nil value means an assignment the
 	// rules do not interpret.
 	assignments map[types.Object][]assignedValue
+	// body is the function body the facts were collected from.
+	body *ast.BlockStmt
 }
 
 type assignedValue struct {
@@ -38,6 +40,7 @@ func collectFunctionFacts(info *types.Info, body *ast.BlockStmt) *functionFacts 
 		lengthComparisons: make(map[types.Object][]token.Pos),
 		rangeBodies: make(map[types.Object][]*ast.BlockStmt),
 		assignments: make(map[types.Object][]assignedValue),
+		body: body,
 	}
 	record := func(target ast.Expr, end token.Pos, value ast.Expr, operator token.Token) {
 		identifier, _ := ast.Unparen(target).(*ast.Ident)
@@ -116,10 +119,18 @@ func collectFunctionFacts(info *types.Info, body *ast.BlockStmt) *functionFacts 
 						)
 					}
 				}
-				for _, key := range []ast.Expr{node.Key, node.Value} {
-					if key != nil {
-						record(key, node.Body.Pos(), nil, token.RANGE)
+				// Only the key of a range over a slice, array, array
+				// pointer, string or integer is a non-negative position;
+				// other range variables are recorded as uninterpreted.
+				if node.Key != nil {
+					operator := token.ILLEGAL
+					if positionalRange(info.TypeOf(node.X)) {
+						operator = token.RANGE
 					}
+					record(node.Key, node.Body.Pos(), nil, operator)
+				}
+				if node.Value != nil {
+					record(node.Value, node.Body.Pos(), nil, token.ILLEGAL)
 				}
 			case *ast.AssignStmt:
 				for index, target := range node.Lhs {
@@ -148,6 +159,23 @@ func collectFunctionFacts(info *types.Info, body *ast.BlockStmt) *functionFacts 
 		},
 	)
 	return facts
+}
+
+// positionalRange reports whether ranging over a value of type_ yields
+// positions as keys: a slice, array, array pointer, string or integer.
+func positionalRange(type_ types.Type) bool {
+	core := unusedCoreType(type_)
+	if pointer, isPointer := core.(*types.Pointer); isPointer {
+		_, isArray := pointer.Elem().Underlying().(*types.Array)
+		return isArray
+	}
+	switch core := core.(type) {
+	case *types.Slice, *types.Array:
+		return true
+	case *types.Basic:
+		return core.Info() & (types.IsString | types.IsInteger) != 0
+	}
+	return false
 }
 
 // lengthOf returns the variable x when expression is len(x).

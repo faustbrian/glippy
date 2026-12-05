@@ -25,16 +25,21 @@ No Glippy rule, `go vet` analyzer or Staticcheck check reports it.
 Within one top-level function, the rule reports an index of a non-map value,
 or a slice bound, that is `x % n` where `x` is a conversion to a signed
 integer type of a non-constant unsigned value that can reach the sign bit on
-both 32-bit and 64-bit platforms, counting a constant right shift or mask of
-the operand, or a plain local variable assigned exactly once from such a
-conversion and not compared before the index.
+both 32-bit and 64-bit platforms, or a plain local variable defined exactly
+once from such a conversion with `:=` or `var` and not compared before the
+index. An inner narrower unsigned conversion, a constant right shift, mask,
+remainder or quotient, and a remainder by a converted length narrow the
+value; a conversion they keep below the sign bit on some platform is left to
+`negative-modulo-index`. Type parameters are judged by their core type.
 
 ## Near Misses
 
-Each has a fixture: a narrower unsigned operand, an operand shifted or
-masked below the sign bit on every platform, an operand that reaches the
-sign bit only on 32-bit platforms, a constant, a variable compared before
-the index, and an unsigned remainder.
+Each has a fixture: a narrower unsigned operand, operands narrowed by
+shifts, masks, remainders and quotients, `int(h.Sum32())` and other
+operands that reach the sign bit only on 32-bit platforms, a constant, a
+variable compared before the index, a variable reassigned by a swap, and an
+unsigned remainder. Positives cover `int(wide)`, a hash defined into a
+local, `int64(uint64)` and `int(uintptr(p))`.
 
 ## False-Positive Boundary
 
