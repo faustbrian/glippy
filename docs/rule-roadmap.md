@@ -665,6 +665,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6615 | `json-number-precision-loss` | nursery | admitted, see [record](research/json-number-precision-loss-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `promoted-json-marshaler` | suspicious | admitted, see [record](research/promoted-json-marshaler-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `ineffective-array-omitempty` | suspicious | admitted, see [record](research/ineffective-array-omitempty-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `select-star-by-position` | suspicious | admitted, see [record](research/select-star-by-position-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `offset-paging` | restriction | admitted, see [record](research/offset-paging-rule-admission-2026-12-05.md) |
 | DEVELOP-6629 | `distinct-on-without-order-by` | suspicious | admitted, see [record](research/distinct-on-without-order-by-rule-admission-2026-12-05.md) |
 | DEVELOP-6629 | `unordered-aggregate` | restriction | admitted, see [record](research/unordered-aggregate-rule-admission-2026-12-05.md) |
 | DEVELOP-6629 | `window-without-order` | suspicious | admitted, see [record](research/window-without-order-rule-admission-2026-12-05.md) |
@@ -676,6 +678,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6606 | `dropped-context-cancellation` | restriction | admitted, see [record](research/dropped-context-cancellation-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](research/sentinel-error-comparison-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `pgx-batch-not-closed` | correctness | admitted, see [record](research/pgx-batch-not-closed-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `pgx-batch-result-count` | correctness | admitted, see [record](research/pgx-batch-result-count-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
 

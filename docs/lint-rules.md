@@ -203,7 +203,6 @@ the documented compatibility policy.
 - [naked-return-in-long-function](#naked-return-in-long-function)
 - [nan-comparison](#nan-comparison)
 - [needless-blank-identifier](#needless-blank-identifier)
-- [negative-search-bound](#negative-search-bound)
 - [net-ip-bytes-equal](#net-ip-bytes-equal)
 - [network-call-in-transaction](#network-call-in-transaction)
 - [nil-context](#nil-context)
@@ -219,6 +218,7 @@ the documented compatibility policy.
 - [observability/high-cardinality-label](#observabilityhigh-cardinality-label)
 - [obsolete-timer-drain](#obsolete-timer-drain)
 - [odd-pair-argument](#odd-pair-argument)
+- [offset-paging](#offset-paging)
 - [once-cached-context-error](#once-cached-context-error)
 - [once-cached-error](#once-cached-error)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
@@ -232,6 +232,8 @@ the documented compatibility policy.
 - [path-traversal-flow](#path-traversal-flow)
 - [permissive-file-mode](#permissive-file-mode)
 - [pgtype-null-unchecked](#pgtype-null-unchecked)
+- [pgx-batch-not-closed](#pgx-batch-not-closed)
+- [pgx-batch-result-count](#pgx-batch-result-count)
 - [pgx-conn-not-released](#pgx-conn-not-released)
 - [pgx-listen-on-pool](#pgx-listen-on-pool)
 - [pgx-rows-not-closed](#pgx-rows-not-closed)
@@ -269,6 +271,7 @@ the documented compatibility policy.
 - [safety/no-mutable-global](#safetyno-mutable-global)
 - [security/no-unsafe](#securityno-unsafe)
 - [security/sensitive-sink](#securitysensitive-sink)
+- [select-star-by-position](#select-star-by-position)
 - [self-assignment](#self-assignment)
 - [sentinel-error-comparison](#sentinel-error-comparison)
 - [shadowed-error](#shadowed-error)
@@ -324,7 +327,6 @@ the documented compatibility policy.
 - [uncancellable-loop](#uncancellable-loop)
 - [uncatchable-signal](#uncatchable-signal)
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
-- [unchecked-index-bound](#unchecked-index-bound)
 - [unchecked-last-index](#unchecked-last-index)
 - [unchecked-rows-error](#unchecked-rows-error)
 - [unchecked-scanner-error](#unchecked-scanner-error)
@@ -11873,74 +11875,6 @@ for _, _ = range values {}
 for range values {}
 ```
 
-## negative-search-bound
-
-detects a strings or bytes search call used directly as a slice bound, which panics when nothing is found
-
-strings.Index and its relatives return -1 when nothing is found, and a slice bound of -1 panics, so
-s[:strings.Index(s, ":")] panics on input without the separator, as carrier responses and headers
-that lack it do. The rule reports a slice bound that is such a call itself, outside test files,
-unless an earlier strings or bytes Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix,
-HasSuffix, Count or Cut call on the same arguments, or an earlier comparison of the same search
-call, shows the search succeeds. An Index or LastIndex search for "" or nil never returns -1 and is
-not reported. A result stored in a variable first, a result plus a constant and test files, where a
-panic only fails the test, are left to the opt-in unchecked-index-bound. strings.Cut and bytes.Cut
-report whether the separator was found.
-
-- Default severity: `warn`
-- Presets: `suspicious`
-- Minimum Go: `1.25`
-- Analysis tier: types
-- Node interests: `file`
-- Dependency syntax: not required
-- Effect facts: not required
-- Generated files: excluded
-- Type-error packages: excluded
-- Target matrix: union
-- Categories: `correctness`, `suspicious`
-
-### Fixes
-
-None.
-
-### Configuration
-
-None.
-
-### Known limitations
-
-- Only a call or a plain local variable assigned once from one, within one top-level function, in
-  source order, is followed.
-- Any comparison of the variable, or switch on it, earlier in the function counts as a check,
-  whether or not it tests for -1.
-- A Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix, HasSuffix, Count or Cut call, or
-  any comparison of the same search call, counts as a check when it comes earlier in the function
-  with arguments written the same way, naming the same constant text, such as "[" and '[', or
-  written string([]byte{c}) for the byte c of an IndexByte search, whether or not it guards the
-  slice.
-- An Index or LastIndex search for "" or nil is not reported, because it returns 0 or the input's
-  length.
-- A search for a separator the input format guarantees, such as an exponent in strconv.FormatFloat
-  output, is still reported; strings.Cut states that knowledge in the code.
-- No fix is offered, because what a missing separator should do is a program decision.
-
-### Example: Use strings.Cut
-
-**Incorrect**
-
-```go
-name := header[:strings.Index(header, ":")]
-```
-
-**Correct**
-
-```go
-name, _, found := strings.Cut(header, ":")
-if !found {
-	return ErrMalformedHeader
-}
-```
-
 ## net-ip-bytes-equal
 
 detects representation-sensitive net.IP comparisons
@@ -12846,6 +12780,64 @@ strings.NewReplacer("a", "b", "c")
 strings.NewReplacer("a", "b", "c", "d")
 ```
 
+## offset-paging
+
+advises keyset paging for constant SQL that pages with OFFSET
+
+OFFSET n makes PostgreSQL produce and discard n rows before the page, so deep pages cost as much as
+reading everything before them, and rows inserted or deleted between requests shift the window so
+clients see duplicates or miss rows. Keyset paging, `WHERE (created_at, id) > ($1, $2) ORDER BY
+created_at, id LIMIT $3`, reads only the page and is stable under writes. OFFSET is still right for
+small fixed tables and admin screens, so this advisory rule is in the opt-in restriction preset. It
+reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with
+the same method shape, and in sqlc-generated query constants, and reports a statement-level OFFSET
+other than OFFSET 0.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- OFFSET inside a subquery or common table expression is not reported.
+- The rule does not know whether the table is small or the paging is for an internal tool; enable it
+  where keyset paging is the policy.
+- It reports the cost of skipping rows, not their order; unordered-paging reports an OFFSET without
+  ORDER BY, so a query can get both findings.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Page by key
+
+**Incorrect**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id, title FROM posts ORDER BY id LIMIT 50 OFFSET $1", offset)
+```
+
+**Correct**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id, title FROM posts WHERE id > $1 ORDER BY id LIMIT 50", lastID)
+```
+
 ## once-cached-context-error
 
 detects sync.Once functions that keep the first caller's context error for every caller
@@ -13749,6 +13741,135 @@ name := ""
 if row.Nickname.Valid {
 	name = row.Nickname.String
 }
+```
+
+## pgx-batch-not-closed
+
+detects pgx batch results left open on a returning path
+
+pgx v5 BatchResults hold their connection until Close runs. Until then the connection is busy, so
+the next query on it fails with conn busy, and on a pool the connection is never returned. This rule
+follows locally acquired pgx.BatchResults, from SendBatch on a connection, transaction or pool or
+from any call returning that type, through the shared control-flow graph and reports when a normally
+returning path reaches neither Close nor an ownership hand-off. A deferred Close covers every path.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Candidates are identifier-backed local assignments or one-spec initialized local var declarations
+  of a call whose result has the exact type pgx.BatchResults; results stored in fields or containers
+  transfer ownership and are not followed.
+- A statically resolved helper in a selected local-source module that provably borrows the results
+  leaves the obligation open; helpers outside those modules, dynamic calls, and function literals
+  that capture the results transfer ownership conservatively.
+- Generated files and packages with type errors are excluded.
+
+### Example: Close batch results
+
+**Incorrect**
+
+```go
+results := pool.SendBatch(ctx, batch)
+_, err := results.Exec()
+return err
+```
+
+**Correct**
+
+```go
+results := pool.SendBatch(ctx, batch)
+defer results.Close()
+_, err := results.Exec()
+return err
+```
+
+## pgx-batch-result-count
+
+detects pgx batches read a different number of times than they were queued
+
+pgx v5 returns one result per queued statement, in queue order. Reading fewer results than were
+queued leaves the errors of the remaining statements to Close, where they are often ignored; reading
+more returns an error that names no statement. Either way an error is attributed to the wrong
+statement or lost. This rule reports a pgx.Batch built in one function with a fixed number of Queue
+calls, sent with SendBatch, whose results are read with Exec, Query or QueryRow a different fixed
+number of times in the same function. Reading fewer results is reported only when no Close call on
+the results has its error used, since a checked Close returns the remaining statements' first error.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Counts are taken only when the batch is a local variable declared once as var b pgx.Batch, an
+  element-free pgx.Batch{} or &pgx.Batch{} literal, or new(pgx.Batch) and never reassigned, so a
+  batch built by a helper or from a QueuedQueries literal is skipped; every Queue call and every
+  result read is outside loops and function literals, no Queue result is used for a callback, and
+  neither the batch nor the results are passed elsewhere; any other shape is skipped.
+- A Queue call or result read inside an if or else branch or a switch or select case skips the
+  batch, because the number of times it runs is not fixed.
+- Reading fewer results than were queued is not reported when the error of a Close call on the
+  results is used, because Close reads the remaining results and returns their first error.
+- Generated files and packages with type errors are excluded.
+
+### Example: Read every queued result
+
+**Incorrect**
+
+```go
+batch.Queue(insertA)
+batch.Queue(insertB)
+results := tx.SendBatch(ctx, batch)
+defer results.Close()
+_, err := results.Exec()
+return err
+```
+
+**Correct**
+
+```go
+batch.Queue(insertA)
+batch.Queue(insertB)
+results := tx.SendBatch(ctx, batch)
+defer results.Close()
+if _, err := results.Exec(); err != nil { return err }
+_, err := results.Exec()
+return err
 ```
 
 ## pgx-conn-not-released
@@ -15703,8 +15824,8 @@ None.
 - Acquisitions recognize one call returning into an assignment or a one-spec initialized local var
   declaration; declarations containing multiple specifications and parallel multi-expression
   declarations remain conservative.
-- Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized and are excluded
-  from this generic closer rule.
+- Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized, and
+  pgx.BatchResults belongs to pgx-batch-not-closed; both are excluded from this generic closer rule.
 - An exact selected-module Close() error method whose complete body only returns a field reached
   directly from its receiver is treated as a no-op closer. Returning nil or another expression,
   mutation, calls, additional statements, unavailable source, and package-variant disagreement
@@ -16091,6 +16212,72 @@ slog.Any("token", token) // with Token and slog.Any configured
 
 ```go
 slog.String("token", token.Redacted())
+```
+
+## select-star-by-position
+
+detects constant SELECT * results that are read by column position
+
+Scan and pgx.RowToStructByPos assign columns by position. When the query selects `*` or `t.*`, the
+column list is whatever the table has at run time, so a migration that adds, drops, or reorders a
+column makes the scan fail, or worse, silently swaps two values of the same type. The rule reads
+compile-time constant SQL passed to pgx v5 and database/sql query methods and to wrappers with the
+same method shape, and reports a query whose outermost SELECT list or RETURNING list contains `*` or
+`t.*` when its result is read by position in the same function: Scan on the returned row or rows,
+pgx.ForEachRow, or pgx.CollectRows, CollectOneRow, CollectExactlyOneRow, or AppendRows with
+RowToStructByPos, RowToAddrOfStructByPos, RowTo, or RowToAddrOf. Name-based mappers such as
+pgx.RowToStructByName are the fix.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- sqlc expands `*` into the column list when it generates code, so sqlc query constants never
+  contain it and are not checked.
+- The result must be read in the function that runs the query; rows returned to or scanned by
+  another function are not followed.
+- A result variable is followed from its assignment to the next assignment to it, in source order,
+  and when it is assigned more than once only reads inside the assigning statement's own block
+  count, so a read that a loop reaches after a later reassignment, or a read after the block of a
+  branch that reassigned it, is not seen; a closure defined earlier that reads the variable is not
+  followed either.
+- A bare `*` is not reported when every FROM item is a common table expression, a derived table, or
+  a function call, whose columns the query fixes, and `t.*` is not reported when t names one; a
+  function declared to return a table's row type, such as SETOF users, is treated as fixed too.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Name the columns
+
+**Incorrect**
+
+```go
+err := conn.QueryRow(ctx, "SELECT * FROM users WHERE id = $1", id).Scan(&user.ID, &user.Email)
+```
+
+**Correct**
+
+```go
+err := conn.QueryRow(ctx, "SELECT id, email FROM users WHERE id = $1", id).Scan(&user.ID, &user.Email)
 ```
 
 ## self-assignment
@@ -19423,77 +19610,6 @@ return nil
 ```go
 writer.Flush()
 return writer.Error()
-```
-
-## unchecked-index-bound
-
-detects a strings or bytes search result used as a slice bound, directly, plus a constant, or through a variable, without a check for -1
-
-strings.Index and its relatives return -1 when nothing is found, so s[:i] panics and s[i+1:]
-silently returns the whole string when the separator is missing. The rule reports a slice bound that
-is such a call, or that call plus a constant, directly or through a local variable assigned once
-from it that the function neither compares nor switches on before the slice, unless an earlier
-strings or bytes Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix, HasSuffix, Count or
-Cut call on the same arguments, or an earlier comparison of the same search call, shows the search
-succeeds. An Index or LastIndex search for "" or nil never returns -1 and is not reported. Most
-reports in practice rely on the input format guaranteeing the separator, and s[strings.LastIndex(s,
-sep)+1:] is a common deliberate idiom for the part after the last separator or the whole string, so
-the rule is opt-in. A search call used directly as a bound outside a test file, which always panics
-when nothing is found, is left to negative-search-bound. strings.Cut and bytes.Cut report whether
-the separator was found.
-
-- Default severity: `warn`
-- Presets: `restriction`
-- Minimum Go: `1.25`
-- Analysis tier: types
-- Node interests: `file`
-- Dependency syntax: not required
-- Effect facts: not required
-- Generated files: excluded
-- Type-error packages: excluded
-- Target matrix: union
-- Categories: `correctness`, `suspicious`
-
-### Fixes
-
-None.
-
-### Configuration
-
-None.
-
-### Known limitations
-
-- Only a call or a plain local variable assigned once from one, within one top-level function, in
-  source order, is followed.
-- Any comparison of the variable, or switch on it, earlier in the function counts as a check,
-  whether or not it tests for -1.
-- A Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix, HasSuffix, Count or Cut call, or
-  any comparison of the same search call, counts as a check when it comes earlier in the function
-  with arguments written the same way, naming the same constant text, such as "[" and '[', or
-  written string([]byte{c}) for the byte c of an IndexByte search, whether or not it guards the
-  slice.
-- An Index or LastIndex search for "" or nil is not reported, because it returns 0 or the input's
-  length.
-- A search for a separator the input format guarantees, such as an exponent in strconv.FormatFloat
-  output, is still reported; strings.Cut states that knowledge in the code.
-- No fix is offered, because what a missing separator should do is a program decision.
-
-### Example: Use strings.Cut
-
-**Incorrect**
-
-```go
-value := header[strings.Index(header, ":")+1:]
-```
-
-**Correct**
-
-```go
-_, value, found := strings.Cut(header, ":")
-if !found {
-	return ErrMalformedHeader
-}
 ```
 
 ## unchecked-last-index
