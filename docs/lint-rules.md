@@ -14444,8 +14444,9 @@ if lookup() == nil {}
 detects writes to maps proven to remain nil
 
 A declared map has a nil value until it is initialized. Assigning an entry through that nil map
-panics at runtime. This rule follows local straight-line declarations and assignments and reports
-only writes whose map is still proven nil.
+panics at runtime. This rule follows local declarations and assignments through straight-line code,
+if branches and the bodies of loops, switches and selects, and reports only writes whose map is
+still proven nil.
 
 - Default severity: `warn`
 - Presets: `correctness`

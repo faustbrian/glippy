@@ -127,7 +127,7 @@ func (nilMapWriteRule) Metadata() Metadata {
 	return semanticMetadata(
 		"nil-map-write",
 		"detects writes to maps proven to remain nil",
-		"A declared map has a nil value until it is initialized. Assigning an entry through that nil map panics at runtime. This rule follows local straight-line declarations and assignments and reports only writes whose map is still proven nil.",
+		"A declared map has a nil value until it is initialized. Assigning an entry through that nil map panics at runtime. This rule follows local declarations and assignments through straight-line code, if branches and the bodies of loops, switches and selects, and reports only writes whose map is still proven nil.",
 		PresetCorrectness,
 		NodeFile,
 		"var entries map[string]int\nentries[\"key\"] = 1",
@@ -286,10 +286,119 @@ func nilMapWritesInBlock(
 				}
 			}
 			mergeNilMapStates(nilMaps, thenState, elseState)
+		case *ast.LabeledStmt:
+			produced, err := nilMapWritesInBlock(
+				ctx,
+				&ast.BlockStmt{List: []ast.Stmt{statement.Stmt}},
+				nilMaps,
+			)
+			if err != nil {
+				return nil, err
+			}
+			findings = append(findings, produced...)
+		case *ast.ForStmt,
+			*ast.RangeStmt,
+			*ast.SwitchStmt,
+			*ast.TypeSwitchStmt,
+			*ast.SelectStmt:
+			produced, err := nilMapWritesInCompound(ctx, statement, nilMaps)
+			if err != nil {
+				return nil, err
+			}
+			findings = append(findings, produced...)
 		default:
 			invalidateNilMapFactsForStatement(ctx.Info(), statement, nilMaps)
 		}
 	}
+	return findings, nil
+}
+
+// nilMapWritesInCompound checks the bodies of a loop, switch or select. A map
+// assigned anywhere in the statement may be non-nil when any of its bodies
+// runs, so each body starts from the entry state without those maps. The
+// statement's own init runs first, and after the statement only the maps it
+// never assigns keep their entry state.
+func nilMapWritesInCompound(
+	ctx *TypesContext,
+	statement ast.Stmt,
+	nilMaps map[*types.Var]bool,
+) ([]Finding, error) {
+	findings := make([]Finding, 0)
+	var init ast.Stmt
+	var bodies [][]ast.Stmt
+	// guards holds the expressions every body may depend on, such as a
+	// switch tag or case expressions; a map they mention is not reported,
+	// because a case such as m == nil decides which body runs.
+	var guards []ast.Expr
+	switch statement := statement.(type) {
+	case *ast.ForStmt:
+		init = statement.Init
+		bodies = [][]ast.Stmt{statement.Body.List}
+	case *ast.RangeStmt:
+		bodies = [][]ast.Stmt{statement.Body.List}
+	case *ast.SwitchStmt:
+		init = statement.Init
+		if statement.Tag != nil {
+			guards = append(guards, statement.Tag)
+		}
+		for _, clause := range statement.Body.List {
+			clause := clause.(*ast.CaseClause)
+			guards = append(guards, clause.List...)
+			bodies = append(bodies, clause.Body)
+		}
+	case *ast.TypeSwitchStmt:
+		init = statement.Init
+		for _, clause := range statement.Body.List {
+			bodies = append(bodies, clause.(*ast.CaseClause).Body)
+		}
+	case *ast.SelectStmt:
+		for _, clause := range statement.Body.List {
+			clause := clause.(*ast.CommClause)
+			body := clause.Body
+			if clause.Comm != nil {
+				body = append([]ast.Stmt{clause.Comm}, body...)
+			}
+			bodies = append(bodies, body)
+		}
+	}
+	if init != nil {
+		produced, err := nilMapWritesInBlock(
+			ctx,
+			&ast.BlockStmt{List: []ast.Stmt{init}},
+			nilMaps,
+		)
+		if err != nil {
+			return nil, err
+		}
+		findings = append(findings, produced...)
+	}
+	bodyState := cloneNilMapState(nilMaps)
+	invalidateNilMapFactsForStatement(ctx.Info(), statement, bodyState)
+	for _, guard := range guards {
+		ast.Inspect(
+			guard,
+			func(node ast.Node) bool {
+				identifier, _ := node.(*ast.Ident)
+				variable, _ := ctx.Info().ObjectOf(identifier).(*types.Var)
+				if variable != nil {
+					bodyState[variable] = false
+				}
+				return true
+			},
+		)
+	}
+	for _, body := range bodies {
+		produced, err := nilMapWritesInBlock(
+			ctx,
+			&ast.BlockStmt{List: body},
+			cloneNilMapState(bodyState),
+		)
+		if err != nil {
+			return nil, err
+		}
+		findings = append(findings, produced...)
+	}
+	invalidateNilMapFactsForStatement(ctx.Info(), statement, nilMaps)
 	return findings, nil
 }
 
@@ -327,9 +436,10 @@ func invalidateNilMapFactsForStatement(
 	)
 }
 
-// nilMapBlockTerminates reports whether a block always leaves the function
-// through its last statement. A goto may land later in the same statement
-// list, so it does not count.
+// nilMapBlockTerminates reports whether a block never falls through to the
+// statements after it: its last statement returns, panics, breaks or
+// continues. A goto may land later in the same statement list, so it does
+// not count.
 func nilMapBlockTerminates(info *types.Info, block *ast.BlockStmt) bool {
 	if block == nil || len(block.List) == 0 {
 		return false
@@ -337,6 +447,8 @@ func nilMapBlockTerminates(info *types.Info, block *ast.BlockStmt) bool {
 	switch last := block.List[len(block.List) - 1].(type) {
 	case *ast.ReturnStmt:
 		return true
+	case *ast.BranchStmt:
+		return last.Tok == token.BREAK || last.Tok == token.CONTINUE
 	case *ast.ExprStmt:
 		call, _ := ast.Unparen(last.X).(*ast.CallExpr)
 		if call == nil {
