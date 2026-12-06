@@ -57,6 +57,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDuplicateBuildConstraintRule(),
 		rules.NewDroppedContextCancellationRule(),
 		rules.NewDuplicatedSentinelErrorRule(),
+		rules.NewUnconditionalMessageAckRule(),
+		rules.NewAckBeforeEffectsRule(),
 		rules.NewEmptyBranchRule(),
 		rules.NewEmptyDeprecationNoticeRule(),
 		rules.NewElaborateSleepRule(),

@@ -1,4 +1,5 @@
 abandoned-unbuffered-send	default=warn	presets=suspicious	tier=types	fixes=none
+ack-before-effects	default=warn	presets=restriction	tier=types	fixes=none
 add-date-month-overflow	default=warn	presets=restriction	tier=types	fixes=none
 almost-swapped	default=warn	presets=suspicious	tier=types	fixes=none
 always-true-filter	default=warn	presets=suspicious	tier=types	fixes=none
@@ -254,6 +255,7 @@ redundant-type-declaration	default=warn	presets=pedantic	tier=types	fixes=safe
 regexp-compile-in-loop	default=warn	presets=performance	tier=types	fixes=none
 request-context-in-goroutine	default=warn	presets=suspicious	tier=types	fixes=none
 request-template-conversion	default=warn	presets=suspicious	tier=types	fixes=none
+resilience/idempotent-consumer	default=warn	presets=policy	tier=types	fixes=none
 resilience/idempotent-mutation	default=warn	presets=policy	tier=types	fixes=none
 resource-not-closed	default=warn	presets=suspicious	tier=control-flow	fixes=none
 resource-used-after-close	default=warn	presets=nursery	tier=control-flow	fixes=none
@@ -322,6 +324,7 @@ unchecked-rows-error	default=warn	presets=suspicious	tier=control-flow	fixes=non
 unchecked-scanner-error	default=warn	presets=suspicious	tier=control-flow	fixes=none
 unchecked-split-index	default=warn	presets=nursery	tier=types	fixes=none
 unchecked-writer-error	default=warn	presets=correctness	tier=control-flow	fixes=none
+unconditional-message-ack	default=warn	presets=restriction	tier=types	fixes=none
 undocumented-must-call	default=warn	presets=restriction	tier=types	fixes=none
 unescaped-url-segment	default=warn	presets=restriction	tier=types	fixes=none
 unix-time-unit-mismatch	default=warn	presets=suspicious	tier=types	fixes=suggestion
