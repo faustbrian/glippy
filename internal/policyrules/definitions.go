@@ -486,8 +486,9 @@ var definitions = []definition{
 			"send. The exact zero value returned on a failure path is not reported, because " +
 			"callers discard it: an empty literal T{}, or a local variable declared without an " +
 			"initializer and read only in such returns. A return is a failure path when its " +
-			"last result is the constant false, a call returning an error, or an error " +
-			"variable that an enclosing if <variable> != nil holds the return in its body. A " +
+			"last result is the constant false, a call returning an error, a package-level " +
+			"error variable such as a sentinel, or an error variable that an enclosing " +
+			"if <variable> != nil holds the return in its body. A " +
 			"zero constant such as \"\" or nil is still reported. Calls, including " +
 			"constructors, method calls, type assertions, struct fields of a governed type, " +
 			"comparisons and switch cases with constants, and arithmetic are not reported. An " +
@@ -511,12 +512,14 @@ var definitions = []definition{
 				"not reported.",
 			"An empty literal, or a zero variable read only in failure returns, is treated as " +
 				"discarded, so a caller that reads it anyway is not caught. A failure path is " +
-				"recognized only by a final false, a final call returning an error, or a final " +
-				"error variable checked by an enclosing if <variable> != nil: a sentinel such as " +
-				"ErrNotFound, a field, or a variable checked any other way, including inside a " +
-				"longer && condition or by an early return, does not count, so its empty literal " +
-				"is reported. A call that returns a nil error, and an error variable reassigned " +
-				"to nil inside the checked branch, are still treated as failures.",
+				"recognized only by a final false, a final call returning an error, a final " +
+				"package-level error variable, or a final error variable checked by an enclosing " +
+				"if <variable> != nil: a field, an index expression, or a variable checked any " +
+				"other way, including inside a longer && condition or by an early return, does " +
+				"not count, so its empty literal is reported. A call that returns a nil error, a " +
+				"package-level error variable that is nil, and an error variable reassigned to " +
+				"nil inside the checked branch are still treated as failures; sentinels are " +
+				"trusted never to be nil.",
 			"A constant group that repeats a governed type, as in const ( A Kind = iota; B ), " +
 				"is reported once, at its first value.",
 		},

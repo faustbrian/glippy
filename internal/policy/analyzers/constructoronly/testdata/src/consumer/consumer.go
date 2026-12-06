@@ -2,6 +2,7 @@ package consumer
 
 import (
 	"errors"
+	"io"
 	"ids"
 	"ids/sub"
 	"money" // want `constructor-only type money.Missing is not declared, so it governs nothing` `constructor-only type money.Legacy is an alias; list the type it aliases` `constructor-only type money.New is not a type` `constructor-only type money.Currency is an interface`
@@ -146,7 +147,11 @@ func failed() (money.Amount, ids.ShipmentID, error) {
 }
 
 func sentinel() (money.Amount, error) {
-	return money.Amount{}, errFail // want `money.Amount composite literal`
+	return money.Amount{}, errFail
+}
+
+func importedSentinel() (money.Amount, error) {
+	return money.Amount{}, io.EOF
 }
 
 func validate(string) error { return nil }
@@ -204,7 +209,7 @@ func zeroVariable(raw string) (money.Amount, error) {
 }
 
 func zeroVariableWithSentinel() (money.Amount, error) {
-	var zero money.Amount // want `zero money.Amount declaration`
+	var zero money.Amount
 	return zero, errFail
 }
 
@@ -262,6 +267,10 @@ type failure struct{ err error }
 
 func (f failure) fail() (money.Amount, error) {
 	return money.Amount{}, f.err // want `money.Amount composite literal`
+}
+
+func indexed(errs []error) (money.Amount, error) {
+	return money.Amount{}, errs[0] // want `money.Amount composite literal`
 }
 
 func zeroVariableAssigned() (money.Amount, error) {

@@ -7,10 +7,10 @@ exported type with a composite literal or a conversion. `money.Amount{}`,
 `ShipmentID("")` and `var a money.Amount` all compile, so an invariant a
 constructor enforces, such as a valid currency, a non-empty identifier or a
 positive amount, can be skipped anywhere the type is visible. Comparing Go
-with Rust for the forex proof of concept (DEVELOP-6298) found this the
-largest correctness gap for domain code: money, carrier contracts and
-identifiers. The gap grows with the domain, because each new invariant type
-is one more type that can be bypassed (DEVELOP-6365).
+with Rust in a proof of concept that ported one application (DEVELOP-6298)
+found this the largest correctness gap for domain code: money, carrier
+contracts and identifiers. The gap grows with the domain, because each new
+invariant type is one more type that can be bypassed (DEVELOP-6365).
 
 ## Existing Coverage
 
@@ -78,11 +78,13 @@ Each message names the type and its package and says how to exempt the site.
   as such a result, returned on a failure path follows the Go convention
   that the other results are unspecified there. A return is a failure path
   only when its last result is the constant `false`, a call returning an
-  error, or an error variable that an enclosing `if <variable> != nil` holds
-  the return in its body. A sentinel such as `ErrNotFound`, a field, and a
-  variable checked any other way (in a longer `&&` condition, by an early
-  return, or not at all, as in `err := validate(s); return T{}, err`) do not
-  count, so the literal is reported. A call that returns a nil error and an
+  error, a package-level error variable such as `ErrNotFound` or `io.EOF`,
+  or an error variable that an enclosing `if <variable> != nil` holds the
+  return in its body. Package-level sentinels are trusted never to be nil.
+  A field, an index expression and a local variable checked any other way
+  (in a longer `&&` condition, by an early return, or not at all, as in
+  `err := validate(s); return T{}, err`) do not count, so the literal is
+  reported. A call that returns a nil error and an
   error variable reassigned to nil inside the checked branch are still
   treated as failures. A zero constant such as `return "", err` or
   `return nil, err` is reported, as are a non-empty literal and any zero
@@ -166,8 +168,8 @@ of these unreported:
 ## Frequency And Classification
 
 The rule reports nothing until configured, so the golib modules are empty by
-construction. A read-only run over the monorepo at `79b641fe0f` (a `git
-archive` of origin/main) governed each app's core model packages plus
+construction. A read-only run over a `git archive` of the private
+application monorepo governed each application's model packages plus
 `github.com/faustbrian/go-money/v3.Money` and `.Amount`, with
 
 ```toml
@@ -188,54 +190,53 @@ constructor-only-packages = ["<module>/<package>", ...]
 ```
 
 and `glippy lint --config=<file> --only=domain/constructor-only
---reporter=short ./...` in each app directory. The `internal/domain/...`
-layout the ticket names no longer exists on main, so each app's model
-packages were chosen by hand. ship and rate were skipped because they are
-being reworked, and identity has no domain package.
+--reporter=short ./...` in each application directory. The applications
+keep no common domain directory, so each one's model packages were chosen
+by hand. Two applications under heavy rework were skipped, and one has no
+model package.
 
-| App | Governed packages | Reports | Files |
+| Application | Governed packages | Reports | Files |
 | --- | --- | --- | --- |
-| checkout | `internal/money`, `internal/ordering` | 16 | 10 |
-| document | `internal/document`, `internal/media`, `internal/barcode` | 138 | 31 |
-| forex | `internal/forex`, go-money | 25 | 10 |
-| location | `internal/location` | 192 | 41 |
-| mcp | `internal/commodity` | 0 | 0 |
-| postal | `internal/location`, `internal/validation` | 43 | 8 |
-| track | `internal/track`, `internal/tracking` | 987 | 167 |
+| A | two model packages | 775 | 162 |
+| B | three model packages | 114 | 31 |
+| C | one model package | 106 | 39 |
+| D | two model packages | 24 | 7 |
+| E | one model package and go-money | 11 | 7 |
+| F | two model packages | 9 | 7 |
+| G | one model package | 0 | 0 |
 
-By form, track has 322 conversions, 10 implicit constants, 14 zero
-declarations and 641 literals; document has 66 conversions, 27 implicit
-constants and 45 literals; location has 8 conversions, 10 implicit
-constants, 10 zero declarations and 164 literals. The implicit constants in
-location and track are mostly `return "", err` or `return "", false` for
-identifier types, which the rule reports by design. Of the 1,401 sites, 184
-are empty literals returned beside a sentinel error such as `ErrNotFound`,
-which the failure-path rule does not recognize.
+By form, A has 322 conversions, 10 implicit constants, 14 zero declarations
+and 429 literals; B has 66 conversions, 27 implicit constants and 21
+literals; C has 8 conversions, 10 implicit constants, 10 zero declarations
+and 78 literals. The implicit constants in A and C are mostly
+`return "", err` or `return "", false` for identifier types, which the rule
+reports by design.
 
 Spot checks found no analysis errors: each site does build a governed value
 without a constructor. What the counts measure is configuration breadth.
 Governing a whole package governs its request, command, configuration and
 result structs too. Those types are inputs to constructors or outputs of
-services, built by literal on purpose. In track, most literal reports are
-types such as `IngestBatchConfig`, `QueryEventsResult` and
-`InboundWebhookDecision`, and the 322 conversions are mostly carrier status
-tables such as `tracking.EventStatus("IN_CUSTOMS")`. An app that adopts the
-rule should list its invariant types in `constructor-only-types` and use
-package entries only for packages that hold nothing else, for example:
+services, built by literal on purpose. In A, most literal reports are
+configuration, command and result structs, and most conversions are status
+tables that map external codes to a governed status type. An application
+that adopts the rule should list its invariant types in
+`constructor-only-types` and use package entries only for packages that
+hold nothing else, for example:
 
 ```toml
 [lint.policy]
 constructor-only-types = [
   "github.com/faustbrian/go-money/v3.Money",
-  "github.com/faustbrian/mono/apps/checkout/internal/money.Amount",
-  "github.com/shipitfi/mono/apps/track/internal/track.CarrierAccount",
+  "example.com/service/internal/money.Amount",
+  "example.com/service/internal/shipment.ShipmentID",
 ]
 ```
- The two
-`money.Amount{}` literals in checkout's ecwid and httpapi adapters are the
-kind of site the rule exists for.
 
-No app was promoted; promotion is a separate change to the monorepo policy.
+In F, the two literals of its money type in adapters are the kind of site
+the rule exists for.
+
+No application was promoted; promotion is a separate change to the
+monorepo's own policy.
 
 ## Fix
 

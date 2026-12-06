@@ -21,8 +21,8 @@
 // callers discard it by convention: an empty literal T{}, or a local variable
 // declared without an initializer and read only in such returns. A return is
 // a failure path when its last result is the constant false, a call returning
-// an error, or an error variable whose enclosing if <variable> != nil holds
-// the return. A zero constant such as "" or nil is still reported.
+// an error, a package-level error variable such as a sentinel, or an error
+// variable whose enclosing if <variable> != nil holds the return. A zero constant such as "" or nil is still reported.
 //
 // A listed type that its package does not declare as a non-alias,
 // non-interface type is reported at the import of that package, once per
@@ -355,8 +355,8 @@ func (check *checker) discarded(expression ast.Expr, stack []ast.Node) bool {
 
 // failureResult reports whether expression is a result other than the last of
 // a return statement on a failure path: its last result is the constant false,
-// a call returning an error, or an error variable that an enclosing
-// if <variable> != nil has checked. Callers discard the other results on such
+// a call returning an error, a package-level error variable, or an error
+// variable that an enclosing if <variable> != nil has checked. Callers discard the other results on such
 // a path by convention. ancestors are the statement's enclosing nodes,
 // outermost first.
 func (check *checker) failureResult(
@@ -380,9 +380,19 @@ func (check *checker) failureResult(
 	case *ast.CallExpr:
 		return !info.Types[last.Fun].IsType()
 	case *ast.Ident:
-		return check.checkedNonNil(info.Uses[last], ancestors, statement)
+		return packageVariable(info.Uses[last]) ||
+			check.checkedNonNil(info.Uses[last], ancestors, statement)
+	case *ast.SelectorExpr:
+		return packageVariable(info.Uses[last.Sel])
 	}
 	return false
+}
+
+// packageVariable reports whether object is a package-level variable, such as
+// a sentinel error. Sentinels are trusted never to be nil.
+func packageVariable(object types.Object) bool {
+	variable, ok := object.(*types.Var)
+	return ok && variable.Parent() == variable.Pkg().Scope()
 }
 
 // checkedNonNil reports whether an enclosing if statement whose condition is
