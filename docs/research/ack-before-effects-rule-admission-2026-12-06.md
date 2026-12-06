@@ -1,32 +1,80 @@
-# Ack Before Effects Rule Rejection, 2026-12-06
+# Ack Before Effects Rule Admission, 2026-12-06
 
-## Candidate
+## Defect
 
-DEVELOP-6624 proposed a policy rule for an acknowledgement or offset
-commit that runs before a later fallible call in the same handler, such as
-a transaction commit, a database write or an outbound request. If the
-process dies between the two, the delivery is gone and its effect never
-happened.
+An acknowledged delivery is gone from the queue. A consumer that
+acknowledges a go-queue delivery and only then commits a transaction,
+writes a row or calls another service loses the work when that call fails
+or the process dies in between:
 
-## Decision
+```go
+if err := message.Ack(); err != nil {
+	return err
+}
+return tx.Commit(ctx)
+```
 
-Rejected for the same reason as `unconditional-message-ack`, whose record
-explains each library: handler code in go-queue, go-rabbitmq-queues and
-go-kafka cannot acknowledge before its own effects, because the library
-settles only after the handler returns, and only on success. An
-acknowledgement that precedes an effect would have to live inside a
-library's settlement code, which runs no application effects.
+go-queue lets a consumer settle by hand: `Worker.Request` returns a
+delivery that the caller settles through `core.Acknowledger` or
+`*job.Message`, as go-service's reference durability recovery does, and a
+run function receives the same `*job.Message`. This is DEVELOP-6624's
+second candidate, part of DEVELOP-6600. As in the
+[unconditional-message-ack record](unconditional-message-ack-rule-admission-2026-12-06.md),
+go-rabbitmq-queues and go-kafka give a handler no call that settles before
+its effects.
 
-## Evidence
+## Existing Coverage
 
-The search described in the
+No Glippy rule reported this.
+
+## Contract
+
+In a block, the rule reports the first statement that calls `Ack` declared
+in a go-queue `core` or `job` package, when a later statement of the same
+block calls a function whose last result is an error. `errors.New`,
+`errors.Join`, `fmt.Errorf` and further settlement calls do not count, and
+calls in the acknowledging statement itself, such as its error branch, are
+not later calls. Function literals are not followed. One finding is
+reported per block, and test files are not checked.
+
+## Near Misses
+
+Each has a fixture: effects before the `Ack`, error constructors and
+further settlement calls after it, a call without an error result, an
+`Ack` on a type outside go-queue, and the same shapes in a test file.
+
+## False-Positive Boundary
+
+The rule does not know whether the later call is an effect the delivery
+stands for: a fallible read or a log write after the `Ack` is reported
+too. Calls after the end of an enclosing block are not seen.
+
+## Frequency And Classification
+
+The read-only run described in the
 [unconditional-message-ack record](unconditional-message-ack-rule-admission-2026-12-06.md)
-found no application call site that acknowledges or commits a delivery.
-go-sequencer's queue adapter, which settles through a `Settlement`
-interface, acknowledges only after `ExecuteMessage` succeeded and leaves
-commit-unknown results unsettled for redelivery (`HandleDelivery` in
-`adapters/queue/adapter.go`). No defect was found.
+found 9 reports, all in go-queue's backend tests (redisstream 5, nsq 1,
+valkeystream 3), which acknowledge a delivery and then inspect the backend
+with `Stats`, `GroupState`, `Queue`, `Request` or `Shutdown`. None is a
+defect; test files are now excluded, and the run finds no report in
+production code.
 
-## Outcome
+## Preset
 
-No rule is added.
+The rule joins the opt-in `restriction` preset, because a fallible call
+after an `Ack` is not always an effect of the delivery.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+The rule needs types. It visits blocks, skips generated files, test files
+and packages with type errors, supports Go 1.25 and later, and honors
+ordinary suppressions.
+
+## Fix
+
+None: moving the `Ack` changes what happens when the effect fails.
+
+## Compatibility
+
+This is a new rule in the `restriction` preset, which no profile enables,
+so it is a minor change.

@@ -16,7 +16,9 @@
 // declares, or when a reasoned //analysis:idempotent marker stands on its own
 // line directly above the registering call. A function parameter forwarded
 // to a handler parameter, and nil, are not registrations: the caller that
-// passes the handler is.
+// passes the handler is. Nor are the arguments of a function that returns a
+// consumer handler, such as a telemetry wrapper: its result is registered
+// where it is passed on.
 package idempotentconsumer
 
 import (
@@ -187,7 +189,7 @@ func registrations(
 	parameters map[types.Object]struct{},
 ) []registration {
 	signature, ok := pass.TypesInfo.TypeOf(call.Fun).(*types.Signature)
-	if !ok || call.Ellipsis.IsValid() {
+	if !ok || call.Ellipsis.IsValid() || wrapsHandler(signature) {
 		return nil
 	}
 	var found []registration
@@ -211,6 +213,19 @@ func registrations(
 		)
 	}
 	return found
+}
+
+// wrapsHandler reports whether a function returns a consumer handler, as a
+// decorator such as a telemetry wrapper does. The handler it returns is
+// registered where that result is passed on, so its arguments are not
+// registrations themselves.
+func wrapsHandler(signature *types.Signature) bool {
+	for index := range signature.Results().Len() {
+		if handlerDescription(signature.Results().At(index).Type()) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // parameterType returns the type of the parameter an argument at the index

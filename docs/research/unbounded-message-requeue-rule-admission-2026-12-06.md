@@ -35,6 +35,22 @@ code that is not wrong.
 
 ## Evidence
 
+Every requeue request in the application monorepo's `apps` and golib,
+outside tests, was found with:
+
+```sh
+rg -n --type go 'NegativeAcknowledge\(true\)|Reject\(true\)|Requeue: *true' \
+  ~/Developer/mono/apps ~/Developer/golib -g '!glippy/**' -g '!*_test.go'
+```
+
+It matches 8 lines: 5 in go-queue's RabbitMQ adapter, whose
+`resolveFailure` requeues cancelled and infrastructure failures and failed
+republishes, and otherwise republishes a failed delivery with an attempt
+count and dead-letters it at the configured maximum; the track app's consumer failure
+settlement in `rabbitmq_queue_settings.go`, and the 2 requeue branches of
+the track handler below. All 8 go through go-rabbitmq-queues'
+`boundedSettlement`, so none can requeue without a bound.
+
 The one application handler that requests requeues,
 `TrackingEventQueueFailureHandler.Handle` in the track app, returns
 `NegativeAcknowledge(true)` for retryable, timeout, cancelled and unknown

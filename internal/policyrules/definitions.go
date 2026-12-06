@@ -903,8 +903,10 @@ var definitions = []definition{
 			"least once, so every registered handler is presumed to have effects. A registration " +
 			"passes when its handler expression refers to a go-idempotency entry point, " +
 			"recognized as in resilience/idempotent-mutation, directly or one hop into a " +
-			"same-package function or method. A parameter forwarded to such a parameter, and nil, " +
-			"are not registrations; the caller that passes the handler is. Mark a naturally " +
+			"same-package function or method. A parameter forwarded to such a parameter, nil, and " +
+			"the arguments of a function that returns a consumer handler, such as a telemetry " +
+			"wrapper, are not registrations; the call that passes the handler or the wrapped " +
+			"result on is. Mark a naturally " +
 			"idempotent consumer, or one that deduplicates without go-idempotency, with " +
 			"//analysis:idempotent and a reason on its own line directly above the registering " +
 			"call; a marker without a reason is reported.",

@@ -1,49 +1,121 @@
-# Unconditional Message Ack Rule Rejection, 2026-12-06
+# Unconditional Message Ack Rule Admission, 2026-12-06
 
-## Candidate
+## Defect
 
-DEVELOP-6624 proposed a policy rule for a deferred acknowledgement, such as
-`defer msg.Ack()` or a deferred offset commit, in a message handler that
-can return an error. The deferred call acknowledges failed deliveries too,
-so their work is lost without a retry or a dead letter.
+go-queue settles a delivery from its run function's result: `Queue.settle`
+in `queue.go` calls `Ack` when the run function returned nil, and
+`NackFailure` (or `Nack`), which retries or dead-letters the delivery, when
+it returned an error. Handlers can still settle by hand:
+`core.Acknowledger` and `core.FailureAcknowledger` are public
+(`core/worker.go`), `job.Message.Ack`, `Nack` and `NackFailure` are exported
+(`job/job.go`), and the run function receives that same `*job.Message`. The
+valkeystream backend settles a delivery once, through a `sync.Once`
+(`valkeystream/worker.go`), so a run function that calls `Ack` and then
+returns an error has its failure acknowledged, and the queue's later
+`NackFailure` does nothing:
 
-## Decision
+```go
+valkeystream.WithRunFunc(func(ctx context.Context, task core.TaskMessage) error {
+	defer task.(*job.Message).Ack()
+	return handle(ctx, task)
+})
+```
 
-Rejected: no supported consumer API lets a handler acknowledge its own
-delivery, so the rule has nothing to report in the code it is meant for.
-Each of our consumer libraries settles a delivery itself, after the
-handler returns, from the handler's result:
+A consumer that takes deliveries with `Worker.Request` settles them itself,
+as go-service's reference durability recovery does. A deferred `Ack` there
+runs on every path, failures included, and loses the work. This is
+DEVELOP-6624's first candidate, part of DEVELOP-6600.
 
-- go-queue (`github.com/faustbrian/go-queue/v2`). A worker's handler
-  returns an error. `Queue.settle` in `queue.go` calls `Ack` only when the
-  handler returned nil, and otherwise `NackFailure` with the classified
-  cause, or `Nack`. `job.Message.Ack` and `Nack` are exported so backends
-  can attach settlement, but no handler calls them.
-- go-rabbitmq-queues. A `DeliveryHandler` returns a `Settlement` value and
-  an error; it never touches the channel. `Consumer.handle` in
-  `consumer.go` replaces the requested settlement with the configured
-  `Failure` settlement whenever the handler returned an error or its
-  context ended, so `return rabbitmqqueue.Acknowledge(), err` cannot ack a
-  failure.
-- go-kafka. A `Handler` returns an error. The consumer commits only the
-  last successful record of each partition (`committable` in
-  `consumer_parallel.go`), so a failed record's offset is never committed
-  by handler code.
+go-rabbitmq-queues and go-kafka give a handler no settlement call:
+a go-rabbitmq-queues `DeliveryHandler` returns a `Settlement` value, and
+`Consumer.handle` replaces it with the configured failure settlement
+whenever the handler also returned an error; go-kafka commits only the
+last successful record of each partition. The rule does not cover them.
 
-## Evidence
+## Existing Coverage
 
-A search over the Go apps of the application monorepo and every golib
-go-* module found no deferred `Ack`, `Nack`, `Reject` or offset commit
-outside tests. The only direct settlement calls are inside the libraries
-above (`applySettlement` in go-rabbitmq-queues, `settle` in go-queue,
-`CommitRecords` in go-kafka) and one integration harness in go-service
-that acknowledges a reclaimed task after checking it. Direct broker
-clients (amqp091-go, franz-go, NATS) are imported only by those libraries.
-The monorepo uses go-kafka only to produce. None of these sites is a
-defect.
+No Glippy rule reported this. `discarded-error` reports an ignored `Ack`
+error, not when the `Ack` runs.
 
-## Outcome
+## Contract
 
-No rule is added. A project that settles deliveries by hand with a broker
-client can ban the client's settlement methods outside its consumer
-adapter with an `api/forbidden-call` recipe.
+The rule reports:
+
+- a `defer` statement whose call is a settlement call, or calls a function
+  literal whose own body makes one;
+- a settlement call in the body of a function literal passed to a go-queue
+  `WithRunFunc` option, unless it is the call of a `defer` statement, which
+  the first form reports;
+- a function or method of the current package passed to `WithRunFunc`
+  whose body makes a settlement call, at the argument.
+
+A settlement call is `Ack`, `Nack` or `NackFailure` declared in a go-queue
+`core` or `job` package. `WithRunFunc` is any function of that name in a
+go-queue package; every backend declares one with the same signature.
+Function literals nested in a body are not followed, and test files are not
+checked.
+
+## Near Misses
+
+Each has a fixture: a run function that settles nothing, a forwarded run
+function parameter, a function from another package, a settlement inside a
+goroutine's function literal, a type outside go-queue with an `Ack` method,
+a deferred call that does not settle, and the same shapes in a test file.
+
+## False-Positive Boundary
+
+A run function may settle on purpose, for example to dead-letter a
+malformed delivery before the queue retries it. The rule cannot tell that
+from a mistake, which is why it is opt-in.
+
+## Frequency And Classification
+
+The ticket counted about 60 files that ack or commit messages. That count
+matched method names, not settlement. This command:
+
+```sh
+rg -l --type go '\.(Ack|Nack|NackFailure|Reject|CommitRecords|CommitOffsets)\(' \
+  ~/Developer/golib -g '!glippy/**' -g '!*_test.go'
+```
+
+finds 58 golib files with tests and 15 without. Six of the 15 are HTTP or
+domain `Reject` methods in go-identity and go-http-signature. The other 9
+files hold 11 queue settlement call sites: go-queue's own `queue.go`,
+`job/job.go`, `valkeystream` and its conformance helper,
+go-rabbitmq-queues' `applySettlement`, go-kafka's `CommitRecords`,
+go-sequencer's queue adapter and go-service's reference durability
+recovery. In the application monorepo the same command matches 4 non-test
+files, none of which settles a delivery: three are domain `Reject` methods
+and one returns go-rabbitmq-queues settlement values from its handler.
+
+A read-only run of this rule and `ack-before-effects` over the 263 Go
+modules under the monorepo's `apps` and `~/Developer/golib`:
+
+```sh
+glippy lint --only=unconditional-message-ack,ack-before-effects \
+  --reporter=short ./...   # in each module directory
+```
+
+found no report for this rule. (The 9 reports the first run made were all
+`ack-before-effects` in go-queue's own backend tests, which settle by hand
+to drive the backend; test files are now excluded.)
+
+## Preset
+
+The rule joins the opt-in `restriction` preset: it has no current hits, and
+deliberate settlement inside a run function is possible.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+The rule needs types. It visits defer statements and calls, skips
+generated files, test files and packages with type errors, supports Go 1.25
+and later, and honors ordinary suppressions.
+
+## Fix
+
+None.
+
+## Compatibility
+
+This is a new rule in the `restriction` preset, which no profile enables,
+so it is a minor change.
