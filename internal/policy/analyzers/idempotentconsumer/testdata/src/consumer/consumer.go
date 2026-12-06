@@ -106,12 +106,12 @@ func wire(ctx context.Context, r runner, consumer *kafka.Consumer, w *worker) {
 	_ = r.Run(ctx, handle) // want `go-rabbitmq-queues DeliveryHandler is registered without go-idempotency`
 	_ = consumer.Run(
 		ctx,
-		kafka.HandlerFunc(
+		kafka.HandlerFunc( // want `go-kafka Handler is registered without go-idempotency`
 			func(context.Context, kafka.ConsumedMessage) error {
 				return nil
 			},
 		),
-	) // want `go-kafka Handler is registered without go-idempotency`
+	)
 	_ = consumer.RunAll(ctx, nil, kafka.HandlerFunc(nil)) // want `go-kafka Handler is registered without go-idempotency`
 	handlers := []kafka.Handler{}
 	_ = consumer.RunAll(ctx, handlers...)
