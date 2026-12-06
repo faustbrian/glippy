@@ -101,6 +101,7 @@ the documented compatibility policy.
 - [http-status-literal](#http-status-literal)
 - [http/client-timeout](#httpclient-timeout)
 - [http/no-default-client](#httpno-default-client)
+- [idempotency-key-per-attempt](#idempotency-key-per-attempt)
 - [identical-branches](#identical-branches)
 - [identical-operands](#identical-operands)
 - [if-as-logical-operator](#if-as-logical-operator)
@@ -186,6 +187,7 @@ the documented compatibility policy.
 - [nil-function-comparison](#nil-function-comparison)
 - [nil-map-write](#nil-map-write)
 - [nilness](#nilness)
+- [non-idempotent-retry](#non-idempotent-retry)
 - [non-octal-file-mode](#non-octal-file-mode)
 - [non-slice-sort](#non-slice-sort)
 - [non-strict-sort-comparator](#non-strict-sort-comparator)
@@ -5642,6 +5644,76 @@ response, err := http.DefaultClient.Do(request)
 response, err := client.Do(request)
 ```
 
+## idempotency-key-per-attempt
+
+detects idempotency keys generated again on every retry attempt
+
+An idempotency key lets the server recognize a retry of a request it already applied. A key
+generated inside the retry loop, from a UUID, a random source or the clock, is new on every attempt,
+so the server sees each retry as a new request and a timeout followed by a retry still applies it
+twice. The rule reports a header whose name contains Idempotency-Key, set inside a retry loop to a
+value generated in the same iteration.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A retry loop is a for statement without a range clause that assigns a call's error result to a
+  local, and either leaves the loop through return or break when that error is nil, or continues the
+  loop when it is not nil and ends in return or break. Loops that keep working after a success, such
+  as workers and consumers, are not retry loops. Retries through helpers, recursion or goroutines
+  are not followed.
+- A header is an http.Header Set or Add call, or an assignment to one of its keys, with a constant
+  name containing idempotency in any case. Keys passed to client libraries as arguments are not
+  checked.
+- A value is generated when it calls a function or method whose name contains uuid, ulid, nanoid or
+  random, anything in a package whose path contains uuid or ulid, crypto/rand, math/rand or
+  math/rand/v2, or time.Now, directly or through a local declared in the loop body. A local declared
+  before the loop and assigned in it is not followed.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Create the key once, before the loop
+
+**Incorrect**
+
+```go
+for attempt := 0; attempt < 3; attempt++ {
+	request.Header.Set("Idempotency-Key", uuid.NewString())
+	if _, err = client.Do(request); err == nil {
+		return nil
+	}
+}
+```
+
+**Correct**
+
+```go
+request.Header.Set("Idempotency-Key", uuid.NewString())
+for attempt := 0; attempt < 3; attempt++ {
+	if _, err = client.Do(request); err == nil {
+		return nil
+	}
+}
+```
+
 ## identical-branches
 
 detects identical if and else branches
@@ -10573,6 +10645,80 @@ if channel == nil { use(channel) }
 ```go
 channel := make(chan int)
 use(channel)
+```
+
+## non-idempotent-retry
+
+detects retried POST and PATCH requests without an idempotency key
+
+POST and PATCH are not idempotent: when an attempt times out after the server applied it, retrying
+it applies it again, such as a second booking or a second charge. The rule reports a retry loop
+whose retried call is http.Post, http.PostForm, the Client methods of the same names, or a call that
+takes a request built by http.NewRequest or http.NewRequestWithContext with the POST or PATCH
+method, when the function never sets a header whose name contains Idempotency-Key.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A retry loop is a for statement without a range clause that assigns a call's error result to a
+  local, and either leaves the loop through return or break when that error is nil, or continues the
+  loop when it is not nil and ends in return or break. Loops that keep working after a success, such
+  as workers and consumers, are not retry loops. Retries through helpers, recursion or goroutines
+  are not followed.
+- The method is read only from a constant argument of http.NewRequest or http.NewRequestWithContext
+  assigned in the same function to a local passed to the retried call, or from a Post or PostForm
+  call; requests built in helpers, by client libraries or with a variable method are not followed.
+  PUT and DELETE are idempotent by HTTP semantics and are not reported.
+- Any Set or Add call on an http.Header, or assignment to one of its keys, with a constant name
+  containing idempotency in any case, anywhere in the function, counts as a key. A key set in a
+  helper is not seen.
+- A server that deduplicates by a business identifier in the body, such as an order or shipment
+  reference, makes a keyless retry safe; that is why this is a restriction rule.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Send one idempotency key with every attempt
+
+**Incorrect**
+
+```go
+for attempt := 0; attempt < 3; attempt++ {
+	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if _, err = client.Do(request); err == nil {
+		return nil
+	}
+}
+```
+
+**Correct**
+
+```go
+key := uuid.NewString()
+for attempt := 0; attempt < 3; attempt++ {
+	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	request.Header.Set("Idempotency-Key", key)
+	if _, err = client.Do(request); err == nil {
+		return nil
+	}
+}
 ```
 
 ## non-octal-file-mode

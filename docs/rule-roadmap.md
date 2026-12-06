@@ -619,6 +619,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
 | DEVELOP-6605 | `unbounded-retry` | restriction | admitted, see [record](research/unbounded-retry-rule-admission-2026-12-06.md) |
 | DEVELOP-6605 | `retry-without-backoff` | restriction | admitted, see [record](research/retry-without-backoff-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | `non-idempotent-retry` | restriction | admitted, see [record](research/non-idempotent-retry-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | `idempotency-key-per-attempt` | suspicious | admitted, see [record](research/idempotency-key-per-attempt-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | retries of permanent errors | restriction | deferred to DEVELOP-6367, see [record](research/retry-permanent-error-rule-admission-2026-12-06.md) |
 
 ## Admission Evidence
 
