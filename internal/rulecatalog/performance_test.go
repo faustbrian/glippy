@@ -16,7 +16,9 @@ import (
 const performanceDefectFixture = `package sample
 
 import (
+	"database/sql"
 	"io"
+	"net/http"
 	"regexp"
 	"sync"
 )
@@ -36,6 +38,8 @@ func defects(
 	key := string(data)
 	_ = counts[key]
 }
+
+func transfer(tx *sql.Tx) { _, _ = http.Get("https://example.com") }
 `
 
 func TestPerformancePresetReportsCredibleCosts(t *testing.T) {
@@ -434,6 +438,13 @@ func TestPerformanceRulesExposeStableMetadata(t *testing.T) {
 		if ruleID == "map-key-conversion-not-inlined" {
 			wantRequirement = rules.RequireSSA
 		}
+		if ruleID == "network-call-in-transaction" {
+			wantRequirement = rules.RequireControlFlow
+			wantCategories = []rules.Category{
+				rules.CategoryPerformance,
+				rules.CategoryCorrectness,
+			}
+		}
 		if metadata.DefaultSeverity != rules.SeverityWarn ||
 			!slices.Equal(metadata.Presets, wantPresets) ||
 			metadata.MinimumGoVersion != "1.25" ||
@@ -680,6 +691,7 @@ func performanceRuleIDs() []string {
 		"defer-in-loop",
 		"inefficient-io-string-write",
 		"map-key-conversion-not-inlined",
+		"network-call-in-transaction",
 		"regexp-compile-in-loop",
 		"string-range-rune-conversion",
 		"sync-pool-non-pointer",
