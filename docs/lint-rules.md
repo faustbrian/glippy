@@ -46,6 +46,8 @@ the documented compatibility policy.
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
+- [database-call-without-context](#database-call-without-context)
+- [database-call-without-context-variant](#database-call-without-context-variant)
 - [date-format-in-server-zone](#date-format-in-server-zone)
 - [decompressed-request-body-without-limit](#decompressed-request-body-without-limit)
 - [decompression-without-limit](#decompression-without-limit)
@@ -74,6 +76,7 @@ the documented compatibility policy.
 - [empty-critical-section](#empty-critical-section)
 - [empty-deprecation-notice](#empty-deprecation-notice)
 - [empty-spin-loop](#empty-spin-loop)
+- [errgroup-without-limit](#errgroup-without-limit)
 - [error-message-match](#error-message-match)
 - [error-not-last-result](#error-not-last-result)
 - [error-type-assertion](#error-type-assertion)
@@ -98,6 +101,7 @@ the documented compatibility policy.
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
 - [http-response-body-used-after-close](#http-response-body-used-after-close)
+- [http-server-timeout](#http-server-timeout)
 - [http-status-literal](#http-status-literal)
 - [http/client-timeout](#httpclient-timeout)
 - [http/no-default-client](#httpno-default-client)
@@ -200,6 +204,7 @@ the documented compatibility policy.
 - [overwritten-parameter](#overwritten-parameter)
 - [parse-without-location](#parse-without-location)
 - [partially-typed-const-group](#partially-typed-const-group)
+- [permissive-file-mode](#permissive-file-mode)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
 - [pooled-value-escape](#pooled-value-escape)
@@ -269,6 +274,7 @@ the documented compatibility policy.
 - [time-until](#time-until)
 - [timer-channel-len](#timer-channel-len)
 - [timer-reset-result](#timer-reset-result)
+- [tls-insecure-skip-verify](#tls-insecure-skip-verify)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
 - [too-many-results](#too-many-results)
@@ -297,6 +303,7 @@ the documented compatibility policy.
 - [unused-result](#unused-result)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
+- [world-writable-chmod](#world-writable-chmod)
 - [write-only-state](#write-only-state)
 - [writer-modifies-buffer](#writer-modifies-buffer)
 - [writer-not-finalized](#writer-not-finalized)
@@ -2427,6 +2434,166 @@ if err != nil { return err }
 defer os.RemoveAll(directory)
 ```
 
+## database-call-without-context
+
+detects database calls that drop a context that is in scope
+
+A database call that does not carry the caller's context keeps running after the request is canceled
+or its deadline passes, and holds its pooled connection the whole time; under load, abandoned
+queries drain the pool. pgx v5 takes a context on every call, so the rule reports a pgx call whose
+context argument is context.Background() or context.TODO() written directly while a context is in
+scope. The same applies to the Context methods of database/sql and sqlx. database/sql and sqlx also
+keep methods such as Query, Exec, QueryRow, Prepare, Begin, Ping, Get and Select that run with
+context.Background internally; the rule reports a call to one of these that has a Context variant
+while a context is in scope. A context is in scope when a context.Context variable or an
+*http.Request variable is declared before the call. Calls in a defer statement, and pgx Rollback and
+Close calls anywhere, are not reported: pgx closes a connection whose Rollback or Close is canceled,
+so cleanup deliberately uses a root context.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `performance`
+
+### Fixes
+
+- `use-context-variant` (`suggestion`): call the Context variant with the context in scope
+- `pass-scope-context` (`suggestion`): pass the context in scope instead of a root context
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A root context is reported only when it is written directly as the call's context argument; a root
+  context stored in a variable first, or returned by a helper, is not followed.
+- Calls in a defer statement, including inside a deferred function literal, are not reported, and
+  neither are pgx Rollback and Close calls anywhere, such as _ = tx.Rollback(context.Background())
+  on an error branch, because cleanup must run even after the caller's context is canceled.
+- The context in scope is taken from the nearest function that has one, preferring a context.Context
+  over an *http.Request in that function. A context reached across a goroutine or callback function
+  literal, such as one passed to t.Cleanup, http.HandleFunc or a shutdown hook, is reported without
+  a fix and with help that names context.WithoutCancel, because that code may run after the caller
+  returns. The fix is also withheld when more than one context of the chosen kind is visible, when
+  one of the other kind is nearer, and when an existing argument would not fit the Context variant's
+  parameters, as with sqlx.Get given a Queryer that is not a QueryerContext.
+- Context-free calls made where no context is in scope, such as in main or init, are left to
+  database-call-without-context-variant.
+- Method values such as f := db.Query, and calls through wrappers and interfaces declared outside
+  database/sql, sqlx and pgx, such as sqlc's DBTX, are not reported.
+- Test files, generated files and packages with type errors are excluded. Tests commonly run setup
+  queries with a root context.
+- Both fixes are suggestions because a query that inherits the caller's context stops when the
+  caller is canceled, which is the intent but changes behavior for work that must finish.
+
+### Example: Pass the caller's context to pgx
+
+**Incorrect**
+
+```go
+func Load(ctx context.Context, pool *pgxpool.Pool) error {
+	_, err := pool.Exec(context.Background(), query)
+	return err
+}
+```
+
+**Correct**
+
+```go
+func Load(ctx context.Context, pool *pgxpool.Pool) error {
+	_, err := pool.Exec(ctx, query)
+	return err
+}
+```
+
+### Example: Use the database/sql Context variant
+
+**Incorrect**
+
+```go
+func Load(ctx context.Context, db *sql.DB) error {
+	_, err := db.Exec(query)
+	return err
+}
+```
+
+**Correct**
+
+```go
+func Load(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, query)
+	return err
+}
+```
+
+## database-call-without-context-variant
+
+detects context-free database/sql and sqlx calls where no context is in scope
+
+database/sql and sqlx keep methods such as Query, Exec, QueryRow, Prepare, Begin, Ping, Get and
+Select that run with context.Background internally, so nothing can cancel them or give them a
+deadline. This restriction rule reports a call to one of these that has a Context variant on the
+same receiver or in the same package, made where no context is in scope, such as in main, init or a
+function that does not accept a context. Calls made while a context is in scope are reported by
+database-call-without-context instead.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- No fix is offered, because the function first has to accept a context.
+- Calls in a defer statement where a context is in scope are reported by neither this rule nor
+  database-call-without-context.
+- It is a restriction rule because a command-line tool or migration run from main may reasonably
+  have no context to pass.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Accept a context and use the Context variant
+
+**Incorrect**
+
+```go
+func migrate(db *sql.DB) error {
+	_, err := db.Exec(schema)
+	return err
+}
+```
+
+**Correct**
+
+```go
+func migrate(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, schema)
+	return err
+}
+```
+
 ## date-format-in-server-zone
 
 detects date-only formatting of a time not converted to a business location
@@ -4020,6 +4187,76 @@ go serve()
 select {}
 ```
 
+## errgroup-without-limit
+
+detects errgroup groups that start a goroutine per loop iteration without SetLimit
+
+errgroup.Group.Go starts a new goroutine for every call unless the group has a limit. Called once
+per item of a runtime-sized slice, map, channel or other loop, it starts as many goroutines as there
+are items, so the number of concurrent requests, connections and allocations follows the input size.
+Call SetLimit on the group before the loop. lifecycle/unbounded-goroutine-fanout reports loops that
+launch goroutines with the go statement and does not recognize errgroup, so the two rules report
+different call sites.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only groups declared in the function without a value and not as a pointer, or as
+  new(errgroup.Group), an errgroup.Group literal or its address, or errgroup.WithContext, are
+  checked; a group received as a parameter, copied from a field or returned by a helper may have its
+  limit set elsewhere. A group declared inside the loop is a group per item and is reported only for
+  a deeper loop.
+- sync.WaitGroup.Go, added in Go 1.25, also starts a goroutine per call and is not covered.
+- Any SetLimit call on the group in the function counts, whatever its argument and position.
+- A loop over a constant integer range, a constant string or an array, slice or map literal is
+  treated as bounded; every other loop, including a three-clause for loop, is treated as
+  runtime-sized.
+- Go and TryGo calls in nested function literals are not attributed to an outer loop.
+- It is a restriction rule because a loop over a small runtime-sized collection is often fine.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Limit the group
+
+**Incorrect**
+
+```go
+group, ctx := errgroup.WithContext(ctx)
+for _, id := range ids {
+	group.Go(func() error { return fetch(ctx, id) })
+}
+return group.Wait()
+```
+
+**Correct**
+
+```go
+group, ctx := errgroup.WithContext(ctx)
+group.SetLimit(8)
+for _, id := range ids {
+	group.Go(func() error { return fetch(ctx, id) })
+}
+return group.Wait()
+```
+
 ## error-message-match
 
 detects tests that identify an error by comparing or searching its message
@@ -5449,6 +5686,68 @@ response, err := http.Get(url)
 if err != nil { return err }
 _, err = io.ReadAll(response.Body)
 response.Body.Close()
+```
+
+## http-server-timeout
+
+detects HTTP servers without a timeout for reading request headers
+
+An http.Server whose ReadHeaderTimeout and ReadTimeout are both zero waits forever for a client to
+finish sending its headers. A slow or hostile client can hold every connection open that way, a
+slowloris attack, until the server runs out of file descriptors or memory. The package functions
+http.ListenAndServe, http.ListenAndServeTLS, http.Serve and http.ServeTLS build such a server and
+cannot set a timeout. gosec reports the two forms as G112 and G114. The rule reports an http.Server
+composite literal that sets neither field, a zero http.Server declared or allocated with new whose
+fields are not set later in the same function, and calls to those package functions.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A composite literal that sets ReadHeaderTimeout or ReadTimeout to any non-constant value is
+  accepted. A non-zero constant ReadHeaderTimeout decides alone by its sign, so a negative one is
+  reported even with a positive ReadTimeout; otherwise a missing field or a constant zero or
+  negative value is reported.
+- A zero server, or a literal stored in a variable or field path such as s.srv or an embedded
+  http.Server, is accepted when the same function assigns its ReadHeaderTimeout or ReadTimeout
+  through the same path. A zero server replaced by a whole-value assignment of a non-zero server, or
+  one that has its address taken or is passed as a pointer to a call, is also accepted, and so is a
+  literal passed to a call by address; assignments in other functions, and servers copied before the
+  assignment, are not followed.
+- WriteTimeout and IdleTimeout are not required. A missing IdleTimeout falls back to ReadTimeout,
+  and a streaming handler may need no WriteTimeout.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Bound the time to read request headers
+
+**Incorrect**
+
+```go
+server := &http.Server{Addr: ":8080", Handler: mux}
+```
+
+**Correct**
+
+```go
+server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 ```
 
 ## http-status-literal
@@ -11375,6 +11674,67 @@ const (
 )
 ```
 
+## permissive-file-mode
+
+detects file modes that grant group or other users access and directory modes wider than 0o750
+
+Some deployments require every file a service writes to be readable only by its owner, so that
+another process or user on the host cannot read keys, exports, or temporary data. This restriction
+rule reports file creation and permission changes whose constant mode grants group or other users
+more than 0o600 allows for a file or 0o750 for a directory, the thresholds gosec uses for G301,
+G302, and G306. Go's own convention passes 0o666 and 0o777 and lets the umask narrow them, so the
+rule is opt-in for code that does not rely on the umask.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- os.WriteFile, io/ioutil.WriteFile, os.OpenFile, os.Chmod, (*os.File).Chmod, and the matching
+  (*os.Root) methods are checked against 0o600; os.Mkdir, os.MkdirAll, and the matching (*os.Root)
+  methods against 0o750. os.Create and os.CreateTemp take no mode and are not reported.
+- Chmod cannot tell a file from a directory, so it is held to 0o600 like a file; a directory that
+  needs 0o750 needs a suppression.
+- OpenFile with a constant flag that lacks os.O_CREATE is not reported, because the mode is used
+  only when the file is created.
+- world-writable-chmod also reports a Chmod whose mode has the others-write bit; enabling both
+  reports such a call twice.
+- Only group and other bits are compared, so an owner-only mode such as 0o700 for an executable is
+  not reported. Only constant modes are reported, and the umask is not taken into account.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Create the file for its owner only
+
+**Incorrect**
+
+```go
+err := os.WriteFile(path, data, 0o644)
+```
+
+**Correct**
+
+```go
+err := os.WriteFile(path, data, 0o600)
+```
+
 ## pointer-to-reference-type
 
 detects parameters that point to an interface, map, channel, or function but only read through the pointer
@@ -15587,6 +15947,61 @@ if !timer.Reset(delay) {
 timer.Reset(delay)
 ```
 
+## tls-insecure-skip-verify
+
+detects tls.Config values that switch off certificate verification
+
+Setting InsecureSkipVerify to true makes a TLS client accept any certificate for any host, so anyone
+on the network path can read and change the traffic. Trust a private certificate authority through
+RootCAs instead, or keep InsecureSkipVerify and verify the peer yourself in VerifyConnection or
+VerifyPeerCertificate. gosec reports the same setting as G402.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the constant true is reported; a value read from configuration or a flag is a deliberate
+  choice and is not reported.
+- The exemption is syntactic: only a tls.Config literal that sets a non-nil VerifyConnection or
+  VerifyPeerCertificate in the same literal is not reported. A verifier assigned to the field before
+  or after the skip is reported on purpose, because the analysis cannot prove it covers the same
+  config.
+- Test files are not reported, because tests commonly talk to httptest servers with self-signed
+  certificates.
+- Generated files and packages with type errors are excluded.
+
+### Example: Trust the private certificate authority
+
+**Incorrect**
+
+```go
+config := &tls.Config{InsecureSkipVerify: true}
+```
+
+**Correct**
+
+```go
+config := &tls.Config{RootCAs: pool}
+```
+
 ## too-many-lines
 
 detects functions with too many logical source lines
@@ -17329,6 +17744,64 @@ group.Done()
 var group sync.WaitGroup
 group.Add(1)
 group.Done()
+```
+
+## world-writable-chmod
+
+detects permission changes that make a file writable by every user
+
+Chmod sets permission bits exactly, without the process umask, so a mode with the others-write bit
+(0o002) lets every local user and every process in a shared container change or replace the file.
+Drop the bit, or create the file with the mode you need. File creation calls such as os.WriteFile,
+os.OpenFile, and os.MkdirAll are not reported: their mode passes through the umask, and 0o666 or
+0o777 there is the Go convention for letting the umask decide. gosec reports permissive modes as
+G302.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only os.Chmod, (*os.File).Chmod, and (*os.Root).Chmod with a constant mode are reported; a mode
+  computed at run time is not.
+- A mode with os.ModeSticky and the others-execute bit set, as for a shared scratch directory, is
+  not reported; os.ModeSticky|0o666 on a file is. The octal 0o1000 bit is not os.ModeSticky and
+  os.Chmod ignores it, so 0o1777 is reported.
+- The opt-in permissive-file-mode also reports these calls, because a world-writable mode is wider
+  than 0o600; enabling both reports such a call twice.
+- Test files are not reported, because tests reproduce shared mounts such as a writable Kubernetes
+  emptyDir.
+- Generated files and packages with type errors are excluded.
+
+### Example: Leave out the others-write bit
+
+**Incorrect**
+
+```go
+err := os.Chmod(path, 0o666)
+```
+
+**Correct**
+
+```go
+err := os.Chmod(path, 0o644)
 ```
 
 ## write-only-state
