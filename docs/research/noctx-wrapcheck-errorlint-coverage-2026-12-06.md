@@ -4,9 +4,9 @@
 
 The DEVELOP-6381 consolidation mapped golangci-lint's errorlint, noctx and
 wrapcheck to no Glippy rule, and the rule docs left contextless HTTP calls
-and wrapping syntax to golangci-lint. The monorepo now runs Glippy, so
-DEVELOP-6712 maps each upstream check to a Glippy rule and adds the missing
-ones.
+and wrapping syntax to golangci-lint. The private application monorepo now
+runs Glippy, so DEVELOP-6712 maps each upstream check to a Glippy rule and
+adds the missing ones.
 
 ## Mapping
 
@@ -26,6 +26,10 @@ ones.
 | forcetypeassert | `unchecked-type-assertion` | DEVELOP-6712 part 2 |
 
 ## call-without-context
+
+The rule is modeled on noctx. Unlike noctx, it leaves `database/sql` to
+`database-call-without-context` and skips test files unless `include-tests`
+is set.
 
 ### Contract
 
@@ -52,6 +56,11 @@ with the correctness category, and skips test files unless `include-tests`
 is set.
 
 ## unwrapped-external-error
+
+The rule is modeled on wrapcheck. Unlike wrapcheck, it does not report the
+context errors, it finds a variable's source by its latest assignment before
+the return rather than by its declaration, and it skips test files unless
+`include-tests` is set.
 
 ### Contract
 
@@ -102,8 +111,8 @@ A read-only run over the private application monorepo and the reusable
 `go-*` modules, test files included, reported:
 
 - `call-without-context`: 6 production and 507 test calls. In the monorepo,
-  two load-target commands listen in `main`, and the Omniva client builds a
-  request only to validate its URL. In golib, a test proxy and a release
+  two load-testing commands listen in `main`, and a client constructor
+  builds a request only to validate its URL. In golib, a test proxy and a release
   gate. None is a defect. The test calls are `http.Get` against `httptest`
   servers, which the default now skips.
 - `unwrapped-external-error`: 9,867 production returns, 1,924 of them in

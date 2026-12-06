@@ -2019,7 +2019,9 @@ process holds the goroutine until its own timeout, if it has one. Each has a var
 context: http.NewRequestWithContext with Client.Do, (*net.Dialer).DialContext,
 (*net.ListenConfig).Listen, the (*net.Resolver) lookup methods, (*tls.Dialer).DialContext,
 (*tls.Conn).HandshakeContext and exec.CommandContext. The rule reports a call of the context-free
-form. Database calls are database-call-without-context's. This is golangci-lint's noctx.
+form. Database calls are database-call-without-context's. The rule is modeled on golangci-lint's
+noctx; unlike noctx it leaves database/sql to that rule and skips test files unless include-tests is
+set.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -25936,7 +25938,9 @@ where it happened. The rule reports a return of an error whose value is a call t
 method of another package, directly or through the variable's latest assignment before the return.
 Calls that build or wrap errors, such as fmt.Errorf, errors.New, errors.Join and Wrap, are not
 reported, and neither are ctx.Err() and context.Cause, whose cancellation errors callers compare
-rather than read. This is golangci-lint's wrapcheck.
+rather than read. The rule is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not
+report the context errors, finds a variable's source by its latest assignment before the return
+rather than its declaration, and skips test files unless include-tests is set.
 
 - Default severity: `warn`
 - Presets: `restriction`

@@ -54,7 +54,7 @@ func (callWithoutContextRule) Metadata() Metadata {
 	return Metadata{
 		ID: "call-without-context",
 		Summary: "detects standard library network and process calls that cannot be canceled",
-		Documentation: "http.Get, net.Dial, net.LookupHost, exec.Command and their relatives run without a context, so a canceled request, an expired deadline or a shutdown cannot stop them; a slow server or a hung process holds the goroutine until its own timeout, if it has one. Each has a variant that takes a context: http.NewRequestWithContext with Client.Do, (*net.Dialer).DialContext, (*net.ListenConfig).Listen, the (*net.Resolver) lookup methods, (*tls.Dialer).DialContext, (*tls.Conn).HandshakeContext and exec.CommandContext. The rule reports a call of the context-free form. Database calls are database-call-without-context's. This is golangci-lint's noctx.",
+		Documentation: "http.Get, net.Dial, net.LookupHost, exec.Command and their relatives run without a context, so a canceled request, an expired deadline or a shutdown cannot stop them; a slow server or a hung process holds the goroutine until its own timeout, if it has one. Each has a variant that takes a context: http.NewRequestWithContext with Client.Do, (*net.Dialer).DialContext, (*net.ListenConfig).Listen, the (*net.Resolver) lookup methods, (*tls.Dialer).DialContext, (*tls.Conn).HandshakeContext and exec.CommandContext. The rule reports a call of the context-free form. Database calls are database-call-without-context's. The rule is modeled on golangci-lint's noctx; unlike noctx it leaves database/sql to that rule and skips test files unless include-tests is set.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		Options: []OptionMetadata{
