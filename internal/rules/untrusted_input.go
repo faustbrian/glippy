@@ -45,6 +45,9 @@ type taintPolicy struct {
 	// endsAt reports whether a use of a variable with a single assignment,
 	// whose value is given, carries no taint at that use.
 	endsAt func(t *untrustedInput, use *ast.Ident, value ast.Expr) bool
+	// propagates reports whether a function outside fmt, strings, net/url,
+	// path, and path/filepath passes its arguments' taint to its result.
+	propagates func(function *types.Func) bool
 	// singleAssignment follows only variables declared in the body and
 	// assigned exactly once there, counting a function literal's parameters
 	// and results as declarations, so no flow reasoning is needed; any other
@@ -783,7 +786,9 @@ func (t *untrustedInput) callKind(call *ast.CallExpr) taintKind {
 		}
 	case "strings", "net/url", "path", "path/filepath":
 	default:
-		return 0
+		if t.policy.propagates == nil || !t.policy.propagates(function) {
+			return 0
+		}
 	}
 	var kind taintKind
 	for _, argument := range call.Args {
