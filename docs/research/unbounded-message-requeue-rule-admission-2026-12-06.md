@@ -40,30 +40,30 @@ outside tests, was found with:
 
 ```sh
 rg -n --type go 'NegativeAcknowledge\(true\)|Reject\(true\)|Requeue: *true' \
-  ~/Developer/mono/apps ~/Developer/golib -g '!glippy/**' -g '!*_test.go'
+  '<private application monorepo checkout>/apps' ~/Developer/golib -g '!glippy/**' -g '!*_test.go'
 ```
 
-It matches 8 lines: 5 in go-queue's RabbitMQ adapter, whose
-`resolveFailure` requeues cancelled and infrastructure failures and failed
-republishes, and otherwise republishes a failed delivery with an attempt
-count and dead-letters it at the configured maximum; the track app's consumer failure
-settlement in `rabbitmq_queue_settings.go`, and the 2 requeue branches of
-the track handler below. All 8 go through go-rabbitmq-queues'
-`boundedSettlement`, so none can requeue without a bound.
+It matches 8 lines: 5 in go-queue's RabbitMQ adapter, whose `resolveFailure`
+requeues cancelled and infrastructure failures and failed republishes, and
+otherwise republishes a failed delivery with an attempt count and dead-letters
+it at the configured maximum; application A's consumer failure settlement in
+`rabbitmq_queue_settings.go`, and the 2 requeue branches of the application A
+handler below. All 8 go through go-rabbitmq-queues' `boundedSettlement`, so none
+can requeue without a bound.
 
 The one application handler that requests requeues,
-`TrackingEventQueueFailureHandler.Handle` in the track app, returns
+`TrackingEventQueueFailureHandler.Handle` in application A, returns
 `NegativeAcknowledge(true)` for retryable, timeout, cancelled and unknown
 failures and `Reject(false)` for permanent ones. Its comment states that it
 requeues through the consumer's bounded policy, which `boundedSettlement`
 enforces. The rule would report it; it is not a defect. DEVELOP-6605's
 retry-shape rules own client-side retry loops.
 
-While checking the go-queue handlers, postal's import worker turned out to
-map every unrecognised dispatcher error to the infrastructure class, which
-never dead-letters. Whether any dataset handler returns such an error for
-a deterministic failure is unconfirmed, so it is recorded as a suspicion on
-the postal defect parent, DEVELOP-6306, rather than filed as a defect.
+While checking the go-queue handlers, application B's import worker turned out
+to map every unrecognised dispatcher error to the infrastructure class, which
+never dead-letters. Whether any dataset handler returns such an error for a
+deterministic failure is unconfirmed, so it is recorded as a suspicion on the
+application B defect parent, DEVELOP-6306, rather than filed as a defect.
 
 ## Outcome
 

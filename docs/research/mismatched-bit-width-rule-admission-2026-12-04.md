@@ -77,7 +77,7 @@ arithmetic entirely.
 
 Our code has one `N - bits.LeadingZerosN` subtraction, in `go-authentication`,
 and its widths match. Running the implemented rule on `go-authentication` and
-the ship application reported nothing. The rule is preventive.
+one application reported nothing. The rule is preventive.
 
 Each binary expression costs a constant check before any call resolution, with
 no extra package loading. The focused benchmark is

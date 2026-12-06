@@ -93,22 +93,22 @@ production code and 24 in tests. Eight `go-*` modules did not load because their
 packages missing from sibling checkouts; that is checkout drift, not a rule
 failure.
 
-- 34 are in the monorepo's `ship` carrier adapters, which format
+- 34 are in the monorepo's application A carrier adapters, which format
   `time.Now()` or a request time with `time.DateOnly` or `02.01.2006` as a
-  shipping, pickup or manifest date. In UTC containers the date is the
-  previous day between midnight and 02:00 or 03:00 Helsinki time. These
-  are unconfirmed suspicions: whether the carrier expects the Finnish date
-  depends on each API contract.
-- 15 are in `document` templates that print shipment, invoice and receipt
-  dates, 10 in `checkout` delivery presentation, and the rest in
-  `location`, `rate`, `track` and `go-config`, where the time comes from a
-  parameter or field the rule does not follow.
+  shipping, pickup or manifest date. In UTC containers the date is the previous
+  day between midnight and 02:00 or 03:00 Helsinki time. These are unconfirmed
+  suspicions: whether the carrier expects the Finnish date depends on each API
+  contract.
+- 15 are in application B templates that print shipment, invoice and receipt
+  dates, 10 in application C delivery presentation, and the rest in applications
+  D, E and F and `go-config`, where the time comes from a parameter or field the
+  rule does not follow.
 - 8 are in `go-identity`'s session store, which formats stored times with
   a layout ending in a literal `Z`. They are correct when every caller
   passes a UTC time, which the rule cannot see across the call.
-- One report in `ship`'s Bring pickup adapter is a confirmed defect of a
-  different kind: `request.ReadyAt.Format("15:01:05")` uses `01`, the
-  month, where `04`, the minute, was meant. The rule reports it because the
+- One report in application A's pickup adapter for a carrier is a confirmed
+  defect of a different kind: `request.ReadyAt.Format("15:01:05")` uses `01`,
+  the month, where `04`, the minute, was meant. The rule reports it because the
   layout has a date element.
 
 Before `time.Parse` results counted as having a chosen location, 14 more

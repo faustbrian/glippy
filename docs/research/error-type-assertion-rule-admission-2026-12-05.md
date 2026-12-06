@@ -57,25 +57,24 @@ exact type fail loudly when it changes, so test files are skipped; they held
 A read-only run over the 266 modules under the application monorepo's
 `apps` and `~/Developer/golib` found 89 reports, all in production code:
 
-- 30 are annotated `//nolint:errorlint` with a reason, on the line or on
-  the type switch: go-rate-limit's strict services and stores, go-queue's
-  facade and classification, go-config and the mcp app's client, which keep
-  exact outer ownership or format a safe outermost error;
+- 30 are annotated `//nolint:errorlint` with a reason, on the line or on the
+  type switch: go-rate-limit's strict services and stores, go-queue's facade and
+  classification, go-config and application A's client, which keep exact outer
+  ownership or format a safe outermost error;
 - 51 are unannotated exact-ownership checks in golib libraries on errors
   their own stores or services return: go-identity (34), go-kafka (6),
   go-webauthn (4), go-scim (2), glippy's cache exit-code switch over its own
   error types (2), go-resilience, go-transactional-outbox and go-identity's
   organization decoder. Several say so in a comment, such as "preserve an
   owned domain conflict without retaining driver causes";
-- 8 walk an error tree node by node and are correct as written: the
-  location migration command's polling error classifier and the location
-  legacy import's operational error classifier.
+- 8 walk an error tree node by node and are correct as written: application B's
+  migration command's polling error classifier and its legacy import's
+  operational error classifier.
 
-None was confirmed as a defect. golangci-lint v2.14.0's errorlint, run on
-the root modules of go-kafka, go-queue, go-rate-limit and go-organization
-and on the location, postal, mcp, document and ship apps, reported the same
-type assertions and type switches there, apart from those carrying
-`//nolint:errorlint`.
+None was confirmed as a defect. golangci-lint v2.14.0's errorlint, run on the
+root modules of go-kafka, go-queue, go-rate-limit and go-organization and on
+applications B, C, A, D and E, reported the same type assertions and type
+switches there, apart from those carrying `//nolint:errorlint`.
 
 ## Preset
 

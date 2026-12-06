@@ -107,17 +107,16 @@ the order of teardown.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten Go modules in `~/Developer/mono/apps` and
-the 92 `~/Developer/golib` go-* module roots, test files included,
-reported two defers, both real defects, filed under the area defect
-parents:
+A read-only run over the ten Go modules in the private application monorepo and
+the 92 `~/Developer/golib` go-* module roots, test files included, reported two
+defers, both real defects, filed under the area defect parents:
 
-- `apps/rate/internal/rate/application/planner_test.go:125` defers
-  `command.Input.Destroy()`, which wipes the credential material of the
-  command its three parallel subtests plan with (DEVELOP-6657).
-- `apps/location/internal/location/infrastructure/bring/client_test.go:421`
-  closes the HTTP client its parallel subtests pass to `NewClient`
-  (DEVELOP-6658).
+- `internal/.../application/planner_test.go:125` in application A defers
+  `command.Input.Destroy()`, which wipes the credential material of the command
+  its three parallel subtests plan with (DEVELOP-6657).
+- `internal/.../infrastructure/.../client_test.go:421` in application B, a
+  carrier adapter test, closes the HTTP client its parallel subtests pass to
+  `NewClient` (DEVELOP-6658).
 
 go-passkey's test package did not type-check in the local checkout and
 was not analyzed.

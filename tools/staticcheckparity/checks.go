@@ -164,7 +164,7 @@ var checks = []Check{
 	{
 		ID: "SA1027",
 		Status: OutOfScope,
-		Note: "Only 32-bit platforms misalign 64-bit atomics; mono and golib build for 64-bit, and atomic.Int64 avoids it.",
+		Note: "Only 32-bit platforms misalign 64-bit atomics; the private application monorepo and golib build for 64-bit, and atomic.Int64 avoids it.",
 	},
 	{ID: "SA1028", Status: Covered, Rules: []string{"non-slice-sort"}},
 	{ID: "SA1029", Status: Covered, Rules: []string{"context-key"}},

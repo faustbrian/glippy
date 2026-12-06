@@ -126,7 +126,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA1024 | A string cutset contains duplicate characters | `duplicate-cutset-character` | partial | Checks only cutsets written in direct calls, not a constant held in a local variable or a call through a function variable, and leaves invalid UTF-8 to invalid-utf8-cutset. |
 | SA1025 | It is not possible to use (*time.Timer).Reset's return value correctly | `timer-reset-result` | covered |  |
 | SA1026 | Cannot marshal channels or functions | `unsupported-marshal` | covered |  |
-| SA1027 | Atomic access to 64-bit variable must be 64-bit aligned |  | out of scope | Only 32-bit platforms misalign 64-bit atomics; mono and golib build for 64-bit, and atomic.Int64 avoids it. |
+| SA1027 | Atomic access to 64-bit variable must be 64-bit aligned |  | out of scope | Only 32-bit platforms misalign 64-bit atomics; the private application monorepo and golib build for 64-bit, and atomic.Int64 avoids it. |
 | SA1028 | sort.Slice can only be used on slices | `non-slice-sort` | covered |  |
 | SA1029 | Inappropriate key in call to context.WithValue | `context-key` | covered |  |
 | SA1030 | Invalid argument in call to a strconv function | `invalid-strconv-argument` | covered |  |

@@ -91,14 +91,14 @@ rewording.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten applications under the monorepo's `apps`
-directory and all 139 `golib` modules found two reports, both in
-`go-queue`'s `benchmark_test.go`: a whole benchmark function kept in line
-comments, split into two blocks by a blank line. It is dead code, not a
-defect, and was left in place. An earlier version of the rule also reported
-an arithmetic note in checkout's money tests, `37 * (10^256 - 1) = 37 *
-10^256 - 37.`, which parses as an assignment to an expression; assignments
-now need a variable-shaped target, and that note has a fixture.
+A read-only run over the ten applications under the monorepo's `apps` directory
+and all 139 `golib` modules found two reports, both in `go-queue`'s
+`benchmark_test.go`: a whole benchmark function kept in line comments, split
+into two blocks by a blank line. It is dead code, not a defect, and was left in
+place. An earlier version of the rule also reported an arithmetic note in
+application A's money tests, `37 * (10^256 - 1) = 37 * 10^256 - 37.`, which
+parses as an assignment to an expression; assignments now need a variable-shaped
+target, and that note has a fixture.
 
 Each comment run is parsed once as a statement list with `go/parser`,
 without object resolution, and a second time as a file only when one of its

@@ -85,16 +85,15 @@ handling.
 ## Frequency, Cost, And Dogfood
 
 Over the private application monorepo's applications and the reusable `go-*`
-modules, the rule reports 20 production and 41 test sites. The survey's
-estimate of 100 matched any query call by name; most application queries go
-through wrappers the rule does not follow. Of the production sites, 15 are in
-legacy import and migration tools for forex, location, and postal, which run
-offline and loop over imported records or short lists of tables and
-statements. Four write one row per dependency in `go-sequencer`'s store and
-one row per replayed record in `go-transactional-outbox`'s store, and one
-probes slug candidates one query at a time in location's source store.
-All are real instances of the pattern, and none is a correctness defect, so
-none is filed.
+modules, the rule reports 20 production and 41 test sites. The survey's estimate
+of 100 matched any query call by name; most application queries go through
+wrappers the rule does not follow. Of the production sites, 15 are in legacy
+import and migration tools for applications A, B and C, which run offline and
+loop over imported records or short lists of tables and statements. Four write
+one row per dependency in `go-sequencer`'s store and one row per replayed record
+in `go-transactional-outbox`'s store, and one probes slug candidates one query
+at a time in application B's source store. All are real instances of the
+pattern, and none is a correctness defect, so none is filed.
 
 Each loop costs one walk over its body, plus a constant check per nested
 loop, with no extra package loading. The focused benchmark is

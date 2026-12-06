@@ -95,20 +95,20 @@ cannot see:
 - slices filled in a loop and then read, such as merged ranges in `go-xsd`
   and `go-ecma-regexp`, which the enclosing-block contract no longer
   accepts as evidence;
-- cursor pages read only when `hasMore` is set, as in
-  `mono/apps/postal/.../reconciliation_facts.go`,
-  `mono/apps/track/.../semantic_inventory_merger.go` and the
-  `go-oauth-server` and `go-queue-control-plane` stores;
+- cursor pages read only when `hasMore` is set, as in application A's
+  `.../reconciliation_facts.go`, application B's
+  `.../semantic_inventory_merger.go` and the `go-oauth-server` and
+  `go-queue-control-plane` stores;
 - HMAC digests in `go-identity/mfa/totp.go` and reference chains in
   `go-openapi`.
 
-Two depend on validation elsewhere and could see an empty input if it
-changed: an AES-CBC plaintext buffer sized from its ciphertext in
-`mono/apps/track/internal/track/legacymigrate/laravel_encrypted_json.go`,
-and a rows slice in `mono/apps/ship/.../matkahuolto/provider.go`. Neither
-is a confirmed defect. The earlier contract reported 176 sites, 45 outside
-tests; the 34 new production sites come from requiring the evidence to
-enclose the index and the check to follow the last assignment.
+Two depend on validation elsewhere and could see an empty input if it changed:
+an AES-CBC plaintext buffer sized from its ciphertext in application B's
+`internal/.../legacymigrate/laravel_encrypted_json.go`, and a rows slice in a
+carrier adapter's `.../provider.go` in application C. Neither is a confirmed
+defect. The earlier contract reported 176 sites, 45 outside tests; the 34 new
+production sites come from requiring the evidence to enclose the index and the
+check to follow the last assignment.
 
 ## Preset
 

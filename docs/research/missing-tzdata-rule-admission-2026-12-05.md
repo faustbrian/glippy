@@ -105,25 +105,24 @@ Eight `go-*` modules did not load because their local checkouts reference
 packages missing from sibling checkouts; that is checkout drift, not a rule
 failure.
 
-- 19 are monorepo programs: 12 in `location`, 3 in `track`, 2 in `forex`,
-  and 1 each in `checkout` and `postal`. They reach `time.LoadLocation`
-  through runtime configuration, `go-calendar`'s timezone package,
-  `go-scheduler`'s registry or the MySQL driver's `loc` parameter. Their
-  deployed images all have zoneinfo: `checkout`, `forex`, `postal` and
-  `track` run on `distroless/static`, which includes tzdata, and
-  `location` copies `/usr/share/zoneinfo` into its Alpine image. The load
-  targets, benchmarks and probes among them run on developer machines,
-  which have zoneinfo. None is a defect today; each would fail on a
-  scratch image.
+- 19 are monorepo programs: 12 in application A, 3 in application B, 2 in
+  application C, and 1 each in applications D and E. They reach
+  `time.LoadLocation` through runtime configuration, `go-calendar`'s timezone
+  package, `go-scheduler`'s registry or the MySQL driver's `loc` parameter.
+  Their deployed images all have zoneinfo: applications D, C, E and B run on
+  `distroless/static`, which includes tzdata, and application A copies
+  `/usr/share/zoneinfo` into its Alpine image. The load targets, benchmarks and
+  probes among them run on developer machines, which have zoneinfo. None is a
+  defect today; each would fail on a scratch image.
 - 3 are `go-scheduler` examples that reach the scheduler registry's
   `LoadLocation`. Examples run on developer machines.
 - A run over Glippy itself reports nothing.
-- The `ship` programs and others that already import `time/tzdata`
-  through their dependencies were not reported.
+- Application F's programs and others that already import `time/tzdata` through
+  their dependencies were not reported.
 
-The cost is one SSA build and one rapid type analysis per main package that
-has a candidate use inside a function; the monorepo's `location` module,
-with 12 such programs, took 18 seconds of wall time for this rule alone.
+The cost is one SSA build and one rapid type analysis per main package that has
+a candidate use inside a function; application A's module, with 12 such
+programs, took 18 seconds of wall time for this rule alone.
 
 ## Compatibility
 
