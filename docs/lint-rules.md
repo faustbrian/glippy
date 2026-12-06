@@ -7845,9 +7845,9 @@ link := config.BaseURL + "/reset?token=" + token
 
 detects noncanonical keys used in direct http.Header access
 
-The methods on http.Header canonicalize header names, but direct map access does not. Reading or
-writing a constant noncanonical key can therefore miss an existing value or create a second entry
-whose spelling disagrees with values managed through Header.Get, Set, Add, or Del.
+The methods on http.Header canonicalize header names, but direct map access does not. Reading a
+constant noncanonical key can therefore miss a value stored through Header.Set or Add. Writing one
+is how net/http documents storing a key without canonicalization, so writes are not reported.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -7873,6 +7873,8 @@ None.
 
 - Only compile-time string keys used through direct indexing of the standard library http.Header
   type are checked.
+- An index on the left side of an assignment is a write, which net/http documents for keys that must
+  keep a noncanonical spelling, and is not reported.
 - Dynamic keys and values deliberately stored with noncanonical spelling require
   application-specific ownership knowledge and are not inferred.
 - No fix is offered because changing a direct map key can change behavior when the map intentionally
@@ -9322,6 +9324,9 @@ None.
   variables, standalone var declarations, and incoming parameter values are excluded.
 - Constant SSA values are excluded because the compiler and SSA builder can merge them independently
   of the source assignment.
+- A variable read through a len, cap or unsafe call that the compiler folds to a constant is skipped
+  in every assignment in the function, because SSA cannot tell which assignment that read observes;
+  a later dead assignment of the same variable is not reported.
 - Address-taken values may be represented through memory and are conservatively excluded when SSA
   cannot identify the assigned value precisely.
 - Generated files and packages with type errors are excluded.

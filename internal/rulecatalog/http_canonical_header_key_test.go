@@ -23,7 +23,8 @@ const lowerContentType = "content-type"
 
 func bad(header http.Header, request *http.Request) {
 	_ = header["content-type"]
-	header["x-request-id"] = []string{"one"}
+	values := header["x-request-id"]
+	_ = values
 	_ = request.Header[lowerContentType]
 }
 
@@ -33,6 +34,8 @@ func good(header http.Header, ordinary map[string][]string, key string) {
 	_ = header[key]
 	_ = ordinary["content-type"]
 	_ = header["bad key"]
+	header["x-written"] = []string{"one"}
+	(header["x-parenthesized"]) = nil
 }
 `
 	root := t.TempDir()
@@ -70,7 +73,7 @@ func good(header http.Header, ordinary map[string][]string, key string) {
 		prefix string
 	}{
 		{text: `"content-type"`, prefix: `_ = header[`},
-		{text: `"x-request-id"`, prefix: `header[`},
+		{text: `"x-request-id"`, prefix: `values := header[`},
 		{text: "lowerContentType", prefix: `_ = request.Header[`},
 	}
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
