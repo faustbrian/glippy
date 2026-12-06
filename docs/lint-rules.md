@@ -89,6 +89,7 @@ the documented compatibility policy.
 - [duplicate-build-constraint](#duplicate-build-constraint)
 - [duplicate-condition](#duplicate-condition)
 - [duplicate-cutset-character](#duplicate-cutset-character)
+- [duplicate-import](#duplicate-import)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [duration-times-duration](#duration-times-duration)
 - [duration-unit-suffix](#duration-unit-suffix)
@@ -228,6 +229,7 @@ the documented compatibility policy.
 - [mixed-receiver-type](#mixed-receiver-type)
 - [modernize](#modernize)
 - [money/no-float-amount](#moneyno-float-amount)
+- [month-as-minutes-layout](#month-as-minutes-layout)
 - [must-use-result](#must-use-result)
 - [mutex-as-queue](#mutex-as-queue)
 - [naked-return-in-long-function](#naked-return-in-long-function)
@@ -260,6 +262,7 @@ the documented compatibility policy.
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
+- [package-comment](#package-comment)
 - [paging-order-without-tiebreaker](#paging-order-without-tiebreaker)
 - [panicking-sync-once](#panicking-sync-once)
 - [parallel-test-assigns-package-variable](#parallel-test-assigns-package-variable)
@@ -5319,6 +5322,66 @@ host := strings.TrimLeft(url, "http://")
 host := strings.TrimPrefix(url, "http://")
 ```
 
+## duplicate-import
+
+detects a package imported more than once in one file
+
+Go accepts the same import path more than once in a file as long as each import has a different
+name, but this is rarely meant. It usually comes from a refactor or a tool that added a second
+import, and a reader then has to work out that two names refer to one package. This restriction rule
+reports the first import of a path that a file imports again under another name. A blank import next
+to a named one is allowed, so a package used both for its side effects and for its API keeps the
+blank import that guards the side effects. Staticcheck reports the same convention as ST1019.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Import paths are compared after unquoting, so "fmt" and `fmt` count as the same package, where
+  Staticcheck compares the quoted text.
+- Blank imports are ignored, and unsafe is never reported because cgo-generated code imports it a
+  second time, as in Staticcheck.
+- Imports are compared per file, so the same package imported under different names in two files of
+  a package is not reported.
+- A deliberate second name, such as one kept during a staged rename, needs a reasoned suppression.
+- Generated files are excluded.
+- No fix is offered because removing an import means renaming its uses.
+
+### Example: Import each package once
+
+**Incorrect**
+
+```go
+import (
+	"fmt"
+	format "fmt"
+)
+```
+
+**Correct**
+
+```go
+import "fmt"
+```
+
 ## duplicated-sentinel-error
 
 detects errors.New calls that recreate a package sentinel error
@@ -7783,9 +7846,9 @@ link := config.BaseURL + "/reset?token=" + token
 
 detects noncanonical keys used in direct http.Header access
 
-The methods on http.Header canonicalize header names, but direct map access does not. Reading or
-writing a constant noncanonical key can therefore miss an existing value or create a second entry
-whose spelling disagrees with values managed through Header.Get, Set, Add, or Del.
+The methods on http.Header canonicalize header names, but direct map access does not. Reading a
+constant noncanonical key can therefore miss a value stored through Header.Set or Add. Writing one
+is how net/http documents storing a key without canonicalization, so writes are not reported.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -7811,6 +7874,8 @@ None.
 
 - Only compile-time string keys used through direct indexing of the standard library http.Header
   type are checked.
+- An index on the left side of an assignment is a write, which net/http documents for keys that must
+  keep a noncanonical spelling, and is not reported.
 - Dynamic keys and values deliberately stored with noncanonical spelling require
   application-specific ownership knowledge and are not inferred.
 - No fix is offered because changing a direct map key can change behavior when the map intentionally
@@ -9260,6 +9325,9 @@ None.
   variables, standalone var declarations, and incoming parameter values are excluded.
 - Constant SSA values are excluded because the compiler and SSA builder can merge them independently
   of the source assignment.
+- A variable read through a len, cap or unsafe call that the compiler folds to a constant is skipped
+  in every assignment in the function, because SSA cannot tell which assignment that read observes;
+  a later dead assignment of the same variable is not reported.
 - Address-taken values may be represented through memory and are conservatively excluded when SSA
   cannot identify the assigned value precisely.
 - Generated files and packages with type errors are excluded.
@@ -13747,6 +13815,65 @@ type Invoice struct { Amount float64 }
 type Invoice struct { Amount money.Money }
 ```
 
+## month-as-minutes-layout
+
+detects time layouts that write the month 01 after an hour where the minutes 04 belong
+
+In a Go time layout, 01 is the month and 04 is the minutes. A layout such as "15:01:05" or "3:01
+PM", copied from a pattern such as HH:mm:ss in Java, ICU, .NET or moment, where mm means minutes,
+formats the month in the minutes' place, so 14:30 in December prints as 14:12, and parses a minute
+value as a month. The rule reports a constant layout passed to Time.Format, Time.AppendFormat,
+time.Parse or time.ParseInLocation in which an hour token, 15, 03 or 3, is followed by the
+zero-padded month 01 directly or after one :, . or h, as in "15:01", "15.01", "15h01" or "150105".
+The layout is read with the time package's digit tokens, so "200615:01" is the year, the hour and
+the month. time-layout covers the transposed date 2006-02-01.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a constant layout passed directly, as a literal, a named constant or a constant expression,
+  is checked, also through a method expression such as time.Time.Format(at, layout); a layout built
+  at run time, or a call through a method value or function value such as f := at.Format or parse :=
+  time.Parse, is not.
+- Only :, . and h between the hour and the month, or nothing, are taken as a time separator; an hour
+  followed by a space, / or - and then 01 may start a date, as in "15 01/02/2006", and is not
+  reported.
+- No fix is offered, because the layout may also be wrong elsewhere; replace 01 after the hour with
+  04.
+
+### Example: Use 04 for the minutes
+
+**Incorrect**
+
+```go
+ready.Format("15:01:05")
+```
+
+**Correct**
+
+```go
+ready.Format("15:04:05")
+```
+
 ## must-use-result
 
 detects results discarded contrary to a project contract
@@ -15796,6 +15923,64 @@ func scale(value int) int {
 func scale(value int) int {
 	return value * 2
 }
+```
+
+## package-comment
+
+requires a package comment of the form "Package name ..."
+
+Go Code Review Comments asks every package other than main to have a package comment, and asks it to
+start with "Package" followed by the package name, so go doc and pkg.go.dev show a sentence that
+introduces the package. This restriction rule reports a non-test file whose package comment does not
+start that way, and, when no non-test file of a package has a package comment, every non-test file
+of the package. Staticcheck reports the same convention as ST1000, which it leaves off by default.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Package main and test files are not checked, and a package comment in a test file does not count,
+  as in Staticcheck.
+- Generated files are never reported, for either a missing or a malformed comment, though a package
+  comment in one still counts for the package; Staticcheck reports both in generated files.
+- The character after the package name must not be an ASCII letter or digit, so a malformed comment
+  that continues with a non-ASCII letter is not reported, as in Staticcheck.
+- Only the files built for the analysed target are seen, so a package comment kept in a file for
+  another platform does not count.
+- No fix is offered because the comment's wording has to come from the author.
+
+### Example: Start the package comment with the package name
+
+**Incorrect**
+
+```go
+// This package parses tracking codes.
+package tracking
+```
+
+**Correct**
+
+```go
+// Package tracking parses tracking codes.
+package tracking
 ```
 
 ## paging-order-without-tiebreaker
@@ -25084,6 +25269,9 @@ None.
   package.
 - Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are
   not seen; list such entry points in roots.
+- Code with no SSA body, a cgo file or every file of a package whose cgo file initializes a package
+  variable, is read from its type information alone, so everything it names counts as reached and
+  used, even inside functions nothing reaches, along with every method of the named types it names.
 - The result holds for one GOOS, GOARCH, cgo, and build-tag selection, so code used only under
   another is reported unless analysis.targets lists it; a target matrix reports only what every
   target compiling the file reports, and a root is unmatched only when no target compiling its

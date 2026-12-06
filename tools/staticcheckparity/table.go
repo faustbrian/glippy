@@ -278,8 +278,27 @@ go run . compare -glippy /tmp/glippy testdata/corpus
 	`
 
 A finding that the two tools report on different lines shows up on both
-sides. The harness only lists differences; DEVELOP-6525 records which are
-fixed in Glippy and which are intended.
+sides. The harness only lists differences; the notes in the table above
+say which differences are intended, and DEVELOP-6525 records the results.
+
+To compare every module of the private application monorepo and every
+golib module, one module at a time, run the make target with the two
+checkouts. It builds both tools, keeps going when a module fails to load,
+and writes one report per module and a totals line to summary.txt in the
+output directory:
+
+` +
+	"```sh" +
+	`
+make staticcheck-parity APP_ROOT=/path/to/app-monorepo GOLIB_ROOT=$HOME/Developer/golib PARITY_OUT=/tmp/parity
+` +
+	"```" +
+	`
+
+CI runs only the harness's unit tests, with fake tools. The full
+comparison needs private checkouts that CI does not have, and it takes
+about half an hour, so it is a manual run whose result is recorded on
+DEVELOP-6525.
 
 ## Migrating staticcheck.conf
 
