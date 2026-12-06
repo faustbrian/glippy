@@ -229,7 +229,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | ST1000 | Incorrect or missing package comment |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
 | ST1001 | Dot imports are discouraged |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
 | ST1003 | Poorly chosen identifier |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
-| ST1005 | Incorrectly formatted error string | `error-string-format` | covered | Glippy skips generated files, which Staticcheck checks. |
+| ST1005 | Incorrectly formatted error string | `error-string-format` | covered | Glippy skips generated files, which Staticcheck checks, and reads only constant expressions, so a local variable holding a constant string, which Staticcheck follows, is not reported. |
 | ST1006 | Poorly chosen receiver name | `generic-receiver-name` | covered | Glippy also reports methods of generic types, which Staticcheck skips. |
 | ST1008 | A function's error value should be its last return value | `error-not-last-result` | covered |  |
 | ST1011 | Poorly chosen name for variable of type time.Duration | `duration-unit-suffix` | covered |  |

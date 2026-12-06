@@ -76,8 +76,8 @@ func (errorStringFormatRule) Metadata() Metadata {
 		RequireTypes,
 		[]NodeKind{NodeCallExpr},
 		[]string{
-			"Only direct calls to errors.New and fmt.Errorf with a constant message are checked; messages built at run time and calls through a function value are not.",
-			"As in Staticcheck, a capitalized first word is accepted when the message is a single word, when the word has another capital letter or a digit (an initialism such as URL or a name such as P384), when it contains a parenthesis (a call such as Foo() failed), or when, without trailing punctuation, it names a type, function or method declared in the package. Any other capitalized word, including a proper noun, is reported.",
+			"Only direct calls to errors.New and fmt.Errorf whose message is a constant expression are checked; messages built at run time, calls through a function value, and a local variable holding a constant string, which Staticcheck follows, are not.",
+			"As in Staticcheck, a capitalized first word is accepted when the message is a single word, when the word has another capital letter or a digit (an initialism such as URL or a name such as P384), when it contains a parenthesis (a call such as Foo() failed), or when, without trailing punctuation, it names a type or function of the package or a method of a type the package declares. Methods of imported types, reached through a variable, constant or alias, do not count. Any other capitalized word, including a proper noun, is reported.",
 			"Test files are excluded, as in Staticcheck, because their errors are read by people rather than wrapped by callers.",
 			"Generated files and packages with type errors are excluded; Staticcheck also checks generated files.",
 		},
@@ -120,7 +120,12 @@ func (errorStringFormatRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 			"error strings should not end with punctuation or newlines",
 		)
 	}
-	if capitalizedErrorWord(ctx.Package(), message) {
+	if capitalizedErrorWord(
+		func() map[string]bool {
+			return errorStringExemptNames(ctx)
+		},
+		message,
+	) {
 		messages = append(messages, "error strings should not be capitalized")
 	}
 	if len(messages) == 0 {
@@ -147,9 +152,9 @@ func (errorStringFormatRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 
 // capitalizedErrorWord reports whether an error message's first word starts
 // with a capital letter that Staticcheck's ST1005 would report: the message
-// has more than one word, and the word is not an initialism, a call, or the
-// name of a type, function or method declared in the package.
-func capitalizedErrorWord(package_ *types.Package, message string) bool {
+// has more than one word, and the word is not an initialism, a call, or one
+// of the exempt names the package declares.
+func capitalizedErrorWord(exempt func() map[string]bool, message string) bool {
 	word, _, found := strings.Cut(message, " ")
 	if !found {
 		// A single word is more likely a debugging message or an identifier
@@ -168,31 +173,41 @@ func capitalizedErrorWord(package_ *types.Package, message string) bool {
 	if strings.ContainsRune(word, '(') {
 		return false
 	}
-	word = strings.TrimRightFunc(word, unicode.IsPunct)
-	return !packageDeclaresFunctionOrType(package_, word)
+	return !exempt()[strings.TrimRightFunc(word, unicode.IsPunct)]
 }
 
-// packageDeclaresFunctionOrType reports whether the package declares a type,
-// a function, or a method of one of its named types with the given name.
-func packageDeclaresFunctionOrType(package_ *types.Package, name string) bool {
-	scope := package_.Scope()
-	switch scope.Lookup(name).(type) {
-	case *types.TypeName, *types.Func:
-		return true
-	}
-	for _, member := range scope.Names() {
-		// An alias's Type is a *types.Alias, so only declared types count.
-		named, ok := scope.Lookup(member).Type().(*types.Named)
-		if !ok {
-			continue
-		}
-		for method := range named.Methods() {
-			if method.Name() == name {
-				return true
+// errorStringExemptNames returns the names an error message may start with
+// in capitals, as Staticcheck's ST1005 collects them once per package: the
+// package's type names, its functions, and the methods of the named types it
+// declares. Methods of types from other packages, reached through a
+// variable, constant or alias, do not count.
+func errorStringExemptNames(ctx *TypesContext) map[string]bool {
+	build := func() any {
+		names := make(map[string]bool)
+		scope := ctx.Package().Scope()
+		for _, member := range scope.Names() {
+			switch object := scope.Lookup(member).(type) {
+			case *types.Func:
+				names[member] = true
+			case *types.TypeName:
+				names[member] = true
+				// An alias's Type is a *types.Alias, so only types declared
+				// here contribute their methods.
+				named, ok := object.Type().(*types.Named)
+				if !ok {
+					continue
+				}
+				for method := range named.Methods() {
+					names[method.Name()] = true
+				}
 			}
 		}
+		return names
 	}
-	return false
+	if syntax := ctx.PackageSyntax(); syntax != nil {
+		return syntax.memoized("error-string-format", build).(map[string]bool)
+	}
+	return ctx.memoized("error-string-format", build).(map[string]bool)
 }
 
 func (genericReceiverNameRule) Metadata() Metadata {

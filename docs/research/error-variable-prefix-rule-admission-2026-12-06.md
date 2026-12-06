@@ -13,7 +13,7 @@ var NotFound = errors.New("not found")
 Staticcheck reports this as ST1012 and enables it by default. This record is
 part of DEVELOP-6525: the earlier parity work left ST1012 out of scope as
 noise, which the preset policy does not allow, and mono lost the check when
-mono#701 removed Staticcheck.
+mono#701 removed Staticcheck; before that, mono had it on.
 
 ## Existing Coverage
 

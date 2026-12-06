@@ -13,8 +13,9 @@ return errors.New("Connection refused.")
 `log.Printf("dial %s: %v", host, err)` then prints a capital letter and a
 period in the middle of a line. Staticcheck reports this as ST1005 and
 enables it by default. This record is part of DEVELOP-6525: the earlier
-parity work left ST1005 out of scope as noise, which the preset policy does
-not allow, and mono lost the check when mono#701 removed Staticcheck.
+parity work left ST1005 out of scope as noise, which the preset policy
+does not allow. In mono, ship's `.golangci.yml` already listed `-ST1005`
+before mono#701 removed Staticcheck.
 
 ## Existing Coverage
 
@@ -32,12 +33,17 @@ argument is a constant string, outside test files, when:
   The word is accepted when it has another upper-case letter or a digit
   after the first character (an initialism such as `URL` or a name such as
   `P384`), when it contains `(` (a call such as `Foo() failed`), or when,
-  with trailing punctuation removed, it names a type, a function, or a
-  method of a named type declared in the package.
+  with trailing punctuation removed, it names a type or function of the
+  package, including an alias, or a method of a named type the package
+  declares. Methods of imported types reached through a package variable,
+  constant or alias, such as `Lock` for `var mu sync.Mutex`, do not count.
+  The names are collected once per package.
 
 A message with both problems gets both reports. Constant folding follows
 the type checker, so a named constant or a concatenation of literals is
-checked. This is Staticcheck v0.8.2's `stylecheck/st1005` logic.
+checked, but a local variable that holds a constant string is not. This is
+Staticcheck v0.8.2's `stylecheck/st1005` logic, apart from that local
+variable.
 
 ## Near Misses
 
@@ -47,16 +53,22 @@ Staticcheck's `CheckErrorStrings` fixture is reproduced: initialisms,
 `Read failed` for a declared function and method. Added for this rule: a
 single capitalized word, an empty message, a message ending in a tab, a
 message built at run time, a call through a function value, a
-`fmt.Sprintf` call, and a capitalized message in a test file.
+`fmt.Sprintf` call, a capitalized message in a test file, an alias name,
+and a message held in a local variable. Positives added for this rule
+start with `Lock`, `String` and `Unlock`, method names of `sync.Mutex` and
+`time.Duration` reached through a package variable, constant and alias.
 
 ## Parity With Staticcheck
 
 On the fixture and on extra probes (a package-level initializer, a named
 constant, a concatenation, `fmt.Errorf` with `%w`, a function literal, a
 parenthesized `(errors.New)(...)`, a non-ASCII capital such as `Éclair`, a
-newline, `!` and `:` endings), Staticcheck v0.8.2 and the rule report the
-same calls. Glippy skips generated files and Staticcheck does not; the
-parity table records that difference.
+newline, `!` and `:` endings, methods of imported types), Staticcheck
+v0.8.2 and the rule report the same calls, with two differences the parity
+table records. Staticcheck's IR lifts a local variable that holds a
+constant string, such as `msg := "Bad thing"; errors.New(msg)`, and
+reports it; the rule reads only constant expressions and does not. Glippy
+skips generated files, which Staticcheck checks.
 
 ## False-Positive Boundary
 

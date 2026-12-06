@@ -14,7 +14,7 @@ A receiver named `_` says nothing an omitted name would not. Staticcheck
 reports both as ST1006 and enables it by default. This record is part of
 DEVELOP-6525: the earlier parity work left ST1006 out of scope as noise,
 which the preset policy does not allow, and mono lost the check when
-mono#701 removed Staticcheck.
+mono#701 removed Staticcheck; before that, mono had it on.
 
 ## Existing Coverage
 

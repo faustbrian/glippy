@@ -17,6 +17,8 @@ package pkg
 import (
 	"errors"
 	"fmt"
+	"sync"
+	"time"
 )
 
 func fn() {
@@ -80,6 +82,22 @@ func shapes() {
 	_ = fmt.Errorf("Shapes: %w", errors.New("x")) //@ diag
 	_ = fmt.Sprintf("Not an error string.")
 }
+
+var mu sync.Mutex
+
+const timeout = 5 * time.Second
+
+type Guard = sync.Mutex
+
+func imported() {
+	_ = errors.New("Lock failed")      //@ diag
+	_ = errors.New("String too long")  //@ diag
+	_ = errors.New("Unlock failed")    //@ diag
+	_ = errors.New("Guard broke down")
+	local := "Bad local message"
+	_ = errors.New(local)
+	_, _ = mu, timeout
+}
 `
 
 const staticcheckErrorStringsTestFile = `package pkg
@@ -105,8 +123,8 @@ func TestErrorStringFormatMatchesStaticcheckFixture(t *testing.T) {
 	}
 	for key, message := range
 		map[string]string{
-			"pkg.go:11": `error strings should not be capitalized | errors.New("Not a great error")`,
-			"pkg.go:12": `error strings should not end with punctuation or newlines | errors.New("also not a great error.")`,
+			"pkg.go:13": `error strings should not be capitalized | errors.New("Not a great error")`,
+			"pkg.go:14": `error strings should not end with punctuation or newlines | errors.New("also not a great error.")`,
 		} {
 		if messages[key] != message {
 			t.Fatalf(

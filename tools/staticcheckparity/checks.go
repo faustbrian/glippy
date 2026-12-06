@@ -383,7 +383,7 @@ var checks = []Check{
 		ID: "ST1005",
 		Status: Covered,
 		Rules: []string{"error-string-format"},
-		Note: "Glippy skips generated files, which Staticcheck checks.",
+		Note: "Glippy skips generated files, which Staticcheck checks, and reads only constant expressions, so a local variable holding a constant string, which Staticcheck follows, is not reported.",
 	},
 	{
 		ID: "ST1006",

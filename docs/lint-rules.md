@@ -6103,13 +6103,15 @@ None.
 
 ### Known limitations
 
-- Only direct calls to errors.New and fmt.Errorf with a constant message are checked; messages built
-  at run time and calls through a function value are not.
+- Only direct calls to errors.New and fmt.Errorf whose message is a constant expression are checked;
+  messages built at run time, calls through a function value, and a local variable holding a
+  constant string, which Staticcheck follows, are not.
 - As in Staticcheck, a capitalized first word is accepted when the message is a single word, when
   the word has another capital letter or a digit (an initialism such as URL or a name such as P384),
   when it contains a parenthesis (a call such as Foo() failed), or when, without trailing
-  punctuation, it names a type, function or method declared in the package. Any other capitalized
-  word, including a proper noun, is reported.
+  punctuation, it names a type or function of the package or a method of a type the package
+  declares. Methods of imported types, reached through a variable, constant or alias, do not count.
+  Any other capitalized word, including a proper noun, is reported.
 - Test files are excluded, as in Staticcheck, because their errors are read by people rather than
   wrapped by callers.
 - Generated files and packages with type errors are excluded; Staticcheck also checks generated
