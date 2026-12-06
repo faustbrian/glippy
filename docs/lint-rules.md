@@ -23,6 +23,8 @@ the documented compatibility policy.
 - [architecture/forbidden-type-in-package](#architectureforbidden-type-in-package)
 - [architecture/import-boundary](#architectureimport-boundary)
 - [architecture/module-dependency-deny](#architecturemodule-dependency-deny)
+- [architecture/module-require](#architecturemodule-require)
+- [architecture/module-require-deny](#architecturemodule-require-deny)
 - [architecture/package-layout](#architecturepackage-layout)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
@@ -87,6 +89,7 @@ the documented compatibility policy.
 - [duplicate-build-constraint](#duplicate-build-constraint)
 - [duplicate-condition](#duplicate-condition)
 - [duplicate-cutset-character](#duplicate-cutset-character)
+- [duplicate-import](#duplicate-import)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [duration-times-duration](#duration-times-duration)
 - [duration-unit-suffix](#duration-unit-suffix)
@@ -258,6 +261,7 @@ the documented compatibility policy.
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
+- [package-comment](#package-comment)
 - [paging-order-without-tiebreaker](#paging-order-without-tiebreaker)
 - [panicking-sync-once](#panicking-sync-once)
 - [parallel-test-assigns-package-variable](#parallel-test-assigns-package-variable)
@@ -305,6 +309,7 @@ the documented compatibility policy.
 - [request-context-in-goroutine](#request-context-in-goroutine)
 - [request-csv-formula-injection](#request-csv-formula-injection)
 - [request-template-conversion](#request-template-conversion)
+- [resilience/classified-adapter-error](#resilienceclassified-adapter-error)
 - [resilience/idempotent-consumer](#resilienceidempotent-consumer)
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
 - [resource-not-closed](#resource-not-closed)
@@ -1249,8 +1254,8 @@ None.
 - A transitive finding is reported at every import that reaches the module, so one dependency
   imported from many files is reported in each.
 - A transitive entry adds one metadata load of the package graph to each run.
-- A go.mod requirement that no package imports, and must-require lists, are not covered, because
-  diagnostics anchor in Go source; such a requirement does not enter the build.
+- A go.mod requirement that no package imports is not reported; architecture/module-require-deny
+  reports it at its go.mod line.
 - A nested module under a denied module path, other than a major version, counts as part of the
   denied module.
 - Imports keep their original path under a go.mod replace directive, so denying the replacement
@@ -1270,6 +1275,140 @@ import "github.com/pkg/errors" // denied: use the standard errors package
 
 ```go
 import "errors"
+```
+
+## architecture/module-require
+
+A module that does not require a module the project standardized on can drift away from the shared implementation.
+
+A module that does not require a module the project standardized on can drift away from the shared
+implementation. Require the module in go.mod and use it, or suppress the finding with the reason the
+module does without it.
+
+Each required-modules entry names a module path and the reason the report quotes. The go.mod file of
+every main module that owns an analyzed package must require each listed module, directly or
+indirectly, unless it is that module. A missing requirement is reported at the go.mod module line,
+and a //glippy:ignore directive on the line above suppresses it. With --new-from, it is reported
+whenever go.mod changed, since the change that drops a requirement never touches the module line.
+Duplicate modules are rejected.
+
+architecture/module-require-deny denies go.mod requirements; this rule requires them.
+
+Configured by [lint.policy] `required-modules`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A requirement satisfies the rule whatever its version, and whether or not code imports the module.
+- A replace or exclude directive does not change whether a module is required.
+- Only the go.mod file of a main module that owns an analyzed package is checked; go.work files are
+  not.
+- Editors do not show go.mod findings; glippy check and glippy lint report them.
+- Diagnostics offer no fixes.
+
+### Example: Require the shared telemetry module
+
+**Incorrect**
+
+```go
+module example.com/service // required-modules: example.com/telemetry
+
+require example.com/money v1.2.0
+```
+
+**Correct**
+
+```go
+module example.com/service
+
+require (
+	example.com/money v1.2.0
+	example.com/telemetry v1.4.0
+)
+```
+
+## architecture/module-require-deny
+
+A go.mod requirement of a denied module keeps the module one import away from returning to the build.
+
+A go.mod requirement of a denied module keeps the module one import away from returning to the
+build. Remove the requirement and run go mod tidy, or replace the code that needs the module.
+
+The rule reads the denied-modules entries of architecture/module-dependency-deny but is enabled
+separately. Each direct requirement, in the go.mod file of a main module that owns an analyzed
+package, of a module that belongs to a denied module is reported at its require line, whether or not
+code imports it. A //glippy:ignore directive on the line above suppresses it.
+
+architecture/module-dependency-deny reports the imports of a denied module; this rule reports its
+go.mod requirements, including one no package imports.
+
+Configured by [lint.policy] `denied-modules`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Requirements marked // indirect are not reported; with transitive = true,
+  architecture/module-dependency-deny reports the imports that bring the module in.
+- A replace directive does not change which module a requirement names.
+- Only the go.mod file of a main module that owns an analyzed package is checked; go.work files are
+  not.
+- Editors do not show go.mod findings; glippy check and glippy lint report them.
+- Diagnostics offer no fixes.
+
+### Example: Drop the requirement of a denied module
+
+**Incorrect**
+
+```go
+module example.com/service // denied-modules: github.com/pkg/errors
+
+require github.com/pkg/errors v0.9.1
+```
+
+**Correct**
+
+```go
+module example.com/service
+
+go 1.25
 ```
 
 ## architecture/package-layout
@@ -5182,6 +5321,66 @@ host := strings.TrimLeft(url, "http://")
 host := strings.TrimPrefix(url, "http://")
 ```
 
+## duplicate-import
+
+detects a package imported more than once in one file
+
+Go accepts the same import path more than once in a file as long as each import has a different
+name, but this is rarely meant. It usually comes from a refactor or a tool that added a second
+import, and a reader then has to work out that two names refer to one package. This restriction rule
+reports the first import of a path that a file imports again under another name. A blank import next
+to a named one is allowed, so a package used both for its side effects and for its API keeps the
+blank import that guards the side effects. Staticcheck reports the same convention as ST1019.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Import paths are compared after unquoting, so "fmt" and `fmt` count as the same package, where
+  Staticcheck compares the quoted text.
+- Blank imports are ignored, and unsafe is never reported because cgo-generated code imports it a
+  second time, as in Staticcheck.
+- Imports are compared per file, so the same package imported under different names in two files of
+  a package is not reported.
+- A deliberate second name, such as one kept during a staged rename, needs a reasoned suppression.
+- Generated files are excluded.
+- No fix is offered because removing an import means renaming its uses.
+
+### Example: Import each package once
+
+**Incorrect**
+
+```go
+import (
+	"fmt"
+	format "fmt"
+)
+```
+
+**Correct**
+
+```go
+import "fmt"
+```
+
 ## duplicated-sentinel-error
 
 detects errors.New calls that recreate a package sentinel error
@@ -7407,8 +7606,6 @@ None.
 - A go statement inside a function that a test starts with go, such as go s.run() where run starts
   its own goroutine, can be reported by both rules, because the go vet analyzer also reads nested
   goroutines of the function it follows.
-- Goroutines started in the body of a range-over-func loop are not checked, because the loop body
-  becomes a synthetic function that SSA rules do not visit.
 - Calls through the testing.TB interface are not reported, because the callee is not static.
 - Each goroutine is reported once per method name, at the go statement.
 
@@ -11778,8 +11975,6 @@ None.
   variable whose address is taken or that a closure captures is not reported.
 - Only the tested variable is proven unchanged; the other side of the condition may change, as in
   Staticcheck.
-- Loops in the body of a range-over-func loop are not checked, because the body becomes a synthetic
-  function that SSA rules do not visit; see DEVELOP-6552.
 
 ### Example: Advance the variable the condition tests
 
@@ -13920,6 +14115,9 @@ None.
 - Conversions written to wrap on purpose, as in hashing or checksums, are reported and need a
   reasoned suppression or a mask that states the intended width.
 - Conversions to and from floating-point types, and conversions of type parameters, are not checked.
+- A range check in the enclosing function does not count for a conversion inside a function literal
+  or a range-over-func loop body, which reads the value as a captured variable, so such a conversion
+  is reported.
 - Package-level variable initializers are not checked.
 - No fix is offered because whether to reject, clamp or widen an out-of-range value is a program
   decision.
@@ -15666,6 +15864,64 @@ func scale(value int) int {
 func scale(value int) int {
 	return value * 2
 }
+```
+
+## package-comment
+
+requires a package comment of the form "Package name ..."
+
+Go Code Review Comments asks every package other than main to have a package comment, and asks it to
+start with "Package" followed by the package name, so go doc and pkg.go.dev show a sentence that
+introduces the package. This restriction rule reports a non-test file whose package comment does not
+start that way, and, when no non-test file of a package has a package comment, every non-test file
+of the package. Staticcheck reports the same convention as ST1000, which it leaves off by default.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Package main and test files are not checked, and a package comment in a test file does not count,
+  as in Staticcheck.
+- Generated files are never reported, for either a missing or a malformed comment, though a package
+  comment in one still counts for the package; Staticcheck reports both in generated files.
+- The character after the package name must not be an ASCII letter or digit, so a malformed comment
+  that continues with a non-ASCII letter is not reported, as in Staticcheck.
+- Only the files built for the analysed target are seen, so a package comment kept in a file for
+  another platform does not count.
+- No fix is offered because the comment's wording has to come from the author.
+
+### Example: Start the package comment with the package name
+
+**Incorrect**
+
+```go
+// This package parses tracking codes.
+package tracking
+```
+
+**Correct**
+
+```go
+// Package tracking parses tracking codes.
+package tracking
 ```
 
 ## paging-order-without-tiebreaker
@@ -18709,6 +18965,94 @@ data := map[string]any{"Bio": template.HTML(r.FormValue("bio"))}
 
 ```go
 data := map[string]any{"Bio": r.FormValue("bio")}
+```
+
+## resilience/classified-adapter-error
+
+An adapter error without an outcome class leaves its caller to guess whether the external party acted, so retry, failure and reconciliation decisions drift between adapters.
+
+An adapter error without an outcome class leaves its caller to guess whether the external party
+acted, so retry, failure and reconciliation decisions drift between adapters. Return the error
+through outcome.Classify, or mark a deliberate exception with //analysis:classified and a reason.
+
+Inactive until classified-adapter-packages lists governed packages or /... trees. There every
+non-nil error returned from an exported function other than a New constructor, or an exported method
+of an exported type, must carry a class from the go-retry outcome package, so callers can tell an
+ambiguous outcome from a rejection without per-adapter sentinels. A returned error is classified
+when it is a call to an outcome package function such as outcome.Classify or
+outcome.RateLimitedAfter; a call to a function of the same package whose every error return is
+classified, decided by a fixed point over the package; fmt.Errorf with a constant format whose every
+%w operand is classified; errors.Join of classified errors; or a local variable or named result
+whose every assignment is classified. outcome.ClassOf reads an unclassified error as Unknown, which
+callers keep retryable, so an unclassified error is never treated as permanent; the rule asks for
+the explicit decision. Mark a deliberate exception with //analysis:classified and a reason on its
+own line directly above the return; a marker without a reason is reported wherever it stands in a
+governed package.
+
+api/backend-error-boundary requires configured backend errors to be mapped to a package-owned error;
+this rule requires every error leaving an adapter to carry a go-retry outcome class. wrapcheck and
+unwrapped-error-format own wrapping syntax.
+
+Configured by [lint.policy] `classified-adapter-packages`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Constructors, exported functions named New or New followed by an upper-case letter that take no
+  context.Context, are not boundaries: their errors are configuration failures raised before any
+  call to the external party. A constructor with a context is checked.
+- Only exported methods of exported types are boundaries. A method of an unexported type reached
+  through an exported interface, such as a client returned as an interface by its constructor, is
+  not checked.
+- An error stored in a struct field and returned later, as in return c.lastErr, is reported even
+  when every assignment to the field is classified, because fields are not followed.
+- Calls through interfaces, function values and closures are not followed, so their errors need
+  outcome.Classify or the marker.
+- Only fmt.Errorf formats that are constant and use neither explicit argument indexes nor * widths
+  are interpreted; other wrapping counts as unclassified.
+- A variable is judged by all its assignments in the function, wherever they are, not by the path
+  that reaches the return. A variable whose address is taken, such as an errors.As target, a type
+  switch variable, and a variable of a concrete type, whose nil is a typed nil, are unclassified.
+- Policy rules use no analysis facts, so a call into another package, even a governed one, is
+  unclassified unless the callee belongs to the go-retry outcome package. Classify where the error
+  crosses into the package that returns it.
+- Test files and external test packages are never analyzed, like every policy rule.
+- Diagnostics offer no fixes.
+
+### Example: Classify the carrier failure where the adapter knows what happened
+
+**Incorrect**
+
+```go
+return fmt.Errorf("book shipment: status %d", response.StatusCode)
+```
+
+**Correct**
+
+```go
+return outcome.Classify(
+	fmt.Errorf("book shipment: status %d", response.StatusCode),
+	outcome.FromHTTPStatus(response.StatusCode),
+)
 ```
 
 ## resilience/idempotent-consumer
@@ -23004,6 +23348,8 @@ None.
 - Values are reported only when SSA proves every incoming value nil; values that may be nil are
   conservatively excluded.
 - Generated files and packages with type errors are excluded.
+- Variables captured by a function literal or a range-over-func loop body are not followed, so a
+  typed nil declared outside the literal or loop and returned inside it is not reported.
 
 ### Example: Return a nil error interface directly
 
@@ -24864,6 +25210,9 @@ None.
   package.
 - Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are
   not seen; list such entry points in roots.
+- Code with no SSA body, a cgo file or every file of a package whose cgo file initializes a package
+  variable, is read from its type information alone, so everything it names counts as reached and
+  used, even inside functions nothing reaches, along with every method of the named types it names.
 - The result holds for one GOOS, GOARCH, cgo, and build-tag selection, so code used only under
   another is reported unless analysis.targets lists it; a target matrix reports only what every
   target compiling the file reports, and a root is unmatched only when no target compiling its
@@ -26211,6 +26560,8 @@ None.
   checked.
 - Only a direct element store into the parameter and an append to the parameter are reported; copies
   made through other slices, helpers, or a reassigned parameter are not followed.
+- Captured variables are not followed, so a change to the buffer inside a function literal or a
+  range-over-func loop body in Write is not reported.
 
 ### Example: Copy before changing the data
 

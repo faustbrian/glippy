@@ -65,6 +65,7 @@ func (overwrittenErrorRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 	findings := make([]Finding, 0)
 	var runErr error
 	inspectOwnedFunction(
+		ctx.Function(),
 		ctx.Syntax(),
 		func(node ast.Node) {
 			if runErr != nil {
@@ -196,6 +197,7 @@ func overwrittenErrorExpressionValues(function *ssa.Function) map[ast.Expr]ssa.V
 func overwrittenErrorLastDefinitions(ctx *SSAContext) map[types.Object]token.Pos {
 	definitions := make(map[types.Object]token.Pos)
 	inspectOwnedFunction(
+		ctx.Function(),
 		ctx.Syntax(),
 		func(node ast.Node) {
 			var identifiers []*ast.Ident
@@ -270,6 +272,7 @@ func overwrittenErrorExplicitUses(
 ) map[ssa.Value]struct{} {
 	uses := make(map[ssa.Value]struct{})
 	inspectOwnedFunction(
+		ctx.Function(),
 		ctx.Syntax(),
 		func(node ast.Node) {
 			var lhs []ast.Expr
@@ -309,6 +312,7 @@ func overwrittenErrorSwitchUses(
 ) map[ssa.Value]struct{} {
 	uses := make(map[ssa.Value]struct{})
 	inspectOwnedFunction(
+		ctx.Function(),
 		ctx.Syntax(),
 		func(node ast.Node) {
 			switchStatement, ok := node.(*ast.SwitchStmt)
@@ -324,18 +328,49 @@ func overwrittenErrorSwitchUses(
 	return uses
 }
 
-func inspectOwnedFunction(root ast.Node, visit func(ast.Node)) {
-	ast.Inspect(
-		root,
-		func(node ast.Node) bool {
-			if node == nil {
-				return false
+// inspectOwnedFunction visits the syntax whose code SSA builds into function.
+// It skips nested function literals and the key, value and body of nested
+// range-over-func loops, which SSA builds as separate functions. When root is
+// the range statement of a yield function, it visits that loop's key, value
+// and body; the range expression belongs to the enclosing function.
+func inspectOwnedFunction(function *ssa.Function, root ast.Node, visit func(ast.Node)) {
+	yieldLoops := make(map[*ast.RangeStmt]struct{})
+	for _, anonymous := range function.AnonFuncs {
+		if loop, ok := anonymous.Syntax().(*ast.RangeStmt); ok {
+			yieldLoops[loop] = struct{}{}
+		}
+	}
+	var inspect func(ast.Node)
+	inspect = func(start ast.Node) {
+		ast.Inspect(
+			start,
+			func(node ast.Node) bool {
+				if node == nil {
+					return false
+				}
+				if literal, nested := node.(*ast.FuncLit);
+					nested && literal != root {
+					return false
+				}
+				if loop, nested := node.(*ast.RangeStmt); nested {
+					if _, yield := yieldLoops[loop]; yield {
+						visit(loop)
+						inspect(loop.X)
+						return false
+					}
+				}
+				visit(node)
+				return true
+			},
+		)
+	}
+	if loop, ok := root.(*ast.RangeStmt); ok {
+		for _, part := range []ast.Node{loop.Key, loop.Value, loop.Body} {
+			if part != nil {
+				inspect(part)
 			}
-			if function, nested := node.(*ast.FuncLit); nested && function != root {
-				return false
-			}
-			visit(node)
-			return true
-		},
-	)
+		}
+		return
+	}
+	inspect(root)
 }
