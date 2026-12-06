@@ -114,6 +114,7 @@ http-server-timeout	default=warn	presets=suspicious	tier=types	fixes=none
 http-status-literal	default=warn	presets=style	tier=types	fixes=safe
 http/client-timeout	default=warn	presets=policy	tier=types	fixes=none
 http/no-default-client	default=warn	presets=policy	tier=types	fixes=none
+idempotency-key-per-attempt	default=warn	presets=suspicious	tier=types	fixes=none
 identical-branches	default=warn	presets=suspicious,pedantic	tier=syntax	fixes=none
 identical-operands	default=warn	presets=suspicious	tier=types	fixes=none
 if-as-logical-operator	default=warn	presets=pedantic	tier=types	fixes=none
@@ -211,6 +212,7 @@ nil-error-wrap	default=warn	presets=suspicious	tier=ssa	fixes=none
 nil-function-comparison	default=warn	presets=correctness	tier=types	fixes=none
 nil-map-write	default=warn	presets=correctness	tier=types	fixes=none
 nilness	default=warn	presets=suspicious	tier=ssa	fixes=none
+non-idempotent-retry	default=warn	presets=restriction	tier=types	fixes=none
 non-octal-file-mode	default=warn	presets=suspicious	tier=types	fixes=suggestion
 non-slice-sort	default=warn	presets=correctness	tier=types	fixes=none
 non-strict-sort-comparator	default=warn	presets=suspicious	tier=types	fixes=none
@@ -273,6 +275,7 @@ resilience/idempotent-mutation	default=warn	presets=policy	tier=types	fixes=none
 resource-not-closed	default=warn	presets=suspicious	tier=control-flow	fixes=none
 resource-used-after-close	default=warn	presets=nursery	tier=control-flow	fixes=none
 retried-request-body-reused	default=warn	presets=suspicious	tier=types	fixes=none
+retry-on-client-error	default=warn	presets=restriction	tier=types	fixes=none
 retry-without-backoff	default=warn	presets=restriction	tier=types	fixes=none
 safety/no-mutable-global	default=warn	presets=policy	tier=types	fixes=none
 security/no-unsafe	default=warn	presets=policy	tier=types	fixes=none
