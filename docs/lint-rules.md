@@ -15689,14 +15689,17 @@ None.
 
 - Query, QueryContext, QueryRow, QueryRowContext, Exec, ExecContext, Prepare, and PrepareContext on
   database/sql DB, Tx, and Conn, Query, QueryRow, Exec, and Prepare on pgx v5 Conn and Tx and
-  pgxpool Pool, Conn, and Tx, and pgx Batch.Queue are recognized; wrappers and other libraries are
-  not.
+  pgxpool Pool, Conn, and Tx, and pgx Batch.Queue are recognized, and so is a method of any
+  interface or concrete type shaped like them: Exec, Query, or QueryRow taking (context.Context,
+  string, ...any) or (string, ...any), or ExecContext, QueryContext, or QueryRowContext taking
+  (context.Context, string, ...any), where the string parameter may be any type whose underlying
+  type is string. Methods of the Cassandra gocql drivers, whose CQL is not PostgreSQL, are not.
 - The query is followed through +, fmt.Sprintf, and a local variable assigned with =, :=, and += in
   the same function, in source order; strings.Builder, helper functions, and assignments in other
   functions are not followed. A Sprintf format with explicit argument indexes such as %[1]s or a *
   width is kept whole as one operand rather than split.
 - A value built into a variable that several queries in one function use is reported once, at the
-  first query.
+  first query that reports it, and an operand that one query reaches twice is reported once.
 - Operands that are not strings, %d and other numeric verbs, strconv results, pgx
   Identifier.Sanitize results, lib/pq QuoteLiteral and QuoteIdentifier results, strings.Repeat of a
   constant, and strings.Join with a constant separator of a local slice whose every element is

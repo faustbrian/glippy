@@ -27,9 +27,9 @@ func (sqlValueInterpolationRule) Metadata() Metadata {
 		"A string spliced into SQL text with + or fmt.Sprintf becomes part of the statement, so a value containing a quote can end the literal and add SQL of its own. Pass values as query parameters ($1 for pgx, ? or $1 for database/sql) instead. The rule reports a non-constant string operand only where the statement expects a value: inside a quoted SQL literal, or right after a comparison operator, LIKE, ILIKE, IN (, VALUES (, LIMIT, or OFFSET. Table, schema, and column names spliced into the text, which parameters cannot replace, are not reported. gosec reports string-built queries as G201 and G202.",
 		[]NodeKind{NodeCallExpr},
 		[]string{
-			"Query, QueryContext, QueryRow, QueryRowContext, Exec, ExecContext, Prepare, and PrepareContext on database/sql DB, Tx, and Conn, Query, QueryRow, Exec, and Prepare on pgx v5 Conn and Tx and pgxpool Pool, Conn, and Tx, and pgx Batch.Queue are recognized; wrappers and other libraries are not.",
+			"Query, QueryContext, QueryRow, QueryRowContext, Exec, ExecContext, Prepare, and PrepareContext on database/sql DB, Tx, and Conn, Query, QueryRow, Exec, and Prepare on pgx v5 Conn and Tx and pgxpool Pool, Conn, and Tx, and pgx Batch.Queue are recognized, and so is a method of any interface or concrete type shaped like them: Exec, Query, or QueryRow taking (context.Context, string, ...any) or (string, ...any), or ExecContext, QueryContext, or QueryRowContext taking (context.Context, string, ...any), where the string parameter may be any type whose underlying type is string. Methods of the Cassandra gocql drivers, whose CQL is not PostgreSQL, are not.",
 			"The query is followed through +, fmt.Sprintf, and a local variable assigned with =, :=, and += in the same function, in source order; strings.Builder, helper functions, and assignments in other functions are not followed. A Sprintf format with explicit argument indexes such as %[1]s or a * width is kept whole as one operand rather than split.",
-			"A value built into a variable that several queries in one function use is reported once, at the first query.",
+			"A value built into a variable that several queries in one function use is reported once, at the first query that reports it, and an operand that one query reaches twice is reported once.",
 			"Operands that are not strings, %d and other numeric verbs, strconv results, pgx Identifier.Sanitize results, lib/pq QuoteLiteral and QuoteIdentifier results, strings.Repeat of a constant, and strings.Join with a constant separator of a local slice whose every element is placeholder text, such as \"$\" + strconv.Itoa(i), are not reported. A string operand after = that names an identifier, as in SET search_path = schema, is reported.",
 			"Test files are not reported, because tests build DDL fixtures such as CREATE ROLE ... PASSWORD, which PostgreSQL does not accept as parameters.",
 			"Generated files and packages with type errors are excluded.",
@@ -62,22 +62,9 @@ func (sqlValueInterpolationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 		body: enclosingFunctionBody(ctx.Syntax(), call),
 		call: call,
 	}
-	fragments := builder.fragments(query, 0, nil)
 	findings := make([]Finding, 0)
-	var text strings.Builder
-	for _, fragment := range fragments {
-		if fragment.hole == nil {
-			text.WriteString(fragment.text)
-			continue
-		}
-		if builder.safeHole(fragment) ||
-			!sqlValuePosition(text.String()) ||
-			builder.reportedEarlier(fragment.hole) {
-			text.WriteString("x")
-			continue
-		}
-		text.WriteString("x")
-		range_, err := ctx.Range(fragment.hole)
+	for _, hole := range builder.reportedHoles(query) {
+		range_, err := ctx.Range(hole)
 		if err != nil {
 			return nil, err
 		}
@@ -408,7 +395,8 @@ func sqlValuePosition(prefix string) bool {
 	significant := make([]sqlscan.Token, 0, len(tokens))
 	for _, token := range tokens {
 		if token.Unterminated {
-			return token.Kind == sqlscan.TokenString || token.Kind == sqlscan.TokenDollarString
+			return token.Kind == sqlscan.TokenString ||
+				token.Kind == sqlscan.TokenDollarString
 		}
 		if !token.Comment() {
 			significant = append(significant, token)
@@ -536,9 +524,33 @@ func sqlCalleeIdentifier(expression ast.Expr) *ast.Ident {
 	return identifier
 }
 
+// reportedHoles returns the operands of query this call reports: each
+// unsafe operand in a value position, once, unless an earlier query call in
+// the same function already reports it.
+func (b sqlFragmentBuilder) reportedHoles(query ast.Expr) []ast.Expr {
+	holes := make([]ast.Expr, 0)
+	seen := map[ast.Expr]bool{}
+	var text strings.Builder
+	for _, fragment := range b.fragments(query, 0, nil) {
+		if fragment.hole == nil {
+			text.WriteString(fragment.text)
+			continue
+		}
+		unsafe := !b.safeHole(fragment) && sqlValuePosition(text.String())
+		text.WriteString("x")
+		if !unsafe || seen[fragment.hole] || b.reportedEarlier(fragment.hole) {
+			continue
+		}
+		seen[fragment.hole] = true
+		holes = append(holes, fragment.hole)
+	}
+	return holes
+}
+
 // reportedEarlier reports whether a hole outside the current call, built
-// into a variable, is also reached by an earlier query call in the same
-// function, which reports it instead.
+// into a variable, is reported by an earlier query call in the same
+// function. An earlier call that reaches the hole where it is not a value
+// does not count.
 func (b sqlFragmentBuilder) reportedEarlier(hole ast.Expr) bool {
 	if b.body == nil || hole.Pos() >= b.call.Pos() && hole.End() <= b.call.End() {
 		return false
@@ -556,8 +568,8 @@ func (b sqlFragmentBuilder) reportedEarlier(hole ast.Expr) bool {
 				return true
 			}
 			earlier := sqlFragmentBuilder{info: b.info, body: b.body, call: call}
-			for _, fragment := range earlier.fragments(query, 0, nil) {
-				if fragment.hole == hole {
+			for _, reported := range earlier.reportedHoles(query) {
+				if reported == hole {
 					found = true
 				}
 			}

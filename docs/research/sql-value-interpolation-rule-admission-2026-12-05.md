@@ -66,7 +66,8 @@ that is a function parameter; SQL built in a function that does not run it;
 placeholder lists built with `strings.Repeat("?,", n)` or with
 `strings.Join` of a local slice of `"$" + strconv.Itoa(i)` or
 `fmt.Sprintf("$%d", i)` elements; and test files. A value built into one
-variable and run by two queries is reported once, at the first query, and
+variable and run by two queries is reported once, at the first query that
+reports it, an operand one query reaches twice is reported once, and
 an eleven-operand `+` chain keeps its quote state. The scanner review added
 near misses for an apostrophe in a comment, a quoted identifier holding an
 apostrophe, an escape string and a dollar-quoted constant before an
@@ -91,8 +92,10 @@ directly and 588 through wrappers and interfaces. The first version saw
 only the direct ones. By how the SQL is built, 418 are concatenations or
 `fmt.Sprintf` calls, more than the 373 that the earlier text search
 found, 307 are variables built earlier, and 128 are other expressions such
-as helper calls. The earlier text search and this count use different
-methods, so the two numbers are not matched site by site.
+as helper calls. The earlier text search did not keep its list of sites,
+so the recognized share of those 373 cannot be computed site by site; the
+census above counts the same kind of site, query calls with built SQL
+outside tests, directly from the recognized calls.
 
 A read-only run over the 10 application modules in the monorepo and the 256
 golib modules, nested modules included, reported five findings before the
