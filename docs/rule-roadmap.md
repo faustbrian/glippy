@@ -599,6 +599,11 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
 | DEVELOP-6622 | `check-then-insert-race` | restriction | admitted, see [record](research/check-then-insert-race-rule-admission-2026-12-05.md) |
+| DEVELOP-6614 | `duration-times-duration` | suspicious | admitted, see [record](research/duration-times-duration-rule-admission-2026-12-05.md) |
+| DEVELOP-6614 | `unix-time-unit-mismatch` | suspicious | admitted, see [record](research/unix-time-unit-mismatch-rule-admission-2026-12-05.md) |
+| DEVELOP-6614 | `missing-tzdata` | restriction | admitted, see [record](research/missing-tzdata-rule-admission-2026-12-05.md) |
+| DEVELOP-6628 | `unescaped-url-segment` | restriction | admitted, see [record](research/unescaped-url-segment-rule-admission-2026-12-05.md) |
+| DEVELOP-6602 | `network-call-in-transaction` | performance | admitted, see [record](research/network-call-in-transaction-rule-admission-2026-12-05.md) |
 | DEVELOP-6621 | `errgroup-parent-context` | suspicious | admitted, see [record](research/errgroup-parent-context-rule-admission-2026-12-05.md) |
 | DEVELOP-6621 | `copied-buffer` | suspicious | admitted, see [record](research/copied-buffer-rule-admission-2026-12-05.md) |
 | DEVELOP-6616 | `shared-append-base` | suspicious | admitted, see [record](research/shared-append-base-rule-admission-2026-12-05.md) |
@@ -623,9 +628,19 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6609 | tls-insecure-skip-verify | suspicious | admitted, see [record](research/tls-insecure-skip-verify-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | world-writable-chmod | suspicious | admitted, see [record](research/world-writable-chmod-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | permissive-file-mode | restriction | admitted, see [record](research/permissive-file-mode-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | path-traversal | suspicious | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | path-traversal-flow | restriction | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-hash | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-hmac | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-signature-hash | suspicious | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | unsafe-template-conversion | restriction | admitted, see [record](research/unsafe-template-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | request-template-conversion | suspicious | admitted, see [record](research/unsafe-template-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | text-template-response | suspicious | admitted, see [record](research/unsafe-template-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | dynamic-regexp | suspicious | admitted, see [record](research/dynamic-regexp-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | request-context-in-goroutine | suspicious | admitted, see [record](research/request-context-in-goroutine-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | retried-request-body-reused | suspicious | admitted, see [record](research/retried-request-body-reused-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | debug-endpoint-import | restriction | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | debug-endpoint-exposed | suspicious | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
 | DEVELOP-6604 | `time-equality` | restriction | admitted, see [record](research/time-equality-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `time-key-or-struct-equality` | restriction | admitted, see [record](research/time-key-or-struct-equality-rule-admission-2026-12-05.md) |
 | DEVELOP-6601 | `grow-only-package-state` | restriction | admitted, see [record](research/grow-only-package-state-rule-admission-2026-12-05.md) |
@@ -635,14 +650,32 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6604 | wall-clock reads in domain code | policy | rejected, covered by an `api/forbidden-call` recipe, see [record](research/wall-clock-in-domain-rule-admission-2026-12-05.md) |
 | DEVELOP-6622 | `unchecked-rows-error` (pgx v5 rows) | suspicious | admitted, see [record](research/unchecked-rows-error-pgx-rule-admission-2026-12-05.md) |
 | DEVELOP-6622 | `sql-transaction-not-completed` (pgx v5 transactions) | correctness | admitted, see [record](research/sql-transaction-not-completed-pgx-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `database-pool-per-request` | suspicious | admitted, see [record](research/database-pool-per-request-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `database-pool-per-call` | restriction | admitted, see [record](research/database-pool-per-call-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `pgx-listen-on-pool` | correctness | admitted, see [record](research/pgx-listen-on-pool-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `pgtype-null-unchecked` | restriction | admitted, see [record](research/pgtype-null-unchecked-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `pgx-rows-not-closed` | correctness | admitted, see [record](research/pgx-rows-not-closed-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `pgx-conn-not-released` | correctness | admitted, see [record](research/pgx-conn-not-released-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `statement-outside-transaction` | suspicious | admitted, see [record](research/statement-outside-transaction-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `database-pool-cap-unset` | restriction | admitted, see [record](research/database-pool-cap-unset-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `json-number-precision-loss` | nursery | admitted, see [record](research/json-number-precision-loss-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `promoted-json-marshaler` | suspicious | admitted, see [record](research/promoted-json-marshaler-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `ineffective-array-omitempty` | suspicious | admitted, see [record](research/ineffective-array-omitempty-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `select-star-by-position` | suspicious | admitted, see [record](research/select-star-by-position-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `offset-paging` | restriction | admitted, see [record](research/offset-paging-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `distinct-on-without-order-by` | suspicious | admitted, see [record](research/distinct-on-without-order-by-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `unordered-aggregate` | restriction | admitted, see [record](research/unordered-aggregate-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `window-without-order` | suspicious | admitted, see [record](research/window-without-order-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `unordered-row-numbering` | restriction | admitted, see [record](research/unordered-row-numbering-rule-admission-2026-12-06.md) |
+| DEVELOP-6629 | `unscoped-delete-update` | suspicious | admitted, see [record](research/unscoped-delete-update-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `always-true-filter` | suspicious | admitted, see [record](research/always-true-filter-rule-admission-2026-12-05.md) |
 | DEVELOP-6606 | `unwrapped-error-format` | restriction | admitted, see [record](research/unwrapped-error-format-rule-admission-2026-12-05.md) |
 | DEVELOP-6606 | `unwrapped-error-cause` | restriction | admitted, see [record](research/unwrapped-error-cause-rule-admission-2026-12-05.md) |
 | DEVELOP-6606 | `dropped-context-cancellation` | restriction | admitted, see [record](research/dropped-context-cancellation-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](research/sentinel-error-comparison-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 
