@@ -112,25 +112,26 @@ suppression, a check the rule recognizes, or a wider type.
 ## Frequency And Classification
 
 A read-only run over the 10 application modules under the monorepo's
-`apps` and the 92 golib `go-*` modules reported 1,810 findings: 1,076 in
-production code at 1,014 sites, 357 of them in the applications, and 734
+`apps` and the 92 golib `go-*` modules reported 1,808 findings: 1,074 in
+production code at 1,012 sites, 357 of them in the applications, and 734
 in tests. The most common pairs are `int` to `uint32` (155), `uint32` to
 `int` (148), `int` to `uint64` (131), `int64` to `uint64` (94), `int64` to
 `int` (73) and `uint64` to `int` (68). Treating `int` as possibly 32 bits
 wide adds the `uint32` and `int64` to `int` findings; following `ParseInt`
-and `ParseUint` bit sizes, repeated field reads and checks on a widened
-copy removed findings an earlier draft reported.
+and `ParseUint` bit sizes, including `strconv.IntSize`, repeated field
+reads and checks on a widened copy removed findings an earlier draft
+reported.
 
 Each production site falls into exactly one group, assigned by its source
 line in this order:
 
 | Group | Sites | What the sites do |
 | --- | --- | --- |
-| Reviewed for gosec | 75 | carry a `//nolint:gosec` or `// #nosec G115` comment from a past gosec run |
+| Reviewed for gosec | 74 | carry a `//nolint:gosec` or `// #nosec G115` comment from a past gosec run |
 | Lengths | 208 | convert `len` or `cap`, or compare with one, for a wire format, a length prefix or a limit |
 | Bit manipulation | 69 | shifts, masks, remainders and byte or rune extraction in encoders and hashes |
 | Time | 47 | move durations and Unix times between signed and unsigned nanoseconds |
-| Platform width | 215 | convert a fixed-width value to `int` or `uint`, which wraps only on a 32-bit target |
+| Platform width | 214 | convert a fixed-width value to `int` or `uint`, which wraps only on a 32-bit target |
 | Domain counters | 306 | counters, positions, versions, fencing tokens, limits and sizes between signed columns and unsigned domain types |
 | Other | 94 | everything else, such as HTTP status codes and decimal exponents |
 

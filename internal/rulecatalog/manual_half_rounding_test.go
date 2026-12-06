@@ -75,6 +75,10 @@ func more(r reading, n int, ok bool) (int, int, int) {
 	return 0, 0, 0
 }
 
+func indexed(amount float64, fs []func(float64) float64) int {
+	return int(fs[0](amount) + 0.5) //@ diag a call through an index is not a known non-negative function
+}
+
 func unsigned(count uint) int {
 	return int(float64(count) - 0.5) //@ diag subtraction from a non-negative value
 }

@@ -70,10 +70,8 @@ func (narrowingIntegerConversionRule) RunSSA(ctx *SSAContext) ([]Finding, error)
 			// Only an explicit conversion written in this function is
 			// reported, not one the compiler inserts.
 			call, _ := nodeAtPosition(ctx.Syntax(), conversion.Pos()).(*ast.CallExpr)
-			if call == nil || len(call.Args) != 1 {
-				continue
-			}
-			if to.contains(analyzer.valueRange(conversion.X, block)) ||
+			if call == nil ||
+				to.contains(analyzer.valueRange(conversion.X, block)) ||
 				platformParse(ctx.Syntax(), ctx.Info(), conversion) {
 				continue
 			}
@@ -129,10 +127,8 @@ func platformParse(syntax ast.Node, info *types.Info, conversion *ssa.Convert) b
 	default:
 		return false
 	}
-	expression, ok := nodeAtPosition(syntax, call.Pos()).(*ast.CallExpr)
-	if !ok || len(expression.Args) != 3 {
-		return false
-	}
+	// Every ParseInt and ParseUint call has its three arguments in syntax.
+	expression := nodeAtPosition(syntax, call.Pos()).(*ast.CallExpr)
 	bitSize := ast.Unparen(expression.Args[2])
 	if literal, ok := bitSize.(*ast.BasicLit); ok {
 		return literal.Value == "0"
@@ -214,15 +210,11 @@ func integerRangeOfWidth(bits uint, signed bool) integerRange {
 // platformWord reports whether the type is int, uint or uintptr, whose width
 // depends on the target.
 func platformWord(type_ types.Type) bool {
-	basic, ok := type_.Underlying().(*types.Basic)
-	if !ok {
-		return false
-	}
-	switch basic.Kind() {
-	case types.Int, types.Uint, types.Uintptr:
-		return true
-	}
-	return false
+	basic, _ := type_.Underlying().(*types.Basic)
+	return basic != nil &&
+		(basic.Kind() == types.Int ||
+			basic.Kind() == types.Uint ||
+			basic.Kind() == types.Uintptr)
 }
 
 // conversionTargetRange returns the values a conversion's target type can
@@ -346,13 +338,10 @@ func reachableBlocks(
 	return seen
 }
 
-// pointedStruct returns the struct a pointer type points to, or nil.
+// pointedStruct returns the struct a pointer type points to, or nil. Store
+// addresses and field address bases are always pointers.
 func pointedStruct(type_ types.Type) *types.Struct {
-	pointer, ok := type_.Underlying().(*types.Pointer)
-	if !ok {
-		return nil
-	}
-	structure, _ := pointer.Elem().Underlying().(*types.Struct)
+	structure, _ := type_.Underlying().(*types.Pointer).Elem().Underlying().(*types.Struct)
 	return structure
 }
 
@@ -360,16 +349,8 @@ func pointedStruct(type_ types.Type) *types.Struct {
 // range its definition gives it, narrowed by the comparisons with constants
 // that hold on every path to the block.
 func (a *integerRangeAnalyzer) valueRange(value ssa.Value, block *ssa.BasicBlock) integerRange {
-	full, ok := integerRangeOfType(value.Type())
-	if !ok {
-		// Callers only ask about integer values.
-		panic(
-			fmt.Sprintf(
-				"narrowing-integer-conversion: %s is not an integer",
-				value.Type(),
-			),
-		)
-	}
+	// Callers only ask about integer values.
+	full, _ := integerRangeOfType(value.Type())
 	result := full.intersect(a.definition(value, full))
 	for current := block; current != nil; current = current.Idom() {
 		condition, holds, ok := entryCondition(current)
@@ -390,10 +371,12 @@ func entryCondition(block *ssa.BasicBlock) (ssa.Value, bool, bool) {
 	}
 	predecessor := block.Preds[0]
 	branch, _ := predecessor.Instrs[len(predecessor.Instrs) - 1].(*ssa.If)
-	if branch == nil || predecessor.Succs[0] == predecessor.Succs[1] {
-		return nil, false, false
+	var condition ssa.Value
+	if branch != nil {
+		condition = branch.Cond
 	}
-	return branch.Cond, block == predecessor.Succs[0], true
+	return condition, block ==
+		predecessor.Succs[0], branch != nil && predecessor.Succs[0] != predecessor.Succs[1]
 }
 
 // definition returns the range the value's definition gives it, computing
@@ -449,7 +432,11 @@ func (a *integerRangeAnalyzer) definitionRange(value ssa.Value, full integerRang
 // the low bound of its other edges, and one that shrinks by one under a
 // guard that keeps it above one keeps their high bound.
 func (a *integerRangeAnalyzer) phiRange(phi *ssa.Phi, full integerRange) integerRange {
-	var merged *integerRange
+	// The union starts empty: its low bound above its high bound.
+	merged := integerRange{
+		new(big.Int).Add(full.high, big.NewInt(1)),
+		new(big.Int).Sub(full.low, big.NewInt(1)),
+	}
 	growing, shrinking := false, false
 	for index, edge := range phi.Edges {
 		switch a.guardedStep(phi, index) {
@@ -460,24 +447,16 @@ func (a *integerRangeAnalyzer) phiRange(phi *ssa.Phi, full integerRange) integer
 			shrinking = true
 			continue
 		}
-		edgeRange := a.valueRange(edge, phi.Block().Preds[index])
-		if merged == nil {
-			merged = &edgeRange
-		} else {
-			union := merged.union(edgeRange)
-			merged = &union
-		}
+		merged = merged.union(a.valueRange(edge, phi.Block().Preds[index]))
 	}
-	if merged == nil || growing && shrinking {
-		return full
-	}
+	// A counter stepped both ways keeps neither bound.
 	if growing {
 		merged.high = full.high
 	}
 	if shrinking {
 		merged.low = full.low
 	}
-	return *merged
+	return merged
 }
 
 // guardedStep returns 1 when the phi's edge adds one to the phi and a

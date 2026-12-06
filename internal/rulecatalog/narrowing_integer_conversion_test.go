@@ -1,11 +1,19 @@
 package rulecatalog_test
 
 import (
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"reflect"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
+	"github.com/faustbrian/glippy/internal/source"
+	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/ssa/ssautil"
 )
 
 func TestNarrowingIntegerConversionReportsUncheckedConversions(t *testing.T) {
@@ -216,6 +224,62 @@ func pointerStore() int8 {
 	p := &n
 	*p = 1
 	return int8(*p) //@ diag a load through a plain pointer is not followed
+}
+
+func mapped(values map[string]int64, key string) int {
+	value, _ := values[key]
+	return int(value) //@ diag a map value has its type's range
+}
+
+func tupleToInt() int {
+	value, _ := pair64()
+	return int(value) //@ diag only strconv parses can fit int
+}
+
+func unsignedToInt(text string) int {
+	value, _ := strconv.ParseUint(text, 10, strconv.IntSize)
+	return int(value) //@ diag a uint parse can exceed int
+}
+
+func variableSizeToInt(text string, bits int) int {
+	value, _ := strconv.ParseInt(text, 10, bits)
+	return int(value) //@ diag the bit size is a variable
+}
+
+func multiplied(n int64) int8 {
+	return int8(n * 2) //@ diag multiplication has its type's range
+}
+
+func negated(n int64) int8 {
+	if -n < 0 || -n > 9 {
+		return 0
+	}
+	return int8(-n) //@ diag two negations are two values
+}
+
+func dereferenced(p *int64) int8 {
+	if *p < 0 || *p > 9 {
+		return 0
+	}
+	return int8(*p) //@ diag a load through a plain pointer is not followed
+}
+
+type twoFields struct{ a, b int64 }
+
+func otherField(q *twoFields) int8 {
+	if q.a < 0 || q.a > 9 {
+		return 0
+	}
+	return int8(q.b) //@ diag the check is on another field
+}
+
+type callPoint struct{ x int64 }
+
+func fieldOfCall(get func() callPoint) int8 {
+	if get().x < 0 || get().x > 9 {
+		return 0
+	}
+	return int8(get().x) //@ diag each call returns a new value
 }
 
 func closure(n int64) func() int32 {
@@ -571,6 +635,25 @@ func structValue(p point) int16 {
 	return int16(p.x)
 }
 
+func jumped(n int64) int8 {
+	if n < 0 || n > 9 {
+		return 0
+	}
+	goto done
+done:
+	return int8(n)
+}
+
+func flagged(flag bool) {
+	for i := 0; i < 10 && flag; i++ {
+		_ = int8(i)
+	}
+}
+
+func shiftCount(x int64, s int) int64 {
+	return x << s
+}
+
 func floats(f float64) (int32, float32) {
 	return int32(f), float32(f)
 }
@@ -610,5 +693,85 @@ func TestNarrowingIntegerConversionMetadata(t *testing.T) {
 		metadata.Presets[0] != rules.PresetRestriction ||
 		len(metadata.Examples) != 1 {
 		t.Fatalf("narrowing-integer-conversion metadata = %#v", metadata)
+	}
+}
+
+func TestNarrowingRulesReportRangeFailures(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\nfunc run(n int64, f float64) (int32, int) {\n\treturn int32(n), int(f + 0.5)\n}\n"
+	fileSet := token.NewFileSet()
+	syntax, err := parser.ParseFile(fileSet, "sample.go", input, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ssaPackage, info, err := ssautil.BuildPackage(
+		&types.Config{Importer: importer.Default()},
+		fileSet,
+		types.NewPackage("example.com/sample", "sample"),
+		[]*ast.File{syntax},
+		ssa.SanityCheckFunctions,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The source file has another path than the parsed positions, so no
+	// node maps to it.
+	foreign, err := source.Load("foreign.go", []byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	typesContext := rules.NewTypesContext(
+		foreign,
+		syntax,
+		fileSet,
+		"example.com/sample",
+		ssaPackage.Pkg,
+		info,
+		false,
+		rules.OptionSet{},
+		nil,
+	)
+	function := ssaPackage.Func("run")
+	ssaContext := rules.NewSSAContext(
+		typesContext,
+		ssaPackage.Prog,
+		ssaPackage,
+		function,
+		function.Syntax(),
+		nil,
+	)
+	findings, err := rules.NewNarrowingIntegerConversionRule().(rules.SSARule).RunSSA(
+		ssaContext,
+	)
+	if err == nil || findings != nil {
+		t.Fatalf("narrowing-integer-conversion RunSSA = %#v, %v", findings, err)
+	}
+	failures := 0
+	ast.Inspect(
+		syntax,
+		func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			found, runErr := rules.NewManualHalfRoundingRule().(rules.TypesRule).RunTypes(
+				typesContext,
+				call,
+			)
+			if runErr != nil {
+				failures++
+				if found != nil {
+					t.Fatalf(
+						"manual-half-rounding findings with error = %#v",
+						found,
+					)
+				}
+			}
+			return true
+		},
+	)
+	if failures != 1 {
+		t.Fatalf("manual-half-rounding range failures = %d", failures)
 	}
 }

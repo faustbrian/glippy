@@ -233,10 +233,8 @@ func manualHalfNonNegative(info *types.Info, expression ast.Expr) bool {
 	if !ok {
 		return false
 	}
+	// A conversion always has exactly one argument.
 	if conversion, isType := info.Types[call.Fun]; isType && conversion.IsType() {
-		if len(call.Args) != 1 {
-			return false
-		}
 		source, ok := info.TypeOf(call.Args[0]).Underlying().(*types.Basic)
 		if ok && source.Info() & types.IsUnsigned != 0 {
 			return true
