@@ -1012,7 +1012,8 @@ func run(client *http.Client, endpoint string) {
 	request, _ := http.NewRequest(http.MethodPost, endpoint, nil)
 	for {
 		request.Header.Set("Idempotency-Key", strconv.Itoa(rand.Int()))
-		if _, err := client.Do(request); err == nil {
+		if response, err := client.Do(request); err == nil {
+			_ = response
 			return
 		}
 	}
@@ -1033,6 +1034,15 @@ func run(client *http.Client, endpoint string) {
 			{rules.NewRetryWithoutBackoffRule(), plain},
 			{rules.NewNonIdempotentRetryRule(), keyless},
 			{rules.NewIdempotencyKeyPerAttemptRule(), keyed},
+			{
+				rules.NewRetryOnClientErrorRule(),
+				strings.Replace(
+					keyless,
+					"err == nil",
+					"err == nil && response.StatusCode < 400",
+					1,
+				),
+			},
 		} {
 		typed := test.rule.(rules.TypesRule)
 		if findings, err := typed.RunTypes(nil, nil); err == nil || findings != nil {
