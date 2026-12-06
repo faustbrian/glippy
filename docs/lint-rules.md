@@ -52,6 +52,8 @@ the documented compatibility policy.
 - [database-call-without-context](#database-call-without-context)
 - [database-call-without-context-variant](#database-call-without-context-variant)
 - [database-pool-cap-unset](#database-pool-cap-unset)
+- [database-pool-per-call](#database-pool-per-call)
+- [database-pool-per-request](#database-pool-per-request)
 - [date-format-in-server-zone](#date-format-in-server-zone)
 - [debug-endpoint-exposed](#debug-endpoint-exposed)
 - [debug-endpoint-import](#debug-endpoint-import)
@@ -69,6 +71,7 @@ the documented compatibility policy.
 - [direct-panic](#direct-panic)
 - [discarded-error](#discarded-error)
 - [discarded-pure-result](#discarded-pure-result)
+- [distinct-on-without-order-by](#distinct-on-without-order-by)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [double-negation](#double-negation)
 - [dropped-context-cancellation](#dropped-context-cancellation)
@@ -76,6 +79,7 @@ the documented compatibility policy.
 - [duplicate-condition](#duplicate-condition)
 - [duplicate-cutset-character](#duplicate-cutset-character)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
+- [duration-times-duration](#duration-times-duration)
 - [duration-unit-suffix](#duration-unit-suffix)
 - [dynamic-regexp](#dynamic-regexp)
 - [elaborate-sleep](#elaborate-sleep)
@@ -325,10 +329,13 @@ the documented compatibility policy.
 - [unchecked-writer-error](#unchecked-writer-error)
 - [undocumented-must-call](#undocumented-must-call)
 - [unescaped-url-segment](#unescaped-url-segment)
+- [unix-time-unit-mismatch](#unix-time-unit-mismatch)
 - [unlock-without-lock](#unlock-without-lock)
 - [unnecessary-conversion](#unnecessary-conversion)
 - [unnecessary-format](#unnecessary-format)
 - [unnecessary-sprintf](#unnecessary-sprintf)
+- [unordered-aggregate](#unordered-aggregate)
+- [unordered-row-numbering](#unordered-row-numbering)
 - [unreachable-code](#unreachable-code)
 - [unreachable-from-main](#unreachable-from-main)
 - [unreachable-type-case](#unreachable-type-case)
@@ -346,6 +353,7 @@ the documented compatibility policy.
 - [weak-hash](#weak-hash)
 - [weak-hmac](#weak-hmac)
 - [weak-signature-hash](#weak-signature-hash)
+- [window-without-order](#window-without-order)
 - [world-writable-chmod](#world-writable-chmod)
 - [write-only-state](#write-only-state)
 - [writer-modifies-buffer](#writer-modifies-buffer)
@@ -2886,6 +2894,151 @@ config.MaxConns = maxConns
 return pgxpool.NewWithConfig(ctx, config)
 ```
 
+## database-pool-per-call
+
+detects functions that open and close a database pool or connection within one call
+
+A function other than main and init that opens a database pool or dedicated connection, with
+sql.Open, sql.OpenDB, pgx's stdlib.OpenDB, sqlx's Open and Connect, pgxpool's New and NewWithConfig,
+or pgx.Connect and pgx.ConnectConfig, and closes it before returning creates one per call. When such
+a function runs per request or per job, every call pays the connection handshake and the process can
+exceed the server's connection limit. This opt-in rule reports such constructors whose result is a
+local variable the same function closes and does not let escape. sqlx.NewDb wraps a pool the caller
+already opened and is never reported. One-shot commands that open a pool for their single run are
+correct and report too, which is why the rule is opt-in.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The result must be assigned to a variable declared in the function that the same function closes,
+  directly or with defer; a pool closed by a helper or a cleanup function is not followed.
+- A result that escapes is not reported: one that is returned or is a named result, stored into a
+  field, map, slice, composite literal, channel or any other variable, passed to a goroutine, passed
+  to a call that may keep it, or captured by a function literal that is returned or stored, since
+  the caller then owns it.
+- A call keeps the pool unless its parameter summary proves a plain borrow, a later unconditional
+  top-level Close with no return, break, continue or goto in between ends the pool anyway, or the
+  function defers the pool's Close; calls through interfaces, function values and library functions
+  without a summary, such as atomic.Pointer.Store or append, count as keeping it.
+- main.main, init functions and test files are excluded; command handlers that open a pool once per
+  invocation are reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Accept the shared pool instead of opening one
+
+**Incorrect**
+
+```go
+func count(ctx context.Context, dsn string) (int, error) {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil { return 0, err }
+	defer pool.Close()
+	return countWith(ctx, pool)
+}
+```
+
+**Correct**
+
+```go
+func count(ctx context.Context, pool *pgxpool.Pool) (int, error) {
+	return countWith(ctx, pool)
+}
+```
+
+## database-pool-per-request
+
+detects database pools opened inside loops or HTTP handlers
+
+sql.Open, sql.OpenDB, pgx's stdlib.OpenDB, sqlx's Open and Connect, and pgxpool's New and
+NewWithConfig each create a connection pool that opens new server connections and runs background
+maintenance. Creating one for every HTTP request, or opening and closing one on every loop
+iteration, multiplies connections by the request or iteration rate, pays a TCP, TLS and
+authentication handshake each time, and under load takes the database server past its connection
+limit. A pool belongs to the process: open it once at startup and share it. This rule reports a pool
+constructor called in a function or function literal that takes an http.ResponseWriter and an
+*http.Request, including literals nested in such a handler, and a pool constructor in a loop body
+whose result is a variable declared in that loop body, closed or discarded there and kept nowhere
+else, when no constructor argument depends on a variable the loop declares or assigns or contains a
+call other than a conversion, len or cap. sqlx.NewDb wraps a pool the caller already opened and is
+never reported. Lazy initialization inside a handler, a result that the handler keeps by storing it
+in a field, package variable or another variable, handing it to a goroutine or to a call that may
+keep it, or a literal passed to sync.Once.Do, OnceFunc, OnceValue or OnceValues, is not reported.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Handlers are recognized by their (http.ResponseWriter, *http.Request) parameters; message and RPC
+  handlers with other signatures, and constructors reached through helpers, are not followed.
+- A loop is reported only when the pool is opened and closed or discarded inside the same loop body,
+  does not escape it, and has arguments that do not change between iterations; pools opened per
+  tenant, per DSN, from an argument that calls a function, or in a retry loop that returns or keeps
+  the first success are not reported.
+- A handler that keeps the pool for later requests through a helper whose parameter summary shows a
+  plain borrow is still reported.
+- Dedicated connections from pgx.Connect and pgx.ConnectConfig are not reported, because a
+  per-subscriber LISTEN connection is deliberate.
+- An embedded database/sql driver such as SQLite opens files rather than network connections, so a
+  pool per request is cheaper there; such calls still report.
+- Generated files and packages with type errors are excluded.
+
+### Example: Share the pool opened at startup
+
+**Incorrect**
+
+```go
+func handle(w http.ResponseWriter, r *http.Request) {
+	pool, err := pgxpool.New(r.Context(), dsn)
+	if err != nil { return }
+	defer pool.Close()
+}
+```
+
+**Correct**
+
+```go
+func (s *server) handle(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.pool.Query(r.Context(), query)
+}
+```
+
 ## date-format-in-server-zone
 
 detects date-only formatting of a time not converted to a business location
@@ -3866,6 +4019,71 @@ strings.TrimSpace(name)
 name = strings.TrimSpace(name)
 ```
 
+## distinct-on-without-order-by
+
+detects constant SQL DISTINCT ON whose ORDER BY does not choose the kept row
+
+SELECT DISTINCT ON (expressions) keeps the first row of each group, and PostgreSQL documents that
+the first row is unpredictable unless ORDER BY sorts each group so the desired row comes first. That
+takes an ORDER BY that starts with the DISTINCT ON expressions and continues with more terms. The
+rule reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers
+with the same method shape, and in sqlc-generated query constants, and reports DISTINCT ON at a
+query level without ORDER BY, or whose ORDER BY has no term beyond the DISTINCT ON expressions. The
+ORDER BY of a parenthesized shell around the query counts, as in (SELECT DISTINCT ON (a) a, b FROM
+t) ORDER BY a, b, while the ORDER BY of a UNION, INTERSECT, or EXCEPT orders the combined rows and
+does not count for an unparenthesized branch. A SELECT list made only of the DISTINCT ON expressions
+is not reported, since any kept row gives the same output.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names
+  and parameter shapes, and sqlc-generated query constants.
+- Extra ORDER BY terms are trusted to break ties; an extra term that is not unique within a group is
+  not reported.
+- An ORDER BY whose leading terms differ from the DISTINCT ON expressions fails in PostgreSQL itself
+  and is not checked here.
+- A SELECT list whose items, without their AS aliases, are all literals or written as DISTINCT ON
+  expressions is not reported, because every row of a group projects the same values; an integer
+  DISTINCT ON expression stands for the SELECT item at that position. An item that only computes the
+  same value, such as a + 0, is not recognised.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Say which row each group keeps
+
+**Incorrect**
+
+```go
+rows, err := pool.Query(ctx, "SELECT DISTINCT ON (customer_id) customer_id, id FROM orders ORDER BY customer_id")
+```
+
+**Correct**
+
+```go
+rows, err := pool.Query(ctx, "SELECT DISTINCT ON (customer_id) customer_id, id FROM orders ORDER BY customer_id, created_at DESC, id DESC")
+```
+
 ## domain/typed-identifier
 
 Identifiers declared as bare strings or integers are interchangeable, so a swapped shipment and order ID compiles and becomes a data bug.
@@ -4302,6 +4520,65 @@ func find() error { return errors.New("not found") }
 var ErrNotFound = errors.New("not found")
 
 func find() error { return ErrNotFound }
+```
+
+## duration-times-duration
+
+detects a time.Duration multiplied by another time.Duration
+
+Multiplying two time.Duration values compiles, because both operands have the same type, but
+multiplies their units as well: a timeout already read as 30 * time.Second and multiplied by
+time.Second again is 30 billion seconds, so the timer or deadline never fires. One operand of a
+duration product should be a count: an untyped constant, a value of an integer type, or a
+time.Duration conversion of one. This is the durationcheck linter's check.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An operand is a count when every identifier and selector in it has a non-duration type, as an
+  untyped constant or an integer variable has; when it is a time.Duration conversion of a count,
+  though not of a duration; when it is a constant below one microsecond; when it is a quotient whose
+  divisor is a duration, as in (d + time.Second - 1) / time.Second; or when it is a variable or
+  field, not a constant, whose name gives the unit it is multiplied by, as in milliseconds *
+  time.Millisecond or cfg.TimeoutSeconds * time.Second. The last two name words decide when they
+  name any unit, else the last word, so waitMilliSeconds * time.Second is reported; a unit word
+  after per is a rate, a unit word after micro or nano is in microseconds or nanoseconds, and the
+  bare word min gives no unit, because RetryMin usually means a minimum.
+- Any other count stored in a time.Duration, such as retries := time.Duration(3) multiplied by a
+  variable duration, is reported, as in durationcheck; convert at the multiplication instead.
+- Generated files and packages with type errors are excluded.
+
+### Example: Multiply a duration by a count
+
+**Incorrect**
+
+```go
+timeout := cfg.Timeout * time.Second // cfg.Timeout is a time.Duration
+```
+
+**Correct**
+
+```go
+timeout := cfg.Timeout
 ```
 
 ## duration-unit-suffix
@@ -19472,6 +19749,68 @@ request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/shipments
 request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/shipments/"+url.PathEscape(trackingNumber), nil)
 ```
 
+## unix-time-unit-mismatch
+
+detects milliseconds passed to time.Unix and seconds passed to time.UnixMilli
+
+Carrier and payment APIs often send epoch timestamps in milliseconds. time.Unix(ms, 0) with a
+millisecond value gives a date tens of thousands of years ahead, and time.UnixMilli with a second
+value gives a date in January 1970; either then sorts, expires or schedules wrongly without an
+error. The rule reports time.Unix with a zero nanosecond argument whose seconds argument is named or
+tagged as milliseconds or comes from UnixMilli, and time.UnixMilli whose argument is named or tagged
+as seconds or comes from Unix.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+- `use-matching-unix-constructor` (`suggestion`): call the constructor that matches the value's unit
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The unit is read from the argument's last name, the JSON tag of a struct field, or a direct Unix
+  or UnixMilli method call; a conversion such as int64(v) is looked through, but arithmetic and
+  other calls are not.
+- A name counts as milliseconds when its last one or two camel-case or snake-case words are a
+  millisecond word such as ms, msec, millis or milliseconds, so MilliSeconds, MSec and milli_seconds
+  count, and as seconds when they are sec, secs, second or seconds, or when the last word is Unix
+  after another word, as in createdAtUnix; microsecond and nanosecond words, and a unit word after
+  micro or nano as in SentMicroSec, count as neither, and a unit word after per is a rate. A JSON
+  tag counts the same way, except that unix never implies seconds in a tag, and a field's tag
+  decides before a trailing Unix word in its name.
+- time.Unix with a nonzero or non-constant nanosecond argument is not reported, and time.UnixMicro
+  is not checked.
+- The suggestion is withheld when the replacement would remove a comment.
+- Generated files and packages with type errors are excluded.
+
+### Example: Read millisecond timestamps with UnixMilli
+
+**Incorrect**
+
+```go
+at := time.Unix(event.TimestampMs, 0)
+```
+
+**Correct**
+
+```go
+at := time.UnixMilli(event.TimestampMs)
+```
+
 ## unlock-without-lock
 
 detects path-proven unmatched or mismatched sync unlocks
@@ -19697,6 +20036,132 @@ text := fmt.Sprintf("%s", value)
 
 ```go
 text := value
+```
+
+## unordered-aggregate
+
+detects constant SQL order-sensitive aggregates without ORDER BY inside the call
+
+array_agg, string_agg, json_agg, jsonb_agg, json_object_agg, xmlagg, and the SQL/JSON json_arrayagg
+and json_objectagg keep their input rows in the order they arrive, and without ORDER BY inside the
+call that order is unspecified and changes with plans, parallel workers, and data growth. The
+resulting arrays, strings, and JSON documents then differ between runs, which breaks comparisons,
+hashes, caches, and API output. The rule reads compile-time constant SQL passed to pgx v5 and
+database/sql query methods, to wrappers with the same method shape, and in sqlc-generated query
+constants, and reports such a call without ORDER BY in its argument list and without an OVER window,
+or with an OVER window that has no ORDER BY. A call whose query level reads only from one
+parenthesized subquery with ORDER BY is not reported, because PostgreSQL documents that sorted input
+from a subquery usually works. jsonb_object_agg is not checked: jsonb orders object keys itself.
+Many results are consumed as sets, such as arrays used with = ANY, so the rule is in the opt-in
+restriction preset.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names
+  and parameter shapes, and sqlc-generated query constants.
+- A result whose consumer ignores element order, such as an array used only with = ANY, is still
+  reported; add ORDER BY or suppress the finding.
+- An aggregate called with an OVER window is reported only when the window, including the named
+  windows it builds on, has no ORDER BY; a window name the query level does not define is not
+  resolved and the call is not reported.
+- json_objectagg called with RETURNING jsonb is order-insensitive but is still reported.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Order the aggregate's input
+
+**Incorrect**
+
+```go
+row := pool.QueryRow(ctx, "SELECT array_agg(tag) FROM post_tags WHERE post_id = $1", id)
+```
+
+**Correct**
+
+```go
+row := pool.QueryRow(ctx, "SELECT array_agg(tag ORDER BY tag) FROM post_tags WHERE post_id = $1", id)
+```
+
+## unordered-row-numbering
+
+detects constant SQL row_number() or ntile() over a window with neither PARTITION BY nor ORDER BY
+
+row_number() OVER () and ntile(n) OVER () number the whole result in the order its rows arrive, and
+PostgreSQL leaves that order unspecified, so which row gets which number changes with plans,
+parallel workers, and data growth. Some code wants exactly that, such as giving each staged row a
+unique number while copying it, while other code reads the numbers as a position. The rule reads
+compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with the same
+method shape, and in sqlc-generated query constants, and reports row_number or ntile whose OVER
+window, including a named window from the WINDOW clause and the windows it builds on, has neither
+PARTITION BY nor ORDER BY. Because arbitrary numbering is often intended, the rule is in the opt-in
+restriction preset; window-without-order reports the same functions over a partitioned window
+without ORDER BY.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names
+  and parameter shapes, and sqlc-generated query constants.
+- Numbering that is meant to be arbitrary, such as unique numbers for staged rows, is still
+  reported; suppress the finding where that is the intent.
+- A window name that the query level's WINDOW clause does not define is not resolved, and the call
+  is not reported.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Number rows in a stated order
+
+**Incorrect**
+
+```go
+rows, err := pool.Query(ctx, "SELECT row_number() OVER (), id FROM orders")
+```
+
+**Correct**
+
+```go
+rows, err := pool.Query(ctx, "SELECT row_number() OVER (ORDER BY created_at, id), id FROM orders")
 ```
 
 ## unreachable-code
@@ -20788,6 +21253,71 @@ signature, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA1, digest[:])
 
 ```go
 signature, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+```
+
+## window-without-order
+
+detects constant SQL order-dependent window functions over a window without ORDER BY
+
+row_number, ntile, lag, lead, first_value, last_value, and nth_value depend on the order of rows in
+their window, and without ORDER BY in the window that order is unspecified, so `row_number() OVER
+(PARTITION BY a)` or `lag(x) OVER ()` numbers and picks rows arbitrarily from one run to the next.
+rank, dense_rank, percent_rank, and cume_dist without ORDER BY treat every row as a peer and return
+the same value for all rows. The rule reads compile-time constant SQL passed to pgx v5 and
+database/sql query methods, to wrappers with the same method shape, and in sqlc-generated query
+constants, and reports such a call whose OVER window, including a named window from the WINDOW
+clause and the windows it builds on, has no ORDER BY. row_number() and ntile() over a window with
+neither PARTITION BY nor ORDER BY are left to the opt-in unordered-row-numbering rule.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names
+  and parameter shapes, and sqlc-generated query constants.
+- A window name that the query level's WINDOW clause does not define is not resolved, and the call
+  is not reported.
+- An ORDER BY that does not break ties is accepted.
+- row_number() and ntile() over a window with neither PARTITION BY nor ORDER BY are left to the
+  opt-in unordered-row-numbering rule, because numbering a whole result in arrival order is often
+  intended.
+- last_value() and nth_value() over a window with ORDER BY and no frame clause use the default
+  frame, which ends at the current row, so they return the current row's peer group rather than the
+  partition's last or nth row; that is not checked.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Order the window
+
+**Incorrect**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id, row_number() OVER (PARTITION BY customer_id) FROM orders")
+```
+
+**Correct**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id, row_number() OVER (PARTITION BY customer_id ORDER BY created_at, id) FROM orders")
 ```
 
 ## world-writable-chmod
