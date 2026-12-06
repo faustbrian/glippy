@@ -7,24 +7,32 @@
 // outside _test.go files and outside allowed packages, the analyzer reports:
 //
 //   - a composite literal of a governed type, including &T{}, literals whose
-//     type is elided inside another literal, and generic instantiations;
+//     type is elided inside another literal, also as *T, and generic
+//     instantiations;
 //   - a conversion T(x) to a governed type from any other type, including
 //     another governed type;
 //   - a var declaration of a governed type without an initializer;
 //   - new(T) of a governed type;
-//   - an untyped constant that becomes a governed value in a declaration,
-//     assignment, composite literal element, call argument, return or send.
+//   - an untyped constant, or the untyped nil, that becomes a governed value in
+//     a declaration, assignment, composite literal element, call argument,
+//     return or send.
 //
-// The exact zero value returned beside a non-nil error or a false ok result
-// is not reported, because callers discard it by convention: an empty
-// literal T{}, or a local variable declared without an initializer and read
-// only in such returns. A zero constant such as "" is still reported.
+// The exact zero value returned on a failure path is not reported, because
+// callers discard it by convention: an empty literal T{}, or a local variable
+// declared without an initializer and read only in such returns. A return is
+// a failure path when its last result is the constant false, a call returning
+// an error, or an error variable whose enclosing if <variable> != nil holds
+// the return. A zero constant such as "" or nil is still reported.
+//
+// A listed type that its package does not declare as a non-alias,
+// non-interface type is reported at the import of that package, once per
+// package, because it governs nothing.
 //
 // Constructor and other function calls, method calls, type assertions,
 // comparisons with constants and struct fields of a governed type are not
 // constructions. A reasoned //analysis:constructor-bypass marker on its own
 // line directly above a site exempts it. A marker without a reason is
-// reported and exempts nothing.
+// reported wherever it stands and exempts nothing.
 package constructoronly
 
 import (
@@ -35,6 +43,7 @@ import (
 	"go/token"
 	"go/types"
 	"path"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -82,6 +91,9 @@ type typeKey struct {
 
 type config struct {
 	types map[typeKey]struct{}
+	// typeOrder lists types in configured order, so checks of the list
+	// report deterministically.
+	typeOrder []typeKey
 	packages []policy.PackagePattern
 	allowed []policy.PackagePattern
 }
@@ -120,6 +132,7 @@ func New(options Options) (*analysis.Analyzer, error) {
 			}
 		}
 		configured.types[key] = struct{}{}
+		configured.typeOrder = append(configured.typeOrder, key)
 	}
 	if len(allowed) != 0 && len(configured.types) == 0 && len(packages) == 0 {
 		return nil, errors.New(
@@ -225,32 +238,69 @@ type checker struct {
 
 type marker struct {
 	reason string
-	position token.Pos
 }
 
 func run(pass *analysis.Pass, configured config) {
+	checked := make(map[typeKey]bool)
 	for _, file := range pass.Files {
 		if strings.HasSuffix(pass.Fset.Position(file.Pos()).Filename, "_test.go") {
 			continue
 		}
-		check := checker{
-			pass: pass,
-			config: configured,
-			file: file,
-			markers: markersByLine(pass.Fset, file),
+		markers, unreasoned := markersByLine(pass.Fset, file)
+		check := checker{pass: pass, config: configured, file: file, markers: markers}
+		for _, position := range unreasoned {
+			pass.Reportf(
+				position,
+				"%s: an %s marker needs a reason",
+				ruleID,
+				markerPrefix,
+			)
 		}
-		for _, annotation := range check.markers {
-			if annotation.reason == "" {
-				pass.Reportf(
-					annotation.position,
-					"%s: an %s marker needs a reason",
+		check.listedTypes(checked)
+		check.inspect(file)
+	}
+}
+
+// listedTypes reports, once per package, a listed type that the imported
+// package does not declare as a non-alias, non-interface type, so a typo or a
+// renamed type does not silently govern nothing.
+func (check *checker) listedTypes(checked map[typeKey]bool) {
+	for _, spec := range check.file.Imports {
+		// Every import of a type-checked file has a package name.
+		imported := check.pass.TypesInfo.PkgNameOf(spec).Imported()
+		for _, key := range check.config.typeOrder {
+			if key.packagePath != imported.Path() || checked[key] {
+				continue
+			}
+			checked[key] = true
+			if problem := listedTypeProblem(imported.Scope().Lookup(key.name));
+				problem != "" {
+				check.pass.Reportf(
+					spec.Path.Pos(),
+					"%s: constructor-only type %s.%s %s, so it governs nothing",
 					ruleID,
-					markerPrefix,
+					key.packagePath,
+					key.name,
+					problem,
 				)
 			}
 		}
-		check.inspect(file)
 	}
+}
+
+func listedTypeProblem(object types.Object) string {
+	typeName, ok := object.(*types.TypeName)
+	switch {
+	case object == nil:
+		return "is not declared"
+	case !ok:
+		return "is not a type"
+	case typeName.IsAlias():
+		return "is an alias; list the type it aliases"
+	case types.IsInterface(typeName.Type()):
+		return "is an interface"
+	}
+	return ""
 }
 
 func (check *checker) inspect(file *ast.File) {
@@ -272,7 +322,14 @@ func (check *checker) inspect(file *ast.File) {
 func (check *checker) visit(node ast.Node, stack []ast.Node) {
 	switch node := node.(type) {
 	case *ast.CompositeLit:
-		object := check.governed(check.pass.TypesInfo.TypeOf(node))
+		literalType := check.pass.TypesInfo.TypeOf(node)
+		if pointer, ok := literalType.Underlying().(*types.Pointer);
+			ok && node.Type == nil {
+			// An elided element literal of a pointer element type, as in
+			// []*T{{}}, has the pointer type and builds a T.
+			literalType = pointer.Elem()
+		}
+		object := check.governed(literalType)
 		if object != nil && (len(node.Elts) != 0 || !check.discarded(node, stack)) {
 			check.report(
 				node.Lbrace,
@@ -293,22 +350,87 @@ func (check *checker) visit(node ast.Node, stack []ast.Node) {
 // on top of stack and that return is a failure path.
 func (check *checker) discarded(expression ast.Expr, stack []ast.Node) bool {
 	statement, ok := stack[len(stack) - 1].(*ast.ReturnStmt)
-	return ok && check.failureResult(statement, expression)
+	return ok && check.failureResult(statement, expression, stack[:len(stack) - 1])
 }
 
 // failureResult reports whether expression is a result other than the last of
-// a return statement whose last result is a non-nil error or the constant
-// false. Callers discard the other results on such a path by convention.
-func (check *checker) failureResult(statement *ast.ReturnStmt, expression ast.Expr) bool {
+// a return statement on a failure path: its last result is the constant false,
+// a call returning an error, or an error variable that an enclosing
+// if <variable> != nil has checked. Callers discard the other results on such
+// a path by convention. ancestors are the statement's enclosing nodes,
+// outermost first.
+func (check *checker) failureResult(
+	statement *ast.ReturnStmt,
+	expression ast.Expr,
+	ancestors []ast.Node,
+) bool {
 	last := statement.Results[len(statement.Results) - 1]
 	if last == expression {
 		return false
 	}
-	result := check.pass.TypesInfo.Types[last]
+	info := check.pass.TypesInfo
+	result := info.Types[last]
 	if result.Value != nil {
 		return result.Value.Kind() == constant.Bool && !constant.BoolVal(result.Value)
 	}
-	return !result.IsNil() && types.Implements(result.Type, errorInterface)
+	if !types.Implements(result.Type, errorInterface) {
+		return false
+	}
+	switch last := ast.Unparen(last).(type) {
+	case *ast.CallExpr:
+		return !info.Types[last.Fun].IsType()
+	case *ast.Ident:
+		return check.checkedNonNil(info.Uses[last], ancestors, statement)
+	}
+	return false
+}
+
+// checkedNonNil reports whether an enclosing if statement whose condition is
+// variable != nil holds the statement in its body.
+func (check *checker) checkedNonNil(
+	variable types.Object,
+	ancestors []ast.Node,
+	statement ast.Node,
+) bool {
+	for index, node := range ancestors {
+		branch, ok := node.(*ast.IfStmt)
+		if !ok {
+			continue
+		}
+		child := statement
+		if index + 1 < len(ancestors) {
+			child = ancestors[index + 1]
+		}
+		if child == branch.Body && check.comparesNonNil(branch.Cond, variable) {
+			return true
+		}
+	}
+	return false
+}
+
+// comparesNonNil reports whether condition is variable != nil or
+// nil != variable.
+func (check *checker) comparesNonNil(condition ast.Expr, variable types.Object) bool {
+	comparison, ok := ast.Unparen(condition).(*ast.BinaryExpr)
+	if !ok || comparison.Op != token.NEQ {
+		return false
+	}
+	return check.isVariable(comparison.X, variable) && check.isNil(comparison.Y) ||
+		check.isNil(comparison.X) && check.isVariable(comparison.Y, variable)
+}
+
+func (check *checker) isVariable(expression ast.Expr, variable types.Object) bool {
+	identifier, ok := ast.Unparen(expression).(*ast.Ident)
+	return ok && check.pass.TypesInfo.Uses[identifier] == variable
+}
+
+func (check *checker) isNil(expression ast.Expr) bool {
+	identifier, ok := ast.Unparen(expression).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	_, isNil := check.pass.TypesInfo.Uses[identifier].(*types.Nil)
+	return isNil
 }
 
 var errorInterface = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
@@ -322,17 +444,28 @@ func (check *checker) onlyDiscarded(name *ast.Ident) bool {
 	}
 	if check.discardedReads == nil {
 		check.discardedReads = make(map[*ast.Ident]bool)
+		var stack []ast.Node
 		ast.Inspect(
 			check.file,
 			func(node ast.Node) bool {
+				if node == nil {
+					stack = stack[:len(stack) - 1]
+					return true
+				}
 				if statement, ok := node.(*ast.ReturnStmt); ok {
 					for _, result := range statement.Results {
 						identifier, ok := ast.Unparen(result).(*ast.Ident)
-						if ok && check.failureResult(statement, result) {
+						if ok &&
+							check.failureResult(
+								statement,
+								result,
+								stack,
+							) {
 							check.discardedReads[identifier] = true
 						}
 					}
 				}
+				stack = append(stack, node)
 				return true
 			},
 		)
@@ -403,14 +536,104 @@ func (check *checker) valueSpec(spec *ast.ValueSpec) {
 // arithmetic and index expressions only use the constant.
 func (check *checker) constant(expression ast.Expr, stack []ast.Node) {
 	value, ok := check.pass.TypesInfo.Types[expression]
-	if !ok || value.Value == nil || !check.untyped(expression) {
+	if !ok || (value.Value == nil && !value.IsNil()) || !check.untyped(expression) {
 		return
 	}
-	object := check.governed(value.Type)
+	target := value.Type
+	if value.IsNil() {
+		// The untyped nil keeps its untyped type; take the type it becomes
+		// from the position it is stored in.
+		target = check.expectedType(expression, stack)
+	}
+	object := check.governed(target)
 	if object == nil || !check.storedValue(stack) {
 		return
 	}
 	check.report(expression.Pos(), object, "constant converted to %s bypasses its constructor")
+}
+
+// expectedType returns the type a value stored at expression must have, or
+// nil when the position does not give one.
+func (check *checker) expectedType(expression ast.Expr, stack []ast.Node) types.Type {
+	info := check.pass.TypesInfo
+	switch parent := stack[len(stack) - 1].(type) {
+	case *ast.ValueSpec:
+		return info.TypeOf(parent.Type)
+	case *ast.AssignStmt:
+		return info.TypeOf(parent.Lhs[slices.Index(parent.Rhs, expression)])
+	case *ast.CallExpr:
+		if signature, ok := info.TypeOf(parent.Fun).Underlying().(*types.Signature); ok {
+			return parameterType(
+				signature,
+				slices.Index(parent.Args, expression),
+				parent,
+			)
+		}
+	case *ast.ReturnStmt:
+		if results := check.enclosingResults(stack); results.Len() == len(parent.Results) {
+			return results.At(slices.Index(parent.Results, expression)).Type()
+		}
+	case *ast.SendStmt:
+		return elementType(info.TypeOf(parent.Chan), 0)
+	case *ast.CompositeLit:
+		return elementType(info.TypeOf(parent), slices.Index(parent.Elts, expression))
+	case *ast.KeyValueExpr:
+		literal := info.TypeOf(stack[len(stack) - 2].(ast.Expr))
+		switch underlying := literal.Underlying().(type) {
+		case *types.Map:
+			if parent.Key == expression {
+				return underlying.Key()
+			}
+		case *types.Struct:
+			name := parent.Key.(*ast.Ident).Name
+			for field := range underlying.Fields() {
+				if field.Name() == name {
+					return field.Type()
+				}
+			}
+		}
+		return elementType(literal, 0)
+	}
+	return nil
+}
+
+// parameterType returns the type of the argument at index, following a
+// variadic parameter.
+func parameterType(signature *types.Signature, index int, call *ast.CallExpr) types.Type {
+	parameters := signature.Params()
+	last := parameters.Len() - 1
+	if signature.Variadic() && index >= last && !call.Ellipsis.IsValid() {
+		return parameters.At(last).Type().(*types.Slice).Elem()
+	}
+	return parameters.At(index).Type()
+}
+
+// elementType returns the type of a keyless element of a composite literal:
+// the struct field at index or the element of a slice, array, map or
+// channel. A type parameter gives none.
+func elementType(literal types.Type, index int) types.Type {
+	switch literal := literal.Underlying().(type) {
+	case *types.Struct:
+		return literal.Field(index).Type()
+	case interface {
+		Elem() types.Type
+	}:
+		return literal.Elem()
+	}
+	return nil
+}
+
+// enclosingResults returns the results of the innermost function enclosing
+// stack; a return statement always has one.
+func (check *checker) enclosingResults(stack []ast.Node) *types.Tuple {
+	for index := len(stack) - 1; ; index-- {
+		switch function := stack[index].(type) {
+		case *ast.FuncLit:
+			return check.pass.TypesInfo.TypeOf(function).(*types.Signature).Results()
+		case *ast.FuncDecl:
+			return check.pass.TypesInfo.Defs[function.Name].Type().(*types.Signature).Results()
+		}
+	}
 }
 
 // storedValue reports whether the expression on top of stack is a value
@@ -434,7 +657,8 @@ func (check *checker) storedValue(stack []ast.Node) bool {
 }
 
 // untyped reports whether a constant expression is built only from untyped
-// literals and untyped constants, so its governed type comes from the context.
+// literals and untyped constants, or is the untyped nil, so its governed type
+// comes from the context.
 func (check *checker) untyped(expression ast.Expr) bool {
 	switch expression := expression.(type) {
 	case *ast.BasicLit:
@@ -446,7 +670,8 @@ func (check *checker) untyped(expression ast.Expr) bool {
 	case *ast.BinaryExpr:
 		return check.untyped(expression.X) && check.untyped(expression.Y)
 	case *ast.Ident:
-		return untypedConstant(check.pass.TypesInfo.Uses[expression])
+		return check.isNil(expression) ||
+			untypedConstant(check.pass.TypesInfo.Uses[expression])
 	case *ast.SelectorExpr:
 		return untypedConstant(check.pass.TypesInfo.Uses[expression.Sel])
 	}
@@ -504,11 +729,13 @@ func (check *checker) report(position token.Pos, object *types.TypeName, format 
 	)
 }
 
-// markersByLine indexes constructor-bypass markers by their own line. Only a
-// marker on a line without code counts, so a trailing comment never applies
-// to the following line.
-func markersByLine(fset *token.FileSet, file *ast.File) map[int]marker {
+// markersByLine indexes constructor-bypass markers that stand on a line of
+// their own, so a trailing comment never applies to the following line. It
+// also returns the position of every marker without a reason, wherever it
+// stands, because such a marker exempts nothing.
+func markersByLine(fset *token.FileSet, file *ast.File) (map[int]marker, []token.Pos) {
 	markers := make(map[int]marker)
+	var unreasoned []token.Pos
 	var code map[int]struct{}
 	for _, group := range file.Comments {
 		for _, comment := range group.List {
@@ -516,20 +743,21 @@ func markersByLine(fset *token.FileSet, file *ast.File) map[int]marker {
 			if !ok || (rest != "" && rest[0] != ' ' && rest[0] != '\t') {
 				continue
 			}
+			reason := strings.TrimSpace(rest)
+			if reason == "" {
+				unreasoned = append(unreasoned, comment.Slash)
+			}
 			// Most files carry no marker, so code lines are indexed lazily.
 			if code == nil {
 				code = codeLines(fset, file)
 			}
 			line := fset.Position(comment.Slash).Line
 			if _, shared := code[line]; !shared {
-				markers[line] = marker{
-					reason: strings.TrimSpace(rest),
-					position: comment.Slash,
-				}
+				markers[line] = marker{reason: reason}
 			}
 		}
 	}
-	return markers
+	return markers, unreasoned
 }
 
 // codeLines records every line on which a syntax node starts or ends.

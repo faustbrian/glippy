@@ -45,7 +45,8 @@ Outside the type's declaring package, outside test files and outside allowed
 packages, the rule reports:
 
 - a composite literal of a governed type, including `&T{}`, a literal whose
-  type is elided inside another literal (`[]money.Amount{{}}`), and an
+  type is elided inside another literal (`[]money.Amount{{}}`, and
+  `[]*money.Amount{{}}`, whose elided literal has the pointer type), and an
   instantiation of a generic type (`money.Box[int]{}`);
 - a conversion `T(x)` to a governed type from any other type, including a
   constant and another governed type;
@@ -53,11 +54,11 @@ packages, the rule reports:
   level or in a function, other than the blank identifier;
 - `new(T)` of a governed type (Go 1.26 `new(expr)` copies an existing value
   and is not reported);
-- an untyped constant, or a constant expression built only from untyped
-  constants, that becomes a governed value in a declaration, an `=` or `:=`
-  assignment, a composite literal, a call argument, a return or a send, as in
-  `Order{ID: "x"}` or `lookup("x")`. A parenthesized constant is reported
-  once.
+- an untyped constant, a constant expression built only from untyped
+  constants, or the untyped `nil`, that becomes a governed value in a
+  declaration, an `=` or `:=` assignment, a composite literal, a call
+  argument, a return or a send, as in `Order{ID: "x"}` or `lookup("x")`. A
+  parenthesized constant is reported once.
 
 Each message names the type and its package and says how to exempt the site.
 
@@ -74,14 +75,28 @@ Each message names the type and its package and says how to exempt the site.
   type, other than a constant, changes nothing and is not reported.
 - **Exact zero values callers discard are not reported.** An empty literal
   `T{}`, or a local variable declared without an initializer and read only
-  as such a result, returned beside a non-nil error or the constant `false`
-  follows the Go convention that the other results are unspecified on that
-  path. A zero constant such as `return "", err` for an identifier type is
-  still reported, as are a non-empty literal there and any zero value
-  returned beside `nil` or `true`. A zero variable that is also assigned,
-  addressed or returned on success keeps its declaration report. Without any
-  such exemption the monorepo run below reported 1,906 sites instead of
-  1,023.
+  as such a result, returned on a failure path follows the Go convention
+  that the other results are unspecified there. A return is a failure path
+  only when its last result is the constant `false`, a call returning an
+  error, or an error variable that an enclosing `if <variable> != nil` holds
+  the return in its body. A sentinel such as `ErrNotFound`, a field, and a
+  variable checked any other way (in a longer `&&` condition, by an early
+  return, or not at all, as in `err := validate(s); return T{}, err`) do not
+  count, so the literal is reported. A call that returns a nil error and an
+  error variable reassigned to nil inside the checked branch are still
+  treated as failures. A zero constant such as `return "", err` or
+  `return nil, err` is reported, as are a non-empty literal and any zero
+  value returned beside `nil` or `true`. A zero variable that is also
+  assigned, addressed or returned on success keeps its declaration report.
+- **Untyped nil is a zero constant.** `ids.IDs(nil)` is a conversion and
+  `var l ids.IDs = nil` an implicit one, so both are reported; go/types
+  leaves `nil` untyped, so the rule takes the governed type from the
+  position the `nil` is stored in.
+- **A listed type that governs nothing is reported.** A typo, an alias or an
+  interface in `constructor-only-types` would otherwise fail open. When a
+  package imports the listed type's package and that package does not
+  declare the name as a non-alias, non-interface type, the rule reports it
+  once per package at the import.
 - **Aliases name the aliased type.** `type Amt = money.Amount; Amt{}` is
   reported as `money.Amount`. A governed package's own alias of another
   package's type does not govern that type.
@@ -111,9 +126,10 @@ The ticket asks for `//analysis:<marker> <reason>`. The rule uses
 `//analysis:constructor-bypass <reason>` on its own line directly above the
 reported line, the placement `typed-identifier` and
 `classified-adapter-error` use. A marker without a reason is reported
-wherever it stands in an analyzed package and exempts nothing; a trailing
-marker on a code line and a longer word such as `constructor-bypassing`
-count for nothing.
+wherever it stands in an analyzed package, including after code on the
+same line, and exempts nothing. A reasoned marker after code exempts
+nothing, and a longer word such as `constructor-bypassing` is not a
+marker.
 
 ### Preset and severity
 
@@ -179,21 +195,22 @@ being reworked, and identity has no domain package.
 
 | App | Governed packages | Reports | Files |
 | --- | --- | --- | --- |
-| checkout | `internal/money`, `internal/ordering` | 9 | 7 |
-| document | `internal/document`, `internal/media`, `internal/barcode` | 114 | 31 |
-| forex | `internal/forex`, go-money | 10 | 7 |
-| location | `internal/location` | 103 | 38 |
+| checkout | `internal/money`, `internal/ordering` | 16 | 10 |
+| document | `internal/document`, `internal/media`, `internal/barcode` | 138 | 31 |
+| forex | `internal/forex`, go-money | 25 | 10 |
+| location | `internal/location` | 192 | 41 |
 | mcp | `internal/commodity` | 0 | 0 |
-| postal | `internal/location`, `internal/validation` | 16 | 6 |
-| track | `internal/track`, `internal/tracking` | 771 | 162 |
+| postal | `internal/location`, `internal/validation` | 43 | 8 |
+| track | `internal/track`, `internal/tracking` | 987 | 167 |
 
 By form, track has 322 conversions, 10 implicit constants, 14 zero
-declarations and 425 literals; document has 66 conversions, 27 implicit
-constants and 21 literals of `barcode.Input`; location has 8 conversions, 10
-implicit constants, 10 zero declarations and 75 literals, mostly of
-`ServicePoint`, `Location` and opening-hour values in adapters. The implicit
-constants in location and track are mostly `return "", err` or `return "",
-false` for identifier types, which the rule reports by design.
+declarations and 641 literals; document has 66 conversions, 27 implicit
+constants and 45 literals; location has 8 conversions, 10 implicit
+constants, 10 zero declarations and 164 literals. The implicit constants in
+location and track are mostly `return "", err` or `return "", false` for
+identifier types, which the rule reports by design. Of the 1,401 sites, 184
+are empty literals returned beside a sentinel error such as `ErrNotFound`,
+which the failure-path rule does not recognize.
 
 Spot checks found no analysis errors: each site does build a governed value
 without a constructor. What the counts measure is configuration breadth.

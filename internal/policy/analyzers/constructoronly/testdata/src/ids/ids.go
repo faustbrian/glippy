@@ -28,3 +28,6 @@ type Route struct{ From string }
 
 // Flag is a governed boolean type.
 type Flag bool
+
+// IDs is a governed slice type.
+type IDs []ShipmentID

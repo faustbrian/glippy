@@ -4,7 +4,7 @@ import (
 	"errors"
 	"ids"
 	"ids/sub"
-	"money"
+	"money" // want `constructor-only type money.Missing is not declared, so it governs nothing` `constructor-only type money.Legacy is an alias; list the type it aliases` `constructor-only type money.New is not a type` `constructor-only type money.Currency is an interface`
 )
 
 // Order holds governed fields; declaring them is not a construction.
@@ -30,6 +30,9 @@ func literals() {
 	box := money.Box[int]{} // want `money.Box composite literal bypasses its constructor`
 	alias := Amt{} // want `money.Amount composite literal`
 	order := Order{Total: money.Amount{}} // want `money.Amount composite literal`
+	_ = []*money.Amount{{}} // want `money.Amount composite literal`
+	_ = map[string]*ids.Route{"a": {From: "b"}} // want `ids.Route composite literal`
+	_ = []*money.Free{{}}
 	_, _, _, _, _, _, _ = a, p, list, byName, box, alias, order
 }
 
@@ -116,6 +119,7 @@ func markers(raw string) {
 	/* want `constructor-only: an //analysis:constructor-bypass marker needs a reason` */ //analysis:constructor-bypass
 	_ = ids.ShipmentID(raw) // want `conversion to ids.ShipmentID`
 	_ = ids.ShipmentID(raw) /* want `conversion to ids.ShipmentID` */ //analysis:constructor-bypass trailing comments exempt nothing
+	_ = ids.ShipmentID(raw) /* want `conversion to ids.ShipmentID` `an //analysis:constructor-bypass marker needs a reason` */ //analysis:constructor-bypass
 	//analysis:constructor-bypassing is another word
 	_ = ids.ShipmentID(raw) // want `conversion to ids.ShipmentID`
 }
@@ -138,7 +142,49 @@ func named() (a money.Amount) { return }
 var errFail = errors.New("fail")
 
 func failed() (money.Amount, ids.ShipmentID, error) {
-	return money.Amount{}, "", errFail // want `constant converted to ids.ShipmentID`
+	return money.Amount{}, "", errors.New("fail") // want `constant converted to ids.ShipmentID`
+}
+
+func sentinel() (money.Amount, error) {
+	return money.Amount{}, errFail // want `money.Amount composite literal`
+}
+
+func validate(string) error { return nil }
+
+func guarded(raw string) (money.Amount, error) {
+	if err := validate(raw); err != nil {
+		return money.Amount{}, err
+	}
+	if err := validate(raw); nil != err {
+		for range 1 {
+			return money.Amount{}, (err)
+		}
+	}
+	return mustAmount(), nil
+}
+
+func unguarded(raw string) (money.Amount, error) {
+	err := validate(raw)
+	if raw == "" {
+		return money.Amount{}, err // want `money.Amount composite literal`
+	}
+	if err == nil {
+		return money.Amount{}, err // want `money.Amount composite literal`
+	}
+	if err != nil {
+	} else {
+		return money.Amount{}, err // want `money.Amount composite literal`
+	}
+	if other := validate(raw); other != nil {
+		return money.Amount{}, err // want `money.Amount composite literal`
+	}
+	if err != nil && raw == "" {
+		return money.Amount{}, err // want `money.Amount composite literal`
+	}
+	if err.Error() != "" {
+		return money.Amount{}, err // want `money.Amount composite literal`
+	}
+	return money.Amount{}, error(err) // want `money.Amount composite literal`
 }
 
 func flagged() (ids.Flag, error) {
@@ -149,12 +195,17 @@ func missing() (ids.ShipmentID, ids.Kind, bool) {
 	return "", 0, false // want `constant converted to ids.ShipmentID` `constant converted to ids.Kind`
 }
 
-func zeroVariable(fail bool) (money.Amount, error) {
+func zeroVariable(raw string) (money.Amount, error) {
 	var zero money.Amount
-	if fail {
-		return (zero), errFail
+	if err := validate(raw); err != nil {
+		return (zero), err
 	}
 	return zero, errors.New("other")
+}
+
+func zeroVariableWithSentinel() (money.Amount, error) {
+	var zero money.Amount // want `zero money.Amount declaration`
+	return zero, errFail
 }
 
 func notFound(known bool) (ids.ShipmentID, bool) {
@@ -168,15 +219,55 @@ func notFound(known bool) (ids.ShipmentID, bool) {
 func zeroVariableReturnedOnSuccess(fail bool) (money.Amount, error) {
 	var zero money.Amount // want `zero money.Amount declaration`
 	if fail {
-		return zero, errFail
+		return zero, errors.New("fail")
 	}
 	return zero, nil
+}
+
+func lookupAll(ids.IDs) {}
+
+func nils(list ids.IDs) ids.IDs {
+	_ = ids.IDs(nil) // want `conversion to ids.IDs bypasses its constructor`
+	var empty ids.IDs = nil // want `constant converted to ids.IDs bypasses its constructor`
+	empty = nil // want `constant converted to ids.IDs`
+	lookupAll(nil) // want `constant converted to ids.IDs`
+	if list == nil || empty != nil {
+		return nil // want `constant converted to ids.IDs`
+	}
+	var pointer *money.Amount = nil
+	_ = pointer
+	byList := map[ids.Kind]ids.IDs{0: nil} // want `constant converted to ids.Kind` `constant converted to ids.IDs`
+	keyed := map[*money.Amount]ids.IDs{nil: {}} // want `ids.IDs composite literal`
+	lists := []ids.IDs{nil, 1: nil} // want `constant converted to ids.IDs` `constant converted to ids.IDs`
+	holder := struct{ IDs ids.IDs }{nil} // want `constant converted to ids.IDs`
+	named := holder
+	named = struct{ IDs ids.IDs }{IDs: nil} // want `constant converted to ids.IDs`
+	channel := make(chan ids.IDs, 1)
+	channel <- nil // want `constant converted to ids.IDs`
+	appendAll := func(more ...ids.IDs) ids.IDs {
+		return nil // want `constant converted to ids.IDs`
+	}
+	_ = appendAll(nil, nil) // want `constant converted to ids.IDs` `constant converted to ids.IDs`
+	_ = appendAll([]ids.IDs{}...)
+	_, _, _, _ = byList, keyed, lists, named
+	return list
+}
+
+func generic[T ~[]ids.IDs, C ~chan ids.IDs](channel C) T {
+	channel <- nil
+	return T{nil}
+}
+
+type failure struct{ err error }
+
+func (f failure) fail() (money.Amount, error) {
+	return money.Amount{}, f.err // want `money.Amount composite literal`
 }
 
 func zeroVariableAssigned() (money.Amount, error) {
 	var zero money.Amount // want `zero money.Amount declaration`
 	zero = mustAmount()
-	return zero, errFail
+	return zero, errors.New("fail")
 }
 
 func zeroVariableUnused() {

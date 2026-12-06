@@ -29,3 +29,6 @@ func own() (Amount, Cents, *Amount) {
 	_ = zero
 	return Amount{}, Cents(1), new(Amount)
 }
+
+// Legacy is an alias, which a type list cannot govern.
+type Legacy = Free
