@@ -782,7 +782,7 @@ func TestIOReaderRuleMetadata(t *testing.T) {
 		[]struct {
 			id string
 			limitations int
-		}{{"partial-read", 4}, {"read-error-before-data", 5}, {"bufio-reader-in-loop", 5}} {
+		}{{"partial-read", 4}, {"read-error-before-data", 6}, {"bufio-reader-in-loop", 6}} {
 		metadata, found := registry.Metadata(test.id)
 		if !found ||
 			!reflect.DeepEqual(
