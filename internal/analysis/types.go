@@ -341,6 +341,7 @@ func runNativePackageRules(
 	diagnostics := make([]rules.Diagnostic, 0)
 	abstentions := make([]packageAbstention, 0)
 	dependencyViews := make(map[*packages.Package][]rules.PackageDependency)
+	builds := make(map[*packages.Package]rules.PackageBuild)
 	var programViews []rules.PackageDependency
 	testVariants := make(map[string]*packages.Package)
 	for _, pkg := range packages_ {
@@ -430,6 +431,15 @@ func runNativePackageRules(
 			if programValues != nil {
 				ruleContext = ruleContext.WithProgram(programViews, programValues)
 			}
+			build, found := builds[pkg]
+			if !found {
+				build, err = packageBuild(pkg)
+				if err != nil {
+					return nil, nil, err
+				}
+				builds[pkg] = build
+			}
+			ruleContext = ruleContext.WithBuild(build)
 			if variant := testVariants[pkg.PkgPath];
 				pkg.ForTest == "" && variant != nil {
 				view, found := testVariantViews[variant]

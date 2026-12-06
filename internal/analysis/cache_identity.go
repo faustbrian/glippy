@@ -15,6 +15,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
 type packageCacheKeyInput struct {
@@ -330,12 +331,20 @@ func addPackageSelectionComponents(
 			imports = append(imports, path + "=" + imported.ID)
 		}
 		sort.Strings(imports)
+		// What //go:embed leaves out and which imports a local replace
+		// directive serves are not in the sources, so they are part of the
+		// selection.
+		build, err := packageBuild(pkg)
+		if err != nil {
+			return err
+		}
 		selection := struct {
 			ID, Name, PkgPath, ForTest string
 			GoFiles, CompiledGoFiles []string
 			OtherFiles, EmbedFiles []string
 			EmbedPatterns, IgnoredFiles []string
 			Imports []string
+			Build rules.PackageBuild
 		}{
 			ID: pkg.ID,
 			Name: pkg.Name,
@@ -348,6 +357,7 @@ func addPackageSelectionComponents(
 			EmbedPatterns: sortedStrings(pkg.EmbedPatterns),
 			IgnoredFiles: sortedStrings(pkg.IgnoredFiles),
 			Imports: imports,
+			Build: build,
 		}
 		digest, err := digestPackageCacheJSON(selection)
 		if err != nil {

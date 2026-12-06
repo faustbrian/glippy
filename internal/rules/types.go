@@ -361,6 +361,7 @@ type PackageContext struct {
 	options OptionSet
 	tests PackageTests
 	contextID *packageContextID
+	build PackageBuild
 }
 
 // packageProgram is the whole-load view shared by every package callback of
