@@ -45,6 +45,7 @@ rule invalid-struct-tag: warn (profile default)
 rule invalid-test-signature: warn (profile default)
 rule invalid-unmarshal-target: warn (profile default)
 rule loop-capture: warn (profile default)
+rule misaligned-atomic-field: warn (profile default)
 rule must-use-result: warn (profile default)
 rule nan-comparison: warn (profile default)
 rule net-ip-bytes-equal: warn (profile default)
@@ -83,8 +84,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/72
-type errors: enabled rules eligible=5/72
+generated files: readable; writes refused; enabled rules eligible=0/73
+type errors: enabled rules eligible=5/73
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -149,6 +150,7 @@ rule invalid-struct-tag: warn (profile recommended)
 rule invalid-test-signature: warn (profile recommended)
 rule invalid-unmarshal-target: warn (profile recommended)
 rule loop-capture: warn (profile recommended)
+rule misaligned-atomic-field: warn (profile recommended)
 rule must-use-result: warn (profile recommended)
 rule nan-comparison: warn (profile recommended)
 rule net-ip-bytes-equal: warn (profile recommended)
@@ -198,8 +200,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/91
-type errors: enabled rules eligible=5/91
+generated files: readable; writes refused; enabled rules eligible=0/92
+type errors: enabled rules eligible=5/92
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -356,8 +358,10 @@ rule map-key-conversion-not-inlined: warn (profile strict)
 rule map-order-hash: warn (profile strict)
 rule marshal-without-exported-fields: warn (profile strict)
 rule math-rand-token: warn (profile strict)
+rule misaligned-atomic-field: warn (profile strict)
 rule mismatched-bit-width: warn (profile strict)
 rule mixed-atomic-access: warn (profile strict)
+rule modulo-by-one: warn (profile strict)
 rule month-as-minutes-layout: warn (profile strict)
 rule must-use-result: warn (profile strict)
 rule naked-return-in-long-function: warn (profile strict)
@@ -409,6 +413,7 @@ rule redundant-loop-variable-copy: warn (profile strict)
 rule redundant-make-argument: warn (profile strict)
 rule redundant-map-access-guard: warn (profile strict)
 rule redundant-range-guard: warn (profile strict)
+rule redundant-slice-length: warn (profile strict)
 rule redundant-type-assertion: warn (profile strict)
 rule regexp-compile-in-loop: warn (profile strict)
 rule request-context-in-goroutine: warn (profile strict)
@@ -495,8 +500,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/261
-type errors: enabled rules eligible=5/261
+generated files: readable; writes refused; enabled rules eligible=5/264
+type errors: enabled rules eligible=5/264
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -664,9 +669,11 @@ rule map-key-conversion-not-inlined: warn (profile pedantic)
 rule map-order-hash: warn (profile pedantic)
 rule marshal-without-exported-fields: warn (profile pedantic)
 rule math-rand-token: warn (profile pedantic)
+rule misaligned-atomic-field: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
 rule mixed-atomic-access: warn (profile pedantic)
 rule mixed-receiver-type: warn (profile pedantic)
+rule modulo-by-one: warn (profile pedantic)
 rule month-as-minutes-layout: warn (profile pedantic)
 rule must-use-result: warn (profile pedantic)
 rule naked-return-in-long-function: warn (profile pedantic)
@@ -723,6 +730,7 @@ rule redundant-make-argument: warn (profile pedantic)
 rule redundant-map-access-guard: warn (profile pedantic)
 rule redundant-nil-check: warn (profile pedantic)
 rule redundant-range-guard: warn (profile pedantic)
+rule redundant-slice-length: warn (profile pedantic)
 rule redundant-type-assertion: warn (profile pedantic)
 rule redundant-type-declaration: warn (profile pedantic)
 rule regexp-compile-in-loop: warn (profile pedantic)
@@ -820,8 +828,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/289
-type errors: enabled rules eligible=5/289
+generated files: readable; writes refused; enabled rules eligible=5/292
+type errors: enabled rules eligible=5/292
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

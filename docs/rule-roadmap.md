@@ -567,7 +567,10 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA9004 | `partially-typed-const-group` | suspicious | admitted, see [record](research/partially-typed-const-group-rule-admission-2026-12-04.md) |
 | SA4008 | `loop-condition-unchanged` | suspicious | admitted, see [record](research/loop-condition-unchanged-rule-admission-2026-12-04.md) |
 | SA4032 | `impossible-platform-comparison` | suspicious | admitted, see [record](research/impossible-platform-comparison-rule-admission-2026-12-04.md) |
-| SA4024, SA4028 | `tautological-comparison` | suspicious | covered, see [record](research/tautological-comparison-rule-admission-2026-12-04.md) |
+| SA4024 | `tautological-comparison` | suspicious | covered, see [record](research/tautological-comparison-rule-admission-2026-12-04.md) |
+| SA4028 | `modulo-by-one` | suspicious | admitted, see [record](research/modulo-by-one-rule-admission-2026-12-06.md) |
+| SA1027 | `misaligned-atomic-field` | correctness | admitted, see [record](research/misaligned-atomic-field-rule-admission-2026-12-06.md) |
+| S1010 | `redundant-slice-length` | style | admitted, see [record](research/redundant-slice-length-rule-admission-2026-12-06.md) |
 | SA4009, SA4017 | overwritten argument, discarded pure result | correctness | waits for purity facts |
 | ST1008 | `error-not-last-result` | style | admitted, see [record](research/error-not-last-result-rule-admission-2026-12-04.md) |
 | ST1011 | `duration-unit-suffix` | style | admitted, see [record](research/duration-unit-suffix-rule-admission-2026-12-04.md) |
