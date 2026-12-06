@@ -627,6 +627,10 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6609 | weak-hash | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-hmac | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-signature-hash | suspicious | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | request-context-in-goroutine | suspicious | admitted, see [record](research/request-context-in-goroutine-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | retried-request-body-reused | suspicious | admitted, see [record](research/retried-request-body-reused-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | debug-endpoint-import | restriction | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | debug-endpoint-exposed | suspicious | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
 | DEVELOP-6604 | `time-equality` | restriction | admitted, see [record](research/time-equality-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `time-key-or-struct-equality` | restriction | admitted, see [record](research/time-key-or-struct-equality-rule-admission-2026-12-05.md) |
 | DEVELOP-6601 | `grow-only-package-state` | restriction | admitted, see [record](research/grow-only-package-state-rule-admission-2026-12-05.md) |

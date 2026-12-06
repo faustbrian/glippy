@@ -225,6 +225,7 @@ rule copied-lock: warn (profile strict)
 rule copy-into-empty-slice: warn (profile strict)
 rule dangerous-remove-all: warn (profile strict)
 rule database-call-without-context: warn (profile strict)
+rule debug-endpoint-exposed: warn (profile strict)
 rule decompressed-request-body-without-limit: warn (profile strict)
 rule default-case-position: warn (profile strict)
 rule defer-before-error-check: warn (profile strict)
@@ -368,7 +369,9 @@ rule redundant-map-access-guard: warn (profile strict)
 rule redundant-range-guard: warn (profile strict)
 rule redundant-type-assertion: warn (profile strict)
 rule regexp-compile-in-loop: warn (profile strict)
+rule request-context-in-goroutine: warn (profile strict)
 rule resource-not-closed: warn (profile strict)
+rule retried-request-body-reused: warn (profile strict)
 rule self-assignment: warn (profile strict)
 rule shadowed-error: warn (profile strict)
 rule shared-append-base: warn (profile strict)
@@ -432,8 +435,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/214
-type errors: enabled rules eligible=5/214
+generated files: readable; writes refused; enabled rules eligible=0/217
+type errors: enabled rules eligible=5/217
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -477,6 +480,7 @@ rule copied-lock: warn (profile pedantic)
 rule copy-into-empty-slice: warn (profile pedantic)
 rule dangerous-remove-all: warn (profile pedantic)
 rule database-call-without-context: warn (profile pedantic)
+rule debug-endpoint-exposed: warn (profile pedantic)
 rule decompressed-request-body-without-limit: warn (profile pedantic)
 rule default-case-position: warn (profile pedantic)
 rule defer-before-error-check: warn (profile pedantic)
@@ -636,7 +640,9 @@ rule redundant-range-guard: warn (profile pedantic)
 rule redundant-type-assertion: warn (profile pedantic)
 rule redundant-type-declaration: warn (profile pedantic)
 rule regexp-compile-in-loop: warn (profile pedantic)
+rule request-context-in-goroutine: warn (profile pedantic)
 rule resource-not-closed: warn (profile pedantic)
+rule retried-request-body-reused: warn (profile pedantic)
 rule self-assignment: warn (profile pedantic)
 rule shadowed-error: warn (profile pedantic)
 rule shadowed-predeclared: warn (profile pedantic)
@@ -710,8 +716,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/242
-type errors: enabled rules eligible=5/242
+generated files: readable; writes refused; enabled rules eligible=0/245
+type errors: enabled rules eligible=5/245
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
