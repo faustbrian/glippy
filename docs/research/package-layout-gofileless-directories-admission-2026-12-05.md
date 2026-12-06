@@ -36,14 +36,17 @@ import paths above a module root do not follow directories; without a
 module, as in GOPATH mode, they do throughout.
 
 The editor's workspace cache is the only cache that holds policy
-diagnostics. When a configured layout requires subpackages, each cached
-package now also records what the rule reads of its ancestor directories
-up to its module root, their package subdirectory names and whether they
-hold a buildable Go file, taken before the analysis runs, and reruns when
-one changes. Entries the go command ignores, such as `.idea`, do not
-rerun it. A new earlier subdirectory, a Go file
-added to the matching directory, or a new required subpackage therefore
-moves or clears the finding.
+diagnostics. The analyzer returns, as its result, every directory it
+listed in the analysis run with a digest of what it read there: the
+package subdirectory names and whether the directory holds a buildable Go
+file. The editor stores that read set with each cached package and reruns
+the package when re-listing any of those directories gives a different
+digest or fails. Directories the analysis never listed are never read, so
+an unreadable directory elsewhere in the module neither fails nor
+invalidates the cache. Entries the go command ignores, such as `.idea`, do
+not rerun it. A new earlier subdirectory, a Go file added to the matching
+directory, or a new required subpackage therefore moves or clears the
+finding.
 
 ## Contract
 
@@ -63,13 +66,16 @@ below it reports for it.
 
 ## Deliberate Boundaries
 
-- **A dead-end descent reports nothing.** The descent ends without a package
-  when, at any depth, the first subdirectory holds no buildable Go file and
-  no subdirectory, such as an empty or test-only directory, or is the root
-  of another module. Choosing a later subdirectory would need the listings
-  of whole sibling subtrees in the cache identity. In the monorepo the only
-  matching directory that reports nothing this way,
-  `location/internal/architecture`, is itself empty.
+- **A dead-end descent reports nothing.** Subdirectories that lead to no Go
+  file the go command would build at any depth, such as empty or test-only
+  ones, are passed over, so the descent ends without a package only when it
+  reaches the root of another module, or a directory whose only Go files the
+  build excludes. In the monorepo no matching directory reports nothing this
+  way.
+- **Vendor directories count.** A `vendor` directory that holds packages
+  leads to a Go file like any other subdirectory, though module-mode `./...`
+  excludes it, so a descent can end in a vendored package that is never
+  analyzed, and then nothing is checked.
 - **A Go file the build excludes still counts as a Go file.** The anchor is
   found from directory listings, so a directory whose only Go files are
   excluded by build constraints stops the descent without being a package.
@@ -80,9 +86,6 @@ below it reports for it.
   new Go file in a matching directory makes the directory report itself
   from the buffer while the descent still reports for it, until it is
   saved.
-- **GOPATH mode in the editor.** Without a module root, the editor records
-  no ancestor listings, so a cached package does not rerun when an ancestor
-  changes.
 
 ## Near Misses
 
@@ -91,10 +94,12 @@ which does not repeat the finding; a matching package with a Go file, whose
 subpackages do not report for it; an ignored underscore directory before
 the first subdirectory; an underscore-named Go file on the descent, which
 does not stop it; a first subdirectory with no package below it; an
-ancestor above the module root; a missing ancestor directory; editor
-listings that ignore what the go command ignores; and an
-editor result that reruns after an earlier subdirectory appears and after
-the required subpackage is added.
+ancestor above the module root; a missing ancestor directory; a read set
+that names exactly the listed directories; listing digests that ignore what
+the go command ignores; and an editor result that reruns after an earlier
+subdirectory appears or gains a package and after the required subpackage
+is added, while unreadable directories the analysis never lists leave it
+cached.
 
 ## False-Positive Boundary
 
@@ -123,8 +128,11 @@ as `rate/internal/rate/adjustment`. `forex`, `location`, `postal` and
 adoption cost, not defects.
 
 Each package costs one directory listing per matching ancestor and
-directory between them, and the editor lists each cached package's
-ancestors once per analysis batch.
+directory between them, plus a walk of the subtrees of each earlier sibling
+on the way down, memoized per analysis run, so a subtree passed over by many
+packages is walked once. The editor re-lists exactly the directories the
+analysis listed, once per cached package on each change check, and walks
+nothing else.
 
 ## Compatibility
 
@@ -132,3 +140,23 @@ Layouts without `required-subpackages` are unchanged. A layout that sets it
 can gain findings for matching directories without Go files. The key was
 added after v1.2.0 and is unreleased, so this completes its first release
 rather than widening a released boundary.
+
+## Addendum: Package-Less Subdirectories (DEVELOP-6587)
+
+The descent first took the first subdirectory in name order and reached no
+package when that subdirectory held no Go file the go command would build
+and had no subdirectories, such as an empty or test-only directory. In mono,
+`apps/location/internal/architecture` held only a test file, which switched
+off the location layout's `closed` and `required-subpackages` checks until a
+`doc.go` was added.
+
+The descent now passes over subdirectories that lead to no Go file the go
+command would build at any depth and takes the first one that does. Within
+one analysis run, which constructs its own analyzer, which directories lead
+to such a file is memoized by absolute path, so subtrees passed over by many
+packages are walked once. A subdirectory that cannot be listed fails the
+analysis. The listings of an earlier sibling's subtree are part of the
+analyzer's read set, so a Go file appearing in or disappearing from it
+reruns the cached package that reports for the ancestor in the editor.
+Later siblings, and directories above the topmost matching ancestor, are
+never read by the descent, so they are neither walked nor recorded.

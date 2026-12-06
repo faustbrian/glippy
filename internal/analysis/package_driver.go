@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"github.com/faustbrian/glippy/internal/cache"
 	"context"
 	"fmt"
 	"runtime/debug"
@@ -25,6 +26,10 @@ type PackageResult struct {
 	SourceProblems []PackageSourceProblem
 	Sources PackageSourceSet
 	Files []Result
+	// DirectoryReads holds, by rule ID, the directories that adapted package
+	// analyzers listed and a digest of what each read there; see
+	// [DirectoryReadsResult].
+	DirectoryReads map[string]map[string]cache.Digest
 }
 
 // RunPackages resolves a typed rule plan, loads its maximum prerequisite once,
@@ -139,6 +144,16 @@ func RunPackages(
 	if err != nil {
 		return result, err
 	}
+	importNamesByPackage := make(map[string]map[string]string, len(packages_))
+	for _, pkg := range packages_ {
+		names := make(map[string]string, len(pkg.Imports))
+		for path, imported := range pkg.Imports {
+			if imported != nil && imported.Name != "" {
+				names[path] = imported.Name
+			}
+		}
+		importNamesByPackage[pkg.ID] = names
+	}
 	packageIDsByPath := make(map[string]string, len(files))
 	for _, work := range files {
 		if work.package_ == nil || strings.TrimSpace(work.package_.ID) == "" {
@@ -192,6 +207,8 @@ func RunPackages(
 	for _, diagnostic := range nativeDiagnostics {
 		nativeByPath[diagnostic.Path] = append(nativeByPath[diagnostic.Path], diagnostic)
 	}
+	readsRecorder := &directoryReadsRecorder{}
+	ctx = withDirectoryReads(ctx, readsRecorder)
 	packageAnalyzerDiagnostics, err := runPackageAnalyzers(
 		ctx,
 		loaded,
@@ -238,6 +255,7 @@ func RunPackages(
 			files = append(files, ownedPackageSource{source: file})
 		}
 	}
+	result.DirectoryReads = readsRecorder.snapshot()
 	if err := captureProfilePhase(ctx, ProfilePhasePackageAnalyzers); err != nil {
 		return result, err
 	}
@@ -304,6 +322,7 @@ func RunPackages(
 				Suppressed: application.Suppressed,
 				UnusedSuppressions: application.Unused,
 				SuppressionProblems: problems,
+				ImportNames: importNamesByPackage[packageIDsByPath[file.Path()]],
 				Abstentions: fileAbstentions,
 				AdvisoryWarnings: options.AdvisoryWarnings,
 			},
