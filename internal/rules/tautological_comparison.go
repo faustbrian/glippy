@@ -20,7 +20,7 @@ func (tautologicalComparisonRule) Metadata() Metadata {
 	return Metadata{
 		ID: "tautological-comparison",
 		Summary: "detects comparisons that are always true or false because of the operand's derived value range",
-		Documentation: "Some expressions can only produce a narrower range than their type allows: len, cap, and copy never return a negative number, a conversion from a smaller integer type keeps the source type's range, a bitwise AND with a non-negative constant mask stays between zero and the mask, and a remainder by a positive constant stays below the divisor. Comparing such an expression with a constant outside that range is always true or always false, which usually hides a dead branch or a wrong bound. A remainder by one is always zero. This covers Staticcheck's SA4024 (comparing a builtin's result with an impossible value) and SA4028 (x % 1 is always zero); impossible-comparison already reports comparisons decided by the operand's own type.",
+		Documentation: "Some expressions can only produce a narrower range than their type allows: len, cap, and copy never return a negative number, a conversion from a smaller integer type keeps the source type's range, a bitwise AND with a non-negative constant mask stays between zero and the mask, and a remainder by a positive constant stays below the divisor. Comparing such an expression with a constant outside that range is always true or always false, which usually hides a dead branch or a wrong bound. A remainder by a named constant equal to one is always zero; a remainder by the literal 1 is left to modulo-by-one. This covers Staticcheck's SA4024 (comparing a builtin's result with an impossible value); impossible-comparison already reports comparisons decided by the operand's own type.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -62,7 +62,7 @@ func (tautologicalComparisonRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 	}
 	info := ctx.Info()
 	operand, value, operator, found := normalizedIntegerConstantComparison(info, comparison)
-	if !found {
+	if !found || remainderByLiteralOne(info, operand) {
 		return nil, nil
 	}
 	// impossible-comparison owns comparisons the operand's own type decides.
@@ -334,4 +334,11 @@ func rangeComparisonResult(
 		}
 	}
 	return false, false
+}
+
+// remainderByLiteralOne reports whether an expression is x % 1 with the
+// literal 1 that modulo-by-one reports.
+func remainderByLiteralOne(info *types.Info, expression ast.Expr) bool {
+	remainder, isBinary := ast.Unparen(expression).(*ast.BinaryExpr)
+	return isBinary && remainder.Op == token.REM && literalOne(info, remainder.Y)
 }
