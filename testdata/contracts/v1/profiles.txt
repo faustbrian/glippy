@@ -20,6 +20,7 @@ rule deferred-lock: warn (profile default)
 rule deferred-time-since: warn (profile default)
 rule duplicate-condition: warn (profile default)
 rule errors-as-target: warn (profile default)
+rule exec-cmd-reused: warn (profile default)
 rule exec-pipe-run: warn (profile default)
 rule failed-type-assertion-value: warn (profile default)
 rule finalizer-captures-object: warn (profile default)
@@ -79,8 +80,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/68
-type errors: enabled rules eligible=5/68
+generated files: readable; writes refused; enabled rules eligible=0/69
+type errors: enabled rules eligible=5/69
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -116,6 +117,7 @@ rule deferred-time-since: warn (profile recommended)
 rule duplicate-condition: warn (profile recommended)
 rule errors-as-target: warn (profile recommended)
 rule errors-is-arguments: warn (profile recommended)
+rule exec-cmd-reused: warn (profile recommended)
 rule exec-pipe-run: warn (profile recommended)
 rule failed-type-assertion-value: warn (profile recommended)
 rule finalizer-captures-object: warn (profile recommended)
@@ -190,8 +192,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/87
-type errors: enabled rules eligible=5/87
+generated files: readable; writes refused; enabled rules eligible=0/88
+type errors: enabled rules eligible=5/88
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -269,6 +271,7 @@ rule escaped-regexp-literal: warn (profile strict)
 rule excessive-nesting: warn (profile strict)
   option maximum=5
   option include-tests=false
+rule exec-cmd-reused: warn (profile strict)
 rule exec-command-shell-string: warn (profile strict)
 rule exec-pipe-run: warn (profile strict)
 rule exit-after-defer: warn (profile strict)
@@ -394,7 +397,6 @@ rule redundant-range-guard: warn (profile strict)
 rule redundant-type-assertion: warn (profile strict)
 rule regexp-compile-in-loop: warn (profile strict)
 rule request-context-in-goroutine: warn (profile strict)
-rule request-csv-formula-injection: warn (profile strict)
 rule request-template-conversion: warn (profile strict)
 rule resource-not-closed: warn (profile strict)
 rule retried-request-body-reused: warn (profile strict)
@@ -454,7 +456,6 @@ rule unchecked-csv-writer-error: warn (profile strict)
 rule unchecked-rows-error: warn (profile strict)
 rule unchecked-scanner-error: warn (profile strict)
 rule unchecked-writer-error: warn (profile strict)
-rule unescaped-like-pattern: warn (profile strict)
 rule unix-time-unit-mismatch: warn (profile strict)
 rule unlock-without-lock: warn (profile strict)
 rule unordered-paging: warn (profile strict)
@@ -476,8 +477,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/250
-type errors: enabled rules eligible=5/250
+generated files: readable; writes refused; enabled rules eligible=5/249
+type errors: enabled rules eligible=5/249
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -562,6 +563,7 @@ rule escaped-regexp-literal: warn (profile pedantic)
 rule excessive-nesting: warn (profile pedantic)
   option maximum=5
   option include-tests=false
+rule exec-cmd-reused: warn (profile pedantic)
 rule exec-command-shell-string: warn (profile pedantic)
 rule exec-pipe-run: warn (profile pedantic)
 rule exit-after-defer: warn (profile pedantic)
@@ -698,7 +700,6 @@ rule redundant-type-assertion: warn (profile pedantic)
 rule redundant-type-declaration: warn (profile pedantic)
 rule regexp-compile-in-loop: warn (profile pedantic)
 rule request-context-in-goroutine: warn (profile pedantic)
-rule request-csv-formula-injection: warn (profile pedantic)
 rule request-template-conversion: warn (profile pedantic)
 rule resource-not-closed: warn (profile pedantic)
 rule retried-request-body-reused: warn (profile pedantic)
@@ -765,7 +766,6 @@ rule unchecked-csv-writer-error: warn (profile pedantic)
 rule unchecked-rows-error: warn (profile pedantic)
 rule unchecked-scanner-error: warn (profile pedantic)
 rule unchecked-writer-error: warn (profile pedantic)
-rule unescaped-like-pattern: warn (profile pedantic)
 rule unix-time-unit-mismatch: warn (profile pedantic)
 rule unlock-without-lock: warn (profile pedantic)
 rule unnecessary-conversion: warn (profile pedantic)
@@ -790,8 +790,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/278
-type errors: enabled rules eligible=5/278
+generated files: readable; writes refused; enabled rules eligible=5/277
+type errors: enabled rules eligible=5/277
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

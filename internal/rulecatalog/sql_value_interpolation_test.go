@@ -473,3 +473,320 @@ func spawned(ctx context.Context, conn *pgx.Conn, p person) {
 		[]string{"p.Name"},
 	)
 }
+
+func TestSQLValueInterpolationFollowsQueriesCapturedByFunctionLiterals(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type person struct{ Name, City, Role, Team, Late string }
+
+func captured(ctx context.Context, conn *pgx.Conn, p person, run func(func() error)) {
+	q := "SELECT id FROM t WHERE name = '" + p.Name + "'"
+	run(func() error {
+		_, err := conn.Exec(ctx, q)
+		return err
+	})
+}
+
+func nested(ctx context.Context, conn *pgx.Conn, p person, run func(func() error)) {
+	q := "SELECT id FROM t WHERE city = '" + p.City + "'"
+	run(func() error {
+		run(func() error {
+			_, err := conn.Exec(ctx, q)
+			return err
+		})
+		return nil
+	})
+}
+
+func outerFirst(ctx context.Context, conn *pgx.Conn, p person, run func(func() error)) {
+	q := "SELECT id FROM t WHERE role = '" + p.Role + "'"
+	_, _ = conn.Query(ctx, q)
+	run(func() error {
+		_, err := conn.Exec(ctx, q)
+		return err
+	})
+	run(func() error {
+		_, err := conn.Exec(ctx, q)
+		return err
+	})
+}
+
+func literalFirst(ctx context.Context, conn *pgx.Conn, p person, run func(func() error)) {
+	q := "SELECT id FROM t WHERE team = '" + p.Team + "'"
+	run(func() error {
+		_, err := conn.Exec(ctx, q)
+		return err
+	})
+	_, _ = conn.Query(ctx, q)
+}
+
+const constantQuery = "SELECT id FROM t WHERE name = 'x'"
+
+func capturedConstant(ctx context.Context, conn *pgx.Conn, run func(func() error)) {
+	q := constantQuery
+	run(func() error {
+		_, err := conn.Exec(ctx, q)
+		return err
+	})
+}
+
+func capturedConstantParts(ctx context.Context, conn *pgx.Conn, run func(func() error)) {
+	q := "SELECT id FROM t"
+	q += " WHERE name = 'x'"
+	run(func() error {
+		_, err := conn.Exec(ctx, q)
+		return err
+	})
+}
+
+func reassignedLater(ctx context.Context, conn *pgx.Conn, p person, run func(func() error)) {
+	q := "SELECT id FROM t WHERE name = $1"
+	run(func() error {
+		_, err := conn.Exec(ctx, q, p.Name)
+		return err
+	})
+	q = "SELECT id FROM t WHERE name = '" + p.Late + "'"
+}
+
+func reassignedInside(ctx context.Context, conn *pgx.Conn, p person, run func(func() error)) {
+	q := "SELECT id FROM t"
+	run(func() error {
+		q = "SELECT id FROM t WHERE name = '" + p.Late + "'"
+		_, err := conn.Exec(ctx, q)
+		return err
+	})
+}
+`
+	result := runSQLValueInterpolation(t, map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-value-interpolation",
+		"sql-value-interpolation",
+		[]string{"p.Name", "p.City", "p.Role", "p.Team"},
+	)
+}
+
+func TestSQLValueInterpolationFollowsCapturedDeclarationForms(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type person struct{ Name, City, Role string }
+
+func two() (string, string) { return "", "" }
+
+var (
+	shared *pgx.Conn
+	sharedQuery = "SELECT id FROM t"
+	_ = shared.QueryRow(context.Background(), sharedQuery)
+)
+
+var load = func(ctx context.Context, conn *pgx.Conn, p person) {
+	_, _ = conn.Exec(ctx, "SELECT id FROM t WHERE name = '"+p.Name+"'")
+}
+
+func declared(ctx context.Context, conn *pgx.Conn, p person, run func(func() error)) {
+	var q string
+	q = "SELECT id FROM t WHERE city = '" + p.City + "'"
+	var r = "SELECT id FROM t WHERE role = '" + p.Role + "'"
+	run(func() error {
+		_, err := conn.Exec(ctx, q)
+		_, err = conn.Exec(ctx, r)
+		return err
+	})
+}
+
+func opaque(ctx context.Context, conn *pgx.Conn, run func(func() error)) {
+	var q, r = two()
+	s, t := two()
+	run(func() error {
+		_, err := conn.Exec(ctx, q)
+		_, err = conn.Exec(ctx, r)
+		_, err = conn.Exec(ctx, s)
+		_, err = conn.Exec(ctx, t)
+		return err
+	})
+}
+
+func ranged(ctx context.Context, conn *pgx.Conn, queries []string, run func(func() error)) {
+	for _, q := range queries {
+		run(func() error {
+			_, err := conn.Exec(ctx, q)
+			return err
+		})
+	}
+}
+`
+	result := runSQLValueInterpolation(t, map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-value-interpolation",
+		"sql-value-interpolation",
+		[]string{"p.Name", "p.City", "p.Role"},
+	)
+}
+
+func TestSQLValueInterpolationReadsCapturedPlaceholderLists(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type group struct{}
+
+func (group) Go(run func() error) { _ = run() }
+
+func batch(ctx context.Context, conn *pgx.Conn, g group, ids []any) {
+	ph := make([]string, 0, len(ids))
+	for i := range ids {
+		ph = append(ph, "$"+strconv.Itoa(i+1))
+	}
+	q := "SELECT id FROM t WHERE id IN (" + strings.Join(ph, ",") + ")"
+	g.Go(func() error {
+		_, err := conn.Exec(ctx, q, ids...)
+		return err
+	})
+}
+
+func parameter(ctx context.Context, conn *pgx.Conn, g group, names []string) {
+	g.Go(func() error {
+		_, err := conn.Exec(ctx, "SELECT id FROM t WHERE name IN ("+strings.Join(names, ",")+")")
+		return err
+	})
+}
+
+func untyped(ctx context.Context, conn *pgx.Conn) {
+	_, _ = conn.Exec(ctx, "SELECT id FROM t WHERE name IN ("+strings.Join(nil, ",")+")")
+}
+`
+	result := runSQLValueInterpolation(t, map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-value-interpolation",
+		"sql-value-interpolation",
+		[]string{"strings.Join(names, \",\")", "strings.Join(nil, \",\")"},
+	)
+}
+
+func TestSQLValueInterpolationFollowsNestedAndDeferredLiterals(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type person struct{ Name, City string }
+
+func nestedDeclaration(ctx context.Context, conn *pgx.Conn, p person, run func(func() error)) {
+	run(func() error {
+		q := "SELECT id FROM t WHERE name = '" + p.Name + "'"
+		run(func() error {
+			_, err := conn.Exec(ctx, q)
+			return err
+		})
+		return nil
+	})
+}
+
+func deferred(ctx context.Context, conn *pgx.Conn, p person) {
+	q := "SELECT id FROM t WHERE city = '" + p.City + "'"
+	defer func() {
+		_, _ = conn.Exec(ctx, q)
+	}()
+}
+`
+	result := runSQLValueInterpolation(t, map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-value-interpolation",
+		"sql-value-interpolation",
+		[]string{"p.Name", "p.City"},
+	)
+}
+
+func TestSQLValueInterpolationReportsLiteralParameterLists(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func parameterList(ctx context.Context, conn *pgx.Conn, names []string) {
+	exec := func(ph []string) {
+		ph = append(ph, "$1")
+		_, _ = conn.Exec(ctx, "SELECT id FROM t WHERE a IN ("+strings.Join(ph, ",")+")")
+	}
+	exec(names)
+}
+
+func resultList(ctx context.Context, conn *pgx.Conn) {
+	build := func() (ph []string) {
+		ph = append(ph, "$1")
+		_, _ = conn.Exec(ctx, "SELECT id FROM t WHERE b IN ("+strings.Join(ph, ",")+")")
+		return
+	}
+	_ = build()
+}
+
+func outerParameterList(ctx context.Context, conn *pgx.Conn, run func(func())) {
+	exec := func(ph []string) {
+		ph = append(ph, "$1")
+		run(func() {
+			_, _ = conn.Exec(ctx, "SELECT id FROM t WHERE c IN ("+strings.Join(ph, ",")+")")
+		})
+	}
+	exec(nil)
+}
+`
+	result := runSQLValueInterpolation(t, map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-value-interpolation",
+		"sql-value-interpolation",
+		[]string{
+			"strings.Join(ph, \",\")",
+			"strings.Join(ph, \",\")",
+			"strings.Join(ph, \",\")",
+		},
+	)
+}

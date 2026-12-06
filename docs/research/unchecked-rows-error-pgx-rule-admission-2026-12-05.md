@@ -45,14 +45,22 @@ branch, and a `database/sql` loop in the same package to pin the
 combined ordering, a rows parameter the function closes, a `Next`
 promoted through a struct embedding `pgx.Rows`, and an
 `INSERT ... RETURNING` loop with a `break` and a deferred `Close`
-followed by `return ids, rows.Err()`, and a `database/sql` loop whose
+followed by `return ids, rows.Err()`, the same loop whose rows are
+acquired in both branches of an `if`/`else` with the `RETURNING` query
+in one of them, the loop over rows from local `query(ctx, sql, args...)`
+helpers whose query parameter is a `string` or a named string type, a `WITH d AS (DELETE ... RETURNING id) SELECT` loop,
+and a `database/sql` loop whose
 rows are only logged afterwards. Near misses cover
 `return rows.Err()`, an `Err` check in a condition, `pgx.CollectRows`,
 borrowed pgx and `database/sql` rows parameters in a function and a
 function literal, the `RETURNING` loop with `rows.Close()` before
 `Err` and a labeled break, a `RETURNING` loop whose breaks, including labeled breaks
 from a `switch` case and a `select` case, are each directly preceded by
-`rows.Close()`, the pinned `if`/`else` acquisition miss, a `SELECT` loop whose reaching
+`rows.Close()`, `SELECT` loops that break before `Err` with `returning`
+in a comment, a string literal and a dollar-quoted body, a `SELECT` loop
+followed by an `INSERT ... RETURNING` reassignment that is unreachable
+after a `break`, a helper whose parameter before the variadic is not a
+string, a `SELECT` loop whose reaching
 acquisition is not the later `RETURNING` query, inner breaks that leave only nested loops,
 a `SELECT` page and a non-constant query that break before `Err`, rows
 handed to a helper or returned after the loop, and a local type with
@@ -89,23 +97,27 @@ on a `break` leaves the rows open; `Close` then reads the remaining
 protocol messages and stores any error it meets, which a preceding `Err`
 call cannot see. For a data-modifying statement with `RETURNING`, that
 error means the write failed after the rows already read, so checking
-`Err` before `Close` can accept a failed write. For pgx rows whose
-last acquisition in source order before the loop passes a constant query
-argument containing `RETURNING`, when the loop can exit through a
+`Err` before `Close` can accept a failed write. For pgx rows where
+any acquisition that reaches the loop on the control-flow graph is a
+recognized database call whose constant query has a `RETURNING` clause,
+when the loop can exit through a
 `break` that targets it and is not directly preceded by a non-deferred
 `rows.Close()`, the rule counts an `Err` check only after a direct,
 non-deferred `rows.Close()` on the same path. The help text reads
 `rows.Close(); return rows.Err()`.
 
-`RETURNING` is found with a word match on the query argument, which does
-not skip comments or string literals. Rather than add another SQL
-tokenizer while `internal/sqlscan` from DEVELOP-6629 is in review, moving
-the match onto it is deferred to DEVELOP-6646, together with near misses
-for `returning` in a comment, a literal and a dollar-quoted body.
-Source order stands in for reaching definitions: when the rows are
-acquired in both branches of an `if`/`else`, only the later branch's
-query is read, so an `INSERT ... RETURNING` in the earlier branch is
-missed. That miss is pinned by a fixture and deferred to DEVELOP-6648. A deferred `Close`
+`RETURNING` is read from the query scanned by `internal/sqlscan`, at any
+query level, including a data-modifying common table expression. The
+query is the argument of a recognized pgx or `database/sql` call or
+wrapper, or otherwise the string-typed parameter directly before a final
+variadic parameter, as in a local `query(ctx, sql, args...)` helper, so `returning` in a comment, a string literal or a
+dollar-quoted body never matches. The acquisitions are the assignments
+of the rows variable that reach the loop head: each path is walked
+backward from the head to the last assignment of the variable, so rows
+acquired in both branches of an `if`/`else` are held to the stricter
+check when either branch runs a `RETURNING` query. An assignment from
+anything but a single call, or one inside a function literal, adds no
+query. A deferred `Close`
 runs after the `return` evaluates `Err` and does not count. A `SELECT`
 page abandoned early is exempt: its unread rows have no effect. A
 non-constant query is not held to this rule because its kind is
