@@ -179,6 +179,10 @@ type Metadata struct {
 	DefaultSeverity Severity
 	Presets []Preset
 	MinimumGoVersion string
+	// MaximumGoVersion, when set, limits the rule to modules whose go
+	// version is before it, for a defect a later Go release fixed. A rule
+	// with it does not run when the go version is unknown.
+	MaximumGoVersion string
 	Requirement Requirement
 	NodeInterests []NodeKind
 	RequiresDependencySyntax bool

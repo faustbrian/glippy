@@ -87,9 +87,13 @@ Each setting maps as follows:
   subdirectory where the rule is on with a list different from the module
   root's is reported as not migrated. Entries that are not decimal codes never match, in
   Staticcheck too, and are dropped with a note.
-- `initialisms` and `dot_import_whitelist` configure ST1003 and
-  ST1001, which Glippy leaves out of scope, so they need no equivalent; the
-  command notes them, and keys Staticcheck ignores.
+- `initialisms` becomes the `initialisms` option of `identifier-naming`
+  (ST1003), and `dot_import_whitelist` becomes the `allowed-imports`
+  option of `dot-import` (ST1001). Both default to Staticcheck's lists, so
+  the output sets them only when the module root changes them, and a
+  subdirectory with a different list where the rule is on is reported as
+  not migrated, as for status codes.
+- Keys Staticcheck ignores are noted and ignored.
 
 The walk skips `testdata`, `vendor`, directories whose name starts with a
 dot or an underscore, and nested modules, as Staticcheck does not lint them
@@ -126,7 +130,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA1024 | A string cutset contains duplicate characters | `duplicate-cutset-character` | partial | Checks only cutsets written in direct calls, not a constant held in a local variable or a call through a function variable, and leaves invalid UTF-8 to invalid-utf8-cutset. |
 | SA1025 | It is not possible to use (*time.Timer).Reset's return value correctly | `timer-reset-result` | covered |  |
 | SA1026 | Cannot marshal channels or functions | `unsupported-marshal` | covered |  |
-| SA1027 | Atomic access to 64-bit variable must be 64-bit aligned |  | out of scope | Only 32-bit platforms misalign 64-bit atomics; mono and golib build for 64-bit, and atomic.Int64 avoids it. |
+| SA1027 | Atomic access to 64-bit variable must be 64-bit aligned | `misaligned-atomic-field` | covered | Reported only when the analysis target has 32-bit pointers, as in Staticcheck; a linux/amd64 comparison has no findings from either tool. The offset is summed along the whole field path from an aligned start, where Staticcheck measures it only within the declaring struct, so the two differ where Staticcheck's offset is wrong. |
 | SA1028 | sort.Slice can only be used on slices | `non-slice-sort` | covered |  |
 | SA1029 | Inappropriate key in call to context.WithValue | `context-key` | covered |  |
 | SA1030 | Invalid argument in call to a strconv function | `invalid-strconv-argument` | covered |  |
@@ -164,7 +168,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4025 | Integer division of literals that results in zero | `literal-division-truncates-to-zero`, `integer-division-before-conversion` | covered | integer-division-before-conversion also reports a non-constant integer division converted to a floating-point type, such as float64(index/2); Staticcheck reports only constant divisions that truncate. |
 | SA4026 | Go constants cannot express negative zero | `constant-negative-zero` | partial | A conversion to a local type that shadows float64 is not reported. |
 | SA4027 | (*net/url.URL).Query returns a copy, modifying it doesn't change the URL | `ineffective-url-query-mutation` | covered |  |
-| SA4028 | x % 1 is always zero | `tautological-comparison` | partial | Reported inside a comparison only, not as a standalone x % 1. |
+| SA4028 | x % 1 is always zero | `modulo-by-one` | covered | Also reports x %= 1, which Staticcheck does not. |
 | SA4029 | Ineffective attempt at sorting slice | `ineffective-sort-conversion` | covered |  |
 | SA4030 | Ineffective attempt at generating random number | `invalid-random-bound` | covered |  |
 | SA4031 | Checking never-nil value against nil | `nilness`, `nil-function-comparison` | partial | Reported for functions and where SSA proves the value non-nil. |
@@ -211,7 +215,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | S1007 | Simplify regular expression by using raw string literal | `escaped-regexp-literal` | covered |  |
 | S1008 | Simplify returning boolean expression | `if-return-condition` | covered |  |
 | S1009 | Omit redundant nil check on slices, maps, and channels | `redundant-nil-check` | covered |  |
-| S1010 | Omit default slice index |  | out of scope | gofmt -s and the gopls simplifyslice analyzer rewrite it; Glippy does not add a rule. |
+| S1010 | Omit default slice index | `redundant-slice-length` | covered |  |
 | S1011 | Use a single append to concatenate two slices | `manual-append-loop` | covered |  |
 | S1012 | Replace time.Now().Sub(x) with time.Since(x) | `time-since` | covered |  |
 | S1016 | Use a type conversion instead of manually copying struct fields | `struct-literal-conversion` | covered |  |
@@ -242,13 +246,13 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | Check | Staticcheck | Glippy | Status | Note |
 | --- | --- | --- | --- | --- |
 | ST1000 | Incorrect or missing package comment | `package-comment` | partial | Generated files are never reported, for a missing or a malformed comment, though a package comment in one still counts for the package. |
-| ST1001 | Dot imports are discouraged |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
-| ST1003 | Poorly chosen identifier |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
-| ST1005 | Incorrectly formatted error string |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
-| ST1006 | Poorly chosen receiver name |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
+| ST1001 | Dot imports are discouraged | `dot-import` | covered |  |
+| ST1003 | Poorly chosen identifier | `identifier-naming` | covered |  |
+| ST1005 | Incorrectly formatted error string | `error-string-format` | covered | Glippy skips generated files, which Staticcheck checks, and reads only constant expressions, so a local variable holding a constant string, which Staticcheck follows, is not reported. |
+| ST1006 | Poorly chosen receiver name | `generic-receiver-name` | covered | Glippy also reports methods of generic types, which Staticcheck skips. |
 | ST1008 | A function's error value should be its last return value | `error-not-last-result` | covered |  |
 | ST1011 | Poorly chosen name for variable of type time.Duration | `duration-unit-suffix` | covered |  |
-| ST1012 | Poorly chosen name for error variable |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
+| ST1012 | Poorly chosen name for error variable | `error-variable-prefix` | covered | Glippy skips generated files, which Staticcheck checks. |
 | ST1013 | Should use constants for HTTP error codes, not magic numbers | `http-status-literal` | covered |  |
 | ST1015 | A switch's default case should be the first or last case | `default-case-position` | covered |  |
 | ST1016 | Use consistent method receiver names | `inconsistent-receiver-name` | covered | Reports each method whose receiver name differs from the type's most common one; Staticcheck reports one finding per type, often on another method, so the same type shows on both sides of a comparison. |
@@ -285,4 +289,4 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 ## Summary
 
-Of 161 checks, 107 are covered, 33 partially covered, 0 gaps and 21 out of scope.
+Of 161 checks, 115 are covered, 32 partially covered, 0 gaps and 14 out of scope.

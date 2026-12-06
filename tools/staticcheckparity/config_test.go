@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"bytes"
 	"os"
 	"path/filepath"
@@ -157,10 +158,9 @@ func TestMigrateConfigFollowsChecksAndInheritance(t *testing.T) {
 			)
 		}
 	}
-	wantNotes := []string{
-		"service/internal/staticcheck.conf: dot_import_whitelist configures a check Glippy leaves out of scope and has no effect",
-		"service/staticcheck.conf: initialisms configures a check Glippy leaves out of scope and has no effect",
-	}
+	// ST* is off in service and below, so its initialisms and
+	// dot_import_whitelist need no option and report nothing.
+	var wantNotes []string
 	// S1000 is disabled at the root, but elaborate-sleep also ports S1037.
 	wantUnmigrated := []string{
 		"staticcheck.conf: elaborate-sleep stays on for S1037 and also reports the disabled S1000",
@@ -368,13 +368,17 @@ func TestRunConfigCommand(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	writeConfig(t, root, ".", "initialisms = [\"ID\"]\n")
+	writeConfig(t, root, ".", "initialisms = [\"ID\"]\nunknown = 1\n")
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"config", root}, &stdout, &stderr);
 		code != 0 ||
 			!strings.HasPrefix(stdout.String(), "[lint.rules]\n") ||
+			!strings.Contains(
+				stdout.String(),
+				"[lint.rule-options.\"identifier-naming\"]\ninitialisms = [\"ID\"]\n",
+			) ||
 			stderr.String() !=
-				"note: staticcheck.conf: initialisms configures a check Glippy leaves out of scope and has no effect\n" {
+				"note: staticcheck.conf: unknown is not a Staticcheck setting and is ignored, as Staticcheck ignores it\n" {
 		t.Fatalf("run(config) = %d, %q, %q", code, stdout.String(), stderr.String())
 	}
 	writeConfig(t, root, "api", "http_status_code_whitelist = [\"422\"]\n")
@@ -481,5 +485,53 @@ func TestMigrateConfigReportsChildMixesAndChildOnlyOptions(t *testing.T) {
 				"[lint.rule-options.\"exported-api-documentation\"]\n",
 			) {
 		t.Fatalf("migration TOML:\n%s", migration.TOML)
+	}
+}
+
+func TestMigrateConfigMapsInitialismsAndDotImports(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeConfig(
+		t,
+		root,
+		".",
+		"checks = [\"inherit\", \"ST1003\"]\ninitialisms = [\"inherit\", \"GRPC\"]\ndot_import_whitelist = [\"example.com/dsl\", \"example.com/dsl\"]\n",
+	)
+	writeConfig(t, root, "same", "initialisms = [\"inherit\", \"ID\"]\n")
+	writeConfig(t, root, "apis", "initialisms = [\"API\"]\n")
+	writeConfig(t, root, "dsl", "dot_import_whitelist = [\"example.com/other\"]\n")
+	writeConfig(
+		t,
+		root,
+		"quiet",
+		"checks = [\"inherit\", \"-ST1001\", \"-ST1003\"]\ninitialisms = []\ndot_import_whitelist = []\n",
+	)
+	migration, err := MigrateConfig(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialisms := tomlStrings(
+		distinctSorted(append(slices.Clone(defaultStaticcheckConfig.Initialisms), "GRPC")),
+	)
+	for _, want := range []string{
+		"[lint.rule-options.\"dot-import\"]\nallowed-imports = [\"example.com/dsl\"]\n",
+		"[lint.rule-options.\"identifier-naming\"]\ninitialisms = " + initialisms + "\n",
+	} {
+		if !strings.Contains(migration.TOML, want) {
+			t.Fatalf("migration lacks %q:\n%s", want, migration.TOML)
+		}
+	}
+	if strings.Contains(migration.TOML, "http-status-literal\"]\nallowed-codes") {
+		t.Fatalf("migration sets default status codes:\n%s", migration.TOML)
+	}
+	if !reflect.DeepEqual(
+		migration.Unmigrated,
+		[]string{
+			"apis/staticcheck.conf: initialisms differs from the module root's, and Glippy rule options apply to the whole module",
+			"dsl/staticcheck.conf: dot_import_whitelist differs from the module root's, and Glippy rule options apply to the whole module",
+		},
+	) {
+		t.Fatalf("unmigrated = %#v", migration.Unmigrated)
 	}
 }
