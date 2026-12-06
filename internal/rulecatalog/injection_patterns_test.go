@@ -1,0 +1,277 @@
+package rulecatalog_test
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+func ruleDiagnosticTexts(input string, diagnostics []rules.Diagnostic) []string {
+	texts := make([]string, 0, len(diagnostics))
+	for _, diagnostic := range diagnostics {
+		texts = append(texts, input[diagnostic.Range.Start:diagnostic.Range.End])
+	}
+	return texts
+}
+
+func TestUnescapedLikePatternReportsWrappedRequestInput(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func search(w http.ResponseWriter, r *http.Request, conn *pgx.Conn, db *sql.DB) {
+	ctx := r.Context()
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name ILIKE $1", "%"+r.FormValue("q")+"%")
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE '%' || $1 || '%'", r.FormValue("name"))
+	_, _ = db.Query("SELECT id FROM users WHERE a = ? AND name LIKE ?", 1, fmt.Sprintf("%%%s%%", r.URL.Query().Get("s")))
+	term := strings.TrimSpace(r.FormValue("t"))
+	pattern := term + "%"
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE lower(name) LIKE lower($1)::text", pattern)
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE (name LIKE $1 || '%')", r.PathValue("p"))
+	_ = context.Background()
+}
+`
+	result := runSQLValueInterpolationRule(
+		t,
+		"unescaped-like-pattern",
+		map[string]string{"sample.go": input},
+	)
+	want := []string{
+		"\"%\"+r.FormValue(\"q\")+\"%\"",
+		"r.FormValue(\"name\")",
+		"fmt.Sprintf(\"%%%s%%\", r.URL.Query().Get(\"s\"))",
+		"pattern",
+		"r.PathValue(\"p\")",
+	}
+	if got := ruleDiagnosticTexts(input, result.Files[0].Diagnostics);
+		!reflect.DeepEqual(got, want) {
+		t.Fatalf("unescaped-like-pattern diagnostics = %q, want %q", got, want)
+	}
+	diagnostic := result.Files[0].Diagnostics[0]
+	if diagnostic.Message !=
+		"request input is placed into a LIKE pattern next to wildcards, so a % or _ in it matches more than intended" ||
+		diagnostic.Help != "escape \\, % and _ in the input before adding wildcards" {
+		t.Fatalf("unescaped-like-pattern diagnostic = %#v", diagnostic)
+	}
+}
+
+func TestUnescapedLikePatternIgnoresEscapedAndUnwrappedInput(t *testing.T) {
+	t.Parallel()
+
+	result := runSQLValueInterpolationRule(
+		t,
+		"unescaped-like-pattern",
+		map[string]string{
+			"sample.go": `package sample
+
+import (
+	"net/http"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+var likeEscaper = strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_")
+
+func escapeLike(value string) string { return likeEscaper.Replace(value) }
+
+func search(r *http.Request, conn *pgx.Conn, prefix string, arguments []any) {
+	ctx := r.Context()
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name ILIKE $1", "%"+likeEscaper.Replace(r.FormValue("q"))+"%")
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name ILIKE $1", "%"+escapeLike(r.FormValue("q"))+"%")
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name ILIKE $1", "%"+strings.ReplaceAll(r.FormValue("q"), "%", "\\%")+"%")
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", r.FormValue("pattern"))
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name = $1", "%"+r.FormValue("q")+"%")
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", prefix+"%")
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1 AND id = $2", "a%", r.FormValue("id"))
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", arguments...)
+	query := "SELECT id FROM users WHERE name LIKE $1"
+	_, _ = conn.Query(ctx, query+" LIMIT 5", "%"+r.FormValue("q")+"%")
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $3", "%"+r.FormValue("q"))
+}
+`,
+			"sample_test.go": "package sample\n\nimport (\n\t\"net/http\"\n\n\t\"github.com/jackc/pgx/v5\"\n)\n\nfunc searchTest(r *http.Request, conn *pgx.Conn) {\n\t_, _ = conn.Query(r.Context(), \"SELECT 1 WHERE n LIKE $1\", \"%\"+r.FormValue(\"q\"))\n}\n",
+		},
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf(
+				"unescaped-like-pattern near misses in %s = %#v",
+				file.Path,
+				file.Diagnostics,
+			)
+		}
+	}
+}
+
+func TestCSVFormulaInjectionReportsUnneutralizedCells(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"encoding/csv"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+)
+
+type shipment struct {
+	Reference, Recipient string
+	Weight               int
+}
+
+func (s shipment) Label() string { return s.Reference }
+
+func neutralize(value string) string { return "'" + value }
+
+func export(out io.Writer, shipments []shipment) error {
+	w := csv.NewWriter(out)
+	for _, s := range shipments {
+		row := []string{s.Reference, neutralize(s.Recipient), strconv.Itoa(s.Weight), "fixed", "ref: " + s.Reference}
+		if err := w.Write(row); err != nil {
+			return err
+		}
+		_ = w.Write([]string{s.Label(), strings.ToUpper(s.Recipient), "=" + s.Reference, fmt.Sprintf("%s kg", s.Recipient), fmt.Sprintf("kg %s", s.Recipient)})
+		_ = w.Write([]string{fmt.Sprint(s.Recipient), s.Recipient + " kg", "id " + s.Reference + " / " + s.Recipient})
+	}
+	return w.WriteAll([][]string{{shipments[0].Recipient, "total"}})
+}
+
+func echo(w http.ResponseWriter, r *http.Request) {
+	_ = csv.NewWriter(w).Write([]string{r.FormValue("reference")})
+}
+`
+	result := runSecurityRule(t, "csv-formula-injection", map[string]string{"sample.go": input})
+	want := []string{
+		"s.Reference",
+		"s.Label()",
+		"strings.ToUpper(s.Recipient)",
+		"\"=\" + s.Reference",
+		"fmt.Sprintf(\"%s kg\", s.Recipient)",
+		"fmt.Sprint(s.Recipient)",
+		"s.Recipient + \" kg\"",
+		"shipments[0].Recipient",
+		"r.FormValue(\"reference\")",
+	}
+	if got := ruleDiagnosticTexts(input, result.Files[0].Diagnostics);
+		!reflect.DeepEqual(got, want) {
+		t.Fatalf("csv-formula-injection diagnostics = %q, want %q", got, want)
+	}
+	request := runSecurityRule(
+		t,
+		"request-csv-formula-injection",
+		map[string]string{"sample.go": input},
+	)
+	if got := ruleDiagnosticTexts(input, request.Files[0].Diagnostics);
+		!reflect.DeepEqual(got, []string{"r.FormValue(\"reference\")"}) {
+		t.Fatalf("request-csv-formula-injection diagnostics = %q", got)
+	}
+	if diagnostic := request.Files[0].Diagnostics[0];
+		diagnostic.Message !=
+			"request input is written as a CSV cell without neutralizing a leading =, +, -, or @, so a spreadsheet can run it as a formula" ||
+			diagnostic.Help !=
+				"prefix a cell that starts with =, +, -, @, a tab or a carriage return with a single quote" {
+		t.Fatalf("request-csv-formula-injection diagnostic = %#v", diagnostic)
+	}
+	if diagnostic := result.Files[0].Diagnostics[0];
+		diagnostic.Message !=
+			"this CSV cell is written without neutralizing a leading =, +, -, or @, so a spreadsheet can run it as a formula" {
+		t.Fatalf("csv-formula-injection diagnostic = %#v", diagnostic)
+	}
+}
+
+func TestCSVFormulaInjectionIgnoresUnfollowedRecordsAndTests(t *testing.T) {
+	t.Parallel()
+
+	result := runSecurityRule(
+		t,
+		"csv-formula-injection",
+		map[string]string{
+			"sample.go": `package sample
+
+import (
+	"encoding/csv"
+	"io"
+)
+
+func export(out io.Writer, rows [][]string, name string) error {
+	w := csv.NewWriter(out)
+	record := []string{}
+	record = append(record, name)
+	_ = w.Write(record)
+	_ = w.Write(rows[0])
+	return w.WriteAll(rows)
+}
+`,
+			"sample_test.go": "package sample\n\nimport (\n\t\"encoding/csv\"\n\t\"io\"\n)\n\nfunc exportTest(out io.Writer, name string) { _ = csv.NewWriter(out).Write([]string{name}) }\n",
+		},
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf(
+				"csv-formula-injection near misses in %s = %#v",
+				file.Path,
+				file.Diagnostics,
+			)
+		}
+	}
+}
+
+func TestInjectionPatternRuleMetadata(t *testing.T) {
+	t.Parallel()
+
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range
+		[]struct {
+			id string
+			preset rules.Preset
+			limitations int
+		}{
+			{"unescaped-like-pattern", rules.PresetSuspicious, 5},
+			{"csv-formula-injection", rules.PresetRestriction, 4},
+			{"request-csv-formula-injection", rules.PresetSuspicious, 6},
+		} {
+		metadata, found := registry.Metadata(test.id)
+		if !found ||
+			!reflect.DeepEqual(metadata.Presets, []rules.Preset{test.preset}) ||
+			!reflect.DeepEqual(
+				metadata.NodeInterests,
+				[]rules.NodeKind{rules.NodeFuncDecl},
+			) ||
+			len(metadata.KnownLimitations) != test.limitations {
+			t.Fatalf("%s metadata = %#v, found = %v", test.id, metadata, found)
+		}
+	}
+	for _, rule := range
+		[]rules.Rule{
+			rules.NewUnescapedLikePatternRule(),
+			rules.NewCSVFormulaInjectionRule(),
+			rules.NewRequestCSVFormulaInjectionRule(),
+		} {
+		typed, ok := rule.(rules.TypesRule)
+		if !ok {
+			t.Fatalf("%s is not a types rule", rule.Metadata().ID)
+		}
+		if _, err := typed.RunTypes(nil, nil); err == nil {
+			t.Fatalf("%s accepted a missing context", rule.Metadata().ID)
+		}
+	}
+}
