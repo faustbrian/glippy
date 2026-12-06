@@ -64,8 +64,8 @@ glippy check --reporter=sarif ./...
 ## GitHub Workflow Annotations
 
 `--reporter=github` writes one GitHub workflow command per formatting finding,
-lint diagnostic, suppression or baseline problem, package/source problem, or
-tool failure. Clean runs are silent. Properties and messages use GitHub's
+lint diagnostic, suppression or baseline problem, rejected fix, package/source
+problem, or tool failure. Clean runs are silent. Properties and messages use GitHub's
 required percent escaping. File properties are normalized absolute paths;
 locations are physical 1-based lines and UTF-8 byte columns. End positions are
 the physical position of the diagnostic's exclusive byte end.
@@ -81,7 +81,11 @@ tool-execution notifications.
 
 Both integration reporters consume the same diagnostics after suppressions,
 baselines, and `--new-from` filtering. Pre-existing formatting differences are
-omitted. Neither reporter includes source snippets or fix replacement text.
+omitted. In fix mode, each rejected fix is reported as a warning under the
+synthetic rule `fix:<reason>`, for example `fix:ambiguous` or `fix:conflict`,
+with the rule and fix name in the message and the location of the fix range in
+the source version the fix was computed for. Neither reporter includes source
+snippets or fix replacement text.
 Ordering is stable across repeated runs. Their process exit codes retain the
 same categories documented below; unlike Glippy JSON, these formats do not
 embed Glippy's numeric outcome category.
@@ -125,8 +129,10 @@ metadata as configuration validation. Integer options include numeric
 declared. `target_matrix.merge` is `union` or `intersection`; an intersecting rule keeps
 a finding of an analysis target matrix only when every target that compiled
 its file reported it, and a finding under one of its `package_message_keys`
-only when every target that compiled its package reported it. Deprecation
-appears only when present;
+only when every target that compiled its package reported it. `maximum_go_version`
+appears only for a rule limited to modules whose go version is before it,
+such as `"1.27"`, and is absent otherwise. Deprecation appears only when
+present;
 all collection fields are arrays rather than `null`.
 
 ## Common Envelope

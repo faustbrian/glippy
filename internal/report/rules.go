@@ -29,6 +29,7 @@ type RuleMetadata struct {
 	DefaultSeverity string `json:"default_severity"`
 	Presets []string `json:"presets"`
 	MinimumGoVersion string `json:"minimum_go_version"`
+	MaximumGoVersion string `json:"maximum_go_version,omitempty"`
 	AnalysisTier string `json:"analysis_tier"`
 	NodeInterests []string `json:"node_interests"`
 	RequiresDependencySyntax bool `json:"requires_dependency_syntax"`
@@ -166,6 +167,7 @@ func mapRuleMetadata(metadata rules.Metadata) RuleMetadata {
 		DefaultSeverity: string(metadata.DefaultSeverity),
 		Presets: make([]string, len(metadata.Presets)),
 		MinimumGoVersion: metadata.MinimumGoVersion,
+		MaximumGoVersion: metadata.MaximumGoVersion,
 		AnalysisTier: RequirementName(metadata.Requirement),
 		NodeInterests: make([]string, len(metadata.NodeInterests)),
 		RequiresDependencySyntax: metadata.RequiresDependencySyntax,

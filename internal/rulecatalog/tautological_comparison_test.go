@@ -18,6 +18,8 @@ func TestTautologicalComparisonReportsDecidedComparisons(t *testing.T) {
 
 type level int8
 
+const one = 1
+
 func check(items []int, text string, table map[string]int, value int, small uint32, tiny int8, raw byte) []bool {
 	return []bool{
 		len(items) < 0,
@@ -33,7 +35,7 @@ func check(items []int, text string, table map[string]int, value int, small uint
 		int(raw) <= 255,
 		(len(items)) != -3,
 		level(raw&0x7) > 7,
-		value%1 == 0,
+		value%one == 0,
 	}
 }
 `
@@ -58,7 +60,7 @@ func check(items []int, text string, table map[string]int, value int, small uint
 			"int(raw) <= 255",
 			"(len(items)) != -3",
 			"level(raw&0x7) > 7",
-			"value%1 == 0",
+			"value%one == 0",
 		},
 	)
 	want := []string{
@@ -128,6 +130,8 @@ func check(items []int, value int, unsigned uint, small uint8, wide int64, text 
 		uint32(small) < 0,
 		uint(value)&0xF >= 0,
 		small&0xFF > 255,
+		value%1 == 0,
+		(value % +1) != 0,
 	}
 }
 `

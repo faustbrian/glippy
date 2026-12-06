@@ -25,6 +25,9 @@ func RenderRuleText(registry *rules.Registry, ruleID string) ([]byte, bool) {
 	fmt.Fprintf(&output, "default severity: %s\n", metadata.DefaultSeverity)
 	fmt.Fprintf(&output, "presets: %s\n", joinPresets(metadata.Presets))
 	fmt.Fprintf(&output, "minimum Go: %s\n", metadata.MinimumGoVersion)
+	if metadata.MaximumGoVersion != "" {
+		fmt.Fprintf(&output, "before Go: %s\n", metadata.MaximumGoVersion)
+	}
 	fmt.Fprintf(&output, "analysis tier: %s\n", metadata.Requirement)
 	fmt.Fprintf(&output, "node interests: %s\n", joinNodeKinds(metadata.NodeInterests))
 	dependencyPolicy := "not required"
