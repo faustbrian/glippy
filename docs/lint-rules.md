@@ -13227,7 +13227,12 @@ that predates it. This restriction rule treats a defined integer, float, or stri
 constants declared in its own scope as an enum and requires a switch on it to name every member, so
 adding a member fails each switch that does not handle it. A default clause does not count unless
 default-signifies-exhaustive is enabled. It follows nishanths/exhaustive v0.13.0 and honors its
-//exhaustive:ignore and //exhaustive:enforce-default-case-required directives.
+//exhaustive:ignore, //exhaustive:enforce, //exhaustive:enforce-default-case-required and
+//exhaustive:ignore-default-case-required directives. Three opt-in modes match the upstream flags of
+the same names: explicit-exhaustive-switch checks only switches marked //exhaustive:enforce,
+default-case-required also requires a default clause in every checked switch unless it is marked
+//exhaustive:ignore-default-case-required, and package-scope-only treats only types declared at
+package scope as enums.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -13247,12 +13252,18 @@ None.
 
 ### Configuration
 
+- `default-case-required` (`boolean`; optional, default `false`): require a default clause in every
+  checked switch unless it is marked //exhaustive:ignore-default-case-required
 - `default-signifies-exhaustive` (`boolean`; optional, default `false`): treat a switch with a
   default clause as exhaustive
+- `explicit-exhaustive-switch` (`boolean`; optional, default `false`): check only switches marked
+  with an //exhaustive:enforce comment
 - `ignore-enum-members` (`string`; optional, default `""`): Go regular expression of
   import/path.Member names that are never required
 - `ignore-enum-types` (`string`; optional, default `""`): Go regular expression of import/path.Type
   enum types that are never checked
+- `package-scope-only` (`boolean`; optional, default `false`): treat only types declared at package
+  scope as enums, not types declared inside functions
 
 ### Known limitations
 
@@ -13262,8 +13273,10 @@ None.
   //exhaustive:ignore on that package's declarations is not visible; use ignore-enum-types or
   ignore-enum-members instead.
 - Unexported members are required only for enums declared in the switch's own package.
-- The explicit-exhaustive, default-case-required, and package-scope-only modes of the upstream
-  analyzer are not provided.
+- The three modes apply to this rule only; missing-enum-map-key has no explicit-exhaustive-map or
+  package-scope-only option.
+- With package-scope-only, a switch whose tag is a type parameter is checked only when every enum in
+  its constraint is declared at package scope.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Name every member instead of relying on default

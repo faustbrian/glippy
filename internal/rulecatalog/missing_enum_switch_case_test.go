@@ -313,6 +313,108 @@ func check(biome eco.Biome, kind reflect.Kind) {
 	}
 }
 
+const enumModesFixture = `package modes
+
+type Color int
+
+const (
+	Red Color = iota
+	Green
+)
+
+func local(value int) {
+	type Size int
+	const (
+		Small Size = 0
+		Large Size = 1
+	)
+	switch Size(value) {
+	case Small:
+	}
+}
+
+func explicit(color Color) {
+	//exhaustive:enforce
+	switch color {
+	case Red:
+	}
+	switch color {
+	case Red:
+	}
+}
+
+func defaults(color Color) {
+	switch color {
+	case Red, Green:
+	}
+	//exhaustive:ignore-default-case-required
+	switch color {
+	case Red, Green:
+	}
+	switch color {
+	case Red, Green:
+	default:
+	}
+}
+`
+
+func TestMissingEnumSwitchCaseModes(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{"modes/modes.go": enumModesFixture}
+	for _, test := range
+		[]struct {
+			name string
+			options map[string]rules.OptionValue
+			want []string
+		}{
+			{
+				name: "default",
+				want: []string{
+					"modes/modes.go:16: missing-cases: missing cases in switch of type modes.Size: modes.Large",
+					"modes/modes.go:23: missing-cases: missing cases in switch of type modes.Color: modes.Green",
+					"modes/modes.go:26: missing-cases: missing cases in switch of type modes.Color: modes.Green",
+				},
+			},
+			{
+				name: "explicit-exhaustive-switch",
+				options: map[string]rules.OptionValue{
+					"explicit-exhaustive-switch": rules.BooleanOption(true),
+				},
+				want: []string{
+					"modes/modes.go:23: missing-cases: missing cases in switch of type modes.Color: modes.Green",
+				},
+			},
+			{
+				name: "default-case-required",
+				options: map[string]rules.OptionValue{
+					"default-case-required": rules.BooleanOption(true),
+				},
+				want: []string{
+					"modes/modes.go:16: missing-default-case: missing default case in switch of type modes.Size",
+					"modes/modes.go:23: missing-default-case: missing default case in switch of type modes.Color",
+					"modes/modes.go:26: missing-default-case: missing default case in switch of type modes.Color",
+					"modes/modes.go:32: missing-default-case: missing default case in switch of type modes.Color",
+				},
+			},
+			{
+				name: "package-scope-only",
+				options: map[string]rules.OptionValue{
+					"package-scope-only": rules.BooleanOption(true),
+				},
+				want: []string{
+					"modes/modes.go:23: missing-cases: missing cases in switch of type modes.Color: modes.Green",
+					"modes/modes.go:26: missing-cases: missing cases in switch of type modes.Color: modes.Green",
+				},
+			},
+		} {
+		got := runEnumRule(t, "missing-enum-switch-case", test.options, files)
+		if !slices.Equal(got, test.want) {
+			t.Errorf("%s diagnostics = %q, want %q", test.name, got, test.want)
+		}
+	}
+}
+
 func TestMissingEnumSwitchCaseMetadata(t *testing.T) {
 	t.Parallel()
 
@@ -333,9 +435,12 @@ func TestMissingEnumSwitchCaseMetadata(t *testing.T) {
 		!reflect.DeepEqual(
 			options,
 			[]string{
+				"default-case-required",
 				"default-signifies-exhaustive",
+				"explicit-exhaustive-switch",
 				"ignore-enum-members",
 				"ignore-enum-types",
+				"package-scope-only",
 			},
 		) {
 		t.Fatalf("missing-enum-switch-case metadata = %#v, found = %v", metadata, found)

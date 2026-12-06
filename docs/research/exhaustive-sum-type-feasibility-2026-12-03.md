@@ -245,7 +245,9 @@ analysis run with an error naming the rule and option rather than being
 ignored. The
 `explicit-exhaustive-*`, `default-case-required`, and `package-scope-only`
 modes are not ported: no consumer uses them, and each can be added later as
-a backward-compatible option. Enum discovery always covers every scope, as
+a backward-compatible option. The three switch modes were added on
+2026-12-06; see the
+[exhaustive switch modes record](exhaustive-switch-modes-admission-2026-12-06.md). Enum discovery always covers every scope, as
 upstream does by default. Generated files follow Glippy's native policy,
 which excludes files with the standard `// Code generated ... DO NOT EDIT.`
 marker. golangci-lint's `lax` exclusion also matches looser markers, so the
