@@ -596,6 +596,10 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA4026 | `constant-negative-zero` | suspicious | admitted, see [record](research/constant-negative-zero-rule-admission-2026-12-05.md) |
 | SA4019 | `duplicate-build-constraint` | suspicious | admitted, see [record](research/duplicate-build-constraint-rule-admission-2026-12-05.md) |
 | SA9009 | `invalid-directive`, key `ineffectual-directive` | correctness | covered, see [record](research/ineffectual-directive-admission-2026-12-05.md) |
+| ST1000 | `package-comment` | restriction | admitted, see [record](research/package-comment-rule-admission-2026-12-06.md) |
+| ST1019 | `duplicate-import` | restriction | admitted, see [record](research/duplicate-import-rule-admission-2026-12-06.md) |
+| ST1001 | `dot-import` | restriction | admitted, see [record](research/dot-import-rule-admission-2026-12-06.md) |
+| ST1003 | `identifier-naming` | restriction | admitted, see [record](research/identifier-naming-rule-admission-2026-12-06.md) |
 
 ## Scaling And Stability Queue
 
@@ -749,6 +753,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6625 | `parallel-test-assigns-package-variable` | restriction | admitted, see [record](research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
 | DEVELOP-6627 | `embed-drops-dotfiles` | restriction | admitted, see [record](research/embed-drops-dotfiles-rule-admission-2026-12-06.md) |
 | DEVELOP-6627 | `local-module-replace` | restriction | admitted, see [record](research/local-module-replace-rule-admission-2026-12-06.md) |
+| DEVELOP-6710 | `fresh-error-comparison` | correctness | admitted, see [record](research/fresh-error-comparison-rule-admission-2026-12-06.md) |
+| DEVELOP-6710 | `month-as-minutes-layout` | suspicious | admitted, see [record](research/month-as-minutes-layout-rule-admission-2026-12-06.md) |
 
 ## Admission Evidence
 

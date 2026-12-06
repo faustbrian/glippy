@@ -128,6 +128,8 @@ func TestIneffectiveAssignmentPreservesObservedAndExplicitlyIgnoredValues(t *tes
 
 	input := `package sample
 
+import "unsafe"
+
 func next() int { return 1 }
 func pair() (int, error) { return 1, nil }
 func observe(int) {}
@@ -173,6 +175,21 @@ func constantAssignment() {
 	value := next()
 	observe(value)
 	value = 0
+}
+
+func digest() ([32]byte, error) { return [32]byte{}, nil }
+
+func constantSize() {
+	sum, err := digest()
+	observe(int(unsafe.Sizeof(sum)))
+	if err != nil { panic(err) }
+}
+
+func constantLength() {
+	sum, err := digest()
+	observe(len(sum))
+	observe(len("constant") + len([2]int{}))
+	if err != nil { panic(err) }
 }
 
 func tupleAssignment() {
@@ -424,4 +441,28 @@ func runIneffectiveAssignment(t *testing.T, input string) analysis.PackageResult
 		t.Fatal(err)
 	}
 	return result
+}
+
+func TestIneffectiveAssignmentSkipsEveryAssignmentOfConstantLengthVariable(t *testing.T) {
+	t.Parallel()
+
+	// A documented limit: a constant len read exempts every assignment of
+	// the variable, including a later dead one.
+	input := `package sample
+
+func digest() ([32]byte, error) { return [32]byte{}, nil }
+func observe(int) {}
+
+func reassigned() {
+	sum, err := digest()
+	observe(len(sum))
+	if err != nil { panic(err) }
+	sum, err = digest()
+	if err != nil { panic(err) }
+}
+`
+	result := runIneffectiveAssignment(t, input)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
+		t.Fatalf("ineffective-assignment constant length result = %#v", result)
+	}
 }
