@@ -30,6 +30,7 @@ func (ineffectiveAssignmentRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only assignments to direct identifiers are considered; fields, indexes, dereferences, range variables, standalone var declarations, and incoming parameter values are excluded.",
 			"Constant SSA values are excluded because the compiler and SSA builder can merge them independently of the source assignment.",
+			"A variable read through a len, cap or unsafe call that the compiler folds to a constant is skipped in every assignment in the function, because SSA cannot tell which assignment that read observes; a later dead assignment of the same variable is not reported.",
 			"Address-taken values may be represented through memory and are conservatively excluded when SSA cannot identify the assigned value precisely.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -240,31 +241,42 @@ func ineffectiveAssignmentFinding(ctx *SSAContext, identifier *ast.Ident) (Findi
 	}, nil
 }
 
-// constantSizedObjects returns the variables that body passes to a len or
-// cap call the compiler evaluates as a constant, such as len(digest) for an
-// array. SSA never loads such a variable, yet the source reads it, so its
-// assignment cannot be removed.
+// constantSizedObjects returns the variables that body reads only through
+// a len, cap or unsafe call the compiler evaluates as a constant, such as
+// len(digest) for an array. SSA never loads such a variable, yet the
+// source reads it, so its assignment cannot be removed.
 func constantSizedObjects(info *types.Info, body ast.Node) map[types.Object]bool {
 	objects := make(map[types.Object]bool)
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
-			if !ok || len(call.Args) != 1 || info.Types[call].Value == nil {
-				return true
-			}
-			callee, _ := ast.Unparen(call.Fun).(*ast.Ident)
-			if callee == nil {
-				return true
-			}
-			if _, builtin := info.Uses[callee].(*types.Builtin); !builtin {
-				return true
-			}
-			if argument, ok := ast.Unparen(call.Args[0]).(*ast.Ident); ok {
-				objects[info.ObjectOf(argument)] = true
+			if call, ok := node.(*ast.CallExpr); ok {
+				if argument := constantSizeArgument(info, call); argument != nil {
+					objects[info.ObjectOf(argument)] = true
+				}
 			}
 			return true
 		},
 	)
 	return objects
+}
+
+// constantSizeArgument returns the variable passed to a one-argument
+// builtin call that the compiler evaluates as a constant, or nil.
+func constantSizeArgument(info *types.Info, call *ast.CallExpr) *ast.Ident {
+	if len(call.Args) != 1 || info.Types[call].Value == nil {
+		return nil
+	}
+	var callee *ast.Ident
+	switch function := ast.Unparen(call.Fun).(type) {
+	case *ast.Ident:
+		callee = function
+	case *ast.SelectorExpr:
+		callee = function.Sel
+	}
+	if _, builtin := info.Uses[callee].(*types.Builtin); !builtin {
+		return nil
+	}
+	argument, _ := ast.Unparen(call.Args[0]).(*ast.Ident)
+	return argument
 }
