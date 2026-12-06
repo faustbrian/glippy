@@ -109,6 +109,7 @@ func positives(ctx context.Context, db *sql.DB, conn *pgx.Conn, pool *pgxpool.Po
 	_, _ = conn.Exec(ctx, "DELETE FROM before_allowed;\n-- glippy:allow-unscoped allowed is a cache\nDELETE FROM allowed")
 	_, _ = conn.Exec(ctx, "DELETE FROM suffixed -- glippy:allow-unscopedx because")
 	_, _ = conn.Exec(ctx, "UPDATE t SET a = 1 FROM a JOIN b ON a.id = b.id")
+	_, _ = conn.Exec(ctx, "DELETE FROM emptied;; -- glippy:allow-unscoped emptied is a cache\nDELETE FROM other")
 }
 
 func nearMisses(ctx context.Context, db *sql.DB, conn *pgx.Conn, dynamic string) {
@@ -146,6 +147,7 @@ func nearMisses(ctx context.Context, db *sql.DB, conn *pgx.Conn, dynamic string)
 		`sample.go "DELETE FROM before_allowed;\n-- glippy:allow-unscoped allowed is a cache\nDELETE FROM allowed": DELETE on before_allowed has no WHERE clause, so it deletes every row`,
 		`sample.go "DELETE FROM suffixed -- glippy:allow-unscopedx because": DELETE on suffixed has no WHERE clause, so it deletes every row`,
 		`sample.go "UPDATE t SET a = 1 FROM a JOIN b ON a.id = b.id": UPDATE on t has no WHERE clause, so it updates every row`,
+		`sample.go "DELETE FROM emptied;; -- glippy:allow-unscoped emptied is a cache\nDELETE FROM other": DELETE on other has no WHERE clause, so it deletes every row`,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf(

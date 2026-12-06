@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"strconv"
 	"go/ast"
 	"slices"
 
@@ -32,7 +33,7 @@ func (distinctOnWithoutOrderByRule) Metadata() Metadata {
 			"SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names and parameter shapes, and sqlc-generated query constants.",
 			"Extra ORDER BY terms are trusted to break ties; an extra term that is not unique within a group is not reported.",
 			"An ORDER BY whose leading terms differ from the DISTINCT ON expressions fails in PostgreSQL itself and is not checked here.",
-			"A SELECT list whose items are all written as DISTINCT ON expressions is not reported, because every row of a group projects the same values; an item that only computes the same value, such as a + 0, is not recognised.",
+			"A SELECT list whose items, without their AS aliases, are all literals or written as DISTINCT ON expressions is not reported, because every row of a group projects the same values; an integer DISTINCT ON expression stands for the SELECT item at that position. An item that only computes the same value, such as a + 0, is not recognised.",
 			"Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are skipped.",
 		},
 		Examples: []Example{
@@ -89,13 +90,32 @@ func unorderedDistinctOn(script *sqlscan.Script, statement *sqlscan.Statement) [
 	return found
 }
 
-// distinctOnProjectsKeys reports whether every SELECT item is written as one
-// of the DISTINCT ON expressions, so every row of a group projects the same
-// values and the kept row makes no difference.
+// distinctOnProjectsKeys reports whether every SELECT item, without its AS
+// alias, is a literal or one of the DISTINCT ON expressions, so every row of
+// a group projects the same values and the kept row makes no difference. An
+// integer DISTINCT ON expression names the SELECT item at that position.
 func distinctOnProjectsKeys(script *sqlscan.Script, selectClause *sqlscan.Clause) bool {
-	for _, item := range selectClause.Items {
+	items := make([]sqlscan.Range, len(selectClause.Items))
+	for index, item := range selectClause.Items {
+		items[index] = withoutSQLAlias(script, item)
+	}
+	keys := make([]sqlscan.Range, len(selectClause.DistinctOn))
+	for index, key := range selectClause.DistinctOn {
+		keys[index] = key
+		if key.End - key.Start != 1 {
+			continue
+		}
+		position, err := strconv.Atoi(script.Tokens[key.Start].Text)
+		if err == nil && position >= 1 && position <= len(items) {
+			keys[index] = items[position - 1]
+		}
+	}
+	for _, item := range items {
+		if sqlLiteral(script, item) {
+			continue
+		}
 		if !slices.ContainsFunc(
-			selectClause.DistinctOn,
+			keys,
 			func(key sqlscan.Range) bool {
 				return sameSQLExpression(script, item, key)
 			},
@@ -104,6 +124,30 @@ func distinctOnProjectsKeys(script *sqlscan.Script, selectClause *sqlscan.Clause
 		}
 	}
 	return true
+}
+
+// withoutSQLAlias returns the item without a trailing AS alias.
+func withoutSQLAlias(script *sqlscan.Script, item sqlscan.Range) sqlscan.Range {
+	if item.End - item.Start >= 3 &&
+		script.Tokens[item.End - 2].Is("AS") &&
+		script.Tokens[item.End - 2].Depth == script.Tokens[item.Start].Depth {
+		item.End -= 2
+	}
+	return item
+}
+
+// sqlLiteral reports whether the range is one number, string, TRUE, FALSE or
+// NULL literal.
+func sqlLiteral(script *sqlscan.Script, r sqlscan.Range) bool {
+	if r.End - r.Start != 1 {
+		return false
+	}
+	token := script.Tokens[r.Start]
+	return token.Kind == sqlscan.TokenNumber ||
+		token.Kind == sqlscan.TokenString ||
+		token.Is("TRUE") ||
+		token.Is("FALSE") ||
+		token.Is("NULL")
 }
 
 // sameSQLExpression reports whether two ranges hold the same tokens, with

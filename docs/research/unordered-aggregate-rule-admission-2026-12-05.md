@@ -40,7 +40,8 @@ builds its result in an arbitrary row order`, unless:
   (PARTITION BY a)`, takes its rows in an unspecified order and is reported
   with `<name> over a window without ORDER BY builds its result in an
   arbitrary row order`; the sorted-subquery idiom below does not apply to
-  it, because partitioning reorders the rows;
+  it, because a window without ORDER BY gives its frame no defined order
+  even when the rows come from a sorted subquery;
 - its query level's FROM clause is a single parenthesized subquery with
   ORDER BY, optionally aliased, as in
   `SELECT array_agg(x) FROM (SELECT x FROM t ORDER BY x) s`. PostgreSQL's

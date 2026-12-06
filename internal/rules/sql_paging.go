@@ -8,13 +8,20 @@ import (
 )
 
 // sqlShellOperand reports whether the query is the parenthesized operand of
-// a shell, as in (SELECT a FROM t) ORDER BY a: the parent's trailing ORDER
+// a shell, as in (SELECT a FROM t) ORDER BY a, or of a WITH clause, as in
+// WITH c AS (...) (SELECT a FROM c) ORDER BY a: the parent's trailing ORDER
 // BY, LIMIT, OFFSET, FETCH, and locking clauses apply to it.
 func sqlShellOperand(query *sqlscan.Query) bool {
-	return query.Role == sqlscan.RoleSubquery &&
-		query.Parent != nil &&
-		query.Open == query.Parent.Start &&
-		query.Parent.Clause(sqlscan.ClauseSetOperation) == nil
+	if query.Role != sqlscan.RoleSubquery ||
+		query.Parent == nil ||
+		query.Parent.Clause(sqlscan.ClauseSetOperation) != nil {
+		return false
+	}
+	if query.Open == query.Parent.Start {
+		return true
+	}
+	with := query.Parent.Clause(sqlscan.ClauseWith)
+	return with != nil && query.Open == with.End
 }
 
 // sqlShellLevels returns the query levels that share one row set with the

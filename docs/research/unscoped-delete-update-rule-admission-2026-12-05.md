@@ -108,11 +108,12 @@ The rule needs types to resolve query methods and constants. It runs on
 generated files so it can read sqlc constants, and reads no call site inside
 a generated file. It supports Go 1.25 and later. Ordinary `//glippy:`
 suppressions work in hand-written files. For sqlc output, where the Go file
-is regenerated, the opt-out belongs inside the query body in its `.sql`
-file, on or after the first line of SQL: sqlc keeps comments there in the
-constant, but moves comment lines that come before the SQL, right after the
-`-- name:` line, into the Go doc comment, as mono ship's
-`claim_renewal.sql` shows.
+is regenerated, the opt-out belongs in the query's `.sql` file at the end
+of a line of SQL, not on a line of its own. sqlc v1.31.1 keeps a comment
+that follows SQL on the same line in the constant, but its StripComments
+drops every whole-line `--` comment anywhere in the query, and moves those
+that come right after the `-- name:` line into the Go doc comment, as mono
+ship's `claim_renewal.sql` shows.
 
 ## Fix
 

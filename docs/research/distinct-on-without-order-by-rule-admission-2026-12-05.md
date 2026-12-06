@@ -36,17 +36,23 @@ DISTINCT ON list.
 The ORDER BY that orders a level's rows is the first one found along its
 shell chain: the level itself, the queries its parenthesized shells wrap, and
 each shell that wraps it, as in `(SELECT DISTINCT ON (a) a, b FROM t) ORDER
-BY a, b`. PostgreSQL allows one ORDER BY in such a chain and applies it to
+BY a, b`. A parenthesized query right after a WITH clause, as in `WITH c AS
+(...) (SELECT DISTINCT ON (a) a, b FROM c) ORDER BY a, b`, is a shell operand
+too. PostgreSQL allows one ORDER BY in such a chain and applies it to
 the innermost query. In a level with UNION, INTERSECT, or EXCEPT, the level's
 ORDER BY sorts the combined rows, so every unparenthesized branch, the first
 included, has no ORDER BY; a parenthesized branch is its own level and keeps
 its own ORDER BY.
 
-A SELECT whose items are all written as DISTINCT ON expressions, as in
-`SELECT DISTINCT ON (customer_id) customer_id FROM orders`, is not reported:
-every row of a group projects the same values, so the kept row makes no
-difference. Items are compared token by token, names by the identifier they
-stand for and other tokens by their exact text.
+A SELECT whose items are all literals or written as DISTINCT ON
+expressions, as in `SELECT DISTINCT ON (customer_id) customer_id FROM
+orders` or `SELECT DISTINCT ON (a) 1 FROM t`, is not reported: every row of
+a group projects the same values, so the kept row makes no difference. An
+item's `AS` alias is ignored, and an integer DISTINCT ON expression stands
+for the SELECT item at that position, as PostgreSQL resolves it, so
+`SELECT DISTINCT ON (1) a FROM t` is not reported either. Items are compared
+token by token, names by the identifier they stand for and other tokens by
+their exact text.
 
 The messages are `DISTINCT ON without ORDER BY keeps an arbitrary row of each
 group` and `ORDER BY has no term after the DISTINCT ON expressions, so each
@@ -62,12 +68,17 @@ belongs to the outer level, and a parenthesized DISTINCT ON with LIMIT
 outside, a parenthesized DISTINCT ON whose outer ORDER BY repeats only the
 DISTINCT ON expression, DISTINCT ON in the first and in a later
 unparenthesized branch of a UNION ALL with an ORDER BY, and SELECT lists that
-differ from the DISTINCT ON expressions by an operator, a name, a token kind,
-a number, or the case of a string. Its near misses are ORDER BY with a
+differ from the DISTINCT ON expressions by an operator, a name, or a
+number, a
+positional DISTINCT ON naming an item that leaves another item free, and a
+WITH-clause operand whose outer ORDER BY repeats only the DISTINCT ON
+expression. Its near misses are ORDER BY with a
 further term, a parenthesized operand that orders itself, a parenthesized
 operand ordered by its shell and by a shell two levels out, a parenthesized
-UNION branch with its own ORDER BY, SELECT lists made only of the DISTINCT
-ON expressions, with case-folded and quoted names, plain DISTINCT, a level
+UNION branch with its own ORDER BY, a WITH-clause operand ordered by its
+shell, SELECT lists made only of the DISTINCT ON expressions, with
+case-folded and quoted names, aliases, literals, and positional DISTINCT ON
+expressions, plain DISTINCT, a level
 without DISTINCT, `DISTINCT ON ()`, an unterminated literal, and DISTINCT ON
 in an IN subquery with a full ORDER BY.
 
