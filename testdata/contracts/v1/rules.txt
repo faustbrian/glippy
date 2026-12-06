@@ -278,6 +278,7 @@ unnecessary-conversion	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unnecessary-format	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unnecessary-sprintf	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unordered-aggregate	default=warn	presets=restriction	tier=types	fixes=none
+unordered-row-numbering	default=warn	presets=restriction	tier=types	fixes=none
 unreachable-code	default=warn	presets=correctness	tier=control-flow	fixes=suggestion
 unreachable-from-main	default=warn	presets=restriction	tier=types	fixes=none
 unreachable-type-case	default=warn	presets=suspicious	tier=types	fixes=none

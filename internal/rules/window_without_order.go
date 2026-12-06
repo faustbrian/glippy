@@ -39,7 +39,7 @@ func (windowWithoutOrderRule) Metadata() Metadata {
 	return Metadata{
 		ID: "window-without-order",
 		Summary: "detects constant SQL order-dependent window functions over a window without ORDER BY",
-		Documentation: "row_number, ntile, lag, lead, first_value, last_value, and nth_value depend on the order of rows in their window, and without ORDER BY in the window that order is unspecified, so `row_number() OVER ()` or `OVER (PARTITION BY a)` numbers and picks rows arbitrarily from one run to the next. rank, dense_rank, percent_rank, and cume_dist without ORDER BY treat every row as a peer and return the same value for all rows. The rule reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with the same method shape, and in sqlc-generated query constants, and reports such a call whose OVER window, including a named window from the WINDOW clause and the windows it builds on, has no ORDER BY.",
+		Documentation: "row_number, ntile, lag, lead, first_value, last_value, and nth_value depend on the order of rows in their window, and without ORDER BY in the window that order is unspecified, so `row_number() OVER (PARTITION BY a)` or `lag(x) OVER ()` numbers and picks rows arbitrarily from one run to the next. rank, dense_rank, percent_rank, and cume_dist without ORDER BY treat every row as a peer and return the same value for all rows. The rule reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with the same method shape, and in sqlc-generated query constants, and reports such a call whose OVER window, including a named window from the WINDOW clause and the windows it builds on, has no ORDER BY. row_number() and ntile() over a window with neither PARTITION BY nor ORDER BY are left to the opt-in unordered-row-numbering rule.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -52,6 +52,8 @@ func (windowWithoutOrderRule) Metadata() Metadata {
 			"SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names and parameter shapes, and sqlc-generated query constants.",
 			"A window name that the query level's WINDOW clause does not define is not resolved, and the call is not reported.",
 			"An ORDER BY that does not break ties is accepted.",
+			"row_number() and ntile() over a window with neither PARTITION BY nor ORDER BY are left to the opt-in unordered-row-numbering rule, because numbering a whole result in arrival order is often intended.",
+			"last_value() and nth_value() over a window with ORDER BY and no frame clause use the default frame, which ends at the current row, so they return the current row's peer group rather than the partition's last or nth row; that is not checked.",
 			"Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are skipped.",
 		},
 		Examples: []Example{
@@ -78,8 +80,10 @@ func unorderedWindows(script *sqlscan.Script, statement *sqlscan.Statement) []sq
 					!positional && !rankingWindowFunctions[call.Name] {
 					continue
 				}
-				ordered, resolved := windowOrdered(query, call.Over)
-				if ordered || !resolved {
+				shape := resolveWindow(query, call.Over)
+				if shape.ordered ||
+					!shape.resolved ||
+					bareRowNumbering(call.Name, shape) {
 					continue
 				}
 				consequence := "so it assigns values in arbitrary row order"
@@ -103,22 +107,50 @@ func unorderedWindows(script *sqlscan.Script, statement *sqlscan.Statement) []sq
 	return found
 }
 
-// windowOrdered reports whether the window or a window it builds on has
-// ORDER BY, and whether every referenced window name was found.
-func windowOrdered(query *sqlscan.Query, window *sqlscan.Window) (bool, bool) {
+// windowShape describes a window after following the named windows it
+// builds on.
+type windowShape struct {
+	ordered bool
+	partitioned bool
+	// resolved reports that every referenced window name was found.
+	resolved bool
+}
+
+// resolveWindow follows the window's references through the query level's
+// WINDOW clause and reports whether the window or a window it builds on has
+// ORDER BY or PARTITION BY.
+func resolveWindow(query *sqlscan.Query, window *sqlscan.Window) windowShape {
+	var shape windowShape
 	for steps := 0; steps <= len(query.Windows); steps++ {
-		if window.OrderBy != nil {
-			return true, true
-		}
+		shape.ordered = shape.ordered || window.OrderBy != nil
+		shape.partitioned = shape.partitioned || window.PartitionBy != nil
 		if window.Reference == "" {
-			return false, true
+			shape.resolved = true
+			return shape
 		}
 		window = query.Window(window.Reference)
 		if window == nil {
-			return false, false
+			return shape
 		}
 	}
 	// A WINDOW clause whose definitions refer to each other in a cycle is
 	// rejected by PostgreSQL.
-	return false, false
+	return shape
+}
+
+// windowOrdered reports whether the window or a window it builds on has
+// ORDER BY, and whether every referenced window name was found.
+func windowOrdered(query *sqlscan.Query, window *sqlscan.Window) (bool, bool) {
+	shape := resolveWindow(query, window)
+	return shape.ordered, shape.resolved
+}
+
+// bareRowNumbering reports row_number() or ntile() over a resolved window
+// with neither PARTITION BY nor ORDER BY, which numbers the whole result in
+// whatever order it arrives. unordered-row-numbering reports that form.
+func bareRowNumbering(name string, shape windowShape) bool {
+	return (name == "row_number" || name == "ntile") &&
+		shape.resolved &&
+		!shape.ordered &&
+		!shape.partitioned
 }

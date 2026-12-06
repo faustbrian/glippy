@@ -2,8 +2,9 @@
 
 ## Defect
 
-`array_agg`, `string_agg`, `json_agg`, `jsonb_agg`, `json_object_agg`, and
-`xmlagg` build their result in the order their input rows arrive. PostgreSQL
+`array_agg`, `string_agg`, `json_agg`, `jsonb_agg`, `json_object_agg`,
+`xmlagg`, and the SQL/JSON `json_arrayagg` and `json_objectagg` added in
+PostgreSQL 16 build their result in the order their input rows arrive. PostgreSQL
 documents that this order is unspecified unless the call has its own ORDER
 BY, as in `array_agg(x ORDER BY y)`
 ([Aggregate Expressions](https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-AGGREGATES),
@@ -14,7 +15,8 @@ and JSON documents between runs. That breaks equality checks, content
 hashes, caches, snapshot tests, and API output that clients diff.
 
 `unordered-aggregate` reports a call of one of these aggregates with no ORDER
-BY in its argument list and no OVER window.
+BY in its argument list, either without an OVER window or with a window that
+has no ORDER BY.
 
 ## Existing Coverage
 
@@ -32,9 +34,13 @@ listed aggregate is reported, with `<name> without ORDER BY inside the call
 builds its result in an arbitrary row order`, unless:
 
 - it has ORDER BY inside the call;
-- it has an OVER window, whose ordering
-  [window-without-order](window-without-order-rule-admission-2026-12-05.md)
-  covers for positional functions;
+- it has an OVER window with ORDER BY, directly or through the named
+  windows it builds on, or a window name the level does not define. An
+  aggregate over a window without ORDER BY, such as `array_agg(x) OVER
+  (PARTITION BY a)`, takes its rows in an unspecified order and is reported
+  with `<name> over a window without ORDER BY builds its result in an
+  arbitrary row order`; the sorted-subquery idiom below does not apply to
+  it, because partitioning reorders the rows;
 - its query level's FROM clause is a single parenthesized subquery with
   ORDER BY, optionally aliased, as in
   `SELECT array_agg(x) FROM (SELECT x FROM t ORDER BY x) s`. PostgreSQL's
@@ -47,6 +53,10 @@ builds its result in an arbitrary row order`, unless:
 so only duplicate keys depend on input order. `json_object_agg` keeps the
 input order in its text and is listed. DISTINCT inside the call does not
 define the output order, so `array_agg(DISTINCT x)` is reported.
+`json_objectagg` accepts no ORDER BY in its SQL-standard syntax, so its help
+points to a sorted subquery or to `json_object_agg(key, value ORDER BY key)`.
+`json_objectagg(... RETURNING jsonb)` builds a jsonb object, whose key order
+does not depend on the input, and is still reported.
 
 ## Near Misses
 
@@ -55,8 +65,12 @@ reports an sqlc constant, each listed aggregate, DISTINCT, a schema-qualified
 call, an unordered FROM subquery, an ordered subquery joined to another
 table, an ordered subquery with a column-alias list, an aggregate in a
 scalar subquery, an aggregate without FROM, and a FROM whose only subquery
-is in the WHERE clause. Its near misses are aggregates with ORDER BY, an
-aggregate with OVER, `jsonb_object_agg`, `count`, `max`, ordered FROM
+is in the WHERE clause, aggregates over a PARTITION BY window and over a
+named empty window, and `json_arrayagg` and `json_objectagg` without
+ordering. Its near misses are aggregates with ORDER BY, aggregates over an
+ordered window, directly and through a named window, an aggregate over an
+undefined window name, `json_arrayagg` with ORDER BY and `json_objectagg`
+over an ordered subquery, `jsonb_object_agg`, `count`, `max`, ordered FROM
 subqueries with and without an alias, a doubly parenthesized ordered
 subquery, and an unterminated literal.
 
@@ -97,7 +111,9 @@ and the 138 `~/Developer/golib` go-* modules, test files included. Outside
 tests the query source helper finds 1,807 constant SQL texts there, 172 of
 them sqlc query constants.
 It reported nine calls, all in mono track integration tests, and none in
-golib or in production code:
+golib or in production code. A second run after the window and SQL/JSON
+additions covered the ten mono modules and the 92 golib go-* module roots
+and reported the same nine calls:
 
 - `process_integration_test.go:734` builds a `jsonb_agg` diagnostic that is
   only logged;

@@ -184,6 +184,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDistinctOnWithoutOrderByRule(),
 		rules.NewUnorderedAggregateRule(),
 		rules.NewWindowWithoutOrderRule(),
+		rules.NewUnorderedRowNumberingRule(),
 		rules.NewResourceUsedAfterCloseRule(),
 		rules.NewRedundantDeleteGuardRule(),
 		rules.NewRedundantElseRule(),

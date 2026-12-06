@@ -8,7 +8,7 @@ specified by the window definition's ORDER BY", and without one the rows are
 "processed in an unspecified order"
 ([Window Function Processing](https://www.postgresql.org/docs/current/tutorial-window.html),
 [Window Functions](https://www.postgresql.org/docs/current/functions-window.html)).
-`row_number() OVER ()` or `lag(x) OVER (PARTITION BY a)` therefore numbers
+`row_number() OVER (PARTITION BY a)` or `lag(x) OVER ()` therefore numbers
 and picks rows arbitrarily, and the result changes with plans and data. The
 ranking functions behave differently but are no better: without ORDER BY
 every row of a partition is a peer, so `rank()` and `dense_rank()` return 1,
@@ -16,7 +16,10 @@ and `percent_rank()` and `cume_dist()` return the same value, for every row.
 
 `window-without-order` reports row_number, ntile, lag, lead, first_value,
 last_value, nth_value, rank, dense_rank, percent_rank, or cume_dist whose
-OVER window has no ORDER BY.
+OVER window has no ORDER BY. `row_number()` and `ntile()` over a window
+with neither PARTITION BY nor ORDER BY are left to the opt-in
+[unordered-row-numbering](unordered-row-numbering-rule-admission-2026-12-06.md)
+rule, because numbering a whole result in arrival order is often intended.
 
 ## Existing Coverage
 
@@ -35,7 +38,9 @@ window, then in the named window it refers to, as in `OVER w` or
 `OVER (w ROWS ...)`, following references through the level's WINDOW clause.
 A call is reported when the chain ends without ORDER BY. A reference to a
 name the WINDOW clause does not define, or a chain that loops, is not
-resolved and not reported; PostgreSQL rejects both.
+resolved and not reported; PostgreSQL rejects both. A `row_number()` or
+`ntile()` call whose resolved window has neither PARTITION BY nor ORDER BY is
+skipped here and reported by unordered-row-numbering.
 
 Positional functions are reported with `<name>() has a window without ORDER
 BY, so it assigns values in arbitrary row order`; ranking functions with
@@ -46,22 +51,36 @@ reported.
 ## Near Misses
 
 The fixture in `internal/rulecatalog/sql_ordering_determinism_test.go`
-reports an sqlc constant with `row_number() OVER ()`, every positional and
-ranking function over an empty window, a PARTITION BY window, a named
+reports every positional and ranking function other than `row_number()`
+and `ntile()` over an empty window, `row_number()` and `ntile()` over a
+PARTITION BY window, directly and through a named window, a named
 window, a parenthesized reference, and a named window that builds on another
 window without ORDER BY. Its near misses are windows with ORDER BY directly,
 through a named window, through a chain of two references, and through a
-referenced window under an added PARTITION BY, an undefined window name, an
+copied window, bare `row_number()` and `ntile()` over empty windows, an
+undefined window name, an
 aggregate over an empty window, `count(*)`, a call without OVER, a cyclic
 reference, and an unterminated literal.
 
 ## False-Positive Boundary
 
-For the positional functions a report is an arbitrary result. The one
-benign use is a window that holds a single row, which the rule cannot know,
-and the fix of adding ORDER BY costs nothing. For the ranking functions a
+For the positional functions a report is an arbitrary result. A window that
+holds a single row is benign, and so is numbering that is meant to be
+arbitrary, such as `INSERT INTO staging_ids SELECT row_number() OVER (),
+payload FROM staging`, which uses the number only to make rows unique. That
+second use needs a window without PARTITION BY, because numbers restart in
+each partition, so the bare `row_number()` and `ntile()` form is left to the
+restriction rule unordered-row-numbering. Over a partitioned window, and for
+lag, lead, first_value, last_value, and nth_value in any window, the value
+depends on which row lands where, so a report is a defect. For the ranking functions a
 report is a constant column, which is never what `rank()` is written for.
 An ORDER BY that leaves ties is accepted, which is a false negative.
+
+`last_value(x) OVER (PARTITION BY a ORDER BY b)` uses the default frame,
+which ends at the current row, so it returns the current row's last peer
+rather than the partition's last row, and `nth_value` returns NULL until the
+frame reaches the nth row. That is a different defect, not checked here, and
+is a candidate rule on DEVELOP-6629.
 
 ## Preset
 

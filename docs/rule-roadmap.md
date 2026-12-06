@@ -616,6 +616,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6629 | `distinct-on-without-order-by` | suspicious | admitted, see [record](research/distinct-on-without-order-by-rule-admission-2026-12-05.md) |
 | DEVELOP-6629 | `unordered-aggregate` | restriction | admitted, see [record](research/unordered-aggregate-rule-admission-2026-12-05.md) |
 | DEVELOP-6629 | `window-without-order` | suspicious | admitted, see [record](research/window-without-order-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `unordered-row-numbering` | restriction | admitted, see [record](research/unordered-row-numbering-rule-admission-2026-12-06.md) |
 | DEVELOP-6629 | `unscoped-delete-update` | suspicious | admitted, see [record](research/unscoped-delete-update-rule-admission-2026-12-05.md) |
 | DEVELOP-6629 | `always-true-filter` | suspicious | admitted, see [record](research/always-true-filter-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](research/sentinel-error-comparison-rule-admission-2026-12-05.md) |

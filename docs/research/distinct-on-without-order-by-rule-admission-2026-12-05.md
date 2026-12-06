@@ -28,10 +28,25 @@ accepts both shapes this rule reports.
 
 The rule reads every constant SQL text that
 [querySources](sql-scanner-2026-12-05.md#query-sources) returns, skips
-scripts the scanner marks incomplete, and walks every query level. A level
-whose SELECT has a non-empty DISTINCT ON list is reported when the ORDER BY
-that orders its rows, its own or that of the parenthesized shell it is the
-operand of, is missing or has no more items than the DISTINCT ON list.
+scripts the scanner marks incomplete, and walks every query level. Each
+SELECT of a level with a non-empty DISTINCT ON list is reported when the
+ORDER BY that orders its rows is missing or has no more items than the
+DISTINCT ON list.
+
+The ORDER BY that orders a level's rows is the first one found along its
+shell chain: the level itself, the queries its parenthesized shells wrap, and
+each shell that wraps it, as in `(SELECT DISTINCT ON (a) a, b FROM t) ORDER
+BY a, b`. PostgreSQL allows one ORDER BY in such a chain and applies it to
+the innermost query. In a level with UNION, INTERSECT, or EXCEPT, the level's
+ORDER BY sorts the combined rows, so every unparenthesized branch, the first
+included, has no ORDER BY; a parenthesized branch is its own level and keeps
+its own ORDER BY.
+
+A SELECT whose items are all written as DISTINCT ON expressions, as in
+`SELECT DISTINCT ON (customer_id) customer_id FROM orders`, is not reported:
+every row of a group projects the same values, so the kept row makes no
+difference. Items are compared token by token, names by the identifier they
+stand for and other tokens by their exact text.
 
 The messages are `DISTINCT ON without ORDER BY keeps an arbitrary row of each
 group` and `ORDER BY has no term after the DISTINCT ON expressions, so each
@@ -44,16 +59,25 @@ The fixture in `internal/rulecatalog/sql_ordering_determinism_test.go`
 reports an sqlc constant without ORDER BY, an ORDER BY equal to the
 DISTINCT ON expressions, DISTINCT ON in a FROM subquery whose ORDER BY
 belongs to the outer level, and a parenthesized DISTINCT ON with LIMIT
-outside. Its near misses are ORDER BY with a further term, a parenthesized
-operand that orders itself, plain DISTINCT, a level without DISTINCT,
-`DISTINCT ON ()`, an unterminated literal, and DISTINCT ON in an IN subquery
-with a full ORDER BY.
+outside, a parenthesized DISTINCT ON whose outer ORDER BY repeats only the
+DISTINCT ON expression, DISTINCT ON in the first and in a later
+unparenthesized branch of a UNION ALL with an ORDER BY, and SELECT lists that
+differ from the DISTINCT ON expressions by an operator, a name, a token kind,
+a number, or the case of a string. Its near misses are ORDER BY with a
+further term, a parenthesized operand that orders itself, a parenthesized
+operand ordered by its shell and by a shell two levels out, a parenthesized
+UNION branch with its own ORDER BY, SELECT lists made only of the DISTINCT
+ON expressions, with case-folded and quoted names, plain DISTINCT, a level
+without DISTINCT, `DISTINCT ON ()`, an unterminated literal, and DISTINCT ON
+in an IN subquery with a full ORDER BY.
 
 ## False-Positive Boundary
 
-A report keeps an unspecified row per group. The only correct use of the
-reported shapes is when each group has exactly one row, in which case
-DISTINCT ON is not needed; the rule cannot see that, and the fix of adding a
+A report keeps an unspecified row per group. The correct uses of the
+reported shapes are a group that has exactly one row, in which case DISTINCT
+ON is not needed, and a SELECT list whose items compute only from the
+DISTINCT ON expressions without being written as them, such as `a + 0`; the
+rule cannot see either, and the fix of adding a
 unique tiebreaker costs nothing. Extra ORDER BY terms are trusted to pick the
 row, so an extra term that ties within a group is a false negative.
 
@@ -77,7 +101,9 @@ No fix is offered: which row each group keeps is program knowledge.
 ## Frequency, Cost, And Dogfood
 
 The read-only hit run covered the ten Go modules in `~/Developer/mono/apps`
-and the 138 `~/Developer/golib` go-* modules, test files included. Outside
+and the 138 `~/Developer/golib` go-* modules, test files included. A second
+run after the shell, set-operation, and projection changes covered the ten
+mono modules and the 92 golib go-* module roots, and also reported nothing. Outside
 tests the query source helper finds 1,807 constant SQL texts there, 172 of
 them sqlc query constants.
 It reported nothing: no DISTINCT ON in these texts lacks a tiebreaking

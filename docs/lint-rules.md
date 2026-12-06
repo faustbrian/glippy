@@ -289,6 +289,7 @@ the documented compatibility policy.
 - [unnecessary-format](#unnecessary-format)
 - [unnecessary-sprintf](#unnecessary-sprintf)
 - [unordered-aggregate](#unordered-aggregate)
+- [unordered-row-numbering](#unordered-row-numbering)
 - [unreachable-code](#unreachable-code)
 - [unreachable-from-main](#unreachable-from-main)
 - [unreachable-type-case](#unreachable-type-case)
@@ -3242,7 +3243,11 @@ the first row is unpredictable unless ORDER BY sorts each group so the desired r
 takes an ORDER BY that starts with the DISTINCT ON expressions and continues with more terms. The
 rule reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers
 with the same method shape, and in sqlc-generated query constants, and reports DISTINCT ON at a
-query level without ORDER BY, or whose ORDER BY has no term beyond the DISTINCT ON expressions.
+query level without ORDER BY, or whose ORDER BY has no term beyond the DISTINCT ON expressions. The
+ORDER BY of a parenthesized shell around the query counts, as in (SELECT DISTINCT ON (a) a, b FROM
+t) ORDER BY a, b, while the ORDER BY of a UNION, INTERSECT, or EXCEPT orders the combined rows and
+does not count for an unparenthesized branch. A SELECT list made only of the DISTINCT ON expressions
+is not reported, since any kept row gives the same output.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -3273,6 +3278,9 @@ None.
   not reported.
 - An ORDER BY whose leading terms differ from the DISTINCT ON expressions fails in PostgreSQL itself
   and is not checked here.
+- A SELECT list whose items are all written as DISTINCT ON expressions is not reported, because
+  every row of a group projects the same values; an item that only computes the same value, such as
+  a + 0, is not recognised.
 - Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
   skipped.
 
@@ -16718,16 +16726,17 @@ text := value
 
 detects constant SQL order-sensitive aggregates without ORDER BY inside the call
 
-array_agg, string_agg, json_agg, jsonb_agg, json_object_agg, and xmlagg keep their input rows in the
-order they arrive, and without ORDER BY inside the call that order is unspecified and changes with
-plans, parallel workers, and data growth. The resulting arrays, strings, and JSON documents then
-differ between runs, which breaks comparisons, hashes, caches, and API output. The rule reads
-compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with the same
-method shape, and in sqlc-generated query constants, and reports such a call without ORDER BY in its
-argument list and without an OVER window. A call whose query level reads only from one parenthesized
-subquery with ORDER BY is not reported, because PostgreSQL documents that sorted input from a
-subquery usually works. jsonb_object_agg is not checked: jsonb orders object keys itself. Many
-results are consumed as sets, such as arrays used with = ANY, so the rule is in the opt-in
+array_agg, string_agg, json_agg, jsonb_agg, json_object_agg, xmlagg, and the SQL/JSON json_arrayagg
+and json_objectagg keep their input rows in the order they arrive, and without ORDER BY inside the
+call that order is unspecified and changes with plans, parallel workers, and data growth. The
+resulting arrays, strings, and JSON documents then differ between runs, which breaks comparisons,
+hashes, caches, and API output. The rule reads compile-time constant SQL passed to pgx v5 and
+database/sql query methods, to wrappers with the same method shape, and in sqlc-generated query
+constants, and reports such a call without ORDER BY in its argument list and without an OVER window,
+or with an OVER window that has no ORDER BY. A call whose query level reads only from one
+parenthesized subquery with ORDER BY is not reported, because PostgreSQL documents that sorted input
+from a subquery usually works. jsonb_object_agg is not checked: jsonb orders object keys itself.
+Many results are consumed as sets, such as arrays used with = ANY, so the rule is in the opt-in
 restriction preset.
 
 - Default severity: `warn`
@@ -16757,7 +16766,10 @@ None.
   and parameter shapes, and sqlc-generated query constants.
 - A result whose consumer ignores element order, such as an array used only with = ANY, is still
   reported; add ORDER BY or suppress the finding.
-- Aggregates called with an OVER window are left to the window's ordering and are not reported.
+- An aggregate called with an OVER window is reported only when the window, including the named
+  windows it builds on, has no ORDER BY; a window name the query level does not define is not
+  resolved and the call is not reported.
+- json_objectagg called with RETURNING jsonb is order-insensitive but is still reported.
 - Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
   skipped.
 
@@ -16773,6 +16785,67 @@ row := pool.QueryRow(ctx, "SELECT array_agg(tag) FROM post_tags WHERE post_id = 
 
 ```go
 row := pool.QueryRow(ctx, "SELECT array_agg(tag ORDER BY tag) FROM post_tags WHERE post_id = $1", id)
+```
+
+## unordered-row-numbering
+
+detects constant SQL row_number() or ntile() over a window with neither PARTITION BY nor ORDER BY
+
+row_number() OVER () and ntile(n) OVER () number the whole result in the order its rows arrive, and
+PostgreSQL leaves that order unspecified, so which row gets which number changes with plans,
+parallel workers, and data growth. Some code wants exactly that, such as giving each staged row a
+unique number while copying it, while other code reads the numbers as a position. The rule reads
+compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with the same
+method shape, and in sqlc-generated query constants, and reports row_number or ntile whose OVER
+window, including a named window from the WINDOW clause and the windows it builds on, has neither
+PARTITION BY nor ORDER BY. Because arbitrary numbering is often intended, the rule is in the opt-in
+restriction preset; window-without-order reports the same functions over a partitioned window
+without ORDER BY.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names
+  and parameter shapes, and sqlc-generated query constants.
+- Numbering that is meant to be arbitrary, such as unique numbers for staged rows, is still
+  reported; suppress the finding where that is the intent.
+- A window name that the query level's WINDOW clause does not define is not resolved, and the call
+  is not reported.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Number rows in a stated order
+
+**Incorrect**
+
+```go
+rows, err := pool.Query(ctx, "SELECT row_number() OVER (), id FROM orders")
+```
+
+**Correct**
+
+```go
+rows, err := pool.Query(ctx, "SELECT row_number() OVER (ORDER BY created_at, id), id FROM orders")
 ```
 
 ## unreachable-code
@@ -17521,12 +17594,13 @@ detects constant SQL order-dependent window functions over a window without ORDE
 
 row_number, ntile, lag, lead, first_value, last_value, and nth_value depend on the order of rows in
 their window, and without ORDER BY in the window that order is unspecified, so `row_number() OVER
-()` or `OVER (PARTITION BY a)` numbers and picks rows arbitrarily from one run to the next. rank,
-dense_rank, percent_rank, and cume_dist without ORDER BY treat every row as a peer and return the
-same value for all rows. The rule reads compile-time constant SQL passed to pgx v5 and database/sql
-query methods, to wrappers with the same method shape, and in sqlc-generated query constants, and
-reports such a call whose OVER window, including a named window from the WINDOW clause and the
-windows it builds on, has no ORDER BY.
+(PARTITION BY a)` or `lag(x) OVER ()` numbers and picks rows arbitrarily from one run to the next.
+rank, dense_rank, percent_rank, and cume_dist without ORDER BY treat every row as a peer and return
+the same value for all rows. The rule reads compile-time constant SQL passed to pgx v5 and
+database/sql query methods, to wrappers with the same method shape, and in sqlc-generated query
+constants, and reports such a call whose OVER window, including a named window from the WINDOW
+clause and the windows it builds on, has no ORDER BY. row_number() and ntile() over a window with
+neither PARTITION BY nor ORDER BY are left to the opt-in unordered-row-numbering rule.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -17556,6 +17630,12 @@ None.
 - A window name that the query level's WINDOW clause does not define is not resolved, and the call
   is not reported.
 - An ORDER BY that does not break ties is accepted.
+- row_number() and ntile() over a window with neither PARTITION BY nor ORDER BY are left to the
+  opt-in unordered-row-numbering rule, because numbering a whole result in arrival order is often
+  intended.
+- last_value() and nth_value() over a window with ORDER BY and no frame clause use the default
+  frame, which ends at the current row, so they return the current row's peer group rather than the
+  partition's last or nth row; that is not checked.
 - Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
   skipped.
 
