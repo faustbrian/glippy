@@ -528,3 +528,129 @@ func literal(handler http.Handler) {
 		}
 	}
 }
+
+func TestErrgroupWithoutLimitReportsUnboundedWaitGroupGo(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"sync"
+)
+
+func fetch(string) {}
+
+type semaphore struct{}
+
+func (*semaphore) Acquire(context.Context, int64) error { return nil }
+
+func (*semaphore) Release(int64) {}
+
+func fanOut(ids []string, stream <-chan string) {
+	var group sync.WaitGroup
+	for _, id := range ids {
+		group.Go(func() { fetch(id) })
+	}
+	literal := &sync.WaitGroup{}
+	for id := range stream {
+		literal.Go(func() { fetch(id) })
+	}
+	allocated := new(sync.WaitGroup)
+	for index := 0; index < len(ids); index++ {
+		allocated.Go(func() { fetch(ids[index]) })
+	}
+	group.Wait()
+	literal.Wait()
+	allocated.Wait()
+}
+
+func bounded(ctx context.Context, ids []string, weighted *semaphore) {
+	var fixed sync.WaitGroup
+	for _, id := range [3]string{"a", "b", "c"} {
+		fixed.Go(func() { fetch(id) })
+	}
+	var permits sync.WaitGroup
+	slots := make(chan struct{}, 8)
+	for _, id := range ids {
+		slots <- struct{}{}
+		permits.Go(func() {
+			defer func() { <-slots }()
+			fetch(id)
+		})
+	}
+	var weightedGroup sync.WaitGroup
+	for _, id := range ids {
+		_ = weighted.Acquire(ctx, 1)
+		weightedGroup.Go(func() {
+			defer weighted.Release(1)
+			fetch(id)
+		})
+	}
+	fixed.Wait()
+	permits.Wait()
+	weightedGroup.Wait()
+}
+
+func borrowed(ids []string, shared *sync.WaitGroup) {
+	for _, id := range ids {
+		shared.Go(func() { fetch(id) })
+	}
+}
+
+func perItem(ids []string) {
+	for _, id := range ids {
+		var inner sync.WaitGroup
+		inner.Go(func() { fetch(id) })
+		inner.Wait()
+	}
+}
+
+func nested(ids []string) {
+	var outer sync.WaitGroup
+	for _, id := range ids {
+		go func() {
+			outer.Go(func() { fetch(id) })
+		}()
+	}
+	outer.Wait()
+}
+
+func plainAdd(ids []string) {
+	var adder sync.WaitGroup
+	for _, id := range ids {
+		adder.Add(1)
+		go func() {
+			defer adder.Done()
+			fetch(id)
+		}()
+	}
+	adder.Wait()
+}
+`
+	result := runServerLimits(
+		t,
+		"errgroup-without-limit",
+		map[string]string{"sample/sample.go": input},
+	)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"errgroup-without-limit",
+		"errgroup-without-limit",
+		[]string{
+			"group.Go(func() { fetch(id) })",
+			"literal.Go(func() { fetch(id) })",
+			"allocated.Go(func() { fetch(ids[index]) })",
+		},
+	)
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message !=
+			"sync.WaitGroup.Go starts a goroutine per loop iteration and nothing limits how many run at once" ||
+			diagnostic.Help !=
+				"take a permit from a counting semaphore in the loop, or use a fixed worker pool or an errgroup with SetLimit" {
+			t.Fatalf("errgroup-without-limit WaitGroup diagnostic = %#v", diagnostic)
+		}
+	}
+}

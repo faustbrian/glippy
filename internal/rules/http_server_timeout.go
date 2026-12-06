@@ -57,8 +57,8 @@ func (httpServerTimeoutRule) Metadata() Metadata {
 func (errgroupWithoutLimitRule) Metadata() Metadata {
 	return Metadata{
 		ID: "errgroup-without-limit",
-		Summary: "detects errgroup groups that start a goroutine per loop iteration without SetLimit",
-		Documentation: "errgroup.Group.Go starts a new goroutine for every call unless the group has a limit. Called once per item of a runtime-sized slice, map, channel or other loop, it starts as many goroutines as there are items, so the number of concurrent requests, connections and allocations follows the input size. Call SetLimit on the group before the loop. lifecycle/unbounded-goroutine-fanout reports loops that launch goroutines with the go statement and does not recognize errgroup, so the two rules report different call sites.",
+		Summary: "detects errgroup groups without SetLimit and WaitGroups that start a goroutine per loop iteration",
+		Documentation: "errgroup.Group.Go starts a new goroutine for every call unless the group has a limit. Called once per item of a runtime-sized slice, map, channel or other loop, it starts as many goroutines as there are items, so the number of concurrent requests, connections and allocations follows the input size. Call SetLimit on the group before the loop. sync.WaitGroup.Go, added in Go 1.25, starts a goroutine per call the same way but has no limit at all, so the rule also reports it in such a loop unless the loop takes a permit from a counting semaphore. lifecycle/unbounded-goroutine-fanout reports loops that launch goroutines with the go statement and does not recognize errgroup or WaitGroup.Go, so the two rules report different call sites.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -67,7 +67,7 @@ func (errgroupWithoutLimitRule) Metadata() Metadata {
 		Categories: []Category{CategorySafety, CategoryPerformance},
 		KnownLimitations: []string{
 			"Only groups declared in the function without a value and not as a pointer, or as new(errgroup.Group), an errgroup.Group literal or its address, or errgroup.WithContext, are checked; a group received as a parameter, copied from a field or returned by a helper may have its limit set elsewhere. A group declared inside the loop is a group per item and is reported only for a deeper loop.",
-			"sync.WaitGroup.Go, added in Go 1.25, also starts a goroutine per call and is not covered.",
+			"sync.WaitGroup.Go, added in Go 1.25, starts a goroutine per call and has no limit, so a local WaitGroup declared without a value or as a literal, its address or new(sync.WaitGroup) is reported the same way, unless the innermost loop body, outside function literals, sends on a channel or calls a method named Acquire, the shapes of a counting semaphore; any such send or Acquire counts, whatever the channel or semaphore.",
 			"Any SetLimit call on the group in the function counts, whatever its argument and position.",
 			"A loop over a constant integer range, a constant string or an array, slice or map literal is treated as bounded; every other loop, including a three-clause for loop, is treated as runtime-sized.",
 			"Go and TryGo calls in nested function literals are not attributed to an outer loop.",
@@ -527,18 +527,21 @@ func (errgroupWithoutLimitRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 					return false
 				}
 				selector := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-				findings = append(
-					findings,
-					Finding{
-						MessageKey: "errgroup-without-limit",
-						Message: fmt.Sprintf(
-							"errgroup.Group.%s starts a goroutine per loop iteration and the group has no limit",
-							selector.Sel.Name,
-						),
-						Range: range_,
-						Help: "call SetLimit on the group before the loop",
-					},
-				)
+				finding := Finding{
+					MessageKey: "errgroup-without-limit",
+					Message: fmt.Sprintf(
+						"errgroup.Group.%s starts a goroutine per loop iteration and the group has no limit",
+						selector.Sel.Name,
+					),
+					Range: range_,
+					Help: "call SetLimit on the group before the loop",
+				}
+				if method, _ := info.ObjectOf(selector.Sel).(*types.Func);
+					waitGroupGo(method) {
+					finding.Message = "sync.WaitGroup.Go starts a goroutine per loop iteration and nothing limits how many run at once"
+					finding.Help = "take a permit from a counting semaphore in the loop, or use a fixed worker pool or an errgroup with SetLimit"
+				}
+				findings = append(findings, finding)
 			}
 			return true
 		},
@@ -566,10 +569,10 @@ func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallEx
 			return
 		}
 		object := info.Defs[identifier]
-		if object == nil || !errgroupType(object.Type()) {
+		if object == nil || !errgroupType(object.Type()) && !waitGroupType(object.Type()) {
 			return
 		}
-		if hasValue && !freshErrgroup(info, value) {
+		if hasValue && !freshErrgroup(info, value) && !freshWaitGroup(info, value) {
 			return
 		}
 		if !hasValue && pointerType(object.Type()) {
@@ -622,12 +625,25 @@ func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallEx
 				return true
 			}
 			method, _ := info.ObjectOf(selector.Sel).(*types.Func)
+			object := directObject(info, selector.X)
+			if waitGroupGo(method) {
+				// A WaitGroup has no limit; a permit taken in the loop, a
+				// channel send or a semaphore Acquire, bounds it instead.
+				if object != nil &&
+					len(loops) > 0 &&
+					!loopTakesPermit(info, loops[len(loops) - 1]) {
+					launches = append(
+						launches,
+						launch{call: value, depth: len(loops)},
+					)
+				}
+				return true
+			}
 			if method == nil ||
 				method.Pkg() == nil ||
 				method.Pkg().Path() != errgroupPackagePath {
 				return true
 			}
-			object := directObject(info, selector.X)
 			switch method.Name() {
 			case "SetLimit":
 				if object != nil {
@@ -654,6 +670,75 @@ func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallEx
 		}
 	}
 	return result
+}
+
+// waitGroupType reports whether type_ is sync.WaitGroup or a pointer to it.
+func waitGroupType(type_ types.Type) bool {
+	return namedReceiver(type_, "sync", "WaitGroup")
+}
+
+// waitGroupGo reports whether method is sync.WaitGroup.Go, added in Go
+// 1.25.
+func waitGroupGo(method *types.Func) bool {
+	if method == nil || method.Name() != "Go" {
+		return false
+	}
+	receiver := method.Signature().Recv()
+	return receiver != nil && waitGroupType(receiver.Type())
+}
+
+// freshWaitGroup reports whether a value creates a new WaitGroup: a
+// sync.WaitGroup literal or its address, or new(sync.WaitGroup).
+func freshWaitGroup(info *types.Info, value ast.Expr) bool {
+	expression := ast.Unparen(value)
+	if unary, ok := expression.(*ast.UnaryExpr); ok && unary.Op == token.AND {
+		expression = ast.Unparen(unary.X)
+	}
+	switch fresh := expression.(type) {
+	case *ast.CompositeLit:
+		return waitGroupType(info.TypeOf(fresh))
+	case *ast.CallExpr:
+		builtin, ok := ast.Unparen(fresh.Fun).(*ast.Ident)
+		if !ok || builtin.Name != "new" || len(fresh.Args) != 1 {
+			return false
+		}
+		_, isBuiltin := info.Uses[builtin].(*types.Builtin)
+		return isBuiltin && waitGroupType(info.TypeOf(fresh.Args[0]))
+	}
+	return false
+}
+
+// loopTakesPermit reports whether the body of loop, outside function
+// literals, sends on a channel or calls a method named Acquire, the shapes
+// of a counting semaphore that bounds the goroutines the loop starts.
+func loopTakesPermit(info *types.Info, loop ast.Node) bool {
+	var body *ast.BlockStmt
+	switch loop := loop.(type) {
+	case *ast.ForStmt:
+		body = loop.Body
+	case *ast.RangeStmt:
+		body = loop.Body
+	}
+	permit := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.SendStmt:
+				permit = true
+			case *ast.CallExpr:
+				if selector, ok := ast.Unparen(node.Fun).(*ast.SelectorExpr);
+					ok && selector.Sel.Name == "Acquire" {
+					_, method := info.Uses[selector.Sel].(*types.Func)
+					permit = permit || method
+				}
+			}
+			return !permit
+		},
+	)
+	return permit
 }
 
 // freshErrgroup reports whether a value creates a new group:
