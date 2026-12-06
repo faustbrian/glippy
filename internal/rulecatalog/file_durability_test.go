@@ -587,6 +587,29 @@ func openSink(path string) (_ *sinkWriter, err error) {
 	return sink, nil
 }
 
+func sinkFor(path string) (*sinkWriter, error) {
+	heldFile, err := os.Create(path)
+	if err != nil {
+		return nil, err
+	}
+	defer heldFile.Close()
+	sink := newSink(heldFile)
+	return sink, nil
+}
+
+func storedWriter(path string, h *holder) {
+	fieldFile, err := os.Create(path)
+	if err != nil {
+		return
+	}
+	defer fieldFile.Close()
+	writer := bufio.NewWriter(fieldFile)
+	if h.out != nil {
+		writer = bufio.NewWriter(fieldFile)
+	}
+	h.out = writer
+}
+
 func lock(*os.File) error { return nil }
 
 func locked(path string) error {

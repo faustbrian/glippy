@@ -33,7 +33,7 @@ func (uncheckedFileCloseRule) Metadata() Metadata {
 			"Only a local variable assigned directly from os.Create, os.CreateTemp or os.OpenFile is followed, within one top-level function including its function literals; a file returned, stored, assigned to another variable, reassigned after it was opened or whose address is taken is not reported; a variable declared first and opened by f, err = os.Create(path) is followed, because another owner may close it or the variable names more than one file.",
 			"os.OpenFile counts only with a constant flag that includes os.O_WRONLY, os.O_RDWR, os.O_APPEND or os.O_CREATE, using the values of the analyzed platform's os package; opening for writing alone is not a write.",
 			"A checked Close or Sync anywhere in the function accepts every discarded Close of that file, such as a deferred Close kept as a safety net beside an explicit checked Close, without checking that the checked call runs on every successful return path.",
-			"Passing the file to a parameter of an interface type with the io.Writer Write method counts as writing to it; passing it to an *os.File or any other parameter, to a conversion or a builtin, or to a call whose result is returned or stored outside a local variable lets it escape, because the callee may read, lock, keep or close it.",
+			"Passing the file to a parameter of an interface type with the io.Writer Write method counts as writing to it; passing it to an *os.File or any other parameter, to a conversion or a builtin, or to a call whose result is returned or stored outside a local variable lets it escape, because the callee may read, lock, keep or close it. So does a local that receives the result of a call the file is passed to, such as sink := newSink(file), when that local is later returned, stored or copied.",
 			"A discarded Close in the body of if err != nil or the else of if err == nil, for any error-typed expression, is on a failing path and is not reported, nor is one in the body or else block of another if statement, or in a case, when a later statement there returns a non-nil last result from a function whose last result is an error, or calls panic, os.Exit or a log Fatal or Panic function; a file opened at a constant path under /dev/, such as /dev/stderr, which buffers nothing for Close to lose, is not followed.",
 			"Test files are not checked, because tests write scratch files whose loss the test itself reveals.",
 			"No fix is offered, because returning the Close error from a deferred call needs a named result or a different structure.",
@@ -192,29 +192,91 @@ func observeFileUses(
 	function *ast.FuncDecl,
 	files map[types.Object]*writableFile,
 ) {
+	// holders maps a local that received a writer wrapping a file, such as
+	// sink := newSink(file), to that file's state.
+	holders := make(map[types.Object]*writableFile)
+	inspectIdentifiers(
+		function,
+		func(identifier *ast.Ident, stack []ast.Node) {
+			state := files[info.Uses[identifier]]
+			if state == nil {
+				return
+			}
+			observeFileUse(info, identifier, stack, state)
+			if holder := wrapperHolder(info, identifier, stack); holder != nil {
+				holders[holder] = state
+			}
+		},
+	)
+	// A holder that is returned, stored or copied takes the file along.
+	inspectIdentifiers(
+		function,
+		func(identifier *ast.Ident, stack []ast.Node) {
+			state := holders[info.Uses[identifier]]
+			if state == nil {
+				return
+			}
+			switch parent := stack[len(stack) - 1].(type) {
+			case *ast.SelectorExpr, *ast.CallExpr, *ast.BinaryExpr:
+			case *ast.AssignStmt:
+				for _, target := range parent.Lhs {
+					if target == ast.Expr(identifier) {
+						return
+					}
+				}
+				state.escaped = true
+			default:
+				state.escaped = true
+			}
+		},
+	)
+}
+
+// inspectIdentifiers calls visit for every identifier in node with the
+// nodes that enclose it, innermost last.
+func inspectIdentifiers(node ast.Node, visit func(*ast.Ident, []ast.Node)) {
 	var stack []ast.Node
 	ast.Inspect(
-		function,
-		func(node ast.Node) bool {
-			if node == nil {
+		node,
+		func(current ast.Node) bool {
+			if current == nil {
 				stack = stack[:len(stack) - 1]
 				return true
 			}
-			defer func() {
-				stack = append(stack, node)
-			}()
-			identifier, _ := node.(*ast.Ident)
-			if identifier == nil {
-				return true
+			if identifier, ok := current.(*ast.Ident); ok && len(stack) > 0 {
+				visit(identifier, stack)
 			}
-			state := files[info.Uses[identifier]]
-			if state == nil || len(stack) == 0 {
-				return true
-			}
-			observeFileUse(info, identifier, stack, state)
+			stack = append(stack, current)
 			return true
 		},
 	)
+}
+
+// wrapperHolder returns the local variable that receives the result of the
+// call the file is an argument of, as in sink := newSink(file), or nil
+// when there is none or it holds an error or a basic value.
+func wrapperHolder(info *types.Info, identifier *ast.Ident, stack []ast.Node) types.Object {
+	// The stack starts at the function declaration, so a call argument
+	// always has two enclosing nodes.
+	call, ok := stack[len(stack) - 1].(*ast.CallExpr)
+	if !ok || slices.Index(call.Args, ast.Expr(identifier)) < 0 {
+		return nil
+	}
+	assignment, ok := stack[len(stack) - 2].(*ast.AssignStmt)
+	if !ok || len(assignment.Rhs) != 1 || assignment.Rhs[0] != ast.Expr(call) {
+		return nil
+	}
+	holder, ok := assignment.Lhs[0].(*ast.Ident)
+	if !ok || holder.Name == "_" {
+		return nil
+	}
+	// An error or a basic value such as a byte count cannot carry the file.
+	object := info.ObjectOf(holder)
+	if _, basic := object.Type().Underlying().(*types.Basic);
+		basic || types.Identical(object.Type(), types.Universe.Lookup("error").Type()) {
+		return nil
+	}
+	return object
 }
 
 // observeFileUse classifies one use of a file variable by the nodes that

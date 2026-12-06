@@ -19738,7 +19738,9 @@ None.
 - Passing the file to a parameter of an interface type with the io.Writer Write method counts as
   writing to it; passing it to an *os.File or any other parameter, to a conversion or a builtin, or
   to a call whose result is returned or stored outside a local variable lets it escape, because the
-  callee may read, lock, keep or close it.
+  callee may read, lock, keep or close it. So does a local that receives the result of a call the
+  file is passed to, such as sink := newSink(file), when that local is later returned, stored or
+  copied.
 - A discarded Close in the body of if err != nil or the else of if err == nil, for any error-typed
   expression, is on a failing path and is not reported, nor is one in the body or else block of
   another if statement, or in a case, when a later statement there returns a non-nil last result

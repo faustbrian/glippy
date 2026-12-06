@@ -63,7 +63,9 @@ os.Create(path)`. It is reported when:
   or close it, or to any other parameter, such as the `io.Reader` of
   `io.ReadAll`, `json.NewDecoder` or the source of `io.Copy`, or passed
   to a call whose result is returned or stored outside a local variable,
-  such as `return newSink(file), nil`.
+  such as `return newSink(file), nil`, or kept in a local that is later
+  returned, stored or copied, as in `sink := newSink(file)` followed by
+  `return sink, nil`.
 
 A `Close` is discarded when it is deferred, run as a statement or as a
 goroutine, or assigned only to blank identifiers, including inside a
@@ -86,7 +88,8 @@ opened read-only, a file never written, a file opened with
 `os.O_RDWR|os.O_CREATE` and only read by `io.ReadAll`, read by
 `json.NewDecoder`, copied out by `io.Copy` or passed to an `*os.File`
 locking helper, a file returned, stored in a map, wrapped by `return
-newSink(file), nil`, held in a field through `bufio.NewWriter`, converted
+newSink(file), nil` or by a local sink that is returned, held in a field
+through `bufio.NewWriter` directly or through a local writer, converted
 to `io.Writer`, appended to a slice or passed spread in a slice literal, a
 non-constant `os.OpenFile` flag, a file reopened into the same variable, a
 method value, a copy into another variable, and discarded closes on
