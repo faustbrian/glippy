@@ -21,6 +21,7 @@ rule deferred-time-since: warn (profile default)
 rule duplicate-condition: warn (profile default)
 rule errors-as-target: warn (profile default)
 rule exec-cmd-reused: warn (profile default)
+rule exec-output-after-redirect: warn (profile default)
 rule exec-pipe-run: warn (profile default)
 rule failed-type-assertion-value: warn (profile default)
 rule finalizer-captures-object: warn (profile default)
@@ -80,8 +81,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/69
-type errors: enabled rules eligible=5/69
+generated files: readable; writes refused; enabled rules eligible=0/70
+type errors: enabled rules eligible=5/70
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -118,6 +119,7 @@ rule duplicate-condition: warn (profile recommended)
 rule errors-as-target: warn (profile recommended)
 rule errors-is-arguments: warn (profile recommended)
 rule exec-cmd-reused: warn (profile recommended)
+rule exec-output-after-redirect: warn (profile recommended)
 rule exec-pipe-run: warn (profile recommended)
 rule failed-type-assertion-value: warn (profile recommended)
 rule finalizer-captures-object: warn (profile recommended)
@@ -192,8 +194,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/88
-type errors: enabled rules eligible=5/88
+generated files: readable; writes refused; enabled rules eligible=0/89
+type errors: enabled rules eligible=5/89
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -273,6 +275,7 @@ rule excessive-nesting: warn (profile strict)
   option include-tests=false
 rule exec-cmd-reused: warn (profile strict)
 rule exec-command-shell-string: warn (profile strict)
+rule exec-output-after-redirect: warn (profile strict)
 rule exec-pipe-run: warn (profile strict)
 rule exit-after-defer: warn (profile strict)
 rule failed-type-assertion-value: warn (profile strict)
@@ -342,6 +345,7 @@ rule manual-hypot: warn (profile strict)
 rule manual-slide-loop: warn (profile strict)
 rule manual-trim: warn (profile strict)
 rule map-key-conversion-not-inlined: warn (profile strict)
+rule map-order-hash: warn (profile strict)
 rule marshal-without-exported-fields: warn (profile strict)
 rule math-rand-token: warn (profile strict)
 rule mismatched-bit-width: warn (profile strict)
@@ -479,8 +483,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/251
-type errors: enabled rules eligible=5/251
+generated files: readable; writes refused; enabled rules eligible=5/253
+type errors: enabled rules eligible=5/253
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -567,6 +571,7 @@ rule excessive-nesting: warn (profile pedantic)
   option include-tests=false
 rule exec-cmd-reused: warn (profile pedantic)
 rule exec-command-shell-string: warn (profile pedantic)
+rule exec-output-after-redirect: warn (profile pedantic)
 rule exec-pipe-run: warn (profile pedantic)
 rule exit-after-defer: warn (profile pedantic)
 rule failed-type-assertion-value: warn (profile pedantic)
@@ -640,6 +645,7 @@ rule manual-min-max: warn (profile pedantic)
 rule manual-slide-loop: warn (profile pedantic)
 rule manual-trim: warn (profile pedantic)
 rule map-key-conversion-not-inlined: warn (profile pedantic)
+rule map-order-hash: warn (profile pedantic)
 rule marshal-without-exported-fields: warn (profile pedantic)
 rule math-rand-token: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
@@ -794,8 +800,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/279
-type errors: enabled rules eligible=5/279
+generated files: readable; writes refused; enabled rules eligible=5/281
+type errors: enabled rules eligible=5/281
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

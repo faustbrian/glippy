@@ -35,7 +35,9 @@ func declaredReceiver(method *types.Func) types.Type {
 // whose name starts with Begin and that returns (pgx.Tx, error) starts a
 // pgx transaction, which covers pool and connection wrappers while leaving
 // getters such as Tx or TxFromContext alone; database/sql transactions come from DB.Begin,
-// DB.BeginTx, and Conn.BeginTx, including methods promoted by embedding.
+// DB.BeginTx, and Conn.BeginTx, including methods promoted by embedding, and
+// sqlx transactions from the Beginx and BeginTxx methods of sqlx.DB and
+// sqlx.Conn.
 func databaseBeginCall(info *types.Info, call *ast.CallExpr, result types.Type) bool {
 	signature, _ := types.Unalias(info.TypeOf(call.Fun)).(*types.Signature)
 	if signature != nil &&
@@ -45,11 +47,21 @@ func databaseBeginCall(info *types.Info, call *ast.CallExpr, result types.Type) 
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	function, _ := selectionObject(info.Selections[selector]).(*types.Func)
-	return function != nil &&
-		function.Pkg() != nil &&
-		function.Pkg().Path() == databaseSQLPackagePath &&
-		namedReceiver(result, databaseSQLPackagePath, "Tx") &&
-		sqlBeginMethod(function.Name(), declaredReceiver(function), len(call.Args))
+	if function == nil || function.Pkg() == nil {
+		return false
+	}
+	switch function.Pkg().Path() {
+	case databaseSQLPackagePath:
+		return namedReceiver(result, databaseSQLPackagePath, "Tx") &&
+			sqlBeginMethod(function.Name(), declaredReceiver(function), len(call.Args))
+	case sqlxPackagePath:
+		receiver := declaredReceiver(function)
+		return namedReceiver(result, sqlxPackagePath, "Tx") &&
+			(function.Name() == "Beginx" || function.Name() == "BeginTxx") &&
+			(namedReceiver(receiver, sqlxPackagePath, "DB") ||
+				namedReceiver(receiver, sqlxPackagePath, "Conn"))
+	}
+	return false
 }
 
 // calledName returns the name of the function or method a call names

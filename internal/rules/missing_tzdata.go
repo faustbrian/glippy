@@ -57,34 +57,15 @@ func (missingTZDataRule) RunPackage(ctx *PackageContext) ([]PackageFinding, erro
 	if ctx == nil || ctx.Info() == nil || ctx.Package() == nil || ctx.FileSet() == nil {
 		return nil, fmt.Errorf("missing-tzdata requires type information")
 	}
-	if ctx.Package().Name() != "main" {
-		return []PackageFinding{}, nil
-	}
-	var mainFile PackageFile
-	var mainFunction *ast.FuncDecl
-	for _, file := range ctx.Files() {
-		if !file.Target() ||
-			file.Syntax() == nil ||
-			strings.HasSuffix(file.Source().Path(), "_test.go") {
-			continue
-		}
-		for _, declaration := range file.Syntax().Decls {
-			function, _ := declaration.(*ast.FuncDecl)
-			if function != nil && function.Recv == nil && function.Name.Name == "main" {
-				mainFile, mainFunction = file, function
-			}
-		}
-	}
+	mainFile, mainFunction := programMainFunction(ctx)
 	if mainFunction == nil {
 		return []PackageFinding{}, nil
 	}
 	value, err := ctx.ProgramValue(
 		"missing-tzdata",
 		func() (any, error) {
-			views, found := ctx.ProgramPackages()
-			if !found {
-				return nil, fmt.Errorf("missing-tzdata requires program packages")
-			}
+			// ProgramValue fails without a program, so the packages exist.
+			views, _ := ctx.ProgramPackages()
 			return analyzeTZDataPrograms(views)
 		},
 	)
@@ -131,33 +112,12 @@ type tzdataCandidate struct {
 // program reaches a time.LoadLocation use without importing time/tzdata to
 // the position of the first such use.
 func analyzeTZDataPrograms(views []PackageDependency) (map[string]string, error) {
-	selected := make([]PackageDependency, 0, len(views))
-	for _, view := range views {
-		if view.Package() == nil || view.Info() == nil || view.FileSet() == nil {
-			return nil, fmt.Errorf(
-				"program package %q is missing type information",
-				view.PackageID(),
-			)
-		}
-		if testPackageID(view.PackageID()) {
-			continue
-		}
-		if view.IllTyped() {
-			return map[string]string{}, nil
-		}
-		selected = append(selected, view)
+	selected, byTypes, err := selectProgramPackages(views)
+	if err != nil || selected == nil {
+		return map[string]string{}, err
 	}
-	// RunPackage asks only for a loaded main package, so selected is never
-	// empty here.
 	result := make(map[string]string)
 	fileSet := selected[0].FileSet()
-	byTypes := make(map[*types.Package]PackageDependency, len(selected))
-	for _, view := range selected {
-		if view.FileSet() != fileSet {
-			return nil, fmt.Errorf("program packages do not share one file set")
-		}
-		byTypes[view.Package()] = view
-	}
 	for _, view := range selected {
 		if view.Package().Name() != "main" || view.Package().Scope().Lookup("main") == nil {
 			continue
@@ -203,6 +163,65 @@ func analyzeTZDataPrograms(views []PackageDependency) (map[string]string, error)
 		)
 	}
 	return result, nil
+}
+
+// programMainFunction returns the main function of a main package and the
+// file that declares it, outside test files, or nil.
+func programMainFunction(ctx *PackageContext) (PackageFile, *ast.FuncDecl) {
+	var mainFile PackageFile
+	var mainFunction *ast.FuncDecl
+	if ctx.Package().Name() != "main" {
+		return mainFile, nil
+	}
+	for _, file := range ctx.Files() {
+		if !file.Target() ||
+			file.Syntax() == nil ||
+			strings.HasSuffix(file.Source().Path(), "_test.go") {
+			continue
+		}
+		for _, declaration := range file.Syntax().Decls {
+			function, _ := declaration.(*ast.FuncDecl)
+			if function != nil && function.Recv == nil && function.Name.Name == "main" {
+				mainFile, mainFunction = file, function
+			}
+		}
+	}
+	return mainFile, mainFunction
+}
+
+// selectProgramPackages returns the non-test program packages indexed by
+// their types, or nil when any of them has type errors. It fails when a
+// package lacks type information or the packages do not share a file set.
+// The rules that call it run only for a loaded main package, so the
+// selection is never empty.
+func selectProgramPackages(
+	views []PackageDependency,
+) ([]PackageDependency, map[*types.Package]PackageDependency, error) {
+	selected := make([]PackageDependency, 0, len(views))
+	for _, view := range views {
+		if view.Package() == nil || view.Info() == nil || view.FileSet() == nil {
+			return nil, nil, fmt.Errorf(
+				"program package %q is missing type information",
+				view.PackageID(),
+			)
+		}
+		if testPackageID(view.PackageID()) {
+			continue
+		}
+		if view.IllTyped() {
+			return nil, nil, nil
+		}
+		selected = append(selected, view)
+	}
+	fileSet := selected[0].FileSet()
+	byTypes := make(map[*types.Package]PackageDependency, len(selected))
+	for _, view := range selected {
+		if view.FileSet() != fileSet {
+			return nil, nil, fmt.Errorf("program packages do not share one file set")
+		}
+		byTypes[view.Package()] = view
+	}
+	return selected, byTypes, nil
 }
 
 // importClosure returns a package and every package it imports.
@@ -310,6 +329,28 @@ func isLoadLocation(object types.Object) bool {
 		function.Name() == "LoadLocation"
 }
 
+// mainProgramAnalysis runs rapid type analysis from a main package's init
+// and main functions. Each program gets its own SSA, built from the main
+// package and its imports only: rapid type analysis treats every
+// address-taken function as called once reflect.Value.Call is part of the
+// SSA program, so a shared program would make one binary's result depend on
+// the others in the load.
+func mainProgramAnalysis(
+	fileSet *token.FileSet,
+	byTypes map[*types.Package]PackageDependency,
+	view PackageDependency,
+) *rta.Result {
+	_, created := buildProgramSSA(fileSet, []PackageDependency{view}, byTypes)
+	main := created[view.Package()]
+	roots := make([]*ssa.Function, 0, 2)
+	for _, name := range []string{"init", "main"} {
+		if function := main.Func(name); function != nil {
+			roots = append(roots, function)
+		}
+	}
+	return rta.Analyze(roots, true)
+}
+
 // firstReachedCandidate returns the first candidate that the main
 // package's program reaches. A call in a package-level initializer runs at
 // startup. A call inside a function is reached when rapid type analysis
@@ -330,20 +371,7 @@ func firstReachedCandidate(
 			return candidate, true
 		}
 	}
-	// Each program gets its own SSA, built from the main package and its
-	// imports only: rapid type analysis treats every address-taken function
-	// as called once reflect.Value.Call is part of the SSA program, so a
-	// shared program would make one binary's result depend on the others in
-	// the load.
-	_, created := buildProgramSSA(fileSet, []PackageDependency{view}, byTypes)
-	main := created[view.Package()]
-	roots := make([]*ssa.Function, 0, 2)
-	for _, name := range []string{"init", "main"} {
-		if function := main.Func(name); function != nil {
-			roots = append(roots, function)
-		}
-	}
-	analysis := rta.Analyze(roots, true)
+	analysis := mainProgramAnalysis(fileSet, byTypes, view)
 	reachedSyntax := make(map[ast.Node]bool, len(analysis.Reachable))
 	calledAsValue := false
 	for function := range analysis.Reachable {

@@ -1,0 +1,621 @@
+package rules
+
+import (
+	"fmt"
+	"go/ast"
+	"go/types"
+	"slices"
+)
+
+// mapOrderOutputRule reports map ranges that write each entry, in iteration
+// order, to a sink declared outside the loop. The hash form reports a hash
+// fed across entries, and a buffer built in map order that the function
+// then digests or signs; the output form reports builders, buffers and
+// encoders, whose output may be meant for people.
+type mapOrderOutputRule struct {
+	hashes bool
+}
+
+// NewMapOrderOutputRule constructs the rule for map ranges that write each
+// entry to a builder, buffer or encoder declared outside the loop.
+func NewMapOrderOutputRule() Rule {
+	return mapOrderOutputRule{}
+}
+
+// NewMapOrderHashRule constructs the rule for map ranges whose entries reach
+// a hash or a signature in iteration order.
+func NewMapOrderHashRule() Rule {
+	return mapOrderOutputRule{hashes: true}
+}
+
+// mapOrderCommonLimitations are the limitations both forms share.
+var mapOrderCommonLimitations = []string{
+	"A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or maps.Values of one. A range over a type parameter whose type set holds only maps is not recognized.",
+	"Only writes inside the range body itself count, not those in function literals or in functions the body calls.",
+	"A loop over a map that holds at most one entry, or whose writes are guarded so that only one entry is ever written, is deterministic but still reported.",
+	"No fix is offered, because the keys' sort order is a design decision.",
+}
+
+func (rule mapOrderOutputRule) Metadata() Metadata {
+	if rule.hashes {
+		return mapOrderHashMetadata()
+	}
+	return Metadata{
+		ID: "map-order-output",
+		Summary: "detects map ranges that write entries in iteration order to a builder, buffer or encoder",
+		Documentation: "Go randomizes map iteration order on every range. A loop that writes each entry to a strings.Builder, bytes.Buffer or encoder declared outside the loop therefore produces different bytes on every run for the same map: a cache key misses, a golden file or ETag changes, and a serialized payload differs between replicas. Collect and sort the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. The rule is opt-in because text built for people, such as a log line, may not care about order; map-order-hash reports a hash fed in map order, and a buffer built in map order that the function then digests or signs.",
+		DefaultSeverity: SeverityWarn,
+		Presets: []Preset{PresetRestriction},
+		MinimumGoVersion: "1.25",
+		Requirement: RequireTypes,
+		NodeInterests: []NodeKind{NodeRangeStmt},
+		Categories: []Category{CategoryCorrectness},
+		KnownLimitations: append(
+			[]string{
+				"The sinks are *strings.Builder and *bytes.Buffer writes, fmt.Fprint, Fprintf and Fprintln, io.WriteString and binary.Write to one of those, Encode, EncodeElement and EncodeToken on encoding/json, encoding/gob and encoding/xml encoders, and Write on encoding/csv writers. Other io.Writer values, such as files and HTTP responses, are not checked, and hashes are left to map-order-hash.",
+				"The sink must be declared outside the range statement, and is not reported when the loop calls its Reset method: a builder created or reset for each entry does not carry the order out of the loop.",
+				"Output whose consumer ignores order, such as a set compared after parsing, is still reported.",
+			},
+			mapOrderCommonLimitations...,
+		),
+		Examples: []Example{
+			{
+				Title: "Range over sorted keys",
+				Incorrect: "for name, value := range headers {\n\tfmt.Fprintf(&key, \"%s=%s;\", name, value)\n}",
+				Correct: "for _, name := range slices.Sorted(maps.Keys(headers)) {\n\tfmt.Fprintf(&key, \"%s=%s;\", name, headers[name])\n}",
+			},
+		},
+	}
+}
+
+func mapOrderHashMetadata() Metadata {
+	return Metadata{
+		ID: "map-order-hash",
+		Summary: "detects map entries that reach a hash or signature in iteration order",
+		Documentation: "Go randomizes map iteration order on every range, and a digest depends on the order of everything written to it. A loop that writes every entry of a map into one hash declared outside the loop, or that builds a buffer in map order which the function then passes to sha256.Sum256, a hash's Write or ed25519.Sign, produces a different digest or signature on every run for the same map: a checksum or signature never matches, a content address changes, and a cache keyed by it misses. Collect and sort the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. Hashing each entry on its own, with a Reset of the hash in the loop or a hash per entry, does not depend on the order and is not reported; reading Sum without Reset digests everything written so far, so it is. map-order-output reports builders, buffers and encoders written in map order.",
+		DefaultSeverity: SeverityWarn,
+		Presets: []Preset{PresetSuspicious},
+		MinimumGoVersion: "1.25",
+		Requirement: RequireTypes,
+		NodeInterests: []NodeKind{NodeRangeStmt},
+		Categories: []Category{CategoryCorrectness, CategorySuspicious},
+		KnownLimitations: append(
+			[]string{
+				"A hash is a value with Sum, Reset and BlockSize methods, such as a hash.Hash. A write is its Write or WriteString method, or fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write to it. The hash must be a variable declared outside the range statement, or a field of one; an element of a slice or map of hashes, such as hashes[key], is a hash per entry and is not reported.",
+				"A loop that calls Reset on the same hash anywhere in its body hashes each entry on its own and is not reported, even when the per-entry digests are then combined in a way that depends on order. Sum, Sum32 and Sum64 without Reset read a digest of every entry written so far, so a loop that only reads them is reported.",
+				"A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x = strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a Reset of the buffer, or an assignment of x[:0] or of a value that does not mention the []byte, such as nil, a fresh literal or make, builds each entry on its own. A digest after the loop of a buffer reset per entry sees only the last entry, which depends on the order, and is a missed case. Sinks are identified by their full path, such as s.log, not only their root variable. It is reported when a call after the loop in the same function, before any Reset of the buffer or assignment to it of a value not built from it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other functions, fields, channels or later copies are not followed.",
+			},
+			mapOrderCommonLimitations...,
+		),
+		Examples: []Example{
+			{
+				Title: "Sign the entries in sorted key order",
+				Incorrect: "var payload bytes.Buffer\nfor name, value := range claims {\n\tpayload.WriteString(name + \"=\" + value + \";\")\n}\nsignature := ed25519.Sign(key, payload.Bytes())",
+				Correct: "var payload bytes.Buffer\nfor _, name := range slices.Sorted(maps.Keys(claims)) {\n\tpayload.WriteString(name + \"=\" + claims[name] + \";\")\n}\nsignature := ed25519.Sign(key, payload.Bytes())",
+			},
+		},
+	}
+}
+
+// orderWrite is one write in a map range body to a sink declared outside
+// the range statement.
+type orderWrite struct {
+	call *ast.CallExpr
+	kind string
+	sink sinkPath
+	// name is the sink as written, such as s.log.
+	name string
+}
+
+// sinkPath identifies a sink by its root variable and the fields selected
+// from it, so s.log and s.payload are different sinks.
+type sinkPath struct {
+	root types.Object
+	fields []types.Object
+	// indexed reports whether the path crosses an index expression, as in
+	// hashes[key], which names an element per entry rather than one sink.
+	indexed bool
+}
+
+func (p sinkPath) same(other sinkPath) bool {
+	return p.root != nil &&
+		p.root == other.root &&
+		!p.indexed &&
+		!other.indexed &&
+		slices.Equal(p.fields, other.fields)
+}
+
+const (
+	hashSink = "a hash"
+	builderSink = "a strings.Builder"
+	bufferSink = "a bytes.Buffer"
+	byteSliceSink = "a []byte"
+)
+
+func (rule mapOrderOutputRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+	statement, ok := node.(*ast.RangeStmt)
+	if !ok || ctx == nil || ctx.Info() == nil {
+		return nil, fmt.Errorf(
+			"%s requires a range statement and type information",
+			rule.Metadata().ID,
+		)
+	}
+	info := ctx.Info()
+	if !isMapRange(info, statement) {
+		return nil, nil
+	}
+	writes := orderWrites(info, statement)
+	message := ""
+	if rule.hashes {
+		message = hashOrderMessage(ctx, statement, writes)
+	} else {
+		for _, write := range writes {
+			if write.kind != hashSink &&
+				write.kind != byteSliceSink &&
+				!resetPerEntry(info, statement.Body, write.sink) {
+				message = fmt.Sprintf(
+					"this map range writes entries to %s in iteration order, which differs between runs",
+					write.kind,
+				)
+				break
+			}
+		}
+	}
+	if message == "" {
+		return nil, nil
+	}
+	range_, err := ctx.Range(statement.X)
+	if err != nil {
+		return nil, err
+	}
+	return []Finding{
+		{
+			MessageKey: rule.Metadata().ID,
+			Message: message,
+			Range: range_,
+			Help: "range over the sorted keys, for example slices.Sorted(maps.Keys(m))",
+		},
+	}, nil
+}
+
+// hashOrderMessage describes a hash fed across entries, or a buffer built in
+// map order that the function then digests or signs, or returns "".
+func hashOrderMessage(ctx *TypesContext, statement *ast.RangeStmt, writes []orderWrite) string {
+	info := ctx.Info()
+	for _, write := range writes {
+		if write.kind == hashSink &&
+			!write.sink.indexed &&
+			!resetPerEntry(info, statement.Body, write.sink) {
+			return "this map range writes entries to a hash in iteration order, so the digest differs between runs"
+		}
+	}
+	for _, write := range writes {
+		if write.kind != builderSink &&
+			write.kind != bufferSink &&
+			write.kind != byteSliceSink ||
+			write.sink.indexed ||
+			resetPerEntry(info, statement.Body, write.sink) {
+			continue
+		}
+		if digest := laterDigest(ctx, statement, write.sink); digest != "" {
+			return fmt.Sprintf(
+				"this map range builds %s in iteration order, and %s then digests it, so the result differs between runs",
+				write.name,
+				digest,
+			)
+		}
+	}
+	return ""
+}
+
+// isMapRange reports whether a range statement iterates a map, directly or
+// through maps.All, maps.Keys or maps.Values.
+func isMapRange(info *types.Info, statement *ast.RangeStmt) bool {
+	if _, isMap := info.TypeOf(statement.X).Underlying().(*types.Map); isMap {
+		return true
+	}
+	call, ok := ast.Unparen(statement.X).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	return isStandardFunction(info, call.Fun, "maps", "All") ||
+		isStandardFunction(info, call.Fun, "maps", "Keys") ||
+		isStandardFunction(info, call.Fun, "maps", "Values")
+}
+
+// orderWrites returns the writes in a range body, outside function literals,
+// to sinks declared outside the range statement.
+func orderWrites(info *types.Info, statement *ast.RangeStmt) []orderWrite {
+	writes := make([]orderWrite, 0)
+	ast.Inspect(
+		statement.Body,
+		func(child ast.Node) bool {
+			switch child := child.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.CallExpr:
+				if write, ok := orderSink(info, statement, child); ok {
+					writes = append(writes, write)
+				}
+			case *ast.AssignStmt:
+				if write, ok := appendedByteSlice(info, statement, child); ok {
+					writes = append(writes, write)
+				}
+			}
+			return true
+		},
+	)
+	return writes
+}
+
+// orderSink returns the write a call makes to a sink declared outside the
+// range statement.
+func orderSink(info *types.Info, statement *ast.RangeStmt, call *ast.CallExpr) (orderWrite, bool) {
+	function, ok := referencedObject(info, call.Fun).(*types.Func)
+	if !ok || function.Pkg() == nil {
+		return orderWrite{}, false
+	}
+	switch {
+	case function.Pkg().Path() == "fmt" &&
+		(function.Name() == "Fprint" ||
+			function.Name() == "Fprintf" ||
+			function.Name() == "Fprintln"),
+		isStandardFunction(info, call.Fun, "io", "WriteString"),
+		isStandardFunction(info, call.Fun, "encoding/binary", "Write"):
+		// These functions take the writer first.
+		return writerSink(info, statement, call, call.Args[0], true)
+	}
+	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return orderWrite{}, false
+	}
+	signature, _ := function.Type().(*types.Signature)
+	if signature == nil || signature.Recv() == nil {
+		return orderWrite{}, false
+	}
+	receiver := qualifiedTypeName(signature.Recv().Type())
+	switch function.Name() {
+	case "Write", "WriteString", "WriteByte", "WriteRune":
+		write, ok := writerSink(
+			info,
+			statement,
+			call,
+			selector.X,
+			function.Name() == "Write" || function.Name() == "WriteString",
+		)
+		if ok {
+			return write, true
+		}
+		if function.Name() == "Write" && receiver == "encoding/csv.Writer" {
+			return outsideWrite(info, statement, call, selector.X, "a CSV writer")
+		}
+	case "Encode", "EncodeElement", "EncodeToken":
+		switch receiver {
+		case "encoding/json.Encoder", "encoding/gob.Encoder", "encoding/xml.Encoder":
+			return outsideWrite(info, statement, call, selector.X, "an encoder")
+		}
+	}
+	return orderWrite{}, false
+}
+
+// writerSink returns a write to a builder, buffer or hash reached through
+// the expression.
+func writerSink(
+	info *types.Info,
+	statement *ast.RangeStmt,
+	call *ast.CallExpr,
+	expression ast.Expr,
+	hashes bool,
+) (orderWrite, bool) {
+	type_ := info.TypeOf(expression)
+	switch qualifiedTypeName(type_) {
+	case "strings.Builder":
+		return outsideWrite(info, statement, call, expression, builderSink)
+	case "bytes.Buffer":
+		return outsideWrite(info, statement, call, expression, bufferSink)
+	}
+	if hashes && isHashLike(type_) {
+		return outsideWrite(info, statement, call, expression, hashSink)
+	}
+	return orderWrite{}, false
+}
+
+// outsideWrite returns a write of the kind when the expression's root is
+// declared outside the range statement.
+func outsideWrite(
+	info *types.Info,
+	statement *ast.RangeStmt,
+	call *ast.CallExpr,
+	expression ast.Expr,
+	kind string,
+) (orderWrite, bool) {
+	sink, ok := sinkPathOf(info, expression)
+	if !ok || sink.root.Pos() >= statement.Pos() && sink.root.Pos() <= statement.End() {
+		return orderWrite{}, false
+	}
+	return orderWrite{
+		call: call,
+		kind: kind,
+		sink: sink,
+		name: types.ExprString(stripSinkExpression(expression)),
+	}, true
+}
+
+// appendedByteSlice returns the write of an assignment that extends a
+// []byte variable declared outside the range statement from its own value,
+// such as x = append(x, ...), x = strconv.AppendInt(x, ...) or
+// x, err = encode(x).
+func appendedByteSlice(
+	info *types.Info,
+	statement *ast.RangeStmt,
+	assign *ast.AssignStmt,
+) (orderWrite, bool) {
+	for index, target := range assign.Lhs {
+		if !types.Identical(info.TypeOf(target), types.NewSlice(types.Typ[types.Byte])) {
+			continue
+		}
+		sink, ok := sinkPathOf(info, target)
+		if !ok || !rebuildsFrom(info, assign, index, sink) {
+			continue
+		}
+		return outsideWrite(info, statement, nil, target, byteSliceSink)
+	}
+	return orderWrite{}, false
+}
+
+// wireAssignedValue returns the expression an assignment gives its target at
+// the index: the matching value, or the one multi-value call.
+func wireAssignedValue(assign *ast.AssignStmt, index int) ast.Expr {
+	if len(assign.Rhs) == len(assign.Lhs) {
+		return assign.Rhs[index]
+	}
+	return assign.Rhs[0]
+}
+
+// rebuildsFrom reports whether the assignment's value for the target at the
+// index is built from the sink's own contents: it mentions the sink and is
+// not a truncation such as x[:0].
+func rebuildsFrom(info *types.Info, assign *ast.AssignStmt, index int, sink sinkPath) bool {
+	value := ast.Unparen(wireAssignedValue(assign, index))
+	if slice, ok := value.(*ast.SliceExpr); ok && slice.Low == nil {
+		if high, isLiteral := slice.High.(*ast.BasicLit); isLiteral && high.Value == "0" {
+			return false
+		}
+	}
+	return mentions(info, value, sink)
+}
+
+// sinkPathOf returns the path of a sink expression: its root variable, or
+// for another package's variable that variable, and the fields selected
+// from it. An expression with no variable root, such as a call result or a
+// method value, has no path.
+func sinkPathOf(info *types.Info, expression ast.Expr) (sinkPath, bool) {
+	var path sinkPath
+	for {
+		switch current := ast.Unparen(expression).(type) {
+		case *ast.UnaryExpr:
+			expression = current.X
+		case *ast.StarExpr:
+			expression = current.X
+		case *ast.SelectorExpr:
+			if _, isPackage := info.Uses[identOf(current.X)].(*types.PkgName);
+				isPackage {
+				path.root = info.Uses[current.Sel]
+				slices.Reverse(path.fields)
+				return path, path.root != nil
+			}
+			selection := info.Selections[current]
+			if selection == nil || selection.Kind() != types.FieldVal {
+				return sinkPath{}, false
+			}
+			path.fields = append(path.fields, selection.Obj())
+			expression = current.X
+		case *ast.IndexExpr:
+			path.indexed = true
+			expression = current.X
+		case *ast.Ident:
+			path.root = info.ObjectOf(current)
+			slices.Reverse(path.fields)
+			return path, path.root != nil
+		default:
+			return sinkPath{}, false
+		}
+	}
+}
+
+// stripSinkExpression removes the address, dereference and parentheses
+// around a sink, so &b and (*pointer) read as b and pointer.
+func stripSinkExpression(expression ast.Expr) ast.Expr {
+	for {
+		switch current := ast.Unparen(expression).(type) {
+		case *ast.UnaryExpr:
+			expression = current.X
+		case *ast.StarExpr:
+			expression = current.X
+		default:
+			return current
+		}
+	}
+}
+
+func identOf(expression ast.Expr) *ast.Ident {
+	identifier, _ := ast.Unparen(expression).(*ast.Ident)
+	return identifier
+}
+
+// resetPerEntry reports whether the loop body starts the sink over for each
+// entry: it calls Reset on the sink, or, for a []byte, assigns it a value
+// that is not built from its own contents, such as nil, x[:0] or a fresh
+// literal. Sum without Reset digests everything
+// written so far, so it does not count.
+func resetPerEntry(info *types.Info, body *ast.BlockStmt, sink sinkPath) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(child ast.Node) bool {
+			if found {
+				return false
+			}
+			switch child := child.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.CallExpr:
+				found = resetsSink(info, child, sink)
+			case *ast.AssignStmt:
+				for index, target := range child.Lhs {
+					path, ok := sinkPathOf(info, target)
+					if ok &&
+						path.same(sink) &&
+						!rebuildsFrom(info, child, index, sink) {
+						found = true
+					}
+				}
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// resetsSink reports whether a call is Reset on the sink.
+func resetsSink(info *types.Info, call *ast.CallExpr, sink sinkPath) bool {
+	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "Reset" {
+		return false
+	}
+	path, ok := sinkPathOf(info, selector.X)
+	return ok && path.same(sink)
+}
+
+// digestFunctions lists the package functions that digest or sign their
+// arguments.
+var digestFunctions = map[string]map[string]bool{
+	"crypto/md5": {"Sum": true},
+	"crypto/sha1": {"Sum": true},
+	"crypto/sha256": {"Sum256": true, "Sum224": true},
+	"crypto/sha512": {"Sum512": true, "Sum384": true, "Sum512_224": true, "Sum512_256": true},
+	"crypto/sha3": {"Sum224": true, "Sum256": true, "Sum384": true, "Sum512": true},
+	"crypto/ed25519": {"Sign": true},
+	"crypto/rsa": {"SignPKCS1v15": true, "SignPSS": true},
+	"crypto/ecdsa": {"Sign": true, "SignASN1": true},
+}
+
+// laterDigest names the first call after the range statement, in the
+// function that contains it, that digests or signs an expression mentioning
+// the sink, or returns "". A Reset of the sink, or an assignment to it,
+// before that call starts the sink over and ends the search.
+func laterDigest(ctx *TypesContext, statement *ast.RangeStmt, sink sinkPath) string {
+	info := ctx.Info()
+	body := enclosingFunctionBody(ctx.Syntax(), statement)
+	digest := ""
+	stopped := false
+	ast.Inspect(
+		body,
+		func(child ast.Node) bool {
+			if digest != "" || stopped {
+				return false
+			}
+			if child == nil || child.End() <= statement.End() {
+				return child != nil && child.Pos() < statement.End()
+			}
+			switch child := child.(type) {
+			case *ast.AssignStmt:
+				// x = append(x, trailer) keeps the order already written;
+				// any other assignment starts the sink over.
+				for index, target := range child.Lhs {
+					path, ok := sinkPathOf(info, target)
+					if ok &&
+						path.same(sink) &&
+						!rebuildsFrom(info, child, index, sink) {
+						stopped = true
+					}
+				}
+			case *ast.CallExpr:
+				if resetsSink(info, child, sink) {
+					stopped = true
+					return false
+				}
+				name := digestCallName(info, child)
+				for _, argument := range child.Args {
+					if name != "" && mentions(info, argument, sink) {
+						digest = name
+						return false
+					}
+				}
+			}
+			return !stopped
+		},
+	)
+	return digest
+}
+
+// digestCallName names a call that digests or signs its arguments, or
+// returns "".
+func digestCallName(info *types.Info, call *ast.CallExpr) string {
+	function, ok := referencedObject(info, call.Fun).(*types.Func)
+	if !ok || function.Pkg() == nil {
+		return ""
+	}
+	signature := function.Type().(*types.Signature)
+	if signature.Recv() == nil {
+		if digestFunctions[function.Pkg().Path()][function.Name()] {
+			return function.Pkg().Name() + "." + function.Name()
+		}
+		return ""
+	}
+	// A method is always named through a selector.
+	selector := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if function.Name() == "Write" && isHashLike(info.TypeOf(selector.X)) {
+		return "a hash's Write"
+	}
+	return ""
+}
+
+// mentions reports whether an expression refers to the sink by its full
+// path.
+func mentions(info *types.Info, expression ast.Expr, sink sinkPath) bool {
+	found := false
+	ast.Inspect(
+		expression,
+		func(child ast.Node) bool {
+			if found {
+				return false
+			}
+			switch child.(type) {
+			case *ast.Ident, *ast.SelectorExpr:
+				path, ok := sinkPathOf(info, child.(ast.Expr))
+				found = ok && path.same(sink)
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// qualifiedTypeName returns "path.Name" for a defined type or a pointer to one.
+func qualifiedTypeName(type_ types.Type) string {
+	if pointer, ok := types.Unalias(type_).(*types.Pointer); ok {
+		type_ = pointer.Elem()
+	}
+	named, ok := types.Unalias(type_).(*types.Named)
+	if !ok || named.Obj().Pkg() == nil {
+		return ""
+	}
+	return named.Obj().Pkg().Path() + "." + named.Obj().Name()
+}
+
+// isHashLike reports whether a type has the Sum, Reset and BlockSize methods
+// of hash.Hash.
+func isHashLike(type_ types.Type) bool {
+	methods := types.NewMethodSet(type_)
+	if _, isPointer := type_.Underlying().(*types.Pointer);
+		!isPointer && !types.IsInterface(type_) {
+		methods = types.NewMethodSet(types.NewPointer(type_))
+	}
+	for _, name := range []string{"Sum", "Reset", "BlockSize"} {
+		if methods.Lookup(nil, name) == nil {
+			return false
+		}
+	}
+	return true
+}

@@ -1,6 +1,7 @@
 package rulecatalog_test
 
 import (
+	"strings"
 	"context"
 	"path/filepath"
 	"testing"
@@ -80,9 +81,17 @@ import (
 
 type DB struct{ *sql.DB }
 
+type Conn struct{ *sql.Conn }
+
 type Tx struct{ *sql.Tx }
 
+func (*DB) Beginx() (*Tx, error) { return nil, nil }
+
 func (*DB) BeginTxx(context.Context, *sql.TxOptions) (*Tx, error) { return nil, nil }
+
+func (*Conn) BeginTxx(context.Context, *sql.TxOptions) (*Tx, error) { return nil, nil }
+
+func (tx *Tx) Unsafe() *Tx { return tx }
 `,
 	)
 	writeFixture(
@@ -116,6 +125,13 @@ func (*ClientConn) NewStream(context.Context, *StreamDesc, string, ...CallOption
 
 func runNetworkCallInTransaction(t *testing.T, root string) analysis.PackageResult {
 	t.Helper()
+	return runTransactionRule(t, root, "network-call-in-transaction")
+}
+
+// runTransactionRule runs one rule over the sample package of a module that
+// networkTransactionModule wrote.
+func runTransactionRule(t *testing.T, root, ruleID string) analysis.PackageResult {
+	t.Helper()
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
@@ -125,9 +141,7 @@ func runNetworkCallInTransaction(t *testing.T, root string) analysis.PackageResu
 		registry,
 		analysis.RunOptions{
 			Presets: []rules.Preset{},
-			Overrides: map[string]rules.Severity{
-				"network-call-in-transaction": rules.SeverityWarn,
-			},
+			Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
 			SourceGoVersion: "go1.25",
 		},
 		analysis.PackageLoadOptions{
@@ -558,5 +572,264 @@ func partial(ctx context.Context, pool *pgxpool.Pool, ok bool) error {
 		"network-call-in-transaction",
 		"network-call-in-transaction",
 		[]string{`http.Get("https://example.com/partial")`},
+	)
+}
+
+// TestTransactionRulesAgreeOnTransactionBegins pins that
+// network-call-in-transaction and sql-transaction-not-completed recognize
+// the same calls as beginning a transaction: each function below begins
+// one, never completes it, and calls the network.
+func TestTransactionRulesAgreeOnTransactionBegins(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jmoiron/sqlx"
+)
+
+func BeginWork(ctx context.Context, pool *pgxpool.Pool) (pgx.Tx, error) { return pool.Begin(ctx) }
+
+func beginSQL(db *sql.DB) (*sql.Tx, error) { return db.Begin() }
+
+// Tx is a local type named like a transaction.
+type Tx struct{}
+
+func localTx(tx Tx) error {
+	_, _ = http.Get("https://example.com")
+	_ = tx
+	return nil
+}
+
+func pgxPool(ctx context.Context, pool *pgxpool.Pool) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	_, _ = http.Get("https://example.com")
+	_, err = tx.Exec(ctx, "select 1")
+	return err
+}
+
+func pgxWrapper(ctx context.Context, pool *pgxpool.Pool) error {
+	tx, err := BeginWork(ctx, pool)
+	if err != nil {
+		return err
+	}
+	_, _ = http.Get("https://example.com")
+	_, err = tx.Exec(ctx, "select 1")
+	return err
+}
+
+func databaseSQL(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	_, _ = http.Get("https://example.com")
+	_, err = tx.Exec("select 1")
+	return err
+}
+
+func sqlxDB(ctx context.Context, db *sqlx.DB) error {
+	tx, err := db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	_, _ = http.Get("https://example.com")
+	_, err = tx.Exec("select 1")
+	return err
+}
+
+func sqlxConn(ctx context.Context, conn *sqlx.Conn) error {
+	tx, err := conn.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	_, _ = http.Get("https://example.com")
+	_, err = tx.Exec("select 1")
+	return err
+}
+
+func sqlWrapper(db *sql.DB) error {
+	tx, err := beginSQL(db)
+	if err != nil {
+		return err
+	}
+	_, _ = http.Get("https://example.com")
+	_, err = tx.Exec("select 1")
+	return err
+}
+`
+	root := networkTransactionModule(t, input)
+	functions := func(ruleID string) []string {
+		result := runTransactionRule(t, root, ruleID)
+		names := make([]string, 0)
+		for _, file := range result.Files {
+			for _, diagnostic := range file.Diagnostics {
+				if diagnostic.RuleID != ruleID {
+					continue
+				}
+				declaration := strings.LastIndex(
+					input[:diagnostic.Range.Start],
+					"\nfunc ",
+				)
+				name := input[declaration + len("\nfunc "):]
+				names = append(names, name[:strings.Index(name, "(")])
+			}
+		}
+		return names
+	}
+	// Both rules share databaseBeginCall; the lifecycle rules then leave
+	// sqlx transactions alone, because they are completed through tx.Tx.
+	for ruleID, want := range
+		map[string][]string{
+			"network-call-in-transaction": {
+				"pgxPool",
+				"pgxWrapper",
+				"databaseSQL",
+				"sqlxDB",
+				"sqlxConn",
+			},
+			"sql-transaction-not-completed": {"pgxPool", "pgxWrapper", "databaseSQL"},
+		} {
+		if got := functions(ruleID); strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Fatalf("%s transactions = %v, want %v", ruleID, got, want)
+		}
+	}
+}
+
+// TestSQLXTransactionsCompleteThroughTheirEmbeddedTx pins how sqlx
+// transactions are completed: network-call-in-transaction sees Commit and
+// Rollback directly and through tx.Tx, and the transaction lifecycle rules
+// leave sqlx transactions alone, including those completed or handed on
+// through tx.Tx or Unsafe.
+func TestSQLXTransactionsCompleteThroughTheirEmbeddedTx(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+
+	"github.com/jmoiron/sqlx"
+)
+
+func finish(tx *sql.Tx) error { return tx.Commit() }
+
+func committed(ctx context.Context, db *sqlx.DB) error {
+	tx, err := db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	_, err = http.Get("https://example.com/after-commit")
+	return err
+}
+
+func embeddedCommit(db *sqlx.DB) error {
+	tx, err := db.Beginx()
+	if err != nil {
+		return err
+	}
+	if err := tx.Tx.Commit(); err != nil {
+		return err
+	}
+	_, err = http.Get("https://example.com/after-embedded-commit")
+	return err
+}
+
+func handedOn(db *sqlx.DB) (*sql.Tx, error) {
+	tx, err := db.Beginx()
+	if err != nil {
+		return nil, err
+	}
+	return tx.Tx, nil
+}
+
+func deferredEmbedded(db *sqlx.DB) error {
+	tx, err := db.Beginx()
+	if err != nil {
+		return err
+	}
+	defer tx.Tx.Rollback()
+	return nil
+}
+
+func returnedCommit(db *sqlx.DB) error {
+	tx, err := db.Beginx()
+	if err != nil {
+		return err
+	}
+	return tx.Tx.Commit()
+}
+
+func helper(db *sqlx.DB) error {
+	tx, err := db.Beginx()
+	if err != nil {
+		return err
+	}
+	return finish(tx.Tx)
+}
+
+func unsafe(db *sqlx.DB) error {
+	tx, err := db.Beginx()
+	if err != nil {
+		return err
+	}
+	utx := tx.Unsafe()
+	defer utx.Rollback()
+	return nil
+}
+
+type holder struct{ other *sql.Tx }
+
+func open(db *sqlx.DB, h holder) error {
+	tx, err := db.Beginx()
+	if err != nil {
+		return err
+	}
+	_ = h.other.Rollback()
+	_, err = http.Get("https://example.com/open")
+	_ = tx
+	return err
+}
+`
+	root := networkTransactionModule(t, input)
+	for _, ruleID := range
+		[]string{
+			"sql-transaction-not-completed",
+			"statement-outside-transaction",
+			"sql-transaction-used-after-completion",
+		} {
+		result := runTransactionRule(t, root, ruleID)
+		for _, file := range result.Files {
+			if len(file.Diagnostics) != 0 {
+				t.Fatalf(
+					"%s reported sqlx transactions: %#v",
+					ruleID,
+					file.Diagnostics,
+				)
+			}
+		}
+	}
+	assertRuleRanges(
+		t,
+		input,
+		runNetworkCallInTransaction(t, root),
+		"network-call-in-transaction",
+		"network-call-in-transaction",
+		[]string{`http.Get("https://example.com/open")`},
 	)
 }
