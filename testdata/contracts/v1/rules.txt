@@ -1,6 +1,7 @@
 abandoned-unbuffered-send	default=warn	presets=suspicious	tier=types	fixes=none
 add-date-month-overflow	default=warn	presets=restriction	tier=types	fixes=none
 almost-swapped	default=warn	presets=suspicious	tier=types	fixes=none
+always-true-filter	default=warn	presets=suspicious	tier=types	fixes=none
 api/backend-error-boundary	default=warn	presets=policy	tier=types	fixes=none
 api/forbidden-call	default=warn	presets=policy	tier=types	fixes=none
 api/interface-naming	default=warn	presets=policy	tier=types	fixes=none
@@ -178,6 +179,7 @@ mismatched-bit-width	default=warn	presets=suspicious	tier=types	fixes=none
 missing-enum-map-key	default=warn	presets=restriction	tier=types	fixes=none
 missing-enum-switch-case	default=warn	presets=restriction	tier=types	fixes=none
 missing-sum-type-case	default=warn	presets=restriction	tier=types	fixes=none
+missing-tzdata	default=warn	presets=restriction	tier=types	fixes=none
 mixed-atomic-access	default=warn	presets=suspicious	tier=types	fixes=none
 mixed-receiver-type	default=warn	presets=pedantic	tier=types	fixes=none
 modernize	default=warn	presets=migration	tier=types	fixes=suggestion
@@ -321,6 +323,7 @@ unreachable-from-main	default=warn	presets=restriction	tier=types	fixes=none
 unreachable-type-case	default=warn	presets=suspicious	tier=types	fixes=none
 unsafe-host-port	default=warn	presets=correctness	tier=types	fixes=suggestion
 unsafe-template-conversion	default=warn	presets=restriction	tier=types	fixes=none
+unscoped-delete-update	default=warn	presets=suspicious	tier=types	fixes=none
 unsupported-marshal	default=warn	presets=suspicious	tier=types	fixes=none
 unused-identifier	default=warn	presets=restriction	tier=types	fixes=none
 unused-interface-or-generic	default=warn	presets=restriction	tier=types	fixes=none

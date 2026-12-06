@@ -598,6 +598,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
+| DEVELOP-6614 | `missing-tzdata` | restriction | admitted, see [record](research/missing-tzdata-rule-admission-2026-12-05.md) |
 | DEVELOP-6628 | `unescaped-url-segment` | restriction | admitted, see [record](research/unescaped-url-segment-rule-admission-2026-12-05.md) |
 | DEVELOP-6602 | `network-call-in-transaction` | performance | admitted, see [record](research/network-call-in-transaction-rule-admission-2026-12-05.md) |
 | DEVELOP-6621 | `errgroup-parent-context` | suspicious | admitted, see [record](research/errgroup-parent-context-rule-admission-2026-12-05.md) |
@@ -657,6 +658,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6615 | `json-number-precision-loss` | nursery | admitted, see [record](research/json-number-precision-loss-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `promoted-json-marshaler` | suspicious | admitted, see [record](research/promoted-json-marshaler-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `ineffective-array-omitempty` | suspicious | admitted, see [record](research/ineffective-array-omitempty-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `unscoped-delete-update` | suspicious | admitted, see [record](research/unscoped-delete-update-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `always-true-filter` | suspicious | admitted, see [record](research/always-true-filter-rule-admission-2026-12-05.md) |
 | DEVELOP-6606 | `unwrapped-error-format` | restriction | admitted, see [record](research/unwrapped-error-format-rule-admission-2026-12-05.md) |
 | DEVELOP-6606 | `unwrapped-error-cause` | restriction | admitted, see [record](research/unwrapped-error-cause-rule-admission-2026-12-05.md) |
 | DEVELOP-6606 | `dropped-context-cancellation` | restriction | admitted, see [record](research/dropped-context-cancellation-rule-admission-2026-12-05.md) |

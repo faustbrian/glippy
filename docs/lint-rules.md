@@ -12,6 +12,7 @@ the documented compatibility policy.
 - [abandoned-unbuffered-send](#abandoned-unbuffered-send)
 - [add-date-month-overflow](#add-date-month-overflow)
 - [almost-swapped](#almost-swapped)
+- [always-true-filter](#always-true-filter)
 - [api/backend-error-boundary](#apibackend-error-boundary)
 - [api/forbidden-call](#apiforbidden-call)
 - [api/interface-naming](#apiinterface-naming)
@@ -189,6 +190,7 @@ the documented compatibility policy.
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-sum-type-case](#missing-sum-type-case)
+- [missing-tzdata](#missing-tzdata)
 - [mixed-atomic-access](#mixed-atomic-access)
 - [mixed-receiver-type](#mixed-receiver-type)
 - [modernize](#modernize)
@@ -332,6 +334,7 @@ the documented compatibility policy.
 - [unreachable-type-case](#unreachable-type-case)
 - [unsafe-host-port](#unsafe-host-port)
 - [unsafe-template-conversion](#unsafe-template-conversion)
+- [unscoped-delete-update](#unscoped-delete-update)
 - [unsupported-marshal](#unsupported-marshal)
 - [unused-identifier](#unused-identifier)
 - [unused-interface-or-generic](#unused-interface-or-generic)
@@ -523,6 +526,69 @@ right = left
 
 ```go
 left, right = right, left
+```
+
+## always-true-filter
+
+detects constant SQL WHERE clauses that are always true
+
+A WHERE clause whose condition is always true, such as `WHERE true` or `WHERE tenant_id = $1 OR 1 =
+1`, keeps every row while looking scoped. On a DELETE or UPDATE it changes the whole table; on a
+SELECT an always-true OR branch defeats the other conditions, such as a tenant filter. The rule
+reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with
+the same method shape, and in sqlc-generated query constants. A condition is always true when it is
+TRUE, NOT FALSE, or a comparison of two equal literals such as 1 = 1 or 'a' = 'a', or when such a
+condition is ORed at the top level or ANDed only with others like it. A SELECT is reported only when
+the always-true condition is ORed with other conditions, because `WHERE true` alone on a SELECT
+changes nothing.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time, where a dynamic WHERE 1 = 1
+  prefix usually lives, are not.
+- SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names
+  and parameter shapes, and sqlc-generated query constants.
+- `WHERE 1 = 1 AND condition` is not reported, because the other condition still filters.
+- A column compared with itself, such as x = x, is not reported: it is false for NULL values, so it
+  filters.
+- Only literal numbers, strings, and TRUE or FALSE are evaluated; parameters, casts, functions, and
+  string ordering are not, and two strings that differ only in letter case are not, since
+  case-insensitive collations compare them equal.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Remove the always-true branch
+
+**Incorrect**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id FROM orders WHERE tenant_id = $1 OR 1 = 1", tenant)
+```
+
+**Correct**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id FROM orders WHERE tenant_id = $1", tenant)
 ```
 
 ## api/backend-error-boundary
@@ -10947,6 +11013,96 @@ case Square:
 }
 ```
 
+## missing-tzdata
+
+detects main programs that reach time.LoadLocation without embedding time/tzdata
+
+time.LoadLocation reads the zoneinfo database from the host: ZONEINFO, the system zoneinfo
+directories, or $GOROOT/lib/time/zoneinfo.zip. Images built FROM scratch, and other minimal images
+without a tzdata package, have none of them, so the call fails with unknown time zone and code that
+falls back to UTC silently uses the wrong zone. Importing time/tzdata, or building with -tags
+timetzdata, embeds the database in the binary. The rule builds the whole program, runs rapid type
+analysis from each main package's init and main functions, and reports a main package whose program
+reaches a time.LoadLocation call, other than one for UTC, Local or the empty name, when the package
+does not import time/tzdata directly or through its dependencies.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A -tags timetzdata passed only to go build cannot be seen; list the tag in the analysis targets so
+  the load includes it, or import time/tzdata in the main package.
+- An image that ships a zoneinfo database, such as distroless or an Alpine image with the tzdata
+  package, or one that sets ZONEINFO, does not need the embedded copy; the rule cannot see the
+  image, which is why it is opt-in.
+- A time.LoadLocation call in a package-level variable initializer runs at startup and counts as
+  reached; a call inside a function counts when the innermost function or closure around it is
+  reached; a function value such as loader := time.LoadLocation counts only when time.LoadLocation
+  itself is reached through a call other than a direct time.LoadLocation call, such as a dynamic
+  call or a call of the local alias. A call reached only through reflection or go:linkname is not
+  seen.
+- A call whose name is not a constant is reported even when the name is always UTC or Local at run
+  time, and so is a call through a function value, such as load("UTC") after load :=
+  time.LoadLocation.
+- Only time.LoadLocation is checked: time.Local, which the runtime loads from the TZ environment
+  variable and /etc/localtime, falls back to UTC silently and is out of scope.
+- As in rapid type analysis generally, a function value that is created but never called counts as
+  reached when the program makes any dynamic call with the same signature, or when the program
+  imports reflect.Value.Call, as any program using fmt does.
+- The whole program, including the standard library, is loaded from source, and each main package
+  whose imports have a candidate call inside a function is converted to SSA on its own, which costs
+  seconds per program on a large application.
+- Packages with type errors anywhere in the program disable the rule for the load.
+
+### Example: Embed the time zone database in the program
+
+**Incorrect**
+
+```go
+package main
+
+import "time"
+
+func main() {
+	helsinki, err := time.LoadLocation("Europe/Helsinki")
+	...
+}
+```
+
+**Correct**
+
+```go
+package main
+
+import (
+	"time"
+	_ "time/tzdata"
+)
+
+func main() {
+	helsinki, err := time.LoadLocation("Europe/Helsinki")
+	...
+}
+```
+
 ## mixed-atomic-access
 
 detects fields and variables accessed both atomically and directly
@@ -19889,6 +20045,70 @@ data := map[string]any{"Bio": template.HTML(user.Bio)}
 
 ```go
 data := map[string]any{"Bio": user.Bio}
+```
+
+## unscoped-delete-update
+
+detects constant SQL DELETE and UPDATE statements without a WHERE clause
+
+A DELETE or UPDATE without a WHERE clause changes every row of its table. It usually means a
+condition was dropped while the query was edited, and nothing fails until the statement runs against
+real data. The rule reads compile-time constant SQL passed to pgx v5 and database/sql query methods,
+to wrappers with the same method shape, and in sqlc-generated query constants, including DELETE and
+UPDATE inside WITH clauses. TRUNCATE, WHERE CURRENT OF, statements whose SQL carries a `--
+glippy:allow-unscoped <reason>` comment, and test files, which reset whole tables of disposable
+databases on purpose, are not reported.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- Test files are not checked, so a whole-table write in test code that also runs against a shared
+  database is not reported.
+- SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names
+  and parameter shapes, and sqlc-generated query constants.
+- A WHERE clause that is always true, such as WHERE true, counts as a WHERE clause here;
+  always-true-filter reports it.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+- Findings in sqlc-generated files cannot be suppressed in the Go file. Put the opt-out comment in
+  the query's .sql file at the end of a line of SQL, not on a line of its own, and regenerate: sqlc
+  drops every comment line from the query text and moves those before the SQL into the Go doc
+  comment, so they never reach the constant.
+- A DELETE or UPDATE with LIMIT, or with a JOIN in its target as in UPDATE a JOIN b ... SET, is
+  MySQL syntax that PostgreSQL rejects, so it is not reported.
+
+### Example: Scope the statement
+
+**Incorrect**
+
+```go
+_, err := conn.Exec(ctx, "DELETE FROM sessions")
+```
+
+**Correct**
+
+```go
+_, err := conn.Exec(ctx, "DELETE FROM sessions WHERE expires_at < now()")
 ```
 
 ## unsupported-marshal
