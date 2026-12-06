@@ -40,7 +40,8 @@ local assigned once, and of `[][]string` literals passed to `WriteAll`.
   the condition of an `if` statement whose body ends in a return, a panic,
   a continue, or a break that leaves a loop. A check whose result is first
   stored in a variable, or whose `if` body goes on to write the cell, does
-  not count. The rule cannot tell which
+  not count, and neither does a check written directly on a request read
+  before the value is stored, which names no variable. The rule cannot tell which
   stored values came from users, so it is opt-in.
 - `request-csv-formula-injection` (suspicious) reports the same cells only
   when they derive from a `*http.Request` parameter of the function, through

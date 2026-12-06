@@ -49,7 +49,10 @@ condition of an `if` statement whose body ends in a return, a panic, a
 continue, or a break that leaves a loop. A check whose result is first
 stored in a variable, or whose `if` body only logs and goes on to the
 query, does not count; the first is a known miss that can report a guarded
-value. Each argument is reported once per call. A pattern taken
+value. A check written directly on a request read, as in
+`strings.ContainsAny(r.FormValue("q"), "%_")` before
+`q := r.FormValue("q")`, names no variable and is not credited, a rare
+false positive. Each argument is reported once per call. A pattern taken
 from the request whole, with no added wildcards, is not reported, because
 the caller may mean to accept wildcards. Spread arguments and SQL built at
 run time are not followed.

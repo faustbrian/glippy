@@ -2912,8 +2912,10 @@ None.
   strings.ContainsAny, IndexAny, ContainsRune or HasPrefix for a formula character, or with a
   regexp's MatchString, in the condition of an if statement whose body ends in a return, a panic, a
   continue, or a break that leaves a loop. A check whose result is stored in a variable first, or
-  whose if body goes on to write the cell, does not count. A numeric value formatted with strconv
-  can start with - but is a number, not a formula.
+  whose if body goes on to write the cell, does not count. A check written directly on a request
+  read, as in strings.ContainsAny(r.FormValue("q"), "=+-@") before q := r.FormValue("q"), is not
+  credited, since it names no variable. A numeric value formatted with strconv can start with - but
+  is a number, not a formula.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 
@@ -17359,8 +17361,10 @@ None.
   strings.ContainsAny, IndexAny, ContainsRune or HasPrefix for a formula character, or with a
   regexp's MatchString, in the condition of an if statement whose body ends in a return, a panic, a
   continue, or a break that leaves a loop. A check whose result is stored in a variable first, or
-  whose if body goes on to write the cell, does not count. A numeric value formatted with strconv
-  can start with - but is a number, not a formula.
+  whose if body goes on to write the cell, does not count. A check written directly on a request
+  read, as in strings.ContainsAny(r.FormValue("q"), "=+-@") before q := r.FormValue("q"), is not
+  credited, since it names no variable. A numeric value formatted with strconv can start with - but
+  is a number, not a formula.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 
@@ -22741,8 +22745,10 @@ None.
   IndexAny or ContainsRune for % or _, or with a regexp's MatchString, in the condition of an if
   statement whose body ends in a return, a panic, a continue, or a break that leaves a loop. A check
   whose result is stored in a variable first, or whose if body goes on to the query, does not count.
-  Each argument is reported once per call. A pattern taken from the request as a whole, without
-  added wildcards, is not reported, since the caller may mean to accept wildcards.
+  A check written directly on a request read, as in strings.ContainsAny(r.FormValue("q"), "%_")
+  before q := r.FormValue("q"), is not credited, since it names no variable. Each argument is
+  reported once per call. A pattern taken from the request as a whole, without added wildcards, is
+  not reported, since the caller may mean to accept wildcards.
 - Arguments spread with args... and queries built at run time are not followed.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
