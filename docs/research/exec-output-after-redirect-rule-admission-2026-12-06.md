@@ -42,8 +42,8 @@ its bodies, and calls in those bodies are checked. A `for` or `range`
 loop's condition and body run again after the back edge, so they are
 checked only against commands the loop never changes; a loop that
 resets the redirect or replaces the command anywhere in its body is not
-checked for that command. A label that a `goto` names forgets every
-command, since a `goto` may reach it from before or after; labels used
+checked for that command. A label that a `goto` names, including one
+of several labels on the same statement, forgets every command, since a `goto` may reach it from before or after; labels used
 only by `break` and `continue` keep the state. State
 set inside a body is dropped after the statement.
 
@@ -61,8 +61,10 @@ than the walked statements could change:
   `exec.CommandContext` or the address of an `exec.Cmd` literal, since
   it may alias a command held in a field, as in `command := r.command`.
 
-Two `*exec.Cmd` parameters are assumed to be distinct commands; a caller
-that passes the same command for both is outside the contract. A redirect is
+A `*exec.Cmd` parameter is assumed not to alias any other command the
+function can reach, such as another parameter, a receiver field or a
+package variable; a caller that passes such a command is outside the
+contract. A redirect is
 forgotten when the field is assigned again or its address is taken, and
 a reassigned variable starts over. `go` and
 `defer` calls are not checked, since they run later.
@@ -90,8 +92,8 @@ created before the redirect that clear `Stdout`, a backward `goto`
 past a reset, a forward `goto` that skips the redirect, a sibling
 closure that resets a command captured by the analysed literal, a
 command copied from a struct field by `:=` or `var`, commands from a
-helper with one or two results, and a pointer to `Stdout` taken before
-the redirect. `exec.CommandContext` and a `var` declared before its
+helper with one or two results, and a pointer to `Stdout`, parenthesized or not, taken
+before the redirect. `exec.CommandContext` and a `var` declared before its
 `exec.Command` assignment are positives.
 `internal/rules/exec_config_rules_test.go` covers context errors.
 

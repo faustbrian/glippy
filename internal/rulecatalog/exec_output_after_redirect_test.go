@@ -322,6 +322,30 @@ func pointerBefore() ([]byte, error) {
 	return command.Output()
 }
 
+func parenPointer() ([]byte, error) {
+	command := exec.Command("git", "status")
+	writer := &(command.Stdout)
+	command.Stdout = os.Stdout
+	*writer = nil
+	return command.Output()
+}
+
+func stackedLabels(quiet bool) ([]byte, error) {
+	command := exec.Command("git", "status")
+	command.Stdout = os.Stdout
+	if quiet {
+		command.Stdout = nil
+		goto inner
+	}
+	_ = command.Run()
+outer:
+inner:
+	for {
+		return command.Output()
+	}
+	goto outer
+}
+
 func backward(first bool) ([]byte, error) {
 	command := exec.Command("git", "status")
 again:

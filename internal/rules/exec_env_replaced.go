@@ -126,10 +126,14 @@ func execFreshEnvironment(info *types.Info, value ast.Expr) bool {
 				!execEmptyEnvironment(info, spread) {
 				return false
 			}
-			// An empty base and an empty spread leave a nil slice, which
-			// inherits the environment.
-			return execFreshEnvironment(info, spread) ||
-				execFreshEnvironment(info, value.Args[0])
+			// The base must not carry the inherited environment, and an
+			// empty base with an empty spread leaves a nil slice, which
+			// inherits it.
+			base := value.Args[0]
+			return (execFreshEnvironment(info, base) ||
+				execEmptyEnvironment(info, base)) &&
+				(execFreshEnvironment(info, spread) ||
+					execFreshEnvironment(info, base))
 		}
 		return execFreshEnvironment(info, value.Args[0]) ||
 			execEmptyEnvironment(info, value.Args[0])

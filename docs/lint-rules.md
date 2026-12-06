@@ -6146,8 +6146,9 @@ None.
   field is taken; or when a *exec.Cmd variable is assigned anything but exec.Command,
   exec.CommandContext or the address of an exec.Cmd literal, since it may then alias a command held
   in a field.
-- Two *exec.Cmd parameters are assumed not to point to the same command; a caller that passes one
-  command for both can make a redirect set through one invisible to the other.
+- A *exec.Cmd parameter is assumed not to alias any other command the function can reach, such as
+  another parameter, a receiver field or a package variable; a caller that passes such a command can
+  make a redirect changed through the other name invisible to the rule.
 - Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets
   that redirect after the statement.
 - A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a

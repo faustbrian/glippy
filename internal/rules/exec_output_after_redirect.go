@@ -34,7 +34,7 @@ func (execOutputAfterRedirectRule) Metadata() Metadata {
 			"A redirect counts only when it runs on every path to the call: one set inside an if, switch, select or loop is forgotten after that statement, and one set in a loop body does not carry into the next iteration.",
 			"A loop's condition and body are checked only for commands the loop never changes, since a later iteration may run after a reset; a call that fails on the first iteration of such a loop is not reported. A label that a goto names forgets every command, since a goto may reach it from before or after.",
 			"A command is not tracked at all when the function names it other than as the receiver of a method call or field selection or as an assignment or declaration target, such as passing it to a call, copying it to an alias or using it as a range variable; when it is named inside a nested function literal or, for a function literal, declared outside it; when the address of its Stdout or Stderr field is taken; or when a *exec.Cmd variable is assigned anything but exec.Command, exec.CommandContext or the address of an exec.Cmd literal, since it may then alias a command held in a field.",
-			"Two *exec.Cmd parameters are assumed not to point to the same command; a caller that passes one command for both can make a redirect set through one invisible to the other.",
+			"A *exec.Cmd parameter is assumed not to alias any other command the function can reach, such as another parameter, a receiver field or a package variable; a caller that passes such a command can make a redirect changed through the other name invisible to the rule.",
 			"Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets that redirect after the statement.",
 			"A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a redirect.",
 			"Generated files and packages with type errors are excluded.",
@@ -108,12 +108,6 @@ func (execOutputAfterRedirectRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 
 func (w *execRedirectWalker) statements(list []ast.Stmt, state execRedirectState) {
 	for _, statement := range list {
-		if labeled, ok := statement.(*ast.LabeledStmt);
-			ok && w.gotoTargets[labeled.Label.Name] {
-			// A goto can reach the label from anywhere in the function,
-			// before or after it, so nothing is known there.
-			clear(state)
-		}
 		w.statement(statement, state)
 	}
 }
@@ -128,6 +122,11 @@ func (w *execRedirectWalker) statement(statement ast.Stmt, state execRedirectSta
 		w.statements(statement.List, state)
 		return
 	case *ast.LabeledStmt:
+		if w.gotoTargets[statement.Label.Name] {
+			// A goto can reach the label from anywhere in the function,
+			// before or after it, so nothing is known there.
+			clear(state)
+		}
 		w.statement(statement.Stmt, state)
 		return
 	case *ast.IfStmt:
@@ -484,7 +483,14 @@ func execCommandEscapes(info *types.Info, identifier *ast.Ident, stack []ast.Nod
 	case *ast.SelectorExpr:
 		// A local variable is never the selected name, so identifier is
 		// the receiver of a method call or field selection.
-		unary, _ := stack[len(stack) - 2].(*ast.UnaryExpr)
+		index := len(stack) - 2
+		for {
+			if _, paren := stack[index].(*ast.ParenExpr); !paren {
+				break
+			}
+			index--
+		}
+		unary, _ := stack[index].(*ast.UnaryExpr)
 		return unary != nil &&
 			unary.Op == token.AND &&
 			execRedirectField(parent.Sel.Name) != 0

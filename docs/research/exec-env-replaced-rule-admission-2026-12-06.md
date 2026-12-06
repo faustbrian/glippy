@@ -37,6 +37,9 @@ Only the expression written directly as the `Env` value is inspected:
   result copy the inherited environment, and an empty base with an
   empty spread such as `append([]string(nil), []string{}...)` evaluates
   to nil, which inherits the environment, so it is not reported either;
+  a spread onto a base that is not itself new, such as
+  `append(os.Environ(), []string{"A=1"}...)`, keeps the inherited
+  variables and is not reported;
 - an empty slice literal is accepted as a deliberate empty environment;
 - `nil`, `os.Environ()`, `cmd.Environ()`, appends onto them, variables,
   helper calls and any other expression are not reported.
@@ -60,7 +63,9 @@ and `cmd.Environ()`, nil, an empty literal, a bare `make`, an `append`
 with no values, variables, slices of variables, helper calls, a different
 struct's `Env` field, an anonymous struct, appends that spread
 `os.Environ()...`, `command.Environ()...` or a helper's result onto a
-fresh base, `append([]string(nil), []string{}...)`, and an `exec.Cmd` literal with
+fresh base, `append([]string(nil), []string{}...)`, literal spreads onto
+`os.Environ()`, `command.Environ()` and a nested append onto
+`os.Environ()`, and an `exec.Cmd` literal with
 `os.Environ()` or an empty slice. `internal/rules/exec_config_rules_test.go`
 covers context errors.
 
