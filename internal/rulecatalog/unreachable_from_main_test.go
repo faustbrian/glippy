@@ -2,6 +2,7 @@ package rulecatalog_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -617,5 +618,108 @@ func unreachableFromMainOptions(includeTests bool, roots []string) analysis.RunO
 			),
 		},
 		SourceGoVersion: "go1.25",
+	}
+}
+
+func TestUnreachableFromMainKeepsWhatCgoFilesUse(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module example.com/app\n\ngo 1.25.0\n",
+		"main.go": `package main
+
+import (
+	"example.com/app/internal/bridge"
+	"example.com/app/internal/limits"
+)
+
+func main() {
+	bridge.Run()
+	limits.Plain()
+}
+`,
+		"internal/bridge/bridge.go": `package bridge
+
+// #include <stdlib.h>
+import "C"
+
+import "example.com/app/internal/shared"
+
+func Run() {
+	C.free(nil)
+	shared.Helper()
+	shared.Worker{}.Work()
+	_ = shared.Option{Name: "x"}
+	_ = shared.Level
+	Local()
+}
+`,
+		"internal/bridge/local.go": "package bridge\n\nfunc Local() {}\n",
+		"internal/limits/limits.go": `package limits
+
+import "example.com/app/internal/shared"
+
+func Plain() {
+	shared.FromPlain()
+	_ = Limit
+}
+`,
+		"internal/limits/limits_cgo.go": `package limits
+
+// #define LIMIT 4
+import "C"
+
+var Limit = int(C.LIMIT) + 1
+`,
+		"internal/shared/shared.go": `package shared
+
+func Helper() {}
+
+func FromPlain() {}
+
+func Dead() {}
+
+type Worker struct{}
+
+func (Worker) Work() {}
+
+type Option struct{ Name string }
+
+const Level = 3
+`,
+	}
+	for name, content := range files {
+		writeFixture(t, filepath.Join(root, filepath.FromSlash(name)), content)
+	}
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		unreachableFromMainOptions(false, nil),
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			Tests: true,
+			ModuleMode: analysis.ModuleReadonly,
+			Env: append(os.Environ(), "CGO_ENABLED=1"),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			got = append(got, filepath.Base(file.Path) + ": " + diagnostic.Message)
+		}
+	}
+	slices.Sort(got)
+	want := []string{"shared.go: function Dead is not reachable from any main package"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unreachable-from-main diagnostics = %q, want %q", got, want)
 	}
 }
