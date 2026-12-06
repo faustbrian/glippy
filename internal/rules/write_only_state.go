@@ -369,7 +369,10 @@ func (s *writeOnlyAnalysis) collectReads(file *ast.File) {
 					}
 				}
 			case *ast.SendStmt:
-				if channel, ok := s.info.TypeOf(value.Chan).Underlying().(*types.Chan);
+				// A channel of type-parameter type sends through its core type.
+				if channel, ok := unusedCoreType(
+					s.info.TypeOf(value.Chan),
+				).(*types.Chan);
 					ok {
 					s.interfaceRead(channel.Elem(), value.Value)
 				}
