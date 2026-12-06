@@ -7407,8 +7407,6 @@ None.
 - A go statement inside a function that a test starts with go, such as go s.run() where run starts
   its own goroutine, can be reported by both rules, because the go vet analyzer also reads nested
   goroutines of the function it follows.
-- Goroutines started in the body of a range-over-func loop are not checked, because the loop body
-  becomes a synthetic function that SSA rules do not visit.
 - Calls through the testing.TB interface are not reported, because the callee is not static.
 - Each goroutine is reported once per method name, at the go statement.
 
@@ -11778,8 +11776,6 @@ None.
   variable whose address is taken or that a closure captures is not reported.
 - Only the tested variable is proven unchanged; the other side of the condition may change, as in
   Staticcheck.
-- Loops in the body of a range-over-func loop are not checked, because the body becomes a synthetic
-  function that SSA rules do not visit; see DEVELOP-6552.
 
 ### Example: Advance the variable the condition tests
 
