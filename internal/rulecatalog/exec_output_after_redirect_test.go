@@ -12,6 +12,7 @@ func TestExecOutputAfterRedirectReportsRedirectedCommands(t *testing.T) {
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 )
@@ -124,6 +125,19 @@ func typeSwitched(value any) ([]byte, error) {
 	return nil, nil
 }
 
+func contextual(ctx context.Context) ([]byte, error) {
+	p := exec.CommandContext(ctx, "git", "status")
+	p.Stdout = os.Stdout
+	return p.Output()
+}
+
+func declaredLater() ([]byte, error) {
+	var q *exec.Cmd
+	q = exec.Command("git", "status")
+	q.Stdout = os.Stdout
+	return q.Output()
+}
+
 func selected(ch chan int) ([]byte, error) {
 	n := exec.Command("git", "status")
 	n.Stdout = os.Stdout
@@ -155,6 +169,8 @@ func selected(ch chan int) ([]byte, error) {
 			"l.Output()",
 			"m.Output()",
 			"o.Output()",
+			"p.Output()",
+			"q.Output()",
 			"n.Output()",
 		},
 	)
@@ -241,6 +257,68 @@ func aliasBefore() ([]byte, error) {
 	alias := command
 	command.Stdout = os.Stdout
 	alias.Stdout = nil
+	return command.Output()
+}
+
+func forward(quiet bool) ([]byte, error) {
+	command := exec.Command("git", "status")
+	if quiet {
+		goto capture
+	}
+	command.Stdout = os.Stdout
+	return nil, command.Run()
+capture:
+	return command.Output()
+}
+
+func siblings() func() ([]byte, error) {
+	command := exec.Command("git", "status")
+	reset := func() { command.Stdout = nil }
+	return func() ([]byte, error) {
+		command.Stdout = os.Stdout
+		reset()
+		return command.Output()
+	}
+}
+
+func fieldAlias(r runner) ([]byte, error) {
+	command := r.command
+	command.Stdout = os.Stdout
+	r.command.Stdout = nil
+	return command.Output()
+}
+
+func declaredAlias(r runner) ([]byte, error) {
+	var command *exec.Cmd = r.command
+	command.Stdout = os.Stdout
+	r.command.Stdout = nil
+	return command.Output()
+}
+
+func built() ([]byte, error) {
+	command := build()
+	command.Stdout = os.Stdout
+	return command.Output()
+}
+
+func builtTwo() ([]byte, error) {
+	command, err := buildTwo()
+	if err != nil {
+		return nil, err
+	}
+	command.Stdout = os.Stdout
+	return command.Output()
+}
+
+func build() *exec.Cmd { return exec.Command("git") }
+
+func buildTwo() (*exec.Cmd, error) { return exec.Command("git"), nil }
+
+func pointerBefore() ([]byte, error) {
+	command := exec.Command("git", "status")
+	writer := &command.Stdout
+	command.Stdout = os.Stdout
+	*writer = nil
 	return command.Output()
 }
 

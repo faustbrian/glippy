@@ -6137,12 +6137,17 @@ None.
   the next iteration.
 - A loop's condition and body are checked only for commands the loop never changes, since a later
   iteration may run after a reset; a call that fails on the first iteration of such a loop is not
-  reported. A labeled statement likewise forgets every command the statements after it change, since
-  a goto may jump back to it.
-- A command named anywhere in the function other than as the receiver of a method call or field
-  selection or as an assignment or declaration target, such as one passed to a call, copied to an
-  alias, used as a range variable or captured by a function literal, is not tracked at all, because
-  the alias or call may change it.
+  reported. A label that a goto names forgets every command, since a goto may reach it from before
+  or after.
+- A command is not tracked at all when the function names it other than as the receiver of a method
+  call or field selection or as an assignment or declaration target, such as passing it to a call,
+  copying it to an alias or using it as a range variable; when it is named inside a nested function
+  literal or, for a function literal, declared outside it; when the address of its Stdout or Stderr
+  field is taken; or when a *exec.Cmd variable is assigned anything but exec.Command,
+  exec.CommandContext or the address of an exec.Cmd literal, since it may then alias a command held
+  in a field.
+- Two *exec.Cmd parameters are assumed not to point to the same command; a caller that passes one
+  command for both can make a redirect set through one invisible to the other.
 - Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets
   that redirect after the statement.
 - A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a

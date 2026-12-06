@@ -147,6 +147,7 @@ func spread(command *exec.Cmd, n int) {
 	command.Env = append([]string(nil), os.Environ()...)
 	command.Env = append([]string{"LANG=C"}, command.Environ()...)
 	command.Env = append(make([]string, 0, n), copyEnv(nil)...)
+	command.Env = append([]string(nil), []string{}...)
 }
 
 func copyEnv(base []string, values ...string) []string { return append(base, values...) }

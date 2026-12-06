@@ -5,6 +5,8 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 type execOutputAfterRedirectRule struct{}
@@ -30,8 +32,9 @@ func (execOutputAfterRedirectRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"The command must be a local variable or parameter of type *exec.Cmd or exec.Cmd; commands held in fields, package variables or containers are not tracked.",
 			"A redirect counts only when it runs on every path to the call: one set inside an if, switch, select or loop is forgotten after that statement, and one set in a loop body does not carry into the next iteration.",
-			"A loop's condition and body are checked only for commands the loop never changes, since a later iteration may run after a reset; a call that fails on the first iteration of such a loop is not reported. A labeled statement likewise forgets every command the statements after it change, since a goto may jump back to it.",
-			"A command named anywhere in the function other than as the receiver of a method call or field selection or as an assignment or declaration target, such as one passed to a call, copied to an alias, used as a range variable or captured by a function literal, is not tracked at all, because the alias or call may change it.",
+			"A loop's condition and body are checked only for commands the loop never changes, since a later iteration may run after a reset; a call that fails on the first iteration of such a loop is not reported. A label that a goto names forgets every command, since a goto may reach it from before or after.",
+			"A command is not tracked at all when the function names it other than as the receiver of a method call or field selection or as an assignment or declaration target, such as passing it to a call, copying it to an alias or using it as a range variable; when it is named inside a nested function literal or, for a function literal, declared outside it; when the address of its Stdout or Stderr field is taken; or when a *exec.Cmd variable is assigned anything but exec.Command, exec.CommandContext or the address of an exec.Cmd literal, since it may then alias a command held in a field.",
+			"Two *exec.Cmd parameters are assumed not to point to the same command; a caller that passes one command for both can make a redirect set through one invisible to the other.",
 			"Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets that redirect after the statement.",
 			"A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a redirect.",
 			"Generated files and packages with type errors are excluded.",
@@ -67,6 +70,7 @@ func (state execRedirectState) clone() execRedirectState {
 type execRedirectWalker struct {
 	ctx *TypesContext
 	escaped map[types.Object]bool
+	gotoTargets map[string]bool
 	findings []Finding
 	failure error
 }
@@ -91,7 +95,8 @@ func (execOutputAfterRedirectRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 	}
 	walker := &execRedirectWalker{
 		ctx: ctx,
-		escaped: execEscapedCommands(ctx.Info(), body),
+		escaped: execEscapedCommands(ctx.Info(), node, body),
+		gotoTargets: execGotoTargets(body),
 		findings: make([]Finding, 0),
 	}
 	walker.statements(body.List, execRedirectState{})
@@ -102,13 +107,12 @@ func (execOutputAfterRedirectRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 }
 
 func (w *execRedirectWalker) statements(list []ast.Stmt, state execRedirectState) {
-	for index, statement := range list {
-		if _, labeled := statement.(*ast.LabeledStmt); labeled {
-			// A goto can jump back to the label from any later statement,
-			// so forget what those statements may change.
-			for _, later := range list[index:] {
-				w.forget(later, state)
-			}
+	for _, statement := range list {
+		if labeled, ok := statement.(*ast.LabeledStmt);
+			ok && w.gotoTargets[labeled.Label.Name] {
+			// A goto can reach the label from anywhere in the function,
+			// before or after it, so nothing is known there.
+			clear(state)
 		}
 		w.statement(statement, state)
 	}
@@ -401,8 +405,7 @@ func execLiteralRedirect(info *types.Info, value ast.Expr) execRedirect {
 // execCommandChanges reports how node may change object in ways the walker
 // does not follow. replaced is true for any use other than a method call or
 // a field selection, since the command may then be replaced or changed
-// elsewhere. fields holds the Stdout and Stderr fields that node assigns or
-// takes the address of.
+// elsewhere. fields holds the Stdout and Stderr fields that node assigns.
 func execCommandChanges(
 	info *types.Info,
 	node ast.Node,
@@ -421,17 +424,13 @@ func execCommandChanges(
 				replaced = true
 				return false
 			}
-			field := execRedirectField(selector.Sel.Name)
-			switch grandparent := stack[len(stack) - 2].(type) {
-			case *ast.AssignStmt:
-				for _, target := range grandparent.Lhs {
+			// Taking a field's address escapes the command, so only an
+			// assignment changes a tracked field here.
+			if assignment, ok := stack[len(stack) - 2].(*ast.AssignStmt); ok {
+				for _, target := range assignment.Lhs {
 					if ast.Unparen(target) == selector {
-						fields |= field
+						fields |= execRedirectField(selector.Sel.Name)
 					}
-				}
-			case *ast.UnaryExpr:
-				if grandparent.Op == token.AND {
-					fields |= field
 				}
 			}
 			return false
@@ -441,10 +440,19 @@ func execCommandChanges(
 }
 
 // execEscapedCommands returns the commands in body that an alias, a function
-// literal or a call could change behind the walker's back: every command
-// named anywhere except as the receiver of a method call or field selection,
-// as an assignment or declaration target, or inside a function literal.
-func execEscapedCommands(info *types.Info, body *ast.BlockStmt) map[types.Object]bool {
+// literal or a call could change behind the walker's back:
+//   - every command named anywhere except as the receiver of a method call or
+//     field selection, or as an assignment or declaration target;
+//   - every command named inside a nested function literal, or declared
+//     outside function, which a sibling closure may change;
+//   - every command whose Stdout or Stderr field has its address taken;
+//   - every *exec.Cmd variable assigned anything but a new command, since it
+//     may alias a command held elsewhere.
+func execEscapedCommands(
+	info *types.Info,
+	function ast.Node,
+	body *ast.BlockStmt,
+) map[types.Object]bool {
 	escaped := make(map[types.Object]bool)
 	ast.PreorderStack(
 		body,
@@ -455,33 +463,89 @@ func execEscapedCommands(info *types.Info, body *ast.BlockStmt) map[types.Object
 			if identifier == nil || !execCommandObject(object) {
 				return true
 			}
-			literal := false
+			outside := object.Pos() < function.Pos() || object.Pos() >= function.End()
 			for _, ancestor := range stack {
-				_, isLiteral := ancestor.(*ast.FuncLit)
-				literal = literal || isLiteral
+				_, literal := ancestor.(*ast.FuncLit)
+				outside = outside || literal
 			}
-			switch parent := stack[len(stack) - 1].(type) {
-			case *ast.SelectorExpr:
-				escaped[object] = escaped[object] ||
-					literal ||
-					parent.X != identifier
-			case *ast.AssignStmt:
-				target := false
-				for _, expression := range parent.Lhs {
-					target = target || expression == identifier
-				}
-				escaped[object] = escaped[object] || literal || !target
-			case *ast.ValueSpec:
-				target := false
-				for _, name := range parent.Names {
-					target = target || name == identifier
-				}
-				escaped[object] = escaped[object] || literal || !target
-			default:
-				escaped[object] = true
-			}
+			escaped[object] = escaped[object] ||
+				outside ||
+				execCommandEscapes(info, identifier, stack)
 			return true
 		},
 	)
 	return escaped
+}
+
+// execCommandEscapes reports whether the use of identifier, a command, at the
+// top of stack lets something other than the walker change it.
+func execCommandEscapes(info *types.Info, identifier *ast.Ident, stack []ast.Node) bool {
+	switch parent := stack[len(stack) - 1].(type) {
+	case *ast.SelectorExpr:
+		// A local variable is never the selected name, so identifier is
+		// the receiver of a method call or field selection.
+		unary, _ := stack[len(stack) - 2].(*ast.UnaryExpr)
+		return unary != nil &&
+			unary.Op == token.AND &&
+			execRedirectField(parent.Sel.Name) != 0
+	case *ast.AssignStmt:
+		for index, target := range parent.Lhs {
+			if target == identifier {
+				return len(parent.Lhs) != len(parent.Rhs) ||
+					!execNewCommand(info, identifier, parent.Rhs[index])
+			}
+		}
+	case *ast.ValueSpec:
+		for index, name := range parent.Names {
+			if name == identifier {
+				return len(parent.Values) != 0 &&
+					(len(parent.Values) != len(parent.Names) ||
+						!execNewCommand(
+							info,
+							identifier,
+							parent.Values[index],
+						))
+			}
+		}
+	}
+	return true
+}
+
+// execNewCommand reports whether value, assigned to identifier, cannot alias
+// a command held elsewhere: identifier holds an exec.Cmd value, or value is
+// a call to exec.Command or exec.CommandContext or the address of an exec.Cmd
+// literal.
+func execNewCommand(info *types.Info, identifier *ast.Ident, value ast.Expr) bool {
+	if _, pointer := types.Unalias(info.ObjectOf(identifier).Type()).(*types.Pointer);
+		!pointer {
+		return true
+	}
+	switch value := ast.Unparen(value).(type) {
+	case *ast.UnaryExpr:
+		_, literal := ast.Unparen(value.X).(*ast.CompositeLit)
+		return value.Op == token.AND && literal
+	case *ast.CallExpr:
+		function := typeutil.StaticCallee(info, value)
+		return function != nil &&
+			function.Pkg() != nil &&
+			function.Pkg().Path() == "os/exec" &&
+			(function.Name() == "Command" || function.Name() == "CommandContext")
+	}
+	return false
+}
+
+// execGotoTargets returns the labels that a goto in body names.
+func execGotoTargets(body *ast.BlockStmt) map[string]bool {
+	targets := make(map[string]bool)
+	ast.Inspect(
+		body,
+		func(current ast.Node) bool {
+			branch, _ := current.(*ast.BranchStmt)
+			if branch != nil && branch.Tok == token.GOTO {
+				targets[branch.Label.Name] = true
+			}
+			return true
+		},
+	)
+	return targets
 }
