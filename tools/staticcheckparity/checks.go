@@ -366,8 +366,9 @@ var checks = []Check{
 	{ID: "SA9010", Status: Covered, Rules: []string{"deferred-function-not-called"}},
 	{
 		ID: "ST1000",
-		Status: OutOfScope,
-		Note: "Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out.",
+		Status: Partial,
+		Rules: []string{"package-comment"},
+		Note: "Generated files are never reported, though a package comment in one still counts for the package.",
 	},
 	{
 		ID: "ST1001",
@@ -401,11 +402,7 @@ var checks = []Check{
 	{ID: "ST1016", Status: Covered, Rules: []string{"inconsistent-receiver-name"}},
 	{ID: "ST1017", Status: Covered, Rules: []string{"yoda-condition"}},
 	{ID: "ST1018", Status: Covered, Rules: []string{"invisible-character-literal"}},
-	{
-		ID: "ST1019",
-		Status: OutOfScope,
-		Note: "Importing one package under two names is a style choice the compiler accepts; DEVELOP-6521 left it out.",
-	},
+	{ID: "ST1019", Status: Covered, Rules: []string{"duplicate-import"}},
 	{
 		ID: "ST1020",
 		Status: Partial,
