@@ -32,7 +32,7 @@ func (sqlPlaceholderMismatchRule) Metadata() Metadata {
 	return Metadata{
 		ID: "sql-placeholder-mismatch",
 		Summary: "detects constant queries whose placeholders do not match the arguments passed",
-		Documentation: "PostgreSQL binds one argument to each $n placeholder. pgx v5, pgx's database/sql driver and lib/pq reject a query whose highest $n differs from the number of arguments, so the call fails every time it runs. pgx.NamedArgs rewrites @name placeholders and binds a name with no key as NULL without an error, and pgx.StrictNamedArgs fails when a name has no key or a key has no name. This rule reads the constant query text passed to Exec, Query, QueryRow and their Context variants and to Batch.Queue, on pgx, pgxpool, database/sql and any wrapper with the same signature. It reports when the highest $n differs from the number of arguments after pgx's leading query options, when a pgx.NamedArgs literal lacks a key for one of the query's @names, and when a pgx.StrictNamedArgs literal's keys differ from the @names. Names are compared case-sensitively, as pgx does. Placeholders inside comments, string constants, quoted identifiers and dollar-quoted bodies are ignored.",
+		Documentation: "PostgreSQL binds one argument to each $n placeholder. pgx, pgx's database/sql driver and lib/pq reject a query whose highest $n differs from the number of arguments, and database/sql itself checks the driver's parameter count, so the call fails every time it runs. pgx.NamedArgs rewrites @name placeholders and binds a name with no key as NULL without an error, and pgx.StrictNamedArgs fails when a name has no key or a key has no name. This rule reads the constant query text passed to Exec, Query, QueryRow and their Context variants and to Batch.Queue on pgx v5 and v4, pgxpool and database/sql. It reports when the highest $n differs from the number of arguments left after pgx's leading options for that method, when a pgx.NamedArgs literal lacks a key for one of the query's @names, and when a pgx.StrictNamedArgs literal's keys differ from the @names. Names are read the way pgx reads them, after any @ outside quotes and comments, and compared case-sensitively. Named arguments are also checked on wrapper methods with the same signature; positional counts are not, because a wrapper may add its own arguments.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.25",
@@ -41,9 +41,11 @@ func (sqlPlaceholderMismatchRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"Only constant query strings are read; argument lists spread with ... and named arguments held in variables or built with non-constant keys are skipped.",
-			"Leading pgx query options such as QueryExecMode and QueryResultFormats are not counted as arguments. A call whose first argument has an interface type, or is a query rewriter other than NamedArgs and StrictNamedArgs, is skipped because it may rewrite the arguments.",
-			"Outside pgx a query with arguments but no $n placeholder is not reported, because database/sql drivers for other databases use ? placeholders, and database/sql calls passing sql.Named arguments are skipped.",
-			"A NamedArgs key with no @name is not reported, because pgx ignores it.",
+			"Leading pgx options are not counted as arguments: QueryExecMode and QueryRewriter for Exec, those plus QueryResultFormats and QueryResultFormatsByOID for Query and QueryRow, and QueryRewriter only for Batch.Queue. A call whose leading argument has an interface type, or is a query rewriter other than NamedArgs and StrictNamedArgs, is skipped because it may rewrite the arguments.",
+			"A pgx call whose text is one bare word is skipped, because pgx reads it as the name of a prepared statement.",
+			"A query that declares parameters, such as PREPARE, CREATE FUNCTION or EXPLAIN (GENERIC_PLAN), is not reported when it is sent without arguments.",
+			"Outside pgx a query with arguments but no $n placeholder is not reported, because database/sql drivers for other databases use ? placeholders, and database/sql calls passing sql.Named arguments are skipped. SQLite also accepts $n and counts distinct names, so a SQLite query that skips a number is reported.",
+			"A NamedArgs key with no @name is not reported, because pgx ignores it. A named call whose dollar-quoted body contains @ is skipped, because pgx before v5.13 rewrites names there.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -60,7 +62,7 @@ func (sqlMultiStatementArgumentsRule) Metadata() Metadata {
 	return Metadata{
 		ID: "sql-multi-statement-arguments",
 		Summary: "detects constant queries with several statements sent with arguments",
-		Documentation: "A query with arguments goes through PostgreSQL's extended protocol, which prepares exactly one statement, so a constant query containing several semicolon-separated statements fails with \"cannot insert multiple commands into a prepared statement\" every time it runs. This rule reads the constant query text passed to Exec, Query, QueryRow and their Context variants and to Batch.Queue, on pgx, pgxpool, database/sql and any wrapper with the same signature, and reports when it contains more than one statement and at least one argument is bound. A call that selects pgx.QueryExecModeSimpleProtocol, which interpolates the arguments client-side, is not reported. Outside pgx a query is read as PostgreSQL only when it uses a $n placeholder.",
+		Documentation: "A query with arguments goes through PostgreSQL's extended protocol, which prepares exactly one statement, so a constant query containing several semicolon-separated statements fails with \"cannot insert multiple commands into a prepared statement\" every time it runs. This rule reads the constant query text passed to Exec, Query, QueryRow and their Context variants and to Batch.Queue on pgx v5 and v4 and pgxpool, and on wrapper methods with the same signature declared in packages that import pgx, and reports when it contains more than one statement and at least one argument is bound. A call that selects the simple protocol, which interpolates the arguments client-side, is not reported; the last exec mode option wins, as in pgx.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.25",
@@ -69,7 +71,8 @@ func (sqlMultiStatementArgumentsRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"Only constant query strings are read; semicolons inside comments, string constants, quoted identifiers and dollar-quoted bodies do not separate statements.",
-			"A connection configured with the simple protocol as its default exec mode is not seen, so such calls report. A query exec mode held in a variable is treated as unknown and the call is skipped.",
+			"A connection configured with the simple protocol as its default exec mode is not seen, so its calls report; pass QueryExecModeSimpleProtocol on the call instead. A query exec mode held in a variable is treated as unknown and the call is skipped.",
+			"database/sql calls are not checked, because the driver is unknown and SQLite drivers run several statements with arguments.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -113,8 +116,18 @@ type sqlArgumentCall struct {
 	rewriter ast.Expr
 	strict bool
 	mode sqlExecMode
+	// statementName reports text that is one bare word, which pgx reads as
+	// the name of a prepared statement rather than as SQL.
+	statementName bool
+	// keyword is the first word of the first statement in upper case.
+	keyword string
 	// pgx reports a method declared by pgx or pgxpool.
 	pgx bool
+	// databaseSQL reports a database/sql method.
+	databaseSQL bool
+	// pgxWrapper reports a wrapper method declared in a package that
+	// imports pgx, so it is taken to run PostgreSQL through pgx.
+	pgxWrapper bool
 }
 
 func (sqlPlaceholderMismatchRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
@@ -201,9 +214,14 @@ func parseSQLArgumentCall(info *types.Info, call *ast.CallExpr) (sqlArgumentCall
 	parsed.pgx = pgxDeclaredPath(target.path)
 	arguments := call.Args[index + 1:]
 	if target.path == databaseSQLPackagePath {
+		parsed.databaseSQL = true
 		return parsed, databaseSQLArguments(info, arguments, &parsed)
 	}
-	return parsed, pgxArguments(info, arguments, &parsed)
+	if parsed.statementName {
+		return sqlArgumentCall{}, false
+	}
+	parsed.pgxWrapper = !parsed.pgx && importsPGX(info, call)
+	return parsed, pgxArguments(info, arguments, &parsed, target.method)
 }
 
 // scanSQLArguments reads the placeholders and statements of constant SQL
@@ -213,7 +231,19 @@ func scanSQLArguments(text string) (sqlArgumentCall, bool) {
 	if script.Incomplete {
 		return sqlArgumentCall{}, false
 	}
-	parsed := sqlArgumentCall{names: make(map[string]bool), statements: len(script.Statements)}
+	parsed := sqlArgumentCall{
+		names: make(map[string]bool),
+		statements: len(script.Statements),
+		statementName: len(script.Tokens) == 1 &&
+			script.Tokens[0].Kind == sqlscan.TokenWord,
+	}
+	if len(script.Statements) > 0 {
+		parsed.keyword = script.Statements[0].Keyword
+	}
+	hidden := make([]bool, len(text))
+	for _, token := range script.Comments {
+		markHidden(hidden, token)
+	}
 	for _, token := range script.Tokens {
 		switch token.Kind {
 		case sqlscan.TokenParameter:
@@ -222,22 +252,38 @@ func scanSQLArguments(text string) (sqlArgumentCall, bool) {
 				return sqlArgumentCall{}, false
 			}
 			parsed.positional = max(parsed.positional, number)
-		case sqlscan.TokenNamedParameter:
-			if name, ok := pgxNamedArgument(token.Text); ok {
+		case sqlscan.TokenString, sqlscan.TokenQuotedIdentifier:
+			markHidden(hidden, token)
+		case sqlscan.TokenDollarString:
+			// pgx v5 before v5.13, which mono pins, rewrites @names inside
+			// dollar quotes; the names there are not read, so a call with
+			// one is left alone.
+			markHidden(hidden, token)
+			parsed.hiddenNames = parsed.hiddenNames || strings.Contains(token.Text, "@")
+		}
+	}
+	for offset := 0; offset < len(text); offset++ {
+		if text[offset] == '@' && !hidden[offset] {
+			if name, ok := pgxNamedArgument(text[offset:]); ok {
 				parsed.names[name] = true
 			}
-		case sqlscan.TokenDollarString:
-			// pgx's named-argument lexer does not know dollar quotes and
-			// rewrites @names inside them, which the scanner skips.
-			parsed.hiddenNames = parsed.hiddenNames || strings.Contains(token.Text, "@")
 		}
 	}
 	return parsed, true
 }
 
-// pgxNamedArgument returns the name pgx.NamedArgs reads from a @name token:
-// an ASCII letter or underscore followed by ASCII letters, digits and
-// underscores.
+// markHidden marks the bytes of a token whose text pgx's named-argument
+// lexer does not read for @names.
+func markHidden(hidden []bool, token sqlscan.Token) {
+	for offset := token.Start; offset < token.End; offset++ {
+		hidden[offset] = true
+	}
+}
+
+// pgxNamedArgument returns the name pgx.NamedArgs reads after an @: an
+// ASCII letter or underscore followed by ASCII letters, digits and
+// underscores. pgx reads it wherever the @ appears outside quotes and
+// comments, including directly after an operator such as id=@id.
 func pgxNamedArgument(text string) (string, bool) {
 	name := text[1:]
 	end := 0
@@ -252,6 +298,19 @@ func pgxNamedArgument(text string) (string, bool) {
 
 func asciiLetter(character byte) bool {
 	return 'a' <= character && character <= 'z' || 'A' <= character && character <= 'Z'
+}
+
+// importsPGX reports whether the package declaring the called method
+// imports pgx or pgxpool.
+func importsPGX(info *types.Info, call *ast.CallExpr) bool {
+	selector := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	// Every method with a variadic query signature is declared in a package.
+	for _, imported := range info.Selections[selector].Obj().Pkg().Imports() {
+		if pgxDeclaredPath(imported.Path()) {
+			return true
+		}
+	}
+	return false
 }
 
 func pgxDeclaredPath(path string) bool {
@@ -282,39 +341,73 @@ func databaseSQLArguments(info *types.Info, arguments []ast.Expr, parsed *sqlArg
 	return true
 }
 
+// pgxOptions names the leading argument types pgx consumes as options
+// instead of binding them, per method. A wrapper is unknown, so it gets
+// every option.
+var pgxOptions = map[string]map[string]bool{
+	"Exec": {"QueryExecMode": true, "QuerySimpleProtocol": true},
+	"Queue": {},
+	"Query": pgxQueryOptions,
+	"QueryRow": pgxQueryOptions,
+}
+
+var pgxQueryOptions = map[string]bool{
+	"QueryExecMode": true,
+	"QuerySimpleProtocol": true,
+	"QueryResultFormats": true,
+	"QueryResultFormatsByOID": true,
+}
+
 // pgxArguments consumes pgx's leading query options and counts the rest,
-// as pgx does. It rejects calls whose options cannot be read statically.
-func pgxArguments(info *types.Info, arguments []ast.Expr, parsed *sqlArgumentCall) bool {
-	for len(arguments) > 0 {
-		argument := arguments[0]
+// as pgx does: a query rewriter replaces every argument, and the last exec
+// mode wins. It rejects calls whose options cannot be read statically.
+func pgxArguments(
+	info *types.Info,
+	arguments []ast.Expr,
+	parsed *sqlArgumentCall,
+	method string,
+) bool {
+	options, known := pgxOptions[method]
+	if !parsed.pgx || !known {
+		options = pgxQueryOptions
+	}
+	index := 0
+options:
+	for ; index < len(arguments); index++ {
+		argument := arguments[index]
 		type_ := info.TypeOf(argument)
 		name := pgxTypeName(type_)
 		switch {
-		case name == "QueryExecMode":
-			parsed.mode = max(parsed.mode, pgxExecMode(info, argument))
-		case name == "QuerySimpleProtocol":
-			value := info.Types[argument].Value
-			switch {
-			case value == nil:
-				parsed.mode = sqlModeUnknown
-			case constant.BoolVal(value):
-				parsed.mode = max(parsed.mode, sqlModeSimple)
-			}
-		case name == "QueryResultFormats" || name == "QueryResultFormatsByOID":
+		case options[name] && name == "QueryExecMode":
+			parsed.mode = pgxExecMode(info, argument)
+		case options[name] && name == "QuerySimpleProtocol":
+			parsed.mode = pgxSimpleProtocol(info, argument)
+		case options[name]:
 		case name == "NamedArgs" || name == "StrictNamedArgs":
 			parsed.rewriter = argument
 			parsed.strict = name == "StrictNamedArgs"
-			// pgx replaces every argument with the rewriter's values.
-			return true
 		case types.IsInterface(type_) || hasMethod(type_, "RewriteQuery"):
 			return false
 		default:
-			parsed.arguments = len(arguments)
-			return true
+			break options
 		}
-		arguments = arguments[1:]
 	}
+	// With a rewriter, pgx binds the rewriter's values instead of these.
+	parsed.arguments = len(arguments) - index
 	return true
+}
+
+// pgxSimpleProtocol reads a pgx v4 QuerySimpleProtocol argument.
+func pgxSimpleProtocol(info *types.Info, argument ast.Expr) sqlExecMode {
+	value := info.Types[argument].Value
+	switch {
+	case value == nil:
+		return sqlModeUnknown
+	case constant.BoolVal(value):
+		return sqlModeSimple
+	default:
+		return sqlModeExtended
+	}
 }
 
 // pgxTypeName returns the name of a type declared in pgx's root package,
@@ -357,11 +450,20 @@ func hasMethod(type_ types.Type, name string) bool {
 	return isFunc
 }
 
+// parameterStatements declare parameters instead of binding them: PREPARE,
+// CREATE FUNCTION or PROCEDURE bodies, and EXPLAIN (GENERIC_PLAN). Sent
+// without arguments, pgx uses the simple protocol and the server reads the
+// $n there itself.
+var parameterStatements = map[string]bool{"PREPARE": true, "CREATE": true, "EXPLAIN": true}
+
 func placeholderMismatch(info *types.Info, call sqlArgumentCall) (string, bool) {
 	if call.rewriter != nil {
 		return namedArgumentMismatch(info, call)
 	}
-	if call.positional == call.arguments || call.positional == 0 && !call.pgx {
+	if call.positional == call.arguments ||
+		!call.pgx && !call.databaseSQL ||
+		call.positional == 0 && !call.pgx ||
+		call.arguments == 0 && parameterStatements[call.keyword] {
 		return "", false
 	}
 	if call.positional == 0 {
@@ -422,7 +524,7 @@ func multiStatementArguments(call sqlArgumentCall) (string, bool) {
 	report := call.statements > 1 &&
 		bound > 0 &&
 		(call.mode == sqlModeDefault || call.mode == sqlModeExtended) &&
-		(call.pgx || call.rewriter != nil || call.positional > 0)
+		(call.pgx || call.pgxWrapper || call.rewriter != nil)
 	return fmt.Sprintf(
 		"query with %d statements is sent with arguments, which the extended protocol rejects",
 		call.statements,

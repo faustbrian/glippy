@@ -86,6 +86,11 @@ func runSQLArgumentRule(t *testing.T, ruleID, input string) analysis.PackageResu
 		"module github.com/jackc/pgx/v4\n\ngo 1.25.0\n",
 	)
 	writeFixture(t, filepath.Join(root, "pgxv4", "pgx.go"), sqlArgumentsPGXV4)
+	writeFixture(
+		t,
+		filepath.Join(root, "plaindb", "plaindb.go"),
+		"package plaindb\n\nimport \"context\"\n\ntype DB struct{}\n\nfunc (DB) Exec(context.Context, string, ...any) error { return nil }\n",
+	)
 	writeFixture(t, filepath.Join(root, "sample", "sample.go"), input)
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
@@ -123,6 +128,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	pgxv4 "github.com/jackc/pgx/v4"
+
+	"example.com/sqlargs/plaindb"
 )
 
 const update = "UPDATE t SET a = $1, b = $2 WHERE id = $3"
@@ -160,9 +167,15 @@ func positional(ctx context.Context, conn *pgx.Conn, db *sql.DB, s store, batch 
 	_, _ = conn.Exec(ctx, "DELETE FROM a WHERE id = @id; DELETE FROM b", pgx.NamedArgs{"id": id})
 	_, _ = conn.Exec(ctx, "DELETE FROM a WHERE id = $1; DELETE FROM b", pgx.QueryExecModeExec, id)
 	_, _ = conn.Exec(ctx, "DELETE FROM a; DELETE FROM b WHERE id = $1", id)
+	_ = conn.QueryRow(ctx, "SELECT 1 WHERE a = @a AND b=@b", pgx.NamedArgs{"a": a})
+	_, _ = conn.Exec(ctx, "UPDATE t SET a = $1", pgx.QueryResultFormats{1}, a)
+	batch.Queue("SELECT $1", pgx.QueryExecModeExec, a)
+	_, _ = s.Exec(ctx, "DELETE FROM t WHERE id = @id", pgx.NamedArgs{"ID": id})
+	_, _ = s.Exec(ctx, "DELETE FROM a WHERE id = $1; DELETE FROM b", id)
+	_, _ = conn.Exec(ctx, "DELETE FROM a WHERE id = $1; DELETE FROM b", pgx.QueryExecModeSimpleProtocol, pgx.QueryExecModeExec, id)
 }
 
-func matching(ctx context.Context, conn *pgx.Conn, db *sql.DB, s store, batch *pgx.Batch, old *pgxv4.Conn, args []any, named pgx.NamedArgs, option any, key string, flag bool, a, b, id int) {
+func matching(ctx context.Context, conn *pgx.Conn, db *sql.DB, s store, pd plaindb.DB, batch *pgx.Batch, old *pgxv4.Conn, args []any, named pgx.NamedArgs, option any, key string, flag bool, a, b, id int) {
 	_, _ = conn.Exec(ctx, update, a, b, id)
 	_, _ = conn.Exec(ctx, "UPDATE t SET a = $1 WHERE b = $1", a)
 	_, _ = conn.Exec(ctx, "DELETE FROM t")
@@ -205,6 +218,15 @@ func matching(ctx context.Context, conn *pgx.Conn, db *sql.DB, s store, batch *p
 	_, _ = conn.Exec(ctx, "SELECT $1", modeFor(), a)
 	_, _ = conn.Exec(ctx, "DELETE FROM a WHERE id = $1; DELETE FROM b", mode, id)
 	_, _ = conn.Exec(ctx, "SELECT 1", pgx.QueryExecModeExec)
+	_ = conn.QueryRow(ctx, "getUser", 42)
+	batch.Queue("getUser", a)
+	_ = conn.QueryRow(ctx, "SELECT 1 WHERE id=@id", pgx.StrictNamedArgs{"id": id})
+	_ = conn.QueryRow(ctx, "SELECT 1 WHERE a<@b", pgx.StrictNamedArgs{"b": b})
+	_, _ = conn.Exec(ctx, "PREPARE p AS SELECT $1")
+	_, _ = conn.Exec(ctx, "EXPLAIN (GENERIC_PLAN) SELECT * FROM t WHERE id = $1")
+	_, _ = conn.Exec(ctx, "DELETE FROM a WHERE id = @id; DELETE FROM b WHERE id = @id", pgx.NamedArgs{"id": id}, pgx.QueryExecModeSimpleProtocol)
+	_ = pd.Exec(ctx, "DELETE FROM a WHERE id = $1; DELETE FROM b", id)
+	_ = pd.Exec(ctx, "UPDATE t SET a = $1 WHERE id = $2", a)
 }
 `
 
@@ -222,13 +244,16 @@ func TestSQLPlaceholderMismatchReportsArgumentCounts(t *testing.T) {
 			"conn.Exec(ctx, update, a, b)",
 			`conn.Exec(ctx, "DELETE FROM t", id)`,
 			`db.ExecContext(ctx, "UPDATE t SET a = $2 WHERE id = $1", id)`,
-			`s.Exec(ctx, "SELECT $1::int, $2::int", a)`,
 			`batch.Queue("INSERT INTO t VALUES ($1, $2)", a)`,
 			`conn.QueryRow(ctx, "SELECT * FROM t WHERE a = @a AND b = @b", pgx.NamedArgs{"a": a, "c": b})`,
 			`conn.QueryRow(ctx, "SELECT 1 WHERE a = @a", pgx.StrictNamedArgs{"a": a, "b": b})`,
 			`conn.QueryRow(ctx, "SELECT 1 WHERE a = @a AND b = @B", pgx.NamedArgs{"a": a, "b": b})`,
 			`conn.Exec(ctx, "UPDATE t SET a = $1", pgx.QueryExecModeExec, a, b)`,
 			`old.Exec(ctx, "UPDATE t SET a = $1 WHERE id = $2", a)`,
+			`conn.QueryRow(ctx, "SELECT 1 WHERE a = @a AND b=@b", pgx.NamedArgs{"a": a})`,
+			`conn.Exec(ctx, "UPDATE t SET a = $1", pgx.QueryResultFormats{1}, a)`,
+			`batch.Queue("SELECT $1", pgx.QueryExecModeExec, a)`,
+			`s.Exec(ctx, "DELETE FROM t WHERE id = @id", pgx.NamedArgs{"ID": id})`,
 		},
 	)
 	messages := []string{
@@ -241,9 +266,10 @@ func TestSQLPlaceholderMismatchReportsArgumentCounts(t *testing.T) {
 		}
 	}
 	named := map[int]string{
-		5: "pgx.NamedArgs has no key for @b, so pgx binds NULL",
-		6: "pgx.StrictNamedArgs keys do not match the query's @names: missing none, unused @b",
-		7: "pgx.NamedArgs has no key for @B, so pgx binds NULL",
+		4: "pgx.NamedArgs has no key for @b, so pgx binds NULL",
+		5: "pgx.StrictNamedArgs keys do not match the query's @names: missing none, unused @b",
+		6: "pgx.NamedArgs has no key for @B, so pgx binds NULL",
+		9: "pgx.NamedArgs has no key for @b, so pgx binds NULL",
 	}
 	for index, message := range named {
 		if got := result.Files[0].Diagnostics[index].Message; got != message {
@@ -264,10 +290,11 @@ func TestSQLMultiStatementArgumentsReportsArgumentsWithSeveralStatements(t *test
 		"multi-statement-arguments",
 		[]string{
 			`conn.Exec(ctx, "DELETE FROM a WHERE id = $1; DELETE FROM b WHERE id = $1", id)`,
-			`db.Exec("UPDATE a SET v = 1; UPDATE b SET v = $1", id)`,
 			`conn.Exec(ctx, "DELETE FROM a WHERE id = @id; DELETE FROM b", pgx.NamedArgs{"id": id})`,
 			`conn.Exec(ctx, "DELETE FROM a WHERE id = $1; DELETE FROM b", pgx.QueryExecModeExec, id)`,
 			`conn.Exec(ctx, "DELETE FROM a; DELETE FROM b WHERE id = $1", id)`,
+			`s.Exec(ctx, "DELETE FROM a WHERE id = $1; DELETE FROM b", id)`,
+			`conn.Exec(ctx, "DELETE FROM a WHERE id = $1; DELETE FROM b", pgx.QueryExecModeSimpleProtocol, pgx.QueryExecModeExec, id)`,
 		},
 	)
 	want := "query with 2 statements is sent with arguments, which the extended protocol rejects"

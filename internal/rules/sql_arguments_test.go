@@ -14,8 +14,26 @@ import (
 func TestSQLArgumentRulesReportRangeErrors(t *testing.T) {
 	t.Parallel()
 
-	input := "package sample\n\ntype db struct{}\n\nfunc (db) Exec(string, ...any) {}\n\nfunc run(d db) {\n\td.Exec(\"SELECT $1; SELECT $2\", 1)\n}\n"
 	fileSet := token.NewFileSet()
+	pgxSyntax, err := parser.ParseFile(
+		fileSet,
+		"pgx.go",
+		"package pgx\n\ntype NamedArgs map[string]any\n",
+		0,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pgx, err := (&types.Config{}).Check(
+		"github.com/jackc/pgx/v5",
+		fileSet,
+		[]*ast.File{pgxSyntax},
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := "package sample\n\nimport \"github.com/jackc/pgx/v5\"\n\ntype db struct{}\n\nfunc (db) Exec(string, ...any) {}\n\nfunc run(d db) {\n\td.Exec(\"SELECT @a; SELECT @b\", pgx.NamedArgs{\"a\": 1})\n}\n"
 	syntax, err := parser.ParseFile(fileSet, "sample.go", input, parser.ParseComments)
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +44,8 @@ func TestSQLArgumentRulesReportRangeErrors(t *testing.T) {
 		Uses: make(map[*ast.Ident]types.Object),
 		Selections: make(map[*ast.SelectorExpr]*types.Selection),
 	}
-	package_, err := (&types.Config{}).Check("sample", fileSet, []*ast.File{syntax}, info)
+	config := &types.Config{Importer: pgxImporter{pgx}}
+	package_, err := config.Check("sample", fileSet, []*ast.File{syntax}, info)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +64,7 @@ func TestSQLArgumentRulesReportRangeErrors(t *testing.T) {
 		rules.OptionSet{},
 		nil,
 	)
-	body := syntax.Decls[2].(*ast.FuncDecl).Body
+	body := syntax.Decls[3].(*ast.FuncDecl).Body
 	call := body.List[0].(*ast.ExprStmt).X
 	for _, rule := range
 		[]rules.Rule{
@@ -62,4 +81,13 @@ func TestSQLArgumentRulesReportRangeErrors(t *testing.T) {
 			)
 		}
 	}
+}
+
+// pgxImporter resolves only the stub pgx package.
+type pgxImporter struct {
+	pgx *types.Package
+}
+
+func (importer pgxImporter) Import(string) (*types.Package, error) {
+	return importer.pgx, nil
 }
