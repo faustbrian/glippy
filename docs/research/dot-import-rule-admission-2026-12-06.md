@@ -60,9 +60,9 @@ None. Qualifying the imported names means finding every use.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 10 mono applications (mono at ae64a43e27) and the
-93 golib `go-*` modules found no reports, so the rule is preventive. Each
-file costs one pass over its imports.
+A read-only run over 10 private applications and the 93 golib `go-*`
+modules found no reports, so the rule is preventive. Each file costs one
+pass over its imports.
 
 ## Compatibility
 

@@ -81,8 +81,8 @@ one is better left to gopls.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 10 mono applications (mono at ae64a43e27) and the
-93 golib `go-*` modules reports 19 names, none in mono:
+A read-only run over 10 private applications and the 93 golib `go-*`
+modules reports 19 names, none in the private applications:
 
 - 11 in go-identity: the exported `TotpUri`, `TotpUriRateSource` and
   `RecoverTotpUri` methods with their implementations and test doubles,
