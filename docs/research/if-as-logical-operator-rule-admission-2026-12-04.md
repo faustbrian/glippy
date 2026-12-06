@@ -111,12 +111,12 @@ gives the replacement built from the source, joined onto one line.
 
 The catch-up prototype found 16 logical-and and 2 multi-result shapes over the
 private application monorepo and the reusable `go-*` modules. Running the
-implemented rule on four modules (`go-openapi`, `go-cache`, and the track and
-postal applications) reported 5 diagnostics:
+implemented rule on four modules (`go-openapi`, `go-cache`, and applications A
+and B) reported 5 diagnostics:
 
-- one `if !found { return false, nil }; return true, nil` in track, which is
-  `return found, nil`;
-- one long three-part `||` guard in track; and
+- one `if !found { return false, nil }; return true, nil` in application A,
+  which is `return found, nil`;
+- one long three-part `||` guard in application A; and
 - three identical `reflect.Kind` guards in `go-cache`, where the branch arguably
   reads better.
 

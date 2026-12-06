@@ -24,12 +24,11 @@ and every local `go-*` checkout reported 258 sends: 234 in tests and 24 in
 production code. Each production finding is a send that cannot block:
 
 - **Buffered result channels:** most send on `done`, `failure` or result
-  channels that callers create with a buffer of one per sender, for
-  example in `go-http-client/pool.go` and in `postal`'s `doogaltask` and
+  channels that callers create with a buffer of one per sender, for example in
+  `go-http-client/pool.go` and in application A's `doogaltask` and
   `providerexecution` renewal loops.
-- **Drained job channels:** some feed a local job channel that worker
-  goroutines range over until it is closed, as in `location`'s search
-  handler.
+- **Drained job channels:** some feed a local job channel that worker goroutines
+  range over until it is closed, as in application B's search handler.
 
 The test findings are fakes and harnesses that signal progress on channels
 the test always drains.

@@ -61,12 +61,12 @@ the value: `0644` becomes `0o644` and `0_600` becomes `0o_600`, both valid Go.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over the private application monorepo's Go applications at
-`34d19cd7f0` and every module under the local `go-*` checkouts reported, as
-the survey estimated, 21 production and 17 test literals in the libraries and
-40 test literals in the applications. The production hits are file modes in
-the `go-identity` reference baseline command; the test hits are file modes in
-track, identity, postal, and location tests and in `go-identity`. Every hit
-is a real legacy octal literal, and the fix rewrites each one safely.
+`34d19cd7f0` and every module under the local `go-*` checkouts reported, as the
+survey estimated, 21 production and 17 test literals in the libraries and 40
+test literals in the applications. The production hits are file modes in the
+`go-identity` reference baseline command; the test hits are file modes in
+applications A, B, C and D tests and in `go-identity`. Every hit is a real
+legacy octal literal, and the fix rewrites each one safely.
 
 Each literal costs a constant check with no type information. The focused
 benchmark is `BenchmarkLegacyOctalLiteralFileAnalysis`.

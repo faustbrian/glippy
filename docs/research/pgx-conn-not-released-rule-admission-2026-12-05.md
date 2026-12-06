@@ -86,22 +86,22 @@ is likewise treated as a transfer.
 
 ## Hit Run
 
-A read-only run with this rule and `pgx-rows-not-closed` enabled covered
-every module under `~/Developer/mono/apps` at `ae64a43e27` and every
-`~/Developer/golib` `go-*` module, with six modules unloadable as in
-earlier runs. Earlier versions reported two false positives, which the
-contract now handles: checkout's `runtimeschema/runtime.go:127` returns
-`connection.Release` as the caller's cleanup function, and postal's
-`preflight.go:169` releases through a local `acquiredConnection`
-interface in a helper. The final run reports no findings.
+A read-only run with this rule and `pgx-rows-not-closed` enabled covered every
+module in the private application monorepo at `ae64a43e27` and every
+`~/Developer/golib` `go-*` module, with six modules unloadable as in earlier
+runs. Earlier versions reported two false positives, which the contract now
+handles: application A's `runtimeschema/runtime.go:127` returns
+`connection.Release` as the caller's cleanup function, and application B's
+`preflight.go:169` releases through a local `acquiredConnection` interface in a
+helper. The final run reports no findings.
 
 ## Preset
 
-`correctness`, as a preventive rule. Every possible report is a
-connection checked out at a normal return, which is a leak by
-construction, and the hit run produces no false positives. Mono's policy
-sets `presets = []` and does not select this rule, so its gate is
-unchanged until the policy opts in.
+`correctness`, as a preventive rule. Every possible report is a connection
+checked out at a normal return, which is a leak by construction, and the hit run
+produces no false positives. The private application monorepo's policy sets
+`presets = []` and does not select this rule, so its gate is unchanged until the
+policy opts in.
 
 ## Compatibility
 

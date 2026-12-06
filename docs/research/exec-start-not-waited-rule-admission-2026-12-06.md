@@ -80,12 +80,12 @@ running.
 
 ## Hit Run
 
-A read-only run with `exec-start-not-waited` and `exec-cmd-reused`
-enabled, on an otherwise empty preset set, covered all 10 modules
-under `~/Developer/mono/apps` at `ae64a43e27` and all 93
-`~/Developer/golib` `go-*` modules. Every module loaded. 28 of their
-files import `os/exec` and call a `Start` method. The rule reported
-no findings, before and after the review fixes.
+A read-only run with `exec-start-not-waited` and `exec-cmd-reused` enabled, on
+an otherwise empty preset set, covered all 10 modules under the private
+application monorepo at `ae64a43e27` and all 93 `~/Developer/golib` `go-*`
+modules. Every module loaded. 28 of their files import `os/exec` and call a
+`Start` method. The rule reported no findings, before and after the review
+fixes.
 
 ## Preset
 

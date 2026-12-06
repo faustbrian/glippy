@@ -105,19 +105,18 @@ No fix is offered; removing an abstraction is a design decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten applications under the monorepo's `apps`
-directory and all 139 `golib` modules found one hit: the `track`
-application's `CanonicalConsumerClockInterface` in
-`internal/bootstrap`, an interface nothing in the module mentions. It is dead
-code, not a defect, and was left in place. Every run completed without load
-errors, and the fixtures confirm each reporting path, so the low count
-reflects code that already removes unused abstractions.
+A read-only run over the ten applications under the monorepo's `apps` directory
+and all 139 `golib` modules found one hit: application A's
+`CanonicalConsumerClockInterface` in `internal/bootstrap`, an interface nothing
+in the module mentions. It is dead code, not a defect, and was left in place.
+Every run completed without load errors, and the fixtures confirm each reporting
+path, so the low count reflects code that already removes unused abstractions.
 
 The cost is the whole-program load the dependency-syntax tier needs plus one
-pass over each module package's uses, shared across the run. On the postal
-application the rule alone takes 4.0 seconds against 1.1 seconds for
-`unused-identifier`, almost all of it loading dependency syntax the rule does
-not need; a program view without dependency syntax would remove that.
+pass over each module package's uses, shared across the run. On application B
+the rule alone takes 4.0 seconds against 1.1 seconds for `unused-identifier`,
+almost all of it loading dependency syntax the rule does not need; a program
+view without dependency syntax would remove that.
 
 ## Compatibility
 

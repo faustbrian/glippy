@@ -56,13 +56,13 @@ A read-only search for the direct calls the recipe reports, over the 10
 application modules under the monorepo's `apps` and the 92 golib `go-*`
 modules, outside tests, found:
 
-- in the applications, 19 entrypoints under `cmd/`, all reading
-  configuration at startup, which the recipe exempts; three
-  `internal/testpostgres` helpers in `rate`, `postal` and `ship` that read
-  an external test database URL; `postal/internal/bootstrap`, which passes
-  `os.Environ()` to a scheduled child command; and
-  `mcp/internal/telemetry`, which scans `os.Environ()` at startup to reject
-  conflicting OpenTelemetry settings; and
+- in the applications, 19 entrypoints under `cmd/`, all reading configuration at
+  startup, which the recipe exempts; three `internal/testpostgres` helpers in
+  applications A, B and C that read an external test database URL;
+  `internal/bootstrap` in application B, which passes `os.Environ()` to a
+  scheduled child command; and `internal/telemetry` in application D, which
+  scans `os.Environ()` at startup to reject conflicting OpenTelemetry settings;
+  and
 - in the libraries, entrypoints of benchmarks, examples and integration
   harnesses, `go-service/platform.go` and `go-library-tools` passing
   `os.Environ()` to child processes, and `go-openapi`'s interoperability

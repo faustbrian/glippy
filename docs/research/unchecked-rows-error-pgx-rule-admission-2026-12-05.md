@@ -140,16 +140,16 @@ later guarded `Err` check.
 
 ## Hit Run
 
-A read-only run with only this rule enabled covered every module under
-`~/Developer/mono/apps` at `ae64a43e27` and every `~/Developer/golib`
-`go-*` module. Six modules in `go-scim`, `go-passkey` and `go-identity`
-fail to load for unrelated dependency reasons and were not analyzed.
-The run before the change produced no findings for this rule. After the
-change one finding appeared:
+A read-only run with only this rule enabled covered every module in the private
+application monorepo at `ae64a43e27` and every `~/Developer/golib` `go-*`
+module. Six modules in `go-scim`, `go-passkey` and `go-identity` fail to load
+for unrelated dependency reasons and were not analyzed. The run before the
+change produced no findings for this rule. After the change one finding
+appeared:
 
 | Location | Classification |
 | --- | --- |
-| `track/.../legacymigrate/postgres_stream_responses.go:224` | False positive. It is a `SELECT` page: on the `break` path the loop stops after reading one row beyond the page, and the next page re-reads from the cursor, so skipping `Err` there loses nothing. The rule cannot see that the unchecked path only abandons a read-only page. |
+| application A, file 1 | False positive. It is a `SELECT` page: on the `break` path the loop stops after reading one row beyond the page, and the next page re-reads from the cursor, so skipping `Err` there loses nothing. The rule cannot see that the unchecked path only abandons a read-only page. |
 
 An intermediate version that held every pgx loop with a `break` to
 `Close` before `Err` reported five go-organization `SELECT` pages
@@ -158,13 +158,13 @@ An intermediate version that held every pgx loop with a `break` to
 safe for a read; limiting the requirement to `RETURNING` queries
 removed them.
 
-Before the borrowed-rows exemption, five more findings appeared in
-location's `legacyimport` semantic readers. Each iterated rows received
-from `ReadSemanticRecords`, which closes them and checks `Err` after the
-helper returns. The exemption removes all five.
+Before the borrowed-rows exemption, five more findings appeared in application
+B's `legacyimport` semantic readers. Each iterated rows received from
+`ReadSemanticRecords`, which closes them and checks `Err` after the helper
+returns. The exemption removes all five.
 
-Mono's analysis policy sets `presets = []` and does not select this
-rule, so the extension adds no findings to its gate.
+The private application monorepo's analysis policy sets `presets = []` and does
+not select this rule, so the extension adds no findings to its gate.
 
 ## Preset
 

@@ -100,8 +100,9 @@ that survey:
   naming, and comment forms are not enforced. ST1001 (dot imports), ST1005
   (error strings), ST1006 (`self` and `this` receivers), and ST1012 (error
   variable names) are.
-- The `modernize` suite runs in checkout, document, forex, and rate only. Its
-  [`any`, `forvar`, `stringsbuilder`, and `testingcontext` analyzers](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/modernize)
+- The `modernize` suite runs in applications A, B, C and D only. Its [`any`,
+  `forvar`, `stringsbuilder`, and `testingcontext`
+  analyzers](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/modernize)
   cover several guidelines below in those four applications.
 
 Glippy's formatter preserves numeric literal spelling
@@ -127,10 +128,10 @@ without type information:
   Glippy and go-analysis).
 
 Vendor, `testdata`, and generated files were excluded. "Prod" means non-test
-files; counts read "mono prod / golib prod", with test counts named when they
-matter. A syntactic matcher broader than the rule gives an upper bound, and
-one narrower gives a lower bound; rows say which. Hits were sampled and read
-by hand where the row says so.
+files; counts read "monorepo prod / golib prod", with test counts named when
+they matter. A syntactic matcher broader than the rule gives an upper bound, and
+one narrower gives a lower bound; rows say which. Hits were sampled and read by
+hand where the row says so.
 
 Tiers use Glippy's names: syntax, types, CFG, SSA, and facts
 (interprocedural). "Judgment" means no static shape separates the defect from
@@ -207,7 +208,7 @@ correct code.
 | Avoid embedding in exported structs | [Uber](https://github.com/uber-go/guide/blob/master/style.md#avoid-embedding-types-in-public-structs); [100 Go Mistakes #10](https://100go.co/#not-being-aware-of-the-possible-problems-with-type-embedding-10) | syntax | None | Not prototyped; an API design choice with high expected false positives |
 | `interface{}` and `any` say nothing; prefer small interfaces | [Proverbs](https://go-proverbs.github.io/); [100 Go Mistakes #8](https://100go.co/#any-says-nothing-8); [gotraining](https://github.com/ardanlabs/gotraining/blob/master/topics/go/README.md) | judgment | None | Judgment |
 | Write `any`, not `interface{}` | [Google](https://google.github.io/styleguide/go/decisions#use-any) | syntax | `modernize` `any` in four applications | 0 / 12 prod empty interface literals. Formatter-sized fix |
-| Exported struct fields encoded as JSON carry tags | [Uber](https://github.com/uber-go/guide/blob/master/style.md#use-field-tags-in-marshaled-structs) | types | None | 5 / 101 prod structs mixing tagged and untagged exported fields; `json:"-"` counted as a tag, which made the one sampled mono hit a false positive. Upper bound; needs types to limit to marshaled values |
+| Exported struct fields encoded as JSON carry tags | [Uber](https://github.com/uber-go/guide/blob/master/style.md#use-field-tags-in-marshaled-structs) | types | None | 5 / 101 prod structs mixing tagged and untagged exported fields; `json:"-"` counted as a tag, which made the one sampled monorepo hit a false positive. Upper bound; needs types to limit to marshaled values |
 | A `String` method must not format its own receiver with `%s` or `%v` | [Effective Go](https://go.dev/doc/effective_go#printing) | types | `go vet` `printf` | Covered |
 | Methods named `Read`, `Write`, `Close`, or `String` keep the standard signatures | [Effective Go](https://go.dev/doc/effective_go#interface-names) | types | `go vet` `stdmethods`; Glippy `standard-method-signature` | Covered |
 | Adding a method to an exported interface, or changing an exported signature, breaks callers | [module compatibility](https://go.dev/blog/module-compatibility#adding-to-a-function) | facts across versions | `apidiff` and `gorelease` compare releases | Out of scope for a single-revision linter |
@@ -335,7 +336,7 @@ of false-positive cost, then low-noise preventive checks, then style checks
 with real hits. The last column names a cheaper route where one exists. Every
 item still needs its own admission record.
 
-| Rank | Candidate | Source | Tier | Group | Estimated hits (mono / golib prod) | Cheaper route |
+| Rank | Candidate | Source | Tier | Group | Estimated hits (monorepo / golib prod) | Cheaper route |
 | ---: | --- | --- | --- | --- | --- | --- |
 | 1 | `numcpu-parallelism` | Effective Go; Go 1.25 container-aware GOMAXPROCS | types | suspicious | 0 / 2 that size worker pools, of 5 calls | None |
 | 2 | `log-and-return-error` | Uber, Google, Cheney, Ardan, 100 Go Mistakes #52 | types, CFG | suspicious | 0 / 0 | None |
@@ -440,19 +441,19 @@ Most go-skills guidance repeats rows above or existing rules:
 
 ### New Guidelines
 
-Hits use the [method](#method) above on the same corpora: mono
-`origin/main` `34d19cd7f0` and the local golib checkouts, production code
-unless noted, read "mono / golib".
+Hits use the [method](#method) above on the same corpora: the private
+application monorepo's `origin/main` `34d19cd7f0` and the local golib checkouts,
+production code unless noted, read "monorepo / golib".
 
 | Guideline | go-skills source | Tier | Coverage | Hits and false positives |
 | --- | --- | --- | --- | --- |
-| The `if !t.Stop() { <-t.C }` drain is obsolete on Go 1.23 and later | `go/references/concurrency.md` ("`time` Channels Are Always Unbuffered": "The buffered-channel dance around `Reset` is obsolete") | types, with the file's Go version | None | 2 / 2, plus 0 / 2 in tests: bare receives in mono's postal and ship `testpostgres` helpers, select-with-`default` drains in golib. All are dead code, not hangs: when the program has not received from `t.C` and the timer is pending, `Stop` returns true (`time.Timer.Stop`), so the drain never runs. Zero false positives at Go 1.23 and later; the fix deletes the drain. Below Go 1.23 the drain is still required |
+| The `if !t.Stop() { <-t.C }` drain is obsolete on Go 1.23 and later | `go/references/concurrency.md` ("`time` Channels Are Always Unbuffered": "The buffered-channel dance around `Reset` is obsolete") | types, with the file's Go version | None | 2 / 2, plus 0 / 2 in tests: bare receives in the `testpostgres` helpers of applications E and F, select-with-`default` drains in golib. All are dead code, not hangs: when the program has not received from `t.C` and the timer is pending, `Stop` returns true (`time.Timer.Stop`), so the drain never runs. Zero false positives at Go 1.23 and later; the fix deletes the drain. Below Go 1.23 the drain is still required |
 | Never poll `len` or `cap` of a timer or ticker channel | `go/references/concurrency.md` | types | None | 0 / 0 `len(x.C)` or `cap(x.C)`. Preventive; the value is always zero since Go 1.23 |
 | `Shutdown` needs a fresh context, because the signal context is already canceled | `go/references/http.md` ("Graceful Shutdown") | types, CFG | None | 0 / 0 `Shutdown(ctx)` inside `case <-ctx.Done()` or after a `<-ctx.Done()` statement on the same variable, of 89 / 64 `Shutdown` calls. A lower bound: copies of the context and helper functions were not traced. Preventive: a canceled context makes `Shutdown` return before draining |
-| No `os.Exit` or `log.Fatal` after a `defer` in the same function | `cobra-viper/SKILL.md` ("CLI Package Organization": `os.Exit` is never called from "any function that holds a live `defer`") | CFG | `process-exit` (restriction) reports every exit; `gocritic` `exitAfterDefer` in four applications, which excludes location, the one mono hit | 1 / 31, plus 0 / 38 in tests; every production hit is in a `main`. The skipped calls are a signal `stop` or `cancel` in 25, `Close` in 6, and `Release` in 1; none drops a flush. Real instances with low harm today |
+| No `os.Exit` or `log.Fatal` after a `defer` in the same function | `cobra-viper/SKILL.md` ("CLI Package Organization": `os.Exit` is never called from "any function that holds a live `defer`") | CFG | `process-exit` (restriction) reports every exit; `gocritic` `exitAfterDefer` in four applications, which excludes application G, the one monorepo hit | 1 / 31, plus 0 / 38 in tests; every production hit is in a `main`. The skipped calls are a signal `stop` or `cancel` in 25, `Close` in 6, and `Release` in 1; none drops a flush. Real instances with low harm today |
 | Return the declared sentinel, never a fresh `errors.New` with the same text | `go/SKILL.md` ("Sentinel Errors": "Returning `errors.New("not found")` at the call site destroys identity") | types | None | 0 / 3, all in go-authentication `oidc/remote.go` beside the unexported sentinel with that text. Nothing matches that sentinel, so no defect today. Low false positives |
 | Modern forms the module floor allows: `sync.WaitGroup.Go`, `errors.AsType`, range over int, `slices.Sort`, `b.Loop`, `new(expr)`, `//go:build` | `go/SKILL.md`, `go/references/language.md`, `stdlib.md`, `testing.md`, `version-index.md` | syntax, types | `modernize` `waitgroupgo`, `errorsastype`, `rangeint`, `slicessort`, `bloop`, `newexpr`, and `plusbuild`, in four applications; Glippy `invalid-build-constraint` for malformed lines | Every module floor is Go 1.26.6 or later. `Add(1)` before `go func` with `defer Done()`: 3 / 12, plus 45 / 300 in tests. `errors.As`: 126 / 574. Counting loops: 23 / 141, an upper bound. `sort.Slice`, `SliceStable`, `Strings`, and `Ints`: 105 / 384, an upper bound: go-skills and `slicessort` cover only the plain `s[i] < s[j]` comparator, and `sort.Strings` and `Ints` are outside both. `b.N` loops: 22 / 310 in tests. `// +build`: 0 / 0. Real instances; `modernize` fixes the forms it recognizes |
-| Bound fan-out with `errgroup` and `SetLimit`, not a hand-rolled semaphore channel | `go/SKILL.md` ("Bounded Concurrency") | SSA | None | 8 / 36 `make(chan struct{}, n)` with `n` other than 0 or 1. Nearly all are admission limiters in struct fields with try-acquire or waiter caps that `errgroup` cannot express. The one loop fan-out, checkout's quote `ready_generator.go`, acquires under a `select` on its context, which `SetLimit` cannot. High false positives. Not shortlisted |
+| Bound fan-out with `errgroup` and `SetLimit`, not a hand-rolled semaphore channel | `go/SKILL.md` ("Bounded Concurrency") | SSA | None | 8 / 36 `make(chan struct{}, n)` with `n` other than 0 or 1. Nearly all are admission limiters in struct fields with try-acquire or waiter caps that `errgroup` cannot express. The one loop fan-out, application A's quote `ready_generator.go`, acquires under a `select` on its context, which `SetLimit` cannot. High false positives. Not shortlisted |
 | Name the context parameter `ctx` | `go/references/concurrency.md` | syntax | None | 29 / 61 other names, all derivation names such as `parent`, `parentContext`, `callContext`, and `runCtx`; the standard library itself writes `WithCancel(parent Context)`. None is named `context`, the shadowing case. Not shortlisted |
 | Test helpers call `t.Helper()` | `go/references/testing.md` ("Meaningful Helpers") | types | `thelper` is not on the floor | 7 / 151 test functions that take a `testing.T`, `TB`, or `B`, report failures, and never call `Helper`. Sampled: delegated test bodies and benchmark bodies, where `Helper` would hide the failing line. Limited to `assert`, `require`, `must`, `check`, `expect`, and `verify` names: 1 / 0. Not shortlisted |
 | `errors.Join`, not `fmt.Errorf("%w; %w")` | `go/references/stdlib.md` | syntax | None | 0 / 0 separator-only formats. The 511 / 173 calls with two or more `%w` classify with a sentinel first, such as `"%w: %w"`, which Google's `%w` placement guidance endorses; `errors.Join` would change their text. Nothing to enforce |
@@ -461,7 +462,7 @@ unless noted, read "mono / golib".
 | `math/rand/v2` over `math/rand` | `go/references/stdlib.md` | syntax | `gosec` G404 concerns cryptographic strength, not v2 | 0 / 1, plus 0 / 10 in tests. Low value |
 | `t.Setenv`, `t.Chdir`, and `t.TempDir` or `t.ArtifactDir` over `os.Setenv`, `os.Chdir`, and `os.MkdirTemp` in tests | `cobra-viper/SKILL.md` ("Testing CLI Commands"); `go/references/testing.md` | types | `usetesting` is not on the floor | 1 / 27 test calls; the sampled sites restore state by hand in `t.Cleanup` or `TestMain`. Low value |
 | Production HTTP servers set timeouts | `go/references/http.md` ("Production Servers: Always Set Timeouts") | types | `gosec` G112 and G114 on the floor | 0 / 0 `http.Server` literals without `ReadHeaderTimeout` or `ReadTimeout`, and 0 / 0 package-level `ListenAndServe`. Covered |
-| `slog.Default()` only in `main`; libraries take a `*slog.Logger` | `go/references/logging.md` | types | Configurable through `api/forbidden-call` | 4 / 1 outside package `main`: postal and location bootstrap runtimes and go-postgres. Configuration, not a new rule |
+| `slog.Default()` only in `main`; libraries take a `*slog.Logger` | `go/references/logging.md` | types | Configurable through `api/forbidden-call` | 4 / 1 outside package `main`: the bootstrap runtimes of applications E and G and go-postgres. Configuration, not a new rule |
 | No BDD or mock-generation frameworks, no router frameworks, and the standard `uuid` package at Go 1.27 | `go/references/testing.md`, `http.md`, `stdlib.md` | syntax | Configurable through `architecture/import-boundary` `deny-imports` | Mock frameworks: 0 / 9 test files, testify `mock` or gomock in Valkey adapter tests. Routers: 0 / 8, all in go-service's framework benchmark. Ginkgo: 0 / 0. Third-party UUID: 0 / 3 test files. Configuration |
 | Cobra and Viper: factory-built commands, `RunE`, `Args` validators, `cmd.OutOrStdout()`, no Viper singleton, no Cobra or Viper import in domain packages | `cobra-viper/SKILL.md` | syntax, types | `safety/no-mutable-global` and `architecture/import-boundary` where configured | 0 / 0 production imports of Cobra or Viper; two golib test files. Our CLIs use go-cli. Nothing to enforce |
 | No interface with one implementation, factory for one product, or config field that never changes | `go/SKILL.md` ("The Necessity Ladder", rung 7) | facts, judgment | None | Not prototyped; needs whole-program facts and exported API exemptions |
@@ -498,41 +499,41 @@ go-authentication's, put commands under `cmd/` and private shared code under
 `internal/`.
 
 - **`internal/` in applications.** `go/SKILL.md`: "Applications: no
-  `internal/`". In mono, 481 of the 526 Go package directories under `apps`
-  sit below `internal/`, and 455 of them two to six levels deep. Every Go
-  application uses it. go-skills' premise, "Nobody can import an
-  executable's code anyway", does not hold: an application's non-`main`
-  packages are importable, and in a repository of sibling modules
-  `internal/` is what keeps one application from importing another's.
-  No application does so today. Moving 481 packages fixes no defect.
+  `internal/`". In the private application monorepo, 481 of the 526 Go package
+  directories under `apps` sit below `internal/`, and 455 of them two to six
+  levels deep. Every Go application uses it. go-skills' premise, "Nobody can
+  import an executable's code anyway", does not hold: an application's
+  non-`main` packages are importable, and in a repository of sibling modules
+  `internal/` is what keeps one application from importing another's. No
+  application does so today. Moving 481 packages fixes no defect.
   Recommendation: nothing.
 - **`internal/` depth in libraries.** "At most one level." In golib, 115 of
   1,010 package directories are under `internal/`, and 13 are deeper: tool
   generators under `internal/cmd/<tool>` and fixtures under
   `internal/testutil/<name>`. Recommendation: nothing.
-- **Layer packages.** go-skills rejects `service`, `repository`,
-  `controller`, and `domain` layers. In mono, 296 of 526 packages sit under
-  `adapter` (120), `application` (102), `infrastructure` (51), or `domain`
-  (23): per-context hexagonal layering, which the policy rule
-  `architecture/import-boundary` can enforce as acyclic layers once mono
+- **Layer packages.** go-skills rejects `service`, `repository`, `controller`,
+  and `domain` layers. In the monorepo, 296 of 526 packages sit under `adapter`
+  (120), `application` (102), `infrastructure` (51), or `domain` (23):
+  per-context hexagonal layering, which the policy rule
+  `architecture/import-boundary` can enforce as acyclic layers once the monorepo
   configures it; it does not yet. golib has 147 packages under
-  `adapters/<backend>`, plus `service`, `services`, `repository`, and
-  `model` packages. A Glippy restriction would contradict the layout we
-  chose and the policy rule built for it. Recommendation: nothing; the
-  disagreement belongs in an architecture decision, not a linter.
+  `adapters/<backend>`, plus `service`, `services`, `repository`, and `model`
+  packages. A Glippy restriction would contradict the layout we chose and the
+  policy rule built for it. Recommendation: nothing; the disagreement belongs in
+  an architecture decision, not a linter.
 - **`cmd/` layout.** "One binary means `main.go` at the module root", and
-  `cmd/<name>/` holds nothing but `main.go`. Five mono modules and 15 golib
-  modules ship one binary from `cmd/<name>/`, and 12 of 31 mono and 9 of 46
+  `cmd/<name>/` holds nothing but `main.go`. Five monorepo modules and 15 golib
+  modules ship one binary from `cmd/<name>/`, and 12 of 31 monorepo and 9 of 46
   golib `cmd/<name>/` packages hold other files. go-skills is not consistent
   here: `go-release/SKILL.md` accepts `main` "at the repo root or under
   `cmd/app`". Recommendation: nothing.
 - **`pkg/`.** 0 / 0. Recommendation: nothing.
 - **Static worker pools.** go-validation `async.go:59` starts `workerCount`
   goroutines that drain a shared jobs channel, the production shape
-  DEVELOP-6422's `static-worker-pool` reports. It is a real
-  production occurrence for that rule's admission, and track's RPC benchmark
-  command has the same shape. Recommendation: the existing opt-in
-  restriction, with the message change in [Conflicts](#conflicts).
+  DEVELOP-6422's `static-worker-pool` reports. It is a real production
+  occurrence for that rule's admission, and an application's RPC benchmark
+  command has the same shape. Recommendation: the existing opt-in restriction,
+  with the message change in [Conflicts](#conflicts).
 - **In-house libraries over the standard library.** golib ships go-router,
   go-cli, go-config, go-filesystem, go-semaphore, and go-concurrency-limit
   where go-skills names `net/http` `ServeMux`, Cobra and Viper, afero, and
@@ -544,7 +545,7 @@ go-authentication's, put commands under `cmd/` and private shared code under
 These rank after the 13 shortlisted above, with the same ordering rule. None
 overlaps DEVELOP-6422, 6386, or 6489.
 
-| Rank | Candidate | go-skills source | Tier | Group | Estimated hits (mono / golib prod) | Cheaper route |
+| Rank | Candidate | go-skills source | Tier | Group | Estimated hits (monorepo / golib prod) | Cheaper route |
 | ---: | --- | --- | --- | --- | --- | --- |
 | 14 | `shutdown-with-done-context` | `go/references/http.md` | types, CFG | correctness | 0 / 0, lower bound | None |
 | 15 | `timer-channel-len` | `go/references/concurrency.md` | types | correctness | 0 / 0 | None |

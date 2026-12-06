@@ -24,12 +24,12 @@ reason. This is DEVELOP-6620's first candidate, part of DEVELOP-6600.
 ## Existing Coverage
 
 Glippy had no rule for this. golangci-lint's errorlint
-([polyfloyd/go-errorlint](https://github.com/polyfloyd/go-errorlint),
-v1.8.0) reports it, and the document, ship, checkout and rate apps in the
-application monorepo enable errorlint. The `api/backend-error-boundary`
-documentation said errorlint stays authoritative for `errors.Is`; it now
-names this rule and `error-type-assertion` for errors.Is and errors.As use,
-and keeps errorlint for wrapping syntax until DEVELOP-6606 lands.
+([polyfloyd/go-errorlint](https://github.com/polyfloyd/go-errorlint), v1.8.0)
+reports it, and applications A, B, C and D in the application monorepo enable
+errorlint. The `api/backend-error-boundary` documentation said errorlint stays
+authoritative for `errors.Is`; it now names this rule and `error-type-assertion`
+for errors.Is and errors.As use, and keeps errorlint for wrapping syntax until
+DEVELOP-6606 lands.
 
 ## Contract
 
@@ -87,9 +87,9 @@ A read-only run over the 266 modules under the application monorepo's
 `apps` and `~/Developer/golib` found 53 reports, all in production code:
 
 - 29 are annotated `//nolint:errorlint` with a reason: exact outcome
-  classification in go-rate-limit's postgres and valkey stores, go-config
-  and go-measurement, and cancellation-only walks and exact evidence
-  lookups in the location and postal apps;
+  classification in go-rate-limit's postgres and valkey stores, go-config and
+  go-measurement, and cancellation-only walks and exact evidence lookups in
+  applications E and F;
 - 22 are unannotated exact matches inside golib libraries on errors the
   same library or its own backend returned: go-organization's authority
   classification (16), go-identity (4), go-kafka and
@@ -105,12 +105,11 @@ near misses now exclude: reused `err` variables whose reaching assignment
 is an allow-listed call, `encoding/xml` and x/net/html `io.EOF`,
 `bufio.ErrBufferFull`, and a switch over a range of sentinels in go-sso.
 
-For comparison, golangci-lint v2.14.0's errorlint ran on the root modules
-of go-kafka, go-queue, go-rate-limit and go-organization and on the
-location, postal, mcp, document and ship apps. Every comparison and
-assertion it reported there, 11 in all, is also reported by this rule or by
-`error-type-assertion`; the reports it left out all carry
-`//nolint:errorlint`. errorlint also reports comparisons between two
+For comparison, golangci-lint v2.14.0's errorlint ran on the root modules of
+go-kafka, go-queue, go-rate-limit and go-organization and on applications E, F,
+G, A and B. Every comparison and assertion it reported there, 11 in all, is also
+reported by this rule or by `error-type-assertion`; the reports it left out all
+carry `//nolint:errorlint`. errorlint also reports comparisons between two
 non-sentinel error values, which this rule leaves out.
 
 ## Preset

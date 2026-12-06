@@ -2,20 +2,19 @@
 
 ## Decision
 
-Extend `sql-transaction-not-completed` to pgx v5 transactions and keep it
-in the default `correctness` preset at warning severity. The rule now
-treats the result of any function or method whose name starts with
-`begin`, in any letter case, and that returns `(pgx.Tx, error)` as a transaction the caller
-owns. That covers `pgx.Conn.Begin` and
-`BeginTx`, `pgxpool.Pool` and `pgxpool.Conn` `Begin` and `BeginTx`,
-savepoints from `pgx.Tx.Begin` and `pgxpool.Tx.Begin`, methods promoted
-from an embedded pool, and the application interfaces and wrappers that
-real code puts in front of the pool, such as the `BeginTx` methods in
-mono's track bootstrap. As for `database/sql`, the acquisition must be
-followed by a conventional returning `err != nil` guard, and every
-normally returning path must reach `Commit(ctx)` or `Rollback(ctx)`, a
-deferred call to either, a helper whose effect summary guarantees
-completion, or a conservative ownership transfer.
+Extend `sql-transaction-not-completed` to pgx v5 transactions and keep it in the
+default `correctness` preset at warning severity. The rule now treats the result
+of any function or method whose name starts with `begin`, in any letter case,
+and that returns `(pgx.Tx, error)` as a transaction the caller owns. That covers
+`pgx.Conn.Begin` and `BeginTx`, `pgxpool.Pool` and `pgxpool.Conn` `Begin` and
+`BeginTx`, savepoints from `pgx.Tx.Begin` and `pgxpool.Tx.Begin`, methods
+promoted from an embedded pool, and the application interfaces and wrappers that
+real code puts in front of the pool, such as the `BeginTx` methods in the
+monorepo's application A bootstrap. As for `database/sql`, the acquisition must
+be followed by a conventional returning `err != nil` guard, and every normally
+returning path must reach `Commit(ctx)` or `Rollback(ctx)`, a deferred call to
+either, a helper whose effect summary guarantees completion, or a conservative
+ownership transfer.
 
 `database/sql` acquisitions stay limited to `DB.Begin`, `DB.BeginTx` and
 `Conn.BeginTx`, but they now match on the method's declared receiver,
@@ -48,13 +47,12 @@ released only when the outer transaction ends.
 `pgx.BeginFunc` and `pgx.BeginTxFunc` complete the transaction around a
 callback and are not candidates.
 
-Mono already enforces a deferred rollback for the concrete pgx and
-`database/sql` entry points through the configurable
-`lifecycle/transaction-rollback` policy analyzer. The built-in rule
-gives every other consumer the same protection without configuration,
-reaches wrappers that the policy's symbol list does not name, and
-accepts an explicit `Commit` or `Rollback` on each path as well as a
-deferred one.
+The private application monorepo already enforces a deferred rollback for the
+concrete pgx and `database/sql` entry points through the configurable
+`lifecycle/transaction-rollback` policy analyzer. The built-in rule gives every
+other consumer the same protection without configuration, reaches wrappers that
+the policy's symbol list does not name, and accepts an explicit `Commit` or
+`Rollback` on each path as well as a deferred one.
 
 ## Fixture
 
@@ -94,13 +92,13 @@ negative, not a report.
 
 ## Hit Run
 
-A read-only run with only this rule enabled covered every module under
-`~/Developer/mono/apps` at `ae64a43e27` and every `~/Developer/golib`
-`go-*` module. Six modules in `go-scim`, `go-passkey` and `go-identity`
-fail to load for unrelated dependency reasons and were not analyzed.
-The run before the change produced no findings for this rule. After the
-change one finding appeared. Mono's pgx transactions, including those
-begun through the track bootstrap wrappers, produced none.
+A read-only run with only this rule enabled covered every module in the private
+application monorepo at `ae64a43e27` and every `~/Developer/golib` `go-*`
+module. Six modules in `go-scim`, `go-passkey` and `go-identity` fail to load
+for unrelated dependency reasons and were not analyzed. The run before the
+change produced no findings for this rule. After the change one finding
+appeared. The monorepo's pgx transactions, including those begun through the
+application A bootstrap wrappers, produced none.
 
 | Location | Classification |
 | --- | --- |
@@ -114,9 +112,9 @@ nothing leaks.
 
 ## Preset
 
-Keep `correctness`. Mono's policy sets `presets = []` and does not
-select this rule, so its gate is unchanged. The pgx hit run adds one
-finding across all of mono and golib.
+Keep `correctness`. The monorepo's policy sets `presets = []` and does not
+select this rule, so its gate is unchanged. The pgx hit run adds one finding
+across all of the monorepo and golib.
 
 ## Compatibility
 
