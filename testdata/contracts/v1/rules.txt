@@ -33,6 +33,7 @@ context/blocking-api-context	default=warn	presets=policy	tier=types	fixes=none
 context/no-background	default=warn	presets=policy	tier=types	fixes=none
 context/no-stored-context	default=warn	presets=policy	tier=types	fixes=none
 contradictory-condition	default=warn	presets=correctness	tier=types	fixes=none
+copied-buffer	default=warn	presets=suspicious	tier=types	fixes=none
 copied-lock	default=warn	presets=correctness	tier=types	fixes=none
 copy-into-empty-slice	default=warn	presets=suspicious	tier=types	fixes=none
 dangerous-remove-all	default=warn	presets=suspicious	tier=ssa	fixes=none
@@ -67,6 +68,7 @@ empty-branch	default=warn	presets=pedantic	tier=syntax	fixes=none
 empty-critical-section	default=warn	presets=suspicious	tier=types	fixes=none
 empty-deprecation-notice	default=warn	presets=pedantic	tier=syntax	fixes=none
 empty-spin-loop	default=warn	presets=suspicious	tier=types	fixes=none
+errgroup-parent-context	default=warn	presets=suspicious	tier=types	fixes=none
 errgroup-without-limit	default=warn	presets=restriction	tier=types	fixes=none
 error-message-match	default=warn	presets=pedantic	tier=types	fixes=none
 error-not-last-result	default=warn	presets=style	tier=types	fixes=none
