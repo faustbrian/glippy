@@ -180,6 +180,7 @@ the documented compatibility policy.
 - [log-and-return-error](#log-and-return-error)
 - [loop-capture](#loop-capture)
 - [loop-condition-unchanged](#loop-condition-unchanged)
+- [loopback-listen-address](#loopback-listen-address)
 - [lost-map-value-update](#lost-map-value-update)
 - [manual-append-loop](#manual-append-loop)
 - [manual-bit-length](#manual-bit-length)
@@ -267,6 +268,7 @@ the documented compatibility policy.
 - [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
+- [relative-path-in-service](#relative-path-in-service)
 - [request-context-in-goroutine](#request-context-in-goroutine)
 - [request-template-conversion](#request-template-conversion)
 - [resilience/idempotent-consumer](#resilienceidempotent-consumer)
@@ -10391,6 +10393,62 @@ for j := 0; j < len(row); i++ {
 for j := 0; j < len(row); j++ {
 ```
 
+## loopback-listen-address
+
+detects main programs that listen on a constant loopback address
+
+A server that listens on localhost, 127.0.0.1 or ::1 accepts connections only from inside its own
+network namespace. In a container that is the container itself, so the port mapping, the service and
+every other pod see a closed port, although the program works on a developer machine. The rule
+reports a constant address with a loopback host and a port other than 0 passed to net.Listen,
+net.ListenPacket, http.ListenAndServe or http.ListenAndServeTLS, or set as the Addr of an
+http.Server, in a main package.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `composite-lit`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant addresses are read, including named constants; an address from configuration, an
+  environment variable or a struct tag default is not followed.
+- A loopback host is localhost, an address in 127.0.0.0/8, or ::1. Port 0 asks for an ephemeral
+  port, which test servers and probes use, and is not reported.
+- Programs that bind loopback on purpose, such as an admin port behind a sidecar, a local proxy or a
+  developer tool, are reported; they are why this is a restriction rule.
+- Only main packages are checked, and test files, generated files and packages with type errors are
+  excluded.
+
+### Example: Listen on every interface
+
+**Incorrect**
+
+```go
+log.Fatal(http.ListenAndServe("127.0.0.1:8080", handler))
+```
+
+**Correct**
+
+```go
+log.Fatal(http.ListenAndServe(":8080", handler))
+```
+
 ## lost-map-value-update
 
 detects field writes to a copy of a struct or array map value that is never stored back
@@ -15931,6 +15989,67 @@ for _, value := range values { regexp.MatchString(`^[a-z]+$`, value) }
 ```go
 pattern := regexp.MustCompile(`^[a-z]+$`)
 for _, value := range values { pattern.MatchString(value) }
+```
+
+## relative-path-in-service
+
+detects file operations on constant relative paths outside tool packages
+
+A relative path is resolved against the process's working directory, which the image's WORKDIR, the
+process manager or the test runner chooses, not the source tree. config/rates.yaml found on a
+developer machine is missing in the container or names a different file. The rule reports a constant
+relative path passed to os.Open, OpenFile, ReadFile, WriteFile, Create, Stat, Lstat, ReadDir,
+Remove, RemoveAll, Mkdir, MkdirAll or DirFS, or to ParseFiles or ParseGlob of html/template and
+text/template, as a function or a Template method, outside the packages the tool-packages option
+lists.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `tool-packages` (`strings`; optional, default `[]`): import paths of command-line tools and
+  generators that run from a known directory; a trailing /... matches a package and everything below
+  it, and an external test package counts as the package it tests; an entry that is empty, relative,
+  starts or ends with a slash, or has ... anywhere but a trailing /... fails the analysis when the
+  rule runs
+
+### Known limitations
+
+- Only constant paths are read, including named constants; a path built at run time, such as
+  filepath.Join(dir, "rates.yaml"), is not checked.
+- A path is relative when it is not empty and does not start with a slash; Windows drive paths are
+  treated as relative. The working directory itself, . or ./, is asked for on purpose, as in
+  os.DirFS(".") for a .env lookup, and is not reported.
+- Command-line tools and go:generate programs that run from a known directory use relative paths on
+  purpose; list them in tool-packages. This is why the rule is opt-in.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Resolve files from configuration or embed them
+
+**Incorrect**
+
+```go
+rates, err := os.ReadFile("config/rates.yaml")
+```
+
+**Correct**
+
+```go
+rates, err := os.ReadFile(filepath.Join(config.Directory, "rates.yaml"))
 ```
 
 ## request-context-in-goroutine

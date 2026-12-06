@@ -65,7 +65,7 @@ func (relativePathInServiceRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"Only constant paths are read, including named constants; a path built at run time, such as filepath.Join(dir, \"rates.yaml\"), is not checked.",
-			"A path is relative when it is not empty and does not start with a slash; Windows drive paths are treated as relative.",
+			"A path is relative when it is not empty and does not start with a slash; Windows drive paths are treated as relative. The working directory itself, . or ./, is asked for on purpose, as in os.DirFS(\".\") for a .env lookup, and is not reported.",
 			"Command-line tools and go:generate programs that run from a known directory use relative paths on purpose; list them in tool-packages. This is why the rule is opt-in.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
@@ -114,7 +114,9 @@ func (relativePathInServiceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 			continue
 		}
 		path := constant.StringVal(value)
-		if path == "" || strings.HasPrefix(path, "/") {
+		// "." names the working directory on purpose, such as a .env
+		// lookup in os.DirFS(".").
+		if path == "" || path == "." || path == "./" || strings.HasPrefix(path, "/") {
 			continue
 		}
 		range_, err := ctx.Range(argument)

@@ -218,7 +218,9 @@ func Load(dir string, names []string) {
 	_, _ = os.OpenFile("../shared/state", os.O_RDONLY, 0)
 	_ = os.WriteFile("out.txt", nil, 0o600)
 	_, _ = os.Create("tmp/output")
-	_, _ = os.Stat(".")
+	_, _ = os.Stat("./config")
+	_ = os.DirFS(".")
+	_ = os.DirFS("./")
 	_, _ = os.Lstat("link")
 	_, _ = os.ReadDir("assets")
 	_ = os.Remove("stale")
@@ -279,7 +281,7 @@ func main() {
 		`"../shared/state"`,
 		`"out.txt"`,
 		`"tmp/output"`,
-		`"."`,
+		`"./config"`,
 		`"link"`,
 		`"assets"`,
 		`"stale"`,
