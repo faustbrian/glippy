@@ -142,6 +142,9 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 			{Package: "example.com/service/internal/..."},
 		},
 		InterfaceProviderPackages: []string{"example.com/service/internal/providers/..."},
+		ClassifiedAdapterPackages: []string{
+			"example.com/service/internal/adapter/carrier/...",
+		},
 		IdempotentConsumerPackages: []string{
 			"example.com/service/internal/adapter/queue/...",
 		},
