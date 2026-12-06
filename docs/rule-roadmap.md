@@ -698,6 +698,10 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6606 | `unwrapped-error-cause` | restriction | admitted, see [record](research/unwrapped-error-cause-rule-admission-2026-12-05.md) |
 | DEVELOP-6606 | `dropped-context-cancellation` | restriction | admitted, see [record](research/dropped-context-cancellation-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](research/sentinel-error-comparison-rule-admission-2026-12-05.md) |
+| DEVELOP-6607 | `persisted-iota-enum` | restriction | admitted, see [record](research/persisted-iota-enum-rule-admission-2026-12-06.md) |
+| DEVELOP-6607 | `map-order-hash` | suspicious | admitted, see [record](research/map-order-output-rule-admission-2026-12-06.md) |
+| DEVELOP-6607 | `map-order-output` | restriction | admitted, see [record](research/map-order-output-rule-admission-2026-12-06.md) |
+| DEVELOP-6607 | changed struct tags | none | split into DEVELOP-6655, see [design](research/changed-struct-tag-rule-admission-2026-12-06.md) |
 | DEVELOP-6655 | `changed-wire-tag` | correctness | admitted, see [record](research/changed-wire-tag-rule-admission-2026-12-06.md) |
 | DEVELOP-6655 | `changed-wire-type` | suspicious | admitted, see [record](research/changed-wire-tag-rule-admission-2026-12-06.md) |
 | DEVELOP-6655 | `wire-contract-out-of-date` | restriction | admitted, see [record](research/changed-wire-tag-rule-admission-2026-12-06.md) |
@@ -716,6 +720,11 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6630 | `pgx-batch-result-count` | correctness | admitted, see [record](research/pgx-batch-result-count-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
+| DEVELOP-6627 | `missing-root-cas` | restriction | admitted, see [record](research/missing-root-cas-rule-admission-2026-12-06.md) |
+| DEVELOP-6623 | `exec-output-after-redirect` | correctness | admitted, see [record](research/exec-output-after-redirect-rule-admission-2026-12-06.md) |
+| DEVELOP-6623 | `exec-env-replaced` | restriction | admitted, see [record](research/exec-env-replaced-rule-admission-2026-12-06.md) |
+| DEVELOP-6627 | `loopback-listen-address` | restriction | admitted, see [record](research/loopback-listen-address-rule-admission-2026-12-06.md) |
+| DEVELOP-6627 | `relative-path-in-service` | restriction | admitted, see [record](research/relative-path-in-service-rule-admission-2026-12-06.md) |
 | DEVELOP-6623 | `exec-start-not-waited` | restriction | admitted, see [record](research/exec-start-not-waited-rule-admission-2026-12-06.md) |
 | DEVELOP-6623 | `exec-cmd-reused` | correctness | admitted, see [record](research/exec-cmd-reused-rule-admission-2026-12-06.md) |
 | DEVELOP-6625 | `subtest-stops-parent` | suspicious | admitted, see [record](research/subtest-stops-parent-rule-admission-2026-12-06.md) |
@@ -723,6 +732,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6625 | `defer-before-parallel-subtests` | suspicious | admitted, see [record](research/defer-before-parallel-subtests-rule-admission-2026-12-06.md) |
 | DEVELOP-6625 | `parallel-test-mutates-process-state` | suspicious | admitted, see [record](research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
 | DEVELOP-6625 | `parallel-test-assigns-package-variable` | restriction | admitted, see [record](research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
+| DEVELOP-6627 | `embed-drops-dotfiles` | restriction | admitted, see [record](research/embed-drops-dotfiles-rule-admission-2026-12-06.md) |
+| DEVELOP-6627 | `local-module-replace` | restriction | admitted, see [record](research/local-module-replace-rule-admission-2026-12-06.md) |
 
 ## Admission Evidence
 

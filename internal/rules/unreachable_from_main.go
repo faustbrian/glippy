@@ -437,7 +437,7 @@ func buildProgramSSA(
 		}
 		view, found := byTypes[package_]
 		files := viewSyntax(view)
-		if found && len(files) != 0 {
+		if found && len(files) != 0 && syntaxDeclaresInitializers(files, view.Info()) {
 			created[package_] = program.CreatePackage(
 				package_,
 				files,
@@ -453,6 +453,28 @@ func buildProgramSSA(
 	}
 	program.Build()
 	return program, created
+}
+
+// syntaxDeclaresInitializers reports whether the syntax files declare every
+// package variable the type checker initializes. A view can lack the syntax
+// of some files, such as cgo-generated ones, and building its package from
+// partial syntax panics in go/ssa when an initializer names a variable from
+// a missing file; such a package is created from its types alone.
+func syntaxDeclaresInitializers(files []*ast.File, info *types.Info) bool {
+	for _, initializer := range info.InitOrder {
+		for _, variable := range initializer.Lhs {
+			if !slices.ContainsFunc(
+				files,
+				func(file *ast.File) bool {
+					return file.FileStart <= variable.Pos() &&
+						variable.Pos() < file.FileEnd
+				},
+			) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // concreteRoots returns RTA roots for an entry point and the source

@@ -5,14 +5,12 @@ import (
 	"go/ast"
 	"go/types"
 	"sort"
-	"strings"
 
 	"golang.org/x/tools/go/cfg"
 )
 
 const (
 	networkCallInTransactionID = "network-call-in-transaction"
-	sqlxTransactionPackagePath = "github.com/jmoiron/sqlx"
 	grpcPackagePath = "google.golang.org/grpc"
 )
 
@@ -53,7 +51,7 @@ func (networkCallInTransactionRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryPerformance, CategoryCorrectness},
 		KnownLimitations: []string{
-			"Transactions are pgx.Tx, *sql.Tx and *sqlx.Tx values; a *pgxpool.Tx is not tracked, since pgxpool.Pool.Begin returns pgx.Tx. One is tracked when it comes from a call whose name starts with Begin and that returns the transaction and an error, followed directly by a returning err != nil guard, or when it is a named parameter of the function or function literal; pgx.BeginFunc callbacks are covered through their transaction parameter.",
+			"Transactions are pgx.Tx, *sql.Tx and *sqlx.Tx values; a *pgxpool.Tx is not tracked, since pgxpool.Pool.Begin returns pgx.Tx. One is tracked when it comes from a call that sql-transaction-not-completed also recognizes, followed directly by a returning err != nil guard: a function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx, error); database/sql DB.Begin, DB.BeginTx and Conn.BeginTx; or sqlx Beginx and BeginTxx on DB and Conn. Wrappers returning (*sql.Tx, error) or (*sqlx.Tx, error) are not followed. Commit or Rollback through an embedded field, such as tx.Tx.Commit() on an *sqlx.Tx, completes the transaction; a helper that receives tx.Tx is not followed. The transaction lifecycle rules leave sqlx transactions alone. A named transaction parameter of the function or function literal is tracked too, which covers pgx.BeginFunc callbacks.",
 			"Network calls are net/http Get, Head, Post and PostForm; http.Client Do, Get, Head, Post and PostForm, matched on the method's declared receiver so an embedded *http.Client counts; any method named Do or RoundTrip with the signature func(*http.Request) (*http.Response, error), which covers doer interfaces, http.RoundTripper and concrete transports; gRPC ClientConn Invoke and NewStream; generated gRPC client methods recognized by a trailing ...grpc.CallOption parameter; and net.Dial, net.DialTimeout and net.Dialer Dial and DialContext. Calls inside project helpers are not followed, so a helper that makes an HTTP request is not reported at its call site.",
 			"SDK, Redis and message broker clients are not sinks: their calls have no common shape to recognize them by, and broker publishing belongs in the transactional outbox, which messaging/outbox-only covers.",
 			"A deferred Rollback or Commit does not close the transaction, because it runs only when the function returns. A Commit or Rollback, or a helper whose effect summary guarantees completion, closes it on that path; reassigning the transaction variable or taking its address stops tracking it.",
@@ -243,10 +241,29 @@ func collectNetworkTransactionIssues(
 // completesTransaction reports whether a call commits or rolls back the
 // transaction, directly or through a helper whose effect summary guarantees
 // completion.
+// embeddedFieldRoot strips embedded field selections, so tx.Tx.Commit() on
+// an *sqlx.Tx, which embeds *sql.Tx, completes tx.
+func embeddedFieldRoot(info *types.Info, expression ast.Expr) ast.Expr {
+	for {
+		selector, isSelector := ast.Unparen(expression).(*ast.SelectorExpr)
+		if !isSelector {
+			return expression
+		}
+		selection := info.Selections[selector]
+		if selection == nil ||
+			selection.Kind() != types.FieldVal ||
+			!selection.Obj().(*types.Var).Embedded() {
+			return expression
+		}
+		expression = selector.X
+	}
+}
+
 func completesTransaction(ctx *ControlFlowContext, call *ast.CallExpr, object types.Object) bool {
 	if selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr);
 		selector != nil &&
-			directObject(ctx.Info(), selector.X) == object &&
+			directObject(ctx.Info(), embeddedFieldRoot(ctx.Info(), selector.X)) ==
+				object &&
 			(selector.Sel.Name == "Commit" || selector.Sel.Name == "Rollback") {
 		return true
 	}
@@ -312,7 +329,11 @@ func openTransactions(ctx *ControlFlowContext) []openTransaction {
 				)
 				if !found ||
 					len(acquisition.identifiers) != 2 ||
-					!transactionBeginCall(info, acquisition.call) {
+					!databaseBeginCall(
+						info,
+						acquisition.call,
+						info.TypeOf(acquisition.identifiers[0]),
+					) {
 					continue
 				}
 				transaction := acquisition.identifiers[0]
@@ -351,29 +372,6 @@ func openTransactions(ctx *ControlFlowContext) []openTransaction {
 	return result
 }
 
-// transactionBeginCall reports whether a call is named Begin... and returns
-// a transaction and an error.
-func transactionBeginCall(info *types.Info, call *ast.CallExpr) bool {
-	if call == nil {
-		return false
-	}
-	var name string
-	switch callee := ast.Unparen(call.Fun).(type) {
-	case *ast.SelectorExpr:
-		name = callee.Sel.Name
-	case *ast.Ident:
-		name = callee.Name
-	}
-	if !strings.HasPrefix(name, "Begin") {
-		return false
-	}
-	results, _ := info.TypeOf(call).(*types.Tuple)
-	return results != nil &&
-		results.Len() == 2 &&
-		transactionType(results.At(0).Type()) &&
-		types.Identical(results.At(1).Type(), types.Universe.Lookup("error").Type())
-}
-
 // transactionType reports whether a type is a pgx, database/sql or sqlx
 // transaction.
 func transactionType(type_ types.Type) bool {
@@ -392,7 +390,7 @@ func transactionType(type_ types.Type) bool {
 	switch named.Obj().Pkg().Path() {
 	case pgxPackagePath:
 		return !isPointer
-	case databaseSQLPackagePath, sqlxTransactionPackagePath:
+	case databaseSQLPackagePath, sqlxPackagePath:
 		return isPointer
 	}
 	return false

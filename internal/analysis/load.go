@@ -113,6 +113,7 @@ type PackageLoadResult struct {
 	// wireTypes are the configured wire-contract types that package rules
 	// compare with the loaded source.
 	wireTypes []contracts.WireType
+	builds *packageBuildMemo
 }
 
 // PackageConfigurationError reports a Go module or workspace configuration
@@ -385,6 +386,7 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 		Sources: sources,
 		effectFacts: effects,
 		wireTypes: options.Contracts.WireTypes(),
+		builds: newPackageBuildMemo(),
 	}, nil
 }
 

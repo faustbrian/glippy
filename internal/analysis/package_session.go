@@ -1487,6 +1487,7 @@ func (entry packageSessionEntry) reload(
 		Sources: sources,
 		effectFacts: effectFacts,
 		wireTypes: options.Contracts.WireTypes(),
+		builds: newPackageBuildMemo(),
 	}, true, nil
 }
 
