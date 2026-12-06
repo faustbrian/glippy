@@ -394,6 +394,7 @@ rule redundant-range-guard: warn (profile strict)
 rule redundant-type-assertion: warn (profile strict)
 rule regexp-compile-in-loop: warn (profile strict)
 rule request-context-in-goroutine: warn (profile strict)
+rule request-csv-formula-injection: warn (profile strict)
 rule request-template-conversion: warn (profile strict)
 rule resource-not-closed: warn (profile strict)
 rule retried-request-body-reused: warn (profile strict)
@@ -453,6 +454,7 @@ rule unchecked-csv-writer-error: warn (profile strict)
 rule unchecked-rows-error: warn (profile strict)
 rule unchecked-scanner-error: warn (profile strict)
 rule unchecked-writer-error: warn (profile strict)
+rule unescaped-like-pattern: warn (profile strict)
 rule unix-time-unit-mismatch: warn (profile strict)
 rule unlock-without-lock: warn (profile strict)
 rule unordered-paging: warn (profile strict)
@@ -474,8 +476,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/248
-type errors: enabled rules eligible=5/248
+generated files: readable; writes refused; enabled rules eligible=5/250
+type errors: enabled rules eligible=5/250
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -696,6 +698,7 @@ rule redundant-type-assertion: warn (profile pedantic)
 rule redundant-type-declaration: warn (profile pedantic)
 rule regexp-compile-in-loop: warn (profile pedantic)
 rule request-context-in-goroutine: warn (profile pedantic)
+rule request-csv-formula-injection: warn (profile pedantic)
 rule request-template-conversion: warn (profile pedantic)
 rule resource-not-closed: warn (profile pedantic)
 rule retried-request-body-reused: warn (profile pedantic)
@@ -762,6 +765,7 @@ rule unchecked-csv-writer-error: warn (profile pedantic)
 rule unchecked-rows-error: warn (profile pedantic)
 rule unchecked-scanner-error: warn (profile pedantic)
 rule unchecked-writer-error: warn (profile pedantic)
+rule unescaped-like-pattern: warn (profile pedantic)
 rule unix-time-unit-mismatch: warn (profile pedantic)
 rule unlock-without-lock: warn (profile pedantic)
 rule unnecessary-conversion: warn (profile pedantic)
@@ -786,8 +790,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/276
-type errors: enabled rules eligible=5/276
+generated files: readable; writes refused; enabled rules eligible=5/278
+type errors: enabled rules eligible=5/278
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

@@ -147,7 +147,7 @@ func export(out io.Writer, shipments []shipment) error {
 			return err
 		}
 		_ = w.Write([]string{s.Label(), strings.ToUpper(s.Recipient), "=" + s.Reference, fmt.Sprintf("%s kg", s.Recipient), fmt.Sprintf("kg %s", s.Recipient)})
-		_ = w.Write([]string{fmt.Sprint(s.Recipient), s.Recipient + " kg", "id " + s.Reference + " / " + s.Recipient})
+		_ = w.Write([]string{fmt.Sprintf("%.2f", float64(s.Weight)), fmt.Sprintf("%-5d", s.Weight), fmt.Sprintf("%", s.Weight), fmt.Sprint(s.Recipient), s.Recipient + " kg", "id " + s.Reference + " / " + s.Recipient})
 	}
 	return w.WriteAll([][]string{{shipments[0].Recipient, "total"}})
 }
@@ -163,6 +163,7 @@ func echo(w http.ResponseWriter, r *http.Request) {
 		"strings.ToUpper(s.Recipient)",
 		"\"=\" + s.Reference",
 		"fmt.Sprintf(\"%s kg\", s.Recipient)",
+		"fmt.Sprintf(\"%\", s.Weight)",
 		"fmt.Sprint(s.Recipient)",
 		"s.Recipient + \" kg\"",
 		"shipments[0].Recipient",

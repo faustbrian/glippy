@@ -446,7 +446,9 @@ func csvNeutralized(info *types.Info, cell ast.Expr) bool {
 				return false
 			}
 			format := constant.StringVal(value)
-			return format != "" && format[0] != '%' && !formulaStart(format[0])
+			return format != "" &&
+				(numericVerbFirst(format) ||
+					format[0] != '%' && !formulaStart(format[0]))
 		case "strings", "path", "path/filepath", "net/url":
 			return false
 		}
@@ -473,4 +475,17 @@ func safeCSVPrefix(info *types.Info, operand ast.Expr) bool {
 
 func formulaStart(character byte) bool {
 	return strings.IndexByte("=+-@\t\r", character) >= 0
+}
+
+// numericVerbFirst reports whether format starts with a numeric verb such
+// as %d or %.3f, whose output is a number even when it starts with -.
+func numericVerbFirst(format string) bool {
+	if !strings.HasPrefix(format, "%") {
+		return false
+	}
+	index := 1
+	for index < len(format) && strings.IndexByte("+-# 0123456789.", format[index]) >= 0 {
+		index++
+	}
+	return index < len(format) && strings.IndexByte("dfFeEgGxXob", format[index]) >= 0
 }

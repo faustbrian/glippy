@@ -51,6 +51,7 @@ the documented compatibility policy.
 - [copied-buffer](#copied-buffer)
 - [copied-lock](#copied-lock)
 - [copy-into-empty-slice](#copy-into-empty-slice)
+- [csv-formula-injection](#csv-formula-injection)
 - [dangerous-remove-all](#dangerous-remove-all)
 - [database-call-without-context](#database-call-without-context)
 - [database-call-without-context-variant](#database-call-without-context-variant)
@@ -281,6 +282,7 @@ the documented compatibility policy.
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [request-context-in-goroutine](#request-context-in-goroutine)
+- [request-csv-formula-injection](#request-csv-formula-injection)
 - [request-template-conversion](#request-template-conversion)
 - [resilience/idempotent-consumer](#resilienceidempotent-consumer)
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
@@ -364,6 +366,7 @@ the documented compatibility policy.
 - [unchecked-writer-error](#unchecked-writer-error)
 - [unconditional-message-ack](#unconditional-message-ack)
 - [undocumented-must-call](#undocumented-must-call)
+- [unescaped-like-pattern](#unescaped-like-pattern)
 - [unescaped-url-segment](#unescaped-url-segment)
 - [unix-time-unit-mismatch](#unix-time-unit-mismatch)
 - [unlock-without-lock](#unlock-without-lock)
@@ -2854,6 +2857,65 @@ copy(dst, src)
 ```go
 dst := make([]byte, len(src))
 copy(dst, src)
+```
+
+## csv-formula-injection
+
+detects CSV cells written without neutralizing spreadsheet formulas
+
+A spreadsheet opening a CSV file treats a cell that starts with =, +, -, @, a tab, or a carriage
+return as a formula. A cell taken from user data, such as a shipment reference or a customer name,
+can therefore run a formula on the machine of whoever opens the export: DDE commands in older Excel,
+or HYPERLINK and WEBSERVICE calls that send other cells to another site. OWASP's CSV injection
+guidance is to prefix such cells with a single quote and to quote every cell, or to strip the
+leading character. This opt-in rule reports every cell that is not neutralized, because the rule
+cannot tell which stored values came from users.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Cells are the elements of a []string literal passed to (*csv.Writer).Write, directly or through a
+  local variable assigned once, and of [][]string literals passed to WriteAll. A record built with
+  append, or passed in from elsewhere, is not followed.
+- A cell counts as neutralized when it is a constant, a strconv result, a concatenation or
+  fmt.Sprintf whose leading constant text is not empty and does not start with a formula character,
+  or the result of a function outside fmt, strings, path, path/filepath and net/url, which is taken
+  to be a sanitizer. A numeric value formatted with strconv can start with - but is a number, not a
+  formula.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Neutralize a leading formula character
+
+**Incorrect**
+
+```go
+_ = w.Write([]string{shipment.Reference, shipment.Recipient})
+```
+
+**Correct**
+
+```go
+_ = w.Write([]string{neutralizeCSV(shipment.Reference), neutralizeCSV(shipment.Recipient)})
 ```
 
 ## dangerous-remove-all
@@ -16972,6 +17034,70 @@ ctx := context.WithoutCancel(r.Context())
 go audit.Record(ctx, event)
 ```
 
+## request-csv-formula-injection
+
+detects request input written as a CSV cell without neutralizing formulas
+
+A spreadsheet opening a CSV file treats a cell that starts with =, +, -, @, a tab, or a carriage
+return as a formula. A cell taken from user data, such as a shipment reference or a customer name,
+can therefore run a formula on the machine of whoever opens the export: DDE commands in older Excel,
+or HYPERLINK and WEBSERVICE calls that send other cells to another site. OWASP's CSV injection
+guidance is to prefix such cells with a single quote and to quote every cell, or to strip the
+leading character. This rule reports cells derived from a *http.Request parameter of the function,
+followed as in path-traversal-flow; csv-formula-injection reports every unneutralized cell for a
+codebase that opts in.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only cells derived from request input in the same function are reported; data read back from a
+  database or another service is not followed, which is the common export path and is covered by the
+  opt-in csv-formula-injection.
+- csv-formula-injection also reports these cells; enabling both reports such a cell twice.
+- Cells are the elements of a []string literal passed to (*csv.Writer).Write, directly or through a
+  local variable assigned once, and of [][]string literals passed to WriteAll. A record built with
+  append, or passed in from elsewhere, is not followed.
+- A cell counts as neutralized when it is a constant, a strconv result, a concatenation or
+  fmt.Sprintf whose leading constant text is not empty and does not start with a formula character,
+  or the result of a function outside fmt, strings, path, path/filepath and net/url, which is taken
+  to be a sanitizer. A numeric value formatted with strconv can start with - but is a number, not a
+  formula.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Neutralize a leading formula character
+
+**Incorrect**
+
+```go
+_ = w.Write([]string{r.FormValue("reference")})
+```
+
+**Correct**
+
+```go
+_ = w.Write([]string{neutralizeCSV(r.FormValue("reference"))})
+```
+
 ## request-template-conversion
 
 detects request input converted to html/template's trusted content types
@@ -22267,6 +22393,68 @@ pattern := regexp.MustCompile(config.Pattern)
 ```go
 // Panic: Config.Validate already compiled this pattern.
 pattern := regexp.MustCompile(config.Pattern)
+```
+
+## unescaped-like-pattern
+
+detects request input placed into a LIKE pattern without escaping its wildcards
+
+In a SQL LIKE or ILIKE pattern, % matches any text and _ any one character. A search that wraps
+request input in wildcards, as in '%' || $1 || '%' or a parameter built as "%" + q + "%", lets the
+client send % or _ of its own: a single % matches every row, which can expose data the search was
+meant to narrow and makes the query scan the whole table. Escape \, % and _ in the input before
+adding the wildcards, for example with strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`), or
+match with = when wildcards are not needed.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The query is a constant SQL argument of a call that querySources recognizes. Each LIKE or ILIKE
+  pattern is read with sqlscan: its parameters ($n or ?) and constant strings, joined with ||,
+  through function calls such as lower(...), and casts. A parameter is reported when its argument
+  derives from a *http.Request parameter of the function, followed as in path-traversal-flow, and
+  wildcards are added around it: a % in a constant string of the SQL pattern, or a constant
+  containing % in the Go expression of the argument.
+- A value passed through strings.ReplaceAll or strings.Replace that replaces %, _ or \, a
+  strings.Replacer, or any function outside fmt, strings, path, path/filepath and net/url counts as
+  escaped. A pattern taken from the request as a whole, without added wildcards, is not reported,
+  since the caller may mean to accept wildcards.
+- Arguments spread with args... and queries built at run time are not followed.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Escape the wildcards before adding your own
+
+**Incorrect**
+
+```go
+rows, err := conn.Query(ctx, "SELECT id FROM users WHERE name ILIKE $1", "%"+r.FormValue("q")+"%")
+```
+
+**Correct**
+
+```go
+q := likeEscaper.Replace(r.FormValue("q"))
+rows, err := conn.Query(ctx, "SELECT id FROM users WHERE name ILIKE $1", "%"+q+"%")
 ```
 
 ## unescaped-url-segment
