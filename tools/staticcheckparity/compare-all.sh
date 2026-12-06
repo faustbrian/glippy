@@ -14,7 +14,8 @@
 #
 # Exit status: 0 every module matches; 1 a module differs or failed to
 # run, or no module was found; 2 a tool could not be built; 64 usage error,
-# including a root that does not exist.
+# including a root that does not exist or a mono root that is not a Git
+# checkout.
 
 set -eu
 
@@ -36,9 +37,14 @@ bin="$out/bin"
 mkdir -p "$bin"
 
 modules="$out/modules.txt"
+tracked="$out/mono-modules.txt"
+if ! git -C "$mono" ls-files -- 'go.mod' '*/go.mod' > "$tracked"; then
+	printf 'staticcheckparity: cannot list the modules git tracks in %s\n' \
+		"$mono" >&2
+	exit 64
+fi
 {
-	git -C "$mono" ls-files -- 'go.mod' '*/go.mod' 2>/dev/null |
-		grep -v -e '/testdata/' -e '^testdata/' -e '/vendor/' |
+	grep -v -e '/testdata/' -e '^testdata/' -e '/vendor/' "$tracked" |
 		while IFS= read -r module; do
 			dirname "$mono/$module"
 		done

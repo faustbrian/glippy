@@ -36,7 +36,7 @@ keeps going when a module fails to load, and writes one report per module
 and a totals line to summary.txt in the output directory:
 
 ```sh
-make staticcheck-parity MONO_ROOT=~/Developer/mono GOLIB_ROOT=~/Developer/golib PARITY_OUT=/tmp/parity
+make staticcheck-parity MONO_ROOT=$HOME/Developer/mono GOLIB_ROOT=$HOME/Developer/golib PARITY_OUT=/tmp/parity
 ```
 
 CI runs only the harness's unit tests, with fake tools. The full

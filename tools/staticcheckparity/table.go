@@ -289,7 +289,7 @@ and a totals line to summary.txt in the output directory:
 ` +
 	"```sh" +
 	`
-make staticcheck-parity MONO_ROOT=~/Developer/mono GOLIB_ROOT=~/Developer/golib PARITY_OUT=/tmp/parity
+make staticcheck-parity MONO_ROOT=$HOME/Developer/mono GOLIB_ROOT=$HOME/Developer/golib PARITY_OUT=/tmp/parity
 ` +
 	"```" +
 	`
