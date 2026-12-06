@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/pelletier/go-toml/v2/unstable"
@@ -1203,7 +1204,11 @@ func functionIdentity(function *types.Func) string {
 // that holds it: the field itself, or the embedded field that promotes it.
 type WireEntry struct {
 	WireField
+	// Anchor is the struct's own field that holds the entry: the field
+	// itself, or the embedded or inline field that promotes it.
 	Anchor *types.Var
+	// Var is the field the entry encodes.
+	Var *types.Var
 }
 
 // WireShape returns the encoded shape of a struct, ordered by field path
@@ -1229,35 +1234,11 @@ func WireShape(structure *types.Struct) []WireField {
 // exported fields with a tag for the key, other than "-", are recorded.
 func WireEntries(structure *types.Struct) []WireEntry {
 	entries := jsonEntries(structure)
-	for index := range structure.NumFields() {
-		field := structure.Field(index)
-		if !field.Exported() {
-			continue
-		}
-		tag := reflect.StructTag(structure.Tag(index))
-		for _, key := range WireKeys[1:] {
-			value, present := tag.Lookup(key)
-			if !present || value == "-" {
-				continue
-			}
-			name, options := splitWireTag(value)
-			if name == "" {
-				name = field.Name()
-			}
-			entries = append(
-				entries,
-				WireEntry{
-					WireField: WireField{
-						Field: field.Name(),
-						Key: key,
-						Name: name,
-						Options: options,
-						Type: WireTypeString(field.Type()),
-					},
-					Anchor: field,
-				},
-			)
-		}
+	for _, key := range WireKeys[1:] {
+		entries = append(
+			entries,
+			taggedEntries(structure, key, "", nil, make(map[*types.Struct]bool))...,
+		)
 	}
 	sort.SliceStable(
 		entries,
@@ -1270,6 +1251,150 @@ func WireEntries(structure *types.Struct) []WireEntry {
 		},
 	)
 	return entries
+}
+
+// taggedEntries returns the fields of a struct tagged for a key other than
+// json: its own exported fields with a tag for the key other than "-", and
+// the fields of a struct field tagged ",inline", which has no key of its
+// own, by path.
+func taggedEntries(
+	structure *types.Struct,
+	key string,
+	prefix string,
+	anchor *types.Var,
+	visiting map[*types.Struct]bool,
+) []WireEntry {
+	visiting[structure] = true
+	defer delete(visiting, structure)
+	entries := make([]WireEntry, 0)
+	for index := range structure.NumFields() {
+		field := structure.Field(index)
+		holder := anchor
+		if holder == nil {
+			holder = field
+		}
+		value, present := reflect.StructTag(structure.Tag(index)).Lookup(key)
+		if !present || value == "-" {
+			continue
+		}
+		name, options := splitWireTag(value)
+		if slices.Contains(options, "inline") {
+			if inner, ok := structOf(field.Type()); ok && !visiting[inner] {
+				entries = append(
+					entries,
+					taggedEntries(
+						inner,
+						key,
+						prefix + field.Name() + ".",
+						holder,
+						visiting,
+					)...,
+				)
+			}
+			continue
+		}
+		if !field.Exported() {
+			continue
+		}
+		if name == "" {
+			name = field.Name()
+		}
+		entries = append(
+			entries,
+			WireEntry{
+				WireField: WireField{
+					Field: prefix + field.Name(),
+					Key: key,
+					Name: name,
+					Options: NormalizeWireOptions(key, options, field.Type()),
+					Type: WireTypeString(field.Type()),
+				},
+				Anchor: holder,
+				Var: field,
+			},
+		)
+	}
+	return entries
+}
+
+// structOf returns the struct a type or a pointer to it names.
+func structOf(type_ types.Type) (*types.Struct, bool) {
+	if pointer, ok := types.Unalias(type_).(*types.Pointer); ok {
+		type_ = pointer.Elem()
+	}
+	structure, ok := type_.Underlying().(*types.Struct)
+	return structure, ok
+}
+
+// knownWireOptions lists the tag options that change how the json and xml
+// encoders write a field.
+var knownWireOptions = map[string]map[string]bool{
+	"json": {"omitempty": true, "omitzero": true, "string": true},
+	"xml": {
+		"attr": true,
+		"chardata": true,
+		"cdata": true,
+		"innerxml": true,
+		"comment": true,
+		"any": true,
+		"omitempty": true,
+	},
+}
+
+// NormalizeWireOptions returns the options of a json or xml tag that change
+// the encoding of a field of the given type: unknown options are dropped,
+// omitempty is dropped on a struct that is not a pointer, which is never
+// empty, and json's string is dropped unless the field, or the pointer it
+// is, holds a bool, number or string. Options of other keys are returned
+// sorted and unchanged.
+func NormalizeWireOptions(key string, options []string, type_ types.Type) []string {
+	known, filtered := knownWireOptions[key]
+	result := make([]string, 0, len(options))
+	for _, option := range options {
+		if filtered && !known[option] {
+			continue
+		}
+		if filtered && option == "omitempty" {
+			if _, isStruct := types.Unalias(type_).Underlying().(*types.Struct);
+				isStruct {
+				continue
+			}
+		}
+		if key == "json" && option == "string" && !quotable(type_) {
+			continue
+		}
+		result = append(result, option)
+	}
+	slices.Sort(result)
+	return slices.Compact(result)
+}
+
+// quotable reports whether encoding/json's string option applies to a
+// type: a bool, number or string, or an unnamed pointer to one.
+func quotable(type_ types.Type) bool {
+	if pointer, ok := types.Unalias(type_).(*types.Pointer); ok {
+		type_ = pointer.Elem()
+	}
+	basic, ok := type_.Underlying().(*types.Basic)
+	return ok &&
+		basic.Info() & (types.IsBoolean | types.IsNumeric | types.IsString) != 0 &&
+		basic.Info() & types.IsComplex == 0
+}
+
+// validJSONName reports whether encoding/json accepts a tag name; it falls
+// back to the Go field name for any other.
+func validJSONName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, character := range name {
+		switch {
+		case strings.ContainsRune("!#$%&()*+-./:;<=>?@[]^_{|}~ ", character):
+		case !unicode.IsLetter(character) && !unicode.IsDigit(character):
+			return false
+		}
+	}
+	return true
 }
 
 type jsonCandidate struct {
@@ -1298,29 +1423,31 @@ func jsonEntries(structure *types.Struct) []WireEntry {
 				continue
 			}
 			name, options := splitWireTag(value)
+			if !validJSONName(name) {
+				name = ""
+			}
 			holder := anchor
 			if depth == 0 {
 				holder = field
 			}
-			if field.Embedded() && name == "" {
-				embedded := field.Type()
-				if pointer, ok := types.Unalias(embedded).(*types.Pointer); ok {
-					embedded = pointer.Elem()
-				}
-				if inner, ok := embedded.Underlying().(*types.Struct); ok {
-					if !visiting[inner] {
-						walk(
-							inner,
-							depth + 1,
-							prefix + field.Name() + ".",
-							holder,
-							visiting,
-						)
-					}
-					continue
-				}
+			inner, embeddedStruct := structOf(field.Type())
+			embeddedStruct = embeddedStruct && field.Embedded()
+			// encoding/json skips unexported fields, except embedded
+			// structs, whose exported fields it promotes or, with a tag
+			// name, encodes as a named field.
+			if !field.Exported() && !embeddedStruct {
+				continue
 			}
-			if !field.Exported() {
+			if embeddedStruct && name == "" {
+				if !visiting[inner] {
+					walk(
+						inner,
+						depth + 1,
+						prefix + field.Name() + ".",
+						holder,
+						visiting,
+					)
+				}
 				continue
 			}
 			encoded := name
@@ -1335,10 +1462,15 @@ func jsonEntries(structure *types.Struct) []WireEntry {
 							Field: prefix + field.Name(),
 							Key: "json",
 							Name: encoded,
-							Options: options,
+							Options: NormalizeWireOptions(
+								"json",
+								options,
+								field.Type(),
+							),
 							Type: WireTypeString(field.Type()),
 						},
 						Anchor: holder,
+						Var: field,
 					},
 					depth: depth,
 					tagged: name != "",

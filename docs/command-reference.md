@@ -424,10 +424,13 @@ least one wire tag on its own fields. Under `json` it records the fields
 `encoding/json` writes, including untagged exported fields under their Go
 name and fields promoted from untagged embedded structs by their path, such as
 `Base.ID`; under `xml`, `yaml`, `toml`, `db`, `bson` and `msgpack` it records
-the struct's own exported fields tagged for the key. Each entry gives the
-encoded name, the sorted tag options and the field's type. Packages load for
-the first `analysis.targets` entry in identity order when a target matrix is
-configured, and for the resolved base `analysis` selection otherwise. Test
+the struct's own exported fields tagged for the key, and the fields of a
+field tagged `,inline` by path. Each entry gives the encoded name, the tag
+options that change the encoding, sorted, and the field's type. Packages load
+once for every `analysis.targets` entry when a target matrix is configured,
+and for the resolved base `analysis` selection otherwise; the contract is the
+union, and a type several targets compile is recorded as the first target in
+identity order sees it. Test
 files are not read; generated files are. The command writes standard output
 only; select the saved file in `analysis.contract-files` so that
 `changed-wire-tag`, `changed-wire-type` and `wire-contract-out-of-date`

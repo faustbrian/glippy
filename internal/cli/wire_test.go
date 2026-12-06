@@ -42,7 +42,6 @@ symbol = 'example.com/wire.Order'
 field = 'At'
 key = 'json'
 name = 'at'
-options = ['omitempty']
 type = 'time.Time'
 
 [[wire-types.fields]]
@@ -243,7 +242,7 @@ func TestRunWireRequiresAContextAndAWritableOutput(t *testing.T) {
 	}
 }
 
-func TestRunWireUsesTheFirstAnalysisTarget(t *testing.T) {
+func TestRunWireUsesEveryAnalysisTarget(t *testing.T) {
 	t.Parallel()
 
 	root := writeWireModule(t, "package wire\n")
@@ -254,13 +253,20 @@ func TestRunWireUsesTheFirstAnalysisTarget(t *testing.T) {
 	)
 	writeCLIFixture(
 		t,
+		filepath.Join(root, "windows.go"),
+		"//go:build windows\n\npackage wire\n\n//glippy:wire\ntype Windows struct {\n\tName string `json:\"name\"`\n}\n",
+	)
+	writeCLIFixture(
+		t,
 		filepath.Join(root, ".glippy.toml"),
 		"version = 1\n\n[[analysis.targets]]\ngoos = \"plan9\"\ngoarch = \"amd64\"\n\n" +
 			"[[analysis.targets]]\ngoos = \"windows\"\ngoarch = \"amd64\"\n",
 	)
 	var stdout, stderr bytes.Buffer
 	exitCode := Run([]string{"wire", root}, bytes.NewReader(nil), &stdout, &stderr)
-	if exitCode != ExitSuccess || !strings.Contains(stdout.String(), "example.com/wire.Plan9") {
+	if exitCode != ExitSuccess ||
+		!strings.Contains(stdout.String(), "example.com/wire.Plan9") ||
+		!strings.Contains(stdout.String(), "example.com/wire.Windows") {
 		t.Fatalf(
 			"wire exit = %d, stdout =\n%s, stderr = %q",
 			exitCode,

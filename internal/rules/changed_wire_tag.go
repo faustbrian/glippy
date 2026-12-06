@@ -56,9 +56,9 @@ func NewWireContractOutOfDateRule() Rule {
 // wireCommonLimitations are the limitations the wire rules share.
 var wireCommonLimitations = []string{
 	"The rules do nothing until a contract file selected in analysis.contract-files records wire types, and wire-contract-out-of-date also reports types marked //glippy:wire or matched by its packages option.",
-	"Under json the recorded fields follow encoding/json: exported fields under their tag name or Go name, fields promoted from untagged embedded structs by their path such as Base.ID, and the shallowest or only tagged field of a name. Under xml, yaml, toml, db, bson and msgpack only the struct's own exported fields with a tag for the key are recorded. Custom marshalers, and xml's attribute and nesting rules, are not modeled.",
+	"Under json the recorded fields follow encoding/json: exported fields under their tag name, or their Go name when the tag gives none or an invalid one, fields promoted from untagged embedded structs by their path such as Base.ID, an embedded struct with a tag name as a named field even when its type is unexported, and the shallowest or only tagged field of a name. Under xml, yaml, toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded, and a field tagged \",inline\" contributes its struct's fields by path instead of a key of its own. Custom marshalers, and xml's attribute and nesting rules, are not modeled.",
 	"A field's type is compared by name with package paths, after resolving an alias at the top level and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item, is compared by name only, so a change inside that type, or moving it to another package, is not seen or is reported as a type change.",
-	"A contract type is compared only when its package is loaded and type-checks; a type the contract lists in a package outside the load is not checked. Types in generated files are compared, but findings are reported only in the files the lint run targets.",
+	"A contract type is compared only when its package is loaded and type-checks; a type the contract lists in a package outside the load is not checked, and a type declared only in a file the build selection excludes is not reported as removed. glippy wire records the union of every analysis target. Types in generated files are compared, but findings are reported only in the files the lint run targets; a field declared outside the type's own declaration, as in type Order api.Order, is reported at the type's name.",
 	"Generic types and types declared inside functions are not recorded.",
 	"No fix is offered: whether to restore the old shape or accept the change by regenerating the contract with glippy wire is a decision.",
 }
@@ -68,8 +68,8 @@ func (rule wireContractRule) Metadata() Metadata {
 	case wireTypes:
 		return Metadata{
 			ID: "changed-wire-type",
-			Summary: "detects encoded struct fields whose type differs from the committed wire contract",
-			Documentation: "Changing an encoded field from int32 to int64, from a string to a number or from one struct to another changes what clients and stored documents must accept, even when the encoded name stays. This rule compares each field the wire contract records, matched by encoded name, with its current type and reports a change. Some type changes keep the encoded form, such as an int width widened within its range, so the rule is in the suspicious preset rather than correctness; changed-wire-tag reports removed and renamed fields, and wire-contract-out-of-date reports a stale contract.",
+			Summary: "detects encoded struct fields whose type, tag options or non-json encoding differ from the committed wire contract",
+			Documentation: "Changing an encoded field from int32 to int64 or from one struct to another, dropping omitempty, adding json's string option, or renaming or removing a field under an xml, yaml, toml, db, bson or msgpack tag can change what clients and stored documents see. This rule compares each field the wire contract records, matched by encoded name, with the current code and reports a changed type, changed options, and a renamed or removed field under a key other than json. Options are compared after dropping those that have no effect: unknown json and xml options, omitempty on a struct that is not a pointer, and json's string on anything but a bool, number or string. Some of these changes keep the encoded form, such as an int widened within its range, and encoders other than encoding/json read tags in their own ways, so the rule is in the suspicious preset; changed-wire-tag reports removed and renamed json fields and removed types, and wire-contract-out-of-date reports a stale contract.",
 			DefaultSeverity: SeverityWarn,
 			Presets: []Preset{PresetSuspicious},
 			MinimumGoVersion: "1.25",
@@ -115,8 +115,8 @@ func (rule wireContractRule) Metadata() Metadata {
 	default:
 		return Metadata{
 			ID: "changed-wire-tag",
-			Summary: "detects encoded struct fields that break the committed wire contract",
-			Documentation: "Renaming json:\"order_id\" to json:\"orderId\", dropping omitempty, or removing an encoded field or type breaks every client and stored document that still uses the old shape, and nothing fails to compile. A wire contract, printed by glippy wire and selected in analysis.contract-files, records for each struct type and each json, xml, yaml, toml, db, bson or msgpack key the encoded name, tag options and type of every field. This rule compares the loaded types with it and reports a removed type, a removed field or one no longer encoded under a recorded key, a renamed encoded name and changed options. Entries are matched by encoded name first, so renaming only the Go field keeps the wire shape and is not reported. Regenerating the contract accepts a deliberate break. changed-wire-type reports changed field types, and wire-contract-out-of-date reports a stale contract.",
+			Summary: "detects removed wire types and removed or renamed json fields against the committed wire contract",
+			Documentation: "Renaming json:\"order_id\" to json:\"orderId\", dropping omitempty, or removing an encoded field or type breaks every client and stored document that still uses the old shape, and nothing fails to compile. A wire contract, printed by glippy wire and selected in analysis.contract-files, records for each struct type and each json, xml, yaml, toml, db, bson or msgpack key the encoded name, tag options and type of every field. This rule compares the loaded types with it and reports only exact breaks: a removed or no longer struct type, and a json field that was removed, is no longer encoded or encodes under another name. Entries are matched by encoded name first, so renaming only the Go field keeps the wire shape and is not reported. A type missing only because the build selection excludes its file is not reported. Regenerating the contract accepts a deliberate break. changed-wire-type reports changed types and options and changes under other keys, and wire-contract-out-of-date reports a stale contract.",
 			DefaultSeverity: SeverityWarn,
 			Presets: []Preset{PresetCorrectness},
 			MinimumGoVersion: "1.25",
@@ -195,7 +195,7 @@ func (rule wireContractRule) RunPackage(ctx *PackageContext) ([]PackageFinding, 
 			}
 		}
 	}
-	reporter := wireReporter{findings: make([]PackageFinding, 0)}
+	reporter := wireReporter{fileSet: ctx.FileSet(), findings: make([]PackageFinding, 0)}
 	names := make([]string, 0, len(specs))
 	for name := range specs {
 		names = append(names, name)
@@ -229,7 +229,10 @@ func (rule wireContractRule) RunPackage(ctx *PackageContext) ([]PackageFinding, 
 		}
 		switch {
 		case !declared:
-			if rule.mode == wireBreaks && first != nil {
+			// A type another build target compiles is not gone.
+			if rule.mode == wireBreaks &&
+				first != nil &&
+				!ctx.ConstrainedTypeName(name) {
 				reporter.at(
 					*first,
 					first.Syntax().Name,
@@ -258,7 +261,10 @@ func (rule wireContractRule) RunPackage(ctx *PackageContext) ([]PackageFinding, 
 					"is no longer marked %s or in a package the packages option matches",
 					WireDirective,
 				)
-				if wirePackageMatched(ctx.Package().Path(), packages) {
+				switch {
+				case found.spec.Assign.IsValid():
+					reason = "is now an alias, whose shape the contract records under the type it names"
+				case wirePackageMatched(ctx.Package().Path(), packages):
 					reason = fmt.Sprintf(
 						"is not marked %s and has no json, xml, yaml, toml, db, bson or msgpack tag left on its own fields, so the packages option no longer selects it",
 						WireDirective,
@@ -315,23 +321,28 @@ func compareWireType(
 		return -1
 	}
 	for _, want := range wire.Fields {
+		// A json key change breaks clients exactly; a change under another
+		// key, whose encoders differ in how they read tags, is suspicious.
+		owner := wireTypes
+		if want.Key == "json" {
+			owner = wireBreaks
+		}
 		index := match(want, true)
 		renamed := false
 		if index < 0 {
 			index, renamed = match(want, false), true
 		}
 		if index < 0 {
-			if mode == wireBreaks {
+			if mode == owner {
 				reportRemovedWireField(reporter, found, structure, want)
 			}
 			continue
 		}
 		used[index] = true
 		got := current[index]
-		switch {
-		case renamed && mode == wireBreaks:
+		if renamed && mode == owner {
 			reporter.atField(
-				found.file,
+				found,
 				got.Anchor,
 				"renamed-wire-field",
 				fmt.Sprintf(
@@ -342,9 +353,14 @@ func compareWireType(
 					want.Name,
 				),
 			)
-		case !renamed && mode == wireBreaks && !slices.Equal(got.Options, want.Options):
+		}
+		if mode != wireTypes {
+			continue
+		}
+		recorded := contracts.NormalizeWireOptions(want.Key, want.Options, got.Var.Type())
+		if !slices.Equal(got.Options, recorded) {
 			reporter.atField(
-				found.file,
+				found,
 				got.Anchor,
 				"changed-wire-options",
 				fmt.Sprintf(
@@ -352,12 +368,13 @@ func compareWireType(
 					got.Field,
 					want.Key,
 					strings.Join(got.Options, ","),
-					strings.Join(want.Options, ","),
+					strings.Join(recorded, ","),
 				),
 			)
-		case mode == wireTypes && got.Type != contracts.NormalizeWireType(want.Type):
+		}
+		if got.Type != contracts.NormalizeWireType(want.Type) {
 			reporter.atField(
-				found.file,
+				found,
 				got.Anchor,
 				"changed-wire-type",
 				fmt.Sprintf(
@@ -377,7 +394,7 @@ func compareWireType(
 			continue
 		}
 		reporter.atField(
-			found.file,
+			found,
 			entry.Anchor,
 			"unrecorded-wire-field",
 			fmt.Sprintf(
@@ -405,7 +422,7 @@ func reportRemovedWireField(
 			continue
 		}
 		reporter.atField(
-			found.file,
+			found,
 			field,
 			"removed-wire-field",
 			fmt.Sprintf(
@@ -515,16 +532,27 @@ func hasWireDirective(group *ast.CommentGroup) bool {
 
 // wireReporter collects findings in target files.
 type wireReporter struct {
+	fileSet *token.FileSet
 	findings []PackageFinding
 	failure error
 }
 
-func (r *wireReporter) atField(file PackageFile, field *types.Var, key, message string) {
-	if r.failure != nil || !file.Target() {
+// atField reports at a field of the type's own declaration, or at the
+// type's name when the field is declared elsewhere: in another file, or in
+// the package of a type the declaration names, as in type Order api.Order.
+func (r *wireReporter) atField(found wireSpec, field *types.Var, key, message string) {
+	if r.failure != nil || !found.file.Target() {
 		return
 	}
-	range_, err := file.PositionRange(field.Pos(), field.Pos() + token.Pos(len(field.Name())))
-	r.add(file, range_, err, key, message)
+	if r.fileSet.PositionFor(field.Pos(), false).Filename != found.file.Source().Path() {
+		r.at(found.file, found.spec.Name, key, message)
+		return
+	}
+	range_, err := found.file.PositionRange(
+		field.Pos(),
+		field.Pos() + token.Pos(len(field.Name())),
+	)
+	r.add(found.file, range_, err, key, message)
 }
 
 func (r *wireReporter) at(file PackageFile, node ast.Node, key, message string) {

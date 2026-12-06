@@ -19,7 +19,19 @@ import (
 
 const wireRulesInput = `package wire
 
-import "time"
+import (
+	"time"
+
+	"example.com/wire/api"
+)
+
+//glippy:wire
+type Mirror api.Payload
+
+//glippy:wire
+type Shaped orderShape
+
+type Aliased = api.Payload
 
 type Base struct {
 	ID string ` +
@@ -135,7 +147,7 @@ symbol = "example.com/wire.Order"
 fields = [
   { field = "Base.ID", key = "json", name = "identifier", type = "string" },
   { field = "Base.Created", key = "json", name = "Created", type = "time.Time" },
-  { field = "Meta", key = "json", name = "meta", type = "example.com/wire.Meta" },
+  { field = "Meta", key = "json", name = "meta", options = ["bogus", "omitempty", "string"], type = "example.com/wire.Meta" },
   { field = "Ref", key = "json", name = "order_ref", type = "string" },
   { field = "Total", key = "json", name = "total", type = "int64" },
   { field = "Total", key = "db", name = "total", type = "int64" },
@@ -146,6 +158,7 @@ fields = [
   { field = "Hidden", key = "json", name = "hidden", type = "string" },
   { field = "Gone", key = "json", name = "gone", type = "string" },
   { field = "Plain", key = "json", name = "Plain", type = "string" },
+  { field = "Plain", key = "xml", name = "plain", type = "string" },
   { field = "Untagged", key = "json", name = "untagged", type = "string" },
 ]
 
@@ -174,6 +187,22 @@ symbol = "example.com/wire.Generated"
 fields = [{ field = "Name", key = "json", name = "old", type = "string" }]
 
 [[wire-types]]
+symbol = "example.com/wire.Mirror"
+fields = [{ field = "Code", key = "json", name = "old_code", type = "string" }]
+
+[[wire-types]]
+symbol = "example.com/wire.Shaped"
+fields = [{ field = "Value", key = "json", name = "val", type = "int" }]
+
+[[wire-types]]
+symbol = "example.com/wire.Aliased"
+fields = [{ field = "Code", key = "json", name = "c", type = "string" }]
+
+[[wire-types]]
+symbol = "example.com/wire.Plan9Only"
+fields = [{ field = "Name", key = "json", name = "name", type = "string" }]
+
+[[wire-types]]
 symbol = "example.com/other.Order"
 fields = []
 `
@@ -184,6 +213,21 @@ func runWireRule(t *testing.T, ruleID string, options rules.OptionSet) []rules.D
 	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/wire\n\ngo 1.25.0\n")
 	writeFixture(t, filepath.Join(root, "wire.go"), wireRulesInput)
 	writeFixture(t, filepath.Join(root, "generated.go"), wireRulesGenerated)
+	writeFixture(
+		t,
+		filepath.Join(root, "zshape.go"),
+		"package wire\n\ntype orderShape struct {\n\tValue int `json:\"value\"`\n}\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "plan9.go"),
+		"//go:build plan9\n\npackage wire\n\n//glippy:wire\ntype Plan9Only struct {\n\tName string `json:\"name\"`\n}\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "api", "api.go"),
+		"package api\n\ntype Payload struct {\n\tCode string `json:\"code\"`\n}\n",
+	)
 	writeFixture(
 		t,
 		filepath.Join(root, "wire_test.go"),
@@ -277,6 +321,21 @@ func TestChangedWireTagReportsBreakingDifferences(t *testing.T) {
 				"type Deleted, recorded in the wire contract, no longer exists",
 			},
 			{
+				"renamed-wire-field",
+				"Mirror",
+				`field Code is encoded under its json key as "code", but the wire contract records "old_code"`,
+			},
+			{
+				"renamed-wire-field",
+				"Shaped",
+				`field Value is encoded under its json key as "value", but the wire contract records "val"`,
+			},
+			{
+				"renamed-wire-field",
+				"Aliased",
+				`field Code is encoded under its json key as "code", but the wire contract records "c"`,
+			},
+			{
 				"removed-wire-field",
 				"Order",
 				`field Gone, encoded under its json key as "gone" in the wire contract, was removed from Order`,
@@ -290,16 +349,6 @@ func TestChangedWireTagReportsBreakingDifferences(t *testing.T) {
 				"renamed-wire-field",
 				"Ref",
 				`field Ref is encoded under its json key as "orderRef", but the wire contract records "order_ref"`,
-			},
-			{
-				"renamed-wire-field",
-				"Total",
-				`field Total is encoded under its db key as "total_cents", but the wire contract records "total"`,
-			},
-			{
-				"changed-wire-options",
-				"Note",
-				"field Note has json tag options [], but the wire contract records [omitempty]",
 			},
 			{
 				"removed-wire-field",
@@ -341,9 +390,24 @@ func TestChangedWireTypeReportsChangedFieldTypes(t *testing.T) {
 			key, text, message string
 		}{
 			{
+				"renamed-wire-field",
+				"Total",
+				`field Total is encoded under its db key as "total_cents", but the wire contract records "total"`,
+			},
+			{
+				"changed-wire-options",
+				"Note",
+				"field Note has json tag options [], but the wire contract records [omitempty]",
+			},
+			{
 				"changed-wire-type",
 				"Count",
 				"field Count has type int64, but the wire contract records int32",
+			},
+			{
+				"removed-wire-field",
+				"Plain",
+				`field Plain is no longer encoded under its xml key as "plain", as the wire contract records`,
 			},
 		},
 	)
@@ -359,6 +423,11 @@ func TestWireContractOutOfDateReportsUnrecordedShapes(t *testing.T) {
 		[]struct {
 			key, text, message string
 		}{
+			{
+				"unselected-wire-type",
+				"Aliased",
+				"type Aliased is recorded in the wire contract but is now an alias, whose shape the contract records under the type it names",
+			},
 			{
 				"unrecorded-wire-field",
 				"Fresh",
@@ -387,7 +456,7 @@ func TestWireContractOutOfDateReportsUnrecordedShapes(t *testing.T) {
 		rules.NewOptionSet(
 			map[string]rules.OptionValue{
 				"packages": rules.StringsOption(
-					[]string{"example.org/other", "example.com/..."},
+					[]string{"example.com/zzz/...", "example.com/wire"},
 				),
 			},
 		),
@@ -401,13 +470,15 @@ func TestWireContractOutOfDateReportsUnrecordedShapes(t *testing.T) {
 				wireRulesInput[diagnostic.Range.Start:diagnostic.Range.End],
 		)
 		if diagnostic.MessageKey == "unselected-wire-type" &&
+			!strings.Contains(diagnostic.Message, "type Aliased") &&
 			diagnostic.Message !=
 				"type Bare is recorded in the wire contract but is not marked //glippy:wire and has no json, xml, yaml, toml, db, bson or msgpack tag left on its own fields, so the packages option no longer selects it" {
 			t.Fatalf("unselected message = %q", diagnostic.Message)
 		}
 	}
-	want := "unrecorded-wire-type:Base unrecorded-wire-type:Meta unrecorded-wire-field:Fresh " +
-		"unselected-wire-type:Bare unrecorded-wire-type:Shipment unrecorded-wire-type:Other"
+	want := "unselected-wire-type:Aliased unrecorded-wire-type:Base unrecorded-wire-type:Meta " +
+		"unrecorded-wire-field:Fresh unselected-wire-type:Bare unrecorded-wire-type:Shipment " +
+		"unrecorded-wire-type:Other"
 	if strings.Join(keys, " ") != want {
 		t.Fatalf("selected diagnostics = %s", strings.Join(keys, " "))
 	}
@@ -427,7 +498,10 @@ func TestChangedWireTagRejectsMissingContext(t *testing.T) {
 		}
 	}
 	var missing *rules.PackageContext
-	if missing.WithWireTypes(nil) != nil || missing.WireTypes() != nil {
+	if missing.WithWireTypes(nil) != nil ||
+		missing.WireTypes() != nil ||
+		missing.WithConstrainedTypeNames(nil) != nil ||
+		missing.ConstrainedTypeName("Order") {
 		t.Fatal("a missing package context carries wire types")
 	}
 }

@@ -181,10 +181,13 @@ marked `//glippy:wire` and for types in the packages that the
 `wire-contract-out-of-date` rule's `packages` option matches. Three rules
 compare loaded struct types with the declarations whose package they analyze,
 matching each recorded entry first by key and encoded name and then by key and
-field: `changed-wire-tag` reports removed types and fields, renamed encoded
-names and changed options; `changed-wire-type` reports changed field types,
-compared after resolving a top-level alias and writing `interface{}` as `any`;
-and `wire-contract-out-of-date` reports encoded fields and selected types that
+field: `changed-wire-tag` reports removed types and removed or renamed
+`json` fields, but not a type declared only in a file the build selection
+excludes; `changed-wire-type` reports changed field types, compared after
+resolving a top-level alias and writing `interface{}` as `any`, changed
+options, compared after dropping unknown `json` and `xml` options,
+`omitempty` on a non-pointer struct and `json`'s `string` where it has no
+effect, and renamed or removed fields under the other keys; and `wire-contract-out-of-date` reports encoded fields and selected types that
 the contract does not record and recorded types that are no longer selected.
 `glippy config show` lists each wire type and its field count. Wire types are
 not resolved against the type graph for effect analysis and MUST NOT affect

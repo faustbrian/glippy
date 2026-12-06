@@ -2,6 +2,7 @@
 package rules
 
 import (
+	"maps"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -363,6 +364,7 @@ type PackageContext struct {
 	tests PackageTests
 	contextID *packageContextID
 	wireTypes []contracts.WireType
+	constrainedTypes map[string]bool
 }
 
 // packageProgram is the whole-load view shared by every package callback of
@@ -743,6 +745,24 @@ func (c *PackageContext) WithWireTypes(wireTypes []contracts.WireType) *PackageC
 	copied := *c
 	copied.wireTypes = slices.Clone(wireTypes)
 	return &copied
+}
+
+// WithConstrainedTypeNames returns a copy of the context that records the
+// package-level type names declared only in files the build selection
+// excludes.
+func (c *PackageContext) WithConstrainedTypeNames(names map[string]bool) *PackageContext {
+	if c == nil {
+		return nil
+	}
+	copied := *c
+	copied.constrainedTypes = maps.Clone(names)
+	return &copied
+}
+
+// ConstrainedTypeName reports whether a package-level type of that name is
+// declared in a file the build selection excludes.
+func (c *PackageContext) ConstrainedTypeName(name string) bool {
+	return c != nil && c.constrainedTypes[name]
 }
 
 // WireTypes returns the configured wire-contract types in symbol order.

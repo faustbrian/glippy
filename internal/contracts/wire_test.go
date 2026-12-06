@@ -330,3 +330,86 @@ func TestWireShapeRecordsOtherKeysOnTaggedOwnFields(t *testing.T) {
 		t.Fatal("NormalizeWireType does not write interface{} as any")
 	}
 }
+
+func TestWireEntriesNormalizeOptionsAndFollowInlineAndUnexportedEmbedding(t *testing.T) {
+	t.Parallel()
+
+	package_ := types.NewPackage("example.com/api", "api")
+	field := func(name string, type_ types.Type, embedded bool) *types.Var {
+		return types.NewField(0, package_, name, type_, embedded)
+	}
+	hidden := types.NewNamed(
+		types.NewTypeName(0, package_, "hidden", nil),
+		types.NewStruct(
+			[]*types.Var{field("Inner", types.Typ[types.String], false)},
+			[]string{`json:"inner" yaml:"inner"`},
+		),
+		nil,
+	)
+	var loop *types.Named
+	loop = types.NewNamed(types.NewTypeName(0, package_, "Loop", nil), nil, nil)
+	loop.SetUnderlying(
+		types.NewStruct(
+			[]*types.Var{field("Next", types.NewPointer(loop), false)},
+			[]string{`yaml:",inline"`},
+		),
+	)
+	structure := types.NewStruct(
+		[]*types.Var{
+			field("hidden", hidden, true),
+			field("Spec", hidden, false),
+			field("Count", types.Typ[types.Int], false),
+			field("Ratio", types.NewPointer(types.Typ[types.Float64]), false),
+			field("Items", types.NewSlice(types.Typ[types.Int]), false),
+			field("Wave", types.Typ[types.Complex128], false),
+			field("Bad", types.Typ[types.String], false),
+			field("Loop", loop, false),
+			field("private", types.Typ[types.Int], false),
+		},
+		[]string{
+			`json:"secret"`,
+			`json:"spec,omitempty,string" yaml:",inline" xml:"spec,omitempty,attr,bogus"`,
+			`json:"count,string,unknown,omitzero"`,
+			`json:"ratio,string"`,
+			`json:"items,string,omitempty"`,
+			`json:"wave,string"`,
+			`json:"b\x00d"`,
+			`yaml:",inline"`,
+			`yaml:"private"`,
+		},
+	)
+	var got []string
+	for _, entry := range WireEntries(structure) {
+		got = append(
+			got,
+			fmt.Sprintf(
+				"%s %s %s %v @%s/%s",
+				entry.Field,
+				entry.Key,
+				entry.Name,
+				entry.Options,
+				entry.Anchor.Name(),
+				entry.Var.Name(),
+			),
+		)
+	}
+	want := []string{
+		"Bad json Bad [] @Bad/Bad",
+		"Count json count [omitzero string] @Count/Count",
+		"Items json items [omitempty] @Items/Items",
+		"Loop json Loop [] @Loop/Loop",
+		"Ratio json ratio [string] @Ratio/Ratio",
+		"Spec json spec [] @Spec/Spec",
+		"Spec xml spec [attr] @Spec/Spec",
+		"Spec.Inner yaml inner [] @Spec/Inner",
+		"Wave json wave [] @Wave/Wave",
+		"hidden json secret [] @hidden/hidden",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("WireEntries() =\n%s", strings.Join(got, "\n"))
+	}
+	if options := NormalizeWireOptions("bson", []string{"z", "a", "a"}, types.Typ[types.Int]);
+		fmt.Sprint(options) != "[a z]" {
+		t.Fatalf("NormalizeWireOptions(bson) = %v", options)
+	}
+}

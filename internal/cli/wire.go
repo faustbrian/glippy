@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"io"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -106,49 +107,57 @@ func runWire(ctx context.Context, arguments []string, stdout, stderr io.Writer) 
 		return report(stderr, configurationErrorExitCode(err), "glippy wire: %v\n", err)
 	}
 	packages, _ := loaded.Lint.RuleOptions["wire-contract-out-of-date"].Strings("packages")
-	// The contract follows the configured build: the first analysis.targets
-	// entry in identity order when there is a matrix, or else the resolved
-	// base selection, never an unconfigured host default of its own.
-	target := config.AnalysisTarget{
-		BuildTags: loaded.Analysis.BuildTags,
-		GOOS: loaded.Analysis.GOOS,
-		GOARCH: loaded.Analysis.GOARCH,
-		CGOEnabled: loaded.Analysis.CGOEnabled,
+	// The contract covers the configured build: every analysis.targets
+	// entry when there is a matrix, or else the resolved base selection,
+	// never an unconfigured host default of its own. A type that several
+	// targets compile is recorded as the first target in identity order
+	// sees it.
+	targets := slices.Clone(loaded.Analysis.Targets)
+	if len(targets) == 0 {
+		targets = []config.AnalysisTarget{
+			{
+				BuildTags: loaded.Analysis.BuildTags,
+				GOOS: loaded.Analysis.GOOS,
+				GOARCH: loaded.Analysis.GOARCH,
+				CGOEnabled: loaded.Analysis.CGOEnabled,
+			},
+		}
 	}
-	if len(loaded.Analysis.Targets) > 0 {
-		target = loaded.Analysis.Targets[0]
-	}
-	environment := packageAnalysisEnvironment(target.CGOEnabled)
-	moduleMode, err := automaticPackageModuleMode(directory, environment)
-	if err != nil {
-		return report(stderr, ExitSourceError, "glippy wire: %v\n", err)
-	}
-	result, err := analysis.LoadPackages(
-		ctx,
-		analysis.PackageLoadOptions{
-			Dir: directory,
-			Patterns: []string{"./..."},
-			Requirement: rules.RequireTypes,
-			BuildTags: target.BuildTags,
-			ModuleMode: moduleMode,
-			Env: environment,
-			GOOS: target.GOOS,
-			GOARCH: target.GOARCH,
-		},
-	)
-	if err != nil {
-		return report(stderr, ExitSourceError, "glippy wire: %v\n", err)
-	}
-	if len(result.Diagnostics) > 0 {
-		return report(
-			stderr,
-			ExitSourceError,
-			"glippy wire: %s: %s\n",
-			result.Diagnostics[0].PackageID,
-			result.Diagnostics[0].Message,
+	collected := make(map[string]wireTypeOutput)
+	for _, target := range targets {
+		environment := packageAnalysisEnvironment(target.CGOEnabled)
+		moduleMode, err := automaticPackageModuleMode(directory, environment)
+		if err != nil {
+			return report(stderr, ExitSourceError, "glippy wire: %v\n", err)
+		}
+		result, err := analysis.LoadPackages(
+			ctx,
+			analysis.PackageLoadOptions{
+				Dir: directory,
+				Patterns: []string{"./..."},
+				Requirement: rules.RequireTypes,
+				BuildTags: target.BuildTags,
+				ModuleMode: moduleMode,
+				Env: environment,
+				GOOS: target.GOOS,
+				GOARCH: target.GOARCH,
+			},
 		)
+		if err != nil {
+			return report(stderr, ExitSourceError, "glippy wire: %v\n", err)
+		}
+		if len(result.Diagnostics) > 0 {
+			return report(
+				stderr,
+				ExitSourceError,
+				"glippy wire: %s: %s\n",
+				result.Diagnostics[0].PackageID,
+				result.Diagnostics[0].Message,
+			)
+		}
+		collectWireTypes(result, packages, collected)
 	}
-	output, err := renderWireContract(result, packages)
+	output, err := renderWireContract(collected)
 	if err != nil {
 		return report(stderr, ExitInternalError, "glippy wire: render: %v\n", err)
 	}
@@ -163,17 +172,22 @@ func runWire(ctx context.Context, arguments []string, stdout, stderr io.Writer) 
 	return ExitSuccess
 }
 
-// renderWireContract renders the wire types of the loaded packages as a
-// contract file, in symbol order.
-func renderWireContract(result analysis.PackageLoadResult, packages []string) ([]byte, error) {
-	document := wireContractDocument{Version: contracts.Version, WireTypes: []wireTypeOutput{}}
-	// The load has no test variants, so each package and type appears once
-	// and test files are not read.
+// collectWireTypes adds the wire types of the loaded packages that are not
+// collected yet.
+func collectWireTypes(
+	result analysis.PackageLoadResult,
+	packages []string,
+	collected map[string]wireTypeOutput,
+) {
+	// The load has no test variants, so test files are not read.
 	for _, pkg := range result.Packages {
 		for _, file := range pkg.Syntax {
 			for _, spec := range
 				rules.WireTypeSpecs(pkg.TypesInfo, file, pkg.PkgPath, packages) {
 				symbol := pkg.PkgPath + "." + spec.Name.Name
+				if _, seen := collected[symbol]; seen {
+					continue
+				}
 				object := pkg.TypesInfo.Defs[spec.Name]
 				structure := object.Type().Underlying().(*types.Struct)
 				fields := make([]wireFieldOutput, 0)
@@ -189,12 +203,18 @@ func renderWireContract(result analysis.PackageLoadResult, packages []string) ([
 						},
 					)
 				}
-				document.WireTypes = append(
-					document.WireTypes,
-					wireTypeOutput{Symbol: symbol, Fields: fields},
-				)
+				collected[symbol] = wireTypeOutput{Symbol: symbol, Fields: fields}
 			}
 		}
+	}
+}
+
+// renderWireContract renders the collected wire types as a contract file,
+// in symbol order.
+func renderWireContract(collected map[string]wireTypeOutput) ([]byte, error) {
+	document := wireContractDocument{Version: contracts.Version, WireTypes: []wireTypeOutput{}}
+	for _, wire := range collected {
+		document.WireTypes = append(document.WireTypes, wire)
 	}
 	sort.Slice(
 		document.WireTypes,
