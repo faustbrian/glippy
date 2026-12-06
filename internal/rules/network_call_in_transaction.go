@@ -51,7 +51,7 @@ func (networkCallInTransactionRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryPerformance, CategoryCorrectness},
 		KnownLimitations: []string{
-			"Transactions are pgx.Tx, *sql.Tx and *sqlx.Tx values; a *pgxpool.Tx is not tracked, since pgxpool.Pool.Begin returns pgx.Tx. One is tracked when it comes from a call that sql-transaction-not-completed also recognizes, followed directly by a returning err != nil guard: a function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx, error); database/sql DB.Begin, DB.BeginTx and Conn.BeginTx; or sqlx Beginx and BeginTxx on DB and Conn. Wrappers returning (*sql.Tx, error) or (*sqlx.Tx, error) are not followed. A named transaction parameter of the function or function literal is tracked too, which covers pgx.BeginFunc callbacks.",
+			"Transactions are pgx.Tx, *sql.Tx and *sqlx.Tx values; a *pgxpool.Tx is not tracked, since pgxpool.Pool.Begin returns pgx.Tx. One is tracked when it comes from a call that sql-transaction-not-completed also recognizes, followed directly by a returning err != nil guard: a function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx, error); database/sql DB.Begin, DB.BeginTx and Conn.BeginTx; or sqlx Beginx and BeginTxx on DB and Conn. Wrappers returning (*sql.Tx, error) or (*sqlx.Tx, error) are not followed. Commit or Rollback through an embedded field, such as tx.Tx.Commit() on an *sqlx.Tx, completes the transaction; a helper that receives tx.Tx is not followed. The transaction lifecycle rules leave sqlx transactions alone. A named transaction parameter of the function or function literal is tracked too, which covers pgx.BeginFunc callbacks.",
 			"Network calls are net/http Get, Head, Post and PostForm; http.Client Do, Get, Head, Post and PostForm, matched on the method's declared receiver so an embedded *http.Client counts; any method named Do or RoundTrip with the signature func(*http.Request) (*http.Response, error), which covers doer interfaces, http.RoundTripper and concrete transports; gRPC ClientConn Invoke and NewStream; generated gRPC client methods recognized by a trailing ...grpc.CallOption parameter; and net.Dial, net.DialTimeout and net.Dialer Dial and DialContext. Calls inside project helpers are not followed, so a helper that makes an HTTP request is not reported at its call site.",
 			"SDK, Redis and message broker clients are not sinks: their calls have no common shape to recognize them by, and broker publishing belongs in the transactional outbox, which messaging/outbox-only covers.",
 			"A deferred Rollback or Commit does not close the transaction, because it runs only when the function returns. A Commit or Rollback, or a helper whose effect summary guarantees completion, closes it on that path; reassigning the transaction variable or taking its address stops tracking it.",
@@ -241,10 +241,29 @@ func collectNetworkTransactionIssues(
 // completesTransaction reports whether a call commits or rolls back the
 // transaction, directly or through a helper whose effect summary guarantees
 // completion.
+// embeddedFieldRoot strips embedded field selections, so tx.Tx.Commit() on
+// an *sqlx.Tx, which embeds *sql.Tx, completes tx.
+func embeddedFieldRoot(info *types.Info, expression ast.Expr) ast.Expr {
+	for {
+		selector, isSelector := ast.Unparen(expression).(*ast.SelectorExpr)
+		if !isSelector {
+			return expression
+		}
+		selection := info.Selections[selector]
+		if selection == nil ||
+			selection.Kind() != types.FieldVal ||
+			!selection.Obj().(*types.Var).Embedded() {
+			return expression
+		}
+		expression = selector.X
+	}
+}
+
 func completesTransaction(ctx *ControlFlowContext, call *ast.CallExpr, object types.Object) bool {
 	if selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr);
 		selector != nil &&
-			directObject(ctx.Info(), selector.X) == object &&
+			directObject(ctx.Info(), embeddedFieldRoot(ctx.Info(), selector.X)) ==
+				object &&
 			(selector.Sel.Name == "Commit" || selector.Sel.Name == "Rollback") {
 		return true
 	}
