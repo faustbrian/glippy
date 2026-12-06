@@ -87,9 +87,13 @@ Each setting maps as follows:
   subdirectory where the rule is on with a list different from the module
   root's is reported as not migrated. Entries that are not decimal codes never match, in
   Staticcheck too, and are dropped with a note.
-- `initialisms` and `dot_import_whitelist` configure ST1003 and
-  ST1001, which Glippy leaves out of scope, so they need no equivalent; the
-  command notes them, and keys Staticcheck ignores.
+- `initialisms` becomes the `initialisms` option of `identifier-naming`
+  (ST1003), and `dot_import_whitelist` becomes the `allowed-imports`
+  option of `dot-import` (ST1001). Both default to Staticcheck's lists, so
+  the output sets them only when the module root changes them, and a
+  subdirectory with a different list where the rule is on is reported as
+  not migrated, as for status codes.
+- Keys Staticcheck ignores are noted and ignored.
 
 The walk skips `testdata`, `vendor`, directories whose name starts with a
 dot or an underscore, and nested modules, as Staticcheck does not lint them
@@ -242,8 +246,8 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | Check | Staticcheck | Glippy | Status | Note |
 | --- | --- | --- | --- | --- |
 | ST1000 | Incorrect or missing package comment | `package-comment` | partial | Generated files are never reported, for a missing or a malformed comment, though a package comment in one still counts for the package. |
-| ST1001 | Dot imports are discouraged |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
-| ST1003 | Poorly chosen identifier |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
+| ST1001 | Dot imports are discouraged | `dot-import` | covered |  |
+| ST1003 | Poorly chosen identifier | `identifier-naming` | covered |  |
 | ST1005 | Incorrectly formatted error string |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
 | ST1006 | Poorly chosen receiver name |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
 | ST1008 | A function's error value should be its last return value | `error-not-last-result` | covered |  |
@@ -285,4 +289,4 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 ## Summary
 
-Of 161 checks, 107 are covered, 33 partially covered, 0 gaps and 21 out of scope.
+Of 161 checks, 109 are covered, 33 partially covered, 0 gaps and 19 out of scope.

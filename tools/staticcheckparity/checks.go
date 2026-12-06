@@ -392,16 +392,8 @@ var checks = []Check{
 		Rules: []string{"package-comment"},
 		Note: "Generated files are never reported, for a missing or a malformed comment, though a package comment in one still counts for the package.",
 	},
-	{
-		ID: "ST1001",
-		Status: OutOfScope,
-		Note: "Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out.",
-	},
-	{
-		ID: "ST1003",
-		Status: OutOfScope,
-		Note: "Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out.",
-	},
+	{ID: "ST1001", Status: Covered, Rules: []string{"dot-import"}},
+	{ID: "ST1003", Status: Covered, Rules: []string{"identifier-naming"}},
 	{
 		ID: "ST1005",
 		Status: OutOfScope,

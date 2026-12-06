@@ -595,6 +595,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA9009 | `invalid-directive`, key `ineffectual-directive` | correctness | covered, see [record](research/ineffectual-directive-admission-2026-12-05.md) |
 | ST1000 | `package-comment` | restriction | admitted, see [record](research/package-comment-rule-admission-2026-12-06.md) |
 | ST1019 | `duplicate-import` | restriction | admitted, see [record](research/duplicate-import-rule-admission-2026-12-06.md) |
+| ST1001 | `dot-import` | restriction | admitted, see [record](research/dot-import-rule-admission-2026-12-06.md) |
+| ST1003 | `identifier-naming` | restriction | admitted, see [record](research/identifier-naming-rule-admission-2026-12-06.md) |
 
 ## Scaling And Stability Queue
 
