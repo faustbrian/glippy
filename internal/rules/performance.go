@@ -281,7 +281,7 @@ func (stringRangeRuneConversionRule) Metadata() Metadata {
 	return Metadata{
 		ID: "string-range-rune-conversion",
 		Summary: "detects rune-slice conversions used only to range over a string",
-		Documentation: "Ranging directly over a string produces the same decoded rune values as ranging over []rune(string) without allocating a rune slice. The byte index differs from the rune-slice index, so the conversion is reported only when the index is absent or discarded. It covers Staticcheck's S1029 and SA6003: the conversion may be written in the range clause, from a value whose type parameter allows only strings, or stored by := in a local variable that nothing else reads or writes.",
+		Documentation: "Ranging directly over a string produces the same decoded rune values as ranging over []rune(string) without allocating a rune slice. The byte index differs from the rune-slice index, so the conversion is reported only when the index is absent or discarded. It covers Staticcheck's S1029 and SA6003: the conversion may be written in the range clause, from a value whose type parameter allows only strings, or stored by := or var in a local variable that nothing else reads or writes. A range with neither key nor value over the converted slice is reported too, since it iterates once per rune just like the string.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPerformance},
 		MinimumGoVersion: "1.25",
@@ -289,7 +289,7 @@ func (stringRangeRuneConversionRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeRangeStmt},
 		Categories: []Category{CategoryPerformance},
 		KnownLimitations: []string{
-			"The rule requires a conversion from a string-like value to a rune slice in the range clause, or in the := definition of a local variable whose only other use is that range clause; a var declaration or a package-level variable is not followed.",
+			"The rule requires a conversion from a string-like value to a rune slice in the range clause, or in the := or var definition of a local variable whose only other use is that range clause; a package-level variable is not followed.",
 			"For a type parameter, every term its constraint names must be a string type, or a rune slice type for the conversion target.",
 			"Ranges using a nonblank index are excluded because direct string iteration reports byte offsets instead of rune indexes.",
 			"No automatic fix is offered until delimiter-comment ownership is proven for this transformation.",
@@ -356,7 +356,8 @@ func rangeOnlyRuneConversion(ctx *TypesContext, identifier *ast.Ident) *ast.Call
 	variable, _ := info.Uses[identifier].(*types.Var)
 	if variable == nil ||
 		variable.Pkg() != ctx.Package() ||
-		variable.Parent() == ctx.Package().Scope() {
+		variable.Parent() == ctx.Package().Scope() ||
+		!everyTypeTerm(variable.Type(), isRuneSlice) {
 		return nil
 	}
 	var definition *ast.CallExpr
@@ -385,25 +386,35 @@ func rangeOnlyRuneConversion(ctx *TypesContext, identifier *ast.Ident) *ast.Call
 	return definition
 }
 
-// variableDefinition returns the single value a := statement defining name
-// assigns to it, or nil when name is defined any other way.
+// variableDefinition returns the single value a := statement or var
+// declaration defining name assigns to it, or nil when name is defined any
+// other way.
 func variableDefinition(file *ast.File, name *ast.Ident) *ast.CallExpr {
 	var definition *ast.CallExpr
+	pick := func(names []ast.Expr, values []ast.Expr) {
+		if len(names) != len(values) {
+			return
+		}
+		for index, target := range names {
+			if target == name {
+				definition, _ = ast.Unparen(values[index]).(*ast.CallExpr)
+			}
+		}
+	}
 	ast.Inspect(
 		file,
 		func(node ast.Node) bool {
-			assignment, _ := node.(*ast.AssignStmt)
-			if assignment == nil ||
-				assignment.Tok != token.DEFINE ||
-				len(assignment.Lhs) != len(assignment.Rhs) {
-				return definition == nil
-			}
-			for index, target := range assignment.Lhs {
-				if target == name {
-					definition, _ = ast.Unparen(
-						assignment.Rhs[index],
-					).(*ast.CallExpr)
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				if node.Tok == token.DEFINE {
+					pick(node.Lhs, node.Rhs)
 				}
+			case *ast.ValueSpec:
+				names := make([]ast.Expr, len(node.Names))
+				for index, identifier := range node.Names {
+					names[index] = identifier
+				}
+				pick(names, node.Values)
 			}
 			return definition == nil
 		},

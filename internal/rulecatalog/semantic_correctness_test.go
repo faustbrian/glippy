@@ -908,6 +908,92 @@ func (t T) Other() {
 	}
 	t.Value()
 }
+
+func (t T) String() string {
+	return "{" + t.String() + "}"
+}
+
+func conditioned(x int) int {
+	if conditioned(x) > 0 {
+		println(x)
+	}
+	return 0
+}
+
+func fatalf(format string) {
+	println(format)
+	os.Exit(1)
+}
+
+func retry(n int) {
+	if n > 5 {
+		fatalf("gave up")
+	}
+	println(n)
+	retry(n + 1)
+}
+
+func shortCircuit(x int) bool {
+	return x > 10 && shortCircuit(x+1)
+}
+
+func deferred() {
+	defer deferred()
+}
+
+func branchOnly(x int) int {
+	if x > 0 {
+		return branchOnly(x - 1)
+	}
+	return 0
+}
+
+func switched(x int) int {
+	switch x {
+	case 0:
+		return 0
+	}
+	return switched(x - 1)
+}
+
+func loopReturn(values []int) int {
+	for _, value := range values {
+		if value > 0 {
+			return value
+		}
+	}
+	return loopReturn(values)
+}
+
+func loopBreak(values []int) int {
+	for _, value := range values {
+		if value > 0 {
+			break
+		}
+	}
+	return loopBreak(values)
+}
+
+func counted(n int) {
+	for i := 0; i < n; i++ {
+		println(i)
+	}
+	counted(n)
+}
+
+func typed(v any) {
+	switch v.(type) {
+	case int:
+		return
+	}
+	typed(v)
+}
+
+func argument(x int) int {
+	return add(argument(x), 1)
+}
+
+func add(a, b int) int { return a + b }
 `
 	result := runSemanticCorrectnessRules(t, input, []string{"infinite-recursion"})
 	want := []string{
@@ -916,7 +1002,15 @@ func (t T) Other() {
 		"assigned(x)",
 		"t.Value()",
 		"x.Fresh()",
+		"looped(n)",
+		"selected(c)",
 		"literal()",
+		"t.String()",
+		"conditioned(x)",
+		"deferred()",
+		"loopBreak(values)",
+		"counted(n)",
+		"argument(x)",
 	}
 	got := make([]string, 0)
 	for _, file := range result.Files {

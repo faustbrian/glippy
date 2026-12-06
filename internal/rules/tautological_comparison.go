@@ -29,7 +29,7 @@ func (tautologicalComparisonRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only comparisons between a constant and an expression built from len, cap, copy, integer conversions, bitwise AND with a constant mask, or remainder by a constant are evaluated; ranges are not tracked through variables or control flow.",
-			"Comparisons decided by the operand's own integer type, such as an unsigned value below zero, are left to impossible-comparison; constants whose defining syntax depends on the target architecture, such as math.MaxInt, are not reported, and constants without available defining syntax, such as imported constants, are treated conservatively.",
+			"Comparisons decided by the operand's own integer type, such as an unsigned value below zero, are left to impossible-comparison; constants whose defining syntax depends on the target architecture, such as math.MaxInt, are not reported, and constants without available defining syntax, such as imported constants, are treated conservatively, except package math's sized limits from MaxInt8 to MaxUint64, which have one value on every target.",
 			"No fix is offered because the intended bound is a program decision.",
 		},
 		Examples: []Example{

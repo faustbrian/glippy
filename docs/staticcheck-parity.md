@@ -143,7 +143,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA3001 | Assigning to b.N in benchmarks distorts the results | `benchmark-n-assignment` | covered |  |
 | SA4000 | Binary operator has identical expressions on both sides | `identical-operands` | partial | Reports all of Staticcheck's test cases. Intended: operands containing a call other than a conversion or a pure builtin, or a channel receive, can differ between evaluations, and complex operands and type parameters that admit a float can be NaN, so they are left out to stay sound. |
 | SA4001 | &*x gets simplified to x, it does not copy x | `ineffective-copy` | covered |  |
-| SA4003 | Comparing unsigned values against negative values is pointless | `impossible-comparison` | partial | Reports 31 of Staticcheck's 37 test cases. Intended: x >= max and x <= min can be true, so they are not reported as constant results, and int and uint stay unbounded because math.MaxInt64 and math.MaxUint64 bound them only on 64-bit targets. |
+| SA4003 | Comparing unsigned values against negative values is pointless | `impossible-comparison` | partial | Reports 33 of Staticcheck's 37 test cases. Intended: x >= max and x <= min can be true, so they are not reported as constant results. |
 | SA4004 | The loop exits unconditionally after one iteration | `single-iteration-loop` | partial | Reports all of Staticcheck's test cases. Intended: a type parameter is read as every term its constraint names, which can only widen its type set, so a loop over some intersecting constraints is left out rather than reported unsoundly. |
 | SA4005 | Field assignment that will never be observed. Did you mean to use a pointer receiver? | `ineffective-value-receiver-assignment` | covered |  |
 | SA4006 | A value assigned to a variable is never read before being overwritten. Forgotten error check or dead code? | `ineffective-assignment`, `overwritten-error` | covered | Also reports an initial pointer value, such as current := &state{}, that a loop replaces before any read; Staticcheck v0.8.2 does not report it, as a minimal module reproduces. |
@@ -151,7 +151,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4009 | A function argument is overwritten before its first use | `overwritten-parameter` | covered |  |
 | SA4010 | The result of append will never be observed anywhere | `ignored-append-result`, `ineffective-assignment` | partial | Intended: ineffective-assignment reports the last append result that is never read, also where Staticcheck treats it as observable through a shared backing array, because the stored value itself is dead. An append whose result only feeds another unread append, as in s = append(s, 1); s = append(s, 1), is reported once, on the last one. |
 | SA4011 | Break statement with no effect. Did you mean to break out of an outer loop? | `ineffective-break` | covered |  |
-| SA4012 | Comparing a value against NaN even though no value is equal to NaN | `nan-comparison` | covered | A NaN held in a variable is followed only for a local whose single definition is math.NaN() and that is never changed. |
+| SA4012 | Comparing a value against NaN even though no value is equal to NaN | `nan-comparison` | partial | A NaN held in a variable is followed only for a local whose single definition is math.NaN() and that is never written again anywhere, so a local reassigned after the comparison is left out. |
 | SA4013 | Negating a boolean twice (!!b) is the same as writing b. This is either redundant, or a typo. | `double-negation` | covered |  |
 | SA4014 | An if/else if chain has repeated conditions and no side-effects; if the condition didn't match the first time, it won't match the second time, either | `duplicate-condition` | covered |  |
 | SA4015 | Calling functions like math.Ceil on floats converted from integers doesn't do anything useful | `pointless-integer-rounding` | covered |  |
@@ -161,7 +161,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4019 | Multiple, identical build constraints in the same file | `duplicate-build-constraint` | covered |  |
 | SA4020 | Unreachable case clause in a type switch | `unreachable-type-case` | covered |  |
 | SA4021 | 'x = append(y)' is equivalent to 'x = y' | `append-no-values` | covered |  |
-| SA4022 | Comparing the address of a variable against nil | `nilness` | partial | Intended: nilness reports an address compared with nil wherever the comparison decides a branch. A comparison whose result is never used, as in Staticcheck's test cases, is dropped from SSA and has no effect on the program. |
+| SA4022 | Comparing the address of a variable against nil | `nilness` | partial | Intended: nilness reports only comparisons that decide a branch. A comparison whose result is never used, as in Staticcheck's test cases, is dropped from SSA and has no effect on the program. |
 | SA4023 | Impossible comparison of interface value with untyped nil | `impossible-interface-nil-comparison` | partial | Reports only an interface conversion compared with nil directly. Following typed nil values returned through functions needs a cross-function summary of returned interface values, which glippy does not have yet. |
 | SA4024 | Checking for impossible return value from a builtin function | `tautological-comparison` | covered |  |
 | SA4025 | Integer division of literals that results in zero | `literal-division-truncates-to-zero`, `integer-division-before-conversion` | covered | integer-division-before-conversion also reports a non-constant integer division converted to a floating-point type, such as float64(index/2); Staticcheck reports only constant divisions that truncate. |
@@ -178,7 +178,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA5003 | Defers in infinite loops will never execute | `defer-in-infinite-loop` | covered |  |
 | SA5004 | 'for { select { ...' with an empty default branch spins | `busy-select-loop` | covered |  |
 | SA5005 | The finalizer references the finalized object, preventing garbage collection | `finalizer-captures-object` | covered |  |
-| SA5007 | Infinite recursive call | `infinite-recursion` | covered | Reports a self-call in a top-level statement that no earlier statement can skip; a self-call nested in a branch is not followed. |
+| SA5007 | Infinite recursive call | `infinite-recursion` | covered | Also reports a deferred self-call, which recurses again each time the function returns. |
 | SA5008 | Invalid struct tag | `invalid-struct-tag` | partial | Reports the go vet structtag checks only. Staticcheck's checks of encoding/json and encoding/xml tag options, such as duplicate or unknown options, are not implemented yet. |
 | SA5009 | Invalid Printf call | `printf-arguments` | covered |  |
 | SA5010 | Impossible type assertion | `impossible-type-assertion` | covered |  |
@@ -186,7 +186,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA6000 | Using regexp.Match or related in a loop, should use regexp.Compile | `regexp-compile-in-loop` | covered |  |
 | SA6001 | Missing an optimization opportunity when indexing maps by byte slices | `map-key-conversion-not-inlined` | partial | Reports all of Staticcheck's test cases. Intended: a type parameter constrained by both comparable and ~string \| []byte has no byte slice in its type set, so there is no conversion to report. |
 | SA6002 | Storing non-pointer values in sync.Pool allocates memory | `sync-pool-non-pointer` | covered |  |
-| SA6003 | Converting a string to a slice of runes before ranging over it | `string-range-rune-conversion` | covered | A rune slice built first is followed only when := stores it in a local variable that nothing else reads or writes. |
+| SA6003 | Converting a string to a slice of runes before ranging over it | `string-range-rune-conversion` | covered | Also reports a range with neither key nor value over a rune slice, which iterates once per rune just like the string. |
 | SA6005 | Inefficient string comparison with strings.ToLower or strings.ToUpper | `inefficient-string-comparison` | covered |  |
 | SA6006 | Using io.WriteString to write []byte | `inefficient-io-string-write` | covered |  |
 | SA9001 | Defers in range loops may not run when you expect them to | `defer-in-loop` | covered | Reports a defer in any finite loop, where it accumulates until the function returns; Staticcheck reports only a range over a channel the loop never leaves. |
@@ -227,7 +227,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | S1024 | Replace x.Sub(time.Now()) with time.Until(x) | `time-until` | covered |  |
 | S1025 | Don't use fmt.Sprintf("%s", x) unnecessarily | `unnecessary-sprintf`, `sprintf-of-stringer` | partial | Reports all of Staticcheck's test cases. Intended: a spread argument list cannot be proven to hold one string, a rune slice formats differently from its string, and generated files are skipped, so those are left out rather than risk a wrong rewrite. |
 | S1028 | Simplify error construction with fmt.Errorf | `errors-new-sprintf` | covered |  |
-| S1029 | Range over the string directly | `string-range-rune-conversion` | covered | A rune slice built first is followed only when := stores it in a local variable that nothing else reads or writes. |
+| S1029 | Range over the string directly | `string-range-rune-conversion` | covered | Also reports a range with neither key nor value over a rune slice, which iterates once per rune just like the string. |
 | S1030 | Use bytes.Buffer.String or bytes.Buffer.Bytes | `buffer-string-conversion` | covered |  |
 | S1031 | Omit redundant nil check around loop | `redundant-range-guard` | covered |  |
 | S1032 | Use sort.Ints(x), sort.Float64s(x), and sort.Strings(x) | `sort-wrapper-call` | covered |  |
@@ -288,4 +288,4 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 ## Summary
 
-Of 161 checks, 110 are covered, 28 partially covered, 0 gaps and 23 out of scope.
+Of 161 checks, 109 are covered, 29 partially covered, 0 gaps and 23 out of scope.

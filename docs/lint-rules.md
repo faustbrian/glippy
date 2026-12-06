@@ -8684,7 +8684,14 @@ None.
 
 - Constants whose package syntax depends on architecture-sized int, uint, or uintptr values are
   excluded because source selection may target an architecture different from the running Glippy
-  binary; constants without available defining syntax remain conservative.
+  binary; constants without available defining syntax remain conservative, except package math's
+  sized limits from MaxInt8 to MaxUint64, which have one value on every target, and math.MaxInt,
+  math.MinInt and math.MaxUint compared with an int or a uint, which are that type's limit on every
+  target.
+- int, uint and uintptr use their 64-bit extremes: on a 32-bit target a comparison with a 64-bit
+  bound does not compile, so wherever it compiles the result is the same.
+- For a type parameter the extremes span every term its constraint names, which can only widen the
+  real type set; a term that is not an integer leaves the comparison unreported.
 - Architecture-sensitive type provenance uses a fixed per-comparison work budget; comparisons whose
   proof exceeds it are conservatively left unreported.
 - The rule reports only comparisons with a compile-time integer constant and does not infer ranges
@@ -9644,15 +9651,17 @@ strings.EqualFold(left, right)
 
 detects functions that call themselves before any way out
 
-A function that calls itself in a top-level statement, with no earlier statement that can return,
-branch, loop or stop the program, has no terminating path. Every invocation recurses until stack
-exhaustion without producing a result. Staticcheck reports the same defect as SA5007.
+A function that calls itself on every path before it can return, branch, loop or stop has no
+terminating path. Every invocation recurses until stack exhaustion without producing a result. This
+rule reports such a self-call in a top-level statement of a function declaration, including one
+inside an expression such as return "{" + s.String() + "}". Staticcheck reports the same defect as
+SA5007.
 
 - Default severity: `warn`
 - Presets: `correctness`
 - Minimum Go: `1.25`
-- Analysis tier: types
-- Node interests: `func-decl`
+- Analysis tier: control flow
+- Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -9670,12 +9679,15 @@ None.
 
 ### Known limitations
 
-- Only a self-call in a top-level statement of a function declaration is reported, as a statement,
-  an assignment or a single return value. A self-call nested in a branch, or in a method called
-  through an interface, is not followed.
-- Any earlier return, branch statement, loop or select, or call to panic, os.Exit, runtime.Goexit, a
-  log Fatal or Panic function, or a testing method that stops the test, ends the search. A call to
-  another helper that always stops the program is assumed to return.
+- The self-call must be evaluated unconditionally by a top-level statement of a function
+  declaration: in an expression, an assignment, a declaration, a return value, a deferred call, or
+  the init, condition or tag of an if, switch or for statement. A self-call in a branch, loop or
+  select body, after && or ||, in a go statement, in a function literal, or through an interface
+  method is not reported.
+- An earlier return or goto, anywhere in the statement or in an earlier one, ends the search, as
+  does any call that the shared no-return analysis cannot prove returns, such as panic, os.Exit or a
+  helper that always exits, even inside a branch or loop. A loop that may never end does not: a
+  function stuck in it does not terminate either.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Preserve the intended behavior
@@ -21209,7 +21221,9 @@ Ranging directly over a string produces the same decoded rune values as ranging 
 without allocating a rune slice. The byte index differs from the rune-slice index, so the conversion
 is reported only when the index is absent or discarded. It covers Staticcheck's S1029 and SA6003:
 the conversion may be written in the range clause, from a value whose type parameter allows only
-strings, or stored by := in a local variable that nothing else reads or writes.
+strings, or stored by := or var in a local variable that nothing else reads or writes. A range with
+neither key nor value over the converted slice is reported too, since it iterates once per rune just
+like the string.
 
 - Default severity: `warn`
 - Presets: `performance`
@@ -21234,8 +21248,8 @@ None.
 ### Known limitations
 
 - The rule requires a conversion from a string-like value to a rune slice in the range clause, or in
-  the := definition of a local variable whose only other use is that range clause; a var declaration
-  or a package-level variable is not followed.
+  the := or var definition of a local variable whose only other use is that range clause; a
+  package-level variable is not followed.
 - For a type parameter, every term its constraint names must be a string type, or a rune slice type
   for the conversion target.
 - Ranges using a nonblank index are excluded because direct string iteration reports byte offsets
@@ -21818,7 +21832,8 @@ None.
 - Comparisons decided by the operand's own integer type, such as an unsigned value below zero, are
   left to impossible-comparison; constants whose defining syntax depends on the target architecture,
   such as math.MaxInt, are not reported, and constants without available defining syntax, such as
-  imported constants, are treated conservatively.
+  imported constants, are treated conservatively, except package math's sized limits from MaxInt8 to
+  MaxUint64, which have one value on every target.
 - No fix is offered because the intended bound is a program decision.
 
 ### Example: Compare a length with a reachable bound

@@ -32,7 +32,9 @@ func (impossibleComparisonRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeBinaryExpr},
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
-			"Constants whose package syntax depends on architecture-sized int, uint, or uintptr values are excluded because source selection may target an architecture different from the running Glippy binary; constants without available defining syntax remain conservative.",
+			"Constants whose package syntax depends on architecture-sized int, uint, or uintptr values are excluded because source selection may target an architecture different from the running Glippy binary; constants without available defining syntax remain conservative, except package math's sized limits from MaxInt8 to MaxUint64, which have one value on every target, and math.MaxInt, math.MinInt and math.MaxUint compared with an int or a uint, which are that type's limit on every target.",
+			"int, uint and uintptr use their 64-bit extremes: on a 32-bit target a comparison with a 64-bit bound does not compile, so wherever it compiles the result is the same.",
+			"For a type parameter the extremes span every term its constraint names, which can only widen the real type set; a term that is not an integer leaves the comparison unreported.",
 			"Architecture-sensitive type provenance uses a fixed per-comparison work budget; comparisons whose proof exceeds it are conservatively left unreported.",
 			"The rule reports only comparisons with a compile-time integer constant and does not infer ranges from preceding control flow.",
 		},
@@ -57,9 +59,6 @@ func (impossibleComparisonRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 		comparison.Op != token.GEQ {
 		return nil, nil
 	}
-	if constantMayBeArchitectureSized(ctx, comparison) {
-		return nil, nil
-	}
 	variable, value, operator, found := normalizedIntegerConstantComparison(
 		ctx.Info(),
 		comparison,
@@ -67,7 +66,18 @@ func (impossibleComparisonRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	if !found {
 		return nil, nil
 	}
-	minimum, maximum, found := integerTypeExtremes(ctx.Info().TypeOf(variable))
+	minimum, maximum, found := architectureLimitExtremes(
+		ctx.Info(),
+		comparison,
+		variable,
+		value,
+	)
+	if !found {
+		if constantMayBeArchitectureSized(ctx, comparison) {
+			return nil, nil
+		}
+		minimum, maximum, found = integerTypeExtremes(ctx.Info().TypeOf(variable))
+	}
 	if !found {
 		return nil, nil
 	}
@@ -867,8 +877,48 @@ func fixedWidthMathConstant(constant *types.Const) bool {
 	}
 }
 
+// architectureLimitExtremes handles a comparison of an int with math.MaxInt
+// or math.MinInt, or of a uint with math.MaxUint. Those constants are the
+// type's limit on every target, so the comparison's constant side is itself
+// the extreme, whatever its value on the running architecture.
+func architectureLimitExtremes(
+	info *types.Info,
+	comparison *ast.BinaryExpr,
+	variable ast.Expr,
+	value constant.Value,
+) (constant.Value, constant.Value, bool) {
+	limit := comparison.X
+	if variable == comparison.X {
+		limit = comparison.Y
+	}
+	selector, _ := ast.Unparen(limit).(*ast.SelectorExpr)
+	if selector == nil {
+		return nil, nil, false
+	}
+	limitConstant, _ := info.ObjectOf(selector.Sel).(*types.Const)
+	if limitConstant == nil ||
+		limitConstant.Pkg() == nil ||
+		limitConstant.Pkg().Path() != "math" {
+		return nil, nil, false
+	}
+	basic, _ := types.Unalias(info.TypeOf(variable)).Underlying().(*types.Basic)
+	if basic == nil {
+		return nil, nil, false
+	}
+	switch {
+	case basic.Kind() == types.Int && limitConstant.Name() == "MaxInt":
+		return nil, value, true
+	case basic.Kind() == types.Int && limitConstant.Name() == "MinInt":
+		return value, nil, true
+	case basic.Kind() == types.Uint && limitConstant.Name() == "MaxUint":
+		return constant.MakeUint64(0), value, true
+	default:
+		return nil, nil, false
+	}
+}
+
 // integerTypeExtremes returns the smallest and largest value of an integer
-// type, with a nil maximum when it depends on the architecture. For a type
+// type, using the 64-bit extremes for int, uint and uintptr. For a type
 // parameter it spans every term its constraint names, which can only widen
 // the range of its real type set, so a comparison constant over that range
 // is constant for every instantiation.
@@ -887,7 +937,6 @@ func typeParameterExtremes(parameter *types.TypeParam) (constant.Value, constant
 	// least one term, so terms is never empty here.
 	terms := constraintTerms(parameter.Constraint().Underlying().(*types.Interface))
 	var minimum, maximum constant.Value
-	unbounded := false
 	for index, term := range terms {
 		termMinimum, termMaximum, found := basicIntegerExtremes(term)
 		if !found {
@@ -896,16 +945,9 @@ func typeParameterExtremes(parameter *types.TypeParam) (constant.Value, constant
 		if index == 0 || constant.Compare(termMinimum, token.LSS, minimum) {
 			minimum = termMinimum
 		}
-		if termMaximum == nil {
-			unbounded = true
-			continue
-		}
-		if maximum == nil || constant.Compare(termMaximum, token.GTR, maximum) {
+		if index == 0 || constant.Compare(termMaximum, token.GTR, maximum) {
 			maximum = termMaximum
 		}
-	}
-	if unbounded {
-		maximum = nil
 	}
 	return minimum, maximum, true
 }
@@ -916,8 +958,12 @@ func basicIntegerExtremes(type_ types.Type) (constant.Value, constant.Value, boo
 		return nil, nil, false
 	}
 	switch basic.Kind() {
+	case types.Int:
+		// On a 32-bit target a 64-bit bound does not compile, so wherever
+		// the comparison compiles, the 64-bit extremes decide it.
+		return constant.MakeInt64(math.MinInt64), constant.MakeInt64(math.MaxInt64), true
 	case types.Uint, types.Uintptr:
-		return constant.MakeUint64(0), nil, true
+		return constant.MakeUint64(0), constant.MakeUint64(math.MaxUint64), true
 	case types.Uint8:
 		return constant.MakeUint64(0), constant.MakeUint64(math.MaxUint8), true
 	case types.Uint16:

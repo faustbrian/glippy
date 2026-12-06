@@ -745,9 +745,12 @@ func TestImpossibleComparisonReportsSizedMathLimits(t *testing.T) {
 
 	input := `package sample
 
-import "math"
+import (
+	"math"
+	"strconv"
+)
 
-func limits(u8 uint8, u16 uint16, i8 int8, i16 int16, i int, u uint) []bool {
+func limits(u8 uint8, u16 uint16, i8 int8, i16 int16, i int, u uint, p uintptr) []bool {
 	return []bool{
 		u8 > math.MaxUint8,
 		u8 <= math.MaxUint8,
@@ -762,6 +765,13 @@ func limits(u8 uint8, u16 uint16, i8 int8, i16 int16, i int, u uint) []bool {
 		i > math.MaxInt32,
 		i > math.MaxInt,
 		u > math.MaxUint,
+		i <= math.MaxInt,
+		i < math.MinInt,
+		i > math.MaxInt64,
+		u > math.MaxUint64,
+		p > math.MaxUint,
+		i >= math.MaxInt,
+		i > strconv.IntSize,
 	}
 }
 `
@@ -773,6 +783,12 @@ func limits(u8 uint8, u16 uint16, i8 int8, i16 int16, i int, u uint) []bool {
 		"i16 > math.MaxInt16",
 		"i8 < math.MinInt8",
 		"i8 >= math.MinInt8",
+		"i > math.MaxInt",
+		"u > math.MaxUint",
+		"i <= math.MaxInt",
+		"i < math.MinInt",
+		"i > math.MaxInt64",
+		"u > math.MaxUint64",
 	}
 	if got := impossibleComparisonTexts(t, input); !reflect.DeepEqual(got, want) {
 		t.Fatalf("sized math limits = %q, want %q", got, want)

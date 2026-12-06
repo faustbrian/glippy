@@ -823,6 +823,15 @@ func mixed[T ~string | ~[]rune](x T) {
 	}
 }
 
+func tupled(s string) {
+	h, _ := runesAndCount(s)
+	for _, r := range h {
+		println(r)
+	}
+}
+
+func runesAndCount(s string) ([]rune, int) { return []rune(s), len(s) }
+
 var global = []rune("g")
 
 func packageLevel() {
@@ -836,7 +845,7 @@ func packageLevel() {
 		input,
 		map[string]rules.Severity{"string-range-rune-conversion": rules.SeverityWarn},
 	)
-	want := []string{"x", "a", "c", "[]rune(s)", "[]rune(x)", "T2(x)"}
+	want := []string{"x", "a", "c", "e", "[]rune(s)", "[]rune(x)", "T2(x)"}
 	got := make([]string, 0)
 	for _, file := range result.Files {
 		for _, diagnostic := range file.Diagnostics {

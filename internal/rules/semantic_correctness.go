@@ -628,6 +628,7 @@ func nanOperand(ctx *TypesContext, expression ast.Expr) bool {
 	}
 	variable, _ := info.Uses[identifier].(*types.Var)
 	if variable == nil ||
+		!isFloatType(variable.Type()) ||
 		variable.Pkg() != ctx.Package() ||
 		variable.Parent() == nil ||
 		variable.Parent() == ctx.Package().Scope() {
@@ -1178,34 +1179,41 @@ func deferredCloseReceiverObject(info *types.Info, call *ast.CallExpr) types.Obj
 }
 
 func (infiniteRecursionRule) Metadata() Metadata {
-	metadata := semanticMetadata(
-		"infinite-recursion",
-		"detects functions that call themselves before any way out",
-		"A function that calls itself in a top-level statement, with no earlier statement that can return, branch, loop or stop the program, has no terminating path. Every invocation recurses until stack exhaustion without producing a result. Staticcheck reports the same defect as SA5007.",
-		PresetCorrectness,
-		NodeFuncDecl,
-		"func recurse(value int) int { return recurse(value) }",
-		"func recurse(value int) int { if value == 0 { return 0 }; return recurse(value - 1) }",
-	)
-	metadata.KnownLimitations = []string{
-		"Only a self-call in a top-level statement of a function declaration is reported, as a statement, an assignment or a single return value. A self-call nested in a branch, or in a method called through an interface, is not followed.",
-		"Any earlier return, branch statement, loop or select, or call to panic, os.Exit, runtime.Goexit, a log Fatal or Panic function, or a testing method that stops the test, ends the search. A call to another helper that always stops the program is assumed to return.",
-		"Generated files and packages with type errors are excluded.",
+	return Metadata{
+		ID: "infinite-recursion",
+		Summary: "detects functions that call themselves before any way out",
+		Documentation: "A function that calls itself on every path before it can return, branch, loop or stop has no terminating path. Every invocation recurses until stack exhaustion without producing a result. This rule reports such a self-call in a top-level statement of a function declaration, including one inside an expression such as return \"{\" + s.String() + \"}\". Staticcheck reports the same defect as SA5007.",
+		DefaultSeverity: SeverityWarn,
+		Presets: []Preset{PresetCorrectness},
+		MinimumGoVersion: "1.25",
+		Requirement: RequireControlFlow,
+		Categories: []Category{CategoryCorrectness},
+		KnownLimitations: []string{
+			"The self-call must be evaluated unconditionally by a top-level statement of a function declaration: in an expression, an assignment, a declaration, a return value, a deferred call, or the init, condition or tag of an if, switch or for statement. A self-call in a branch, loop or select body, after && or ||, in a go statement, in a function literal, or through an interface method is not reported.",
+			"An earlier return or goto, anywhere in the statement or in an earlier one, ends the search, as does any call that the shared no-return analysis cannot prove returns, such as panic, os.Exit or a helper that always exits, even inside a branch or loop. A loop that may never end does not: a function stuck in it does not terminate either.",
+			"Generated files and packages with type errors are excluded.",
+		},
+		Examples: []Example{
+			{
+				Title: "Preserve the intended behavior",
+				Incorrect: "func recurse(value int) int { return recurse(value) }",
+				Correct: "func recurse(value int) int { if value == 0 { return 0 }; return recurse(value - 1) }",
+			},
+		},
 	}
-	return metadata
 }
 
-func (infiniteRecursionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	function, ok := node.(*ast.FuncDecl)
-	if !ok || ctx == nil || ctx.Info() == nil {
+func (infiniteRecursionRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding, error) {
+	if ctx == nil || ctx.Body() == nil || ctx.Info() == nil {
 		return nil, fmt.Errorf(
-			"infinite-recursion requires a function and type information",
+			"infinite-recursion requires a complete control-flow context",
 		)
 	}
-	if function.Body == nil {
+	function, declared := ctx.Function().(*ast.FuncDecl)
+	if !declared {
 		return nil, nil
 	}
-	call := unconditionalRecursiveCall(ctx.Info(), function)
+	call := unconditionalRecursiveCall(ctx, function)
 	if call == nil {
 		return nil, nil
 	}
@@ -1223,72 +1231,107 @@ func (infiniteRecursionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	}, nil
 }
 
-// unconditionalRecursiveCall returns the first top-level statement of
-// function that calls function itself, when no earlier top-level statement
-// can leave the function or loop: none returns, branches, loops, selects or
-// calls panic, os.Exit or another known terminating function.
-func unconditionalRecursiveCall(info *types.Info, function *ast.FuncDecl) *ast.CallExpr {
-	self := info.Defs[function.Name]
-	for _, statement := range function.Body.List {
-		call := soleRecursiveCall(statement)
-		if call != nil && calledFunctionObject(info, call) == self {
-			return call
-		}
-		if statementMayLeave(info, statement) {
-			return nil
+// unconditionalRecursiveCall returns the first self-call that a top-level
+// statement of function evaluates unconditionally, when nothing before it
+// can leave the function or stop the program.
+func unconditionalRecursiveCall(ctx *ControlFlowContext, function *ast.FuncDecl) *ast.CallExpr {
+	search := recursionSearch{ctx: ctx, self: ctx.Info().Defs[function.Name]}
+	for _, statement := range ctx.Body().List {
+		search.visit(statement, false)
+		if search.found != nil || search.leaves {
+			return search.found
 		}
 	}
 	return nil
 }
 
-// statementMayLeave reports whether statement may end the function or stop
-// control from reaching the next statement, ignoring function literals.
-func statementMayLeave(info *types.Info, statement ast.Stmt) bool {
-	leaves := false
-	ast.Inspect(
-		statement,
-		func(node ast.Node) bool {
-			if leaves {
-				return false
-			}
-			switch node := node.(type) {
-			case *ast.FuncLit:
-				return false
-			case *ast.ReturnStmt,
-				*ast.BranchStmt,
-				*ast.ForStmt,
-				*ast.RangeStmt,
-				*ast.SelectStmt:
-				leaves = true
-			case *ast.CallExpr:
-				leaves = terminatingCall(info, node)
-			}
-			return !leaves
-		},
-	)
-	return leaves
+// recursionSearch walks statements in evaluation order. conditional marks
+// code that may not run, such as a branch body: a self-call there does not
+// count, but a way out there still ends the search.
+type recursionSearch struct {
+	ctx *ControlFlowContext
+	self types.Object
+	found *ast.CallExpr
+	leaves bool
 }
 
-func soleRecursiveCall(statement ast.Stmt) *ast.CallExpr {
-	switch statement := statement.(type) {
-	case *ast.ReturnStmt:
-		if len(statement.Results) != 1 {
-			return nil
-		}
-		call, _ := ast.Unparen(statement.Results[0]).(*ast.CallExpr)
-		return call
-	case *ast.ExprStmt:
-		call, _ := ast.Unparen(statement.X).(*ast.CallExpr)
-		return call
-	case *ast.AssignStmt:
-		if len(statement.Rhs) != 1 {
-			return nil
-		}
-		call, _ := ast.Unparen(statement.Rhs[0]).(*ast.CallExpr)
-		return call
-	default:
-		return nil
+func (search *recursionSearch) visit(node ast.Node, conditional bool) {
+	if node == nil || search.found != nil || search.leaves {
+		return
 	}
+	switch node := node.(type) {
+	case *ast.FuncLit, *ast.GoStmt:
+		return
+	case *ast.ReturnStmt:
+		for _, result := range node.Results {
+			search.visit(result, conditional)
+		}
+		search.leaves = search.found == nil
+		return
+	case *ast.BranchStmt:
+		// break, continue and fallthrough stay inside the top-level
+		// statement that holds them; only goto can jump past the self-call.
+		search.leaves = node.Tok == token.GOTO
+		return
+	case *ast.ForStmt:
+		search.visit(node.Init, conditional)
+		search.visit(node.Cond, conditional)
+		search.visit(node.Body, true)
+		search.visit(node.Post, true)
+		return
+	case *ast.RangeStmt:
+		search.visit(node.X, conditional)
+		search.visit(node.Body, true)
+		return
+	case *ast.SelectStmt:
+		search.visit(node.Body, true)
+		return
+	case *ast.IfStmt:
+		search.visit(node.Init, conditional)
+		search.visit(node.Cond, conditional)
+		search.visit(node.Body, true)
+		search.visit(node.Else, true)
+		return
+	case *ast.SwitchStmt:
+		search.visit(node.Init, conditional)
+		search.visit(node.Tag, conditional)
+		search.visit(node.Body, true)
+		return
+	case *ast.TypeSwitchStmt:
+		search.visit(node.Init, conditional)
+		search.visit(node.Assign, conditional)
+		search.visit(node.Body, true)
+		return
+	case *ast.BinaryExpr:
+		search.visit(node.X, conditional)
+		search.visit(node.Y, conditional || node.Op == token.LAND || node.Op == token.LOR)
+		return
+	case *ast.CallExpr:
+		search.visit(node.Fun, conditional)
+		for _, argument := range node.Args {
+			search.visit(argument, conditional)
+		}
+		if search.found != nil || search.leaves {
+			return
+		}
+		switch {
+		case !conditional && calledFunctionObject(search.ctx.Info(), node) == search.self:
+			search.found = node
+		case terminatingCall(search.ctx.Info(), node) || !search.ctx.CallMayReturn(node):
+			search.leaves = true
+		}
+		return
+	}
+	ast.Inspect(
+		node,
+		func(child ast.Node) bool {
+			if child == node {
+				return true
+			}
+			search.visit(child, conditional)
+			return false
+		},
+	)
 }
 
 func calledFunctionObject(info *types.Info, call *ast.CallExpr) types.Object {
