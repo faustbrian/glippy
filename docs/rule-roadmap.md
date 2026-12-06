@@ -451,13 +451,13 @@ application monorepo and the reusable `go-*` modules.
 | ---: | --- | --- | --- |
 | 1 | `pooled-value-escape` | Memory and aliasing | 1, confirmed; admitted to suspicious, see [record](research/pooled-value-escape-rule-admission-2026-12-04.md) |
 | 2 | `ineffective-omitempty` | API misuse | 10, lower bound |
-| 3 | `swallowed-error` | Error handling | 7, 1 to 2 likely real |
+| 3 | `swallowed-error` | Error handling | 17 prod measured in the monorepo, 2 likely real; admitted to restriction, see [record](research/swallowed-error-rule-admission-2026-12-06.md) |
 | 4 | `read-before-finalize` | Resource lifetimes | 0; admitted to suspicious, see [record](research/read-before-finalize-rule-admission-2026-12-04.md) |
 | 5 | `mixed-atomic-access` | Concurrency | 0; admitted to suspicious, see [record](research/mixed-atomic-access-rule-admission-2026-12-04.md) |
 | 6 | `abandoned-unbuffered-send` | Concurrency | 0; admitted to suspicious, see [record](research/abandoned-unbuffered-send-rule-admission-2026-12-04.md) |
 | 7 | `non-strict-sort-comparator` | Closed sets and ordering | 0; admitted to suspicious, see [record](research/non-strict-sort-comparator-rule-admission-2026-12-04.md) |
 | 8 | `http-error-without-return` | API misuse | 0; admitted to suspicious, see [record](research/http-error-without-return-rule-admission-2026-12-04.md) |
-| 9 | `context-grows-in-loop` | Concurrency | 0 |
+| 9 | `context-grows-in-loop` | Concurrency | 0 in the monorepo, 2 in golib; admitted to suspicious, see [record](research/context-grows-in-loop-rule-admission-2026-12-06.md) |
 | 10 | `unchecked-split-index` | Numeric safety | 7 prod measured, none unvalidated; admitted to nursery, see [record](research/unchecked-split-index-rule-admission-2026-12-04.md) |
 | 11 | `string-rune-truncation` | Numeric safety | 11 prod measured; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
 | 12 | `query-in-loop` | Resource lifetimes | 20 prod measured; admitted to nursery, see [record](research/query-in-loop-rule-admission-2026-12-04.md) |

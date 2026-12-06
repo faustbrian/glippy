@@ -45,6 +45,7 @@ the documented compatibility policy.
 - [constant-or-unread-parameter](#constant-or-unread-parameter)
 - [context-background](#context-background)
 - [context-cancel-leak](#context-cancel-leak)
+- [context-grows-in-loop](#context-grows-in-loop)
 - [context-key](#context-key)
 - [context-not-first-parameter](#context-not-first-parameter)
 - [context-todo](#context-todo)
@@ -350,6 +351,7 @@ the documented compatibility policy.
 - [subtest-uses-parent-test](#subtest-uses-parent-test)
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
+- [swallowed-error](#swallowed-error)
 - [swapped-seek-arguments](#swapped-seek-arguments)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
 - [tautological-comparison](#tautological-comparison)
@@ -2633,6 +2635,66 @@ child, _ := context.WithCancel(parent)
 ```go
 child, cancel := context.WithCancel(parent)
 defer cancel()
+```
+
+## context-grows-in-loop
+
+detects a context reassigned from itself inside a loop
+
+ctx = context.WithValue(ctx, key, value) inside a loop wraps the context once more on every
+iteration. Each layer keeps the previous one alive, so memory grows with the iteration count, and
+every ctx.Value lookup walks the whole chain, so lookups slow down too. With WithCancel or
+WithTimeout, every iteration also adds a child that its parent tracks until it is canceled. Derive
+the context into a variable declared inside the loop, or derive it once before the loop. The rule
+reports an assignment, inside a for or range loop, of the result of a call that returns a
+context.Context to a variable declared outside the loop, when the call is passed that same variable.
+This is golangci-lint's fatcontext.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only local variables are tracked; a context stored in a struct field and rederived from it in a
+  loop is not reported.
+- A loop that resets the variable before deriving it, or always leaves after deriving it, does not
+  grow the chain but is still reported.
+
+### Example: Derive the context inside the loop
+
+**Incorrect**
+
+```go
+for _, item := range items {
+	ctx = context.WithValue(ctx, itemKey, item)
+	process(ctx)
+}
+```
+
+**Correct**
+
+```go
+for _, item := range items {
+	itemCtx := context.WithValue(ctx, itemKey, item)
+	process(itemCtx)
+}
 ```
 
 ## context-key
@@ -21749,6 +21811,65 @@ text := string(number)
 
 ```go
 text := fmt.Sprint(number)
+```
+
+## swallowed-error
+
+detects returns of a nil error from the branch that found an error
+
+if err != nil { return nil } checks for a failure and then reports success: the caller never learns
+that the operation failed, and the error is gone; when that is a mistake, the branch meant to return
+err. The rule also reports the mirror image, return err in a branch where err == nil holds, which
+returns success while reading as if it returned the error. A branch that uses the checked error in
+any way, such as logging it, comparing it or wrapping it, is taken to have handled it and is not
+reported. Most branches that return nil do so on purpose: a parse failure that becomes a false
+result, a denied outcome or a context that ended. The rule is therefore opt-in, for code bases that
+want every such branch to say why with a suppression. This is golangci-lint's nilerr.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a comparison of a variable of type error with nil, alone in the if condition, is recognized;
+  err != nil && retry and errors.Is checks are not.
+- Only returns whose error result is written out are checked; a bare return of named results is not.
+- The branch counts as handling the error when it mentions the variable anywhere, even in a call
+  that ignores it.
+
+### Example: Return the error the branch found
+
+**Incorrect**
+
+```go
+if err != nil {
+	return nil
+}
+```
+
+**Correct**
+
+```go
+if err != nil {
+	return err
+}
 ```
 
 ## swapped-seek-arguments

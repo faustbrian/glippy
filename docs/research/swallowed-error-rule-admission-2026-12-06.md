@@ -1,0 +1,97 @@
+# Swallowed Error Rule Admission, 2026-12-06
+
+## Defect
+
+A branch that has just found an error and then reports success loses the
+failure:
+
+```go
+inner, err := decrypter.decrypt(ctx, encoded)
+if err != nil {
+	return nil, nil
+}
+```
+
+The caller sees a nil error and an empty value, so a decryption failure, a
+carrier outage or a parse error reads as "nothing there". The mirror image,
+`return err` in a branch where `err == nil` holds, returns success while it
+reads as if it returned the error.
+
+## Existing Coverage
+
+This is golangci-lint's nilerr, which seven monorepo applications run
+(strict-rules survey, DEVELOP-6416, rank 3). DEVELOP-6712 brings it into
+Glippy now that the monorepo runs Glippy. No Glippy rule reports it:
+`discarded-error` and `blank-error-discard` report an error that is never
+read, and `nil-error-wrap` reports wrapping a nil error.
+
+## Contract
+
+In a function or function literal whose last result is `error`, the rule
+finds `if` statements whose whole condition compares a variable of type
+`error` with `nil`. In the branch where the variable is not nil, when the
+branch never mentions the variable, every `return` of that function whose
+error result is the `nil` literal is reported. In the branch where the
+variable is nil, when the branch never assigns it or takes its address,
+every `return` whose error result is that variable is reported. Returns of
+nested function literals belong to those literals. A return is reported
+once, however many enclosing branches qualify.
+
+## Near Misses
+
+Each has a fixture: a branch that logs, compares or wraps the error, a
+function without an error result, a compound condition such as
+`err != nil && retry`, a comparison of something other than a variable, a
+concrete error pointer type, a branch that reassigns the variable or takes
+its address, a return of a non-nil or other error, a conversion such as
+`error(nil)`, a bare return of named results, and a return inside a nested
+function literal.
+
+## False-Positive Boundary
+
+A report is always a branch that found an error and drops it without a
+trace, which is what nilerr reports. Most such branches are deliberate:
+a parse failure that becomes a false or invalid result, a denied outcome, or
+a context that ended. Nothing in the code says which, so the rule cannot
+tell them apart from a lost failure.
+
+## Preset
+
+Because most hits are deliberate, the rule joins the opt-in `restriction`
+preset, for code bases that want each dropped error to carry a reasoned
+suppression. It belongs to the correctness category.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+The rule needs types to identify `error` variables and the `nil` literal.
+It visits function declarations and literals, skips generated files and
+packages with type errors, supports Go 1.25 and later, and honors ordinary
+suppressions. Glippy does not honor `//nolint:nilerr`; the one such comment
+found needs a `//glippy:ignore` instead.
+
+## Fix
+
+No fix is offered: whether to return the error or keep the result depends
+on the caller's contract.
+
+## Frequency, Cost, And Dogfood
+
+A read-only run over the private application monorepo and the reusable
+`go-*` modules reported 47 production and 4 test findings. In the monorepo,
+17 production findings: track's Laravel decryption helper returns nil on a
+decryption failure, the defect the survey found, and the track GLS adapter
+returns an empty event result when the carrier query fails, so an outage
+looks like a shipment without events. The rest convert parse failures into
+invalid-field results, report denied or unavailable outcomes, or end on a
+finished context. The golib findings follow the same deliberate patterns,
+such as validators returning `false, nil` for unparsable input; one already
+carries `//nolint:nilerr`. go-identity and go-passkey failed to load in the
+local checkout, as in earlier runs.
+
+The rule walks each function once and each qualifying branch once more. The
+focused benchmark is `BenchmarkSwallowedErrorPackageAnalysis`.
+
+## Compatibility
+
+`restriction` is opt-in, so the new rule changes no default output. It is a
+minor change.
