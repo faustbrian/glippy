@@ -41,6 +41,16 @@ func typedHalf(amount float64) int {
 	return int(amount + half) //@ diag a named constant 0.5 is still 0.5
 }
 
+func wrongBranch(amount float64) int {
+	if amount >= 0 {
+		return int(amount - 0.5) //@ diag the check proves the wrong sign
+	}
+	if amount < 0 || amount > 10 {
+		return int(amount + 0.5) //@ diag a disjunct proves nothing
+	}
+	return 0
+}
+
 func unsigned(count uint) int {
 	return int(float64(count) - 0.5) //@ diag subtraction from a non-negative value
 }
@@ -97,12 +107,30 @@ func lengths(items []string) int {
 }
 
 func constant() int {
-	const value = 2.25
+	const value = 2.5
 	return int(value + 0.5)
 }
 
 func other(amount float64) (int, int, float64) {
 	return int(amount + 0.25), int(amount * 0.5), float64(amount + 0.5)
+}
+
+func split(amount float64) int {
+	if amount >= 0 {
+		return int(amount + 0.5)
+	} else {
+		return int(amount - 0.5)
+	}
+}
+
+func joined(amount float64, enabled bool) int {
+	if amount < 0 && enabled {
+		return int(amount - 0.5)
+	}
+	if amount > 0 {
+		return int(amount + 0.5)
+	}
+	return 0
 }
 
 func integers(n int) int {

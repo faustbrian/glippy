@@ -9592,11 +9592,13 @@ detects rounding written as an integer conversion of x + 0.5, which is wrong for
 
 Converting a float to an integer truncates toward zero. Rounding written as int(x + 0.5) therefore
 rounds half up only for non-negative x: for negative x it rounds -2.7 to -2 and -2.5 to -2, and
-int(x - 0.5) has the mirror problem for positive x. In percentage, weight and amount calculations,
-negative values such as refunds, credits and corrections then come out one unit off. The rule
-reports an integer conversion of a float expression minus 0.5, and of a float expression plus 0.5
-unless that expression is known to be non-negative. Use math.Round, which rounds half away from zero
-for every sign, or an explicit rounding mode on a decimal type.
+int(x - 0.5) has the mirror problem for positive x from 0.5 up. In percentage, weight and amount
+calculations, negative values such as refunds, credits and corrections then come out one unit off.
+The rule reports an integer conversion of a float expression plus 0.5 unless the expression is known
+to be non-negative, and of a float expression minus 0.5 unless it is known to be non-positive; an
+enclosing if that checks the expression's sign against zero, as in the idiom that adds 0.5 for x >=
+0 and subtracts it otherwise, counts as known. Use math.Round, which rounds half away from zero for
+every sign, or an explicit rounding mode on a decimal type.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -9620,10 +9622,14 @@ None.
 
 ### Known limitations
 
-- An operand counts as non-negative only when it is a non-negative constant, a conversion of an
-  unsigned integer, len or cap, or a call to math.Abs, math.Sqrt, math.Exp or math.Hypot; a value
-  that a comparison or the program's domain keeps non-negative, such as a weight or a duration, is
-  reported and needs a reasoned suppression.
+- An operand of x + 0.5 counts as non-negative when it is a non-negative constant, a conversion of
+  an unsigned integer, len or cap, or a call to math.Abs, math.Sqrt, math.Exp or math.Hypot; the
+  operand of either form counts as having the right sign when an enclosing if compares it with zero,
+  in its body or, for the whole condition, its else branch. A value that an early return or the
+  program's domain keeps non-negative, such as a weight or a duration, is reported and needs a
+  reasoned suppression.
+- A sign check counts only for an operand built from names, selectors, constants and arithmetic,
+  written the same way in the check and the sum, and it is assumed not to be reassigned in between.
 - Only a constant 0.5, written as a literal or a named constant, directly in the sum is recognized;
   a variable holding 0.5 is not.
 - math.Floor(x + 0.5) is not reported: it rounds half toward positive infinity for every sign, which

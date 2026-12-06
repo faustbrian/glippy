@@ -112,6 +112,58 @@ func storedBetween(item *counted) int32 {
 	return int32(item.n) //@ diag the field changes after the check
 }
 
+func toInt(n int64) int {
+	return int(n) //@ diag int is 32 bits wide on some targets
+}
+
+func toUint(u uint64) uint {
+	return uint(u) //@ diag uint is 32 bits wide on some targets
+}
+
+func mergedOffset(flag bool) uint8 {
+	n := int8(0)
+	if flag {
+		n = 127
+	}
+	return uint8(n + 1) //@ diag n + 1 wraps when n is 127
+}
+
+func counterOffset() {
+	for i := int8(0); i < 100; i++ {
+		_ = uint8(i + 100) //@ diag i + 100 wraps in int8
+	}
+}
+
+func unsignedCountdown() {
+	for i := uint(3); i >= 0; i-- {
+		_ = int8(i) //@ diag i >= 0 always holds, so i wraps past zero
+	}
+}
+
+func largeStep() {
+	for i := int64(0); ; i += 1 << 62 {
+		_ = uint64(i) //@ diag a large step wraps
+	}
+}
+
+type pair struct{ n int64 }
+
+func wholeStore(p *pair) int32 {
+	if p.n < 0 || p.n > 9 {
+		return 0
+	}
+	*p = pair{n: 1 << 40}
+	return int32(p.n) //@ diag the whole struct is replaced after the check
+}
+
+func otherPointer(p, q *pair) int32 {
+	if p.n < 0 || p.n > 9 {
+		return 0
+	}
+	q.n = 1 << 40
+	return int32(p.n) //@ diag q may point to the same struct
+}
+
 func closure(n int64) func() int32 {
 	return func() int32 {
 		return int32(n) //@ diag inside a function literal
@@ -154,12 +206,14 @@ import (
 	"strconv"
 )
 
+type Count int
+
 func widening(n int32, u uint32, b byte) (int64, int64, int, uint16) {
 	return int64(n), int64(u), int(b), uint16(b)
 }
 
-func sameWidth(n int64, u uint64) (int, uint) {
-	return int(n), uint(u)
+func platformWords(n int, u uint, p uintptr, small int32) (uint64, int64, uint, Count, int) {
+	return uint64(u), int64(n), uint(p), Count(n), int(small)
 }
 
 func constants() (int8, uint8) {
@@ -286,6 +340,131 @@ func fieldPointer(item *wire) uint8 {
 		return 0
 	}
 	return uint8(item.exponent)
+}
+
+func increments(c []bool) uint16 {
+	size := 0
+	if c[0] {
+		size += 4
+	}
+	if c[1] {
+		size += 4
+	}
+	if c[2] {
+		size += 4
+	}
+	if c[3] {
+		size += 4
+	}
+	if c[4] {
+		size += 4
+	}
+	if c[5] {
+		size += 4
+	}
+	if c[6] {
+		size += 4
+	}
+	if c[7] {
+		size += 4
+	}
+	if c[8] {
+		size += 4
+	}
+	if c[9] {
+		size += 4
+	}
+	if c[10] {
+		size += 4
+	}
+	if c[11] {
+		size += 4
+	}
+	if c[12] {
+		size += 4
+	}
+	if c[13] {
+		size += 4
+	}
+	if c[14] {
+		size += 4
+	}
+	if c[15] {
+		size += 4
+	}
+	if c[16] {
+		size += 4
+	}
+	if c[17] {
+		size += 4
+	}
+	if c[18] {
+		size += 4
+	}
+	if c[19] {
+		size += 4
+	}
+	if c[20] {
+		size += 4
+	}
+	if c[21] {
+		size += 4
+	}
+	if c[22] {
+		size += 4
+	}
+	if c[23] {
+		size += 4
+	}
+	if c[24] {
+		size += 4
+	}
+	if c[25] {
+		size += 4
+	}
+	if c[26] {
+		size += 4
+	}
+	if c[27] {
+		size += 4
+	}
+	if c[28] {
+		size += 4
+	}
+	if c[29] {
+		size += 4
+	}
+	if c[30] {
+		size += 4
+	}
+	if c[31] {
+		size += 4
+	}
+	if c[32] {
+		size += 4
+	}
+	if c[33] {
+		size += 4
+	}
+	if c[34] {
+		size += 4
+	}
+	if c[35] {
+		size += 4
+	}
+	if c[36] {
+		size += 4
+	}
+	if c[37] {
+		size += 4
+	}
+	if c[38] {
+		size += 4
+	}
+	if c[39] {
+		size += 4
+	}
+	return uint16(size)
 }
 
 func floats(f float64) (int32, float32) {

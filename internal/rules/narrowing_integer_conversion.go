@@ -55,6 +55,7 @@ func (narrowingIntegerConversionRule) RunSSA(ctx *SSAContext) ([]Finding, error)
 		)
 	}
 	findings := make([]Finding, 0)
+	analyzer := newIntegerRangeAnalyzer(ctx.Function())
 	for _, block := range ctx.Function().Blocks {
 		for _, instruction := range block.Instrs {
 			conversion, ok := instruction.(*ssa.Convert)
@@ -62,7 +63,7 @@ func (narrowingIntegerConversionRule) RunSSA(ctx *SSAContext) ([]Finding, error)
 				continue
 			}
 			from, fromOK := integerRangeOfType(conversion.X.Type())
-			to, toOK := integerRangeOfType(conversion.Type())
+			to, toOK := conversionTargetRange(conversion.X.Type(), conversion.Type())
 			if !fromOK || !toOK || to.contains(from) {
 				continue
 			}
@@ -72,7 +73,6 @@ func (narrowingIntegerConversionRule) RunSSA(ctx *SSAContext) ([]Finding, error)
 			if call == nil || len(call.Args) != 1 {
 				continue
 			}
-			analyzer := integerRangeAnalyzer{visiting: make(map[ssa.Value]bool)}
 			if to.contains(analyzer.valueRange(conversion.X, block)) {
 				continue
 			}
@@ -137,8 +137,9 @@ func (r integerRange) union(other integerRange) integerRange {
 	return result
 }
 
-// integerRangeOfType returns the values an integer type can hold, treating
-// int, uint and uintptr as 64 bits wide.
+// integerRangeOfType returns the values an integer type can hold. int, uint
+// and uintptr are 64 bits wide on some targets, so a value of one of them
+// can hold any 64-bit value.
 func integerRangeOfType(type_ types.Type) (integerRange, bool) {
 	basic, ok := type_.Underlying().(*types.Basic)
 	if !ok || basic.Info() & types.IsInteger == 0 {
@@ -153,29 +154,168 @@ func integerRangeOfType(type_ types.Type) (integerRange, bool) {
 	case types.Int32, types.Uint32:
 		bits = 32
 	}
+	return integerRangeOfWidth(bits, basic.Info() & types.IsUnsigned == 0), true
+}
+
+func integerRangeOfWidth(bits uint, signed bool) integerRange {
 	one := big.NewInt(1)
-	if basic.Info() & types.IsUnsigned != 0 {
+	if !signed {
 		high := new(big.Int).Lsh(one, bits)
-		return integerRange{big.NewInt(0), high.Sub(high, one)}, true
+		return integerRange{big.NewInt(0), high.Sub(high, one)}
 	}
 	high := new(big.Int).Lsh(one, bits - 1)
-	low := new(big.Int).Neg(high)
-	return integerRange{low, new(big.Int).Sub(high, one)}, true
+	return integerRange{new(big.Int).Neg(high), new(big.Int).Sub(high, one)}
+}
+
+// platformWord reports whether the type is int, uint or uintptr, whose width
+// depends on the target.
+func platformWord(type_ types.Type) bool {
+	basic, ok := type_.Underlying().(*types.Basic)
+	if !ok {
+		return false
+	}
+	switch basic.Kind() {
+	case types.Int, types.Uint, types.Uintptr:
+		return true
+	}
+	return false
+}
+
+// conversionTargetRange returns the values a conversion's target type can
+// hold on every target. int, uint and uintptr are only 32 bits wide on some
+// targets, so a value from a fixed-width type must fit in 32 bits; between
+// two of them the width is always the same.
+func conversionTargetRange(from, to types.Type) (integerRange, bool) {
+	result, ok := integerRangeOfType(to)
+	if !ok || !platformWord(to) || platformWord(from) {
+		return result, ok
+	}
+	return integerRangeOfWidth(32, result.low.Sign() < 0), true
 }
 
 func exactIntegerRange(value *big.Int) integerRange {
 	return integerRange{value, value}
 }
 
-// integerRangeAnalyzer computes the values an SSA value can hold at a block.
+// storeSite is a store to one field of a struct type, or to a whole struct
+// when field is -1, through any pointer.
+type storeSite struct {
+	block *ssa.BasicBlock
+	structure *types.Struct
+	field int
+}
+
+// integerRangeAnalyzer computes the values an SSA value can hold at a block,
+// with each value's definition computed once per function.
 type integerRangeAnalyzer struct {
 	visiting map[ssa.Value]bool
+	definitions map[ssa.Value]integerRange
+	stores []storeSite
+}
+
+func newIntegerRangeAnalyzer(function *ssa.Function) *integerRangeAnalyzer {
+	analyzer := &integerRangeAnalyzer{
+		visiting: make(map[ssa.Value]bool),
+		definitions: make(map[ssa.Value]integerRange),
+	}
+	for _, block := range function.Blocks {
+		for _, instruction := range block.Instrs {
+			store, ok := instruction.(*ssa.Store)
+			if !ok {
+				continue
+			}
+			if address, ok := store.Addr.(*ssa.FieldAddr); ok {
+				if structure := pointedStruct(address.X.Type()); structure != nil {
+					analyzer.stores = append(
+						analyzer.stores,
+						storeSite{block, structure, address.Field},
+					)
+				}
+			}
+			if structure := pointedStruct(store.Addr.Type()); structure != nil {
+				analyzer.stores = append(
+					analyzer.stores,
+					storeSite{block, structure, -1},
+				)
+			}
+		}
+	}
+	return analyzer
+}
+
+// storesBetween reports whether a store to the field, or to a whole struct
+// of its type, can run after the entry block is entered and before the use
+// block is left, without passing through the branch into the entry block
+// again.
+func (a *integerRangeAnalyzer) storesBetween(
+	entry *ssa.BasicBlock,
+	use *ssa.BasicBlock,
+	structure *types.Struct,
+	field int,
+) bool {
+	branch := entry.Preds[0]
+	forward := reachableBlocks(
+		entry,
+		branch,
+		func(block *ssa.BasicBlock) []*ssa.BasicBlock {
+			return block.Succs
+		},
+	)
+	backward := reachableBlocks(
+		use,
+		branch,
+		func(block *ssa.BasicBlock) []*ssa.BasicBlock {
+			return block.Preds
+		},
+	)
+	for _, site := range a.stores {
+		if forward[site.block] &&
+			backward[site.block] &&
+			site.structure == structure &&
+			(site.field == -1 || site.field == field) {
+			return true
+		}
+	}
+	return false
+}
+
+// reachableBlocks returns the blocks reachable from the start, including
+// it, through the next function's edges without entering the excluded block.
+func reachableBlocks(
+	start *ssa.BasicBlock,
+	excluded *ssa.BasicBlock,
+	next func(*ssa.BasicBlock) []*ssa.BasicBlock,
+) map[*ssa.BasicBlock]bool {
+	seen := map[*ssa.BasicBlock]bool{start: true}
+	work := []*ssa.BasicBlock{start}
+	for len(work) > 0 {
+		current := work[len(work) - 1]
+		work = work[:len(work) - 1]
+		for _, following := range next(current) {
+			if following == excluded || seen[following] {
+				continue
+			}
+			seen[following] = true
+			work = append(work, following)
+		}
+	}
+	return seen
+}
+
+// pointedStruct returns the struct a pointer type points to, or nil.
+func pointedStruct(type_ types.Type) *types.Struct {
+	pointer, ok := type_.Underlying().(*types.Pointer)
+	if !ok {
+		return nil
+	}
+	structure, _ := pointer.Elem().Underlying().(*types.Struct)
+	return structure
 }
 
 // valueRange returns the range of the value where the block uses it: the
 // range its definition gives it, narrowed by the comparisons with constants
 // that hold on every path to the block.
-func (a integerRangeAnalyzer) valueRange(value ssa.Value, block *ssa.BasicBlock) integerRange {
+func (a *integerRangeAnalyzer) valueRange(value ssa.Value, block *ssa.BasicBlock) integerRange {
 	full, ok := integerRangeOfType(value.Type())
 	if !ok {
 		// Callers only ask about integer values.
@@ -186,31 +326,52 @@ func (a integerRangeAnalyzer) valueRange(value ssa.Value, block *ssa.BasicBlock)
 			),
 		)
 	}
+	result := full.intersect(a.definition(value, full))
+	for current := block; current != nil; current = current.Idom() {
+		condition, holds, ok := entryCondition(current)
+		if ok {
+			result = result.intersect(
+				a.comparisonRange(condition, value, holds, full, current, block),
+			)
+		}
+	}
+	return result
+}
+
+// entryCondition returns the condition of the branch that is the block's
+// only way in, and whether it holds there.
+func entryCondition(block *ssa.BasicBlock) (ssa.Value, bool, bool) {
+	if len(block.Preds) != 1 {
+		return nil, false, false
+	}
+	predecessor := block.Preds[0]
+	branch, _ := predecessor.Instrs[len(predecessor.Instrs) - 1].(*ssa.If)
+	if branch == nil || predecessor.Succs[0] == predecessor.Succs[1] {
+		return nil, false, false
+	}
+	return branch.Cond, block == predecessor.Succs[0], true
+}
+
+// definition returns the range the value's definition gives it, computing
+// it once. A value reached again while its own definition is being
+// computed, around a loop, has its type's full range.
+func (a *integerRangeAnalyzer) definition(value ssa.Value, full integerRange) integerRange {
+	if known, found := a.definitions[value]; found {
+		return known
+	}
 	if a.visiting[value] {
 		return full
 	}
 	a.visiting[value] = true
-	defer delete(a.visiting, value)
-	result := full.intersect(a.definitionRange(value, full))
-	for current := block; current != nil; current = current.Idom() {
-		if len(current.Preds) != 1 {
-			continue
-		}
-		predecessor := current.Preds[0]
-		branch, _ := predecessor.Instrs[len(predecessor.Instrs) - 1].(*ssa.If)
-		if branch == nil || predecessor.Succs[0] == predecessor.Succs[1] {
-			continue
-		}
-		result = result.intersect(
-			comparisonRange(branch.Cond, value, current == predecessor.Succs[0], full),
-		)
-	}
+	result := a.definitionRange(value, full)
+	delete(a.visiting, value)
+	a.definitions[value] = result
 	return result
 }
 
 // definitionRange returns the range the instruction defining the value
 // gives it, or the type's full range.
-func (a integerRangeAnalyzer) definitionRange(value ssa.Value, full integerRange) integerRange {
+func (a *integerRangeAnalyzer) definitionRange(value ssa.Value, full integerRange) integerRange {
 	switch defined := value.(type) {
 	case *ssa.Const:
 		if defined.Value != nil && defined.Value.Kind() == constant.Int {
@@ -220,43 +381,13 @@ func (a integerRangeAnalyzer) definitionRange(value ssa.Value, full integerRange
 	case *ssa.Convert:
 		if _, ok := integerRangeOfType(defined.X.Type()); ok {
 			inner := a.valueRange(defined.X, defined.Block())
-			if full.contains(inner) {
+			target, _ := conversionTargetRange(defined.X.Type(), defined.Type())
+			if target.contains(inner) {
 				return inner
 			}
 		}
 	case *ssa.Phi:
-		// A loop counter that only grows, as in i++ or i += 2, keeps the
-		// low bound of its other edges, and one that only shrinks keeps
-		// their high bound.
-		var merged *integerRange
-		growing, shrinking := false, false
-		for index, edge := range defined.Edges {
-			switch inductionStep(defined, edge) {
-			case 1:
-				growing = true
-				continue
-			case -1:
-				shrinking = true
-				continue
-			}
-			edgeRange := a.valueRange(edge, defined.Block().Preds[index])
-			if merged == nil {
-				merged = &edgeRange
-			} else {
-				union := merged.union(edgeRange)
-				merged = &union
-			}
-		}
-		if merged == nil || growing && shrinking {
-			return full
-		}
-		if growing {
-			merged.high = full.high
-		}
-		if shrinking {
-			merged.low = full.low
-		}
-		return *merged
+		return a.phiRange(defined, full)
 	case *ssa.BinOp:
 		return a.binaryRange(defined, full)
 	case *ssa.Extract:
@@ -269,27 +400,136 @@ func (a integerRangeAnalyzer) definitionRange(value ssa.Value, full integerRange
 	return full
 }
 
-// binaryRange bounds a mask, a remainder by a constant, or a right shift of
-// an unsigned value by a constant.
-func (a integerRangeAnalyzer) binaryRange(operation *ssa.BinOp, full integerRange) integerRange {
-	zero := big.NewInt(0)
-	constantOperand := func(value ssa.Value) *big.Int {
-		defined, ok := value.(*ssa.Const)
-		if !ok || defined.Value == nil || defined.Value.Kind() != constant.Int {
-			return nil
+// phiRange unions the values merged at a branch. A loop counter that grows
+// by one under a guard that keeps it below another value of its type keeps
+// the low bound of its other edges, and one that shrinks by one under a
+// guard that keeps it above one keeps their high bound.
+func (a *integerRangeAnalyzer) phiRange(phi *ssa.Phi, full integerRange) integerRange {
+	var merged *integerRange
+	growing, shrinking := false, false
+	for index, edge := range phi.Edges {
+		switch a.guardedStep(phi, index) {
+		case 1:
+			growing = true
+			continue
+		case -1:
+			shrinking = true
+			continue
 		}
-		exact, _ := new(big.Int).SetString(defined.Value.ExactString(), 10)
-		return exact
+		edgeRange := a.valueRange(edge, phi.Block().Preds[index])
+		if merged == nil {
+			merged = &edgeRange
+		} else {
+			union := merged.union(edgeRange)
+			merged = &union
+		}
 	}
+	if merged == nil || growing && shrinking {
+		return full
+	}
+	if growing {
+		merged.high = full.high
+	}
+	if shrinking {
+		merged.low = full.low
+	}
+	return *merged
+}
+
+// guardedStep returns 1 when the phi's edge adds one to the phi and a
+// comparison on every path back to the phi keeps the phi or the sum below
+// another value of its type, so the sum never passes the type's maximum;
+// -1 for the mirror case of subtracting one; and 0 otherwise.
+func (a *integerRangeAnalyzer) guardedStep(phi *ssa.Phi, index int) int {
+	step := unitStep(phi, phi.Edges[index])
+	if step == 0 {
+		return 0
+	}
+	full, _ := integerRangeOfType(phi.Type())
+	edge := phi.Edges[index]
+	for current := phi.Block().Preds[index]; current != nil; current = current.Idom() {
+		condition, holds, ok := entryCondition(current)
+		if !ok {
+			continue
+		}
+		comparison, ok := condition.(*ssa.BinOp)
+		if !ok {
+			continue
+		}
+		for _, subject := range []ssa.Value{phi, edge} {
+			op, other, found := normalizedComparison(comparison, subject, holds)
+			if !found || !types.Identical(other.Type(), phi.Type()) {
+				continue
+			}
+			bound, constant_ := constantInteger(other)
+			switch {
+			case step == 1 && op == token.LSS,
+				step == 1 &&
+					op == token.LEQ &&
+					constant_ &&
+					bound.Cmp(full.high) < 0,
+				step == -1 && op == token.GTR,
+				step == -1 &&
+					op == token.GEQ &&
+					constant_ &&
+					bound.Cmp(full.low) > 0:
+				return step
+			}
+		}
+	}
+	return 0
+}
+
+// unitStep returns 1 when the edge is the phi plus one, -1 when it is the
+// phi minus one, and 0 otherwise.
+func unitStep(phi *ssa.Phi, edge ssa.Value) int {
+	operation, ok := edge.(*ssa.BinOp)
+	if !ok || operation.Op != token.ADD && operation.Op != token.SUB {
+		return 0
+	}
+	var step ssa.Value
+	switch {
+	case operation.X == phi:
+		step = operation.Y
+	case operation.Y == phi && operation.Op == token.ADD:
+		step = operation.X
+	default:
+		return 0
+	}
+	value, ok := constantInteger(step)
+	if !ok || value.CmpAbs(big.NewInt(1)) != 0 {
+		return 0
+	}
+	sign := value.Sign()
+	if operation.Op == token.SUB {
+		sign = -sign
+	}
+	return sign
+}
+
+// constantInteger returns an integer constant's exact value.
+func constantInteger(value ssa.Value) (*big.Int, bool) {
+	defined, ok := value.(*ssa.Const)
+	if !ok || defined.Value == nil || defined.Value.Kind() != constant.Int {
+		return nil, false
+	}
+	exact, _ := new(big.Int).SetString(defined.Value.ExactString(), 10)
+	return exact, true
+}
+
+// binaryRange bounds a constant offset, a mask, a remainder by a constant,
+// or a right shift of an unsigned value by a constant.
+func (a *integerRangeAnalyzer) binaryRange(operation *ssa.BinOp, full integerRange) integerRange {
+	zero := big.NewInt(0)
 	switch operation.Op {
 	case token.ADD, token.SUB:
-		// Adding a constant shifts the range.
-		step := constantOperand(operation.Y)
+		step, found := constantInteger(operation.Y)
 		operand := operation.X
-		if step == nil && operation.Op == token.ADD {
-			step, operand = constantOperand(operation.X), operation.Y
+		if !found && operation.Op == token.ADD {
+			step, found = constantInteger(operation.X)
+			operand = operation.Y
 		}
-		if step == nil {
+		if !found {
 			return full
 		}
 		if operation.Op == token.SUB {
@@ -303,22 +543,26 @@ func (a integerRangeAnalyzer) binaryRange(operation *ssa.BinOp, full integerRang
 		if full.contains(shifted) {
 			return shifted
 		}
-		// A loop counter's own step can only pass the type's limit after
-		// it has run through every value, so it is clamped; any other sum
-		// past the limit wraps and has the type's full range.
-		if phi, ok := operand.(*ssa.Phi); ok && inductionStep(phi, operation) != 0 {
-			return full.intersect(shifted)
+		// A guarded loop counter's own step never passes the type's limit,
+		// so it is clamped; any other sum past the limit wraps and has the
+		// type's full range.
+		if phi, ok := operand.(*ssa.Phi); ok {
+			for index, edge := range phi.Edges {
+				if edge == operation && a.guardedStep(phi, index) != 0 {
+					return full.intersect(shifted)
+				}
+			}
 		}
 		return full
 	case token.AND:
 		for _, operand := range []ssa.Value{operation.X, operation.Y} {
-			if mask := constantOperand(operand); mask != nil && mask.Sign() >= 0 {
+			if mask, ok := constantInteger(operand); ok && mask.Sign() >= 0 {
 				return integerRange{zero, mask}
 			}
 		}
 	case token.REM:
-		divisor := constantOperand(operation.Y)
-		if divisor == nil || divisor.Sign() == 0 {
+		divisor, ok := constantInteger(operation.Y)
+		if !ok || divisor.Sign() == 0 {
 			return full
 		}
 		limit := new(big.Int).Abs(divisor)
@@ -328,8 +572,8 @@ func (a integerRangeAnalyzer) binaryRange(operation *ssa.BinOp, full integerRang
 		}
 		return integerRange{new(big.Int).Neg(limit), limit}
 	case token.SHR:
-		shift := constantOperand(operation.Y)
-		if shift == nil || full.low.Sign() < 0 || !shift.IsUint64() || shift.Uint64() > 64 {
+		shift, ok := constantInteger(operation.Y)
+		if !ok || full.low.Sign() < 0 || !shift.IsUint64() || shift.Uint64() > 64 {
 			return full
 		}
 		return integerRange{zero, new(big.Int).Rsh(full.high, uint(shift.Uint64()))}
@@ -337,32 +581,8 @@ func (a integerRangeAnalyzer) binaryRange(operation *ssa.BinOp, full integerRang
 	return full
 }
 
-// inductionStep returns 1 when the edge adds a positive constant to the phi
-// itself, -1 when it subtracts one, and 0 otherwise.
-func inductionStep(phi *ssa.Phi, edge ssa.Value) int {
-	operation, ok := edge.(*ssa.BinOp)
-	if !ok || operation.Op != token.ADD && operation.Op != token.SUB {
-		return 0
-	}
-	var step *ssa.Const
-	switch {
-	case operation.X == phi:
-		step, _ = operation.Y.(*ssa.Const)
-	case operation.Y == phi && operation.Op == token.ADD:
-		step, _ = operation.X.(*ssa.Const)
-	}
-	if step == nil || step.Value == nil || step.Value.Kind() != constant.Int {
-		return 0
-	}
-	sign := constant.Sign(step.Value)
-	if operation.Op == token.SUB {
-		sign = -sign
-	}
-	return sign
-}
-
 // builtinRange bounds len, cap, min and max.
-func (a integerRangeAnalyzer) builtinRange(call *ssa.Call, full integerRange) integerRange {
+func (a *integerRangeAnalyzer) builtinRange(call *ssa.Call, full integerRange) integerRange {
 	builtin, ok := call.Call.Value.(*ssa.Builtin)
 	if !ok {
 		return full
@@ -419,7 +639,8 @@ func parsedIntegerRange(call *ssa.Call, full integerRange) integerRange {
 	if !exact || size < 0 || size > 64 {
 		return full
 	}
-	// A bit size of 0 means int, which the rule treats as 64 bits wide.
+	// A bit size of 0 means int or uint, which hold 64-bit values on
+	// 64-bit targets.
 	if size == 0 {
 		size = 64
 	}
@@ -432,57 +653,73 @@ func parsedIntegerRange(call *ssa.Call, full integerRange) integerRange {
 	return integerRange{new(big.Int).Neg(high), new(big.Int).Sub(high, one)}
 }
 
+// normalizedComparison returns a comparison's operator with the subject on
+// the left, negated when the comparison doesn't hold, and the other operand.
+func normalizedComparison(
+	comparison *ssa.BinOp,
+	subject ssa.Value,
+	holds bool,
+) (token.Token, ssa.Value, bool) {
+	op := comparison.Op
+	var other ssa.Value
+	switch {
+	case comparison.X == subject:
+		other = comparison.Y
+	case comparison.Y == subject:
+		other = comparison.X
+		// c < x is x > c.
+		op = map[token.Token]token.Token{
+			token.LSS: token.GTR,
+			token.LEQ: token.GEQ,
+			token.GTR: token.LSS,
+			token.GEQ: token.LEQ,
+			token.EQL: token.EQL,
+			token.NEQ: token.NEQ,
+		}[op]
+	default:
+		return token.ILLEGAL, nil, false
+	}
+	if !holds {
+		op = map[token.Token]token.Token{
+			token.LSS: token.GEQ,
+			token.LEQ: token.GTR,
+			token.GTR: token.LEQ,
+			token.GEQ: token.LSS,
+			token.EQL: token.NEQ,
+			token.NEQ: token.EQL,
+		}[op]
+	}
+	return op, other, op != token.ILLEGAL
+}
+
 // comparisonRange returns the range a condition, or its negation, allows for
 // the value when it compares the value with a constant, or the full range.
-func comparisonRange(
+func (a *integerRangeAnalyzer) comparisonRange(
 	condition ssa.Value,
 	value ssa.Value,
 	holds bool,
 	full integerRange,
+	entry *ssa.BasicBlock,
+	use *ssa.BasicBlock,
 ) integerRange {
 	comparison, ok := condition.(*ssa.BinOp)
 	if !ok {
 		return full
 	}
-	op := comparison.Op
-	var bound *ssa.Const
+	var subject ssa.Value
 	switch {
-	case sameIntegerValue(comparison.X, value):
-		bound, _ = comparison.Y.(*ssa.Const)
-	case sameIntegerValue(comparison.Y, value):
-		bound, _ = comparison.X.(*ssa.Const)
-		// c < x is x > c.
-		switch op {
-		case token.LSS:
-			op = token.GTR
-		case token.LEQ:
-			op = token.GEQ
-		case token.GTR:
-			op = token.LSS
-		case token.GEQ:
-			op = token.LEQ
-		}
-	}
-	if bound == nil || bound.Value == nil || bound.Value.Kind() != constant.Int {
+	case a.sameIntegerValue(comparison.X, value, entry, use):
+		subject = comparison.X
+	case a.sameIntegerValue(comparison.Y, value, entry, use):
+		subject = comparison.Y
+	default:
 		return full
 	}
-	if !holds {
-		switch op {
-		case token.LSS:
-			op = token.GEQ
-		case token.LEQ:
-			op = token.GTR
-		case token.GTR:
-			op = token.LEQ
-		case token.GEQ:
-			op = token.LSS
-		case token.EQL:
-			op = token.NEQ
-		case token.NEQ:
-			op = token.EQL
-		}
+	op, other, found := normalizedComparison(comparison, subject, holds)
+	limit, constant_ := constantInteger(other)
+	if !found || !constant_ {
+		return full
 	}
-	limit, _ := new(big.Int).SetString(bound.Value.ExactString(), 10)
 	one := big.NewInt(1)
 	result := full
 	switch op {
@@ -500,19 +737,28 @@ func comparisonRange(
 	return result
 }
 
-// sameIntegerValue reports whether two SSA values hold the same integer:
-// the same value, the same field of the same struct value, or loads of the
-// same field through the same pointer that the function never stores to.
+// sameIntegerValue reports whether two SSA values hold the same integer
+// between the entry block of a check and the use: the same value, the same
+// field of the same struct value, or loads of the same field through the
+// same pointer when no store to that field of any struct of its type, or to
+// a whole struct of its type, can run in between.
 // A field read twice, as in if w.n > 9 { return }; uint8(w.n), is two SSA
 // values.
-func sameIntegerValue(left, right ssa.Value) bool {
+func (a *integerRangeAnalyzer) sameIntegerValue(
+	left ssa.Value,
+	right ssa.Value,
+	entry *ssa.BasicBlock,
+	use *ssa.BasicBlock,
+) bool {
 	if left == right {
 		return true
 	}
 	switch first := left.(type) {
 	case *ssa.Field:
 		second, ok := right.(*ssa.Field)
-		return ok && first.Field == second.Field && sameIntegerValue(first.X, second.X)
+		return ok &&
+			first.Field == second.Field &&
+			a.sameIntegerValue(first.X, second.X, entry, use)
 	case *ssa.UnOp:
 		second, ok := right.(*ssa.UnOp)
 		if !ok || first.Op != token.MUL || second.Op != token.MUL {
@@ -523,30 +769,14 @@ func sameIntegerValue(left, right ssa.Value) bool {
 			return false
 		}
 		secondAddress, ok := second.X.(*ssa.FieldAddr)
-		return ok &&
-			firstAddress.Field == secondAddress.Field &&
-			sameIntegerValue(firstAddress.X, secondAddress.X) &&
-			!storesField(first.Parent(), firstAddress)
-	}
-	return false
-}
-
-// storesField reports whether the function stores to the same field of the
-// same base as the address.
-func storesField(function *ssa.Function, address *ssa.FieldAddr) bool {
-	for _, block := range function.Blocks {
-		for _, instruction := range block.Instrs {
-			store, ok := instruction.(*ssa.Store)
-			if !ok {
-				continue
-			}
-			target, ok := store.Addr.(*ssa.FieldAddr)
-			if ok &&
-				target.Field == address.Field &&
-				sameIntegerValue(target.X, address.X) {
-				return true
-			}
+		if !ok ||
+			firstAddress.Field != secondAddress.Field ||
+			!a.sameIntegerValue(firstAddress.X, secondAddress.X, entry, use) {
+			return false
 		}
+		structure := pointedStruct(firstAddress.X.Type())
+		return structure != nil &&
+			!a.storesBetween(entry, use, structure, firstAddress.Field)
 	}
 	return false
 }
