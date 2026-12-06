@@ -27,6 +27,9 @@ type retryLoop struct {
 	call *ast.CallExpr
 	failed types.Object
 	failure []ast.Node
+	// success is the condition of an if statement that leaves the loop
+	// when the error is nil, or nil when the loop continues on failure.
+	success ast.Expr
 }
 
 // NewUnboundedRetryRule constructs the rule for retry loops with no attempt
@@ -264,6 +267,7 @@ func retryLoopShape(info *types.Info, loop *ast.ForStmt, label *ast.Ident) (retr
 					condition.Cond,
 					condition.Else,
 				)
+				retry.success = condition.Cond
 				return retry, true
 			}
 			if operator == token.NEQ &&
@@ -374,13 +378,14 @@ func readsVarying(info *types.Info, expression ast.Expr, varying map[types.Objec
 }
 
 // testedError returns the error local that a condition, or one of its &&
-// conjuncts, compares with nil using operator.
+// conjuncts, compares with nil using operator; a == nil test may also be
+// one of the || disjuncts.
 func testedError(info *types.Info, condition ast.Expr, operator token.Token) types.Object {
 	binary, _ := ast.Unparen(condition).(*ast.BinaryExpr)
 	if binary == nil {
 		return nil
 	}
-	if binary.Op == token.LAND {
+	if binary.Op == token.LAND || binary.Op == token.LOR && operator == token.EQL {
 		if found := testedError(info, binary.X, operator); found != nil {
 			return found
 		}
@@ -500,8 +505,8 @@ func retryLeavesLoop(info *types.Info, statement ast.Stmt, label *ast.Ident) boo
 	return false
 }
 
-// terminatingCall reports a call to panic, os.Exit or a log Fatal or Panic
-// function.
+// terminatingCall reports a call to panic, os.Exit, runtime.Goexit, a log
+// Fatal or Panic function, or a testing method that stops the test.
 func terminatingCall(info *types.Info, call *ast.CallExpr) bool {
 	if identifier, isIdentifier := ast.Unparen(call.Fun).(*ast.Ident); isIdentifier {
 		if builtin, isBuiltin := info.Uses[identifier].(*types.Builtin); isBuiltin {
@@ -515,6 +520,14 @@ func terminatingCall(info *types.Info, call *ast.CallExpr) bool {
 	switch function.Pkg().Path() {
 	case "os":
 		return function.Name() == "Exit"
+	case "runtime":
+		return function.Name() == "Goexit"
+	case "testing":
+		switch function.Name() {
+		case "Fatal", "Fatalf", "FailNow", "Skip", "Skipf", "SkipNow":
+			return true
+		}
+		return false
 	case "log":
 		return strings.HasPrefix(function.Name(), "Fatal") ||
 			strings.HasPrefix(function.Name(), "Panic")
@@ -574,6 +587,14 @@ func labeledContinue(node ast.Node, label *ast.Ident) bool {
 // failure path depends on something other than the retried error.
 func retryLoopBounded(info *types.Info, retry retryLoop) bool {
 	if retry.loop.Cond != nil && readsOtherLocal(info, retry.loop.Cond, retry.failed) {
+		return true
+	}
+	// In err == nil || attempt == limit, the other disjuncts also leave the
+	// loop on failure.
+	if success, isBinary := ast.Unparen(retry.success).(*ast.BinaryExpr);
+		isBinary &&
+			success.Op == token.LOR &&
+			readsOtherLocal(info, success, retry.failed) {
 		return true
 	}
 	bounded := false
@@ -731,6 +752,8 @@ const (
 // retryBackoffKind classifies the waits on the failure path of a retry loop.
 func retryBackoffKind(info *types.Info, body *ast.BlockStmt, retry retryLoop) retryBackoff {
 	waits := make([]*ast.CallExpr, 0)
+	ticks := false
+	opaque := false
 	for _, node := range retry.failure {
 		if node == nil {
 			continue
@@ -738,18 +761,31 @@ func retryBackoffKind(info *types.Info, body *ast.BlockStmt, retry retryLoop) re
 		ast.Inspect(
 			node,
 			func(node ast.Node) bool {
-				if _, isLiteral := node.(*ast.FuncLit); isLiteral {
+				switch node := node.(type) {
+				case *ast.FuncLit:
 					return false
-				}
-				if call, isCall := node.(*ast.CallExpr);
-					isCall && retryWaitCall(info, call) {
-					waits = append(waits, call)
+				case *ast.CallExpr:
+					if retryWaitCall(info, node) {
+						waits = append(waits, node)
+					}
+				case *ast.UnaryExpr:
+					if node.Op == token.ARROW {
+						switch receiveWait(info, node.X) {
+						case receiveTicker:
+							ticks = true
+						case receiveOpaque:
+							opaque = true
+						}
+					}
 				}
 				return true
 			},
 		)
 	}
-	if len(waits) == 0 {
+	if opaque {
+		return retryBackoffProper
+	}
+	if len(waits) == 0 && !ticks {
 		return retryBackoffNone
 	}
 	assignments := durationAssignments(info, body)
@@ -769,6 +805,49 @@ func retryBackoffKind(info *types.Info, body *ast.BlockStmt, retry retryLoop) re
 		}
 	}
 	return result
+}
+
+type receiveKind int
+
+const (
+	receiveIgnored receiveKind = iota
+	receiveTicker
+	receiveOpaque
+)
+
+// receiveWait classifies a channel receive on the failure path. A receive
+// from a call, such as time.After or ctx.Done, is judged by the call, and
+// one from a time.Timer by the call that set the timer; a time.Ticker ticks
+// at a fixed period; any other channel waits for something the rule cannot
+// see, which counts as backoff.
+func receiveWait(info *types.Info, channel ast.Expr) receiveKind {
+	channel = ast.Unparen(channel)
+	if _, isCall := channel.(*ast.CallExpr); isCall {
+		return receiveIgnored
+	}
+	if selector, isSelector := channel.(*ast.SelectorExpr);
+		isSelector && selector.Sel.Name == "C" {
+		owner := info.TypeOf(selector.X)
+		if pointer, isPointer := types.Unalias(owner).(*types.Pointer); isPointer {
+			owner = pointer.Elem()
+		}
+		switch timeTypeName(owner) {
+		case "Timer":
+			return receiveIgnored
+		case "Ticker":
+			return receiveTicker
+		}
+	}
+	return receiveOpaque
+}
+
+// timeTypeName names the time package type, or returns an empty string.
+func timeTypeName(type_ types.Type) string {
+	named, _ := types.Unalias(type_).(*types.Named)
+	if named == nil || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != "time" {
+		return ""
+	}
+	return named.Obj().Name()
 }
 
 // retryWaitCall reports a call that waits between attempts.
@@ -812,11 +891,7 @@ func durationArgument(info *types.Info, call *ast.CallExpr) ast.Expr {
 }
 
 func timeDuration(type_ types.Type) bool {
-	named, _ := types.Unalias(type_).(*types.Named)
-	return named != nil &&
-		named.Obj().Pkg() != nil &&
-		named.Obj().Pkg().Path() == "time" &&
-		named.Obj().Name() == "Duration"
+	return timeTypeName(type_) == "Duration"
 }
 
 // durationAssignments returns every value assigned to each local in the

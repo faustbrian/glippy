@@ -99,7 +99,9 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"sync"
+	"testing"
 	"time"
 )
 
@@ -109,7 +111,16 @@ func call(...any) error { return nil }
 
 func fetch(...any) (int, error) { return 0, nil }
 
-var _ = []any{log.Print, math.Pow, rand.Float64, errors.Is, os.Exit, sync.NewCond}
+var _ = []any{
+	log.Print,
+	math.Pow,
+	rand.Float64,
+	errors.Is,
+	os.Exit,
+	sync.NewCond,
+	runtime.Gosched,
+	testing.Short,
+}
 
 type codeError struct{ code int }
 
@@ -256,6 +267,15 @@ func fresh(ctx context.Context, base string, items []int) {
 		}
 	}
 }
+
+func disjunct() error {
+	for {
+		err := call()
+		if err == nil || !retryable(err) {
+			return err
+		}
+	}
+}
 `
 	result := runRetryLoopRule(t, "unbounded-retry", input)
 	assertRuleRanges(
@@ -273,6 +293,7 @@ func fresh(ctx context.Context, base string, items []int) {
 			"fetch()",
 			"call()",
 			"call(ctx, request)",
+			"call()",
 		},
 	)
 	if result.Files[0].Diagnostics[0].Message !=
@@ -463,6 +484,40 @@ func derived() {
 	}
 }
 
+func limited(limit int) error {
+	for attempt := 1; ; attempt++ {
+		err := call()
+		if err == nil || attempt == limit {
+			return err
+		}
+		runtime.Gosched()
+	}
+}
+
+func polled(ctx context.Context, t *testing.T) {
+	for {
+		if err := call(); err == nil {
+			return
+		}
+		t.Log("waiting")
+		select {
+		case <-ctx.Done():
+			t.Fatalf("timed out")
+		}
+	}
+}
+
+func goexit(stop bool) {
+	for {
+		if err := call(); err == nil {
+			return
+		}
+		if stop {
+			runtime.Goexit()
+		}
+	}
+}
+
 func exits(limit int) {
 	for {
 		if err := call(); err == nil {
@@ -537,6 +592,16 @@ func noisy(steps []func(), results []int) error {
 	return nil
 }
 
+func ticked(ticker *time.Ticker) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		if err := call(); err == nil {
+			return nil
+		}
+		<-ticker.C
+	}
+	return nil
+}
+
 func constant(ctx context.Context) error {
 	const pause = 2 * time.Second
 	delay := time.Second
@@ -599,11 +664,12 @@ func powered() error {
 		result,
 		"retry-without-backoff",
 		"retry-without-backoff",
-		[]string{"call()", "call()", "call()", "call()", "call()", "call()"},
+		[]string{"call()", "call()", "call()", "call()", "call()", "call()", "call()"},
 	)
 	want := []string{
 		"call is retried immediately, without waiting between attempts",
 		"call is retried immediately, without waiting between attempts",
+		"call is retried after a constant delay",
 		"call is retried after a constant delay",
 		"call is retried after a growing delay without jitter",
 		"call is retried after a growing delay without jitter",
@@ -705,6 +771,16 @@ func incremented() error {
 		}
 		time.Sleep(delay)
 		delay++
+	}
+	return nil
+}
+
+func signalled(ready chan struct{}) error {
+	for attempt := 0; attempt < 5; attempt++ {
+		if err := call(); err == nil {
+			return nil
+		}
+		<-ready
 	}
 	return nil
 }
