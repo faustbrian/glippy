@@ -187,6 +187,7 @@ the documented compatibility policy.
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-sum-type-case](#missing-sum-type-case)
+- [missing-tzdata](#missing-tzdata)
 - [mixed-atomic-access](#mixed-atomic-access)
 - [mixed-receiver-type](#mixed-receiver-type)
 - [modernize](#modernize)
@@ -10797,6 +10798,96 @@ case Circle:
 switch shape.(type) {
 case Circle:
 case Square:
+}
+```
+
+## missing-tzdata
+
+detects main programs that reach time.LoadLocation without embedding time/tzdata
+
+time.LoadLocation reads the zoneinfo database from the host: ZONEINFO, the system zoneinfo
+directories, or $GOROOT/lib/time/zoneinfo.zip. Images built FROM scratch, and other minimal images
+without a tzdata package, have none of them, so the call fails with unknown time zone and code that
+falls back to UTC silently uses the wrong zone. Importing time/tzdata, or building with -tags
+timetzdata, embeds the database in the binary. The rule builds the whole program, runs rapid type
+analysis from each main package's init and main functions, and reports a main package whose program
+reaches a time.LoadLocation call, other than one for UTC, Local or the empty name, when the package
+does not import time/tzdata directly or through its dependencies.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A -tags timetzdata passed only to go build cannot be seen; list the tag in the analysis targets so
+  the load includes it, or import time/tzdata in the main package.
+- An image that ships a zoneinfo database, such as distroless or an Alpine image with the tzdata
+  package, or one that sets ZONEINFO, does not need the embedded copy; the rule cannot see the
+  image, which is why it is opt-in.
+- A time.LoadLocation call in a package-level variable initializer runs at startup and counts as
+  reached; a call inside a function counts when the innermost function or closure around it is
+  reached; a function value such as loader := time.LoadLocation counts only when time.LoadLocation
+  itself is reached through a call other than a direct time.LoadLocation call, such as a dynamic
+  call or a call of the local alias. A call reached only through reflection or go:linkname is not
+  seen.
+- A call whose name is not a constant is reported even when the name is always UTC or Local at run
+  time, and so is a call through a function value, such as load("UTC") after load :=
+  time.LoadLocation.
+- Only time.LoadLocation is checked: time.Local, which the runtime loads from the TZ environment
+  variable and /etc/localtime, falls back to UTC silently and is out of scope.
+- As in rapid type analysis generally, a function value that is created but never called counts as
+  reached when the program makes any dynamic call with the same signature, or when the program
+  imports reflect.Value.Call, as any program using fmt does.
+- The whole program, including the standard library, is loaded from source, and each main package
+  whose imports have a candidate call inside a function is converted to SSA on its own, which costs
+  seconds per program on a large application.
+- Packages with type errors anywhere in the program disable the rule for the load.
+
+### Example: Embed the time zone database in the program
+
+**Incorrect**
+
+```go
+package main
+
+import "time"
+
+func main() {
+	helsinki, err := time.LoadLocation("Europe/Helsinki")
+	...
+}
+```
+
+**Correct**
+
+```go
+package main
+
+import (
+	"time"
+	_ "time/tzdata"
+)
+
+func main() {
+	helsinki, err := time.LoadLocation("Europe/Helsinki")
+	...
 }
 ```
 

@@ -125,6 +125,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewOddPairArgumentRule(),
 		rules.NewWriterModifiesBufferRule(),
 		rules.NewTimerResetResultRule(),
+		rules.NewMissingTZDataRule(),
 		rules.NewParseWithoutLocationRule(),
 		rules.NewDateFormatInServerZoneRule(),
 		rules.NewAddDateMonthOverflowRule(),
