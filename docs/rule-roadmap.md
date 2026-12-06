@@ -657,6 +657,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6617 | debug-endpoint-import | restriction | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
 | DEVELOP-6617 | debug-endpoint-exposed | suspicious | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
 | DEVELOP-6617 | open-redirect | suspicious | admitted, see [record](research/open-redirect-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | forwarded-for-trusted | suspicious | admitted, see [record](research/proxy-header-trust-rule-admission-2026-12-06.md) |
+| DEVELOP-6618 | client-ip-header | restriction | admitted, see [record](research/proxy-header-trust-rule-admission-2026-12-06.md) |
+| DEVELOP-6618 | host-header-url | restriction | admitted, see [record](research/proxy-header-trust-rule-admission-2026-12-06.md) |
 | DEVELOP-6618 | unescaped-like-pattern | suspicious | admitted, see [record](research/unescaped-like-pattern-rule-admission-2026-12-06.md) |
 | DEVELOP-6618 | csv-formula-injection | restriction | admitted, see [record](research/csv-formula-injection-rule-admission-2026-12-06.md) |
 | DEVELOP-6618 | request-csv-formula-injection | suspicious | admitted, see [record](research/csv-formula-injection-rule-admission-2026-12-06.md) |
