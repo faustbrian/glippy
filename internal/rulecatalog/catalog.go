@@ -134,6 +134,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDurationTimesDurationRule(),
 		rules.NewUnixTimeUnitMismatchRule(),
 		rules.NewMissingTZDataRule(),
+		rules.NewMissingRootCAsRule(),
 		rules.NewParseWithoutLocationRule(),
 		rules.NewDateFormatInServerZoneRule(),
 		rules.NewAddDateMonthOverflowRule(),
