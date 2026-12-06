@@ -1,0 +1,472 @@
+package rulecatalog_test
+
+import (
+	"go/ast"
+	"strings"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+const mapOrderOutputInput = `package sample
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/csv"
+	"encoding/gob"
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"hash"
+	"io"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+)
+
+type cache struct{ key strings.Builder }
+
+type summer struct{}
+
+func (*summer) Write(p []byte) (int, error) { return len(p), nil }
+func (*summer) Sum(b []byte) []byte { return b }
+func (*summer) Reset() {}
+func (*summer) BlockSize() int { return 1 }
+
+func helper(string) {}
+
+func builder() *strings.Builder { return &strings.Builder{} }
+
+type Labels map[string]string
+
+func sinks(m map[string]string, labels Labels, w io.Writer, h hash.Hash, c *cache, keys []strings.Builder) {
+	var b strings.Builder
+	for k, v := range m {
+		fmt.Fprintf(&b, "%s=%s;", k, v)
+	}
+	var buffer bytes.Buffer
+	for k := range labels {
+		buffer.WriteString(k)
+	}
+	digest := sha256.New()
+	for k := range m {
+		digest.Write([]byte(k))
+	}
+	for k := range m {
+		h.Write([]byte(k))
+	}
+	for k := range m {
+		io.WriteString(w, k)
+		c.key.WriteByte(k[0])
+	}
+	for _, v := range m {
+		keys[0].WriteRune(rune(v[0]))
+	}
+	encoder := json.NewEncoder(w)
+	for _, v := range m {
+		_ = encoder.Encode(v)
+	}
+	gobs := gob.NewEncoder(w)
+	for _, v := range m {
+		_ = gobs.Encode(v)
+	}
+	xmls := xml.NewEncoder(w)
+	for _, v := range m {
+		_ = xmls.EncodeElement(v, xml.StartElement{})
+	}
+	records := csv.NewWriter(w)
+	for k, v := range m {
+		_ = records.Write([]string{k, v})
+	}
+	for k := range m {
+		fmt.Fprintln(h, k)
+	}
+	var s summer
+	for k := range m {
+		s.Write([]byte(k))
+	}
+	pointer := &buffer
+	for k := range m {
+		(*pointer).WriteString(k)
+	}
+	for k := range m {
+		io.WriteString(&b, k)
+	}
+	for k := range maps.Keys(m) {
+		_ = binary.Write(&buffer, binary.BigEndian, int64(len(k)))
+	}
+	for k, v := range maps.All(m) {
+		b.WriteString(k + v)
+	}
+}
+
+func nearMisses(m map[string]string, w io.Writer, h hash.Hash, values []string) {
+	for k := range m {
+		var inner strings.Builder
+		inner.WriteString(k)
+		_ = inner.String()
+		fmt.Fprintln(w, k)
+		_, _ = w.Write([]byte(k))
+	}
+	var b strings.Builder
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		b.WriteString(k)
+	}
+	for _, v := range values {
+		b.WriteString(v)
+	}
+	for k := range m {
+		go func() { b.WriteString(k) }()
+	}
+	for k := range m {
+		fmt.Println(k)
+		_ = strings.ToUpper(k)
+		h.Reset()
+	}
+	call := func() {}
+	for range m {
+		call()
+	}
+	var anon interface{ io.Writer } = w
+	for k := range m {
+		helper(k)
+		fmt.Fprintln(anon, k)
+		fmt.Fprintln(os.Stdout, k)
+		builder().WriteString(k)
+	}
+	var each strings.Builder
+	out := make(map[string]string)
+	for k := range m {
+		each.Reset()
+		each.WriteString(k)
+		out[k] = each.String()
+	}
+	var bytesOnly bytes.Buffer
+	for k := range m {
+		_ = bytesOnly.Len()
+		_ = k
+	}
+}
+`
+
+func TestMapOrderOutputReportsOrderedWritesFromMapRanges(t *testing.T) {
+	t.Parallel()
+
+	result := runOnePedanticRule(t, "map-order-output", mapOrderOutputInput)
+	want := []struct {
+		text, sink string
+	}{
+		{"m", "a strings.Builder"},
+		{"labels", "a bytes.Buffer"},
+		{"m", "a strings.Builder"},
+		{"m", "a strings.Builder"},
+		{"m", "an encoder"},
+		{"m", "an encoder"},
+		{"m", "an encoder"},
+		{"m", "a CSV writer"},
+		{"m", "a bytes.Buffer"},
+		{"m", "a strings.Builder"},
+		{"maps.Keys(m)", "a bytes.Buffer"},
+		{"maps.All(m)", "a strings.Builder"},
+	}
+	assertMapOrderDiagnostics(t, result.Files[0].Diagnostics, "map-order-output", want)
+}
+
+const mapOrderHashInput = `package sample
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/binary"
+	"hash"
+	"hash/fnv"
+	"io"
+	"maps"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+var Shared = sha256.New()
+
+func fed(m map[string]string, h hash.Hash, key ed25519.PrivateKey, private *ecdsa.PrivateKey) {
+	digest := sha256.New()
+	for k := range m {
+		digest.Write([]byte(k))
+	}
+	for k := range maps.Keys(m) {
+		io.WriteString(h, k)
+	}
+	for v := range maps.Values(m) {
+		_ = binary.Write(h, binary.BigEndian, int64(len(v)))
+	}
+	for k := range m {
+		Shared.Write([]byte(k))
+	}
+	var payload bytes.Buffer
+	for k, v := range m {
+		payload.WriteString(k + "=" + v)
+		func() {}()
+	}
+	_ = ed25519.Sign(key, payload.Bytes())
+	var text strings.Builder
+	for k := range maps.All(m) {
+		text.WriteString(k)
+	}
+	_ = sha256.Sum256([]byte(text.String()))
+	var raw []byte
+	for k := range m {
+		raw = append(raw, k...)
+	}
+	_, _ = ecdsa.SignASN1(nil, private, raw)
+	var streamed bytes.Buffer
+	for k := range m {
+		streamed.WriteString(k)
+	}
+	h.Write(streamed.Bytes())
+	sign := func() []byte {
+		var inner bytes.Buffer
+		for k := range m {
+			inner.WriteString(k)
+		}
+		return ed25519.Sign(key, inner.Bytes())
+	}
+	_ = sign
+}
+
+func perEntry(
+	m map[string]string,
+	counts map[string]int64,
+	n uint64,
+	hashes map[string]hash.Hash,
+	key ed25519.PrivateKey,
+) map[string]uint64 {
+	sums := make(map[string]uint64)
+	h := fnv.New64a()
+	for k, v := range m {
+		h.Reset()
+		h.Write([]byte(v))
+		sums[k] = h.Sum64()
+	}
+	var acc uint64
+	for k := range m {
+		h.Write([]byte(k))
+		acc ^= h.Sum64()
+	}
+	digests := make([][]byte, 0)
+	for k := range m {
+		h.Write([]byte(k))
+		digests = append(digests, h.Sum(nil))
+	}
+	_ = digests
+	for k, v := range m {
+		h.Reset()
+		h.Write([]byte(v))
+		acc ^= h.Sum64() + uint64(len(k))
+	}
+	for k := range m {
+		hashes[k].Write([]byte(k))
+	}
+	for k := range m {
+		each := fnv.New64a()
+		each.Write([]byte(k))
+		_ = each.Sum64() % n
+	}
+	var early bytes.Buffer
+	_ = ed25519.Sign(key, early.Bytes())
+	for k := range m {
+		early.WriteString(k)
+	}
+	var unsigned bytes.Buffer
+	for k := range m {
+		unsigned.WriteString(k)
+	}
+	_ = unsigned.String()
+	var other bytes.Buffer
+	for k := range m {
+		other.WriteString(k)
+	}
+	_ = sha256.Sum256([]byte(os.Args[0]))
+	_ = len(other.Bytes())
+	var counted []byte
+	for k := range m {
+		counted = append(make([]byte, 0), k...)
+		raw := []byte(k)
+		raw = append(raw, k...)
+	}
+	_ = counted
+	for range m {
+	}
+	_ = acc
+	sigs := make(map[string][]byte)
+	var each bytes.Buffer
+	for k := range m {
+		each.Reset()
+		each.WriteString(k)
+		sigs[k] = ed25519.Sign(key, each.Bytes())
+	}
+	var line []byte
+	for k := range m {
+		line = line[:0]
+		line = append(line, k...)
+		_ = sha256.Sum256(line)
+	}
+	var rebuilt bytes.Buffer
+	for k := range m {
+		rebuilt.WriteString(k)
+	}
+	rebuilt.Reset()
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		rebuilt.WriteString(k)
+	}
+	_ = ed25519.Sign(key, rebuilt.Bytes())
+	var replaced []byte
+	for k := range m {
+		replaced = append(replaced, k...)
+	}
+	replaced = []byte("fixed")
+	_ = sha256.Sum256(replaced)
+	var multi []byte
+	for k := range m {
+		multi = append(multi, k...)
+		multi, _ = trim(multi)
+	}
+	_ = sha256.Sum256(multi)
+	var canonical []byte
+	for k, v := range counts {
+		canonical = strconv.AppendQuote(canonical, k)
+		canonical = strconv.AppendInt(canonical, v, 10)
+	}
+	_ = sha256.Sum256(canonical)
+	var trailed []byte
+	for k := range m {
+		trailed = append(trailed, k...)
+	}
+	trailed = append(trailed, '\n')
+	_ = ed25519.Sign(key, trailed)
+	var sorted bytes.Buffer
+	for _, name := range slices.Sorted(maps.Keys(m)) {
+		sorted.WriteString(name + "=" + m[name])
+	}
+	_ = ed25519.Sign(key, sorted.Bytes())
+	return sums
+}
+
+func trim(b []byte) ([]byte, bool) { return b, true }
+
+type signer struct {
+	log bytes.Buffer
+	payload []byte
+	key ed25519.PrivateKey
+}
+
+func (s *signer) sign(m map[string]string) []byte {
+	for k := range m {
+		s.log.WriteString(k)
+	}
+	return ed25519.Sign(s.key, s.payload)
+}
+
+func (s *signer) seal(m map[string]string) []byte {
+	for k := range m {
+		s.log.WriteString(k)
+	}
+	return ed25519.Sign(s.key, s.log.Bytes())
+}
+`
+
+func TestMapOrderHashReportsEntriesThatReachDigestsInMapOrder(t *testing.T) {
+	t.Parallel()
+
+	result := runOnePedanticRule(t, "map-order-hash", mapOrderHashInput)
+	fed := "this map range writes entries to a hash in iteration order, so the digest differs between runs"
+	built := func(name, digest string) string {
+		return "this map range builds " +
+			name +
+			" in iteration order, and " +
+			digest +
+			" then digests it, so the result differs between runs"
+	}
+	want := []struct {
+		text, message string
+	}{
+		{"m", fed},
+		{"maps.Keys(m)", fed},
+		{"maps.Values(m)", fed},
+		{"m", fed},
+		{"m", built("payload", "ed25519.Sign")},
+		{"maps.All(m)", built("text", "sha256.Sum256")},
+		{"m", built("raw", "ecdsa.SignASN1")},
+		{"m", built("streamed", "a hash's Write")},
+		{"m", built("inner", "ed25519.Sign")},
+		{"m", fed},
+		{"m", fed},
+		{"m", built("multi", "sha256.Sum256")},
+		{"counts", built("canonical", "sha256.Sum256")},
+		{"m", built("trailed", "ed25519.Sign")},
+		{"m", built("s.log", "ed25519.Sign")},
+	}
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != len(want) {
+		for _, d := range diagnostics {
+			t.Log(strings.Count(mapOrderHashInput[:d.Range.Start], "\n") + 1, d.Message)
+		}
+		t.Fatalf("map-order-hash diagnostics = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		reported := mapOrderHashInput[diagnostic.Range.Start:diagnostic.Range.End]
+		if diagnostic.RuleID != "map-order-hash" ||
+			diagnostic.MessageKey != "map-order-hash" ||
+			reported != want[index].text ||
+			diagnostic.Message != want[index].message {
+			t.Fatalf("diagnostic[%d] = %#v covering %q", index, diagnostic, reported)
+		}
+	}
+	output := runOnePedanticRule(t, "map-order-hash", mapOrderOutputInput)
+	if got := len(output.Files[0].Diagnostics); got != 4 {
+		t.Fatalf("map-order-hash diagnostics on the output fixture = %d, want 4", got)
+	}
+}
+
+func assertMapOrderDiagnostics(
+	t *testing.T,
+	diagnostics []rules.Diagnostic,
+	ruleID string,
+	want []struct {
+		text, sink string
+	},
+) {
+	t.Helper()
+	if len(diagnostics) != len(want) {
+		t.Fatalf("%s diagnostics = %#v", ruleID, diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		reported := mapOrderOutputInput[diagnostic.Range.Start:diagnostic.Range.End]
+		message := "this map range writes entries to " +
+			want[index].sink +
+			" in iteration order, which differs between runs"
+		if diagnostic.RuleID != ruleID ||
+			diagnostic.MessageKey != ruleID ||
+			reported != want[index].text ||
+			diagnostic.Message != message {
+			t.Fatalf("diagnostic[%d] = %#v covering %q", index, diagnostic, reported)
+		}
+	}
+}
+
+func TestMapOrderOutputRejectsUnexpectedInput(t *testing.T) {
+	t.Parallel()
+
+	for _, rule := range
+		[]rules.Rule{rules.NewMapOrderOutputRule(), rules.NewMapOrderHashRule()} {
+		if _, err := rule.(rules.TypesRule).RunTypes(nil, &ast.RangeStmt{}); err == nil {
+			t.Fatalf("%s accepted a missing context", rule.Metadata().ID)
+		}
+	}
+}
