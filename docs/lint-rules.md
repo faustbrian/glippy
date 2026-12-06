@@ -5465,6 +5465,12 @@ None.
 - A one-shot wrapper struct received as a parameter or method receiver, whose AEAD field seals a
   single message, is reported by fixed-aead-nonce through the field and needs a suppression; one
   built in the function, including one used inside a closure there, goes to fixed-aead-nonce-local.
+- A Seal in a loop is reported by fixed-aead-nonce only when it sits in the loop body, not in a for
+  statement's init or a range expression, which run once, and only when its plaintext or additional
+  data can change between iterations: a Seal of nil, a constant, or a variable declared outside the
+  loop that the loop neither assigns, writes an element of, nor passes to another call produces the
+  same ciphertext each time and leaks nothing, so it goes to fixed-aead-nonce-local. A receiver that
+  the loop assigns, takes the address of, or calls a pointer method on counts as changed.
 - A Seal in a loop is not reported by fixed-aead-nonce when its statement list, or one enclosing it
   inside the loop, ends in a return, a goto, a panic, or a break or labeled continue that leaves the
   loop, since it then seals at most once per entry to the loop; such a Seal and every Seal that two
@@ -5538,6 +5544,12 @@ None.
 - A one-shot wrapper struct received as a parameter or method receiver, whose AEAD field seals a
   single message, is reported by fixed-aead-nonce through the field and needs a suppression; one
   built in the function, including one used inside a closure there, goes to fixed-aead-nonce-local.
+- A Seal in a loop is reported by fixed-aead-nonce only when it sits in the loop body, not in a for
+  statement's init or a range expression, which run once, and only when its plaintext or additional
+  data can change between iterations: a Seal of nil, a constant, or a variable declared outside the
+  loop that the loop neither assigns, writes an element of, nor passes to another call produces the
+  same ciphertext each time and leaks nothing, so it goes to fixed-aead-nonce-local. A receiver that
+  the loop assigns, takes the address of, or calls a pointer method on counts as changed.
 - A Seal in a loop is not reported by fixed-aead-nonce when its statement list, or one enclosing it
   inside the loop, ends in a return, a goto, a panic, or a break or labeled continue that leaves the
   loop, since it then seals at most once per entry to the loop; such a Seal and every Seal that two

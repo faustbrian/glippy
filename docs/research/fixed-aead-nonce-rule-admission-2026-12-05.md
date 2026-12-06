@@ -29,11 +29,17 @@ designs, so this record admits two rules with a narrow split:
 - `fixed-aead-nonce` (suspicious) reports a fixed nonce only when reuse is
   provable: (a) the `Seal` receiver is a field of a value that is not local
   to the enclosing function declaration, or a package-level variable; or
-  (c) the `Seal` runs in a loop, the receiver is declared and assigned only
-  outside that loop, and no statement list from the `Seal` up to the loop
-  body ends in a statement that leaves the loop: a `return`, a `goto`, a
-  `panic`, or a `break` or labeled `continue` that targets the loop or a
-  statement around it. The message names which of these applies.
+  (c) the `Seal` runs in a loop body, the receiver is declared outside that
+  loop and the loop neither assigns it, takes its address, nor calls a
+  pointer method on it, the plaintext or additional data can change between
+  iterations, and no statement list from the `Seal` up to the loop body ends
+  in a statement that leaves the loop: a `return`, a `goto`, a `panic`, or a
+  `break` or labeled `continue` that targets the loop or a statement around
+  it. A `Seal` of an unchanged message, such as one broadcast to several
+  connections or retried, produces the same ciphertext each time and leaks
+  nothing, so it is left to the restriction rule, and so is a `Seal` in a
+  `for` statement's init or a range expression, which runs once. The
+  message names which of these applies.
 - `fixed-aead-nonce-local` (restriction) reports every other fixed nonce:
   an AEAD from a parameter, a call result, or a local value, which may hold
   a single-use key; a `Seal` in a loop that leaves the loop after it; and
@@ -69,7 +75,11 @@ on it, counts as filling it, so a fixed nonce copied or sliced into another
 variable is missed.
 
 Locality for (a) is decided against the outermost function declaration, so
-a struct built in a function and used inside a closure there stays local.
+a struct built in a function and used inside a closure there stays local;
+in a function literal assigned to a package-level variable, against the
+outermost literal. A nonce passed to `Seal` inside another call, as in
+`conn.Write(aead.Seal(nil, nonce, m, nil))`, is not counted as filled; the
+first version counted it, which hid such loops.
 
 ## Near Misses
 
@@ -96,7 +106,13 @@ struct, by value and by pointer; a field of a method receiver; a
 package-level AEAD; a package-level nonce; a nonce passed to `Open` and then
 `Seal`; and a `Seal` in a loop over an AEAD built before it, including one
 whose statement list ends in a `continue`, a channel receive, a plain call,
-a `fallthrough`, or a `break` of a switch inside the loop.
+a `fallthrough`, or a `break` of a switch inside the loop, and one passed
+to a writer inside the loop. The third review added restriction-only
+fixtures for a message broadcast to several connections, a local struct in
+a package-level function literal, `Seal` in a `for` init and a range
+expression, a receiver changed by a pointer method or by taking its
+address, an early `return` before a second `Seal`, and a receiver
+reassigned between two `Seal` calls.
 
 ## False-Positive Boundary
 

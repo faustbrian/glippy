@@ -391,6 +391,7 @@ func (rule fixedAEADNonceRule) Metadata() Metadata {
 		"Only the nonce argument of Seal on crypto/cipher.AEAD is checked. A nonce is fixed when it is a composite literal of constants, a conversion of a constant, make, a package-level variable that no function in the package passes to a call, calls a method on, copies into, writes or increments an element of, reassigns, or reads into another assignment, or a local variable assigned only from make or a composite literal that its function treats the same way. Seal and Open on an AEAD do not count as filling it.",
 		"A nonce taken from a parameter or a field is not followed, and any assignment that reads the nonce counts as filling it, so a fixed nonce copied or sliced into another variable is missed.",
 		"A one-shot wrapper struct received as a parameter or method receiver, whose AEAD field seals a single message, is reported by fixed-aead-nonce through the field and needs a suppression; one built in the function, including one used inside a closure there, goes to fixed-aead-nonce-local.",
+		"A Seal in a loop is reported by fixed-aead-nonce only when it sits in the loop body, not in a for statement's init or a range expression, which run once, and only when its plaintext or additional data can change between iterations: a Seal of nil, a constant, or a variable declared outside the loop that the loop neither assigns, writes an element of, nor passes to another call produces the same ciphertext each time and leaks nothing, so it goes to fixed-aead-nonce-local. A receiver that the loop assigns, takes the address of, or calls a pointer method on counts as changed.",
 		"A Seal in a loop is not reported by fixed-aead-nonce when its statement list, or one enclosing it inside the loop, ends in a return, a goto, a panic, or a break or labeled continue that leaves the loop, since it then seals at most once per entry to the loop; such a Seal and every Seal that two calls on one AEAD in a function make with fixed nonces go to fixed-aead-nonce-local, because branches, early returns, and reassigned receivers decide whether both run.",
 		"Test files are not reported.",
 		"Generated files and packages with type errors are excluded.",
@@ -525,14 +526,24 @@ func aeadReuse(ctx *TypesContext, body *ast.BlockStmt, seal *ast.CallExpr) strin
 	path, _ := astutil.PathEnclosingInterval(ctx.Syntax(), seal.Pos(), seal.End())
 	var loop ast.Node
 	for _, node := range path {
-		switch node.(type) {
-		case *ast.ForStmt, *ast.RangeStmt:
-			if loop == nil && nodeSpans(body, node) {
-				loop = node
-			}
+		var loopBody *ast.BlockStmt
+		switch current := node.(type) {
+		case *ast.ForStmt:
+			loopBody = current.Body
+		case *ast.RangeStmt:
+			loopBody = current.Body
+		}
+		if loop == nil &&
+			loopBody != nil &&
+			nodeSpans(body, node) &&
+			nodeSpans(loopBody, seal) {
+			loop = node
 		}
 	}
-	if loop == nil || leavesLoopAfter(path, loop) {
+	if loop == nil ||
+		leavesLoopAfter(path, loop) ||
+		unchangedInLoop(info, seal.Args[2], loop) &&
+			unchangedInLoop(info, seal.Args[3], loop) {
 		return ""
 	}
 	root := chainRootIdentifier(receiver)
@@ -543,32 +554,116 @@ func aeadReuse(ctx *TypesContext, body *ast.BlockStmt, seal *ast.CallExpr) strin
 	if object == nil || nodeSpans(loop, object) {
 		return ""
 	}
-	assignedInside := false
-	ast.Inspect(
-		loop,
-		func(node ast.Node) bool {
-			assignment, ok := node.(*ast.AssignStmt)
-			if !ok || assignedInside {
-				return !assignedInside
-			}
-			for _, target := range assignment.Lhs {
-				if base := chainRootIdentifier(target);
-					base != nil && info.ObjectOf(base) == object {
-					assignedInside = true
-				}
-			}
-			return !assignedInside
-		},
-	)
-	if assignedInside {
+	if changedInLoop(info, object, loop, nil) {
 		return ""
 	}
 	return "Seal runs in a loop over the same AEAD"
 }
 
+// changedInLoop reports whether loop assigns object or a field chain rooted
+// at it, takes its address, calls a pointer method on it, or, unless the
+// call is skip, passes it to a call or writes one of its elements.
+func changedInLoop(info *types.Info, object types.Object, loop ast.Node, skip *ast.CallExpr) bool {
+	rooted := func(expression ast.Expr) bool {
+		base := chainRootIdentifier(expression)
+		return base != nil && info.ObjectOf(base) == object
+	}
+	changed := false
+	ast.Inspect(
+		loop,
+		func(node ast.Node) bool {
+			if changed {
+				return false
+			}
+			switch current := node.(type) {
+			case *ast.AssignStmt:
+				for _, target := range current.Lhs {
+					if index, ok := ast.Unparen(target).(*ast.IndexExpr);
+						ok && skip != nil {
+						target = index.X
+					}
+					if rooted(target) {
+						changed = true
+					}
+				}
+			case *ast.IncDecStmt:
+				if index, ok := ast.Unparen(current.X).(*ast.IndexExpr);
+					ok && skip != nil {
+					changed = rooted(index.X)
+				}
+			case *ast.UnaryExpr:
+				changed = current.Op == token.AND && rooted(current.X)
+			case *ast.CallExpr:
+				if current == skip || info.Types[current.Fun].IsType() {
+					return true
+				}
+				if selector, ok := ast.Unparen(current.Fun).(*ast.SelectorExpr);
+					ok {
+					if selection := info.Selections[selector];
+						selection != nil &&
+							selection.Kind() == types.MethodVal &&
+							rooted(selector.X) {
+						if _, pointer := selection.Obj().(*types.Func).
+							Signature().
+							Recv().
+							Type().(*types.Pointer);
+							pointer {
+							changed = true
+						}
+					}
+				}
+				if skip != nil {
+					for _, argument := range current.Args {
+						if rooted(argument) {
+							changed = true
+						}
+					}
+				}
+			}
+			return !changed
+		},
+	)
+	return changed
+}
+
+// unchangedInLoop reports whether a Seal plaintext or additional-data
+// argument is the same on every iteration of loop: nil, a constant, or a
+// variable declared outside the loop that the loop does not assign, write
+// an element of, or pass to a call other than the Seal.
+func unchangedInLoop(info *types.Info, argument ast.Expr, loop ast.Node) bool {
+	argument = ast.Unparen(argument)
+	if info.Types[argument].IsNil() || info.Types[argument].Value != nil {
+		return true
+	}
+	identifier, ok := argument.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	variable, ok := info.Uses[identifier].(*types.Var)
+	if !ok || nodeSpans(loop, variable) {
+		return false
+	}
+	var seal *ast.CallExpr
+	ast.Inspect(
+		loop,
+		func(node ast.Node) bool {
+			if call, ok := node.(*ast.CallExpr); ok && seal == nil {
+				for _, candidate := range call.Args {
+					if candidate == identifier {
+						seal = call
+					}
+				}
+			}
+			return seal == nil
+		},
+	)
+	return !changedInLoop(info, variable, loop, seal)
+}
+
 // enclosingDeclarationBody returns the body of the function declaration in
 // file that contains node, so a local of the declaration stays local inside
-// its function literals.
+// its function literals, or for a function literal outside any declaration
+// the body of the outermost such literal.
 func enclosingDeclarationBody(file *ast.File, node ast.Node) *ast.BlockStmt {
 	for _, declaration := range file.Decls {
 		function, ok := declaration.(*ast.FuncDecl)
@@ -576,7 +671,14 @@ func enclosingDeclarationBody(file *ast.File, node ast.Node) *ast.BlockStmt {
 			return function.Body
 		}
 	}
-	return nil
+	path, _ := astutil.PathEnclosingInterval(file, node.Pos(), node.End())
+	var outermost *ast.BlockStmt
+	for _, candidate := range path {
+		if literal, ok := candidate.(*ast.FuncLit); ok {
+			outermost = literal.Body
+		}
+	}
+	return outermost
 }
 
 // leavesLoopAfter reports whether a statement list on path, from the
@@ -792,7 +894,7 @@ func nonceFilled(info *types.Info, root ast.Node, nonce *types.Var) bool {
 					}
 				}
 				for _, argument := range current.Args {
-					if refers(argument) {
+					if refersOutsideAEAD(info, argument, nonce) {
 						filled = true
 					}
 				}
