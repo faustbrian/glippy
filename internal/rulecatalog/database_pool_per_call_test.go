@@ -106,6 +106,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -271,6 +272,67 @@ func (s *server) lazy(w http.ResponseWriter, r *http.Request) {
 		for i := 0; i < 3; i++ { db, _ := sql.Open("pgx", "work"); db.Close() }
 	}
 	work()
+	if s.pool == nil {
+		local, err := pgxpool.New(r.Context(), "local")
+		if err != nil { return }
+		s.pool = local
+	}
+	typed := sync.OnceValue[*sql.DB](func() *sql.DB { db, _ := sql.Open("pgx", "typed"); return db })
+	pair := sync.OnceValues[*sql.DB, error](func() (*sql.DB, error) { return sql.Open("pgx", "pair") })
+	_, _ = typed, pair
+	used, _ := pgxpool.New(r.Context(), "used")
+	defer used.Close()
+	_ = pingPool(r.Context(), used)
+}
+
+type registrar interface{ Register(*pgxpool.Pool) error }
+
+type service struct {
+	pool atomic.Pointer[pgxpool.Pool]
+	current *pgxpool.Pool
+	registry registrar
+}
+
+func pingPool(context.Context, *pgxpool.Pool) error { return nil }
+
+func (s *service) setPool(p *pgxpool.Pool) { s.current = p }
+
+func (s *service) serve(p *pgxpool.Pool) { s.current = p }
+
+func (s *service) reconnect(ctx context.Context) error {
+	for {
+		stored, err := pgxpool.New(ctx, "stored")
+		if err != nil { continue }
+		if err := pingPool(ctx, stored); err != nil { stored.Close(); continue }
+		s.pool.Store(stored)
+		return nil
+	}
+}
+
+func (s *service) reconnectSetter(ctx context.Context) {
+	for {
+		set, _ := pgxpool.New(ctx, "set")
+		if err := pingPool(ctx, set); err != nil { set.Close(); continue }
+		s.setPool(set)
+		break
+	}
+}
+
+func (s *service) reconnectRegistry(ctx context.Context) {
+	for {
+		registered, _ := pgxpool.New(ctx, "registered")
+		if err := s.registry.Register(registered); err != nil { registered.Close(); continue }
+		break
+	}
+}
+
+func (s *service) reconnectServe(ctx context.Context) {
+	for {
+		served, _ := pgxpool.New(ctx, "served")
+		if err := pingPool(ctx, served); err != nil { served.Close(); continue }
+		go s.serve(served)
+		break
+	}
 }
 `
 	root := poolConstructorModule(t, map[string]string{"sample/sample.go": input})
@@ -298,6 +360,7 @@ func (s *server) lazy(w http.ResponseWriter, r *http.Request) {
 			`sql.Open("pgx", "indexed")`,
 			`sql.OpenDB(nil)`,
 			`sql.Open("pgx", "work")`,
+			`pgxpool.New(r.Context(), "used")`,
 		},
 	)
 }
@@ -490,6 +553,8 @@ func TestDatabasePoolPerCallFollowsEscapesAndConstructors(t *testing.T) {
 import (
 	"context"
 	"database/sql"
+	"net/http"
+	"sync/atomic"
 
 	pgxv4 "github.com/jackc/pgx/v4"
 	stdlibv4 "github.com/jackc/pgx/v4/stdlib"
@@ -567,6 +632,90 @@ func borrowOnce(ctx context.Context) {
 	db.Close()
 }
 
+type auditor interface{ Audit(*sql.DB) }
+
+func auditedThenClosed(a auditor) {
+	db, _ := sql.Open("pgx", "audited")
+	a.Audit(db)
+	first, second := 1, 2
+	_, _ = first, second
+	func() {}()
+	_ = db.Close()
+}
+
+func auditedEarlyReturn(a auditor, skip bool) {
+	db, _ := sql.Open("pgx", "early")
+	a.Audit(db)
+	if skip { return }
+	db.Close()
+}
+
+func pingPool(db *sql.DB) error { return db.Ping() }
+
+func borrowChecked() error {
+	db, _ := sql.Open("pgx", "checked")
+	if err := pingPool(db); err != nil { _ = db.Close(); return err }
+	return db.Close()
+}
+
+func keepFirst(ctx context.Context) *sql.DB {
+	var kept *sql.DB
+	for attempt := 0; attempt < 5; attempt++ {
+		opened, _ := sql.Open("pgx", "kept")
+		if err := opened.PingContext(ctx); err != nil { _ = opened.Close(); continue }
+		kept = opened
+		break
+	}
+	return kept
+}
+
+type registrar interface{ Register(*sql.DB) error }
+
+type service struct {
+	pool atomic.Pointer[sql.DB]
+	current *sql.DB
+	registry registrar
+	raw *sql.DB
+}
+
+func (s *service) setPool(db *sql.DB) { s.current = db }
+
+func (s *service) serve(db *sql.DB) { s.current = db }
+
+func (s *service) storeAtomic(dsn string) error {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil { return err }
+	if err := db.Ping(); err != nil { _ = db.Close(); return err }
+	s.pool.Store(db)
+	return nil
+}
+
+func (s *service) storeSetter(dsn string) error {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil { return err }
+	if err := db.Ping(); err != nil { _ = db.Close(); return err }
+	s.setPool(db)
+	return nil
+}
+
+func (s *service) storeRegistry(dsn string) error {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil { return err }
+	if err := s.registry.Register(db); err != nil { _ = db.Close(); return err }
+	return nil
+}
+
+func (s *service) startServe(dsn string) {
+	db, _ := sql.Open("pgx", dsn)
+	defer db.Close()
+	go s.serve(db)
+}
+
+func (s *service) handle(w http.ResponseWriter, r *http.Request) {
+	db := sqlx.NewDb(s.raw, "pgx")
+	defer db.Close()
+}
+
 func constructors(ctx context.Context, dsn string, config pgxv4.ConnConfig) {
 	must := sqlx.MustOpen("pgx", dsn)
 	defer must.Close()
@@ -588,6 +737,8 @@ func constructors(ctx context.Context, dsn string, config pgxv4.ConnConfig) {
 			`sql.Open("pgx", "borrowed")`,
 			`sql.Open("pgx", "wrapped")`,
 			`sql.Open("pgx", "once")`,
+			`sql.Open("pgx", "audited")`,
+			`sql.Open("pgx", "checked")`,
 			`sqlx.MustOpen("pgx", dsn)`,
 			`sqlx.ConnectContext(ctx, "pgx", dsn)`,
 			`stdlibv4.OpenDB(config)`,
@@ -613,4 +764,37 @@ func TestDatabasePoolRulesRejectIncompleteContexts(t *testing.T) {
 			)
 		}
 	}
+}
+
+func TestDatabasePoolPerRequestSkipsWrappedPools(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"database/sql"
+	"net/http"
+
+	"github.com/jmoiron/sqlx"
+)
+
+type server struct{ raw *sql.DB }
+
+func (s *server) handle(w http.ResponseWriter, r *http.Request) {
+	db := sqlx.NewDb(s.raw, "pgx")
+	_ = db
+	nested := sqlx.NewDb(sql.OpenDB(nil), "pgx")
+	_ = nested
+}
+`
+	root := poolUsageModule(t, map[string]string{"sample/sample.go": input})
+	result := runPoolConstructorRule(t, root, "database-pool-per-request", "./sample/...")
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"database-pool-per-request",
+		"pool-per-request",
+		[]string{`sql.OpenDB(nil)`},
+	)
 }
