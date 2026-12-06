@@ -13916,6 +13916,9 @@ None.
 - Conversions written to wrap on purpose, as in hashing or checksums, are reported and need a
   reasoned suppression or a mask that states the intended width.
 - Conversions to and from floating-point types, and conversions of type parameters, are not checked.
+- A range check in the enclosing function does not count for a conversion inside a function literal
+  or a range-over-func loop body, which reads the value as a captured variable, so such a conversion
+  is reported.
 - Package-level variable initializers are not checked.
 - No fix is offered because whether to reject, clamp or widen an out-of-range value is a program
   decision.

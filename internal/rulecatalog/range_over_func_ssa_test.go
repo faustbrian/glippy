@@ -396,3 +396,99 @@ func TestSSARulesRunOnceInsideRangeOverFuncBodies(t *testing.T) {
 		t.Fatalf("range-over-func diagnostics = %q", got)
 	}
 }
+
+func TestNarrowingIntegerConversionIgnoresEnclosingChecksInRangeOverFuncBody(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "iter"
+
+func use(int8) {}
+
+func overIterator(seq iter.Seq[int], n int) {
+	if n < 0 || n > 127 {
+		return
+	}
+	for range seq {
+		use(int8(n))
+	}
+}
+
+func inLiteral(n int) {
+	if n < 0 || n > 127 {
+		return
+	}
+	func() { use(int8(n)) }()
+}
+
+func overSlice(values []int, n int) {
+	if n < 0 || n > 127 {
+		return
+	}
+	for range values {
+		use(int8(n))
+	}
+}
+`
+	result := runOnePedanticRule(t, "narrowing-integer-conversion", input)
+	functions := []string{"func overIterator", "func inLiteral"}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(functions) {
+		t.Fatalf("narrowing-integer-conversion result = %#v", result)
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		body := strings.Index(input, functions[index])
+		start := body + strings.Index(input[body:], "int8(n)")
+		if diagnostic.RuleID != "narrowing-integer-conversion" ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len("int8(n)") {
+			t.Fatalf(
+				"narrowing-integer-conversion diagnostic[%d] = %#v",
+				index,
+				diagnostic,
+			)
+		}
+	}
+}
+
+func TestTimerResetResultKeepsEnclosingFindingsBesideRangeOverFuncBody(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"iter"
+	"time"
+)
+
+func around(seq iter.Seq[int], t *time.Timer) {
+	if !t.Reset(time.Second) {
+		<-t.C
+	}
+	for range seq {
+		if !t.Reset(2 * time.Second) {
+			<-t.C
+		}
+	}
+	if !t.Reset(3 * time.Second) {
+		<-t.C
+	}
+}
+`
+	result := runOnePedanticRule(t, "timer-reset-result", input)
+	calls := []string{
+		"t.Reset(time.Second)",
+		"t.Reset(2 * time.Second)",
+		"t.Reset(3 * time.Second)",
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(calls) {
+		t.Fatalf("timer-reset-result result = %#v", result)
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		start := strings.Index(input, calls[index])
+		if diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(calls[index]) {
+			t.Fatalf("timer-reset-result diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+}

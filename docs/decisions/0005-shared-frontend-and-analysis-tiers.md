@@ -1,6 +1,6 @@
 # ADR 0005: Shared Frontend And Analysis Tiers
 
-- Status: accepted
+- Status: accepted; range-over-func callback clause superseded by ADR 0025
 - Date: 2026-08-09
 
 ## Context And Evidence

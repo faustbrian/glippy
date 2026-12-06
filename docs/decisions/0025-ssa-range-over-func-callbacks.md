@@ -60,3 +60,10 @@ SSA rules report inside range-over-func loops as they do in ordinary
 loops. A rule that reads syntax must use the shared ownership walk, or it
 can analyse a loop body under both functions. Captured variables remain a
 shared limitation of function literals and loop bodies.
+
+A loop body that reads a captured variable no longer sees facts the
+enclosing function proves about it. `narrowing-integer-conversion`
+therefore reports a conversion inside a range-over-func loop whose range
+check sits before the loop, as it already did inside a function literal,
+while the same code in a loop over a slice is not reported. This is a
+false positive that the rule documents as a limitation.
