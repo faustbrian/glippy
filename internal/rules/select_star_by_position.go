@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"strings"
 
@@ -33,7 +34,8 @@ func (selectStarByPositionRule) Metadata() Metadata {
 			"Only compile-time constant SQL is read; queries built at run time are not.",
 			"sqlc expands `*` into the column list when it generates code, so sqlc query constants never contain it and are not checked.",
 			"The result must be read in the function that runs the query; rows returned to or scanned by another function are not followed.",
-			"`*` over a common table expression or a derived table, whose columns the query itself fixes, is not reported.",
+			"A result variable is followed from its assignment to the next assignment to it, in source order, so a read that a loop reaches after a later reassignment is not seen.",
+			"A bare `*` is not reported when every FROM item is a common table expression, a derived table, or a function call, whose columns the query fixes, and `t.*` is not reported when t names one; a function declared to return a table's row type, such as SETOF users, is treated as fixed too.",
 			"Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are skipped.",
 		},
 		Examples: []Example{
@@ -75,15 +77,14 @@ func starColumns(
 	if operand := query.Operand(); operand != nil {
 		query = operand
 	}
-	if sqlStarOverFixedColumns(script, statement, query) {
-		return nil
-	}
+	sources := sqlFromSources(script, query)
 	for _, clause := range query.Clauses {
 		if clause.Kind != sqlscan.ClauseSelect && clause.Kind != sqlscan.ClauseReturning {
 			continue
 		}
 		for _, item := range clause.Items {
-			if !sqlStarItem(script, item) {
+			if !sqlStarItem(script, item) ||
+				!sqlStarReadsTable(script, clause, item, sources) {
 				continue
 			}
 			return []sqlQueryFinding{
@@ -111,37 +112,196 @@ func sqlStarItem(script *sqlscan.Script, item sqlscan.Range) bool {
 	return item.End - item.Start == 1 || script.Tokens[item.End - 2].Kind == sqlscan.TokenDot
 }
 
-// sqlStarOverFixedColumns reports a query whose FROM clause reads a common
-// table expression or a derived table, whose columns the query itself lists.
-func sqlStarOverFixedColumns(
+// sqlFromSource is one item of a FROM clause: the name it is referred to by
+// and whether the query itself fixes its columns.
+type sqlFromSource struct {
+	name string
+	fixed bool
+}
+
+// sqlStarReadsTable reports whether a * item can expand to the columns of a
+// table. RETURNING * always does. A bare * does when any FROM item is a
+// table, and name.* when name is the table or alias of a FROM item that is
+// not a common table expression, derived table, or function call.
+func sqlStarReadsTable(
 	script *sqlscan.Script,
-	statement *sqlscan.Statement,
-	query *sqlscan.Query,
+	clause *sqlscan.Clause,
+	item sqlscan.Range,
+	sources []sqlFromSource,
 ) bool {
-	from := query.Clause(sqlscan.ClauseFrom)
-	if from == nil {
-		return false
+	if clause.Kind == sqlscan.ClauseReturning {
+		return true
 	}
-	for _, child := range query.Children {
-		if child.Open >= from.Body.Start && child.Open < from.Body.End {
+	qualifier := ""
+	if item.End - item.Start > 1 {
+		qualifier = sqlscan.Normalize(script.Tokens[item.End - 3])
+	}
+	for _, source := range sources {
+		if qualifier == "" && !source.fixed {
 			return true
 		}
-	}
-	tables := map[string]bool{}
-	for _, child := range statement.Query.Children {
-		if child.Role == sqlscan.RoleCommonTable {
-			tables[child.Name] = true
-		}
-	}
-	for index := from.Body.Start; index < from.Body.End; index++ {
-		token := script.Tokens[index]
-		if (token.Kind == sqlscan.TokenWord ||
-			token.Kind == sqlscan.TokenQuotedIdentifier) &&
-			tables[sqlscan.Normalize(token)] {
-			return true
+		if qualifier != "" && source.name == qualifier {
+			return !source.fixed
 		}
 	}
 	return false
+}
+
+var sqlJoinWords = map[string]bool{
+	"ON": true,
+	"USING": true,
+	"JOIN": true,
+	"INNER": true,
+	"LEFT": true,
+	"RIGHT": true,
+	"FULL": true,
+	"OUTER": true,
+	"CROSS": true,
+	"NATURAL": true,
+	"TABLESAMPLE": true,
+	"WITH": true,
+}
+
+// sqlFromSources splits the FROM clause of query at top-level commas and
+// JOIN keywords and classifies each item. A common table expression visible
+// from the query, a parenthesized subquery, and a function call such as
+// unnest or generate_series have columns the query fixes; any other item is
+// a table, including a parenthesized join.
+func sqlFromSources(script *sqlscan.Script, query *sqlscan.Query) []sqlFromSource {
+	from := query.Clause(sqlscan.ClauseFrom)
+	if from == nil {
+		return nil
+	}
+	tables := map[string]bool{}
+	for level := query; level != nil; level = level.Parent {
+		for _, child := range level.Children {
+			if child.Role == sqlscan.RoleCommonTable {
+				tables[child.Name] = true
+			}
+		}
+	}
+	subqueries := map[int]bool{}
+	for _, child := range query.Children {
+		subqueries[child.Open] = true
+	}
+	var sources []sqlFromSource
+	depth := 0
+	itemStart := true
+	for index := from.Body.Start; index < from.Body.End; {
+		if itemStart {
+			itemStart = false
+			var source sqlFromSource
+			index, source = sqlFromItem(
+				script,
+				index,
+				from.Body.End,
+				tables,
+				subqueries,
+			)
+			sources = append(sources, source)
+			continue
+		}
+		token := script.Tokens[index]
+		switch {
+		case token.Kind == sqlscan.TokenLeftParen:
+			depth++
+		case token.Kind == sqlscan.TokenRightParen:
+			depth--
+		case depth > 0:
+		case token.Kind == sqlscan.TokenComma,
+			token.Kind == sqlscan.TokenWord && strings.EqualFold(token.Text, "JOIN"):
+			itemStart = true
+		}
+		index++
+	}
+	return sources
+}
+
+// sqlFromItem classifies the FROM item starting at index and returns the
+// index after its alias.
+func sqlFromItem(
+	script *sqlscan.Script,
+	index int,
+	end int,
+	tables map[string]bool,
+	subqueries map[int]bool,
+) (int, sqlFromSource) {
+	tokens := script.Tokens
+	word := func(at int, text string) bool {
+		return at < end &&
+			tokens[at].Kind == sqlscan.TokenWord &&
+			strings.EqualFold(tokens[at].Text, text)
+	}
+	if word(index, "LATERAL") || word(index, "ONLY") {
+		index++
+	}
+	var source sqlFromSource
+	switch {
+	case index < end && tokens[index].Kind == sqlscan.TokenLeftParen:
+		source.fixed = subqueries[index]
+		index = sqlSkipParens(script, index, end)
+	case word(index, "ROWS") &&
+		index + 1 < len(tokens) &&
+		strings.EqualFold(tokens[index + 1].Text, "FROM"):
+		// The scanner starts a second FROM clause at ROWS FROM (...), so the
+		// item and its alias run past this clause's end.
+		source.fixed = true
+		end = len(tokens)
+		index = sqlSkipParens(script, index + 2, end)
+	default:
+		var last sqlscan.Token
+		for index < end &&
+			(tokens[index].Kind == sqlscan.TokenWord ||
+				tokens[index].Kind == sqlscan.TokenQuotedIdentifier) {
+			last = tokens[index]
+			index++
+			if index >= end || tokens[index].Kind != sqlscan.TokenDot {
+				break
+			}
+			index++
+		}
+		source.name = sqlscan.Normalize(last)
+		switch {
+		case index < end && tokens[index].Kind == sqlscan.TokenLeftParen:
+			source.fixed = true
+			index = sqlSkipParens(script, index, end)
+		case tables[source.name]:
+			source.fixed = true
+		}
+	}
+	if word(index, "WITH") && word(index + 1, "ORDINALITY") {
+		index += 2
+	}
+	if word(index, "AS") {
+		index++
+	}
+	if index < end &&
+		(tokens[index].Kind == sqlscan.TokenQuotedIdentifier ||
+			tokens[index].Kind == sqlscan.TokenWord &&
+				!sqlJoinWords[strings.ToUpper(tokens[index].Text)]) {
+		source.name = sqlscan.Normalize(tokens[index])
+		index++
+	}
+	return index, source
+}
+
+// sqlSkipParens returns the index after the parenthesized group that opens
+// at index. Scripts with unbalanced parentheses are never classified.
+func sqlSkipParens(script *sqlscan.Script, index int, end int) int {
+	depth := 0
+	for index < end {
+		switch script.Tokens[index].Kind {
+		case sqlscan.TokenLeftParen:
+			depth++
+		case sqlscan.TokenRightParen:
+			depth--
+		}
+		index++
+		if depth == 0 {
+			break
+		}
+	}
+	return index
 }
 
 var pgxCollectFunctions = map[string]bool{
@@ -183,7 +343,14 @@ func positionalReader(ctx *TypesContext, call *ast.CallExpr) string {
 			body = function.Body
 		}
 		if body != nil {
-			return resultReader(ctx.Info(), body, result)
+			from := path[1].End()
+			return resultReader(
+				ctx.Info(),
+				body,
+				result,
+				from,
+				nextAssignment(ctx.Info(), body, result, from),
+			)
 		}
 	}
 	return ""
@@ -214,8 +381,44 @@ func assignedResult(info *types.Info, path []ast.Node) types.Object {
 	return info.ObjectOf(identifier)
 }
 
-// resultReader finds a positional read of the result variable in body.
-func resultReader(info *types.Info, body *ast.BlockStmt, result types.Object) string {
+// nextAssignment returns the position of the first assignment to result in
+// body after from, or the end of body. A variable reused for another query
+// holds that query's rows from there on.
+func nextAssignment(
+	info *types.Info,
+	body *ast.BlockStmt,
+	result types.Object,
+	from token.Pos,
+) token.Pos {
+	next := body.End()
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			assign, ok := node.(*ast.AssignStmt)
+			if !ok || assign.Pos() < from || assign.Pos() >= next {
+				return true
+			}
+			for _, left := range assign.Lhs {
+				if identifier, ok := left.(*ast.Ident);
+					ok && info.ObjectOf(identifier) == result {
+					next = assign.Pos()
+				}
+			}
+			return true
+		},
+	)
+	return next
+}
+
+// resultReader finds a positional read of the result variable in body
+// between from and until.
+func resultReader(
+	info *types.Info,
+	body *ast.BlockStmt,
+	result types.Object,
+	from token.Pos,
+	until token.Pos,
+) string {
 	reader := ""
 	ast.Inspect(
 		body,
@@ -223,6 +426,9 @@ func resultReader(info *types.Info, body *ast.BlockStmt, result types.Object) st
 			call, ok := node.(*ast.CallExpr)
 			if !ok || reader != "" {
 				return reader == ""
+			}
+			if call.Pos() < from || call.Pos() >= until {
+				return true
 			}
 			if selector, ok := call.Fun.(*ast.SelectorExpr);
 				ok && selector.Sel.Name == "Scan" {

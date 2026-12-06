@@ -13345,8 +13345,11 @@ None.
   contain it and are not checked.
 - The result must be read in the function that runs the query; rows returned to or scanned by
   another function are not followed.
-- `*` over a common table expression or a derived table, whose columns the query itself fixes, is
-  not reported.
+- A result variable is followed from its assignment to the next assignment to it, in source order,
+  so a read that a loop reaches after a later reassignment is not seen.
+- A bare `*` is not reported when every FROM item is a common table expression, a derived table, or
+  a function call, whose columns the query fixes, and `t.*` is not reported when t names one; a
+  function declared to return a table's row type, such as SETOF users, is treated as fixed too.
 - Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
   skipped.
 

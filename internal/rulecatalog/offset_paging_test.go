@@ -27,6 +27,7 @@ func positives(ctx context.Context, conn *pgx.Conn) {
 	_, _ = conn.Query(ctx, "SELECT id FROM t ORDER BY id LIMIT 50 OFFSET $1")
 	_, _ = conn.Query(ctx, "(SELECT id FROM t ORDER BY id) OFFSET 10 ROWS")
 	_, _ = conn.Query(ctx, "SELECT id FROM t ORDER BY id OFFSET 20 FETCH FIRST 10 ROWS ONLY")
+	_, _ = conn.Query(ctx, "((SELECT id FROM t ORDER BY id) OFFSET 5) LIMIT 10")
 }
 
 func nearMisses(ctx context.Context, conn *pgx.Conn) {
@@ -46,6 +47,7 @@ func nearMisses(ctx context.Context, conn *pgx.Conn) {
 		`sample.go "SELECT id FROM t ORDER BY id LIMIT 50 OFFSET $1": OFFSET $1 pages by skipping rows, which reads every skipped row and shifts when rows change`,
 		`sample.go "(SELECT id FROM t ORDER BY id) OFFSET 10 ROWS": OFFSET 10 ROWS pages by skipping rows, which reads every skipped row and shifts when rows change`,
 		`sample.go "SELECT id FROM t ORDER BY id OFFSET 20 FETCH FIRST 10 ROWS ONLY": OFFSET 20 pages by skipping rows, which reads every skipped row and shifts when rows change`,
+		`sample.go "((SELECT id FROM t ORDER BY id) OFFSET 5) LIMIT 10": OFFSET 5 pages by skipping rows, which reads every skipped row and shifts when rows change`,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf(

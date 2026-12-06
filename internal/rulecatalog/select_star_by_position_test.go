@@ -102,6 +102,15 @@ func positives(ctx context.Context, db *sql.DB, conn *pgx.Conn, pool *pgxpool.Po
 	_ = conn.QueryRow(ctx, "(SELECT * FROM t) LIMIT 1").Scan(&a)
 	wrapped, _ := w.Query(ctx, "SELECT * FROM jobs")
 	_ = wrapped.Scan(&a)
+	reused, _ := db.QueryContext(ctx, "SELECT * FROM members")
+	_ = reused.Close()
+	reused, _ = db.QueryContext(ctx, "SELECT * FROM teams")
+	_ = reused.Scan(&a)
+	_ = conn.QueryRow(ctx, "WITH active AS (SELECT id FROM a) SELECT u.* FROM users u JOIN active x ON x.id = u.id").Scan(&a)
+	_ = conn.QueryRow(ctx, "SELECT * FROM users u JOIN LATERAL (SELECT 1) z ON true").Scan(&a)
+	_ = conn.QueryRow(ctx, "SELECT * FROM (users u JOIN teams t ON true)").Scan(&a)
+	_ = conn.QueryRow(ctx, "SELECT * FROM ONLY users").Scan(&a)
+	_ = conn.QueryRow(ctx, "SELECT * FROM unnest($1::int[]) n, users").Scan(&a)
 	func() {
 		inner, _ := db.Query("SELECT * FROM inner_table")
 		_ = inner.Scan(&a)
@@ -126,6 +135,19 @@ func nearMisses(ctx context.Context, db *sql.DB, conn *pgx.Conn, table string, e
 	_ = conn.QueryRow(ctx, "WITH x AS (SELECT a FROM t) SELECT * FROM x").Scan(&a)
 	_ = conn.QueryRow(ctx, "SELECT * FROM (SELECT a FROM t) s").Scan(&a)
 	_ = conn.QueryRow(ctx, "SELECT * FROM "+table).Scan(&a)
+	_ = conn.QueryRow(ctx, "SELECT * FROM unnest($1::int[])").Scan(&a)
+	_ = conn.QueryRow(ctx, "SELECT * FROM generate_series(1, $1) AS g(n)").Scan(&a)
+	_ = conn.QueryRow(ctx, "SELECT * FROM ROWS FROM (unnest($1::int[])) WITH ORDINALITY").Scan(&a)
+	_ = conn.QueryRow(ctx, "SELECT t.* FROM a CROSS JOIN LATERAL pg_catalog.unnest(a.tags) WITH ORDINALITY AS t").Scan(&a)
+	_ = conn.QueryRow(ctx, "WITH active AS (SELECT id FROM a) SELECT x.* FROM users u JOIN active x ON x.id = u.id").Scan(&a)
+	_ = conn.QueryRow(ctx, "SELECT \"S\".* FROM users u, (SELECT 1 AS one) \"S\"").Scan(&a)
+	_ = conn.QueryRow(ctx, "(WITH x AS (SELECT a FROM t) SELECT * FROM x) LIMIT 1").Scan(&a)
+	listed, _ := db.QueryContext(ctx, "SELECT * FROM users")
+	_ = listed.Close()
+	listed, _ = db.QueryContext(ctx, "SELECT id, name FROM teams")
+	for listed.Next() {
+		_ = listed.Scan(&a, &a)
+	}
 	_ = conn.QueryRow(ctx, "SELECT * FROM t WHERE a = 'open").Scan(&a)
 	_ = db.QueryRow("SELECT * FROM t").Err()
 	_ = db.QueryRow("SELECT * FROM t")
@@ -160,6 +182,12 @@ func consume(pgx.Rows) {}
 		`sample.go "INSERT INTO t (a) VALUES ($1) RETURNING *": RETURNING * is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
 		`sample.go "(SELECT * FROM t) LIMIT 1": SELECT * is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
 		`sample.go "SELECT * FROM jobs": SELECT * is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
+		`sample.go "SELECT * FROM teams": SELECT * is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
+		`sample.go "WITH active AS (SELECT id FROM a) SELECT u.* FROM users u JOIN active x ON x.id = u.id": SELECT u.* is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
+		`sample.go "SELECT * FROM users u JOIN LATERAL (SELECT 1) z ON true": SELECT * is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
+		`sample.go "SELECT * FROM (users u JOIN teams t ON true)": SELECT * is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
+		`sample.go "SELECT * FROM ONLY users": SELECT * is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
+		`sample.go "SELECT * FROM unnest($1::int[]) n, users": SELECT * is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
 		`sample.go "SELECT * FROM inner_table": SELECT * is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
 	}
 	if !reflect.DeepEqual(got, want) {

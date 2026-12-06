@@ -40,7 +40,9 @@ For a text that contains `*`, it looks at how the result is read:
   `pgx.ForEachRow`, or passes it to `pgx.CollectRows`, `CollectOneRow`,
   `CollectExactlyOneRow`, or `AppendRows` with `RowToStructByPos`,
   `RowToAddrOfStructByPos`, `RowTo`, or `RowToAddrOf`, with or without
-  explicit type arguments.
+  explicit type arguments. Only reads after the assignment and before the
+  next assignment to the same variable count, so a variable reused for a
+  second query does not join the two queries.
 
 It then reports the first `*` or `name.*` item of the outermost query's
 SELECT or RETURNING lists, unwrapping a parenthesized shell with
@@ -54,8 +56,9 @@ These are not reported:
 - results returned from the function, stored in a field, or passed to
   another function;
 - `*` inside a call such as `count(*)`;
-- `*` over a common table expression or a derived table, whose columns the
-  query itself lists;
+- a bare `*` when every FROM item is a common table expression, a derived
+  table, or a function call such as `unnest` or `generate_series`, whose
+  columns the query itself fixes, and `t.*` when `t` names such an item;
 - non-constant SQL and incomplete scripts;
 - sqlc query constants, which never contain `*`, and call sites inside
   generated files.
@@ -67,10 +70,16 @@ reports chained Scan, a qualified `u.*` read in a rows loop, a named constant
 collected with `RowToStructByPos`, `RowToAddrOfStructByPos`, `RowTo` through
 a `var` declaration, `AppendRows` with explicit type arguments and
 `RowToAddrOf`, `ForEachRow`, `RETURNING *`, a parenthesized shell, a wrapper's
-row type, and a query inside a function literal. Its near misses are an
+row type, a query inside a function literal, a second query assigned to a
+reused rows variable, `u.*` over a table joined to a CTE, `*` over a table
+joined to a LATERAL subquery, a parenthesized join, `ONLY`, and a table
+listed after a function call. Its near misses are an
 explicit column list, `RowToStructByName`, a custom row function, rows
-passed to another function or not read, `count(*)`, `*` over a CTE and a
-derived table, a non-constant table name, an unterminated literal, a result
+passed to another function or not read, `count(*)`, `*` over a CTE, a
+derived table, `unnest`, `generate_series` with a column alias list and
+`ROWS FROM ... WITH ORDINALITY`, `t.*` over a LATERAL function, a joined
+CTE, and a quoted derived alias, a CTE inside a parenthesized shell, a
+reused rows variable whose first query is not read by position, a non-constant table name, an unterminated literal, a result
 used without Scan or discarded, two-value assignments and declarations, a
 field assignment, a package-level row, a result returned from the function,
 Exec, and an sqlc file whose constant is expanded and whose generated call
@@ -83,7 +92,10 @@ order. It is wrong even when the targets match today, because the next
 migration breaks it without a compile error. A false positive would need the
 column set to be fixed by something the rule cannot see, such as a view whose
 definition is frozen; listing the columns costs nothing and removes the
-dependence.
+dependence. A function call in FROM is treated as having a fixed column set,
+so a set-returning function declared to return a table's row type, as in
+`RETURNS SETOF users`, is not reported; that misses a real case but never
+reports a fixed one.
 
 ## Preset
 

@@ -48,11 +48,13 @@ func (offsetPagingRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, e
 }
 
 func offsetPages(script *sqlscan.Script, statement *sqlscan.Statement) []sqlQueryFinding {
-	levels := []*sqlscan.Query{statement.Query}
+	// A shell's trailing clauses apply to its operand, so check every level
+	// from the innermost operand up to the statement.
+	level := statement.Query
 	if operand := statement.Query.Operand(); operand != nil {
-		levels = append(levels, operand)
+		level = operand
 	}
-	for _, level := range levels {
+	for ; level != nil; level = level.Parent {
 		offset := level.Clause(sqlscan.ClauseOffset)
 		if offset == nil {
 			continue

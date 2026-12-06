@@ -25,8 +25,8 @@ not read SQL, and sqlc's built-in checks do not flag OFFSET.
 The rule reads every constant SQL text that
 [querySources](sql-scanner-2026-12-05.md#query-sources) returns, including
 sqlc constants, and skips incomplete scripts. It reports the OFFSET clause of
-a statement's outermost query, or of the query a parenthesized shell wraps,
-unless its value is `0`, `0 ROW`, or `0 ROWS`. OFFSET in a subquery or
+a statement's outermost query, or of any parenthesized shell between it and
+the query the shells wrap, as in `((SELECT ...) OFFSET 5) LIMIT 10`, unless its value is `0`, `0 ROW`, or `0 ROWS`. OFFSET in a subquery or
 common table expression is not reported, since it does not page a result the
 client walks. The message quotes the OFFSET value; the help describes keyset
 paging, and for an sqlc constant names the query and `.sql` file.
