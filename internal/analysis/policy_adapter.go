@@ -118,6 +118,12 @@ func PolicyValidator(registry *rules.Registry) func(policy.Policy) error {
 	return func(configured policy.Policy) error {
 		for _, ruleID := range registry.IDs() {
 			nativeRule, _ := registry.Lookup(ruleID)
+			if moduleRule, found := nativeRule.(*moduleFileRule); found {
+				if _, err := moduleRule.check(configured); err != nil {
+					return err
+				}
+				continue
+			}
 			packageRule, adapted := nativeRule.(*packageAnalyzerRule)
 			if !adapted || packageRule.policyFactory == nil {
 				continue

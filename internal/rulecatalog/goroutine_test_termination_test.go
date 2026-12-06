@@ -446,6 +446,14 @@ func TestGoroutineTestTerminationAndVetReportEachMistakeOnce(t *testing.T) {
 			"func TestA(t *testing.T) {\n\tfn := func() { t.FailNow() }\n\tgo fn()\n}\n",
 			"testing-goroutine-call",
 		},
+		"rangefunc": {
+			"func each(yield func() bool) { yield() }\n\nfunc TestA(t *testing.T) {\n\tfor range each {\n\t\tgo func() { t.Fatal() }()\n\t}\n}\n",
+			"testing-goroutine-call",
+		},
+		"rangefuncHelper": {
+			"func each(yield func() bool) { yield() }\n\nfunc helper(s *suite) {\n\tfor range each {\n\t\tgo func() { s.t.Fatal() }()\n\t}\n}\n",
+			"goroutine-test-termination",
+		},
 		"declared": {
 			"func TestA(t *testing.T) {\n\tgo fn4(t)\n}\n",
 			"testing-goroutine-call",
