@@ -5678,9 +5678,13 @@ None.
 
 - A retry loop is a for statement without a range clause that assigns a call's error result to a
   local, and either leaves the loop through return or break when that error is nil, or continues the
-  loop when it is not nil and ends in return or break. Loops that keep working after a success, such
-  as workers and consumers, are not retry loops. Retries through helpers, recursion or goroutines
-  are not followed.
+  loop when it is not nil and ends in return or break; a for attempt := range limit loop is not
+  checked. Loops that keep working after a success, such as workers and consumers, are not retry
+  loops. A loop whose call reads a local that changes between iterations, such as the loop counter
+  or a parent directory, searches rather than retries and is not checked; a request built in the
+  body from unchanged values is still a retry, but one stored in a local declared outside the loop
+  counts as changing. One loop can be reported by several retry rules, since each checks a different
+  property. Retries through helpers, recursion or goroutines are not followed.
 - A header is an http.Header Set or Add call, or an assignment to one of its keys, with a constant
   name containing idempotency in any case. Keys passed to client libraries as arguments are not
   checked.
@@ -10681,9 +10685,13 @@ None.
 
 - A retry loop is a for statement without a range clause that assigns a call's error result to a
   local, and either leaves the loop through return or break when that error is nil, or continues the
-  loop when it is not nil and ends in return or break. Loops that keep working after a success, such
-  as workers and consumers, are not retry loops. Retries through helpers, recursion or goroutines
-  are not followed.
+  loop when it is not nil and ends in return or break; a for attempt := range limit loop is not
+  checked. Loops that keep working after a success, such as workers and consumers, are not retry
+  loops. A loop whose call reads a local that changes between iterations, such as the loop counter
+  or a parent directory, searches rather than retries and is not checked; a request built in the
+  body from unchanged values is still a retry, but one stored in a local declared outside the loop
+  counts as changing. One loop can be reported by several retry rules, since each checks a different
+  property. Retries through helpers, recursion or goroutines are not followed.
 - The method is read only from a constant argument of http.NewRequest or http.NewRequestWithContext
   assigned in the same function to a local passed to the retried call, or from a Post or PostForm
   call; requests built in helpers, by client libraries or with a variable method are not followed.
