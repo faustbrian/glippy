@@ -197,6 +197,8 @@ the documented compatibility policy.
 - [manual-slide-loop](#manual-slide-loop)
 - [manual-trim](#manual-trim)
 - [map-key-conversion-not-inlined](#map-key-conversion-not-inlined)
+- [map-order-hash](#map-order-hash)
+- [map-order-output](#map-order-output)
 - [marshal-without-exported-fields](#marshal-without-exported-fields)
 - [math-rand-token](#math-rand-token)
 - [math-rand-use](#math-rand-use)
@@ -251,6 +253,7 @@ the documented compatibility policy.
 - [path-traversal](#path-traversal)
 - [path-traversal-flow](#path-traversal-flow)
 - [permissive-file-mode](#permissive-file-mode)
+- [persisted-iota-enum](#persisted-iota-enum)
 - [pgtype-null-unchecked](#pgtype-null-unchecked)
 - [pgx-batch-not-closed](#pgx-batch-not-closed)
 - [pgx-batch-result-count](#pgx-batch-result-count)
@@ -11596,6 +11599,162 @@ count := counts[key]
 count := counts[string(name)]
 ```
 
+## map-order-hash
+
+detects map entries that reach a hash or signature in iteration order
+
+Go randomizes map iteration order on every range, and a digest depends on the order of everything
+written to it. A loop that writes every entry of a map into one hash declared outside the loop, or
+that builds a buffer in map order which the function then passes to sha256.Sum256, a hash's Write or
+ed25519.Sign, produces a different digest or signature on every run for the same map: a checksum or
+signature never matches, a content address changes, and a cache keyed by it misses. Collect and sort
+the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. Hashing each
+entry on its own, with a Reset of the hash in the loop or a hash per entry, does not depend on the
+order and is not reported; reading Sum without Reset digests everything written so far, so it is.
+map-order-output reports builders, buffers and encoders written in map order.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A hash is a value with Sum, Reset and BlockSize methods, such as a hash.Hash. A write is its Write
+  or WriteString method, or fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write to it. The
+  hash must be a variable declared outside the range statement, or a field of one; an element of a
+  slice or map of hashes, such as hashes[key], is a hash per entry and is not reported.
+- A loop that calls Reset on the same hash anywhere in its body hashes each entry on its own and is
+  not reported, even when the per-entry digests are then combined in a way that depends on order.
+  Sum, Sum32 and Sum64 without Reset read a digest of every entry written so far, so a loop that
+  only reads them is reported.
+- A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a
+  []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x =
+  strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a
+  Reset of the buffer, or an assignment of x[:0] or of a value that does not mention the []byte,
+  such as nil, a fresh literal or make, builds each entry on its own. A digest after the loop of a
+  buffer reset per entry sees only the last entry, which depends on the order, and is a missed case.
+  Sinks are identified by their full path, such as s.log, not only their root variable. It is
+  reported when a call after the loop in the same function, before any Reset of the buffer or
+  assignment to it of a value not built from it, passes an expression that mentions it to a Sum
+  function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a
+  hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows
+  through other functions, fields, channels or later copies are not followed.
+- A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
+  maps.Values of one. A range over a type parameter whose type set holds only maps is not
+  recognized.
+- Only writes inside the range body itself count, not those in function literals or in functions the
+  body calls.
+- A loop over a map that holds at most one entry, or whose writes are guarded so that only one entry
+  is ever written, is deterministic but still reported.
+- No fix is offered, because the keys' sort order is a design decision.
+
+### Example: Sign the entries in sorted key order
+
+**Incorrect**
+
+```go
+var payload bytes.Buffer
+for name, value := range claims {
+	payload.WriteString(name + "=" + value + ";")
+}
+signature := ed25519.Sign(key, payload.Bytes())
+```
+
+**Correct**
+
+```go
+var payload bytes.Buffer
+for _, name := range slices.Sorted(maps.Keys(claims)) {
+	payload.WriteString(name + "=" + claims[name] + ";")
+}
+signature := ed25519.Sign(key, payload.Bytes())
+```
+
+## map-order-output
+
+detects map ranges that write entries in iteration order to a builder, buffer or encoder
+
+Go randomizes map iteration order on every range. A loop that writes each entry to a
+strings.Builder, bytes.Buffer or encoder declared outside the loop therefore produces different
+bytes on every run for the same map: a cache key misses, a golden file or ETag changes, and a
+serialized payload differs between replicas. Collect and sort the keys first, for example with
+slices.Sorted(maps.Keys(m)), and range over them. The rule is opt-in because text built for people,
+such as a log line, may not care about order; map-order-hash reports a hash fed in map order, and a
+buffer built in map order that the function then digests or signs.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The sinks are *strings.Builder and *bytes.Buffer writes, fmt.Fprint, Fprintf and Fprintln,
+  io.WriteString and binary.Write to one of those, Encode, EncodeElement and EncodeToken on
+  encoding/json, encoding/gob and encoding/xml encoders, and Write on encoding/csv writers. Other
+  io.Writer values, such as files and HTTP responses, are not checked, and hashes are left to
+  map-order-hash.
+- The sink must be declared outside the range statement, and is not reported when the loop calls its
+  Reset method: a builder created or reset for each entry does not carry the order out of the loop.
+- Output whose consumer ignores order, such as a set compared after parsing, is still reported.
+- A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
+  maps.Values of one. A range over a type parameter whose type set holds only maps is not
+  recognized.
+- Only writes inside the range body itself count, not those in function literals or in functions the
+  body calls.
+- A loop over a map that holds at most one entry, or whose writes are guarded so that only one entry
+  is ever written, is deterministic but still reported.
+- No fix is offered, because the keys' sort order is a design decision.
+
+### Example: Range over sorted keys
+
+**Incorrect**
+
+```go
+for name, value := range headers {
+	fmt.Fprintf(&key, "%s=%s;", name, value)
+}
+```
+
+**Correct**
+
+```go
+for _, name := range slices.Sorted(maps.Keys(headers)) {
+	fmt.Fprintf(&key, "%s=%s;", name, headers[name])
+}
+```
+
 ## marshal-without-exported-fields
 
 detects json and xml encoding or decoding of structs that have only unexported fields and no custom marshaling
@@ -15138,6 +15297,90 @@ err := os.WriteFile(path, data, 0o644)
 
 ```go
 err := os.WriteFile(path, data, 0o600)
+```
+
+## persisted-iota-enum
+
+detects struct fields encoded under a json, db or similar tag whose integer enum type numbers its constants with iota
+
+A struct field with a json, xml, yaml, toml, db, bson or msgpack tag is written out as its number
+when its type is a defined integer type. When that type's constants are numbered with iota,
+inserting a constant anywhere but at the end, or reordering them, renumbers every later constant:
+rows, messages and cached payloads written before the change silently change meaning, and nothing
+fails to compile. Give each constant an explicit value, or make the type encode by name with
+MarshalText (or Value for database/sql) so stored values do not depend on declaration order.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only struct tags count as evidence that a value is stored or sent: values passed to database/sql,
+  encoders or caches directly, and untagged fields of encoded structs, are not seen.
+- The field's type counts after removing pointers, slices, arrays and map values. Map keys are not
+  followed, although encoding/json writes an integer map key as its number unless the key type has
+  MarshalText, so a map keyed by an iota enum is a missed case; types nested inside other named
+  types are not followed either.
+- The enum type must be declared in the field's own module, and its declaring package must be in the
+  load with its syntax; enums from other modules are not checked.
+- A type is an iota enum when at least two of its constants are declared in its own package and at
+  least one takes its value from an expression that uses iota, including implicit repetition of such
+  a specification.
+- A type with a method that changes how the tag's encoder writes it, such as MarshalJSON or
+  MarshalText for json, or Value for db, is not reported for that tag. The methods are matched by
+  name, on the type or its pointer.
+- A tag whose value for the key is exactly "-" excludes the field from that encoder and is not
+  reported; "-," names the field "-" and is reported. Test files are not checked.
+- No fix is offered: whether to freeze the current numbers or switch to names depends on what is
+  already stored.
+
+### Example: Freeze the stored numbers
+
+**Incorrect**
+
+```go
+type Status int
+
+const (
+	Pending Status = iota
+	Shipped
+)
+
+type Order struct {
+	Status Status `json:"status"`
+}
+```
+
+**Correct**
+
+```go
+type Status int
+
+const (
+	Pending Status = 0
+	Shipped Status = 1
+)
+
+type Order struct {
+	Status Status `json:"status"`
+}
 ```
 
 ## pgtype-null-unchecked

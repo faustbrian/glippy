@@ -342,6 +342,7 @@ rule manual-hypot: warn (profile strict)
 rule manual-slide-loop: warn (profile strict)
 rule manual-trim: warn (profile strict)
 rule map-key-conversion-not-inlined: warn (profile strict)
+rule map-order-hash: warn (profile strict)
 rule marshal-without-exported-fields: warn (profile strict)
 rule math-rand-token: warn (profile strict)
 rule mismatched-bit-width: warn (profile strict)
@@ -477,8 +478,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/249
-type errors: enabled rules eligible=5/249
+generated files: readable; writes refused; enabled rules eligible=5/250
+type errors: enabled rules eligible=5/250
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -638,6 +639,7 @@ rule manual-min-max: warn (profile pedantic)
 rule manual-slide-loop: warn (profile pedantic)
 rule manual-trim: warn (profile pedantic)
 rule map-key-conversion-not-inlined: warn (profile pedantic)
+rule map-order-hash: warn (profile pedantic)
 rule marshal-without-exported-fields: warn (profile pedantic)
 rule math-rand-token: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
@@ -790,8 +792,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/277
-type errors: enabled rules eligible=5/277
+generated files: readable; writes refused; enabled rules eligible=5/278
+type errors: enabled rules eligible=5/278
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
