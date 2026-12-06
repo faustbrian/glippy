@@ -3773,9 +3773,10 @@ None.
   not reported.
 - An ORDER BY whose leading terms differ from the DISTINCT ON expressions fails in PostgreSQL itself
   and is not checked here.
-- A SELECT list whose items are all written as DISTINCT ON expressions is not reported, because
-  every row of a group projects the same values; an item that only computes the same value, such as
-  a + 0, is not recognised.
+- A SELECT list whose items, without their AS aliases, are all literals or written as DISTINCT ON
+  expressions is not reported, because every row of a group projects the same values; an integer
+  DISTINCT ON expression stands for the SELECT item at that position. An item that only computes the
+  same value, such as a + 0, is not recognised.
 - Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
   skipped.
 

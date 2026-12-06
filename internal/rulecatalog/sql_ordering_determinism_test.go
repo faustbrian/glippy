@@ -54,9 +54,9 @@ func use(ctx context.Context, conn *pgx.Conn) {
 	_, _ = conn.Query(ctx, "SELECT a, b FROM u UNION ALL SELECT DISTINCT ON (a) a, b FROM t ORDER BY a, b")
 	_, _ = conn.Query(ctx, "SELECT DISTINCT ON (a) a, a + 0 FROM t")
 	_, _ = conn.Query(ctx, "SELECT DISTINCT ON (a) b FROM t")
-	_, _ = conn.Query(ctx, "SELECT DISTINCT ON (a) 1 FROM t")
-	_, _ = conn.Query(ctx, "SELECT DISTINCT ON (1) a FROM t")
-	_, _ = conn.Query(ctx, "SELECT DISTINCT ON ('x') 'X' FROM t")
+	_, _ = conn.Query(ctx, "SELECT DISTINCT ON (2) a, b FROM t")
+	_, _ = conn.Query(ctx, "SELECT DISTINCT ON (a + 1) a + 2 FROM t")
+	_, _ = conn.Query(ctx, "WITH c AS (SELECT 1) (SELECT DISTINCT ON (a) a, b FROM c) ORDER BY a")
 
 	_, _ = conn.Query(ctx, "SELECT DISTINCT ON (a) a, b FROM t ORDER BY a, b DESC")
 	_, _ = conn.Query(ctx, "(SELECT DISTINCT ON (a) a, b FROM t ORDER BY a, b) LIMIT 5")
@@ -65,7 +65,11 @@ func use(ctx context.Context, conn *pgx.Conn) {
 	_, _ = conn.Query(ctx, "(SELECT DISTINCT ON (a) a, b FROM t ORDER BY a, b) UNION ALL SELECT a, b FROM u")
 	_, _ = conn.Query(ctx, "SELECT DISTINCT ON (customer_id) customer_id FROM orders")
 	_, _ = conn.Query(ctx, "SELECT DISTINCT ON (a, lower(b)) LOWER(b), \"a\", a FROM t")
-	_, _ = conn.Query(ctx, "SELECT DISTINCT ON ('x') 'x' FROM t")
+	_, _ = conn.Query(ctx, "SELECT DISTINCT ON (a) 1 FROM t")
+	_, _ = conn.Query(ctx, "SELECT DISTINCT ON (1) a FROM t")
+	_, _ = conn.Query(ctx, "SELECT DISTINCT ON (1) a AS x, 'k', NULL FROM t")
+	_, _ = conn.Query(ctx, "SELECT DISTINCT ON (a) a AS x, TRUE AS y FROM t")
+	_, _ = conn.Query(ctx, "WITH c AS (SELECT 1) (SELECT DISTINCT ON (a) a, b FROM c) ORDER BY a, b")
 	_, _ = conn.Query(ctx, "SELECT DISTINCT a, b FROM t")
 	_, _ = conn.Query(ctx, "SELECT a FROM t ORDER BY a")
 	_, _ = conn.Query(ctx, "SELECT DISTINCT ON () a FROM t")
@@ -85,9 +89,9 @@ func use(ctx context.Context, conn *pgx.Conn) {
 		`sample.go "SELECT a, b FROM u UNION ALL SELECT DISTINCT ON (a) a, b FROM t ORDER BY a, b": DISTINCT ON without ORDER BY keeps an arbitrary row of each group`,
 		`sample.go "SELECT DISTINCT ON (a) a, a + 0 FROM t": DISTINCT ON without ORDER BY keeps an arbitrary row of each group`,
 		`sample.go "SELECT DISTINCT ON (a) b FROM t": DISTINCT ON without ORDER BY keeps an arbitrary row of each group`,
-		`sample.go "SELECT DISTINCT ON (a) 1 FROM t": DISTINCT ON without ORDER BY keeps an arbitrary row of each group`,
-		`sample.go "SELECT DISTINCT ON (1) a FROM t": DISTINCT ON without ORDER BY keeps an arbitrary row of each group`,
-		`sample.go "SELECT DISTINCT ON ('x') 'X' FROM t": DISTINCT ON without ORDER BY keeps an arbitrary row of each group`,
+		`sample.go "SELECT DISTINCT ON (2) a, b FROM t": DISTINCT ON without ORDER BY keeps an arbitrary row of each group`,
+		`sample.go "SELECT DISTINCT ON (a + 1) a + 2 FROM t": DISTINCT ON without ORDER BY keeps an arbitrary row of each group`,
+		`sample.go "WITH c AS (SELECT 1) (SELECT DISTINCT ON (a) a, b FROM c) ORDER BY a": ORDER BY has no term after the DISTINCT ON expressions, so each group keeps an arbitrary row`,
 	}
 	slices.Sort(got)
 	slices.Sort(want)
