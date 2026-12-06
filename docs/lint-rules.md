@@ -129,6 +129,7 @@ the documented compatibility policy.
 - [impossible-interface-nil-comparison](#impossible-interface-nil-comparison)
 - [impossible-platform-comparison](#impossible-platform-comparison)
 - [impossible-type-assertion](#impossible-type-assertion)
+- [in-place-file-rewrite](#in-place-file-rewrite)
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
 - [index-for-contains](#index-for-contains)
 - [ineffective-array-omitempty](#ineffective-array-omitempty)
@@ -327,6 +328,7 @@ the documented compatibility policy.
 - [uncancellable-loop](#uncancellable-loop)
 - [uncatchable-signal](#uncatchable-signal)
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
+- [unchecked-file-close](#unchecked-file-close)
 - [unchecked-last-index](#unchecked-last-index)
 - [unchecked-rows-error](#unchecked-rows-error)
 - [unchecked-scanner-error](#unchecked-scanner-error)
@@ -7497,6 +7499,80 @@ value.(interface{ Read(int) })
 
 ```go
 value.(interface{ Read() })
+```
+
+## in-place-file-rewrite
+
+detects a truncating rewrite of a file that the same package also reads
+
+os.WriteFile, os.Create and os.OpenFile with os.O_TRUNC truncate the file before writing it. A
+process that dies, or a disk that fills, between the truncation and the last write leaves a state or
+configuration file empty or half written, and the next read fails or loads the wrong data. Writing a
+temporary file in the same directory, syncing it and renaming it over the original replaces the file
+atomically. The rule reports such a truncating write when the package also reads the same path with
+os.ReadFile, os.Open, or os.OpenFile with a constant flag that is neither write-only nor truncating:
+the same constant text, or the same variable, constant or struct field.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A path matches only when both calls pass the same constant text or the same variable, constant or
+  struct field directly; a path built by filepath.Join or passed through another function is not
+  matched.
+- Reads and writes through os.Root, io/fs or helpers are not seen; a write through a
+  temp-file-and-rename helper such as renameio is not reported, because it does not call these
+  functions on the original path.
+- A rewrite that first renames the original away as a backup is still reported.
+- Test files are not checked, because tests rewrite scratch files on purpose.
+- No fix is offered, because the temporary file, its permissions and the sync policy are program
+  decisions.
+
+### Example: Replace the file atomically
+
+**Incorrect**
+
+```go
+return os.WriteFile(statePath, data, 0o600)
+```
+
+**Correct**
+
+```go
+temp, err := os.CreateTemp(filepath.Dir(statePath), ".state-*")
+if err != nil {
+	return err
+}
+if _, err := temp.Write(data); err != nil {
+	temp.Close()
+	return err
+}
+if err := temp.Sync(); err != nil {
+	temp.Close()
+	return err
+}
+if err := temp.Close(); err != nil {
+	return err
+}
+return os.Rename(temp.Name(), statePath)
 ```
 
 ## inconsistent-receiver-name
@@ -19610,6 +19686,86 @@ return nil
 ```go
 writer.Flush()
 return writer.Error()
+```
+
+## unchecked-file-close
+
+detects a discarded Close error on a file opened for writing and written to
+
+A write to an *os.File can be reported as failed only by Close, for example when a network file
+system or a full disk refuses data the kernel accepted earlier. defer f.Close(), f.Close() as a
+statement or _ = f.Close() on a file opened for writing throws that error away, so the function
+reports success for data that was lost. unchecked-writer-error covers buffered and encoding writers
+but not *os.File. The rule reports the first such discarded Close of a local *os.File assigned from
+os.Create, os.CreateTemp or os.OpenFile with a constant flag that opens it for writing, when the
+function also writes to the file, by a Write, WriteString, WriteAt or ReadFrom call or by passing it
+to another call, and never uses the result of a Close or Sync call on it.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a local variable assigned directly from os.Create, os.CreateTemp or os.OpenFile is followed,
+  within one top-level function including its function literals; a file returned, stored, assigned
+  to another variable, reassigned or whose address is taken is not reported, because another owner
+  may close it or the variable names more than one file.
+- os.OpenFile counts only with a constant flag that includes os.O_WRONLY, os.O_RDWR, os.O_APPEND or
+  os.O_CREATE.
+- A checked Close or Sync anywhere in the function accepts every discarded Close of that file, such
+  as a deferred Close kept as a safety net beside an explicit checked Close, without checking that
+  the checked call runs on every successful return path.
+- Passing the file to any call counts as writing to it.
+- A discarded Close in the body of an if statement or a case, directly followed by a return whose
+  last result is not nil, is on a failing path and is not reported, nor is a file opened at a
+  constant path under /dev/, such as /dev/stderr, which buffers nothing for Close to lose.
+- Test files are not checked, because tests write scratch files whose loss the test itself reveals.
+- No fix is offered, because returning the Close error from a deferred call needs a named result or
+  a different structure.
+
+### Example: Return the Close error of a written file
+
+**Incorrect**
+
+```go
+file, err := os.Create(path)
+if err != nil {
+	return err
+}
+defer file.Close()
+_, err = file.Write(data)
+return err
+```
+
+**Correct**
+
+```go
+file, err := os.Create(path)
+if err != nil {
+	return err
+}
+if _, err := file.Write(data); err != nil {
+	file.Close()
+	return err
+}
+return file.Close()
 ```
 
 ## unchecked-last-index
