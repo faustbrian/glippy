@@ -741,7 +741,8 @@ func lspDirectoryReadsCurrent(reads map[string]map[string]cache.Digest) bool {
 // names of a source directory. Subdirectories are part of the identity
 // because architecture/package-layout reports required subpackages from the
 // package directory's listing, so a new or removed subdirectory must rerun a
-// cached package.
+// cached package. The other directories the rule lists come from its
+// packagelayout.ReadSet, stored as the entry's directory reads.
 func lspGoDirectoryDigest(directory string) (cache.Digest, error) {
 	entries, err := os.ReadDir(directory)
 	if err != nil {
@@ -1252,6 +1253,7 @@ func (b *lspBackend) coordinateEditorFixes(
 		AllowSuggestion: allowSuggestion,
 		AllowUnsafe: allowUnsafe,
 		Format: state.task.options.format,
+		PackageNames: state.result.ImportNames,
 	}
 	options.Validate = func(formatted *source.File) error {
 		if state.packageTask != nil {

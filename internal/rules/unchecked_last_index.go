@@ -711,7 +711,7 @@ func producerChecked(
 			(checkAssigned && checkAssignment.end != splitAssignment.end) {
 			continue
 		}
-		if assignedBetween(facts, input, atom.node.Pos(), call.Pos()) {
+		if assignedBetweenFacts(facts, input, atom.node.Pos(), call.Pos()) {
 			continue
 		}
 		holds, decided := atomTruthAt(parents, atom.node, index)
@@ -725,9 +725,9 @@ func producerChecked(
 	return false
 }
 
-// assignedBetween reports whether variable is assigned between two
+// assignedBetweenFacts reports whether variable is assigned between two
 // positions, in either order.
-func assignedBetween(facts *functionFacts, variable types.Object, first, second token.Pos) bool {
+func assignedBetweenFacts(facts *functionFacts, variable types.Object, first, second token.Pos) bool {
 	if first > second {
 		first, second = second, first
 	}
