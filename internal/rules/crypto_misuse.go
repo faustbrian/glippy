@@ -327,7 +327,7 @@ func isSecretOperand(info *types.Info, expression ast.Expr) bool {
 			name = selector.Sel.Name
 		}
 	}
-	words := nameWords(name)
+	words := identifierWords(name)
 	for index, word := range words {
 		if secretNameWords[word] {
 			return true
@@ -339,9 +339,9 @@ func isSecretOperand(info *types.Info, expression ast.Expr) bool {
 	return false
 }
 
-// nameWords splits an identifier into lower-case words at camel case,
+// identifierWords splits an identifier into lower-case words at camel case,
 // digit, and underscore boundaries; a run of capitals stays one word.
-func nameWords(name string) []string {
+func identifierWords(name string) []string {
 	words := make([]string, 0, 4)
 	runes := []rune(name)
 	start := 0

@@ -3,13 +3,16 @@ package analysis
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/gob"
+	"encoding/hex"
 	"fmt"
 	"go/token"
 	"go/types"
 	"reflect"
 	"runtime/debug"
 	"sort"
+	"strings"
 
 	goanalysis "golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/packages"
@@ -269,6 +272,8 @@ func (r *packageAnalyzerRule) packageCacheKey(
 				":" +
 				r.filePolicyIdentity() +
 				":" +
+				r.fixMappingIdentity() +
+				":" +
 				pkg.ID,
 			ToolVersion: plan.options.ToolVersion,
 			BuildGoVersion: plan.options.BuildGoVersion,
@@ -330,6 +335,28 @@ func (r *packageAnalyzerRule) filePolicyIdentity() string {
 		r.metadata.RunOnGenerated,
 		r.metadata.RunDespiteTypeErrors,
 	)
+}
+
+// fixMappingIdentity digests the rule's suggested-fix mappings, so a cached
+// result whose fixes were built from an earlier mapping, such as a stale
+// required-import list, is not restored.
+func (r *packageAnalyzerRule) fixMappingIdentity() string {
+	messages := make([]string, 0, len(r.fixes))
+	for message := range r.fixes {
+		messages = append(messages, message)
+	}
+	sort.Strings(messages)
+	var identity strings.Builder
+	for _, message := range messages {
+		fix := r.fixes[message]
+		fmt.Fprintf(&identity, "%q %q %q", message, fix.name, fix.safety)
+		for _, requirement := range fix.requiredImports {
+			fmt.Fprintf(&identity, " %q %q", requirement.Path, requirement.Name)
+		}
+		identity.WriteString("\n")
+	}
+	digest := sha256.Sum256([]byte(identity.String()))
+	return "fixes=" + hex.EncodeToString(digest[:])
 }
 
 func (r *packageAnalyzerRule) dependencyFactFilterIdentity() string {
