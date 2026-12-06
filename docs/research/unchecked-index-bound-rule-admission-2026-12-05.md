@@ -57,12 +57,16 @@ A read-only run over the 12 application monorepo modules, the 139 golib
 modules and Glippy reported 39 sites, 30 of them in tests, which slice known
 fixture text. Accepting `Count`, `Cut` and comparisons of the same call
 as checks, and skipping searches for `""` and `nil`, left the same 39
-sites. None of the 9 production sites is a defect:
+sites. The latest run, on 2026-12-06, covered every module in the
+monorepo and golib at any depth, 268 modules including Glippy, and
+reported 40 sites, 30 of them in tests; the added site is in
+`go-identity/oauth`, which did not load in the earlier run. None of the 10
+production sites is a defect:
 
 - `s[strings.LastIndex(s, sep)+1:]`, the idiom for the part after the last
   separator or the whole string, used on purpose in
-  `go-identity/http/network.go`, `go-identity/session/provider_preauth.go`
-  and Glippy's `redundant_assertion_nil_check.go` and
+  `go-identity/http/network.go`, `go-identity/session/provider_preauth.go`,
+  `go-identity/oauth/onetap/callback.go` and Glippy's `redundant_assertion_nil_check.go` and
   `unreachable_from_main.go`;
 - searches the input format guarantees: an exponent in
   `strconv.FormatFloat(value, 'e', ...)` output, twice in

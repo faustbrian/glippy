@@ -54,6 +54,16 @@ rely on the input format; those are classified in the
 `go-identity/oauth`, `go-identity/reference` and `go-passkey` did not load
 in that checkout because of in-progress cross-module changes.
 
+The latest read-only run, on 2026-12-06, covered every module in the
+monorepo and golib at any depth, 268 modules including Glippy, and
+reported one production site: `id[:strings.IndexFunc(id, unicode.IsNumber)]`
+in Glippy's `tools/staticcheckparity/config.go`, added since the earlier
+run. It is not a defect: every id comes from the pinned Staticcheck check
+table, and every check ID there contains a digit. The site is the narrow
+shape the rule targets, an unchecked search as the bound itself, and would
+panic as soon as an ID without a digit reached it, so the rule stays
+preventive at one site in 268 modules.
+
 ## Preset
 
 The rule joins the `suspicious` preset: a search call used directly as a
