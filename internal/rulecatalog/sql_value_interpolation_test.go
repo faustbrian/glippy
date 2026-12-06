@@ -173,7 +173,17 @@ func quoting(ctx context.Context, conn *pgx.Conn, column string) {
 
 func runSQLValueInterpolation(t *testing.T, files map[string]string) analysis.PackageResult {
 	t.Helper()
+	return runSQLValueInterpolationRule(t, "sql-value-interpolation", files)
+}
+
+func runSQLValueInterpolationRule(
+	t *testing.T,
+	ruleID string,
+	files map[string]string,
+) analysis.PackageResult {
+	t.Helper()
 	root := queryInLoopModule(t, files)
+	addPQStub(t, root)
 	if err := os.WriteFile(
 		filepath.Join(root, "pgx", "batch_identifier.go"),
 		[]byte(
@@ -193,9 +203,7 @@ func runSQLValueInterpolation(t *testing.T, files map[string]string) analysis.Pa
 		registry,
 		analysis.RunOptions{
 			Presets: []rules.Preset{},
-			Overrides: map[string]rules.Severity{
-				"sql-value-interpolation": rules.SeverityWarn,
-			},
+			Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
 			SourceGoVersion: "go1.25",
 		},
 		analysis.PackageLoadOptions{
@@ -403,5 +411,65 @@ func long(ctx context.Context, conn *pgx.Conn, f filter) {
 		"sql-value-interpolation",
 		"sql-value-interpolation",
 		[]string{"strings.Join(f.Names, \",\")", "f.Name", "f.E"},
+	)
+}
+
+// addPQStub adds a local github.com/lib/pq module with its quoting
+// functions to a query test module.
+func addPQStub(t *testing.T, root string) {
+	t.Helper()
+	module, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	module = append(
+		module,
+		"\nrequire github.com/lib/pq v0.0.0\n\nreplace github.com/lib/pq => ./pq\n"...,
+	)
+	for path, content := range
+		map[string]string{
+			"go.mod": string(module),
+			"pq/go.mod": "module github.com/lib/pq\n\ngo 1.25.0\n",
+			"pq/quote.go": "package pq\n\nfunc QuoteLiteral(s string) string { return s }\n\nfunc QuoteIdentifier(s string) string { return s }\n",
+		} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0o600);
+			err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSQLValueInterpolationReportsAcrossFunctionLiterals(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type person struct{ Name string }
+
+func spawned(ctx context.Context, conn *pgx.Conn, p person) {
+	q := "SELECT id FROM t WHERE name = '" + p.Name + "'"
+	go func() {
+		_, _ = conn.Exec(ctx, q)
+	}()
+	_, _ = conn.Query(ctx, q)
+}
+`
+	result := runSQLValueInterpolation(t, map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-value-interpolation",
+		"sql-value-interpolation",
+		[]string{"p.Name"},
 	)
 }
