@@ -1,0 +1,111 @@
+package rulecatalog_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+// runCachedSQLRule lints files with one rule twice through the package
+// analyzer cache, which rejects duplicate diagnostics when it stores or
+// replays a result, and returns the replayed result.
+func runCachedSQLRule(t *testing.T, ruleID string, files map[string]string) analysis.PackageResult {
+	t.Helper()
+	root := queryInLoopModule(t, files)
+	if err := os.WriteFile(
+		filepath.Join(root, "pgx", "batch_identifier.go"),
+		[]byte(
+			"package pgx\n\ntype Identifier []string\n\nfunc (Identifier) Sanitize() string { return \"\" }\n",
+		),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result analysis.PackageResult
+	for range 2 {
+		result, err = analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
+				SourceGoVersion: "go1.25",
+				Cache: &analysis.PackageCacheOptions{
+					Store: store,
+					ToolVersion: "v0.1.0",
+					BuildGoVersion: runtime.Version(),
+					SourceGoVersion: "1.25",
+					Configuration: cache.DigestOf([]byte(ruleID)),
+					FormatterMode: "glippy-v1",
+				},
+			},
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"."},
+				ModuleMode: analysis.ModuleReadonly,
+				Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off"),
+				GOOS: runtime.GOOS,
+				GOARCH: runtime.GOARCH,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return result
+}
+
+func TestSQLValueInterpolationReportsEachHoleOnceThroughTheCache(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type request struct{ Name, Key string }
+
+func union(ctx context.Context, conn *pgx.Conn, r request) {
+	match := "'" + r.Name + "'"
+	_, _ = conn.Query(ctx, "SELECT id FROM a WHERE n = "+match+" UNION SELECT id FROM b WHERE n = "+match)
+}
+
+func columnThenValue(ctx context.Context, conn *pgx.Conn, r request) {
+	key := r.Key
+	_, _ = conn.Exec(ctx, "SELECT "+key+" FROM t")
+	_, _ = conn.Exec(ctx, "DELETE FROM t WHERE k = "+key)
+}
+`
+	result := runCachedSQLRule(
+		t,
+		"sql-value-interpolation",
+		map[string]string{"sample.go": input},
+	)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-value-interpolation",
+		"sql-value-interpolation",
+		[]string{"r.Name", "r.Key"},
+	)
+}
