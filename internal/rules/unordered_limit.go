@@ -54,8 +54,7 @@ func unorderedLimits(script *sqlscan.Script, statement *sqlscan.Statement) []sql
 		if chain.Limit == nil ||
 			chain.Offset != nil ||
 			chain.Order != nil ||
-			orderedSubquerySource(script, chain.Levels[0]) ||
-			sqlSkipLocked(chain.LimitLevel) ||
+			sqlOrderedSource(script, chain.Levels[0]) ||
 			sqlArbitraryRowsHarmless(script, chain) {
 			continue
 		}

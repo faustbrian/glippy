@@ -4,7 +4,7 @@ import (
 	"errors"
 	"go/ast"
 	"slices"
-	"strconv"
+	"strings"
 
 	"github.com/faustbrian/glippy/internal/sqlscan"
 )
@@ -91,8 +91,7 @@ func pagingWithoutTiebreaker(
 	for _, chain := range sqlRowChains(script, statement) {
 		if chain.Order == nil ||
 			len(chain.Order.Items) == 0 ||
-			sqlSkipLocked(chain.LimitLevel) ||
-			sqlSkipLocked(chain.OffsetLevel) ||
+			sqlWithTies(script, chain) ||
 			sqlArbitraryRowsHarmless(script, chain) ||
 			sqlOrderCoversGroups(script, chain) {
 			continue
@@ -121,16 +120,17 @@ func pagingWithoutTiebreaker(
 // sqlOrderTerm returns the expression of an ORDER BY item, reading a
 // positional term such as ORDER BY 2 as the SELECT item it names.
 func sqlOrderTerm(script *sqlscan.Script, chain sqlRowChain, item sqlscan.Range) sqlscan.Range {
-	term := script.OrderExpression(item)
-	if term.End - term.Start != 1 || script.Tokens[term.Start].Kind != sqlscan.TokenNumber {
-		return term
+	return sqlPositionalItem(script, chain.Levels[0], script.OrderExpression(item))
+}
+
+// sqlWithTies reports FETCH ... WITH TIES without OFFSET, which returns
+// every row that ties with the last one, so no tie is split.
+func sqlWithTies(script *sqlscan.Script, chain sqlRowChain) bool {
+	if chain.Offset != nil || chain.Limit == nil || chain.Limit.Kind != sqlscan.ClauseFetch {
+		return false
 	}
-	position, err := strconv.Atoi(script.Tokens[term.Start].Text)
-	selectClause := chain.Levels[0].Clause(sqlscan.ClauseSelect)
-	if err != nil || selectClause == nil || position < 1 || position > len(selectClause.Items) {
-		return term
-	}
-	return selectClause.Items[position - 1]
+	body := strings.Fields(strings.ToUpper(script.Text(chain.Limit.Body)))
+	return len(body) >= 2 && body[len(body) - 2] == "WITH" && body[len(body) - 1] == "TIES"
 }
 
 // sqlRandomTerm reports an ORDER BY term that is a call of random(), which
@@ -154,12 +154,19 @@ func sqlOrderCoversGroups(script *sqlscan.Script, chain sqlRowChain) bool {
 	if inner.Clause(sqlscan.ClauseSetOperation) != nil {
 		return false
 	}
-	keys := []sqlscan.Range(nil)
-	if group := inner.Clause(sqlscan.ClauseGroupBy); group != nil {
-		keys = group.Items
-	} else if selectClause := inner.Clause(sqlscan.ClauseSelect);
-		selectClause != nil && selectClause.Distinct && selectClause.DistinctOn == nil {
-		keys = selectClause.Items
+	var keys []sqlscan.Range
+	selectClause := inner.Clause(sqlscan.ClauseSelect)
+	switch group := inner.Clause(sqlscan.ClauseGroupBy); {
+	case selectClause != nil && len(selectClause.DistinctOn) > 0:
+		keys = selectClause.DistinctOn
+	case group != nil:
+		for _, item := range group.Items {
+			keys = append(keys, sqlPositionalItem(script, inner, item))
+		}
+	case selectClause != nil && selectClause.Distinct:
+		for _, item := range selectClause.Items {
+			keys = append(keys, sqlItemExpression(script, item))
+		}
 	}
 	if len(keys) == 0 {
 		return false

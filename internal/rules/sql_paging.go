@@ -2,6 +2,7 @@ package rules
 
 import (
 	"go/ast"
+	"strconv"
 	"slices"
 	"strings"
 
@@ -64,12 +65,8 @@ type sqlRowChain struct {
 	// Limit is the first LIMIT or FETCH clause that restricts the rows,
 	// ignoring LIMIT ALL, LIMIT NULL, and LIMIT 0.
 	Limit *sqlscan.Clause
-	// LimitLevel is the level that holds Limit.
-	LimitLevel *sqlscan.Query
-	// Offset is the first OFFSET clause other than OFFSET 0.
+	// Offset is the first OFFSET clause other than OFFSET 0 or OFFSET NULL.
 	Offset *sqlscan.Clause
-	// OffsetLevel is the level that holds Offset.
-	OffsetLevel *sqlscan.Query
 	// Order is the ORDER BY clause of the chain, or nil.
 	Order *sqlscan.Clause
 }
@@ -90,22 +87,22 @@ func sqlRowChains(script *sqlscan.Script, statement *sqlscan.Statement) []sqlRow
 			chain := sqlRowChain{Top: query, Levels: levels, Order: sqlOrdering(query)}
 			for _, level := range levels {
 				for _, clause := range level.Clauses {
-					body := strings.ToUpper(script.Text(clause.Body))
+					body := strings.Fields(
+						strings.ToUpper(script.Text(clause.Body)),
+					)
 					switch {
 					case chain.Limit == nil &&
 						clause.Kind == sqlscan.ClauseLimit &&
-						body != "ALL" &&
-						body != "NULL" &&
-						body != "0",
+						!slices.Equal(body, []string{"ALL"}) &&
+						!slices.Equal(body, []string{"NULL"}) &&
+						!slices.Equal(body, []string{"0"}),
 						chain.Limit == nil &&
 							clause.Kind == sqlscan.ClauseFetch:
-						chain.Limit, chain.LimitLevel = clause, level
+						chain.Limit = clause
 					case chain.Offset == nil &&
 						clause.Kind == sqlscan.ClauseOffset &&
-						body != "0" &&
-						body != "0 ROW" &&
-						body != "0 ROWS":
-						chain.Offset, chain.OffsetLevel = clause, level
+						!sqlNoOffset(body):
+						chain.Offset = clause
 					}
 				}
 			}
@@ -117,12 +114,25 @@ func sqlRowChains(script *sqlscan.Script, statement *sqlscan.Statement) []sqlRow
 	return chains
 }
 
+// sqlNoOffset reports an OFFSET body that skips nothing: 0 or NULL,
+// optionally followed by ROW or ROWS.
+func sqlNoOffset(body []string) bool {
+	return len(body) >= 1 &&
+		len(body) <= 2 &&
+		(body[0] == "0" || body[0] == "NULL") &&
+		(len(body) == 1 || body[1] == "ROW" || body[1] == "ROWS")
+}
+
 // sqlArbitraryRowsHarmless reports a row set whose choice of rows does not
-// change the result: an EXISTS operand, a SELECT of literals only, as in
-// SELECT 1 FROM t WHERE ... LIMIT 1, and a SELECT that returns one row,
-// because it has no FROM or only aggregates without GROUP BY.
+// change the result: an EXISTS operand, a FROM subquery whose rows are only
+// counted with count(*), a shell chain with FOR ... SKIP LOCKED on any of
+// its levels, which PostgreSQL merges into one SELECT, a SELECT of literals
+// only, as in SELECT 1 FROM t WHERE ... LIMIT 1, and a SELECT that returns
+// one row, because it has no FROM or only aggregates without GROUP BY.
 func sqlArbitraryRowsHarmless(script *sqlscan.Script, chain sqlRowChain) bool {
-	if chain.Top.Open > 0 && script.Tokens[chain.Top.Open - 1].Is("EXISTS") {
+	if chain.Top.Open > 0 && script.Tokens[chain.Top.Open - 1].Is("EXISTS") ||
+		sqlOnlyCounted(script, chain.Top) ||
+		slices.ContainsFunc(chain.Levels, sqlSkipLocked) {
 		return true
 	}
 	inner := chain.Levels[0]
@@ -137,12 +147,14 @@ func sqlArbitraryRowsHarmless(script *sqlscan.Script, chain sqlRowChain) bool {
 		return true
 	}
 	return sqlLiteralItems(script, selectClause) ||
-		inner.Clause(sqlscan.ClauseGroupBy) == nil && sqlAggregateItems(inner, selectClause)
+		inner.Clause(sqlscan.ClauseGroupBy) == nil &&
+			sqlAggregateItems(script, inner, selectClause)
 }
 
 // sqlLiteralItems reports whether every SELECT item is a single literal.
 func sqlLiteralItems(script *sqlscan.Script, selectClause *sqlscan.Clause) bool {
 	for _, item := range selectClause.Items {
+		item = sqlItemExpression(script, item)
 		token := script.Tokens[item.Start]
 		if item.End - item.Start != 1 ||
 			token.Kind != sqlscan.TokenNumber &&
@@ -158,8 +170,13 @@ func sqlLiteralItems(script *sqlscan.Script, selectClause *sqlscan.Clause) bool 
 
 // sqlAggregateItems reports whether every SELECT item is exactly one call
 // of an aggregate without OVER, so the level returns one row.
-func sqlAggregateItems(query *sqlscan.Query, selectClause *sqlscan.Clause) bool {
+func sqlAggregateItems(
+	script *sqlscan.Script,
+	query *sqlscan.Query,
+	selectClause *sqlscan.Clause,
+) bool {
 	for _, item := range selectClause.Items {
+		item = sqlItemExpression(script, item)
 		if !slices.ContainsFunc(
 			query.Calls,
 			func(call *sqlscan.Call) bool {
@@ -225,11 +242,8 @@ func sqlOneRowLimit(script *sqlscan.Script, clause *sqlscan.Clause) bool {
 }
 
 // sqlSkipLocked reports a FOR ... SKIP LOCKED clause on the level itself: a
-// queue claim that takes any unlocked rows on purpose. A nil level has none.
+// queue claim that takes any unlocked rows on purpose.
 func sqlSkipLocked(level *sqlscan.Query) bool {
-	if level == nil {
-		return false
-	}
 	return slices.ContainsFunc(
 		level.Clauses,
 		func(clause *sqlscan.Clause) bool {
@@ -254,4 +268,125 @@ func runSQLPagingRule(
 			return left.Range == right.Range
 		},
 	), err
+}
+
+// sqlItemExpression returns a SELECT item without its output name: a
+// trailing AS name, or a bare name after a closing parenthesis, a literal,
+// a parameter, or a column reference, as in count(*) n or p.id post_id.
+func sqlItemExpression(script *sqlscan.Script, item sqlscan.Range) sqlscan.Range {
+	if item.End - item.Start < 2 {
+		return item
+	}
+	last := script.Tokens[item.End - 1]
+	if last.Kind != sqlscan.TokenWord && last.Kind != sqlscan.TokenQuotedIdentifier {
+		return item
+	}
+	expression := sqlscan.Range{Start: item.Start, End: item.End - 1}
+	before := script.Tokens[expression.End - 1]
+	if before.Is("AS") && expression.End - expression.Start > 1 {
+		return sqlscan.Range{Start: item.Start, End: expression.End - 1}
+	}
+	switch before.Kind {
+	case sqlscan.TokenRightParen,
+		sqlscan.TokenNumber,
+		sqlscan.TokenString,
+		sqlscan.TokenParameter:
+		return expression
+	}
+	if _, ok := script.Column(expression); ok {
+		return expression
+	}
+	return item
+}
+
+// sqlPositionalItem returns the SELECT item expression a positional term
+// such as 2 in ORDER BY 2 or GROUP BY 2 names, or the term itself.
+func sqlPositionalItem(
+	script *sqlscan.Script,
+	level *sqlscan.Query,
+	term sqlscan.Range,
+) sqlscan.Range {
+	if term.End - term.Start != 1 || script.Tokens[term.Start].Kind != sqlscan.TokenNumber {
+		return term
+	}
+	position, err := strconv.Atoi(script.Tokens[term.Start].Text)
+	selectClause := level.Clause(sqlscan.ClauseSelect)
+	if err != nil || selectClause == nil || position < 1 || position > len(selectClause.Items) {
+		return term
+	}
+	return sqlItemExpression(script, selectClause.Items[position - 1])
+}
+
+// sqlSoleSource returns the subquery that is the whole FROM clause of the
+// query, optionally aliased, as in FROM (SELECT ...) AS s, or nil.
+func sqlSoleSource(script *sqlscan.Script, query *sqlscan.Query) *sqlscan.Query {
+	from := query.Clause(sqlscan.ClauseFrom)
+	if from == nil {
+		return nil
+	}
+	for _, child := range query.Children {
+		if child.Open != from.Body.Start {
+			continue
+		}
+		rest := from.Body.End - (child.End + 1)
+		if rest == 0 ||
+			rest == 1 && script.Tokens[child.End + 1].Kind == sqlscan.TokenWord ||
+			rest == 2 && script.Tokens[child.End + 1].Is("AS") {
+			return child
+		}
+	}
+	return nil
+}
+
+// sqlOrderedSource reports a level that reads one subquery with its own
+// ORDER BY and keeps its row order: it has no set operation, GROUP BY,
+// DISTINCT, aggregate, or window call, any of which may reorder the rows.
+func sqlOrderedSource(script *sqlscan.Script, level *sqlscan.Query) bool {
+	source := sqlSoleSource(script, level)
+	selectClause := level.Clause(sqlscan.ClauseSelect)
+	return source != nil &&
+		sqlOrdering(source) != nil &&
+		level.Clause(sqlscan.ClauseSetOperation) == nil &&
+		level.Clause(sqlscan.ClauseGroupBy) == nil &&
+		(selectClause == nil || !selectClause.Distinct) &&
+		!slices.ContainsFunc(
+			level.Calls,
+			func(call *sqlscan.Call) bool {
+				return call.Over != nil || sqlAggregates[call.Name]
+			},
+		)
+}
+
+// sqlOnlyCounted reports a query that is the whole FROM of a parent level
+// whose SELECT items are all count(*) and that filters, groups, or joins
+// nothing, so only the number of rows the query keeps matters.
+func sqlOnlyCounted(script *sqlscan.Script, query *sqlscan.Query) bool {
+	parent := query.Parent
+	if query.Role != sqlscan.RoleSubquery || sqlSoleSource(script, parent) != query {
+		return false
+	}
+	selectClause := parent.Clause(sqlscan.ClauseSelect)
+	if parent.Clause(sqlscan.ClauseWhere) != nil ||
+		parent.Clause(sqlscan.ClauseGroupBy) != nil ||
+		parent.Clause(sqlscan.ClauseHaving) != nil ||
+		parent.Clause(sqlscan.ClauseSetOperation) != nil ||
+		selectClause == nil ||
+		len(selectClause.Items) == 0 {
+		return false
+	}
+	for _, item := range selectClause.Items {
+		item = sqlItemExpression(script, item)
+		if !slices.ContainsFunc(
+			parent.Calls,
+			func(call *sqlscan.Call) bool {
+				return call.Range == item &&
+					call.Name == "count" &&
+					call.Star &&
+					call.Over == nil
+			},
+		) {
+			return false
+		}
+	}
+	return true
 }

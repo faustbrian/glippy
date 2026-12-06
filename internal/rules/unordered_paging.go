@@ -53,8 +53,7 @@ func unorderedOffsets(script *sqlscan.Script, statement *sqlscan.Statement) []sq
 	for _, chain := range sqlRowChains(script, statement) {
 		if chain.Offset == nil ||
 			chain.Order != nil ||
-			orderedSubquerySource(script, chain.Levels[0]) ||
-			sqlSkipLocked(chain.OffsetLevel) ||
+			sqlOrderedSource(script, chain.Levels[0]) ||
 			sqlArbitraryRowsHarmless(script, chain) {
 			continue
 		}
