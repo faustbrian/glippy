@@ -42,11 +42,21 @@ every-path contract apply unchanged.
 through a `replace` directive. Positives cover rows from `pgx.Conn.Query`,
 `pgxpool.Pool.Query` and `pgx.Tx.Query`, a loop checked on only one
 branch, and a `database/sql` loop in the same package to pin the
-combined ordering, a rows parameter the function closes, and a `Next`
-promoted through a struct embedding `pgx.Rows`. Near misses cover
+combined ordering, a rows parameter the function closes, a `Next`
+promoted through a struct embedding `pgx.Rows`, and an
+`INSERT ... RETURNING` loop with a `break` and a deferred `Close`
+followed by `return ids, rows.Err()`, and a `database/sql` loop whose
+rows are only logged afterwards. Near misses cover
 `return rows.Err()`, an `Err` check in a condition, `pgx.CollectRows`,
 borrowed pgx and `database/sql` rows parameters in a function and a
-function literal, and a local type with `Next` and `Err` methods. The
+function literal, the `RETURNING` loop with `rows.Close()` before
+`Err` and a labeled break, a `RETURNING` loop whose breaks, including labeled breaks
+from a `switch` case and a `select` case, are each directly preceded by
+`rows.Close()`, the pinned `if`/`else` acquisition miss, a `SELECT` loop whose reaching
+acquisition is not the later `RETURNING` query, inner breaks that leave only nested loops,
+a `SELECT` page and a non-constant query that break before `Err`, rows
+handed to a helper or returned after the loop, and a local type with
+`Next` and `Err` methods. The
 existing `database/sql` fixtures now close the rows they iterate so that
 they stay owned positives.
 
@@ -71,11 +81,50 @@ Method identity uses the declaring receiver, so a `Next` or `Err`
 promoted through a struct that embeds `pgx.Rows` or `*sql.Rows` is
 recognized.
 
+## Err After Close
+
+pgx v5 documents that `Rows.Err` is only reliable after the rows are
+closed, either by `Close` or by `Next` returning false. A loop that ends
+on a `break` leaves the rows open; `Close` then reads the remaining
+protocol messages and stores any error it meets, which a preceding `Err`
+call cannot see. For a data-modifying statement with `RETURNING`, that
+error means the write failed after the rows already read, so checking
+`Err` before `Close` can accept a failed write. For pgx rows whose
+last acquisition in source order before the loop passes a constant query
+argument containing `RETURNING`, when the loop can exit through a
+`break` that targets it and is not directly preceded by a non-deferred
+`rows.Close()`, the rule counts an `Err` check only after a direct,
+non-deferred `rows.Close()` on the same path. The help text reads
+`rows.Close(); return rows.Err()`.
+
+`RETURNING` is found with a word match on the query argument, which does
+not skip comments or string literals. Rather than add another SQL
+tokenizer while `internal/sqlscan` from DEVELOP-6629 is in review, moving
+the match onto it is deferred to DEVELOP-6646, together with near misses
+for `returning` in a comment, a literal and a dollar-quoted body.
+Source order stands in for reaching definitions: when the rows are
+acquired in both branches of an `if`/`else`, only the later branch's
+query is read, so an `INSERT ... RETURNING` in the earlier branch is
+missed. That miss is pinned by a fixture and deferred to DEVELOP-6648. A deferred `Close`
+runs after the `return` evaluates `Err` and does not count. A `SELECT`
+page abandoned early is exempt: its unread rows have no effect. A
+non-constant query is not held to this rule because its kind is
+unknown.
+
+## Hand-Off
+
+Rows returned after the loop, or passed to a call after the loop, are
+handed off, and the code that receives them is expected to check `Err`.
+Calls into `fmt`, `log` and `log/slog` only format their arguments and
+are not hand-offs, so logging the rows does not silence the rule.
+A loop variable initialized from a borrowed parameter, as in
+`for r := rows; r.Next(); {}`, is treated as owned, because the rule
+does not follow aliases; it reports, and is pinned as a positive.
+
 ## False-Positive Boundary
 
 The rule cannot correlate a flag set before an early `break` with a
-later guarded `Err` check. That shape is deliberate code and is best
-handled with a suppression or by checking `Err` unconditionally.
+later guarded `Err` check.
 
 ## Hit Run
 
@@ -88,7 +137,14 @@ change one finding appeared:
 
 | Location | Classification |
 | --- | --- |
-| `track/.../legacymigrate/postgres_stream_responses.go:224` | False positive. `break` sets `hasMore`, and `Err` is checked only when the loop ran to completion. That is correct, because `Next` had just returned true on the break path. |
+| `track/.../legacymigrate/postgres_stream_responses.go:224` | False positive. It is a `SELECT` page: on the `break` path the loop stops after reading one row beyond the page, and the next page re-reads from the cursor, so skipping `Err` there loses nothing. The rule cannot see that the unchecked path only abandons a read-only page. |
+
+An intermediate version that held every pgx loop with a `break` to
+`Close` before `Err` reported five go-organization `SELECT` pages
+(`dynamic_role.go`, `invitation_repository.go`, `repository.go` and
+`team.go`). They read one row past the page limit and break, which is
+safe for a read; limiting the requirement to `RETURNING` queries
+removed them.
 
 Before the borrowed-rows exemption, five more findings appeared in
 location's `legacyimport` semantic readers. Each iterated rows received
@@ -109,14 +165,16 @@ The rule sits in the opt-in `suspicious` preset. Extending it to pgx rows
 can add findings for projects that enable that preset, and the
 borrowed-rows exemption removes some `database/sql` findings, so the
 change ships in a minor release, not a patch. Code that newly reports
-adds `return rows.Err()` or an `Err` check after the loop, or moves to
-`pgx.CollectRows`.
+adds `rows.Close(); return rows.Err()` after the loop, or moves to
+`pgx.CollectRows`. Projects that do not enable `suspicious` see no
+change.
 
 ## Cost
 
 The rule now runs one additional candidate pass over the function's CFG
 blocks per specification, plus one body walk for each candidate whose
-receiver is a parameter. Both are linear in the function size.
+receiver is a parameter and, for pgx loops with a `break`, one more to
+find the query text. All are linear in the function size.
 
 ## Revisit Triggers
 

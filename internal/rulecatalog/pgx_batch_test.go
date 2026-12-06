@@ -69,6 +69,10 @@ import (
 type Pool struct{}
 
 func (*Pool) SendBatch(context.Context, *pgx.Batch) pgx.BatchResults { return nil }
+
+type Conn struct{}
+
+func (*Conn) SendBatch(context.Context, *pgx.Batch) pgx.BatchResults { return nil }
 `,
 	)
 	writeFixture(t, filepath.Join(root, "sample", "sample.go"), input)
@@ -119,6 +123,12 @@ func borrowed(ctx context.Context, conn *pgx.Conn, batch *pgx.Batch) {
 	helper.Borrow(connResults)
 }
 
+func acquired(ctx context.Context, conn *pgxpool.Conn, batch *pgx.Batch) error {
+	acquiredResults := conn.SendBatch(ctx, batch)
+	_, err := acquiredResults.Exec()
+	return err
+}
+
 func deferred(ctx context.Context, pool *pgxpool.Pool, batch *pgx.Batch) error {
 	results := pool.SendBatch(ctx, batch)
 	defer results.Close()
@@ -144,7 +154,7 @@ func returned(ctx context.Context, pool *pgxpool.Pool, batch *pgx.Batch) pgx.Bat
 		result,
 		"pgx-batch-not-closed",
 		"batch-not-closed",
-		[]string{"poolResults", "txResults", "connResults"},
+		[]string{"poolResults", "txResults", "connResults", "acquiredResults"},
 	)
 	generic := runPGXLifecycleRule(t, root, "resource-not-closed")
 	if len(generic.Files) != 1 || len(generic.Files[0].Diagnostics) != 0 {
@@ -259,6 +269,86 @@ func returnsBatch(ctx context.Context, pool *pgxpool.Pool) *pgx.Batch {
 	return batch
 }
 
+func discardedClose(ctx context.Context, discardPool *pgxpool.Pool) {
+	batch := &pgx.Batch{}
+	batch.Queue("INSERT INTO a VALUES (1)")
+	batch.Queue("INSERT INTO b VALUES (1)")
+	discarded := discardPool.SendBatch(ctx, batch)
+	_ = discarded.Close()
+}
+
+func checkedClose(ctx context.Context, pool *pgxpool.Pool) error {
+	batch := &pgx.Batch{}
+	batch.Queue("INSERT INTO a VALUES (1)")
+	batch.Queue("INSERT INTO b VALUES (1)")
+	results := pool.SendBatch(ctx, batch)
+	return results.Close()
+}
+
+func checkedAfterRead(ctx context.Context, pool *pgxpool.Pool) error {
+	batch := &pgx.Batch{}
+	batch.Queue("INSERT INTO a VALUES (1)")
+	batch.Queue("INSERT INTO b VALUES (1)")
+	results := pool.SendBatch(ctx, batch)
+	if _, err := results.Exec(); err != nil {
+		_ = results.Close()
+		return err
+	}
+	if err := results.Close(); err != nil { return err }
+	return nil
+}
+
+func deferredChecked(ctx context.Context, pool *pgxpool.Pool) (err error) {
+	batch := &pgx.Batch{}
+	batch.Queue("INSERT INTO a VALUES (1)")
+	batch.Queue("INSERT INTO b VALUES (1)")
+	results := pool.SendBatch(ctx, batch)
+	defer func() {
+		if closeErr := results.Close(); err == nil { err = closeErr }
+	}()
+	return nil
+}
+
+func branchRead(ctx context.Context, pool *pgxpool.Pool, both bool) error {
+	batch := &pgx.Batch{}
+	batch.Queue("INSERT INTO a VALUES (1)")
+	results := pool.SendBatch(ctx, batch)
+	defer results.Close()
+	if both {
+		if _, err := results.Exec(); err != nil { return err }
+	} else {
+		if _, err := results.Exec(); err != nil { return err }
+	}
+	return nil
+}
+
+func caseRead(ctx context.Context, pool *pgxpool.Pool, kind int) error {
+	batch := &pgx.Batch{}
+	batch.Queue("INSERT INTO a VALUES (1)")
+	results := pool.SendBatch(ctx, batch)
+	defer results.Close()
+	switch kind {
+	case 1:
+		_, err := results.Exec()
+		return err
+	default:
+		_, err := results.Exec()
+		return err
+	}
+}
+
+func branchQueue(ctx context.Context, pool *pgxpool.Pool, extra bool) error {
+	batch := &pgx.Batch{}
+	batch.Queue("INSERT INTO a VALUES (1)")
+	if extra {
+		batch.Queue("INSERT INTO b VALUES (1)")
+	}
+	results := pool.SendBatch(ctx, batch)
+	defer results.Close()
+	_, err := results.Exec()
+	return err
+}
+
 func readInLiteral(ctx context.Context, pool *pgxpool.Pool) error {
 	batch := &pgx.Batch{}
 	batch.Queue("INSERT INTO a VALUES (1)")
@@ -281,6 +371,7 @@ func readInLiteral(ctx context.Context, pool *pgxpool.Pool) error {
 			"pool.SendBatch(ctx, batch)",
 			"tx.SendBatch(ctx, &batch)",
 			"tx.SendBatch(ctx, batch)",
+			"discardPool.SendBatch(ctx, batch)",
 		},
 	)
 }

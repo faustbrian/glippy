@@ -30,8 +30,9 @@ connections.
 
 `internal/rulecatalog/pgx_batch_test.go` uses a stub pgx v5 module.
 Positives cover results from `pgxpool.Pool.SendBatch` never closed,
-results from `pgx.Tx.SendBatch` closed only on the success path, and
-results passed to a selected helper that only borrows them. Near misses
+results from `pgx.Tx.SendBatch` closed only on the success path,
+results from `pgx.Conn.SendBatch` passed to a selected helper that only
+borrows them, and results from `pgxpool.Conn.SendBatch` never closed. Near misses
 cover `defer results.Close()`, a selected helper that closes the
 results, and returning the results. The same fixture pins that
 `resource-not-closed` no longer reports them.

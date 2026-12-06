@@ -45,9 +45,11 @@ type AnalyzerAdapterOptions struct {
 	CompiledSyntax bool
 }
 
-// AnalyzerDependencyFactFilter proves from exact dependency source bytes that
-// a fact-bearing analyzer cannot export facts for one package. Reporter roots
-// are always analyzed because they may also produce diagnostics.
+// AnalyzerDependencyFactFilter proves from exact source bytes that a
+// fact-bearing analyzer cannot export facts for one package. It governs
+// dependencies and selected roots that own no reportable file, such as a
+// generated-only package; a root with a reportable file is always analyzed
+// because it may also produce diagnostics.
 type AnalyzerDependencyFactFilter struct {
 	Identity string
 	PackageMayExport func([]AnalyzerDependencyFactSource) (bool, error)
@@ -413,6 +415,14 @@ func adaptAnalyzer(
 				step.Name,
 			)
 		}
+	}
+	// A cached fact-bearing result skips the analyzer, so it could not
+	// report the directories its findings rest on.
+	if usesFacts && recordsDirectoryReads(analyzer.ResultType) {
+		return nil, fmt.Errorf(
+			"adapt go/analysis %q: directory reads are not available to analyzers with facts",
+			analyzer.Name,
+		)
 	}
 	// Fact-bearing results are cached by imported fact identity, which does
 	// not cover the import graph.

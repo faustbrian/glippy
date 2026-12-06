@@ -51,12 +51,13 @@ func (pgxBatchNotClosedRule) Metadata() Metadata {
 
 var pgxBatchResource = pgxResourceSpec{
 	ruleID: "pgx-batch-not-closed",
-	acquired: func(_ *types.Info, _ *ast.CallExpr, result types.Type) bool {
+	acquired: func(_ *ControlFlowContext, _ *ast.CallExpr, result types.Type) bool {
 		return namedReceiver(result, pgxPackagePath, "BatchResults")
 	},
 	released: func(info *types.Info, call *ast.CallExpr, object types.Object) bool {
 		return pgxMethodCallOn(info, call, object, "Close")
 	},
+	acceptedEffects: ParameterEffectClose | ParameterEffectTransfer,
 	messageKey: "batch-not-closed",
 	message: "batch results %q are not closed on every normally returning path",
 	help: "defer results.Close() right after SendBatch",
@@ -70,7 +71,7 @@ func (pgxBatchResultCountRule) Metadata() Metadata {
 	return Metadata{
 		ID: "pgx-batch-result-count",
 		Summary: "detects pgx batches read a different number of times than they were queued",
-		Documentation: "pgx v5 returns one result per queued statement, in queue order. Reading fewer results than were queued leaves the errors of the remaining statements to Close, where they are often ignored; reading more returns an error that names no statement. Either way an error is attributed to the wrong statement or lost. This rule reports a pgx.Batch built in one function with a fixed number of Queue calls, sent with SendBatch, whose results are read with Exec, Query or QueryRow a different fixed number of times in the same function.",
+		Documentation: "pgx v5 returns one result per queued statement, in queue order. Reading fewer results than were queued leaves the errors of the remaining statements to Close, where they are often ignored; reading more returns an error that names no statement. Either way an error is attributed to the wrong statement or lost. This rule reports a pgx.Batch built in one function with a fixed number of Queue calls, sent with SendBatch, whose results are read with Exec, Query or QueryRow a different fixed number of times in the same function. Reading fewer results is reported only when no Close call on the results has its error used, since a checked Close returns the remaining statements' first error.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.25",
@@ -78,7 +79,8 @@ func (pgxBatchResultCountRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"Counts are taken only when the batch is a local variable, every Queue call and every result read is outside loops and function literals, no Queue result is used for a callback, and neither the batch nor the results are passed elsewhere; any other shape is skipped.",
-			"Calls are counted textually in the function, so reads on mutually exclusive branches are summed.",
+			"A Queue call or result read inside an if or else branch or a switch or select case skips the batch, because the number of times it runs is not fixed.",
+			"Reading fewer results than were queued is not reported when the error of a Close call on the results is used, because Close reads the remaining results and returns their first error.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -103,7 +105,10 @@ func (pgxBatchResultCountRule) RunControlFlow(ctx *ControlFlowContext) ([]Findin
 	for _, send := range batchSends(info, body) {
 		queued, readable := countBatchUses(info, body, send.batch, batchQueueUse)
 		read, countable := countBatchUses(info, body, send.results, batchReadUse)
-		if !readable || !countable || queued == read {
+		if !readable ||
+			!countable ||
+			queued == read ||
+			read < queued && batchCloseChecked(info, body, send.results) {
 			continue
 		}
 		range_, err := ctx.Range(send.call)
@@ -212,7 +217,7 @@ func countBatchUses(
 			switch classify(info, identifier, stack) {
 			case batchCountedUse:
 				count++
-				countable = !insideLoopOrLiteral(stack)
+				countable = !insideLoopLiteralOrBranch(stack)
 			case batchOtherUse:
 				countable = false
 			}
@@ -257,7 +262,8 @@ func batchReadUse(info *types.Info, _ ast.Node, stack []ast.Node) batchUse {
 	switch {
 	case comparison != nil &&
 		(comparison.Op == token.EQL || comparison.Op == token.NEQ) &&
-		(isNilIdentifier(info, comparison.X) || isNilIdentifier(info, comparison.Y)):
+		(isNilIdentifierExpression(info, comparison.X) ||
+			isNilIdentifierExpression(info, comparison.Y)):
 		return batchNeutralUse
 	case selector != nil && called && batchReadMethods[selector.Sel.Name]:
 		return batchCountedUse
@@ -278,16 +284,55 @@ func stackParent(stack []ast.Node, depth int) ast.Node {
 	return stack[index]
 }
 
-func insideLoopOrLiteral(stack []ast.Node) bool {
-	for _, node := range stack {
-		switch node.(type) {
-		case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit:
+// insideLoopLiteralOrBranch reports whether the node whose ancestors are
+// stack runs a variable number of times: in a loop, a function literal, a
+// branch of an if statement or a case of a switch or select. The init and
+// condition of an if statement run unconditionally.
+func insideLoopLiteralOrBranch(stack []ast.Node) bool {
+	for index, node := range stack {
+		switch node := node.(type) {
+		case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit, *ast.CaseClause, *ast.CommClause:
 			return true
+		case *ast.IfStmt:
+			if index + 1 < len(stack) &&
+				(stack[index + 1] == node.Body || stack[index + 1] == node.Else) {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-func isNilIdentifier(info *types.Info, expression ast.Expr) bool {
-	return directObject(info, expression) == types.Universe.Lookup("nil")
+// batchCloseChecked reports whether any Close call on the results has its
+// error used, as in return results.Close() or err = results.Close(). Close
+// reads every unread result and returns the first error, so reading fewer
+// results than were queued and checking Close loses nothing.
+func batchCloseChecked(info *types.Info, body *ast.BlockStmt, results types.Object) bool {
+	checked := false
+	ast.PreorderStack(
+		body,
+		nil,
+		func(node ast.Node, stack []ast.Node) bool {
+			call, _ := node.(*ast.CallExpr)
+			if checked ||
+				call == nil ||
+				!pgxMethodCallOn(info, call, results, "Close") {
+				return !checked
+			}
+			switch parent := stackParent(stack, 0).(type) {
+			case *ast.ExprStmt, *ast.DeferStmt, *ast.GoStmt:
+			case *ast.AssignStmt:
+				for _, target := range parent.Lhs {
+					identifier, _ := target.(*ast.Ident)
+					checked = checked ||
+						identifier == nil ||
+						identifier.Name != "_"
+				}
+			default:
+				checked = true
+			}
+			return !checked
+		},
+	)
+	return checked
 }

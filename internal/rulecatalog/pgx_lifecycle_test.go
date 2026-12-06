@@ -39,6 +39,7 @@ type Rows interface {
 	Err() error
 	Next() bool
 	Scan(...any) error
+	Values() ([]any, error)
 }
 
 type TxOptions struct{}
@@ -153,6 +154,7 @@ func TestUncheckedRowsErrorReportsPGXRows(t *testing.T) {
 	input := `package sample
 
 import (
+	"log"
 	"context"
 	"database/sql"
 
@@ -212,6 +214,177 @@ func promotedNext(ctx context.Context, pool *pgxpool.Pool) {
 	for wrappedRows.Next() {}
 }
 
+func insertedBreak(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	insertedRows, err := pool.Query(ctx, "INSERT INTO t (v) VALUES (1), (2) RETURNING id")
+	if err != nil { return nil, err }
+	defer insertedRows.Close()
+	var ids []int
+	for insertedRows.Next() {
+		if len(ids) == 1 { ids = ids[:1]; break }
+		ids = append(ids, 0)
+	}
+	return ids, insertedRows.Err()
+}
+
+func selectPage(ctx context.Context, pool *pgxpool.Pool, query string) ([]int, error) {
+	rows, err := pool.Query(ctx, "SELECT id FROM t ORDER BY id LIMIT 3")
+	if err != nil { return nil, err }
+	defer rows.Close()
+	var ids []int
+	for rows.Next() {
+		if len(ids) == 2 { break }
+		ids = append(ids, 0)
+	}
+	if err := rows.Err(); err != nil { return nil, err }
+	dynamic, err := pool.Query(ctx, query)
+	if err != nil { return nil, err }
+	defer dynamic.Close()
+	for dynamic.Next() { break }
+	return ids, dynamic.Err()
+}
+
+func closedBreak(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "INSERT INTO t (v) VALUES (1), (2) RETURNING id")
+	if err != nil { return nil, err }
+	var ids []int
+outer:
+	for rows.Next() {
+		for range ids {
+			break
+		}
+		switch len(ids) {
+		case 1:
+			break outer
+		}
+		ids = append(ids, 0)
+	}
+	rows.Close()
+	return ids, rows.Err()
+}
+
+func deferredAfterLoop(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "DELETE FROM t RETURNING id")
+	if err != nil { return nil, err }
+	var ids []int
+	for rows.Next() { break }
+	defer rows.Close()
+	noop := func() { rows.Close() }
+	noop()
+	rows.Close()
+	return ids, rows.Err()
+}
+
+func closeBeforeBreak(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "INSERT INTO t (v) VALUES (1), (2) RETURNING id")
+	if err != nil { return nil, err }
+	defer rows.Close()
+	var ids []int
+loop:
+	for rows.Next() {
+		if len(ids) == 1 { rows.Close(); break }
+		switch len(ids) {
+		case 2:
+			rows.Close()
+			break loop
+		}
+		select {
+		case <-ctx.Done():
+			rows.Close()
+			break loop
+		default:
+		}
+		ids = append(ids, 0)
+	}
+	return ids, rows.Err()
+}
+
+func branchAcquisitions(ctx context.Context, pool *pgxpool.Pool, insert bool) ([]int, error) {
+	var rows pgx.Rows
+	var err error
+	if insert {
+		rows, err = pool.Query(ctx, "INSERT INTO t (v) VALUES (1) RETURNING id")
+	} else {
+		rows, err = pool.Query(ctx, "SELECT id FROM t")
+	}
+	if err != nil { return nil, err }
+	defer rows.Close()
+	var ids []int
+	for rows.Next() { break }
+	// DEVELOP-6648: the INSERT branch reaches this loop too, but only the
+	// last acquisition in source order is read, so this is not reported.
+	return ids, rows.Err()
+}
+
+func reachingSelect(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "INSERT INTO t (v) VALUES (1) RETURNING id")
+	if err != nil { return nil, err }
+	rows.Close()
+	rows, err = pool.Query(ctx, "SELECT id FROM t", "returning")
+	if err != nil { return nil, err }
+	defer rows.Close()
+	var ids []int
+	for rows.Next() { break }
+	if err := rows.Err(); err != nil { return nil, err }
+	rows.Close()
+	rows, err = pool.Query(ctx, "DELETE FROM t RETURNING id")
+	if err != nil { return nil, err }
+	for rows.Next() {}
+	return ids, rows.Err()
+}
+
+func openRows() pgx.Rows { return nil }
+
+func unknownQuery() error {
+	rows := openRows()
+	defer rows.Close()
+	for rows.Next() { break }
+	return rows.Err()
+}
+
+func innerBreakOnly(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, "SELECT 1")
+	if err != nil { return err }
+	defer rows.Close()
+	for rows.Next() {
+		for {
+			break
+		}
+		func() {
+			for {
+				break
+			}
+		}()
+	}
+	return rows.Err()
+}
+
+func handedOff(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, "SELECT 1")
+	if err != nil { return err }
+	defer rows.Close()
+	for rows.Next() {}
+	return finish(rows)
+}
+
+func finish(rows pgx.Rows) error { return rows.Err() }
+
+func returnedAfterLoop(ctx context.Context, pool *pgxpool.Pool) (pgx.Rows, error) {
+	rows, err := pool.Query(ctx, "SELECT 1")
+	if err != nil { return nil, err }
+	for rows.Next() {}
+	return rows, nil
+}
+
+func loggedSQL(db *sql.DB, logger *log.Logger) error {
+	loggedRows, err := db.Query("SELECT 1")
+	if err != nil { return err }
+	defer loggedRows.Close()
+	for loggedRows.Next() {}
+	logger.Println(loggedRows)
+	log.Printf("%v", loggedRows)
+	return nil
+}
+
 func checked(ctx context.Context, pool *pgxpool.Pool) error {
 	rows, err := pool.Query(ctx, "SELECT 1")
 	if err != nil { return err }
@@ -254,6 +427,8 @@ func unrelated(rows *lookalike) {
 			"sqlRows.Next()",
 			"ownedRows.Next()",
 			"wrappedRows.Next()",
+			"insertedRows.Next()",
+			"loggedRows.Next()",
 		},
 	)
 }
@@ -383,6 +558,15 @@ func wrapped(ctx context.Context, db *wrapper) error {
 	return nil
 }
 
+func beginTx(ctx context.Context, pool *pgxpool.Pool) (pgx.Tx, error) { return pool.Begin(ctx) }
+
+func lowerWrapped(ctx context.Context, pool *pgxpool.Pool) error {
+	lowerTx, err := beginTx(ctx, pool)
+	if err != nil { return err }
+	_, _ = lowerTx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
+}
+
 type beginner interface {
 	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
 }
@@ -408,6 +592,33 @@ func beginFunc(ctx context.Context, pool *pgxpool.Pool) error {
 		_, err := tx.Exec(ctx, "UPDATE t SET v = 1")
 		return err
 	})
+}
+
+type session struct{ current pgx.Tx }
+
+func (s *session) Tx() (pgx.Tx, error) { return s.current, nil }
+
+func getter(ctx context.Context, s *session) error {
+	tx, err := s.Tx()
+	if err != nil { return err }
+	_, _ = tx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
+}
+
+func txFromContext(context.Context) (pgx.Tx, error) { return nil, nil }
+
+func contextGetter(ctx context.Context) error {
+	tx, err := txFromContext(ctx)
+	if err != nil { return err }
+	_, _ = tx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
+}
+
+func valueCall(ctx context.Context, begin []func() (pgx.Tx, error)) error {
+	tx, err := begin[0]()
+	if err != nil { return err }
+	_, _ = tx.Exec(ctx, "UPDATE t SET v = 1")
+	return nil
 }
 
 type unitOfWork struct{ tx pgx.Tx }
@@ -456,6 +667,7 @@ func Complete(ctx context.Context, tx pgx.Tx) { _ = tx.Rollback(ctx) }
 			"acquiredBeginTx",
 			"poolSavepointTx",
 			"wrapperTx",
+			"lowerTx",
 			"interfaceTx",
 			"promotedTx",
 		},
@@ -506,16 +718,121 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func scanReturn(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
-	scanRows, err := pool.Query(ctx, "SELECT id FROM t")
+var errNegative = errors.New("negative")
+
+func earlyExit(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	exitRows, err := pool.Query(ctx, "SELECT id FROM t")
 	if err != nil { return nil, err }
 	var ids []int
-	for scanRows.Next() {
+	for exitRows.Next() {
 		var id int
-		if err := scanRows.Scan(&id); err != nil { return nil, err }
+		if err := exitRows.Scan(&id); err != nil { return nil, err }
+		if id < 0 { return nil, errNegative }
 		ids = append(ids, id)
 	}
-	return ids, scanRows.Err()
+	return ids, exitRows.Err()
+}
+
+func readAll(rows pgx.Rows, err error) error { return err }
+
+func handedToReader(ctx context.Context, pool *pgxpool.Pool) error {
+	readerRows, err := pool.Query(ctx, "SELECT id FROM t")
+	return readAll(readerRows, err)
+}
+
+func scanReturn(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "SELECT id FROM t")
+	if err != nil { return nil, err }
+	var ids []int
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil { return nil, err }
+		var values []any
+		values, err = rows.Values()
+		if err != nil { return nil, err }
+		_ = values
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func storedNext(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	rows, err := pool.Query(ctx, "SELECT id FROM t")
+	if err != nil { return false, err }
+	first := rows.Next()
+	if !first { return false, rows.Err() }
+	rows.Close()
+	return true, nil
+}
+
+func guardInLoop(ctx context.Context, pool *pgxpool.Pool, ids []int) {
+	for range ids {
+		rows, err := pool.Query(ctx, "SELECT id FROM t")
+		if err != nil { continue }
+		rows.Close()
+	}
+}
+
+type reader struct{}
+
+func (reader) read(rows pgx.Rows, err error) (bool, error) {
+	if err != nil { return false, err }
+	defer rows.Close()
+	return rows.Next(), nil
+}
+
+func readerReassigns(ctx context.Context, pool *pgxpool.Pool, r reader) error {
+	rows, err := pool.Query(ctx, "SELECT id FROM t")
+	_, err = r.read(rows, err)
+	return err
+}
+
+func readSingle(rows pgx.Rows, err error) error {
+	if err != nil { return err }
+	defer rows.Close()
+	return nil
+}
+
+func forward(rows pgx.Rows, err error) error { return readSingle(rows, err) }
+
+func chained(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, "SELECT id FROM t")
+	return forward(rows, err)
+}
+
+var errDone = errors.New("done")
+
+func guardVariants(ctx context.Context, pool *pgxpool.Pool, ready bool) error {
+	rows, err := pool.Query(ctx, "SELECT 1")
+	observe(err)
+	if nil != err { return err }
+	if err == errDone { rows.Close(); return nil }
+	rows.Close()
+	other, otherErr := pool.Query(ctx, "SELECT 2")
+	if otherErr == nil || ready {
+		if other != nil { other.Close() }
+		return nil
+	}
+	return otherErr
+}
+
+func conjunction(ctx context.Context, pool *pgxpool.Pool, ready bool) error {
+	conjunctionRows, err := pool.Query(ctx, "SELECT 1")
+	if err == nil && ready {
+		conjunctionRows.Close()
+		return nil
+	}
+	return err
+}
+
+func observe(error) {}
+
+func guardAfterStatements(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, "SELECT id FROM t")
+	observe(err)
+	if err != nil { return err }
+	rows.Close()
+	return nil
 }
 
 func breakOut(ctx context.Context, conn *pgx.Conn) error {
@@ -662,7 +979,14 @@ func ReadRows(rows pgx.Rows, err error) error {
 		result,
 		"pgx-rows-not-closed",
 		"rows-not-closed",
-		[]string{"scanRows", "breakRows", "unreadRows", "borrowedRows"},
+		[]string{
+			"exitRows",
+			"readerRows",
+			"conjunctionRows",
+			"breakRows",
+			"unreadRows",
+			"borrowedRows",
+		},
 	)
 }
 
@@ -728,6 +1052,13 @@ func releaseHandedBack(ctx context.Context, pool *pgxpool.Pool) (*pgx.Conn, func
 	return conn.Conn(), conn.Release, nil
 }
 
+func hijackedByHelper(ctx context.Context, pool *pgxpool.Pool) error {
+	conn, err := pool.Acquire(ctx)
+	if err != nil { return err }
+	_ = helper.HijackConn(conn)
+	return nil
+}
+
 func releasedThroughInterface(ctx context.Context, pool *pgxpool.Pool) error {
 	conn, err := pool.Acquire(ctx)
 	if err != nil { return err }
@@ -741,21 +1072,64 @@ func returned(ctx context.Context, pool *pgxpool.Pool) (*pgxpool.Conn, error) {
 	return conn, nil
 }
 
-func acquireLocal(context.Context) (*pgxpool.Conn, error) { return nil, nil }
+func acquireLocal(ctx context.Context, pool *pgxpool.Pool) (*pgxpool.Conn, error) {
+	if pool == nil { return nil, nil }
+	ready := func() bool { return true }
+	_ = ready()
+	conn, err := pool.Acquire(ctx)
+	if err != nil { return nil, err }
+	return conn, nil
+}
 
-func wrappedAcquire(ctx context.Context) error {
-	localConn, err := acquireLocal(ctx)
+func wrappedAcquire(ctx context.Context, pool *pgxpool.Pool) error {
+	localConn, err := acquireLocal(ctx, pool)
 	if err != nil { return err }
 	_, err = localConn.Exec(ctx, "SELECT 1")
+	return err
+}
+
+type embeddedPool struct{ *pgxpool.Pool }
+
+func promotedAcquire(ctx context.Context, pool embeddedPool) error {
+	promotedConn, err := pool.Acquire(ctx)
+	if err != nil { return err }
+	_, err = promotedConn.Exec(ctx, "SELECT 1")
+	return err
+}
+
+type session struct{ conn *pgxpool.Conn }
+
+func (s *session) Conn() (*pgxpool.Conn, error) { return s.conn, nil }
+
+func getter(ctx context.Context, s *session) error {
+	conn, err := s.Conn()
+	if err != nil { return err }
+	_, err = conn.Exec(ctx, "SELECT 1")
+	return err
+}
+
+func throughValue(ctx context.Context, acquire func(context.Context) (*pgxpool.Conn, error)) error {
+	conn, err := acquire(ctx)
+	if err != nil { return err }
+	_, err = conn.Exec(ctx, "SELECT 1")
+	return err
+}
+
+func nilOnly(context.Context) (*pgxpool.Conn, error) { return nil, nil }
+
+func fromNilOnly(ctx context.Context) error {
+	conn, err := nilOnly(ctx)
+	if err != nil { return err }
+	_, err = conn.Exec(ctx, "SELECT 1")
 	return err
 }
 
 type wrapperPool struct{}
 func (*wrapperPool) Acquire(context.Context) (*pgxpool.Conn, error) { return nil, nil }
 func wrappedPool(ctx context.Context, pool *wrapperPool) error {
-	wrapperConn, err := pool.Acquire(ctx)
+	conn, err := pool.Acquire(ctx)
 	if err != nil { return err }
-	_, err = wrapperConn.Exec(ctx, "SELECT 1")
+	_, err = conn.Exec(ctx, "SELECT 1")
 	return err
 }
 
@@ -773,11 +1147,16 @@ func notAcquired(ctx context.Context) error {
 			"sample/sample.go": input,
 			"helper/helper.go": `package helper
 
-import "github.com/jackc/pgx/v5/pgxpool"
+import (
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
 
 func BorrowConn(*pgxpool.Conn) {}
 
 func ReleaseConn(conn *pgxpool.Conn) { conn.Release() }
+
+func HijackConn(conn *pgxpool.Conn) *pgx.Conn { return conn.Hijack() }
 
 type Releaser interface{ Release() }
 
@@ -792,7 +1171,7 @@ func ReleaseThroughInterface(conn Releaser) { conn.Release() }
 		result,
 		"pgx-conn-not-released",
 		"connection-not-released",
-		[]string{"missingConn", "partialConn", "borrowedConn", "localConn", "wrapperConn"},
+		[]string{"missingConn", "partialConn", "borrowedConn", "localConn", "promotedConn"},
 	)
 }
 
@@ -956,4 +1335,269 @@ type DB struct{ *sql.DB }
 		"transaction-not-completed",
 		[]string{"promotedTx"},
 	)
+}
+
+func TestPGXRowsNotClosedTreatsIteratingHelpersAsOwners(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"example.com/pgxlifecycle/helper"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func scanIDs(rows pgx.Rows) ([]int, error) {
+	var ids []int
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil { return nil, err }
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func list(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "SELECT id FROM t")
+	if err != nil { return nil, err }
+	return scanIDs(rows)
+}
+
+func listRemote(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "SELECT id FROM t")
+	if err != nil { return nil, err }
+	return helper.ScanIDs(rows)
+}
+
+func peek(rows pgx.Rows) error { return rows.Err() }
+
+func peeked(ctx context.Context, pool *pgxpool.Pool) error {
+	peekedRows, err := pool.Query(ctx, "SELECT id FROM t")
+	if err != nil { return err }
+	return peek(peekedRows)
+}
+`
+	root := pgxLifecycleModule(
+		t,
+		map[string]string{
+			"sample/sample.go": input,
+			"helper/helper.go": `package helper
+
+import "github.com/jackc/pgx/v5"
+
+func ScanIDs(rows pgx.Rows) ([]int, error) {
+	var ids []int
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil { return nil, err }
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+`,
+		},
+	)
+	result := runPGXLifecycleRule(t, root, "pgx-rows-not-closed")
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"pgx-rows-not-closed",
+		"rows-not-closed",
+		[]string{"peekedRows"},
+	)
+}
+
+func TestPGXRowsNotClosedForgetsStoredNextAfterReacquisition(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func reacquired(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, "a")
+	if err != nil { return err }
+	first := rows.Next()
+	rows.Close()
+	rows, err = pool.Query(ctx, "b")
+	if err != nil { return err }
+	if !first { return nil }
+	rows.Close()
+	return nil
+}
+
+func stored(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, "a")
+	if err != nil { return err }
+	more := rows.Next()
+	if !more { return nil }
+	rows.Close()
+	return nil
+}
+`
+	root := pgxLifecycleModule(t, map[string]string{"sample/sample.go": input})
+	result := runPGXLifecycleRule(t, root, "pgx-rows-not-closed")
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 1 {
+		t.Fatalf("pgx-rows-not-closed result = %#v", result)
+	}
+	want := strings.Index(input, "rows, err = pool")
+	if got := result.Files[0].Diagnostics[0].Range.Start; got != want {
+		t.Fatalf("diagnostic start = %d, want %d", got, want)
+	}
+}
+
+func TestPGXConnNotReleasedSkipsWrappersThatArrangeRelease(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func acquire(ctx context.Context, p *pgxpool.Pool) (*pgxpool.Conn, func(), error) {
+	c, err := p.Acquire(ctx)
+	if err != nil { return nil, nil, err }
+	return c, c.Release, nil
+}
+
+func use(ctx context.Context, p *pgxpool.Pool) error {
+	conn, release, err := acquire(ctx, p)
+	if err != nil { return err }
+	defer release()
+	_, err = conn.Exec(ctx, "SELECT 1")
+	return err
+}
+
+func acquireForTest(t *testing.T, p *pgxpool.Pool) *pgxpool.Conn {
+	conn, err := p.Acquire(context.Background())
+	if err != nil { t.Fatal(err) }
+	t.Cleanup(conn.Release)
+	return conn
+}
+
+func useInTest(t *testing.T, p *pgxpool.Pool) {
+	conn := acquireForTest(t, p)
+	_, _ = conn.Exec(context.Background(), "SELECT 1")
+}
+
+func plainAcquire(ctx context.Context, p *pgxpool.Pool) (*pgxpool.Conn, error) {
+	c, err := p.Acquire(ctx)
+	if err != nil { return nil, err }
+	return c, nil
+}
+
+func usePlain(ctx context.Context, p *pgxpool.Pool) error {
+	plainConn, err := plainAcquire(ctx, p)
+	if err != nil { return err }
+	_, err = plainConn.Exec(ctx, "SELECT 1")
+	return err
+}
+`
+	root := pgxLifecycleModule(t, map[string]string{"sample/sample.go": input})
+	result := runPGXLifecycleRule(t, root, "pgx-conn-not-released")
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"pgx-conn-not-released",
+		"connection-not-released",
+		[]string{"plainConn"},
+	)
+}
+
+func TestResourceNotClosedKeepsPartialHelperCloses(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"os"
+	"testing"
+)
+
+type store struct{ f *os.File }
+
+func openStore() (*store, error) {
+	f, err := os.Create("x")
+	return &store{f}, err
+}
+
+func (s *store) Close() error { return s.f.Close() }
+
+func (s *store) flushOrClose() {
+	if err := s.f.Sync(); err != nil { _ = s.Close() }
+}
+
+func (s *store) Shutdown() { s.flushOrClose(); _ = s.Close() }
+
+func useStore() error {
+	s, err := openStore()
+	if err != nil { return err }
+	s.Shutdown()
+	return nil
+}
+
+func flushOrCloseFile(f *os.File) {
+	if err := f.Sync(); err != nil { _ = f.Close() }
+}
+
+func finish(f *os.File) { flushOrCloseFile(f); _ = f.Close() }
+
+func openTemp(t *testing.T) *os.File {
+	f, _ := os.CreateTemp("", "x")
+	t.Cleanup(func() { finish(f) })
+	return f
+}
+
+func useTemp(t *testing.T) {
+	f := openTemp(t)
+	_, _ = f.WriteString("x")
+}
+
+type lease struct{}
+
+func (*lease) Release() {}
+func (*lease) Close() error { return nil }
+
+func newLease() *lease { return &lease{} }
+
+type releaseCloser interface {
+	Release()
+	Close() error
+}
+
+func finishLease(l releaseCloser) { l.Release(); _ = l.Close() }
+
+func useLease() {
+	l := newLease()
+	finishLease(l)
+}
+
+func leaked() {
+	leakedFile, _ := os.Create("y")
+	_, _ = leakedFile.WriteString("y")
+}
+`
+	root := pgxLifecycleModule(t, map[string]string{"sample/sample.go": input})
+	result := runPGXLifecycleRule(t, root, "resource-not-closed")
+	if len(result.Files) != 1 {
+		t.Fatalf("resource-not-closed result = %#v", result)
+	}
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != 1 ||
+		diagnostics[0].Range.Start != strings.Index(input, "leakedFile") {
+		t.Fatalf("resource-not-closed diagnostics = %#v", diagnostics)
+	}
 }
