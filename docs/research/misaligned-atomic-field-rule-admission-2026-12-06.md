@@ -72,7 +72,15 @@ same field-offset limit and does not check arrays and slices either.
 
 A read-only run with `--target=linux/386` over the Go modules under
 `~/Developer/mono/apps` and the local `~/Developer/golib` `go-*` modules
-on 2026-12-06 found HITRUN_386.
+on 2026-12-06 reported nothing. It covered the 10 Go modules under
+`~/Developer/mono/apps` at `ae64a43e27` and 253 local `~/Developer/golib`
+module directories, including nested modules. Twenty of them have packages
+that do not type-check for `linux/386`, mostly because they assign
+constants such as `math.MaxInt64` or `1 << 32` to `int` or `uint`; those
+packages are skipped as ill-typed, which is expected for code that only
+targets 64-bit platforms. A probe module with an `int32` field before an
+`int64` field passed to `atomic.AddInt64` reports through the command line
+with `--target=linux/386` and not without it.
 
 ## Preset
 
