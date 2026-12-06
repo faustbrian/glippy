@@ -243,3 +243,77 @@ func TestPackageRulesAbstainWithoutBuildFacts(t *testing.T) {
 		t.Fatalf("memoized failure = %#v, %v", build, err)
 	}
 }
+
+func TestPackageSessionReloadSharesBuildFacts(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	sitePath := filepath.Join(root, "site.go")
+	original := "package site\n\nimport \"embed\"\n\n//go:embed static\nvar content embed.FS\n"
+	if err := os.MkdirAll(filepath.Join(root, "static"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range
+		map[string]string{
+			filepath.Join(root, "go.mod"): "module example.com/site\n\ngo 1.25.0\n",
+			sitePath: original,
+			filepath.Join(root, "static", ".env"): "secret",
+			filepath.Join(root, "static", "index.html"): "index",
+		} {
+		writePackageSessionFixture(t, path, content)
+	}
+	session := NewPackageSession()
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"."},
+		Requirement: rules.RequireTypes,
+		ModuleMode: ModuleReadonly,
+	}
+	if _, err := session.load(t.Context(), "1.25", options); err != nil {
+		t.Fatal(err)
+	}
+	options.Overlay = map[string][]byte{sitePath: []byte(original + "\nvar _ = 1\n")}
+	loaded, err := session.load(t.Context(), "1.25", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if statistics := session.Statistics(); statistics.IncrementalLoads != 1 {
+		t.Fatalf("session statistics = %#v, want an incremental reload", statistics)
+	}
+	if loaded.builds == nil {
+		t.Fatal("reloaded packages have no build memo")
+	}
+	if err := addPackageSelectionComponents(
+		func(cache.Component) error {
+			return nil
+		},
+		options,
+		loaded.Packages,
+		loaded.builds,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(rules.NewEmbedDropsDotfilesRule())
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(
+		rules.PresetCorrectness,
+		map[string]rules.Severity{"embed-drops-dotfiles": rules.SeverityWarn},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagnostics, _, err := runTypes(t.Context(), loaded, registry, selection)
+	if err != nil || len(diagnostics) != 1 {
+		t.Fatalf("runTypes = %#v, %v", diagnostics, err)
+	}
+	if loaded.builds.walks != len(loaded.Packages) {
+		t.Fatalf(
+			"walks = %d for %d packages, want one each",
+			loaded.builds.walks,
+			len(loaded.Packages),
+		)
+	}
+}

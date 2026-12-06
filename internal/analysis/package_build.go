@@ -32,6 +32,8 @@ func badEmbedName(name string) bool {
 type packageBuildMemo struct {
 	lock sync.Mutex
 	entries map[*packages.Package]packageBuildEntry
+	// walks counts the packages whose facts were computed.
+	walks int
 }
 
 type packageBuildEntry struct {
@@ -50,6 +52,7 @@ func (m *packageBuildMemo) get(pkg *packages.Package) (rules.PackageBuild, error
 	defer m.lock.Unlock()
 	entry, found := m.entries[pkg]
 	if !found {
+		m.walks++
 		entry.build, entry.err = packageBuild(pkg)
 		m.entries[pkg] = entry
 	}
