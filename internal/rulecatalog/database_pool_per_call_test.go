@@ -539,7 +539,7 @@ func openRepo(db *sql.DB) (*Repo, error) { return newRepo(db), nil }
 
 func reopened(dsn string) (*Repo, error) {
 	db, _ := sql.Open("pgx", dsn)
-	defer db.Close()
+	if db == nil { db.Close() }
 	return openRepo(db)
 }
 
@@ -550,6 +550,21 @@ func borrow(ctx context.Context, dsn string) (int, error) {
 	record(db)
 	if err := checkPool(db); err != nil { return 0, err }
 	return countWith(ctx, db)
+}
+
+func wrapped(ctx context.Context, dsn string) (int, error) {
+	db, err := sql.Open("pgx", "wrapped")
+	if err != nil { return 0, err }
+	defer func() { _ = db.Close() }()
+	defer record(nil)
+	return countWith(ctx, newRepo(db).db)
+}
+
+func borrowOnce(ctx context.Context) {
+	db, _ := sql.Open("pgx", "once")
+	_, _ = countWith(ctx, db)
+	_ = checkPool(db)
+	db.Close()
 }
 
 func constructors(ctx context.Context, dsn string, config pgxv4.ConnConfig) {
@@ -571,6 +586,8 @@ func constructors(ctx context.Context, dsn string, config pgxv4.ConnConfig) {
 		"pool-per-call",
 		[]string{
 			`sql.Open("pgx", "borrowed")`,
+			`sql.Open("pgx", "wrapped")`,
+			`sql.Open("pgx", "once")`,
 			`sqlx.MustOpen("pgx", dsn)`,
 			`sqlx.ConnectContext(ctx, "pgx", dsn)`,
 			`stdlibv4.OpenDB(config)`,

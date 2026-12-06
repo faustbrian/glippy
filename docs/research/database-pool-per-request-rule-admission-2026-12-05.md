@@ -33,12 +33,28 @@ this.
 
 ## Contract
 
-The loop shape requires three things: the result is a variable declared
-in the loop body, or `_`, or the call is a bare statement; the variable
-is closed in the same loop body; and no constructor argument references
-a variable that the loop declares or assigns. That keeps a pool per
-tenant or per DSN, a retry loop that keeps the first successful pool,
-and pools collected into a slice out of the rule.
+Constructors come from one table in
+`internal/rules/database_lifecycle.go`, which `database-pool-cap-unset`,
+`database-pool-per-request` and `database-pool-per-call` all read.
+
+The loop shape requires four things: the result is a variable declared
+in the loop body by `:=`, `=` or `var`, or `_`, or the call is a bare
+statement; the variable is closed in the same loop body; it does not
+escape the loop body, by being returned, stored, assigned to a variable
+declared outside the body, or passed to a call whose result can hold it;
+and no constructor argument references a variable that the loop declares
+or assigns, or contains a call other than a conversion, `len` or `cap`.
+Context arguments are ignored. That keeps a pool per tenant or per DSN, a
+DSN read from `picker.Next()`, a retry loop that closes failed attempts
+and returns or keeps the first successful pool, and pools collected into
+a slice out of the rule.
+
+In a handler, a constructor whose result is assigned to a field or a
+package variable, and a constructor in a literal passed to
+`sync.Once.Do`, `sync.OnceFunc`, `sync.OnceValue` or `sync.OnceValues`,
+is lazy process-wide initialization and is not reported. A loop inside a
+non-handler literal nested in a handler reports once, from the literal's
+own pass, rather than from both passes.
 
 Dedicated connections from `pgx.Connect` and `pgx.ConnectConfig` are
 not reported, because a per-subscriber `LISTEN` connection is
@@ -49,14 +65,23 @@ deliberate. They remain in `database-pool-per-call`.
 `internal/rulecatalog/database_pool_per_call_test.go` uses a stub pgx v5
 module. Positives cover `pgxpool.New` in a handler, `sql.Open` in a
 goroutine literal and `pgxpool.New` in a nested handler literal inside a
-handler, a bare-statement constructor and the same-DSN open and close
-per iteration in a `range` loop, a discarded `sql.Open` in a `for` loop,
-and `NewWithConfig` in an `http.HandlerFunc` literal. Near misses cover a
-pool per tenant, a retry loop that keeps the first success, a DSN the
-loop reassigns, pools kept in a slice or an outer variable, a `var`
-declaration and a field target in a loop, `pgx.Connect` in a handler, a
-startup function, a constructor in a loop header, and a function that
-takes only an `http.ResponseWriter`.
+handler, a bare-statement constructor, a `var` declaration and the
+same-DSN open and close per iteration in a `range` loop, a discarded
+`sql.Open` in a `for` loop, `NewWithConfig` in an `http.HandlerFunc`
+literal, arguments built from a conversion, `len` and
+`context.Background()`, constructors in literals passed to
+`WaitGroup.Go` or a local function value, an index-expression target in
+a handler, and a loop in a nested literal reported exactly once. Near
+misses cover a pool per tenant, a retry loop that keeps the first
+success, a retry loop that closes a failed attempt and returns the
+pool, a retry loop that closes a failed attempt and keeps the pool in
+an outer variable, a DSN the loop reassigns, arguments that call
+`picker.Next()` or `fmt.Sprint`, pools kept in a slice or an outer
+variable, a field target in a loop, lazy initialization through
+`once.Do`, `sync.OnceValue`, a field and a package variable in a
+handler, `pgx.Connect` in a handler, a startup function, a constructor
+in a loop header, and a function that takes only an
+`http.ResponseWriter`.
 
 ## False-Positive Boundary
 
@@ -70,7 +95,9 @@ constructors reached through helpers, are false negatives.
 A read-only run with this rule and `database-pool-per-call` enabled
 covered every module under `~/Developer/mono/apps` at `ae64a43e27` and
 every `~/Developer/golib` `go-*` module, with six modules unloadable as
-in earlier runs. This rule reported no findings.
+in earlier runs. This rule reported no findings, and a rerun after the
+escape, lazy-initialization and varying-argument changes still reports
+none.
 
 ## Preset
 

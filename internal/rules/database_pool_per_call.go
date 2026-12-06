@@ -27,7 +27,7 @@ func (databasePoolPerRequestRule) Metadata() Metadata {
 	return Metadata{
 		ID: "database-pool-per-request",
 		Summary: "detects database pools opened inside loops or HTTP handlers",
-		Documentation: "sql.Open, sql.OpenDB, pgx's stdlib.OpenDB, sqlx's Open and Connect, and pgxpool's New and NewWithConfig each create a connection pool that opens new server connections and runs background maintenance. Creating one for every HTTP request, or opening and closing one on every loop iteration, multiplies connections by the request or iteration rate, pays a TCP, TLS and authentication handshake each time, and under load takes the database server past its connection limit. A pool belongs to the process: open it once at startup and share it. This rule reports a pool constructor called in a function or function literal that takes an http.ResponseWriter and an *http.Request, including literals nested in such a handler, and a pool constructor in a loop body whose result is a variable declared in that loop body and closed or discarded there, when no constructor argument depends on a variable the loop declares or assigns.",
+		Documentation: "sql.Open, sql.OpenDB, pgx's stdlib.OpenDB, sqlx's Open and Connect, and pgxpool's New and NewWithConfig each create a connection pool that opens new server connections and runs background maintenance. Creating one for every HTTP request, or opening and closing one on every loop iteration, multiplies connections by the request or iteration rate, pays a TCP, TLS and authentication handshake each time, and under load takes the database server past its connection limit. A pool belongs to the process: open it once at startup and share it. This rule reports a pool constructor called in a function or function literal that takes an http.ResponseWriter and an *http.Request, including literals nested in such a handler, and a pool constructor in a loop body whose result is a variable declared in that loop body, closed or discarded there and kept nowhere else, when no constructor argument depends on a variable the loop declares or assigns or contains a call other than a conversion, len or cap. Lazy initialization inside a handler, a result stored into a field or package variable or a literal passed to sync.Once.Do, OnceFunc, OnceValue or OnceValues, is not reported.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -35,7 +35,8 @@ func (databasePoolPerRequestRule) Metadata() Metadata {
 		Categories: []Category{CategoryPerformance, CategorySuspicious},
 		KnownLimitations: []string{
 			"Handlers are recognized by their (http.ResponseWriter, *http.Request) parameters; message and RPC handlers with other signatures, and constructors reached through helpers, are not followed.",
-			"A loop is reported only when the pool is opened and closed or discarded inside the same loop body with arguments that do not change between iterations; pools opened per tenant, per DSN, or in a retry loop that keeps the first success are not reported.",
+			"A loop is reported only when the pool is opened and closed or discarded inside the same loop body, does not escape it, and has arguments that do not change between iterations; pools opened per tenant, per DSN, from an argument that calls a function, or in a retry loop that returns or keeps the first success are not reported.",
+			"A handler that opens a pool lazily through a nil check on a local variable, or through a helper other than sync.Once, is still reported.",
 			"Dedicated connections from pgx.Connect and pgx.ConnectConfig are not reported, because a per-subscriber LISTEN connection is deliberate.",
 			"An embedded database/sql driver such as SQLite opens files rather than network connections, so a pool per request is cheaper there; such calls still report.",
 			"Generated files and packages with type errors are excluded.",
@@ -62,7 +63,8 @@ func (databasePoolPerCallRule) Metadata() Metadata {
 		Categories: []Category{CategoryPerformance},
 		KnownLimitations: []string{
 			"The result must be assigned to a variable declared in the function that the same function closes, directly or with defer; a pool closed by a helper or a cleanup function is not followed.",
-			"A result that escapes is not reported: one that is returned or is a named result, stored into a field, map, slice, composite literal or channel, or captured by a function literal that is returned or stored, since the caller then owns it.",
+			"A result that escapes is not reported: one that is returned or is a named result, stored into a field, map, slice, composite literal, channel or variable declared outside the function, passed to a call whose result can hold it such as append, sqlx.NewDb or newRepo(db) when the function does not defer its Close, or captured by a function literal that is returned or stored, since the caller then owns it.",
+			"Passing the pool to a helper that returns only basic values or errors, such as countWith(ctx, pool), counts as a borrow, so a function that opens, uses and closes a pool around such a helper is reported.",
 			"main.main, init functions and test files are excluded; command handlers that open a pool once per invocation are reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -412,10 +414,12 @@ func declaredIn(object types.Object, node ast.Node) bool {
 // poolEscapes reports whether object leaves scope: returned, stored into
 // a field, map, slice, composite literal, channel or variable declared
 // outside scope, passed as an argument to a call whose result can hold it
-// (append, sqlx.NewDb or a constructor such as newRepo(db)), or captured
-// by a function literal that is returned or stored. A named result is not
-// declared in the body, so the caller never reaches this check for one.
+// (append, sqlx.NewDb or a constructor such as newRepo(db)) unless scope
+// defers its Close, or captured by a function literal that is returned or
+// stored. A named result is not declared in the body, so the caller never
+// reaches this check for one.
 func poolEscapes(info *types.Info, scope *ast.BlockStmt, object types.Object) bool {
+	deferred := defersClose(info, scope, object)
 	escapes := false
 	ast.PreorderStack(
 		scope,
@@ -440,7 +444,8 @@ func poolEscapes(info *types.Info, scope *ast.BlockStmt, object types.Object) bo
 						assignmentLeavesScope(info, scope, target)
 				}
 			case *ast.CallExpr:
-				escapes = escapes || argumentEscapes(info, node, object)
+				escapes = escapes ||
+					!deferred && argumentEscapes(info, node, object)
 			case *ast.FuncLit:
 				escapes = escapes ||
 					expressionUsesObject(info, node.Body, object) &&
@@ -450,6 +455,28 @@ func poolEscapes(info *types.Info, scope *ast.BlockStmt, object types.Object) bo
 		},
 	)
 	return escapes
+}
+
+// defersClose reports whether scope defers Close on object, directly or
+// inside a deferred function literal, so any value wrapping the pool is
+// left holding a closed pool once the call returns.
+func defersClose(info *types.Info, scope *ast.BlockStmt, object types.Object) bool {
+	deferred := false
+	ast.Inspect(
+		scope,
+		func(node ast.Node) bool {
+			statement, _ := node.(*ast.DeferStmt)
+			if statement != nil {
+				literal, _ := ast.Unparen(statement.Call.Fun).(*ast.FuncLit)
+				deferred = deferred ||
+					closeCallUsesObject(info, statement.Call, object) ||
+					literal != nil &&
+						bodyClosesObject(info, literal.Body, object)
+			}
+			return !deferred
+		},
+	)
+	return deferred
 }
 
 // assignmentLeavesScope reports whether assigning to target keeps the value

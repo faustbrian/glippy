@@ -2478,8 +2478,13 @@ None.
 - The result must be assigned to a variable declared in the function that the same function closes,
   directly or with defer; a pool closed by a helper or a cleanup function is not followed.
 - A result that escapes is not reported: one that is returned or is a named result, stored into a
-  field, map, slice, composite literal or channel, or captured by a function literal that is
-  returned or stored, since the caller then owns it.
+  field, map, slice, composite literal, channel or variable declared outside the function, passed to
+  a call whose result can hold it such as append, sqlx.NewDb or newRepo(db) when the function does
+  not defer its Close, or captured by a function literal that is returned or stored, since the
+  caller then owns it.
+- Passing the pool to a helper that returns only basic values or errors, such as countWith(ctx,
+  pool), counts as a borrow, so a function that opens, uses and closes a pool around such a helper
+  is reported.
 - main.main, init functions and test files are excluded; command handlers that open a pool once per
   invocation are reported.
 - Generated files and packages with type errors are excluded.
@@ -2517,8 +2522,11 @@ authentication handshake each time, and under load takes the database server pas
 limit. A pool belongs to the process: open it once at startup and share it. This rule reports a pool
 constructor called in a function or function literal that takes an http.ResponseWriter and an
 *http.Request, including literals nested in such a handler, and a pool constructor in a loop body
-whose result is a variable declared in that loop body and closed or discarded there, when no
-constructor argument depends on a variable the loop declares or assigns.
+whose result is a variable declared in that loop body, closed or discarded there and kept nowhere
+else, when no constructor argument depends on a variable the loop declares or assigns or contains a
+call other than a conversion, len or cap. Lazy initialization inside a handler, a result stored into
+a field or package variable or a literal passed to sync.Once.Do, OnceFunc, OnceValue or OnceValues,
+is not reported.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -2544,9 +2552,12 @@ None.
 
 - Handlers are recognized by their (http.ResponseWriter, *http.Request) parameters; message and RPC
   handlers with other signatures, and constructors reached through helpers, are not followed.
-- A loop is reported only when the pool is opened and closed or discarded inside the same loop body
-  with arguments that do not change between iterations; pools opened per tenant, per DSN, or in a
-  retry loop that keeps the first success are not reported.
+- A loop is reported only when the pool is opened and closed or discarded inside the same loop body,
+  does not escape it, and has arguments that do not change between iterations; pools opened per
+  tenant, per DSN, from an argument that calls a function, or in a retry loop that returns or keeps
+  the first success are not reported.
+- A handler that opens a pool lazily through a nil check on a local variable, or through a helper
+  other than sync.Once, is still reported.
 - Dedicated connections from pgx.Connect and pgx.ConnectConfig are not reported, because a
   per-subscriber LISTEN connection is deliberate.
 - An embedded database/sql driver such as SQLite opens files rather than network connections, so a
