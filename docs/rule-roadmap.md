@@ -602,6 +602,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6616 | `byte-rune-index-mix` | suspicious | admitted, see [record](research/byte-rune-index-mix-rule-admission-2026-12-05.md) |
 | DEVELOP-6616 | `unchecked-last-index` | restriction | admitted, see [record](research/unchecked-last-index-rule-admission-2026-12-05.md) |
 | DEVELOP-6616 | `short-result-last-index` | suspicious | admitted, see [record](research/short-result-last-index-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `unchecked-index-bound` | restriction | admitted, see [record](research/unchecked-index-bound-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `negative-search-bound` | suspicious | admitted, see [record](research/negative-search-bound-rule-admission-2026-12-05.md) |
 | DEVELOP-6616 | `negative-modulo-index` | restriction | admitted, see [record](research/negative-modulo-index-rule-admission-2026-12-05.md) |
 | DEVELOP-6616 | `wrapped-unsigned-modulo-index` | suspicious | admitted, see [record](research/wrapped-unsigned-modulo-index-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `duration-times-duration` | suspicious | admitted, see [record](research/duration-times-duration-rule-admission-2026-12-05.md) |
@@ -637,6 +639,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6609 | math-rand-token | suspicious | admitted, see [record](research/math-rand-token-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | path-traversal | suspicious | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | path-traversal-flow | restriction | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | math-rand-use | restriction | admitted, see [record](research/math-rand-use-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | sql-string-building | restriction | admitted, see [record](research/sql-string-building-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-hash | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-hmac | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-signature-hash | suspicious | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
@@ -655,6 +659,10 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6601 | `decompression-without-limit` | restriction | admitted, see [record](research/decompression-without-limit-rule-admission-2026-12-05.md) |
 | DEVELOP-6601 | `decompressed-request-body-without-limit` | suspicious | admitted, see [record](research/decompression-without-limit-rule-admission-2026-12-05.md) |
 | DEVELOP-6604 | wall-clock reads in domain code | policy | rejected, covered by an `api/forbidden-call` recipe, see [record](research/wall-clock-in-domain-rule-admission-2026-12-05.md) |
+| DEVELOP-6610 | environment reads outside configuration | policy | rejected, covered by an `api/forbidden-call` recipe, see [record](research/env-read-outside-config-rule-admission-2026-12-06.md) |
+| DEVELOP-6610 | undrained shutdown | none | rejected, see [record](research/undrained-shutdown-rule-admission-2026-12-06.md) |
+| DEVELOP-6610 | `server-ignores-sigterm` | suspicious | admitted, see [record](research/interrupt-without-sigterm-rule-admission-2026-12-06.md) |
+| DEVELOP-6610 | `interrupt-without-sigterm` | restriction | admitted, see [record](research/interrupt-without-sigterm-rule-admission-2026-12-06.md) |
 | DEVELOP-6622 | `unchecked-rows-error` (pgx v5 rows) | suspicious | admitted, see [record](research/unchecked-rows-error-pgx-rule-admission-2026-12-05.md) |
 | DEVELOP-6622 | `sql-transaction-not-completed` (pgx v5 transactions) | correctness | admitted, see [record](research/sql-transaction-not-completed-pgx-rule-admission-2026-12-05.md) |
 | DEVELOP-6622 | `database-pool-per-request` | suspicious | admitted, see [record](research/database-pool-per-request-rule-admission-2026-12-05.md) |
@@ -694,6 +702,11 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6630 | `pgx-batch-result-count` | correctness | admitted, see [record](research/pgx-batch-result-count-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
+| DEVELOP-6625 | `subtest-stops-parent` | suspicious | admitted, see [record](research/subtest-stops-parent-rule-admission-2026-12-06.md) |
+| DEVELOP-6625 | `subtest-uses-parent-test` | restriction | admitted, see [record](research/subtest-stops-parent-rule-admission-2026-12-06.md) |
+| DEVELOP-6625 | `defer-before-parallel-subtests` | suspicious | admitted, see [record](research/defer-before-parallel-subtests-rule-admission-2026-12-06.md) |
+| DEVELOP-6625 | `parallel-test-mutates-process-state` | suspicious | admitted, see [record](research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
+| DEVELOP-6625 | `parallel-test-assigns-package-variable` | restriction | admitted, see [record](research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
 
 ## Admission Evidence
 
