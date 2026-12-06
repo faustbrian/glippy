@@ -441,3 +441,35 @@ func addPQStub(t *testing.T, root string) {
 		}
 	}
 }
+
+func TestSQLValueInterpolationReportsAcrossFunctionLiterals(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type person struct{ Name string }
+
+func spawned(ctx context.Context, conn *pgx.Conn, p person) {
+	q := "SELECT id FROM t WHERE name = '" + p.Name + "'"
+	go func() {
+		_, _ = conn.Exec(ctx, q)
+	}()
+	_, _ = conn.Query(ctx, q)
+}
+`
+	result := runSQLValueInterpolation(t, map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-value-interpolation",
+		"sql-value-interpolation",
+		[]string{"p.Name"},
+	)
+}

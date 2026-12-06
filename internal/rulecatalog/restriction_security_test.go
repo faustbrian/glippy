@@ -1,6 +1,7 @@
 package rulecatalog_test
 
 import (
+	"reflect"
 	"testing"
 )
 
@@ -207,5 +208,62 @@ func (p pool) Exec(ctx context.Context, sql string, arguments ...any) (int64, er
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("sql-string-building near misses = %#v", file.Diagnostics)
 		}
+	}
+}
+
+func TestSQLStringBuildingChecksRewritingWrappersAndLiterals(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type store struct{ Column string }
+
+type wrapper struct {
+	conn   *pgx.Conn
+	schema string
+}
+
+func (w wrapper) Query(ctx context.Context, table string, arguments ...any) (pgx.Rows, error) {
+	return w.conn.Query(ctx, "SELECT * FROM "+table, arguments...)
+}
+
+func (w wrapper) Exec(ctx context.Context, sql string, arguments ...any) (int64, error) {
+	sql = strings.ReplaceAll(sql, "{schema}", w.schema)
+	_, err := w.conn.Exec(ctx, sql, arguments...)
+	return 0, err
+}
+
+func (w wrapper) QueryRow(ctx context.Context, sql string, arguments ...any) pgx.Row {
+	return w.conn.QueryRow(ctx, "/* app */ "+sql, arguments...)
+}
+
+func spawned(ctx context.Context, conn *pgx.Conn, s store) {
+	statement := "SELECT id FROM " + s.Column + ".t"
+	go func() {
+		_, _ = conn.Exec(ctx, statement)
+	}()
+	_, _ = conn.Query(ctx, statement)
+}
+
+`
+	result := runSQLValueInterpolationRule(
+		t,
+		"sql-string-building",
+		map[string]string{"sample.go": input},
+	)
+	got := make([]string, 0)
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		got = append(got, input[diagnostic.Range.Start:diagnostic.Range.End])
+	}
+	want := []string{"table", "sql", "sql", "s.Column", "statement"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("sql-string-building diagnostics = %q, want %q", got, want)
 	}
 }

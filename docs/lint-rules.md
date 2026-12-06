@@ -192,6 +192,7 @@ the documented compatibility policy.
 - [map-key-conversion-not-inlined](#map-key-conversion-not-inlined)
 - [marshal-without-exported-fields](#marshal-without-exported-fields)
 - [math-rand-token](#math-rand-token)
+- [math-rand-use](#math-rand-use)
 - [messaging/outbox-only](#messagingoutbox-only)
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
@@ -298,6 +299,7 @@ the documented compatibility policy.
 - [sprintf-of-stringer](#sprintf-of-stringer)
 - [sql-multi-statement-arguments](#sql-multi-statement-arguments)
 - [sql-placeholder-mismatch](#sql-placeholder-mismatch)
+- [sql-string-building](#sql-string-building)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [sql-value-interpolation](#sql-value-interpolation)
@@ -11168,6 +11170,58 @@ token[i] = letters[rand.Intn(len(letters))]
 token := rand.Text() // crypto/rand
 ```
 
+## math-rand-use
+
+detects calls into math/rand and math/rand/v2
+
+math/rand and math/rand/v2 produce predictable numbers. That is right for jitter, sampling, and
+shuffling, and wrong for anything that must be unguessable, and a call does not say which it serves.
+This restriction rule reports every call so that a codebase can require crypto/rand by default and
+review each math/rand use, as gosec does with G404. The suspicious rule math-rand-token reports the
+narrow case of characters picked for a token.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Calls of math/rand and math/rand/v2 package functions and of methods declared in those packages,
+  such as (*rand.Rand).IntN, are reported; a method value taken without a call is not.
+- Retry jitter, load spreading, and sampling are reported and need a suppression with the reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use crypto/rand
+
+**Incorrect**
+
+```go
+n := rand.IntN(len(codes))
+```
+
+**Correct**
+
+```go
+n, err := rand.Int(rand.Reader, big.NewInt(int64(len(codes)))) // crypto/rand
+```
+
 ## messaging/outbox-only
 
 Publishing to a broker outside the transactional outbox can emit events for state changes that roll back, or lose events for changes that commit.
@@ -18025,6 +18079,68 @@ pool.Exec(ctx, "UPDATE t SET a = $1, b = $2 WHERE id = $3", a, b)
 
 ```go
 pool.Exec(ctx, "UPDATE t SET a = $1, b = $2 WHERE id = $3", a, b, id)
+```
+
+## sql-string-building
+
+detects non-constant strings spliced into SQL text
+
+Building SQL with + or fmt.Sprintf from non-constant strings makes the statement depend on how those
+strings were checked. This restriction rule reports every such splice, identifiers included, so that
+a codebase can require constant SQL or a reviewed suppression for each dynamic table, schema, or
+column name, as gosec does with G201 and G202. The suspicious rule sql-value-interpolation reports
+the narrow case of a value spliced where a query parameter belongs.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The same queries and builders as sql-value-interpolation are recognized: database/sql, pgx v5,
+  pgxpool, pgx Batch.Queue, and any interface or concrete method shaped like their query methods,
+  followed through +, fmt.Sprintf, and local variables. A query that is entirely a parameter, a
+  field, or the result of a helper function is reported as one non-constant string, except the SQL
+  parameter of a method that is itself shaped like a query method, whose callers are checked
+  instead.
+- Operands that are not strings, numeric verbs, strconv results, pgx Identifier.Sanitize results,
+  lib/pq QuoteLiteral and QuoteIdentifier results, strings.Repeat of a constant, and strings.Join
+  with a constant separator of a local slice of placeholder text are not reported.
+- An operand that one query reaches twice, or that an earlier query in the same function already
+  reaches, is reported once.
+- A schema or table name validated when a store is built is reported and needs a suppression with
+  the reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Keep the SQL constant
+
+**Incorrect**
+
+```go
+rows, err := conn.Query(ctx, "SELECT id FROM "+table)
+```
+
+**Correct**
+
+```go
+rows, err := conn.Query(ctx, "SELECT id FROM orders")
 ```
 
 ## sql-transaction-not-completed

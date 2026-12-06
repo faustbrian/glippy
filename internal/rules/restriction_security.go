@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 
 	"golang.org/x/tools/go/types/typeutil"
@@ -133,13 +134,14 @@ func (sqlStringBuildingRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		).(map[*ast.CallExpr][]ast.Expr)
 		holes = byCall[call]
 	}
-	wrapperQuery := wrapperQueryParameter(info, ctx.Syntax(), call)
+	if identifier, ok := ast.Unparen(query).(*ast.Ident); ok {
+		if wrapperQuery := wrapperQueryParameter(info, ctx.Syntax(), call);
+			wrapperQuery != nil && info.Uses[identifier] == wrapperQuery {
+			return nil, nil
+		}
+	}
 	findings := make([]Finding, 0)
 	for _, hole := range holes {
-		if identifier, ok := ast.Unparen(hole).(*ast.Ident);
-			ok && wrapperQuery != nil && info.Uses[identifier] == wrapperQuery {
-			continue
-		}
 		range_, err := ctx.Range(hole)
 		if err != nil {
 			return nil, err
@@ -158,14 +160,18 @@ func (sqlStringBuildingRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 }
 
 // sqlBuildingHolesByCall walks the query calls of one function body in
-// source order and returns, per call, its non-constant, unsafe operands,
-// each reported only at the first call that reaches it.
+// source order, leaving function literals to their own pass, and returns,
+// per call, its non-constant, unsafe operands, each reported only at the
+// first call that reaches it.
 func sqlBuildingHolesByCall(info *types.Info, body *ast.BlockStmt) map[*ast.CallExpr][]ast.Expr {
 	byCall := map[*ast.CallExpr][]ast.Expr{}
 	reported := map[ast.Expr]bool{}
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
+			if _, literal := node.(*ast.FuncLit); literal {
+				return false
+			}
 			call, ok := node.(*ast.CallExpr)
 			if !ok {
 				return true
@@ -197,8 +203,9 @@ func (b sqlFragmentBuilder) buildingHoles(query ast.Expr, reported map[ast.Expr]
 }
 
 // wrapperQueryParameter returns the SQL parameter of the method declaration
-// enclosing call when that method is itself shaped like a query method, so
-// its callers are checked instead, or nil.
+// enclosing call when that method is itself shaped like a query method and
+// never assigns the parameter or takes its address, so its callers are
+// checked instead, or nil.
 func wrapperQueryParameter(info *types.Info, file *ast.File, call *ast.CallExpr) types.Object {
 	if file == nil {
 		return nil
@@ -220,7 +227,39 @@ func wrapperQueryParameter(info *types.Info, file *ast.File, call *ast.CallExpr)
 		if !ok {
 			return nil
 		}
-		return object.Signature().Params().At(index)
+		parameter := object.Signature().Params().At(index)
+		if rewritten(info, function.Body, parameter) {
+			return nil
+		}
+		return parameter
 	}
 	return nil
+}
+
+// rewritten reports whether body assigns variable or takes its address.
+func rewritten(info *types.Info, body *ast.BlockStmt, variable types.Object) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch current := node.(type) {
+			case *ast.AssignStmt:
+				for _, target := range current.Lhs {
+					if identifier, ok := ast.Unparen(target).(*ast.Ident);
+						ok && info.ObjectOf(identifier) == variable {
+						found = true
+					}
+				}
+			case *ast.UnaryExpr:
+				if identifier, ok := ast.Unparen(current.X).(*ast.Ident);
+					ok &&
+						current.Op == token.AND &&
+						info.Uses[identifier] == variable {
+					found = true
+				}
+			}
+			return !found
+		},
+	)
+	return found
 }

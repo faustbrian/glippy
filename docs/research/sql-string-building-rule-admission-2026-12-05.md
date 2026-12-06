@@ -18,9 +18,14 @@ constant SQL or a reviewed suppression for every dynamic part.
 methods, which `querySources` recognizes, followed through `+`,
 `fmt.Sprintf`, and local variables. It reports every non-constant string
 operand in any position, identifiers included, and a query that is entirely
-a parameter, a field, or a helper's result, except the SQL parameter inside
-a method that is itself shaped like a query method, whose callers are
-checked instead. Each operand is reported once per function, at the first
+a parameter, a field, or a helper's result, except when the whole query is
+the SQL parameter of a method that is itself shaped like a query method and
+never assigns that parameter or takes its address, whose callers are
+checked instead. A wrapper that splices the parameter into other text, or
+rewrites it with `strings.ReplaceAll`, `fmt.Sprintf`, or a prefix, is still
+reported. Query calls inside a function literal are checked with that
+literal, not with the enclosing function, so a query run both in a
+goroutine and after it is still reported. Each operand is reported once per function, at the first
 query that reaches it. Numeric operands and verbs, `strconv` results, pgx
 `Identifier.Sanitize`, `pq.QuoteLiteral` and `pq.QuoteIdentifier` results,
 placeholder lists built with `strings.Repeat` of a constant or
