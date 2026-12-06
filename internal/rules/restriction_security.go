@@ -86,7 +86,7 @@ func (sqlStringBuildingRule) Metadata() Metadata {
 		"Building SQL with + or fmt.Sprintf from non-constant strings makes the statement depend on how those strings were checked. This restriction rule reports every such splice, identifiers included, so that a codebase can require constant SQL or a reviewed suppression for each dynamic table, schema, or column name, as gosec does with G201 and G202. The suspicious rule sql-value-interpolation reports the narrow case of a value spliced where a query parameter belongs.",
 		[]NodeKind{NodeCallExpr},
 		[]string{
-			"The same queries and builders as sql-value-interpolation are recognized: database/sql, pgx v5, pgxpool, pgx Batch.Queue, and any interface or concrete method shaped like their query methods, followed through +, fmt.Sprintf, and local variables. A query that is entirely a parameter, a field, or the result of a helper function is reported as one non-constant string, except the SQL parameter of a method that is itself shaped like a query method, whose callers are checked instead.",
+			"The same queries and builders as sql-value-interpolation are recognized: database/sql, pgx v5, pgxpool, pgx Batch.Queue, and any interface or concrete method shaped like their query methods, followed through +, fmt.Sprintf, and local variables. A query that is entirely a parameter, a field, or the result of a helper function is reported as one non-constant string, except when the whole query is the SQL parameter of a method that is itself shaped like a query method and never assigns that parameter, also as a range key or value, or takes its address; its callers are checked instead.",
 			"Operands that are not strings, numeric verbs, strconv results, pgx Identifier.Sanitize results, lib/pq QuoteLiteral and QuoteIdentifier results, strings.Repeat of a constant, and strings.Join with a constant separator of a local slice of placeholder text are not reported.",
 			"An operand that one query reaches twice, or that an earlier query in the same function already reaches, is reported once.",
 			"A schema or table name validated when a store is built is reported and needs a suppression with the reason.",
@@ -236,7 +236,8 @@ func wrapperQueryParameter(info *types.Info, file *ast.File, call *ast.CallExpr)
 	return nil
 }
 
-// rewritten reports whether body assigns variable or takes its address.
+// rewritten reports whether body assigns variable, including as the key or
+// value of a range statement, or takes its address.
 func rewritten(info *types.Info, body *ast.BlockStmt, variable types.Object) bool {
 	found := false
 	ast.Inspect(
@@ -248,6 +249,16 @@ func rewritten(info *types.Info, body *ast.BlockStmt, variable types.Object) boo
 					if identifier, ok := ast.Unparen(target).(*ast.Ident);
 						ok && info.ObjectOf(identifier) == variable {
 						found = true
+					}
+				}
+			case *ast.RangeStmt:
+				if current.Tok == token.ASSIGN {
+					for _, target := range
+						[]ast.Expr{current.Key, current.Value} {
+						if identifier, ok := target.(*ast.Ident);
+							ok && info.Uses[identifier] == variable {
+							found = true
+						}
 					}
 				}
 			case *ast.UnaryExpr:

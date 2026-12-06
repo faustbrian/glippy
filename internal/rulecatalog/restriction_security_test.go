@@ -244,6 +244,12 @@ func (w wrapper) QueryRow(ctx context.Context, sql string, arguments ...any) pgx
 	return w.conn.QueryRow(ctx, "/* app */ "+sql, arguments...)
 }
 
+func (w wrapper) QueryContext(ctx context.Context, sql string, arguments ...any) (pgx.Rows, error) {
+	for _, sql = range []string{sql} {
+	}
+	return w.conn.Query(ctx, sql, arguments...)
+}
+
 func spawned(ctx context.Context, conn *pgx.Conn, s store) {
 	statement := "SELECT id FROM " + s.Column + ".t"
 	go func() {
@@ -262,7 +268,7 @@ func spawned(ctx context.Context, conn *pgx.Conn, s store) {
 	for _, diagnostic := range result.Files[0].Diagnostics {
 		got = append(got, input[diagnostic.Range.Start:diagnostic.Range.End])
 	}
-	want := []string{"table", "sql", "sql", "s.Column", "statement"}
+	want := []string{"table", "sql", "sql", "sql", "s.Column", "statement"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("sql-string-building diagnostics = %q, want %q", got, want)
 	}
