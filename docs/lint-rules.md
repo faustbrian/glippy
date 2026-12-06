@@ -146,6 +146,7 @@ the documented compatibility policy.
 - [inefficient-string-comparison](#inefficient-string-comparison)
 - [infinite-recursion](#infinite-recursion)
 - [integer-division-before-conversion](#integer-division-before-conversion)
+- [interrupt-without-sigterm](#interrupt-without-sigterm)
 - [invalid-binary-write](#invalid-binary-write)
 - [invalid-build-constraint](#invalid-build-constraint)
 - [invalid-directive](#invalid-directive)
@@ -207,6 +208,7 @@ the documented compatibility policy.
 - [nan-comparison](#nan-comparison)
 - [needless-blank-identifier](#needless-blank-identifier)
 - [negative-modulo-index](#negative-modulo-index)
+- [negative-search-bound](#negative-search-bound)
 - [net-ip-bytes-equal](#net-ip-bytes-equal)
 - [network-call-in-transaction](#network-call-in-transaction)
 - [nil-context](#nil-context)
@@ -281,6 +283,7 @@ the documented compatibility policy.
 - [select-star-by-position](#select-star-by-position)
 - [self-assignment](#self-assignment)
 - [sentinel-error-comparison](#sentinel-error-comparison)
+- [server-ignores-sigterm](#server-ignores-sigterm)
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
 - [shared-append-base](#shared-append-base)
@@ -336,6 +339,7 @@ the documented compatibility policy.
 - [uncancellable-loop](#uncancellable-loop)
 - [uncatchable-signal](#uncatchable-signal)
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
+- [unchecked-index-bound](#unchecked-index-bound)
 - [unchecked-last-index](#unchecked-last-index)
 - [unchecked-rows-error](#unchecked-rows-error)
 - [unchecked-scanner-error](#unchecked-scanner-error)
@@ -8450,6 +8454,65 @@ float64(total / count)
 float64(total) / float64(count)
 ```
 
+## interrupt-without-sigterm
+
+detects signal handling for an interrupt without SIGTERM
+
+Kubernetes, Docker, systemd and most process managers stop a process with SIGTERM and kill it after
+a grace period. A program that asks signal.Notify or signal.NotifyContext for os.Interrupt or
+syscall.SIGINT, but not syscall.SIGTERM, runs its graceful shutdown on Ctrl-C locally and never on a
+deploy: SIGTERM keeps its default action and ends the process at once, with requests and messages
+still in flight. Add syscall.SIGTERM to the signal list. The rule reports such a call in a package
+that starts no HTTP or gRPC server itself, which server-ignores-sigterm covers. A command-line tool
+that only needs to stop on Ctrl-C is correct without SIGTERM, so the rule is opt-in, for codebases
+whose processes run under a process manager.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A signal is recognized when it is os.Interrupt, os.Kill or a constant of type syscall.Signal,
+  which includes golang.org/x/sys/unix signals and named or converted constants, by its value. A
+  call with any other signal, such as one held in a variable, or with a list spread with ..., may
+  ask for SIGTERM, so no call in its package is reported.
+- A package that asks for SIGTERM in any other signal.Notify or signal.NotifyContext call is not
+  reported, since that call may run the shutdown.
+- Test files are not checked.
+
+### Example: Stop on SIGTERM too
+
+**Incorrect**
+
+```go
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+defer stop()
+```
+
+**Correct**
+
+```go
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+defer stop()
+```
+
 ## invalid-binary-write
 
 detects values encoding/binary.Write cannot encode
@@ -12154,6 +12217,74 @@ bucket := buckets[hash%len(buckets)]
 
 ```go
 bucket := buckets[uint(hash)%uint(len(buckets))]
+```
+
+## negative-search-bound
+
+detects a strings or bytes search call used directly as a slice bound, which panics when nothing is found
+
+strings.Index and its relatives return -1 when nothing is found, and a slice bound of -1 panics, so
+s[:strings.Index(s, ":")] panics on input without the separator, as carrier responses and headers
+that lack it do. The rule reports a slice bound that is such a call itself, outside test files,
+unless an earlier strings or bytes Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix,
+HasSuffix, Count or Cut call on the same arguments, or an earlier comparison of the same search
+call, shows the search succeeds. An Index or LastIndex search for "" or nil never returns -1 and is
+not reported. A result stored in a variable first, a result plus a constant and test files, where a
+panic only fails the test, are left to the opt-in unchecked-index-bound. strings.Cut and bytes.Cut
+report whether the separator was found.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a call or a plain local variable assigned once from one, within one top-level function, in
+  source order, is followed.
+- Any comparison of the variable, or switch on it, earlier in the function counts as a check,
+  whether or not it tests for -1.
+- A Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix, HasSuffix, Count or Cut call, or
+  any comparison of the same search call, counts as a check when it comes earlier in the function
+  with arguments written the same way, naming the same constant text, such as "[" and '[', or
+  written string([]byte{c}) for the byte c of an IndexByte search, whether or not it guards the
+  slice.
+- An Index or LastIndex search for "" or nil is not reported, because it returns 0 or the input's
+  length.
+- A search for a separator the input format guarantees, such as an exponent in strconv.FormatFloat
+  output, is still reported; strings.Cut states that knowledge in the code.
+- No fix is offered, because what a missing separator should do is a program decision.
+
+### Example: Use strings.Cut
+
+**Incorrect**
+
+```go
+name := header[:strings.Index(header, ":")]
+```
+
+**Correct**
+
+```go
+name, _, found := strings.Cut(header, ":")
+if !found {
+	return ErrMalformedHeader
+}
 ```
 
 ## net-ip-bytes-equal
@@ -16916,6 +17047,68 @@ if errors.Is(err, ErrNotFound) {
 }
 ```
 
+## server-ignores-sigterm
+
+detects servers that handle an interrupt but not SIGTERM, so their graceful shutdown never runs on a deploy
+
+Kubernetes, Docker, systemd and most process managers stop a process with SIGTERM and kill it after
+a grace period. A program that asks signal.Notify or signal.NotifyContext for os.Interrupt or
+syscall.SIGINT, but not syscall.SIGTERM, runs its graceful shutdown on Ctrl-C locally and never on a
+deploy: SIGTERM keeps its default action and ends the process at once, with requests and messages
+still in flight. Add syscall.SIGTERM to the signal list. The rule reports such a call in a package
+that starts an HTTP or gRPC server: net/http's ListenAndServe, ListenAndServeTLS, Serve or ServeTLS,
+as a function or an http.Server method, or a grpc.Server's Serve. interrupt-without-sigterm reports
+the same call in other packages.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A server is recognized only by a reference in the same package, as a call or a method value such
+  as server.ListenAndServe; a server started in another package, such as a bootstrap or platform
+  library, makes the call an interrupt-without-sigterm report instead.
+- A signal is recognized when it is os.Interrupt, os.Kill or a constant of type syscall.Signal,
+  which includes golang.org/x/sys/unix signals and named or converted constants, by its value. A
+  call with any other signal, such as one held in a variable, or with a list spread with ..., may
+  ask for SIGTERM, so no call in its package is reported.
+- A package that asks for SIGTERM in any other signal.Notify or signal.NotifyContext call is not
+  reported, since that call may run the shutdown.
+- Test files are not checked.
+
+### Example: Stop on SIGTERM too
+
+**Incorrect**
+
+```go
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+defer stop()
+```
+
+**Correct**
+
+```go
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+defer stop()
+```
+
 ## shadowed-error
 
 detects shadowed errors that leave stale error state
@@ -20277,6 +20470,77 @@ return nil
 ```go
 writer.Flush()
 return writer.Error()
+```
+
+## unchecked-index-bound
+
+detects a strings or bytes search result used as a slice bound, directly, plus a constant, or through a variable, without a check for -1
+
+strings.Index and its relatives return -1 when nothing is found, so s[:i] panics and s[i+1:]
+silently returns the whole string when the separator is missing. The rule reports a slice bound that
+is such a call, or that call plus a constant, directly or through a local variable assigned once
+from it that the function neither compares nor switches on before the slice, unless an earlier
+strings or bytes Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix, HasSuffix, Count or
+Cut call on the same arguments, or an earlier comparison of the same search call, shows the search
+succeeds. An Index or LastIndex search for "" or nil never returns -1 and is not reported. Most
+reports in practice rely on the input format guaranteeing the separator, and s[strings.LastIndex(s,
+sep)+1:] is a common deliberate idiom for the part after the last separator or the whole string, so
+the rule is opt-in. A search call used directly as a bound outside a test file, which always panics
+when nothing is found, is left to negative-search-bound. strings.Cut and bytes.Cut report whether
+the separator was found.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a call or a plain local variable assigned once from one, within one top-level function, in
+  source order, is followed.
+- Any comparison of the variable, or switch on it, earlier in the function counts as a check,
+  whether or not it tests for -1.
+- A Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix, HasSuffix, Count or Cut call, or
+  any comparison of the same search call, counts as a check when it comes earlier in the function
+  with arguments written the same way, naming the same constant text, such as "[" and '[', or
+  written string([]byte{c}) for the byte c of an IndexByte search, whether or not it guards the
+  slice.
+- An Index or LastIndex search for "" or nil is not reported, because it returns 0 or the input's
+  length.
+- A search for a separator the input format guarantees, such as an exponent in strconv.FormatFloat
+  output, is still reported; strings.Cut states that knowledge in the code.
+- No fix is offered, because what a missing separator should do is a program decision.
+
+### Example: Use strings.Cut
+
+**Incorrect**
+
+```go
+value := header[strings.Index(header, ":")+1:]
+```
+
+**Correct**
+
+```go
+_, value, found := strings.Cut(header, ":")
+if !found {
+	return ErrMalformedHeader
+}
 ```
 
 ## unchecked-last-index
