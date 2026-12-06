@@ -1,0 +1,82 @@
+# Unchecked Type Assertion Rule Admission, 2026-12-06
+
+## Defect
+
+A single-result type assertion panics when the value holds another type:
+
+```go
+var document map[string]any
+_ = json.Unmarshal(body, &document)
+total := document["total"].(float64)
+```
+
+When the value comes from decoded input, its type is whatever the input
+says, so a malformed request crashes the handler instead of being rejected.
+
+## Existing Coverage
+
+This is golangci-lint's forcetypeassert, which four monorepo applications
+run (strict-rules survey, DEVELOP-6416, rank 13). The survey found it too
+noisy unless limited to untrusted data. Glippy's `failed-type-assertion-value`
+reports reading the zero value after a failed comma-ok assertion,
+`impossible-type-assertion` an assertion that can never hold, and
+`error-type-assertion` assertions on errors.
+
+## Contract
+
+The rule reports a type assertion with one result, outside a type switch,
+whose operand is a direct index into a map, slice, array or pointer to an
+array whose element type is an empty interface, such as `map[string]any` or
+`[]any`, including named types with that underlying type. Such containers
+are how Go represents decoded JSON, YAML and other untyped documents, which
+is the boundary of "untrusted data" this rule draws. An assertion used as
+`v, ok := x.(T)` or `var v, ok = x.(T)` is checked and not reported.
+
+## Near Misses
+
+Each has a fixture: the comma-ok forms, a type switch, a map with a
+non-empty interface element, an assertion on a plain `any` variable or on an
+element first stored in a variable, a call result, and a generic map type
+parameter.
+
+## False-Positive Boundary
+
+Every report can panic for some input. Many containers are built by the
+same code, or validated against a schema before the assertion, so the
+assertion holds in practice; the rule cannot see that.
+
+## Preset
+
+Most hits read documents the code built or validated itself, so the rule
+joins the opt-in `restriction` preset, with the correctness category.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+The rule needs types to identify the containers. It visits files, skips
+generated files and packages with type errors, supports Go 1.25 and later,
+and honors ordinary suppressions.
+
+## Fix
+
+No fix is offered: the comma-ok form needs a decision about what to do with
+the other type.
+
+## Frequency, Cost, And Dogfood
+
+A read-only run over the private application monorepo and the reusable
+`go-*` modules reported 365 production and 2116 test assertions. The 90
+monorepo ones are in track, which asserts on canonical snapshots and on
+event payloads after a JSON schema validation, and in ship's PostNord
+adapter, which edits a document it built a few lines earlier. golib's are
+almost all go-identity's HTTP wire decoders, which validate the document
+first. None was found reachable with an unvalidated type, so no defect is
+filed. go-identity's packages with load errors were skipped, as in earlier
+runs.
+
+The rule walks each file twice. The focused benchmark is
+`BenchmarkUncheckedTypeAssertionPackageAnalysis`.
+
+## Compatibility
+
+`restriction` is opt-in, so the rule changes no default output. It is a
+minor change.

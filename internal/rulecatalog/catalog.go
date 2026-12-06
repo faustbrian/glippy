@@ -81,6 +81,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewExactSuffixAsCutsetRule(),
 		rules.NewExportedAPIDocumentationRule(),
 		rules.NewFailedTypeAssertionValueRule(),
+		rules.NewUncheckedTypeAssertionRule(),
 		rules.NewFinalizerCapturesObjectRule(),
 		rules.NewForTrueLoopRule(),
 		rules.NewGoroutineWithoutRecoverRule(),

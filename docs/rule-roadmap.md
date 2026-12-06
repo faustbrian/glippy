@@ -461,7 +461,7 @@ application monorepo and the reusable `go-*` modules.
 | 10 | `unchecked-split-index` | Numeric safety | 7 prod measured, none unvalidated; admitted to nursery, see [record](research/unchecked-split-index-rule-admission-2026-12-04.md) |
 | 11 | `string-rune-truncation` | Numeric safety | 11 prod measured; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
 | 12 | `query-in-loop` | Resource lifetimes | 20 prod measured; admitted to nursery, see [record](research/query-in-loop-rule-admission-2026-12-04.md) |
-| 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 121, lower bound |
+| 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 90 prod measured in the monorepo, none unvalidated; admitted to restriction, see [record](research/unchecked-type-assertion-rule-admission-2026-12-06.md) |
 | 14 | `sleep-in-test` | Code smell | 30 tests measured; admitted to pedantic, see [record](research/sleep-in-test-rule-admission-2026-12-04.md) |
 | 15 | `goroutine-without-recover` | Concurrency | 143 prod measured; admitted to restriction, see [record](research/goroutine-without-recover-rule-admission-2026-12-04.md) |
 
