@@ -15,7 +15,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 18
+const nativeEffectFactSchemaVersion = 19
 
 type returnStateKey struct {
 	value int
@@ -369,7 +369,8 @@ func (f *nativeEffectFacts) addContracts(resolved contracts.Resolved) {
 				summary.Always = true
 				terminal := rules.ParameterEffectClose |
 					rules.ParameterEffectTransactionComplete |
-					rules.ParameterEffectCancelInvoke
+					rules.ParameterEffectCancelInvoke |
+					rules.ParameterEffectRelease
 				if kind == rules.ParameterEffectTransfer &&
 					summary.GuaranteedKinds & terminal != 0 {
 					parameters[index] = summary

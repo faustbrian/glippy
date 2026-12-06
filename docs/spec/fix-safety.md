@@ -131,11 +131,30 @@ grouped declaration; otherwise it MUST add independent declarations without
 sorting, merging, renaming, or otherwise organizing existing imports.
 
 Import coordination MUST NOT remove blank imports, dot imports, cgo imports,
-pre-existing unused imports, imports whose package name cannot be proven from
-syntax, or one import from multiple specifications sharing a physical line. It
-MAY remove the complete declaration when every import in that declaration
-became unused. A withheld cleanup therefore remains visible through final
-validation instead of broadening into general import organization.
+pre-existing unused imports, two imports that bind the same name, or one
+import from multiple specifications sharing a physical line. An import's name
+is known when the import writes it, typed analysis recorded the imported
+package's name, or the path is in the standard library table generated from
+`go list std`, which gives the name its package clause declares. A path the
+table lacks, such as one a newer toolchain adds, is not known. The shape of a
+path proves nothing: a module such as `app` has dotless import paths of its
+own, and `math/rand/v2` declares package `rand`.
+
+Otherwise the coordinator assumes the path's last element. It MAY remove an
+import whose name is assumed only when the fix removed its last use under
+that name and every selector qualifier left in the fixed file resolves,
+neither to a predeclared name nor to another import whose name is assumed;
+a qualifier that fails any of these may be the import's real name. When a
+fix removes the last use of a qualifier that could be such a real name, or
+removes the last use under an assumed name while a qualifier stays
+unresolved, the coordinator keeps the import. With type information, final
+typed validation then decides whether the kept import is still used.
+Without it, nothing would catch an import left unused, so the coordinator
+MUST reject the fix instead, reporting that it cannot prove whether the
+import is still used. It MAY remove the complete declaration when every
+import in that declaration became unused. A withheld cleanup therefore
+remains visible through final validation instead of broadening into general
+import organization.
 
 A rule that declares a fix but cannot construct it safely for one exact source
 MUST attach a structured withheld-fix record to the diagnostic. The record MUST
