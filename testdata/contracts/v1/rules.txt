@@ -42,6 +42,8 @@ database-call-without-context	default=warn	presets=suspicious	tier=types	fixes=s
 database-call-without-context-variant	default=warn	presets=restriction	tier=types	fixes=none
 database-pool-cap-unset	default=warn	presets=restriction	tier=types	fixes=none
 date-format-in-server-zone	default=warn	presets=restriction	tier=types	fixes=none
+debug-endpoint-exposed	default=warn	presets=suspicious	tier=types	fixes=none
+debug-endpoint-import	default=warn	presets=restriction	tier=types	fixes=none
 decompressed-request-body-without-limit	default=warn	presets=suspicious	tier=types	fixes=none
 decompression-without-limit	default=warn	presets=restriction	tier=types	fixes=none
 default-case-position	default=warn	presets=style	tier=syntax	fixes=none
@@ -64,6 +66,7 @@ duplicate-condition	default=warn	presets=correctness	tier=syntax	fixes=none
 duplicate-cutset-character	default=warn	presets=suspicious	tier=types	fixes=none
 duplicated-sentinel-error	default=warn	presets=pedantic	tier=types	fixes=none
 duration-unit-suffix	default=warn	presets=style	tier=types	fixes=none
+dynamic-regexp	default=warn	presets=suspicious	tier=types	fixes=none
 elaborate-sleep	default=warn	presets=style	tier=types	fixes=safe
 embedded-mutex	default=warn	presets=pedantic	tier=types	fixes=none
 empty-branch	default=warn	presets=pedantic	tier=syntax	fixes=none
@@ -184,6 +187,7 @@ naked-return-in-long-function	default=warn	presets=style	tier=syntax	fixes=none
 nan-comparison	default=warn	presets=correctness	tier=types	fixes=none
 needless-blank-identifier	default=warn	presets=pedantic	tier=types	fixes=suggestion
 net-ip-bytes-equal	default=warn	presets=correctness	tier=types	fixes=suggestion
+network-call-in-transaction	default=warn	presets=performance	tier=control-flow	fixes=none
 nil-context	default=warn	presets=correctness	tier=types	fixes=none
 nil-error-wrap	default=warn	presets=suspicious	tier=ssa	fixes=none
 nil-function-comparison	default=warn	presets=correctness	tier=types	fixes=none
@@ -206,8 +210,12 @@ overwritten-parameter	default=warn	presets=suspicious	tier=ssa	fixes=none
 panicking-sync-once	default=warn	presets=restriction	tier=types	fixes=none
 parse-without-location	default=warn	presets=restriction	tier=types	fixes=none
 partially-typed-const-group	default=warn	presets=suspicious	tier=types	fixes=suggestion
+path-traversal	default=warn	presets=suspicious	tier=types	fixes=none
+path-traversal-flow	default=warn	presets=restriction	tier=types	fixes=none
 permissive-file-mode	default=warn	presets=restriction	tier=types	fixes=none
+pgtype-null-unchecked	default=warn	presets=restriction	tier=control-flow	fixes=none
 pgx-conn-not-released	default=warn	presets=correctness	tier=control-flow	fixes=none
+pgx-listen-on-pool	default=warn	presets=correctness	tier=types	fixes=none
 pgx-rows-not-closed	default=warn	presets=correctness	tier=control-flow	fixes=none
 pointer-to-reference-type	default=warn	presets=pedantic	tier=types	fixes=none
 pointless-integer-rounding	default=warn	presets=suspicious	tier=types	fixes=none
@@ -234,9 +242,12 @@ redundant-range-guard	default=warn	presets=style	tier=types	fixes=safe
 redundant-type-assertion	default=warn	presets=style	tier=types	fixes=none
 redundant-type-declaration	default=warn	presets=pedantic	tier=types	fixes=safe
 regexp-compile-in-loop	default=warn	presets=performance	tier=types	fixes=none
+request-context-in-goroutine	default=warn	presets=suspicious	tier=types	fixes=none
+request-template-conversion	default=warn	presets=suspicious	tier=types	fixes=none
 resilience/idempotent-mutation	default=warn	presets=policy	tier=types	fixes=none
 resource-not-closed	default=warn	presets=suspicious	tier=control-flow	fixes=none
 resource-used-after-close	default=warn	presets=nursery	tier=control-flow	fixes=none
+retried-request-body-reused	default=warn	presets=suspicious	tier=types	fixes=none
 safety/no-mutable-global	default=warn	presets=policy	tier=types	fixes=none
 security/no-unsafe	default=warn	presets=policy	tier=types	fixes=none
 security/sensitive-sink	default=warn	presets=policy	tier=types	fixes=none
@@ -253,6 +264,8 @@ sort-wrapper-call	default=warn	presets=style	tier=types	fixes=safe
 split-declaration-assignment	default=warn	presets=style	tier=types	fixes=safe
 sprint-of-literal	default=warn	presets=style	tier=types	fixes=safe
 sprintf-of-stringer	default=warn	presets=style	tier=types	fixes=suggestion
+sql-multi-statement-arguments	default=warn	presets=correctness	tier=types	fixes=none
+sql-placeholder-mismatch	default=warn	presets=correctness	tier=types	fixes=none
 sql-transaction-not-completed	default=warn	presets=correctness	tier=control-flow	fixes=none
 sql-transaction-used-after-completion	default=warn	presets=correctness	tier=control-flow	fixes=none
 standard-library-version	default=warn	presets=correctness,migration	tier=types	fixes=none
@@ -272,6 +285,7 @@ test-context-not-t-context	default=warn	presets=pedantic	tier=types	fixes=none
 test-failure-omits-value	default=warn	presets=pedantic	tier=types	fixes=none
 test-pairing	default=warn	presets=restriction	tier=types	fixes=none
 testing-goroutine-call	default=warn	presets=correctness	tier=types	fixes=none
+text-template-response	default=warn	presets=suspicious	tier=types	fixes=none
 time-duration-unit	default=warn	presets=suspicious	tier=types	fixes=none
 time-equality	default=warn	presets=restriction	tier=types	fixes=suggestion
 time-key-or-struct-equality	default=warn	presets=restriction	tier=types	fixes=none
@@ -296,6 +310,7 @@ unchecked-scanner-error	default=warn	presets=suspicious	tier=control-flow	fixes=
 unchecked-split-index	default=warn	presets=nursery	tier=types	fixes=none
 unchecked-writer-error	default=warn	presets=correctness	tier=control-flow	fixes=none
 undocumented-must-call	default=warn	presets=restriction	tier=types	fixes=none
+unescaped-url-segment	default=warn	presets=restriction	tier=types	fixes=none
 unlock-without-lock	default=warn	presets=correctness	tier=control-flow	fixes=none
 unnecessary-conversion	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unnecessary-format	default=warn	presets=pedantic	tier=types	fixes=suggestion
@@ -304,6 +319,7 @@ unreachable-code	default=warn	presets=correctness	tier=control-flow	fixes=sugges
 unreachable-from-main	default=warn	presets=restriction	tier=types	fixes=none
 unreachable-type-case	default=warn	presets=suspicious	tier=types	fixes=none
 unsafe-host-port	default=warn	presets=correctness	tier=types	fixes=suggestion
+unsafe-template-conversion	default=warn	presets=restriction	tier=types	fixes=none
 unscoped-delete-update	default=warn	presets=suspicious	tier=types	fixes=none
 unsupported-marshal	default=warn	presets=suspicious	tier=types	fixes=none
 unused-identifier	default=warn	presets=restriction	tier=types	fixes=none
