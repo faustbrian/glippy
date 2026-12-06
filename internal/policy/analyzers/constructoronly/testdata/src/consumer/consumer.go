@@ -1,6 +1,7 @@
 package consumer
 
 import (
+	"context"
 	"errors"
 	"io"
 	"ids"
@@ -267,6 +268,31 @@ type failure struct{ err error }
 
 func (f failure) fail() (money.Amount, error) {
 	return money.Amount{}, f.err // want `money.Amount composite literal`
+}
+
+type rejection struct{ reason string }
+
+func (r rejection) Error() string { return r.reason }
+
+func rejected() (money.Amount, error) {
+	return money.Amount{}, rejection{reason: "closed"}
+}
+
+func rejectedPointer() (money.Amount, error) {
+	return money.Amount{}, &rejection{}
+}
+
+func dereferenced(stored *error) (money.Amount, error) {
+	return money.Amount{}, *stored // want `money.Amount composite literal`
+}
+
+type holder struct{ IDs ids.IDs }
+
+func conversionsOfNil() {
+	_ = context.CancelFunc(nil)
+	_ = (func())(nil)
+	_ = []*holder{{IDs: nil}} // want `constant converted to ids.IDs`
+	_ = []*holder{{nil}} // want `constant converted to ids.IDs`
 }
 
 func indexed(errs []error) (money.Amount, error) {

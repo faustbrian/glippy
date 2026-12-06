@@ -79,17 +79,18 @@ Each message names the type and its package and says how to exempt the site.
   that the other results are unspecified there. A return is a failure path
   only when its last result is the constant `false`, a call returning an
   error, a package-level error variable such as `ErrNotFound` or `io.EOF`,
+  a literal of an error type such as `RejectedError{...}` or its address,
   or an error variable that an enclosing `if <variable> != nil` holds the
   return in its body. Package-level sentinels are trusted never to be nil.
-  A field, an index expression and a local variable checked any other way
-  (in a longer `&&` condition, by an early return, or not at all, as in
-  `err := validate(s); return T{}, err`) do not count, so the literal is
-  reported. A call that returns a nil error and an
-  error variable reassigned to nil inside the checked branch are still
-  treated as failures. A zero constant such as `return "", err` or
-  `return nil, err` is reported, as are a non-empty literal and any zero
-  value returned beside `nil` or `true`. A zero variable that is also
-  assigned, addressed or returned on success keeps its declaration report.
+  A field, an index or dereference expression and a local variable checked
+  any other way (in a longer `&&` condition, by an early return, or not at
+  all, as in `err := validate(s); return T{}, err`) do not count, so the
+  literal is reported. A call that returns a nil error and an error
+  variable reassigned to nil inside the checked branch are still treated
+  as failures. A zero constant such as `return "", err` or `return nil,
+  err` is reported, as are a non-empty literal and any zero value returned
+  beside `nil` or `true`. A zero variable that is also assigned, addressed
+  or returned on success keeps its declaration report.
 - **Untyped nil is a zero constant.** `ids.IDs(nil)` is a conversion and
   `var l ids.IDs = nil` an implicit one, so both are reported; go/types
   leaves `nil` untyped, so the rule takes the governed type from the
@@ -197,18 +198,18 @@ model package.
 
 | Application | Governed packages | Reports | Files |
 | --- | --- | --- | --- |
-| A | two model packages | 775 | 162 |
+| A | two model packages | 771 | 162 |
 | B | three model packages | 114 | 31 |
-| C | one model package | 106 | 39 |
-| D | two model packages | 24 | 7 |
+| C | one model package | 104 | 38 |
+| D | two model packages | 16 | 6 |
 | E | one model package and go-money | 11 | 7 |
 | F | two model packages | 9 | 7 |
 | G | one model package | 0 | 0 |
 
 By form, A has 322 conversions, 10 implicit constants, 14 zero declarations
-and 429 literals; B has 66 conversions, 27 implicit constants and 21
+and 425 literals; B has 66 conversions, 27 implicit constants and 21
 literals; C has 8 conversions, 10 implicit constants, 10 zero declarations
-and 78 literals. The implicit constants in A and C are mostly
+and 76 literals. The implicit constants in A and C are mostly
 `return "", err` or `return "", false` for identifier types, which the rule
 reports by design.
 

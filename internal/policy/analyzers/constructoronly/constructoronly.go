@@ -21,8 +21,9 @@
 // callers discard it by convention: an empty literal T{}, or a local variable
 // declared without an initializer and read only in such returns. A return is
 // a failure path when its last result is the constant false, a call returning
-// an error, a package-level error variable such as a sentinel, or an error
-// variable whose enclosing if <variable> != nil holds the return. A zero constant such as "" or nil is still reported.
+// an error, a package-level error variable such as a sentinel, a literal of
+// an error type or its address, or an error variable whose enclosing
+// if <variable> != nil holds the return. A zero constant such as "" or nil is still reported.
 //
 // A listed type that its package does not declare as a non-alias,
 // non-interface type is reported at the import of that package, once per
@@ -231,8 +232,10 @@ type checker struct {
 	config config
 	file *ast.File
 	markers map[int]marker
-	// discardedReads holds the identifiers read only as a discarded result,
+	// reads holds the identifiers that read each object in the file, and
+	// discardedReads those read only as a discarded result; both are
 	// collected on first need.
+	reads map[types.Object][]*ast.Ident
 	discardedReads map[*ast.Ident]bool
 }
 
@@ -322,14 +325,7 @@ func (check *checker) inspect(file *ast.File) {
 func (check *checker) visit(node ast.Node, stack []ast.Node) {
 	switch node := node.(type) {
 	case *ast.CompositeLit:
-		literalType := check.pass.TypesInfo.TypeOf(node)
-		if pointer, ok := literalType.Underlying().(*types.Pointer);
-			ok && node.Type == nil {
-			// An elided element literal of a pointer element type, as in
-			// []*T{{}}, has the pointer type and builds a T.
-			literalType = pointer.Elem()
-		}
-		object := check.governed(literalType)
+		object := check.governed(check.literalType(node))
 		if object != nil && (len(node.Elts) != 0 || !check.discarded(node, stack)) {
 			check.report(
 				node.Lbrace,
@@ -346,6 +342,17 @@ func (check *checker) visit(node ast.Node, stack []ast.Node) {
 	}
 }
 
+// literalType returns the type a composite literal builds. An elided element
+// literal of a pointer element type, as in []*T{{}}, has the pointer type and
+// builds a T.
+func (check *checker) literalType(literal *ast.CompositeLit) types.Type {
+	built := check.pass.TypesInfo.TypeOf(literal)
+	if pointer, ok := built.Underlying().(*types.Pointer); ok && literal.Type == nil {
+		return pointer.Elem()
+	}
+	return built
+}
+
 // discarded reports whether an expression is a result of the return statement
 // on top of stack and that return is a failure path.
 func (check *checker) discarded(expression ast.Expr, stack []ast.Node) bool {
@@ -355,8 +362,9 @@ func (check *checker) discarded(expression ast.Expr, stack []ast.Node) bool {
 
 // failureResult reports whether expression is a result other than the last of
 // a return statement on a failure path: its last result is the constant false,
-// a call returning an error, a package-level error variable, or an error
-// variable that an enclosing if <variable> != nil has checked. Callers discard the other results on such
+// a call returning an error, a package-level error variable, a literal of an
+// error type or its address, or an error variable that an enclosing
+// if <variable> != nil has checked. Callers discard the other results on such
 // a path by convention. ancestors are the statement's enclosing nodes,
 // outermost first.
 func (check *checker) failureResult(
@@ -384,6 +392,12 @@ func (check *checker) failureResult(
 			check.checkedNonNil(info.Uses[last], ancestors, statement)
 	case *ast.SelectorExpr:
 		return packageVariable(info.Uses[last.Sel])
+	case *ast.CompositeLit:
+		// A literal of an error type, such as ErrNotFound{...}, is never nil.
+		return true
+	case *ast.UnaryExpr:
+		_, literal := ast.Unparen(last.X).(*ast.CompositeLit)
+		return last.Op == token.AND && literal
 	}
 	return false
 }
@@ -452,44 +466,48 @@ func (check *checker) onlyDiscarded(name *ast.Ident) bool {
 	if object.Parent() == check.pass.Pkg.Scope() {
 		return false
 	}
-	if check.discardedReads == nil {
-		check.discardedReads = make(map[*ast.Ident]bool)
-		var stack []ast.Node
-		ast.Inspect(
-			check.file,
-			func(node ast.Node) bool {
-				if node == nil {
-					stack = stack[:len(stack) - 1]
-					return true
-				}
-				if statement, ok := node.(*ast.ReturnStmt); ok {
-					for _, result := range statement.Results {
-						identifier, ok := ast.Unparen(result).(*ast.Ident)
-						if ok &&
-							check.failureResult(
-								statement,
-								result,
-								stack,
-							) {
-							check.discardedReads[identifier] = true
-						}
-					}
-				}
-				stack = append(stack, node)
-				return true
-			},
-		)
+	if check.reads == nil {
+		check.indexReads()
 	}
-	read := false
-	for identifier, used := range check.pass.TypesInfo.Uses {
-		if used == object {
-			if !check.discardedReads[identifier] {
-				return false
-			}
-			read = true
+	reads := check.reads[object]
+	for _, identifier := range reads {
+		if !check.discardedReads[identifier] {
+			return false
 		}
 	}
-	return read
+	return len(reads) != 0
+}
+
+// indexReads collects, once per file, the identifiers that read each object
+// and the identifiers read only as a discarded result of a failure return.
+func (check *checker) indexReads() {
+	info := check.pass.TypesInfo
+	check.reads = make(map[types.Object][]*ast.Ident)
+	check.discardedReads = make(map[*ast.Ident]bool)
+	var stack []ast.Node
+	ast.Inspect(
+		check.file,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case nil:
+				stack = stack[:len(stack) - 1]
+				return true
+			case *ast.Ident:
+				if object := info.Uses[node]; object != nil {
+					check.reads[object] = append(check.reads[object], node)
+				}
+			case *ast.ReturnStmt:
+				for _, result := range node.Results {
+					identifier, ok := ast.Unparen(result).(*ast.Ident)
+					if ok && check.failureResult(node, result, stack) {
+						check.discardedReads[identifier] = true
+					}
+				}
+			}
+			stack = append(stack, node)
+			return true
+		},
+	)
 }
 
 func (check *checker) call(call *ast.CallExpr) {
@@ -572,6 +590,10 @@ func (check *checker) expectedType(expression ast.Expr, stack []ast.Node) types.
 	case *ast.AssignStmt:
 		return info.TypeOf(parent.Lhs[slices.Index(parent.Rhs, expression)])
 	case *ast.CallExpr:
+		if info.Types[parent.Fun].IsType() {
+			// A conversion such as context.CancelFunc(nil) has no parameters.
+			return nil
+		}
 		if signature, ok := info.TypeOf(parent.Fun).Underlying().(*types.Signature); ok {
 			return parameterType(
 				signature,
@@ -586,9 +608,9 @@ func (check *checker) expectedType(expression ast.Expr, stack []ast.Node) types.
 	case *ast.SendStmt:
 		return elementType(info.TypeOf(parent.Chan), 0)
 	case *ast.CompositeLit:
-		return elementType(info.TypeOf(parent), slices.Index(parent.Elts, expression))
+		return elementType(check.literalType(parent), slices.Index(parent.Elts, expression))
 	case *ast.KeyValueExpr:
-		literal := info.TypeOf(stack[len(stack) - 2].(ast.Expr))
+		literal := check.literalType(stack[len(stack) - 2].(*ast.CompositeLit))
 		switch underlying := literal.Underlying().(type) {
 		case *types.Map:
 			if parent.Key == expression {
@@ -612,10 +634,13 @@ func (check *checker) expectedType(expression ast.Expr, stack []ast.Node) types.
 func parameterType(signature *types.Signature, index int, call *ast.CallExpr) types.Type {
 	parameters := signature.Params()
 	last := parameters.Len() - 1
-	if signature.Variadic() && index >= last && !call.Ellipsis.IsValid() {
+	switch {
+	case signature.Variadic() && index >= last && !call.Ellipsis.IsValid():
 		return parameters.At(last).Type().(*types.Slice).Elem()
+	case index < parameters.Len():
+		return parameters.At(index).Type()
 	}
-	return parameters.At(index).Type()
+	return nil
 }
 
 // elementType returns the type of a keyless element of a composite literal:

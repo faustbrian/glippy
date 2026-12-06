@@ -4828,13 +4828,13 @@ untyped nil that becomes a governed value in a declaration, an assignment, a com
 call argument, a return or a send. The exact zero value returned on a failure path is not reported,
 because callers discard it: an empty literal T{}, or a local variable declared without an
 initializer and read only in such returns. A return is a failure path when its last result is the
-constant false, a call returning an error, a package-level error variable such as a sentinel, or an
-error variable that an enclosing if <variable> != nil holds the return in its body. A zero constant
-such as "" or nil is still reported. Calls, including constructors, method calls, type assertions,
-struct fields of a governed type, comparisons and switch cases with constants, and arithmetic are
-not reported. An alias names the type it aliases. Mark a reviewed site with
-//analysis:constructor-bypass and a reason on its own line directly above it; a marker without a
-reason is reported wherever it stands, including after code.
+constant false, a call returning an error, a package-level error variable such as a sentinel, a
+literal of an error type or its address, or an error variable that an enclosing if <variable> != nil
+holds the return in its body. A zero constant such as "" or nil is still reported. Calls, including
+constructors, method calls, type assertions, struct fields of a governed type, comparisons and
+switch cases with constants, and arithmetic are not reported. An alias names the type it aliases.
+Mark a reviewed site with //analysis:constructor-bypass and a reason on its own line directly above
+it; a marker without a reason is reported wherever it stands, including after code.
 
 domain/typed-identifier asks for named identifier types; this rule keeps values of governed named
 types from being built without their constructor.
@@ -4873,12 +4873,13 @@ None.
 - Values built through reflection, unsafe, encoding/json or database scanning are not reported.
 - An empty literal, or a zero variable read only in failure returns, is treated as discarded, so a
   caller that reads it anyway is not caught. A failure path is recognized only by a final false, a
-  final call returning an error, a final package-level error variable, or a final error variable
-  checked by an enclosing if <variable> != nil: a field, an index expression, or a variable checked
-  any other way, including inside a longer && condition or by an early return, does not count, so
-  its empty literal is reported. A call that returns a nil error, a package-level error variable
-  that is nil, and an error variable reassigned to nil inside the checked branch are still treated
-  as failures; sentinels are trusted never to be nil.
+  final call returning an error, a final package-level error variable, a final literal of an error
+  type or its address, or a final error variable checked by an enclosing if <variable> != nil: a
+  field, an index expression, or a variable checked any other way, including inside a longer &&
+  condition or by an early return, does not count, so its empty literal is reported. A call that
+  returns a nil error, a package-level error variable that is nil, and an error variable reassigned
+  to nil inside the checked branch are still treated as failures; sentinels are trusted never to be
+  nil.
 - A constant group that repeats a governed type, as in const ( A Kind = iota; B ), is reported once,
   at its first value.
 - Test files and external test packages are never analyzed, like every policy rule.
