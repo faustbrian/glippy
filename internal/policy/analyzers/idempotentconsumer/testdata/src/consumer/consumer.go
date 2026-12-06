@@ -83,9 +83,22 @@ func wrapped(w *worker) valkeystream.Option {
 	return valkeystream.WithRunFunc(handler) // want `go-queue run function is registered without go-idempotency`
 }
 
+var packageHandler = (&worker{}).guarded
+
+func packageLevel() valkeystream.Option {
+	return valkeystream.WithRunFunc(packageHandler) // want `go-queue run function is registered without go-idempotency`
+}
+
 func wrappedGuard(w *worker) valkeystream.Option {
 	handler, _ := wrap(w.guarded)
-	_ = handler
+	_ = valkeystream.WithRunFunc(handler)
+	var declared = w.guarded
+	_ = valkeystream.WithRunFunc(declared)
+	reassigned := w.guarded
+	reassigned = w.dispatch
+	_ = valkeystream.WithRunFunc(reassigned) // want `go-queue run function is registered without go-idempotency`
+	var unset func(context.Context, core.TaskMessage) error
+	_ = valkeystream.WithRunFunc(unset) // want `go-queue run function is registered without go-idempotency`
 	return valkeystream.WithRunFunc(
 		func() func(context.Context, core.TaskMessage) error {
 			f, _ := wrap(w.guarded)

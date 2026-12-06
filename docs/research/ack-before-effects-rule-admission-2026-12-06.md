@@ -29,18 +29,23 @@ No Glippy rule reported this.
 
 ## Contract
 
-In a block, the rule reports the first statement that calls `Ack` declared
-in a go-queue `core` or `job` package, when a later statement of the same
-block calls a function whose last result is an error. `errors.New`,
-`errors.Join`, `fmt.Errorf` and further settlement calls do not count, and
-calls in the acknowledging statement itself, such as its error branch, are
-not later calls. Function literals are not followed. One finding is
+In a block, the rule reports the first statement that itself calls `Ack`
+declared in a go-queue `core` or `job` package, as an expression statement,
+an assigned or returned value, or in an `if` statement's init or condition,
+when a later statement of the same block calls a function whose last
+result is an error. An `Ack` inside a nested block, such as
+`if len(message.Body) == 0 { return message.Ack() }`, belongs to that
+block, so an early acknowledgement that returns is not followed by the
+outer block's effects. `errors.New`, `errors.Join`, `fmt.Errorf` and
+further settlement calls do not count, and calls in the acknowledging
+statement itself, such as its error branch, are not later calls. Function literals are not followed. One finding is
 reported per block, and test files are not checked.
 
 ## Near Misses
 
-Each has a fixture: effects before the `Ack`, error constructors and
-further settlement calls after it, a call without an error result, an
+Each has a fixture: effects before the `Ack`, an early `Ack` in a branch
+that returns before the effect, error constructors and further settlement
+calls after it, a call without an error result, an
 `Ack` on a type outside go-queue, and the same shapes in a test file.
 
 ## False-Positive Boundary

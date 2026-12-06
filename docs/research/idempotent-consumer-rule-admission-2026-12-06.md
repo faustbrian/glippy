@@ -41,7 +41,12 @@ or method the current package declares, or when a reasoned
 registering call; a marker without a reason is reported. A forwarded
 parameter, `nil`, and the arguments of a function that returns a consumer
 handler, such as a telemetry wrapper, are not registrations: the call that
-passes the handler, or the wrapped result, on is. The rule is a native
+passes the handler, or the wrapped result, on is. A handler held in a
+local variable is judged by the value of its only assignment in the
+package, as in `h, err := wrap(w.handle)`. Handlers set as struct fields,
+such as go-kafka's `kafkaservice.ConsumerOptions.Handler` or go-queue's
+`queueservice.HandlerOptions.Handler`, are not registrations and are not
+checked. The rule is a native
 analyzer in `internal/policy/analyzers/idempotentconsumer`, not an
 extension of the ported `idempotentmutation` analyzer, whose files are
 pinned to their go-analysis digests.
@@ -51,8 +56,10 @@ pinned to their go-analysis digests.
 Each has an analysistest fixture: a handler that calls
 `Processor.Handle` one hop away or in a function literal, a handler that
 only reads a go-idempotency constant or key, a forwarded parameter, `nil`,
-a spread variadic call, a reasoned marker, a wrapper's argument, an
-ungoverned package and a test file. A marker without a reason, and a
+a spread variadic call, a reasoned marker, a wrapper's argument, a local
+variable assigned once from a routing expression, an ungoverned package
+and a test file. A variable assigned twice, a package-level variable and an
+unassigned variable are judged by their name and reported. A marker without a reason, and a
 trailing marker comment, are reported.
 
 ## False-Positive Boundary

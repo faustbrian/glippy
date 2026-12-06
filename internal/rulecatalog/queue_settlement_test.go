@@ -81,6 +81,11 @@ func manual(ctx context.Context, worker core.Worker, db store, o other) error {
 		_ = message.Ack()
 	}()
 	defer message.Nack()
+	defer func() {
+		log := func() { return }
+		log()
+		message.Nack()
+	}()
 	defer o.Ack()
 	defer func() { _ = db.Save(ctx) }()
 	if err := message.Ack(); err != nil {
@@ -105,6 +110,34 @@ func ordered(ctx context.Context, message *job.Message, acknowledger core.Acknow
 		_ = message.Ack()
 	}
 	_ = message.Nack()
+	return db.Save(ctx)
+}
+
+func deferredOutcome(ctx context.Context, message *job.Message, db store) (err error) {
+	defer func() {
+		if err != nil {
+			_ = message.NackFailure(err)
+			return
+		}
+		err = message.Ack()
+	}()
+	return db.Save(ctx)
+}
+
+func earlyReturn(ctx context.Context, message *job.Message, db store) error {
+	if len(message.Body) == 0 {
+		return message.Ack()
+	}
+	if err := db.Save(ctx); err != nil {
+		return err
+	}
+	return message.Ack()
+}
+
+func conditionAck(ctx context.Context, message *job.Message, db store) error {
+	if message.Ack() != nil {
+		return nil
+	}
 	return db.Save(ctx)
 }
 
@@ -287,6 +320,16 @@ func TestQueueSettlementRulesReportEarlyAndUnconditionalSettlement(t *testing.T)
 			"unconditional-message-ack",
 			"defer message.Nack()",
 			"this deferred Nack settles the go-queue delivery on every path, including failures",
+		},
+		{
+			"unconditional-message-ack",
+			"defer func() {\n\t\tlog := func() { return }\n\t\tlog()\n\t\tmessage.Nack()\n\t}()",
+			"this deferred Nack settles the go-queue delivery on every path, including failures",
+		},
+		{
+			"ack-before-effects",
+			"message.Ack()",
+			"the go-queue delivery is acknowledged before Save, which can fail",
 		},
 		{
 			"ack-before-effects",

@@ -419,8 +419,11 @@ None.
 
 - Only the Ack methods declared in go-queue's core and job packages count, as in
   unconditional-message-ack.
-- The later call must be in a statement after the acknowledging one in the same block; calls after
-  the end of an enclosing block, in other functions, or in function literals are not followed.
+- The Ack must be made by a statement of the block itself, as an expression statement, an assigned
+  or returned value, or an if statement's init or condition; an Ack in a nested block, such as an
+  early return, belongs to that block. The later call must be in a statement after the acknowledging
+  one in the same block; calls after the end of an enclosing block, in other functions, or in
+  function literals are not followed.
 - A later call counts when its last result is an error, except errors.New, errors.Join, fmt.Errorf
   and further settlement calls. Whether the call has an effect the delivery stands for is not
   checked, so a fallible call that only reads or logs is reported too; that is why the rule is
@@ -13416,8 +13419,12 @@ None.
 
 ### Known limitations
 
-- Handlers are recognized only by the parameter type they are passed to; a handler stored in a
-  struct field or a variable of another type before registration is not seen.
+- Handlers are recognized only by the parameter type they are passed to. A handler set as a struct
+  field, such as go-kafka kafkaservice.ConsumerOptions.Handler or go-queue
+  queueservice.HandlerOptions.Handler, is not a registration and is not checked.
+- A handler held in a local variable is judged by the value of its only assignment in the package,
+  as in h, err := wrap(w.handle); a variable assigned more than once, a package-level variable, or a
+  field is judged by the name alone.
 - Deduplication behind an application interface, in another package, more than one hop away, or
   without go-idempotency is not recognized and needs the marker.
 - Calls with a spread variadic argument are not inspected.
@@ -17022,9 +17029,12 @@ None.
   packages, called through core.Acknowledger, core.FailureAcknowledger or *job.Message; wrappers and
   other queue libraries are not recognized. go-rabbitmq-queues and go-kafka settle from the
   handler's result and give the handler no settlement call.
-- A deferred call is reported when it settles directly or when the function literal it calls settles
-  in its own body; any settlement, including a deferred Nack, is reported, because it runs on every
-  path.
+- A deferred call is reported when it settles directly, or when the function literal it calls
+  settles in a top-level statement of its body, as an expression statement, an assigned or returned
+  value, or an if statement's init or condition, before any statement that can return. A literal
+  that chooses Ack or NackFailure from the outcome, such as one that returns after NackFailure when
+  err is set and acknowledges otherwise, is not reported. Any unconditional settlement, including a
+  deferred Nack, is reported, because it runs on every path.
 - A run function is the argument of a WithRunFunc option from a go-queue package. A function literal
   argument is checked in its own body, and a function or method of the current package that the
   argument names is checked one hop deep; settlements in nested function literals and further calls

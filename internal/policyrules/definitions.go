@@ -917,9 +917,13 @@ var definitions = []definition{
 				"valkeystream.WithRunFunc(worker.dispatch)",
 		},
 		limitations: []string{
-			"Handlers are recognized only by the parameter type they are passed to; a handler " +
-				"stored in a struct field or a variable of another type before registration is not " +
-				"seen.",
+			"Handlers are recognized only by the parameter type they are passed to. A handler " +
+				"set as a struct field, such as go-kafka kafkaservice.ConsumerOptions.Handler or " +
+				"go-queue queueservice.HandlerOptions.Handler, is not a registration and is not " +
+				"checked.",
+			"A handler held in a local variable is judged by the value of its only assignment in " +
+				"the package, as in h, err := wrap(w.handle); a variable assigned more than once, " +
+				"a package-level variable, or a field is judged by the name alone.",
 			"Deduplication behind an application interface, in another package, more than one hop " +
 				"away, or without go-idempotency is not recognized and needs the marker.",
 			"Calls with a spread variadic argument are not inspected.",

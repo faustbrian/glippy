@@ -305,6 +305,11 @@ func (check *checker) report(found registration, markers map[int]marker) {
 // routesThroughIdempotency inspects the expression and, one hop deep, the
 // bodies of current-package functions and methods it names.
 func (check *checker) routesThroughIdempotency(expression ast.Expr) bool {
+	if identifier, ok := ast.Unparen(expression).(*ast.Ident); ok {
+		if value := check.singleDefinition(identifier); value != nil {
+			expression = value
+		}
+	}
 	var named []*ast.FuncDecl
 	if check.referencesEntryPoint(
 		expression,
@@ -322,6 +327,54 @@ func (check *checker) routesThroughIdempotency(expression ast.Expr) bool {
 		}
 	}
 	return false
+}
+
+// singleDefinition returns the value assigned to a local variable when the
+// package assigns it exactly once, as in h, err := wrap(w.handle), so a
+// handler held in a variable is judged by the expression that built it.
+func (check *checker) singleDefinition(identifier *ast.Ident) ast.Expr {
+	variable, ok := check.pass.TypesInfo.Uses[identifier].(*types.Var)
+	if !ok || variable.Parent() == check.pass.Pkg.Scope() {
+		return nil
+	}
+	var value ast.Expr
+	count := 0
+	record := func(names, values []ast.Expr) {
+		for index, name := range names {
+			target, ok := name.(*ast.Ident)
+			if !ok || check.pass.TypesInfo.ObjectOf(target) != variable {
+				continue
+			}
+			count++
+			if len(values) == len(names) {
+				value = values[index]
+			} else if len(values) == 1 {
+				value = values[0]
+			}
+		}
+	}
+	for _, file := range check.pass.Files {
+		ast.Inspect(
+			file,
+			func(node ast.Node) bool {
+				switch node := node.(type) {
+				case *ast.AssignStmt:
+					record(node.Lhs, node.Rhs)
+				case *ast.ValueSpec:
+					names := make([]ast.Expr, len(node.Names))
+					for index, name := range node.Names {
+						names[index] = name
+					}
+					record(names, node.Values)
+				}
+				return true
+			},
+		)
+	}
+	if count != 1 {
+		return nil
+	}
+	return value
 }
 
 func (check *checker) referencesEntryPoint(node ast.Node, visit func(*types.Func)) bool {

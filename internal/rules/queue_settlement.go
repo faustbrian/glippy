@@ -4,12 +4,21 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"slices"
 	"strings"
 )
 
-// goQueueModule is the module path prefix of go-queue, whose deliveries a
-// handler or a manual consumer can settle with Ack, Nack and NackFailure.
+// goQueueModule is the module path of go-queue without its major version,
+// whose deliveries a handler or a manual consumer can settle with Ack, Nack
+// and NackFailure.
 const goQueueModule = "github.com/faustbrian/go-queue"
+
+// inGoQueue reports whether a package belongs to go-queue at any major
+// version, and not to a module whose path merely starts the same way, such
+// as go-queue-control-plane.
+func inGoQueue(path string) bool {
+	return path == goQueueModule || strings.HasPrefix(path, goQueueModule + "/")
+}
 
 type unconditionalMessageAckRule struct{}
 
@@ -33,7 +42,7 @@ func (unconditionalMessageAckRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"Settlement calls are the Ack, Nack and NackFailure methods declared in go-queue's core and job packages, called through core.Acknowledger, core.FailureAcknowledger or *job.Message; wrappers and other queue libraries are not recognized. go-rabbitmq-queues and go-kafka settle from the handler's result and give the handler no settlement call.",
-			"A deferred call is reported when it settles directly or when the function literal it calls settles in its own body; any settlement, including a deferred Nack, is reported, because it runs on every path.",
+			"A deferred call is reported when it settles directly, or when the function literal it calls settles in a top-level statement of its body, as an expression statement, an assigned or returned value, or an if statement's init or condition, before any statement that can return. A literal that chooses Ack or NackFailure from the outcome, such as one that returns after NackFailure when err is set and acknowledges otherwise, is not reported. Any unconditional settlement, including a deferred Nack, is reported, because it runs on every path.",
 			"A run function is the argument of a WithRunFunc option from a go-queue package. A function literal argument is checked in its own body, and a function or method of the current package that the argument names is checked one hop deep; settlements in nested function literals and further calls are not followed.",
 			"The rule is opt-in because a run function may settle on purpose, for example to dead-letter a malformed delivery before the queue retries it.",
 			"Test files are not checked, because tests settle deliveries by hand to drive a backend.",
@@ -144,7 +153,7 @@ func (ackBeforeEffectsRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"Only the Ack methods declared in go-queue's core and job packages count, as in unconditional-message-ack.",
-			"The later call must be in a statement after the acknowledging one in the same block; calls after the end of an enclosing block, in other functions, or in function literals are not followed.",
+			"The Ack must be made by a statement of the block itself, as an expression statement, an assigned or returned value, or an if statement's init or condition; an Ack in a nested block, such as an early return, belongs to that block. The later call must be in a statement after the acknowledging one in the same block; calls after the end of an enclosing block, in other functions, or in function literals are not followed.",
 			"A later call counts when its last result is an error, except errors.New, errors.Join, fmt.Errorf and further settlement calls. Whether the call has an effect the delivery stands for is not checked, so a fallible call that only reads or logs is reported too; that is why the rule is opt-in.",
 			"Calls in the acknowledging statement itself, such as the error branch of if err := message.Ack(); err != nil, are not later calls.",
 			"Test files are not checked, because tests settle deliveries by hand and then inspect the backend.",
@@ -214,7 +223,7 @@ func settlementMethod(info *types.Info, call *ast.CallExpr) *types.Func {
 	path := function.Pkg().Path()
 	if signature == nil ||
 		signature.Recv() == nil ||
-		!strings.HasPrefix(path, goQueueModule) ||
+		!inGoQueue(path) ||
 		!strings.HasSuffix(path, "/core") && !strings.HasSuffix(path, "/job") {
 		return nil
 	}
@@ -236,7 +245,78 @@ func deferredSettlement(info *types.Info, call *ast.CallExpr) *ast.CallExpr {
 		return call
 	}
 	if literal, ok := ast.Unparen(call.Fun).(*ast.FuncLit); ok {
-		return firstSettlement(info, literal.Body)
+		return unconditionalSettlement(info, literal.Body)
+	}
+	return nil
+}
+
+// unconditionalSettlement returns a settlement call that a top-level
+// statement of the body makes before any statement that can return, so the
+// settlement runs on every path through the body.
+func unconditionalSettlement(info *types.Info, body *ast.BlockStmt) *ast.CallExpr {
+	for _, statement := range body.List {
+		if settlement := ownLevelCall(info, statement, "Ack", "Nack", "NackFailure");
+			settlement != nil {
+			return settlement
+		}
+		if mayReturn(statement) {
+			return nil
+		}
+	}
+	return nil
+}
+
+// mayReturn reports whether a statement contains a return, outside
+// function literals.
+func mayReturn(statement ast.Stmt) bool {
+	found := false
+	ast.Inspect(
+		statement,
+		func(node ast.Node) bool {
+			switch node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ReturnStmt:
+				found = true
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// ownLevelCall returns a settlement call with one of the names that a
+// statement makes itself: as an expression statement, an assigned or
+// returned value, or in an if statement's init or condition. Calls in the
+// statement's nested blocks belong to those blocks.
+func ownLevelCall(info *types.Info, statement ast.Stmt, names ...string) *ast.CallExpr {
+	var expressions []ast.Expr
+	switch statement := statement.(type) {
+	case *ast.ExprStmt:
+		expressions = []ast.Expr{statement.X}
+	case *ast.AssignStmt:
+		expressions = statement.Rhs
+	case *ast.ReturnStmt:
+		expressions = statement.Results
+	case *ast.IfStmt:
+		if statement.Init != nil {
+			if call := ownLevelCall(info, statement.Init, names...); call != nil {
+				return call
+			}
+		}
+		expressions = []ast.Expr{statement.Cond}
+	}
+	for _, expression := range expressions {
+		call := firstCall(
+			expression,
+			func(call *ast.CallExpr) bool {
+				method := settlementMethod(info, call)
+				return method != nil && slices.Contains(names, method.Name())
+			},
+		)
+		if call != nil {
+			return call
+		}
 	}
 	return nil
 }
@@ -275,13 +355,7 @@ func firstUndeferredSettlement(info *types.Info, node ast.Node) *ast.CallExpr {
 
 // firstAck returns the first go-queue Ack call in a statement.
 func firstAck(info *types.Info, statement ast.Stmt) *ast.CallExpr {
-	return firstCall(
-		statement,
-		func(call *ast.CallExpr) bool {
-			method := settlementMethod(info, call)
-			return method != nil && method.Name() == "Ack"
-		},
-	)
+	return ownLevelCall(info, statement, "Ack")
 }
 
 // firstFallibleCall returns the first call in a statement whose last result
@@ -346,5 +420,5 @@ func isGoQueueRunFuncOption(info *types.Info, call *ast.CallExpr) bool {
 	return ok &&
 		function.Name() == "WithRunFunc" &&
 		function.Pkg() != nil &&
-		strings.HasPrefix(function.Pkg().Path(), goQueueModule)
+		inGoQueue(function.Pkg().Path())
 }

@@ -42,7 +42,12 @@ error, not when the `Ack` runs.
 The rule reports:
 
 - a `defer` statement whose call is a settlement call, or calls a function
-  literal whose own body makes one;
+  literal that settles in a top-level statement of its body (an expression
+  statement, an assigned or returned value, or an `if` statement's init or
+  condition) before any statement that can return. A deferred literal that
+  chooses from the outcome, such as
+  `if err != nil { _ = m.NackFailure(err); return }; err = m.Ack()`, is the
+  right shape and is not reported;
 - a settlement call in the body of a function literal passed to a go-queue
   `WithRunFunc` option, unless it is the call of a `defer` statement, which
   the first form reports;
@@ -50,14 +55,17 @@ The rule reports:
   whose body makes a settlement call, at the argument.
 
 A settlement call is `Ack`, `Nack` or `NackFailure` declared in a go-queue
-`core` or `job` package. `WithRunFunc` is any function of that name in a
+`core` or `job` package, that is a package of the module
+`github.com/faustbrian/go-queue` at any major version and not of a module
+whose path merely starts the same way, such as go-queue-control-plane. `WithRunFunc` is any function of that name in a
 go-queue package; every backend declares one with the same signature.
 Function literals nested in a body are not followed, and test files are not
 checked.
 
 ## Near Misses
 
-Each has a fixture: a run function that settles nothing, a forwarded run
+Each has a fixture: a deferred literal that acknowledges or fails from the
+outcome, a run function that settles nothing, a forwarded run
 function parameter, a function from another package, a settlement inside a
 goroutine's function literal, a type outside go-queue with an `Ack` method,
 a deferred call that does not settle, and the same shapes in a test file.
