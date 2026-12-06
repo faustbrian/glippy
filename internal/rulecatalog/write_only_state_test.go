@@ -107,6 +107,12 @@ func Declared() {
 	_, _ = a, b
 }
 
+type sentTyped struct{ sentTyped int }
+
+func sendTyped[C ~chan sentTyped](c C) { c <- sentTyped{sentTyped: 1} }
+
+func SendTyped() { sendTyped(make(chan sentTyped, 1)) }
+
 type typedCallee struct{ typedCallee int }
 
 func callTyped[F ~func(typedCallee)](f F) { f(typedCallee{typedCallee: 1}) }
@@ -134,6 +140,7 @@ func ReceiverSpread() bool { return sink.take(loadReceiverSpread()) }
 		"sample.go: field receiverSpread is assigned but never read",
 		"sample.go: field retries is assigned but never read",
 		"sample.go: field returned is assigned but never read",
+		"sample.go: field sentTyped is assigned but never read",
 		"sample.go: field slots is assigned but never read",
 		"sample.go: field spread is assigned but never read",
 		"sample.go: field typedCallee is assigned but never read",
@@ -371,6 +378,18 @@ func loadThroughSpread() (throughSpread, bool) { return throughSpread{value: 1},
 func applySpread[F ~func(any, bool)](f F) { f(loadThroughSpread()) }
 
 func ApplySpread() { applySpread(func(any, bool) {}) }
+
+type sentOnParameter struct{ value int }
+
+func sendOnParameter[C ~chan any](c C) { c <- sentOnParameter{value: 1} }
+
+func SendOnParameter() { sendOnParameter(make(chan any, 1)) }
+
+type sentOnMixed struct{ value int }
+
+func sendOnMixed[C interface{ chan any | chan<- any }](c C) { c <- sentOnMixed{value: 1} }
+
+func SendOnMixed() { sendOnMixed(make(chan any, 1)) }
 
 type takesAny interface{ ~func(any) }
 
