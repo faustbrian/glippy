@@ -71,6 +71,11 @@ func parsedWide(text string) (int32, error) {
 	return int32(value), err //@ diag a 64-bit parse
 }
 
+func parsedUnsignedDefault(text string) (int, error) {
+	value, err := strconv.ParseUint(text, 10, 0)
+	return int(value), err //@ diag bit size 0 of ParseUint is the full uint range
+}
+
 func counter(n int) {
 	for i := 0; i < n; i++ {
 		_ = int16(i) //@ diag the counter is bounded only by a variable
@@ -95,6 +100,16 @@ func remainderSigned(n int64) uint8 {
 
 func wrappedOffset(n uint8) int8 {
 	return int8(n - 128) //@ diag n - 128 wraps below zero in uint8
+}
+
+type counted struct{ n int64 }
+
+func storedBetween(item *counted) int32 {
+	if item.n < 0 || item.n > 9 {
+		return 0
+	}
+	item.n *= 1000000000000
+	return int32(item.n) //@ diag the field changes after the check
 }
 
 func closure(n int64) func() int32 {
@@ -220,6 +235,11 @@ func parsed(text string) (int32, uint8, error) {
 	return int32(value), uint8(small), err
 }
 
+func parsedOdd(text string) (int32, error) {
+	value, err := strconv.ParseUint(text, 10, 31)
+	return int32(value), err
+}
+
 func merged(flag bool) int8 {
 	n := int64(3)
 	if flag {
@@ -246,6 +266,26 @@ func offset(n uint64) uint8 {
 
 func shifted(n uint32) uint8 {
 	return uint8(n >> 24)
+}
+
+type wire struct{ exponent int }
+
+func fieldValue(items []wire) []uint8 {
+	result := make([]uint8, 0, len(items))
+	for _, item := range items {
+		if item.exponent < 0 || item.exponent > 18 {
+			return nil
+		}
+		result = append(result, uint8(item.exponent))
+	}
+	return result
+}
+
+func fieldPointer(item *wire) uint8 {
+	if item.exponent < 0 || item.exponent > 18 {
+		return 0
+	}
+	return uint8(item.exponent)
 }
 
 func floats(f float64) (int32, float32) {

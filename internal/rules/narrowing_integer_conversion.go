@@ -31,7 +31,7 @@ func (narrowingIntegerConversionRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"int, uint and uintptr are treated as 64 bits wide, so int64 to int is not reported and int to int32 is; on a 32-bit target a conversion from int64 to int can still wrap.",
-			"Only comparisons of the converted value itself with a constant count as bounds checks; a comparison with a variable, a check of another value it was computed from, or a check through a helper function is not seen, and such a conversion is reported.",
+			"Only comparisons of the converted value itself with a constant count as bounds checks, where the same field read again counts as the same value unless the function stores to it; a comparison with a variable, a check of another value it was computed from, or a check through a helper function is not seen, and such a conversion is reported. A field read through a pointer is assumed not to change between the check and the conversion except by a store in the same function.",
 			"Ranges are followed through constants, widening conversions, len, cap, masks with &, remainders by a constant, right shifts of unsigned values by a constant, additions of a constant that stay within the type, min and max, strconv.ParseInt and ParseUint, and values merged at a branch; any other arithmetic has its type's full range. A loop counter that only grows or only shrinks keeps its start as a bound and is assumed not to pass its type's limit; a counter bounded only by a variable has no other bound.",
 			"Conversions written to wrap on purpose, as in hashing or checksums, are reported and need a reasoned suppression or a mask that states the intended width.",
 			"Conversions to and from floating-point types, and conversions of type parameters, are not checked.",
@@ -403,12 +403,11 @@ func parsedIntegerRange(call *ssa.Call, full integerRange) integerRange {
 	if callee == nil || callee.Pkg == nil || callee.Pkg.Pkg.Path() != "strconv" {
 		return full
 	}
-	var kind types.BasicKind
+	signed := false
 	switch callee.Name() {
 	case "ParseInt":
-		kind = types.Int64
+		signed = true
 	case "ParseUint":
-		kind = types.Uint64
 	default:
 		return full
 	}
@@ -416,25 +415,21 @@ func parsedIntegerRange(call *ssa.Call, full integerRange) integerRange {
 	if !ok || bitSize.Value == nil || bitSize.Value.Kind() != constant.Int {
 		return full
 	}
-	size, _ := constant.Int64Val(bitSize.Value)
-	sized := map[int64][2]types.BasicKind{
-		0: {types.Int64, types.Uint64},
-		8: {types.Int8, types.Uint8},
-		16: {types.Int16, types.Uint16},
-		32: {types.Int32, types.Uint32},
-		64: {types.Int64, types.Uint64},
-	}
-	kinds, found := sized[size]
-	if !found {
+	size, exact := constant.Int64Val(bitSize.Value)
+	if !exact || size < 0 || size > 64 {
 		return full
 	}
-	if kind == types.Int64 {
-		kind = kinds[0]
-	} else {
-		kind = kinds[1]
+	// A bit size of 0 means int, which the rule treats as 64 bits wide.
+	if size == 0 {
+		size = 64
 	}
-	result, _ := integerRangeOfType(types.Typ[kind])
-	return result
+	one := big.NewInt(1)
+	if !signed {
+		high := new(big.Int).Lsh(one, uint(size))
+		return integerRange{big.NewInt(0), high.Sub(high, one)}
+	}
+	high := new(big.Int).Lsh(one, uint(size - 1))
+	return integerRange{new(big.Int).Neg(high), new(big.Int).Sub(high, one)}
 }
 
 // comparisonRange returns the range a condition, or its negation, allows for
@@ -452,9 +447,9 @@ func comparisonRange(
 	op := comparison.Op
 	var bound *ssa.Const
 	switch {
-	case comparison.X == value:
+	case sameIntegerValue(comparison.X, value):
 		bound, _ = comparison.Y.(*ssa.Const)
-	case comparison.Y == value:
+	case sameIntegerValue(comparison.Y, value):
 		bound, _ = comparison.X.(*ssa.Const)
 		// c < x is x > c.
 		switch op {
@@ -503,6 +498,57 @@ func comparisonRange(
 		return exactIntegerRange(limit)
 	}
 	return result
+}
+
+// sameIntegerValue reports whether two SSA values hold the same integer:
+// the same value, the same field of the same struct value, or loads of the
+// same field through the same pointer that the function never stores to.
+// A field read twice, as in if w.n > 9 { return }; uint8(w.n), is two SSA
+// values.
+func sameIntegerValue(left, right ssa.Value) bool {
+	if left == right {
+		return true
+	}
+	switch first := left.(type) {
+	case *ssa.Field:
+		second, ok := right.(*ssa.Field)
+		return ok && first.Field == second.Field && sameIntegerValue(first.X, second.X)
+	case *ssa.UnOp:
+		second, ok := right.(*ssa.UnOp)
+		if !ok || first.Op != token.MUL || second.Op != token.MUL {
+			return false
+		}
+		firstAddress, ok := first.X.(*ssa.FieldAddr)
+		if !ok {
+			return false
+		}
+		secondAddress, ok := second.X.(*ssa.FieldAddr)
+		return ok &&
+			firstAddress.Field == secondAddress.Field &&
+			sameIntegerValue(firstAddress.X, secondAddress.X) &&
+			!storesField(first.Parent(), firstAddress)
+	}
+	return false
+}
+
+// storesField reports whether the function stores to the same field of the
+// same base as the address.
+func storesField(function *ssa.Function, address *ssa.FieldAddr) bool {
+	for _, block := range function.Blocks {
+		for _, instruction := range block.Instrs {
+			store, ok := instruction.(*ssa.Store)
+			if !ok {
+				continue
+			}
+			target, ok := store.Addr.(*ssa.FieldAddr)
+			if ok &&
+				target.Field == address.Field &&
+				sameIntegerValue(target.X, address.X) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func bigMin(left, right *big.Int) *big.Int {
