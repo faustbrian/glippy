@@ -100,6 +100,10 @@ func validateRequiredImportBindings(
 						requirement.Name,
 					)
 				}
+				if err := guessedNameCollision(requirement, guessed, names);
+					err != nil {
+					return err
+				}
 			}
 			return nil
 		},
@@ -193,6 +197,10 @@ func addRequiredImports(
 						requirement.Name,
 					)
 				}
+				if err := guessedNameCollision(requirement, guessed, names);
+					err != nil {
+					return err
+				}
 				missing = append(missing, requirement)
 			}
 			if len(missing) == 0 {
@@ -283,6 +291,37 @@ func importedBindings(
 		bindings[identity.name] = identity.path
 	}
 	return bindings, paths, guessed
+}
+
+// guessedNameCollision rejects adding a required import in a syntax-only
+// run when the file imports another path unnamed under a guessed name.
+// That import's package may declare the required name, as
+// github.com/x/go-errors may declare errors, and a second binding of it
+// does not compile. Typed runs record every import's name, and final
+// validation checks the fixed file.
+func guessedNameCollision(
+	requirement rules.ImportRequirement,
+	guessed map[string]bool,
+	names importNames,
+) error {
+	if names.typed() {
+		return nil
+	}
+	others := make([]string, 0, len(guessed))
+	for path, uncertain := range guessed {
+		if uncertain && path != requirement.Path {
+			others = append(others, path)
+		}
+	}
+	if len(others) == 0 {
+		return nil
+	}
+	sort.Strings(others)
+	return fmt.Errorf(
+		"required import name %q may already be bound by import %q, whose name glippy cannot tell",
+		requirement.Name,
+		others[0],
+	)
 }
 
 // guessedImportError rejects a required import whose path the file already

@@ -2015,3 +2015,114 @@ func TestCoordinateRejectsAFixThatImportsARequiredPathUnderAGuessedName(t *testi
 		t.Fatalf("Coordinate() fix-written guessed import = %#v", result)
 	}
 }
+
+func TestCoordinateRejectsARequiredNameAGuessedImportMayBind(t *testing.T) {
+	t.Parallel()
+
+	// github.com/x/go-errors may declare package errors, so adding the
+	// standard library errors could bind errors twice.
+	input := "package sample\n\nimport \"github.com/x/go-errors\"\n\nfunc run() { _ = errors.Wrap; _ = 0 }\n"
+	requirement := rules.ImportRequirement{Path: "errors", Name: "errors"}
+	result := coordinateRequiredImport(t, input, "errors.New(\"x\")", requirement, fixOptions())
+	if len(result.Applied) != 0 ||
+		len(result.Rejected) != 1 ||
+		result.Rejected[0].Reason != fixengine.RejectionValidation ||
+		!strings.Contains(result.Rejected[0].Message, "github.com/x/go-errors") ||
+		string(result.Bytes) != input {
+		t.Fatalf("Coordinate() guessed collision = %#v, bytes %q", result, result.Bytes)
+	}
+}
+
+func TestCoordinateAddsARequiredImportBesideImportsWithCertainNames(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		input string
+		options fixengine.Options
+	}{
+		{
+			name: "typed name",
+			input: "package sample\n\nimport \"github.com/x/go-errors\"\n\nfunc run() { _ = goerrors.Wrap; _ = 0 }\n",
+			options: typedFixOptions(
+				map[string]string{"github.com/x/go-errors": "goerrors"},
+			),
+		},
+		{
+			name: "standard library table",
+			input: "package sample\n\nimport \"math/rand/v2\"\n\nfunc run() { _ = rand.N(2); _ = 0 }\n",
+			options: fixOptions(),
+		},
+		{
+			name: "explicit name",
+			input: "package sample\n\nimport goerrors \"github.com/x/go-errors\"\n\nfunc run() { _ = goerrors.Wrap; _ = 0 }\n",
+			options: fixOptions(),
+		},
+	}
+	for _, test := range cases {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				result := coordinateRequiredImport(
+					t,
+					test.input,
+					"errors.New(\"x\")",
+					rules.ImportRequirement{Path: "errors", Name: "errors"},
+					test.options,
+				)
+				want := []fixengine.ImportChange{
+					{
+						Action: fixengine.ImportAdd,
+						Path: "errors",
+						Name: "errors",
+					},
+				}
+				if len(result.Applied) != 1 ||
+					!reflect.DeepEqual(result.ImportChanges, want) ||
+					!bytes.Contains(result.Bytes, []byte(`"errors"`)) {
+					t.Fatalf(
+						"Coordinate() = %#v, bytes %q",
+						result,
+						result.Bytes,
+					)
+				}
+			},
+		)
+	}
+}
+
+func TestCoordinateRejectsAFixThatImportsAGuessedPathBesideARequiredName(t *testing.T) {
+	t.Parallel()
+
+	// The fix writes the guessed import itself, so only the edited file
+	// shows that it may bind the required name.
+	input := "package sample\n\nfunc run() { _ = 0 }\n"
+	file := loadSource(t, input)
+	selected := selection(
+		file,
+		"use-required-import",
+		"replace-zero",
+		rules.FixSafe,
+		edit(
+			input,
+			"package sample\n",
+			"package sample\n\nimport \"github.com/x/go-errors\"\n",
+		),
+		edit(input, "_ = 0", "_ = errors.New(\"x\")"),
+	)
+	selected.Diagnostic.Fixes[0].RequiredImports = []rules.ImportRequirement{
+		{Path: "errors", Name: "errors"},
+	}
+	result, err := fixengine.Coordinate(file, []fixengine.Selection{selected}, fixOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Applied) != 0 ||
+		len(result.Rejected) != 1 ||
+		!strings.Contains(result.Rejected[0].Message, "github.com/x/go-errors") ||
+		string(result.Bytes) != input {
+		t.Fatalf("Coordinate() fix-written guessed collision = %#v", result)
+	}
+}
