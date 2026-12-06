@@ -13,8 +13,7 @@ func (self *Client) Close() error { return self.conn.Close() }
 A receiver named `_` says nothing an omitted name would not. Staticcheck
 reports both as ST1006 and enables it by default. This record is part of
 DEVELOP-6525: the earlier parity work left ST1006 out of scope as noise,
-which the preset policy does not allow, and mono lost the check when
-mono#701 removed Staticcheck; before that, mono had it on.
+which the preset policy does not allow.
 
 ## Existing Coverage
 
@@ -73,11 +72,11 @@ name is the author's call.
 
 ## Frequency And Dogfood
 
-A read-only run over the ten mono applications at origin/main d9e60463 and
-the 138 golib modules found no reports, so the rule is preventive there.
-Three golib modules did not load in their local checkouts:
-`go-identity/oauth`, `go-identity/reference` and `go-passkey`. Staticcheck
-v0.8.2 with only this check reports the same counts in every mono
+A read-only run over the ten applications of the private application
+monorepo and the 138 golib modules found no reports, so the rule is
+preventive there. Three golib modules did not load in their local
+checkouts: `go-identity/oauth`, `go-identity/reference` and `go-passkey`.
+Staticcheck v0.8.2 with only this check reports the same counts in every
 application. Each method declaration costs one name comparison.
 
 ## Compatibility

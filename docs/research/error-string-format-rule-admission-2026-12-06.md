@@ -14,8 +14,7 @@ return errors.New("Connection refused.")
 period in the middle of a line. Staticcheck reports this as ST1005 and
 enables it by default. This record is part of DEVELOP-6525: the earlier
 parity work left ST1005 out of scope as noise, which the preset policy
-does not allow. In mono, ship's `.golangci.yml` already listed `-ST1005`
-before mono#701 removed Staticcheck.
+does not allow.
 
 ## Existing Coverage
 
@@ -96,18 +95,18 @@ the right wording is the author's choice.
 
 ## Frequency And Dogfood
 
-A read-only run over the ten mono applications at origin/main d9e60463 and
-the 138 golib modules found 343 reports, all in mono: 206 in ship, 132 in
-postal and 5 in track, and none in golib. Every one starts with a proper
-noun, a carrier or provider name such as Doogal, Bring, Asendia, Posti,
-Google or La Poste, or an application name such as Postal or Track, so all
-are correct messages that the convention allows. They show why the rule is
-opt-in: a project that enables it suppresses or rewords those messages.
-Three golib modules did not load in their local checkouts:
+A read-only run over the ten applications of the private application
+monorepo and the 138 golib modules found 343 reports, all in three of
+those applications and none in golib. Every one is an error string
+starting with a proper noun, a carrier, provider, product or application
+name, so all are correct messages that the convention allows. They show
+why the rule is opt-in: a project that enables it suppresses or rewords
+those messages. Three golib modules did not load in their local checkouts:
 `go-identity/oauth`, `go-identity/reference` and `go-passkey`. Staticcheck
-v0.8.2 with only this check reports the same counts in every mono
-application. Each call costs a callee lookup and a constant lookup; only a
-capitalized first word triggers a scan of the package scope.
+v0.8.2 with only this check reports the same counts in every application.
+Each call costs a callee lookup and a constant lookup; the exempt names
+are collected once per package, and only when a capitalized first word
+needs them.
 
 ## Compatibility
 
