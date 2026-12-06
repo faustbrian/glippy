@@ -41,9 +41,13 @@ conversions such as `int64(v)`:
   `secs`, `second` or `seconds`) for seconds, and a trailing `Unix` after
   another word for seconds. The last two words are checked first, so
   `MilliSeconds`, `MSec` and `milli_seconds` read as milliseconds, and a
-  microsecond or nanosecond word, such as `WaitUsec`, reads as neither;
+  microsecond or nanosecond word, such as `WaitUsec`, or a unit word after
+  `micro` or `nano`, such as `SentMicroSec` or `nano_secs`, reads as
+  neither. A unit word after `per` is a rate and gives no unit;
 - the JSON tag of a struct field, also through embedded fields, read the
-  same way except that `unix` never implies seconds in a tag; and
+  same way except that `unix` never implies seconds in a tag. A tag
+  decides before a trailing `Unix` word, so `CreatedUnix` tagged
+  `created_ms` reads as milliseconds; and
 - a direct `t.UnixMilli()` or `t.Unix()` call on a `time.Time`.
 
 Words split at upper-case boundaries, with an upper-case run kept

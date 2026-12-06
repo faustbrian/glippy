@@ -60,7 +60,12 @@ type config struct {
 	Retries int
 	TimeoutSeconds clock.Duration
 	Timeout_secs clock.Duration
+	RetryMin clock.Duration
+	RetryMins clock.Duration
+	SentMicroSec clock.Duration
 }
+
+const timeoutSeconds = 2 * clock.Second
 
 const retries clock.Duration = 3
 
@@ -101,6 +106,19 @@ func use(c config, d clock.Duration, s seconds, values []clock.Duration, boxed a
 	_ = d * clock.Duration(1).Abs() //@ diag a call result
 	_ = -clock.Duration(c.Retries) * clock.Second
 	_ = -d * clock.Second //@ diag
+	_ = timeoutSeconds * clock.Second //@ diag a constant is not a named count
+	_ = clock.Second * clock.Second //@ diag
+	var waitMilliSeconds, budgetPerSecond, ratePerMilliSeconds, timeoutSec, waitNanoSec clock.Duration
+	_ = waitMilliSeconds * clock.Second //@ diag the name gives milliseconds
+	_ = waitMilliSeconds * clock.Millisecond
+	_ = budgetPerSecond * clock.Second //@ diag a rate
+	_ = ratePerMilliSeconds * clock.Millisecond //@ diag a rate
+	_ = c.RetryMin * clock.Minute //@ diag min is a minimum
+	_ = timeoutSec * clock.Second //@ diag bare sec
+	_ = c.RetryMins * clock.Minute
+	_ = c.SentMicroSec * clock.Microsecond
+	_ = c.SentMicroSec * clock.Second //@ diag microseconds
+	_ = waitNanoSec * clock.Second //@ diag nanoseconds
 }
 `
 	got, want, messages := runAnnotatedRule(
@@ -158,7 +176,7 @@ type envelope struct {
 }
 
 
-func use(e event, env envelope, ms, sec, millis, elapsed_secs int64, t time.Time, createdAtUnix, unix int64, d time.Duration) {
+func use(e event, env envelope, ms, sec, millis, elapsed_secs int64, t time.Time, createdAtUnix, unix int64, d time.Duration, x extra) {
 	_ = time.Unix(e.TimestampMs, 0) //@ diag
 	_ = time.Unix(e.SentMS, 0) //@ diag upper-case suffix
 	_ = time.Unix(e.Created, 0) //@ diag json tag
@@ -202,6 +220,27 @@ func use(e event, env envelope, ms, sec, millis, elapsed_secs int64, t time.Time
 	_ = time.Unix(e.millisAt(1), 0)
 	_ = time.Unix(int64(os.Getpid()), 0)
 	_ = time.Unix(math.MaxInt32, 0)
+	_ = time.UnixMilli(x.SentMicroSec)
+	_ = time.Unix(x.SentMicroSec, 0)
+	_ = time.UnixMilli(x.SentNanoSec)
+	_ = time.UnixMilli(x.wait_micro_secs)
+	_ = time.Unix(x.CreatedUnix, 0) //@ diag the tag wins over Unix
+	_ = time.UnixMilli(x.CreatedUnix)
+	_ = time.UnixMilli(x.ExpiresUnix) //@ diag no tag unit, so Unix means seconds
+	_ = time.UnixMilli(x.ExpiresSecUnix) //@ diag
+}
+
+type extra struct {
+	SentMicroSec int64
+	SentNanoSec int64
+	wait_micro_secs int64
+	CreatedUnix int64 ` +
+		"`json:\"created_ms\"`" +
+		`
+	ExpiresUnix int64 ` +
+		"`json:\"expires\"`" +
+		`
+	ExpiresSecUnix int64
 }
 
 func nowMillis() int64 { return 0 }

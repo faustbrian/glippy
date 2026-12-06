@@ -3549,9 +3549,12 @@ None.
 - An operand is a count when every identifier and selector in it has a non-duration type, as an
   untyped constant or an integer variable has; when it is a time.Duration conversion of a count,
   though not of a duration; when it is a constant below one microsecond; when it is a quotient whose
-  divisor is a duration, as in (d + time.Second - 1) / time.Second; or when its last name words give
-  the unit it is multiplied by, as in milliseconds * time.Millisecond or cfg.TimeoutSeconds *
-  time.Second.
+  divisor is a duration, as in (d + time.Second - 1) / time.Second; or when it is a variable or
+  field, not a constant, whose name gives the unit it is multiplied by, as in milliseconds *
+  time.Millisecond or cfg.TimeoutSeconds * time.Second. The last two name words decide when they
+  name any unit, else the last word, so waitMilliSeconds * time.Second is reported; a unit word
+  after per is a rate, a unit word after micro or nano is in microseconds or nanoseconds, and the
+  bare words min and sec give no unit.
 - Any other count stored in a time.Duration, such as retries := time.Duration(3) multiplied by a
   variable duration, is reported, as in durationcheck; convert at the multiplication instead.
 - Generated files and packages with type errors are excluded.
@@ -16594,8 +16597,10 @@ None.
 - A name counts as milliseconds when its last one or two camel-case or snake-case words are a
   millisecond word such as ms, msec, millis or milliseconds, so MilliSeconds, MSec and milli_seconds
   count, and as seconds when they are sec, secs, second or seconds, or when the last word is Unix
-  after another word, as in createdAtUnix; microsecond and nanosecond words count as neither. A JSON
-  tag counts the same way, except that unix never implies seconds in a tag.
+  after another word, as in createdAtUnix; microsecond and nanosecond words, and a unit word after
+  micro or nano as in SentMicroSec, count as neither, and a unit word after per is a rate. A JSON
+  tag counts the same way, except that unix never implies seconds in a tag, and a field's tag
+  decides before a trailing Unix word in its name.
 - time.Unix with a nonzero or non-constant nanosecond argument is not reported, and time.UnixMicro
   is not checked.
 - The suggestion is withheld when the replacement would remove a comment.

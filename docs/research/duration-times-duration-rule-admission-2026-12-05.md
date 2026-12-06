@@ -44,10 +44,17 @@ is a count. An operand is a count when:
 - it is a quotient whose divisor is a duration, as in
   `(d + time.Second - 1) / time.Second`, which counts the divisor's unit;
   or
-- it is a variable or field whose last one or two name words give the
-  unit of the time package constant it is multiplied by, as in
+- it is a variable or field, not a constant, whose name gives the unit
+  of the time package constant it is multiplied by, as in
   `milliseconds * time.Millisecond` or `cfg.TimeoutSeconds * time.Second`:
-  a count kept in a `time.Duration` whose name states the unit.
+  a count kept in a `time.Duration` whose name states the unit. The name's
+  unit is read first and then compared: the last two words decide when
+  they name any unit, else the last word, so `waitMilliSeconds` is in
+  milliseconds and `waitMilliSeconds * time.Second` is reported. A unit
+  word after `per` is a rate, as in `budgetPerSecond`, and gives no unit.
+  A single unit word after `micro` or `nano`, as in `SentMicroSec`, is in
+  microseconds or nanoseconds. The bare words `min` and `sec` give no
+  unit, because `RetryMin` usually means a minimum.
 
 Any other expression is a count when its type is not `time.Duration`.
 
@@ -61,8 +68,10 @@ the conversion, `d * 2`, `d / time.Second`, rounding to whole seconds with
 `time.Duration(d) * time.Second` when `d` is already a duration, a
 duration halved with `d / 2` and then multiplied by a unit, index and type
 assertion operands of type `time.Duration`, call results, a named count
-multiplied by a different unit or by a variable, `time.Microsecond * d`,
-and aliases of the type.
+multiplied by a different unit or by a variable, a duration constant
+such as `timeoutSeconds` or `time.Second` multiplied by a unit, a rate
+such as `budgetPerSecond * time.Second`, `cfg.RetryMin * time.Minute`,
+`time.Microsecond * d`, and aliases of the type.
 
 ## Parity With durationcheck
 

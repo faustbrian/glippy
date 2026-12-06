@@ -33,7 +33,7 @@ func (durationTimesDurationRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeBinaryExpr, NodeAssignStmt},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"An operand is a count when every identifier and selector in it has a non-duration type, as an untyped constant or an integer variable has; when it is a time.Duration conversion of a count, though not of a duration; when it is a constant below one microsecond; when it is a quotient whose divisor is a duration, as in (d + time.Second - 1) / time.Second; or when its last name words give the unit it is multiplied by, as in milliseconds * time.Millisecond or cfg.TimeoutSeconds * time.Second.",
+			"An operand is a count when every identifier and selector in it has a non-duration type, as an untyped constant or an integer variable has; when it is a time.Duration conversion of a count, though not of a duration; when it is a constant below one microsecond; when it is a quotient whose divisor is a duration, as in (d + time.Second - 1) / time.Second; or when it is a variable or field, not a constant, whose name gives the unit it is multiplied by, as in milliseconds * time.Millisecond or cfg.TimeoutSeconds * time.Second. The last two name words decide when they name any unit, else the last word, so waitMilliSeconds * time.Second is reported; a unit word after per is a rate, a unit word after micro or nano is in microseconds or nanoseconds, and the bare words min and sec give no unit.",
 			"Any other count stored in a time.Duration, such as retries := time.Duration(3) multiplied by a variable duration, is reported, as in durationcheck; convert at the multiplication instead.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -159,9 +159,8 @@ var durationUnits = map[string][]string{
 }
 
 // namedCountOfUnit reports whether count is a variable or field whose name
-// ends in the unit that unit, a time package unit constant, multiplies it
-// by, as in milliseconds * time.Millisecond: a count kept in a
-// time.Duration.
+// gives the unit that unit, a time package unit constant, multiplies it by,
+// as in milliseconds * time.Millisecond: a count kept in a time.Duration.
 func namedCountOfUnit(info *types.Info, count, unit ast.Expr) bool {
 	var unitName *ast.Ident
 	switch typed := ast.Unparen(unit).(type) {
@@ -176,18 +175,63 @@ func namedCountOfUnit(info *types.Info, count, unit ast.Expr) bool {
 	if !ok || constant_.Pkg() == nil || constant_.Pkg().Path() != "time" {
 		return false
 	}
-	var name string
+	var name *ast.Ident
 	switch typed := ast.Unparen(count).(type) {
 	case *ast.Ident:
-		name = typed.Name
+		name = typed
 	case *ast.SelectorExpr:
-		name = typed.Sel.Name
+		name = typed.Sel
 	default:
 		return false
 	}
+	if _, ok := info.ObjectOf(name).(*types.Var); !ok {
+		return false
+	}
+	return nameTimeUnit(name.Name, false) == constant_.Name()
+}
+
+// timeUnitOrder lists the time package unit constants in the order a name
+// word is matched against them.
+var timeUnitOrder = []string{"Nanosecond", "Microsecond", "Millisecond", "Second", "Minute", "Hour"}
+
+// nameTimeUnit returns the time package unit constant that the last two
+// words of a camel-case or snake-case name give, else the last word, or ""
+// when neither names a unit. The first candidate that names any unit
+// decides, so waitMilliSeconds is in milliseconds. A unit word after per is
+// a rate, as in budgetPerSecond, and gives no unit; a single unit word after
+// micro or nano, as in SentMicroSec, is in microseconds or nanoseconds. The
+// bare words min and sec, which often mean minimum and a section, give a
+// unit only when short is set.
+func nameTimeUnit(name string, short bool) string {
 	words := nameWords(name)
-	return slices.Contains(durationUnits[constant_.Name()], lastWords(words, 2)) ||
-		slices.Contains(durationUnits[constant_.Name()], lastWords(words, 1))
+	for span := 2; span >= 1; span-- {
+		candidate := lastWords(words, span)
+		unit := ""
+		for _, constant_ := range timeUnitOrder {
+			if slices.Contains(durationUnits[constant_], candidate) {
+				unit = constant_
+				break
+			}
+		}
+		if unit == "" {
+			continue
+		}
+		before := len(words) - span - 1
+		switch {
+		case before >= 0 && words[before] == "per":
+			return ""
+		case span == 2:
+			return unit
+		case before >= 0 && words[before] == "micro":
+			return "Microsecond"
+		case before >= 0 && words[before] == "nano":
+			return "Nanosecond"
+		case !short && (candidate == "min" || candidate == "sec"):
+			return ""
+		}
+		return unit
+	}
+	return ""
 }
 
 func isTimeDuration(type_ types.Type) bool {
@@ -228,7 +272,7 @@ func (unixTimeUnitMismatchRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"The unit is read from the argument's last name, the JSON tag of a struct field, or a direct Unix or UnixMilli method call; a conversion such as int64(v) is looked through, but arithmetic and other calls are not.",
-			"A name counts as milliseconds when its last one or two camel-case or snake-case words are a millisecond word such as ms, msec, millis or milliseconds, so MilliSeconds, MSec and milli_seconds count, and as seconds when they are sec, secs, second or seconds, or when the last word is Unix after another word, as in createdAtUnix; microsecond and nanosecond words count as neither. A JSON tag counts the same way, except that unix never implies seconds in a tag.",
+			"A name counts as milliseconds when its last one or two camel-case or snake-case words are a millisecond word such as ms, msec, millis or milliseconds, so MilliSeconds, MSec and milli_seconds count, and as seconds when they are sec, secs, second or seconds, or when the last word is Unix after another word, as in createdAtUnix; microsecond and nanosecond words, and a unit word after micro or nano as in SentMicroSec, count as neither, and a unit word after per is a rate. A JSON tag counts the same way, except that unix never implies seconds in a tag, and a field's tag decides before a trailing Unix word in its name.",
 			"time.Unix with a nonzero or non-constant nanosecond argument is not reported, and time.UnixMicro is not checked.",
 			"The suggestion is withheld when the replacement would remove a comment.",
 			"Generated files and packages with type errors are excluded.",
@@ -349,10 +393,15 @@ func argumentEpochUnit(info *types.Info, expression ast.Expr) epochUnit {
 	case *ast.Ident:
 		return epochNameUnit(typed.Name, true)
 	case *ast.SelectorExpr:
-		if unit := epochNameUnit(typed.Sel.Name, true); unit != epochUnknown {
+		// A unit word in the name decides; a JSON tag decides before the
+		// weaker trailing Unix word, as in CreatedUnix tagged created_ms.
+		if nameTimeUnit(typed.Sel.Name, true) != "" {
+			return epochNameUnit(typed.Sel.Name, false)
+		}
+		if unit := epochTagUnit(info, typed); unit != epochUnknown {
 			return unit
 		}
-		return epochTagUnit(info, typed)
+		return epochNameUnit(typed.Sel.Name, true)
 	case *ast.CallExpr:
 		if conversion, ok := info.Types[typed.Fun]; ok && conversion.IsType() {
 			return argumentEpochUnit(info, typed.Args[0])
@@ -388,24 +437,21 @@ func isTimeTimeMethod(method *types.Func) bool {
 }
 
 // epochNameUnit reads a unit from the last one or two words of a
-// camel-case or snake-case name, so MilliSeconds, MSec and milli_seconds
-// read as milliseconds. A trailing Unix word means seconds when allowUnix
-// is set and the name has another word, as in createdAtUnix.
+// camel-case or snake-case name, as nameTimeUnit does, so MilliSeconds, MSec
+// and milli_seconds read as milliseconds and MicroSec as neither. A trailing
+// Unix word means seconds when allowUnix is set, the name has another word,
+// as in createdAtUnix, and no unit word decides first.
 func epochNameUnit(name string, allowUnix bool) epochUnit {
-	words := nameWords(name)
-	for _, candidate := range []string{lastWords(words, 2), lastWords(words, 1)} {
-		switch {
-		case slices.Contains(durationUnits["Millisecond"], candidate):
-			return epochMilliseconds
-		case slices.Contains(durationUnits["Second"], candidate):
-			return epochSeconds
-		case slices.Contains(durationUnits["Microsecond"], candidate),
-			slices.Contains(durationUnits["Nanosecond"], candidate):
-			return epochUnknown
-		}
-	}
-	if allowUnix && len(words) > 1 && words[len(words) - 1] == "unix" {
+	switch nameTimeUnit(name, true) {
+	case "Millisecond":
+		return epochMilliseconds
+	case "Second":
 		return epochSeconds
+	case "":
+		words := nameWords(name)
+		if allowUnix && len(words) > 1 && words[len(words) - 1] == "unix" {
+			return epochSeconds
+		}
 	}
 	return epochUnknown
 }
