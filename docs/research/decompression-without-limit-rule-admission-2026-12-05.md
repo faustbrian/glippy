@@ -109,7 +109,7 @@ golib modules, at any depth, with test files excluded, found two reports for
 
 | Location | Class |
 | --- | --- |
-| application A's `internal/commodity/commodity.go:200` | intended: decompresses an embedded data bundle |
+| application A, file 1 | intended: decompresses an embedded data bundle |
 | `golib/go-ecma-regexp/internal/cmd/unicodegen/main.go:186` | intended: a developer-run code generator reads the entries of a Unicode data archive |
 
 `decompressed-request-body-without-limit` found no reports: no handler in the

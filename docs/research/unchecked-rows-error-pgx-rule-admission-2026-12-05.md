@@ -149,7 +149,7 @@ appeared:
 
 | Location | Classification |
 | --- | --- |
-| `internal/.../legacymigrate/postgres_stream_responses.go:224` in application A | False positive. It is a `SELECT` page: on the `break` path the loop stops after reading one row beyond the page, and the next page re-reads from the cursor, so skipping `Err` there loses nothing. The rule cannot see that the unchecked path only abandons a read-only page. |
+| application A, file 1 | False positive. It is a `SELECT` page: on the `break` path the loop stops after reading one row beyond the page, and the next page re-reads from the cursor, so skipping `Err` there loses nothing. The rule cannot see that the unchecked path only abandons a read-only page. |
 
 An intermediate version that held every pgx loop with a `break` to
 `Close` before `Err` reported five go-organization `SELECT` pages

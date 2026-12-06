@@ -40,7 +40,7 @@ outside tests, was found with:
 
 ```sh
 rg -n --type go 'NegativeAcknowledge\(true\)|Reject\(true\)|Requeue: *true' \
-  <private-monorepo>/apps ~/Developer/golib -g '!glippy/**' -g '!*_test.go'
+  '<private application monorepo checkout>/apps' ~/Developer/golib -g '!glippy/**' -g '!*_test.go'
 ```
 
 It matches 8 lines: 5 in go-queue's RabbitMQ adapter, whose `resolveFailure`

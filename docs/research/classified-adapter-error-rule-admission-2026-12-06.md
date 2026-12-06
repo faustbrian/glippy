@@ -136,9 +136,9 @@ and `glippy lint --config=<file> --only=resilience/classified-adapter-error
 
 | App | Governed tree | Reports | Files | Functions |
 | --- | --- | --- | --- | --- |
-| A | `internal/.../provider/...` | 933 | 86 | 187 |
-| B | `internal/carriers/...` | 247 | 71 | 22 |
-| C | `internal/carriers/...` | 653 | 87 | 35 |
+| A | carrier adapter packages | 933 | 86 | 187 |
+| B | carrier adapter packages | 247 | 71 | 22 |
+| C | carrier adapter packages | 653 | 87 | 35 |
 
 No adapter uses the outcome package yet, so every error return is reported; this
 is the migration's size, not a false-positive rate. Spot checks of the

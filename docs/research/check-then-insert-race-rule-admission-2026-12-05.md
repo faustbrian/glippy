@@ -123,7 +123,7 @@ reports the same single finding: its guard returns unless that lookup's `err` is
 
 | Location | Classification |
 | --- | --- |
-| `internal/.../postgres_store.go:843` in application A | False positive by contract. Both callers run `persistVersionWithHash` inside `runSerializable` after a `FOR UPDATE` lock on the owning row, and `application.service_points` has `UNIQUE (identity_id, content_hash)`. The serialization lives in the caller, which the rule cannot see. |
+| application A, file 1 | False positive by contract. Both callers run `persistVersionWithHash` inside `runSerializable` after a `FOR UPDATE` lock on the owning row, and `application.service_points` has `UNIQUE (identity_id, content_hash)`. The serialization lives in the caller, which the rule cannot see. |
 
 Application B's `publication_store.go` has the same lookup-then-insert shape,
 but it takes an advisory lock first and inserts through a helper, so it is

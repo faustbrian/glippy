@@ -89,10 +89,10 @@ short-lived pool per test. Excluding test files left eight, and adding pgx's
 | `go-lease/examples/postgres/main.go:17` | Intended. Example program with a single client. |
 | `go-migrations/examples/job/main.go:34` | Intended. Example migration job. |
 | `go-scheduler/examples/distributed-singleton/main.go:185` | Intended. Example program. |
-| `cmd/<migrate>/main.go:90` in application A | Intended. One-shot migration command with a single sequential user. |
-| `scripts/rolling-probe/main.go:110`, `:275`, `:409` in application A | Intended. Short-lived probe script. |
-| `cmd/<legacy-migrate>/main.go:655` in application B | Intended. One-shot migration command opening its target with `stdlib.OpenDB`. |
-| `internal/bootstrap/migrate_command.go:291` in application B | Intended. Migration command composition opening one `*sql.DB` per run. |
+| application A, file 1 | Intended. One-shot migration command with a single sequential user. |
+| application A, file 2, three calls | Intended. Short-lived probe script. |
+| application B, file 1 | Intended. One-shot migration command opening its target with `stdlib.OpenDB`. |
+| application B, file 2 | Intended. Migration command composition opening one `*sql.DB` per run. |
 
 A rerun after `sqlx.NewDb` was excluded reports the same ten; none of
 them goes through `NewDb`.

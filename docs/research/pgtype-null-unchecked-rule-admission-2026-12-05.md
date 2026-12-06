@@ -72,10 +72,10 @@ three files that held them are gone. None of the 37 is a defect:
 
 | Location | Classification |
 | --- | --- |
-| application A `adapter/outbound/postgres/cache.go` and `cache_boundaries_test.go` (8) | Intended. `checked_at` and `expires_at` are `NOT NULL` in `000016_create_cache_schema.sql`. |
-| application A `legacyimport/adapter/targetpostgres/run.go` (4) | Intended. `source_started_at`, `created_at` and `updated_at` are `NOT NULL` in the generated schema. |
-| application A `legacyimport/adapter/targetpostgres` tests (6) | Intended. Test assertions on rows the test inserted. |
-| application B `booking/adapter/evidence/postgres/store.go` (3) | Intended. `expires_at` and `created_at` are `NOT NULL` in `000002_retain_booking_evidence.sql`. |
+| application A, files 1 and 2 (8) | Intended. `checked_at` and `expires_at` are `NOT NULL` in `000016_create_cache_schema.sql`. |
+| application A, file 3 (4) | Intended. `source_started_at`, `created_at` and `updated_at` are `NOT NULL` in the generated schema. |
+| application A, tests beside file 3 (6) | Intended. Test assertions on rows the test inserted. |
+| application B, file 1 (3) | Intended. `expires_at` and `created_at` are `NOT NULL` in `000002_retain_booking_evidence.sql`. |
 | go-temporal `sql.go` and `range_test.go` (16) | Intended. The ranges come from a constructor that always sets `Valid`, after an explicit validity check on the wrapper. |
 
 ## Preset

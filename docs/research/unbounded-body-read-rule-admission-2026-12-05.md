@@ -89,8 +89,8 @@ golib modules, at any depth, with test files excluded, found three reports:
 
 | Location | Class |
 | --- | --- |
-| `internal/adapter/httpapi/render.go:69` in application A | false positive: the handler's caller applies `MaxBytesReader` |
-| `internal/adapter/httpapi/unavailable_render.go:28` in application A | false positive: same caller limit |
+| application A, file 1 | false positive: the handler's caller applies `MaxBytesReader` |
+| application A, file 2 | false positive: same caller limit |
 | `golib/go-jsonrpc/interoperability/runner.go:242` | intended: reads the result of an in-process `httptest.ResponseRecorder` |
 
 An earlier run that included test files found hundreds of reports, nearly

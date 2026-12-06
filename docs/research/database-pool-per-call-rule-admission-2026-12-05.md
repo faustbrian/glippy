@@ -87,9 +87,9 @@ scripts, and all are intended:
 | Location | Classification |
 | --- | --- |
 | `go-migrations/examples/job/main.go:34` | Intended. Example job's run function. |
-| application A's `cmd/<app>-search-load-target/main.go:99` | Intended. Load-test target command. |
-| application A's `scripts/rolling-probe/main.go:110`, `:275` | Intended. Probe script. |
-| application B's `cmd/<app>-rpc-benchmark/main.go:161` | Intended. Benchmark command. |
+| application A, file 1 | Intended. Load-test target command. |
+| application A, file 2, two calls | Intended. Probe script. |
+| application B, file 1 | Intended. Benchmark command. |
 
 Earlier versions also reported application C's `<app>-legacy-migrate`,
 application A's `<app>-rpc-load-target` and a third `rolling-probe` call, and

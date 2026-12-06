@@ -77,8 +77,8 @@ carrier adapters:
 
 | Location | Classification |
 | --- | --- |
-| `booking/adapter/.../provider.go`: `rounded`, `int64(value*1000 + 0.5)` | rounds parcel weights and dimensions, which are non-negative; correct, but `math.Round` states it |
-| `provider/.../booking.go`: `round`, `int64(v*factor + 0.5)` | rounds volumes computed from unsigned dimensions; correct for the same reason |
+| a carrier adapter, file 1: `rounded`, `int64(value*1000 + 0.5)` | rounds parcel weights and dimensions, which are non-negative; correct, but `math.Round` states it |
+| a carrier adapter, file 2: `round`, `int64(v*factor + 0.5)` | rounds volumes computed from unsigned dimensions; correct for the same reason |
 
 Neither is a defect. Both are general helpers whose correctness depends on
 every caller passing a non-negative value, which the rule exists to
