@@ -152,7 +152,12 @@ func (tlsInsecureSkipVerifyRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 }
 
 func isNilIdentifier(info *types.Info, expression ast.Expr) bool {
-	return info.Types[ast.Unparen(expression)].IsNil()
+	expression = ast.Unparen(expression)
+	if call, ok := expression.(*ast.CallExpr);
+		ok && len(call.Args) == 1 && info.Types[call.Fun].IsType() {
+		return isNilIdentifier(info, call.Args[0])
+	}
+	return info.Types[expression].IsNil()
 }
 
 func isTLSConfigType(type_ types.Type) bool {
@@ -192,33 +197,6 @@ func isTLSConfigField(info *types.Info, selector *ast.SelectorExpr, name string)
 		}
 	}
 	return false
-}
-
-// enclosingFunctionBody returns the body of the innermost function
-// declaration or literal in file that contains node.
-func enclosingFunctionBody(file *ast.File, node ast.Node) *ast.BlockStmt {
-	if file == nil {
-		return nil
-	}
-	var body *ast.BlockStmt
-	ast.Inspect(
-		file,
-		func(candidate ast.Node) bool {
-			if candidate == nil ||
-				candidate.Pos() > node.Pos() ||
-				candidate.End() < node.End() {
-				return false
-			}
-			switch function := candidate.(type) {
-			case *ast.FuncDecl:
-				body = function.Body
-			case *ast.FuncLit:
-				body = function.Body
-			}
-			return true
-		},
-	)
-	return body
 }
 
 type worldWritableChmodRule struct{}
