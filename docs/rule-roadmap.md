@@ -657,6 +657,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6617 | debug-endpoint-import | restriction | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
 | DEVELOP-6617 | debug-endpoint-exposed | suspicious | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
 | DEVELOP-6617 | open-redirect | suspicious | admitted, see [record](research/open-redirect-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | unescaped-like-pattern | suspicious | admitted, see [record](research/unescaped-like-pattern-rule-admission-2026-12-06.md) |
+| DEVELOP-6618 | csv-formula-injection | restriction | admitted, see [record](research/csv-formula-injection-rule-admission-2026-12-06.md) |
+| DEVELOP-6618 | request-csv-formula-injection | suspicious | admitted, see [record](research/csv-formula-injection-rule-admission-2026-12-06.md) |
 | DEVELOP-6604 | `time-equality` | restriction | admitted, see [record](research/time-equality-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `time-key-or-struct-equality` | restriction | admitted, see [record](research/time-key-or-struct-equality-rule-admission-2026-12-05.md) |
 | DEVELOP-6601 | `grow-only-package-state` | restriction | admitted, see [record](research/grow-only-package-state-rule-admission-2026-12-05.md) |
@@ -698,6 +701,10 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6606 | `unwrapped-error-cause` | restriction | admitted, see [record](research/unwrapped-error-cause-rule-admission-2026-12-05.md) |
 | DEVELOP-6606 | `dropped-context-cancellation` | restriction | admitted, see [record](research/dropped-context-cancellation-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](research/sentinel-error-comparison-rule-admission-2026-12-05.md) |
+| DEVELOP-6607 | `persisted-iota-enum` | restriction | admitted, see [record](research/persisted-iota-enum-rule-admission-2026-12-06.md) |
+| DEVELOP-6607 | `map-order-hash` | suspicious | admitted, see [record](research/map-order-output-rule-admission-2026-12-06.md) |
+| DEVELOP-6607 | `map-order-output` | restriction | admitted, see [record](research/map-order-output-rule-admission-2026-12-06.md) |
+| DEVELOP-6607 | changed struct tags | none | split into DEVELOP-6655, see [design](research/changed-struct-tag-rule-admission-2026-12-06.md) |
 | DEVELOP-6624 | `unconditional-message-ack` | restriction | admitted, see [record](research/unconditional-message-ack-rule-admission-2026-12-06.md) |
 | DEVELOP-6624 | `ack-before-effects` | restriction | admitted, see [record](research/ack-before-effects-rule-admission-2026-12-06.md) |
 | DEVELOP-6624 | `unbounded-message-requeue` | none | rejected, see [record](research/unbounded-message-requeue-rule-admission-2026-12-06.md) |
@@ -716,6 +723,11 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6626 | `partial-read` | suspicious | admitted, see [record](research/partial-read-rule-admission-2026-12-06.md) |
 | DEVELOP-6626 | `read-error-before-data` | suspicious | admitted, see [record](research/read-error-before-data-rule-admission-2026-12-06.md) |
 | DEVELOP-6626 | `bufio-reader-in-loop` | suspicious | admitted, see [record](research/bufio-reader-in-loop-rule-admission-2026-12-06.md) |
+| DEVELOP-6627 | `missing-root-cas` | restriction | admitted, see [record](research/missing-root-cas-rule-admission-2026-12-06.md) |
+| DEVELOP-6623 | `exec-output-after-redirect` | correctness | admitted, see [record](research/exec-output-after-redirect-rule-admission-2026-12-06.md) |
+| DEVELOP-6623 | `exec-env-replaced` | restriction | admitted, see [record](research/exec-env-replaced-rule-admission-2026-12-06.md) |
+| DEVELOP-6627 | `loopback-listen-address` | restriction | admitted, see [record](research/loopback-listen-address-rule-admission-2026-12-06.md) |
+| DEVELOP-6627 | `relative-path-in-service` | restriction | admitted, see [record](research/relative-path-in-service-rule-admission-2026-12-06.md) |
 | DEVELOP-6623 | `exec-start-not-waited` | restriction | admitted, see [record](research/exec-start-not-waited-rule-admission-2026-12-06.md) |
 | DEVELOP-6623 | `exec-cmd-reused` | correctness | admitted, see [record](research/exec-cmd-reused-rule-admission-2026-12-06.md) |
 | DEVELOP-6625 | `subtest-stops-parent` | suspicious | admitted, see [record](research/subtest-stops-parent-rule-admission-2026-12-06.md) |
@@ -723,6 +735,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6625 | `defer-before-parallel-subtests` | suspicious | admitted, see [record](research/defer-before-parallel-subtests-rule-admission-2026-12-06.md) |
 | DEVELOP-6625 | `parallel-test-mutates-process-state` | suspicious | admitted, see [record](research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
 | DEVELOP-6625 | `parallel-test-assigns-package-variable` | restriction | admitted, see [record](research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
+| DEVELOP-6627 | `embed-drops-dotfiles` | restriction | admitted, see [record](research/embed-drops-dotfiles-rule-admission-2026-12-06.md) |
+| DEVELOP-6627 | `local-module-replace` | restriction | admitted, see [record](research/local-module-replace-rule-admission-2026-12-06.md) |
 
 ## Admission Evidence
 

@@ -391,9 +391,9 @@ func errorFirst(
 			// A new error replaces the Read error before any check.
 			return nil
 		}
-		data := mentions(info, statement, count) || mentions(info, statement, buffer)
+		data := readerMentions(info, statement, count) || readerMentions(info, statement, buffer)
 		conditional, ok := statement.(*ast.IfStmt)
-		if !ok || conditional.Init != nil || !mentions(info, conditional.Cond, failure) {
+		if !ok || conditional.Init != nil || !readerMentions(info, conditional.Cond, failure) {
 			if data {
 				return nil
 			}
@@ -404,10 +404,10 @@ func errorFirst(
 			// bytes that came with it is a decision, not a lost tail.
 			continue
 		}
-		if mentions(info, conditional.Cond, count) ||
-			mentions(info, conditional.Cond, buffer) ||
-			mentions(info, conditional.Body, count) ||
-			mentions(info, conditional.Body, buffer) ||
+		if readerMentions(info, conditional.Cond, count) ||
+			readerMentions(info, conditional.Cond, buffer) ||
+			readerMentions(info, conditional.Body, count) ||
+			readerMentions(info, conditional.Body, buffer) ||
 			!leavesFunctionOrIteration(conditional.Body) {
 			return nil
 		}
@@ -535,7 +535,7 @@ func leavesFunctionOrIteration(block *ast.BlockStmt) bool {
 	return false
 }
 
-func mentions(info *types.Info, node ast.Node, object types.Object) bool {
+func readerMentions(info *types.Info, node ast.Node, object types.Object) bool {
 	found := false
 	ast.Inspect(
 		node,

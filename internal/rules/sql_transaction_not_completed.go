@@ -35,12 +35,13 @@ func (sqlTransactionNotCompletedRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
-			"The contract recognizes calls to a function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx, error), and database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx calls, in assignments or one-spec initialized local var declarations followed immediately by an err != nil guard whose body returns; declarations containing multiple specifications and parallel multi-expression declarations remain conservative.",
+			"The contract recognizes calls to a function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx, error), database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx calls, in assignments or one-spec initialized local var declarations followed immediately by an err != nil guard whose body returns; declarations containing multiple specifications and parallel multi-expression declarations remain conservative.",
 			"A statically resolved helper in a selected local-source module that provably borrows the transaction leaves the obligation open; guaranteed Commit, Rollback, or transfer must cover every normally returning helper path.",
 			"An exact returned-alias contract preserves the obligation when the result is assigned back to the same transaction variable; new alias bindings remain outside the tracked ownership identity.",
 			"Dynamic calls, interface dispatch, recursion, wrapper finalizers, and helpers outside selected modules retain the conservative ownership-transfer behavior when no summary is available.",
 			"pgx.BeginFunc and pgx.BeginTxFunc manage completion inside the callback and are not candidates. A function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx, error) is assumed to start a transaction the caller owns; getters such as Tx, Current or TxFromContext are not candidates, and wrappers named otherwise, such as StartTx or NewTx, are missed. A transaction stored in a field transfers ownership and is not followed further.",
 			"database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx, including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are not followed.",
+			"Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for network-call-in-transaction, are left alone on purpose: they are completed and handed on through the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does not follow.",
 			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -167,7 +168,11 @@ func sqlBeginAcquisition(
 		errorIdentifier == nil ||
 		errorIdentifier.Name == "_" ||
 		call == nil ||
-		!databaseBeginCall(info, call, info.TypeOf(transaction)) {
+		!databaseBeginCall(info, call, info.TypeOf(transaction)) ||
+		// An sqlx transaction is completed and handed on through its
+		// embedded *sql.Tx, tx.Tx, or through Unsafe, which the lifecycle
+		// rules do not follow, so they leave it alone.
+		namedReceiver(info.TypeOf(transaction), sqlxPackagePath, "Tx") {
 		return nil, nil, nil, false
 	}
 	transactionObject := info.ObjectOf(transaction)
