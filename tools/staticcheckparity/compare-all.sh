@@ -5,14 +5,16 @@
 #
 #	tools/staticcheckparity/compare-all.sh MONO_ROOT GOLIB_ROOT [OUT_DIR]
 #
-# MONO_ROOT is a mono checkout; its apps/* modules are compared. GOLIB_ROOT
-# holds the go-* repositories; each go-*/go.mod and go-*/*/go.mod module is
-# compared. Both checkouts are only read. OUT_DIR, a new temporary
+# MONO_ROOT is a mono checkout; every module it tracks in Git is compared.
+# GOLIB_ROOT holds the go-* repositories; every go.mod at any depth below a
+# go-* directory is compared, except under testdata, vendor and dot
+# directories. Both checkouts are only read. OUT_DIR, a new temporary
 # directory by default, receives one report per module and summary.txt,
 # whose last line totals the run.
 #
 # Exit status: 0 every module matches; 1 a module differs or failed to
-# run; 2 a tool could not be built; 64 usage error.
+# run, or no module was found; 2 a tool could not be built; 64 usage error,
+# including a root that does not exist.
 
 set -eu
 
@@ -20,8 +22,11 @@ if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
 	printf 'usage: %s MONO_ROOT GOLIB_ROOT [OUT_DIR]\n' "$0" >&2
 	exit 64
 fi
-mono=$(CDPATH='' cd "$1" && pwd)
-golib=$(CDPATH='' cd "$2" && pwd)
+if ! mono=$(CDPATH='' cd "$1" 2>/dev/null && pwd) ||
+	! golib=$(CDPATH='' cd "$2" 2>/dev/null && pwd); then
+	printf 'staticcheckparity: %s or %s is not a directory\n' "$1" "$2" >&2
+	exit 64
+fi
 out=${3:-$(mktemp -d "${TMPDIR:-/tmp}/staticcheckparity-all.XXXXXX")}
 mkdir -p "$out"
 out=$(CDPATH='' cd "$out" && pwd)
@@ -29,6 +34,25 @@ tool=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 root=$(CDPATH='' cd "$tool/../.." && pwd)
 bin="$out/bin"
 mkdir -p "$bin"
+
+modules="$out/modules.txt"
+{
+	git -C "$mono" ls-files -- 'go.mod' '*/go.mod' 2>/dev/null |
+		grep -v -e '/testdata/' -e '^testdata/' -e '/vendor/' |
+		while IFS= read -r module; do
+			dirname "$mono/$module"
+		done
+	find "$golib"/go-* -name go.mod 2>/dev/null -not -path '*/testdata/*' \
+		-not -path '*/vendor/*' -not -path '*/.*' |
+		while IFS= read -r module; do
+			dirname "$module"
+		done
+} | sort > "$modules"
+if [ ! -s "$modules" ]; then
+	printf 'staticcheckparity: no modules found under %s or %s\n' \
+		"$mono" "$golib" >&2
+	exit 1
+fi
 
 version=$(sed -n 's/^const StaticcheckVersion = "\(.*\)"$/\1/p' "$tool/main.go")
 if ! (cd "$root" && go build -o "$bin/glippy" ./cmd/glippy) ||
@@ -38,16 +62,6 @@ if ! (cd "$root" && go build -o "$bin/glippy" ./cmd/glippy) ||
 	printf 'staticcheckparity: building the tools failed\n' >&2
 	exit 2
 fi
-
-modules="$out/modules.txt"
-{
-	for module in "$mono"/apps/*/go.mod; do
-		[ -f "$module" ] && dirname "$module"
-	done
-	for module in "$golib"/go-*/go.mod "$golib"/go-*/*/go.mod; do
-		[ -f "$module" ] && dirname "$module"
-	done
-} > "$modules"
 
 summary="$out/summary.txt"
 : > "$summary"
