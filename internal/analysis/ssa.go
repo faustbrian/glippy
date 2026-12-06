@@ -317,11 +317,11 @@ func runSSAProgramPackage(
 				return nil, err
 			}
 		}
-		for _, sourceFunction := range functionBodies(file.syntax) {
+		for _, syntax := range ssaSourceFunctions(file.syntax, functionMap) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			function := functionMap[sourceFunction.function]
+			function := functionMap[syntax]
 			if function == nil {
 				return nil, fmt.Errorf(
 					"package %q source function has no SSA function",
@@ -333,8 +333,7 @@ func runSSAProgramPackage(
 					!active.metadata.RunOnGenerated {
 					continue
 				}
-				if err := runRule(active, function, sourceFunction.function);
-					err != nil {
+				if err := runRule(active, function, syntax); err != nil {
 					return nil, err
 				}
 			}
@@ -473,6 +472,32 @@ func validateSharedFileSet(packages_ []*packages.Package) error {
 		}
 	}
 	return nil
+}
+
+// ssaSourceFunctions returns, in source order, the file's function
+// declarations and literals with bodies, and the range-over-func loops whose
+// bodies SSA builds as synthetic yield functions.
+func ssaSourceFunctions(file *ast.File, functions map[ast.Node]*ssa.Function) []ast.Node {
+	result := make([]ast.Node, 0)
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncDecl:
+				if node.Body != nil {
+					result = append(result, node)
+				}
+			case *ast.FuncLit:
+				result = append(result, node)
+			case *ast.RangeStmt:
+				if _, yield := functions[node]; yield {
+					result = append(result, node)
+				}
+			}
+			return true
+		},
+	)
+	return result
 }
 
 func sourceSSAFunctions(

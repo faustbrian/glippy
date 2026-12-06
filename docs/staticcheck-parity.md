@@ -230,7 +230,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 | Check | Staticcheck | Glippy | Status | Note |
 | --- | --- | --- | --- | --- |
-| ST1000 | Incorrect or missing package comment |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
+| ST1000 | Incorrect or missing package comment | `package-comment` | partial | Generated files are never reported, for a missing or a malformed comment, though a package comment in one still counts for the package. |
 | ST1001 | Dot imports are discouraged | `dot-import` | covered |  |
 | ST1003 | Poorly chosen identifier | `identifier-naming` | covered |  |
 | ST1005 | Incorrectly formatted error string |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
@@ -243,7 +243,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | ST1016 | Use consistent method receiver names | `inconsistent-receiver-name` | covered |  |
 | ST1017 | Don't use Yoda conditions | `yoda-condition` | covered |  |
 | ST1018 | Avoid zero-width and control characters in string literals | `invisible-character-literal` | covered |  |
-| ST1019 | Importing the same package multiple times |  | out of scope | Importing one package under two names is a style choice the compiler accepts; DEVELOP-6521 left it out. |
+| ST1019 | Importing the same package multiple times | `duplicate-import` | covered |  |
 | ST1020 | The documentation of an exported function should start with the function's name | `exported-api-documentation` | partial | Needs require-documentation disabled, accepts punctuation or a line break after the name where Staticcheck requires a space, and lets a grouped declaration comment count for the whole group. |
 | ST1021 | The documentation of an exported type should start with type's name | `exported-api-documentation` | partial | Needs require-documentation disabled, accepts punctuation or a line break after the name where Staticcheck requires a space, and lets a grouped declaration comment count for the whole group. |
 | ST1022 | The documentation of an exported variable or constant should start with variable's name | `exported-api-documentation` | partial | Needs require-documentation disabled, accepts punctuation or a line break after the name where Staticcheck requires a space, and lets a grouped declaration comment count for the whole group. |
@@ -274,4 +274,4 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 ## Summary
 
-Of 161 checks, 108 are covered, 32 partially covered, 0 gaps and 21 out of scope.
+Of 161 checks, 109 are covered, 33 partially covered, 0 gaps and 19 out of scope.

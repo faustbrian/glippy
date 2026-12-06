@@ -113,6 +113,12 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 				Transitive: true,
 			},
 		},
+		RequiredModules: []policy.RequiredModulePolicy{
+			{
+				Module: "github.com/faustbrian/go-telemetry",
+				Reason: "shared observability",
+			},
+		},
 		PackageLayouts: []policy.PackageLayoutPolicy{
 			{
 				Pattern: "example.com/service/{package}",
