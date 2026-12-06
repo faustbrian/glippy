@@ -1,0 +1,193 @@
+package rulecatalog_test
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+const persistedIotaEnumModel = `package model
+
+type Status int
+
+const (
+	Pending Status = iota
+	Shipped
+)
+
+type Explicit int
+
+const (
+	First Explicit = 1
+	Second Explicit = 2
+)
+`
+
+const persistedIotaEnumInput = `package sample
+
+import (
+	"database/sql/driver"
+
+	"example.com/persisted/model"
+)
+
+type Priority uint8
+
+const (
+	_ Priority = iota
+	Low
+	High
+)
+
+type Kind int
+
+const (
+	Small Kind = iota + 1
+	Large
+)
+
+type Named int
+
+const (
+	Alpha Named = iota
+	Beta
+)
+
+func (Named) MarshalText() ([]byte, error) { return nil, nil }
+
+type Stored int
+
+const (
+	On Stored = iota
+	Off
+)
+
+func (Stored) Value() (driver.Value, error) { return nil, nil }
+
+type Single int
+
+const Only Single = iota
+
+type Word string
+
+const (
+	Yes Word = "yes"
+	No Word = "no"
+)
+
+type Order struct {
+	Status model.Status ` +
+	"`json:\"status\"`" +
+	`
+	State model.Status ` +
+	"`db:\"state\"`" +
+	`
+	Priority *Priority ` +
+	"`json:\"priority,omitempty\"`" +
+	`
+	Kinds []Kind ` +
+	"`xml:\"kind,attr\"`" +
+	`
+	ByName map[string]Kind ` +
+	"`yaml:\"by_name\"`" +
+	`
+	Label Named ` +
+	"`json:\"label\"`" +
+	`
+	Column Named ` +
+	"`db:\"column\"`" +
+	`
+	Flag Stored ` +
+	"`db:\"flag\"`" +
+	`
+	Explicit model.Explicit ` +
+	"`json:\"explicit\"`" +
+	`
+	Hidden Kind ` +
+	"`json:\"-\"`" +
+	`
+	Dash Kind ` +
+	"`json:\"-,\"`" +
+	`
+	Untagged Kind
+	Other Kind ` +
+	"`validate:\"required\"`" +
+	`
+	One Single ` +
+	"`json:\"one\"`" +
+	`
+	Answer Word ` +
+	"`json:\"answer\"`" +
+	`
+	Keys map[Kind]string ` +
+	"`json:\"keys\"`" +
+	`
+	Quoted Kind "json:\"quoted\""
+}
+`
+
+func TestPersistedIotaEnumReportsEncodedIotaEnums(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/persisted\n\ngo 1.25.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "model", "model.go"), persistedIotaEnumModel)
+	writeFixture(t, filepath.Join(root, "sample.go"), persistedIotaEnumInput)
+	writeFixture(
+		t,
+		filepath.Join(root, "sample_test.go"),
+		"package sample\n\ntype fake struct {\n\tKind Kind `json:\"kind\"`\n}\n",
+	)
+	result := runRulesInDirectory(t, root, "persisted-iota-enum")
+	want := []struct {
+		field, key, type_, first string
+	}{
+		{"Status", "json", "Status", "Pending"},
+		{"State", "db", "Status", "Pending"},
+		{"Priority", "json", "Priority", "Low"},
+		{"Kinds", "xml", "Kind", "Small"},
+		{"ByName", "yaml", "Kind", "Small"},
+		{"Column", "db", "Named", "Alpha"},
+		{"Dash", "json", "Kind", "Small"},
+		{"Quoted", "json", "Kind", "Small"},
+	}
+	diagnostics := make([]rules.Diagnostic, 0)
+	var source string
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 && filepath.Base(file.Path) != "sample.go" {
+			t.Fatalf("%s diagnostics = %#v", file.Path, file.Diagnostics)
+		}
+		if filepath.Base(file.Path) == "sample.go" {
+			diagnostics = file.Diagnostics
+			source = persistedIotaEnumInput
+		}
+	}
+	if len(diagnostics) != len(want) {
+		t.Fatalf("persisted-iota-enum diagnostics = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		reported := source[diagnostic.Range.Start:diagnostic.Range.End]
+		message := "field " +
+			want[index].field +
+			" is encoded under its " +
+			want[index].key +
+			" tag as a number, but " +
+			want[index].type_ +
+			" numbers its constants with iota from " +
+			want[index].first +
+			", so inserting or reordering a constant changes values already stored"
+		if diagnostic.RuleID != "persisted-iota-enum" ||
+			diagnostic.MessageKey != "persisted-iota-enum" ||
+			reported != want[index].field ||
+			diagnostic.Message != message ||
+			!strings.Contains(diagnostic.Help, "explicit value") {
+			t.Fatalf("diagnostic[%d] = %#v covering %q", index, diagnostic, reported)
+		}
+	}
+}

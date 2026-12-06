@@ -56,6 +56,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDiscardedPureResultRule(),
 		rules.NewDuplicateBuildConstraintRule(),
 		rules.NewDuplicatedSentinelErrorRule(),
+		rules.NewPersistedIotaEnumRule(),
+		rules.NewMapOrderOutputRule(),
 		rules.NewEmptyBranchRule(),
 		rules.NewEmptyDeprecationNoticeRule(),
 		rules.NewElaborateSleepRule(),

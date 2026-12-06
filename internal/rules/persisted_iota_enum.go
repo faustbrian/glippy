@@ -1,0 +1,318 @@
+package rules
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"reflect"
+	"strconv"
+	"strings"
+)
+
+type persistedIotaEnumRule struct{}
+
+// NewPersistedIotaEnumRule constructs the rule for struct fields encoded
+// under an encoding tag whose type numbers its constants with iota.
+func NewPersistedIotaEnumRule() Rule {
+	return persistedIotaEnumRule{}
+}
+
+// encodingTagMethods maps each struct tag key whose encoder writes an
+// integer enum as its number to the methods that make the encoder write the
+// type some other way.
+var encodingTagMethods = map[string][]string{
+	"json": {"MarshalJSON", "MarshalText"},
+	"xml": {"MarshalXML", "MarshalXMLAttr", "MarshalText"},
+	"yaml": {"MarshalYAML", "MarshalText"},
+	"toml": {"MarshalTOML", "MarshalText"},
+	"db": {"Value"},
+	"bson": {"MarshalBSONValue"},
+	"msgpack": {"MarshalMsgpack", "EncodeMsgpack"},
+}
+
+// encodingTagKeys lists the keys of encodingTagMethods in a fixed order.
+var encodingTagKeys = []string{"json", "xml", "yaml", "toml", "db", "bson", "msgpack"}
+
+func (persistedIotaEnumRule) Metadata() Metadata {
+	return Metadata{
+		ID: "persisted-iota-enum",
+		Summary: "detects struct fields encoded under a json, db or similar tag whose integer enum type numbers its constants with iota",
+		Documentation: "A struct field with a json, xml, yaml, toml, db, bson or msgpack tag is written out as its number when its type is a defined integer type. When that type's constants are numbered with iota, inserting a constant anywhere but at the end, or reordering them, renumbers every later constant: rows, messages and cached payloads written before the change silently change meaning, and nothing fails to compile. Give each constant an explicit value, or make the type encode by name with MarshalText (or Value for database/sql) so stored values do not depend on declaration order.",
+		DefaultSeverity: SeverityWarn,
+		Presets: []Preset{PresetRestriction},
+		MinimumGoVersion: "1.25",
+		Requirement: RequireTypes,
+		RequiresDependencySyntax: true,
+		Categories: []Category{CategoryCorrectness, CategoryMaintainability},
+		KnownLimitations: []string{
+			"Only struct tags count as evidence that a value is stored or sent: values passed to database/sql, encoders or caches directly, and untagged fields of encoded structs, are not seen.",
+			"The field's type counts after removing pointers, slices, arrays and map values; map keys and types nested inside other named types are not followed.",
+			"The enum type must be declared in the field's own module, and its declaring package must be in the load with its syntax; enums from other modules are not checked.",
+			"A type is an iota enum when at least two of its constants are declared in its own package and at least one takes its value from an expression that uses iota, including implicit repetition of such a specification.",
+			"A type with a method that changes how the tag's encoder writes it, such as MarshalJSON or MarshalText for json, or Value for db, is not reported for that tag. The methods are matched by name, on the type or its pointer.",
+			"A tag whose value for the key is exactly \"-\" excludes the field from that encoder and is not reported; \"-,\" names the field \"-\" and is reported. Test files are not checked.",
+			"No fix is offered: whether to freeze the current numbers or switch to names depends on what is already stored.",
+		},
+		Examples: []Example{
+			{
+				Title: "Freeze the stored numbers",
+				Incorrect: "type Status int\n\nconst (\n\tPending Status = iota\n\tShipped\n)\n\ntype Order struct {\n\tStatus Status `json:\"status\"`\n}",
+				Correct: "type Status int\n\nconst (\n\tPending Status = 0\n\tShipped Status = 1\n)\n\ntype Order struct {\n\tStatus Status `json:\"status\"`\n}",
+			},
+		},
+	}
+}
+
+func (persistedIotaEnumRule) RunPackage(ctx *PackageContext) ([]PackageFinding, error) {
+	if ctx == nil || ctx.Info() == nil || ctx.Package() == nil {
+		return nil, fmt.Errorf("persisted-iota-enum requires type information")
+	}
+	module := packageModulePath(ctx)
+	if module == "" {
+		return []PackageFinding{}, nil
+	}
+	finder := iotaEnumFinder{
+		ctx: ctx,
+		module: module,
+		modules: make(map[string]string),
+		enums: make(map[*types.TypeName]*types.Const),
+	}
+	views, _ := ctx.ProgramPackages()
+	for _, view := range views {
+		finder.modules[view.PackageID()] = view.ModulePath()
+	}
+	findings := make([]PackageFinding, 0)
+	for _, file := range ctx.Files() {
+		if !file.Target() ||
+			file.Syntax() == nil ||
+			file.Source() == nil ||
+			strings.HasSuffix(file.Source().Path(), "_test.go") {
+			continue
+		}
+		var failure error
+		ast.Inspect(
+			file.Syntax(),
+			func(node ast.Node) bool {
+				structure, ok := node.(*ast.StructType)
+				if !ok || failure != nil {
+					return failure == nil
+				}
+				for _, field := range structure.Fields.List {
+					finding, found, err := finder.check(file, field)
+					if err != nil {
+						failure = err
+						return false
+					}
+					if found {
+						findings = append(findings, finding)
+					}
+				}
+				return true
+			},
+		)
+		if failure != nil {
+			return nil, failure
+		}
+	}
+	return findings, nil
+}
+
+type iotaEnumFinder struct {
+	ctx *PackageContext
+	module string
+	// modules maps each loaded package ID to its module path, which
+	// dependency views do not record.
+	modules map[string]string
+	// enums maps each checked type to its first iota constant, or nil when
+	// the type is not an iota enum.
+	enums map[*types.TypeName]*types.Const
+}
+
+// check reports a field whose tag encodes an iota enum by its number.
+func (f *iotaEnumFinder) check(file PackageFile, field *ast.Field) (PackageFinding, bool, error) {
+	if field.Tag == nil {
+		return PackageFinding{}, false, nil
+	}
+	tag, err := strconv.Unquote(field.Tag.Value)
+	if err != nil {
+		return PackageFinding{}, false, nil
+	}
+	named := encodedNamedType(f.ctx.Info().TypeOf(field.Type))
+	if named == nil {
+		return PackageFinding{}, false, nil
+	}
+	constant := f.iotaConstant(named.Obj())
+	if constant == nil {
+		return PackageFinding{}, false, nil
+	}
+	for _, key := range encodingTagKeys {
+		value, present := reflect.StructTag(tag).Lookup(key)
+		// Only the exact value "-" omits a field; "-," names it "-".
+		if !present || value == "-" || hasAnyMethod(named, encodingTagMethods[key]) {
+			continue
+		}
+		var anchor ast.Node = field.Type
+		label := "embedded field"
+		if len(field.Names) > 0 {
+			anchor = field.Names[0]
+			label = "field " + field.Names[0].Name
+		}
+		range_, err := file.Range(anchor)
+		if err != nil {
+			return PackageFinding{}, false, err
+		}
+		return PackageFinding{
+			File: file,
+			Finding: Finding{
+				MessageKey: "persisted-iota-enum",
+				Message: fmt.Sprintf(
+					"%s is encoded under its %s tag as a number, but %s numbers its constants with iota from %s, so inserting or reordering a constant changes values already stored",
+					label,
+					key,
+					named.Obj().Name(),
+					constant.Name(),
+				),
+				Range: range_,
+				Help: "give each constant an explicit value, or encode the type by name with MarshalText",
+			},
+		}, true, nil
+	}
+	return PackageFinding{}, false, nil
+}
+
+// encodedNamedType returns the defined integer type a field encodes, looking
+// through pointers, slices, arrays and map values.
+func encodedNamedType(type_ types.Type) *types.Named {
+	for {
+		switch current := types.Unalias(type_).(type) {
+		case *types.Pointer:
+			type_ = current.Elem()
+		case *types.Slice:
+			type_ = current.Elem()
+		case *types.Array:
+			type_ = current.Elem()
+		case *types.Map:
+			type_ = current.Elem()
+		case *types.Named:
+			basic, ok := current.Underlying().(*types.Basic)
+			if !ok ||
+				basic.Info() & types.IsInteger == 0 ||
+				current.TypeParams().Len() > 0 ||
+				current.Obj().Pkg() == nil {
+				return nil
+			}
+			return current
+		default:
+			return nil
+		}
+	}
+}
+
+// hasAnyMethod reports whether the type or a pointer to it has one of the
+// named methods.
+func hasAnyMethod(named *types.Named, names []string) bool {
+	methods := types.NewMethodSet(types.NewPointer(named))
+	for _, name := range names {
+		if methods.Lookup(named.Obj().Pkg(), name) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// iotaConstant returns the first constant of the type whose value uses iota
+// when the type is an iota enum of the field's module, or nil.
+func (f *iotaEnumFinder) iotaConstant(object *types.TypeName) *types.Const {
+	if constant, found := f.enums[object]; found {
+		return constant
+	}
+	var constant *types.Const
+	if info, files, ok := f.declaringPackage(object.Pkg()); ok {
+		constant = firstIotaConstant(info, files, object.Type())
+	}
+	f.enums[object] = constant
+	return constant
+}
+
+// declaringPackage returns the syntax of the package that declares a type,
+// when it is the current package or a dependency in the same module.
+func (f *iotaEnumFinder) declaringPackage(
+	package_ *types.Package,
+) (*types.Info, []*ast.File, bool) {
+	if package_ == f.ctx.Package() {
+		files := make([]*ast.File, 0)
+		for _, file := range f.ctx.Files() {
+			files = append(files, file.Syntax())
+		}
+		return f.ctx.Info(), files, true
+	}
+	for _, dependency := range f.ctx.Dependencies() {
+		if dependency.Package() != package_ ||
+			f.modules[dependency.PackageID()] != f.module {
+			continue
+		}
+		files := make([]*ast.File, 0)
+		for _, file := range dependency.Files() {
+			files = append(files, file.Syntax())
+		}
+		return dependency.Info(), files, true
+	}
+	return nil, nil, false
+}
+
+// firstIotaConstant returns the first constant of the type that takes its
+// value from an expression using iota, when the package declares at least
+// two constants of the type, or nil.
+func firstIotaConstant(info *types.Info, files []*ast.File, type_ types.Type) *types.Const {
+	var first *types.Const
+	count := 0
+	for _, file := range files {
+		for _, declaration := range file.Decls {
+			general, ok := declaration.(*ast.GenDecl)
+			if !ok || general.Tok != token.CONST {
+				continue
+			}
+			var values []ast.Expr
+			for _, spec := range general.Specs {
+				valueSpec := spec.(*ast.ValueSpec)
+				if len(valueSpec.Values) > 0 {
+					values = valueSpec.Values
+				}
+				usesIota := expressionsUseIota(info, values)
+				for _, name := range valueSpec.Names {
+					constant, ok := info.Defs[name].(*types.Const)
+					if !ok || !types.Identical(constant.Type(), type_) {
+						continue
+					}
+					count++
+					if usesIota && (first == nil || first.Name() == "_") {
+						first = constant
+					}
+				}
+			}
+		}
+	}
+	if count < 2 {
+		return nil
+	}
+	return first
+}
+
+func expressionsUseIota(info *types.Info, expressions []ast.Expr) bool {
+	iota := types.Universe.Lookup("iota")
+	found := false
+	for _, expression := range expressions {
+		ast.Inspect(
+			expression,
+			func(node ast.Node) bool {
+				identifier, ok := node.(*ast.Ident)
+				if ok && info.Uses[identifier] == iota {
+					found = true
+				}
+				return !found
+			},
+		)
+	}
+	return found
+}
