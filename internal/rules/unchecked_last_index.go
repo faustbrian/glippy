@@ -727,7 +727,11 @@ func producerChecked(
 
 // assignedBetweenFacts reports whether variable is assigned between two
 // positions, in either order.
-func assignedBetweenFacts(facts *functionFacts, variable types.Object, first, second token.Pos) bool {
+func assignedBetweenFacts(
+	facts *functionFacts,
+	variable types.Object,
+	first, second token.Pos,
+) bool {
 	if first > second {
 		first, second = second, first
 	}

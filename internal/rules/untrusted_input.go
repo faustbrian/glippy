@@ -33,8 +33,15 @@ type taintPolicy struct {
 	// checks returns the arguments of call that the call checks, or nil.
 	checks func(t *untrustedInput, call *ast.CallExpr, function *types.Func) []ast.Expr
 	// checked returns further variables the function checks in its own
-	// way; they and the variables they are assigned from count as checked.
-	checked func(info *types.Info, body *ast.BlockStmt) []types.Object
+	// way, typically in a condition found with inCondition; they and the
+	// variables they are assigned from count as checked.
+	checked func(t *untrustedInput) []types.Object
+	// endsValue reports whether an expression's value carries no taint
+	// under this policy, whatever its operands carry.
+	endsValue func(t *untrustedInput, expression ast.Expr) bool
+	// trusted reports whether a selector on a request carries no taint
+	// under this policy, as the Host header does for a redirect.
+	trusted func(t *untrustedInput, selector *ast.SelectorExpr) bool
 	// endsAt reports whether a use of a variable with a single assignment,
 	// whose value is given, carries no taint at that use.
 	endsAt func(t *untrustedInput, use *ast.Ident, value ast.Expr) bool
@@ -421,7 +428,7 @@ func (t *untrustedInput) collectChecks() {
 		},
 	)
 	if t.policy.checked != nil {
-		for _, object := range t.policy.checked(t.info, t.body) {
+		for _, object := range t.policy.checked(t) {
 			t.validated[object] = true
 		}
 	}
@@ -507,6 +514,9 @@ func (t *untrustedInput) kind(expression ast.Expr) taintKind {
 	defer delete(t.evaluating, expression)
 	if basic, ok := typeUnderlyingBasic(t.info.TypeOf(expression));
 		ok && basic.Info() & (types.IsNumeric | types.IsBoolean) != 0 {
+		return 0
+	}
+	if t.policy.endsValue != nil && t.policy.endsValue(t, expression) {
 		return 0
 	}
 	switch current := expression.(type) {
@@ -678,6 +688,9 @@ func typeUnderlyingBasic(type_ types.Type) (*types.Basic, bool) {
 
 func (t *untrustedInput) selectorKind(selector *ast.SelectorExpr) taintKind {
 	info := t.info
+	if t.policy.trusted != nil && t.policy.trusted(t, selector) {
+		return 0
+	}
 	if isArchiveEntryName(info, selector) {
 		if t.fieldChecked(selector) {
 			return 0

@@ -20,6 +20,7 @@ rule deferred-lock: warn (profile default)
 rule deferred-time-since: warn (profile default)
 rule duplicate-condition: warn (profile default)
 rule errors-as-target: warn (profile default)
+rule exec-cmd-reused: warn (profile default)
 rule exec-pipe-run: warn (profile default)
 rule failed-type-assertion-value: warn (profile default)
 rule finalizer-captures-object: warn (profile default)
@@ -79,8 +80,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/68
-type errors: enabled rules eligible=5/68
+generated files: readable; writes refused; enabled rules eligible=0/69
+type errors: enabled rules eligible=5/69
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -116,6 +117,7 @@ rule deferred-time-since: warn (profile recommended)
 rule duplicate-condition: warn (profile recommended)
 rule errors-as-target: warn (profile recommended)
 rule errors-is-arguments: warn (profile recommended)
+rule exec-cmd-reused: warn (profile recommended)
 rule exec-pipe-run: warn (profile recommended)
 rule failed-type-assertion-value: warn (profile recommended)
 rule finalizer-captures-object: warn (profile recommended)
@@ -190,8 +192,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/87
-type errors: enabled rules eligible=5/87
+generated files: readable; writes refused; enabled rules eligible=0/88
+type errors: enabled rules eligible=5/88
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -269,11 +271,13 @@ rule escaped-regexp-literal: warn (profile strict)
 rule excessive-nesting: warn (profile strict)
   option maximum=5
   option include-tests=false
+rule exec-cmd-reused: warn (profile strict)
 rule exec-command-shell-string: warn (profile strict)
 rule exec-pipe-run: warn (profile strict)
 rule exit-after-defer: warn (profile strict)
 rule failed-type-assertion-value: warn (profile strict)
 rule finalizer-captures-object: warn (profile strict)
+rule fixed-aead-nonce: warn (profile strict)
 rule for-true-loop: warn (profile strict)
 rule goroutine-test-termination: warn (profile strict)
 rule http-canonical-header-key: warn (profile strict)
@@ -285,6 +289,7 @@ rule http-response-status-not-checked: warn (profile strict)
 rule http-server-timeout: warn (profile strict)
 rule http-status-literal: warn (profile strict)
   option allowed-codes=["200", "400", "404", "500"]
+rule idempotency-key-per-attempt: warn (profile strict)
 rule identical-branches: warn (profile strict)
 rule identical-operands: warn (profile strict)
 rule if-return-condition: warn (profile strict)
@@ -360,6 +365,7 @@ rule non-strict-sort-comparator: warn (profile strict)
 rule numcpu-parallelism: warn (profile strict)
 rule obsolete-timer-drain: warn (profile strict)
 rule once-cached-context-error: warn (profile strict)
+rule open-redirect: warn (profile strict)
 rule overlapping-encoder-slices: warn (profile strict)
 rule oversized-shift: warn (profile strict)
 rule overwritten-error: warn (profile strict)
@@ -429,6 +435,7 @@ rule time-duration-unit: warn (profile strict)
 rule time-layout: warn (profile strict)
 rule timer-channel-len: warn (profile strict)
 rule timer-reset-result: warn (profile strict)
+rule timing-unsafe-mac-compare: warn (profile strict)
 rule tls-insecure-skip-verify: warn (profile strict)
 rule too-many-lines: warn (profile strict)
   option maximum=100
@@ -470,8 +477,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/244
-type errors: enabled rules eligible=5/244
+generated files: readable; writes refused; enabled rules eligible=5/249
+type errors: enabled rules eligible=5/249
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -556,11 +563,13 @@ rule escaped-regexp-literal: warn (profile pedantic)
 rule excessive-nesting: warn (profile pedantic)
   option maximum=5
   option include-tests=false
+rule exec-cmd-reused: warn (profile pedantic)
 rule exec-command-shell-string: warn (profile pedantic)
 rule exec-pipe-run: warn (profile pedantic)
 rule exit-after-defer: warn (profile pedantic)
 rule failed-type-assertion-value: warn (profile pedantic)
 rule finalizer-captures-object: warn (profile pedantic)
+rule fixed-aead-nonce: warn (profile pedantic)
 rule for-true-loop: warn (profile pedantic)
 rule goroutine-test-termination: warn (profile pedantic)
 rule http-canonical-header-key: warn (profile pedantic)
@@ -572,6 +581,7 @@ rule http-response-status-not-checked: warn (profile pedantic)
 rule http-server-timeout: warn (profile pedantic)
 rule http-status-literal: warn (profile pedantic)
   option allowed-codes=["200", "400", "404", "500"]
+rule idempotency-key-per-attempt: warn (profile pedantic)
 rule identical-branches: warn (profile pedantic)
 rule identical-operands: warn (profile pedantic)
 rule if-as-logical-operator: warn (profile pedantic)
@@ -653,6 +663,7 @@ rule non-strict-sort-comparator: warn (profile pedantic)
 rule numcpu-parallelism: warn (profile pedantic)
 rule obsolete-timer-drain: warn (profile pedantic)
 rule once-cached-context-error: warn (profile pedantic)
+rule open-redirect: warn (profile pedantic)
 rule overlapping-encoder-slices: warn (profile pedantic)
 rule oversized-shift: warn (profile pedantic)
 rule overwritten-error: warn (profile pedantic)
@@ -734,6 +745,7 @@ rule time-since: warn (profile pedantic)
 rule time-until: warn (profile pedantic)
 rule timer-channel-len: warn (profile pedantic)
 rule timer-reset-result: warn (profile pedantic)
+rule timing-unsafe-mac-compare: warn (profile pedantic)
 rule tls-insecure-skip-verify: warn (profile pedantic)
 rule too-many-lines: warn (profile pedantic)
   option maximum=100
@@ -778,8 +790,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/272
-type errors: enabled rules eligible=5/272
+generated files: readable; writes refused; enabled rules eligible=5/277
+type errors: enabled rules eligible=5/277
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

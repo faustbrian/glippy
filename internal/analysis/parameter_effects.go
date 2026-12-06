@@ -431,6 +431,9 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 						receiverArgument == index {
 						continue
 					}
+					if rules.FormattingBorrow(info, current, index) {
+						continue
+					}
 					if callee == nil {
 						ambiguous = true
 						return false
