@@ -87,6 +87,7 @@ the documented compatibility policy.
 - [duration-unit-suffix](#duration-unit-suffix)
 - [dynamic-regexp](#dynamic-regexp)
 - [elaborate-sleep](#elaborate-sleep)
+- [embed-drops-dotfiles](#embed-drops-dotfiles)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-critical-section](#empty-critical-section)
@@ -105,6 +106,8 @@ the documented compatibility policy.
 - [excessive-nesting](#excessive-nesting)
 - [exec-cmd-reused](#exec-cmd-reused)
 - [exec-command-shell-string](#exec-command-shell-string)
+- [exec-env-replaced](#exec-env-replaced)
+- [exec-output-after-redirect](#exec-output-after-redirect)
 - [exec-pipe-run](#exec-pipe-run)
 - [exec-start-not-waited](#exec-start-not-waited)
 - [exit-after-defer](#exit-after-defer)
@@ -181,12 +184,14 @@ the documented compatibility policy.
 - [lifecycle/transaction-rollback](#lifecycletransaction-rollback)
 - [lifecycle/unbounded-goroutine-fanout](#lifecycleunbounded-goroutine-fanout)
 - [literal-division-truncates-to-zero](#literal-division-truncates-to-zero)
+- [local-module-replace](#local-module-replace)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [lock-order-inversion](#lock-order-inversion)
 - [log-and-return-error](#log-and-return-error)
 - [loop-capture](#loop-capture)
 - [loop-condition-unchanged](#loop-condition-unchanged)
+- [loopback-listen-address](#loopback-listen-address)
 - [lost-map-value-update](#lost-map-value-update)
 - [manual-append-loop](#manual-append-loop)
 - [manual-bit-length](#manual-bit-length)
@@ -206,6 +211,7 @@ the documented compatibility policy.
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
+- [missing-root-cas](#missing-root-cas)
 - [missing-sum-type-case](#missing-sum-type-case)
 - [missing-tzdata](#missing-tzdata)
 - [mixed-atomic-access](#mixed-atomic-access)
@@ -285,6 +291,7 @@ the documented compatibility policy.
 - [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
+- [relative-path-in-service](#relative-path-in-service)
 - [request-context-in-goroutine](#request-context-in-goroutine)
 - [request-template-conversion](#request-template-conversion)
 - [resilience/idempotent-consumer](#resilienceidempotent-consumer)
@@ -5078,6 +5085,63 @@ case <-time.After(backoff):
 time.Sleep(backoff)
 ```
 
+## embed-drops-dotfiles
+
+detects //go:embed directory patterns that leave out files whose names begin with . or _
+
+A //go:embed pattern that names a directory, directly or through a glob, embeds the files below it
+except those whose names begin with . or _, and the directories that do, unless the pattern starts
+with all:. A .well-known file, a _partial.html template or an _assets directory is then missing from
+the binary, which shows up only when the program asks for it in production. The rule reads the
+package directory the way the go command does and reports a pattern without all: that leaves out
+such a file or directory, other than .gitkeep, .keep, .gitignore and .DS_Store.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The files left out by a pattern are reported even when another pattern for the same variable, such
+  as all:static next to static, embeds them.
+- Some dotfiles are left out on purpose, such as editor or linter configuration inside an assets
+  directory; .gitkeep, .keep, .gitignore and .DS_Store are not reported, and any other one is. This
+  is why the rule is opt-in.
+- Directories that hold another module are not read, as the go command does not embed them.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Embed dotfiles and underscore files too
+
+**Incorrect**
+
+```go
+//go:embed static
+var static embed.FS
+```
+
+**Correct**
+
+```go
+//go:embed all:static
+var static embed.FS
+```
+
 ## embedded-mutex
 
 detects structs that embed a mutex or hold one by pointer
@@ -6102,6 +6166,145 @@ exec.Command("git status")
 
 ```go
 exec.Command("git", "status")
+```
+
+## exec-env-replaced
+
+detects Cmd.Env set to a slice not built from the current environment
+
+A nil Cmd.Env runs the command with the current process's environment, but any other value replaces
+that environment entirely. Setting Env to a new list such as []string{"LANG=C"} drops PATH, HOME,
+TMPDIR, proxy settings and credentials, so programs the command starts in turn are not found and
+configuration silently disappears; the failure typically shows up in a container but not on a
+developer's machine. Building the slice from os.Environ() or Cmd.Environ(), for example with
+append(os.Environ(), "LANG=C"), keeps the inherited variables. This opt-in rule reports Env
+assignments and exec.Cmd literal Env fields whose value is a non-empty slice literal, or an append
+onto a slice literal, nil slice or make call. An empty slice literal is accepted as a deliberate
+empty environment; any other deliberate minimal environment needs a suppression with its reason.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`, `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a slice literal, or an append onto a slice literal, a nil slice or a make call, written
+  directly as the Env value counts; a slice built in a variable, a helper or another package is not
+  followed.
+- An append that spreads another slice with ... counts only when the spread slice is itself a
+  literal, a nil slice or a make call, because spreading os.Environ(), Cmd.Environ() or a helper's
+  result may copy the inherited environment.
+- A literal that copies selected variables, such as "PATH=" + os.Getenv("PATH"), is still reported,
+  because it drops every other variable; suppress it with its reason when the minimal environment is
+  deliberate.
+- Generated files and packages with type errors are excluded.
+
+### Example: Extend the current environment
+
+**Incorrect**
+
+```go
+command := exec.Command("make")
+command.Env = []string{"GOFLAGS=-mod=mod"}
+```
+
+**Correct**
+
+```go
+command := exec.Command("make")
+command.Env = append(os.Environ(), "GOFLAGS=-mod=mod")
+```
+
+## exec-output-after-redirect
+
+detects Cmd.Output or CombinedOutput after Stdout or Stderr was set
+
+Cmd.Output captures standard output itself and returns the error "exec: Stdout already set" without
+starting the command when Cmd.Stdout is not nil. Cmd.CombinedOutput does the same for Cmd.Stdout and
+also returns "exec: Stderr already set" when Cmd.Stderr is not nil. StdoutPipe and StderrPipe set
+those fields too. This rule reports Output after Stdout or StdoutPipe, and CombinedOutput after
+Stdout, Stderr or either pipe, on the same local Cmd variable when the redirect runs on every path
+to the call. Only values that are never nil count as a redirect: a nil assignment, or a value of
+interface type that may hold nil, does not.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The command must be a local variable or parameter of type *exec.Cmd or exec.Cmd; commands held in
+  fields, package variables or containers are not tracked.
+- A redirect counts only when it runs on every path to the call: one set inside an if, switch,
+  select or loop is forgotten after that statement, and one set in a loop body does not carry into
+  the next iteration.
+- A loop's condition and body are checked only for commands the loop never changes, since a later
+  iteration may run after a reset; a call that fails on the first iteration of such a loop is not
+  reported. A label that a goto names forgets every command, since a goto may reach it from before
+  or after.
+- A command is not tracked at all when the function names it other than as the receiver of a method
+  call or field selection or as an assignment or declaration target, such as passing it to a call,
+  copying it to an alias or using it as a range variable; when it is named inside a nested function
+  literal or, for a function literal, declared outside it; when the address of its Stdout or Stderr
+  field is taken; or when a *exec.Cmd variable is assigned anything but exec.Command,
+  exec.CommandContext or the address of an exec.Cmd literal, since it may then alias a command held
+  in a field.
+- A *exec.Cmd parameter is assumed not to alias any other command the function can reach, such as
+  another parameter, a receiver field or a package variable; a caller that passes such a command can
+  make a redirect changed through the other name invisible to the rule.
+- Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets
+  that redirect after the statement.
+- A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a
+  redirect.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use the bytes Output returns
+
+**Incorrect**
+
+```go
+command := exec.Command("git", "status")
+command.Stdout = os.Stdout
+output, err := command.Output()
+```
+
+**Correct**
+
+```go
+command := exec.Command("git", "status")
+output, err := command.Output()
 ```
 
 ## exec-pipe-run
@@ -10561,6 +10764,72 @@ root := math.Pow(x, 1/2)
 root := math.Pow(x, 1.0/2)
 ```
 
+## local-module-replace
+
+detects imports that a replace directive serves from a local directory
+
+A replace directive such as replace github.com/faustbrian/go-x => ../go-x builds on a workstation
+that has the sibling checkout and fails in a container build or CI job that does not, often only
+after merge. go.work is the local-only way to work on several modules together. The rule reports,
+once per package and replaced module, the first import of a package from a module that the build
+replaces with a local directory, unless the analyzed package's module is listed in the
+allowed-modules option.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `allowed-modules` (`strings`; optional, default `[]`): module paths whose packages may import
+  through a local replace directive, such as an examples module that replaces the module it ships
+  with
+
+### Known limitations
+
+- The rule reads the replacements the go command applied to the load, so a replace in a go.work file
+  is reported like one in go.mod; run the analysis with GOWORK=off to check only committed go.mod
+  files.
+- A replace that points inside the same repository, such as a monorepo module next to its consumer,
+  builds everywhere the repository is checked out; list the consuming modules in allowed-modules.
+  This is why the rule is opt-in.
+- A replaced module that the package does not import is not reported, because the rule reports at an
+  import.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Use go.work for local development
+
+**Incorrect**
+
+```go
+// go.mod
+replace github.com/faustbrian/go-x => ../go-x
+```
+
+**Correct**
+
+```go
+// go.work
+go 1.25
+
+use (
+	.
+	../go-x
+)
+```
+
 ## lock-held-across-blocking-call
 
 detects known blocking calls made while a sync lock is held
@@ -10934,6 +11203,62 @@ for j := 0; j < len(row); i++ {
 
 ```go
 for j := 0; j < len(row); j++ {
+```
+
+## loopback-listen-address
+
+detects main programs that listen on a constant loopback address
+
+A server that listens on localhost, 127.0.0.1 or ::1 accepts connections only from inside its own
+network namespace. In a container that is the container itself, so the port mapping, the service and
+every other pod see a closed port, although the program works on a developer machine. The rule
+reports a constant address with a loopback host and a port other than 0 passed to net.Listen,
+net.ListenPacket, http.ListenAndServe or http.ListenAndServeTLS, or set as the Addr of an
+http.Server, in a main package.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `composite-lit`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant addresses are read, including named constants; an address from configuration, an
+  environment variable or a struct tag default is not followed.
+- A loopback host is localhost, an address in 127.0.0.0/8, or ::1. An empty port or port 0, such as
+  00, asks for an ephemeral port, which test servers and probes use, and is not reported.
+- Programs that bind loopback on purpose, such as an admin port behind a sidecar, a local proxy or a
+  developer tool, are reported; they are why this is a restriction rule.
+- Only main packages are checked, and test files, generated files and packages with type errors are
+  excluded.
+
+### Example: Listen on every interface
+
+**Incorrect**
+
+```go
+log.Fatal(http.ListenAndServe("127.0.0.1:8080", handler))
+```
+
+**Correct**
+
+```go
+log.Fatal(http.ListenAndServe(config.ListenAddress, handler))
 ```
 
 ## lost-map-value-update
@@ -12176,6 +12501,94 @@ case East, West:
 }
 ```
 
+## missing-root-cas
+
+detects main programs that make TLS client connections without embedding root certificates
+
+A TLS client verifies the server against the system's root certificates unless its tls.Config names
+other roots. Images built FROM scratch, and other minimal images without a CA certificates package,
+have none, so every HTTPS call fails with x509: certificate signed by unknown authority although the
+program works on a developer machine. Importing golang.org/x/crypto/x509roots/fallback embeds a root
+bundle that is used when the system has none. The rule builds the whole program, runs rapid type
+analysis from each main package's init and main functions, and reports a main package whose program
+reaches a net/http client request or a crypto/tls client dial, when the package does not import
+golang.org/x/crypto/x509roots/fallback directly or through its dependencies.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An image that ships root certificates, such as distroless/static, an Alpine or Debian image with
+  ca-certificates, or one that sets SSL_CERT_FILE or SSL_CERT_DIR, does not need the embedded
+  bundle; the rule cannot see the image, which is why it is opt-in.
+- A program that sets tls.Config.RootCAs for every connection, such as a client that only talks to
+  an internal service with a private CA, does not use the system roots and is still reported, as is
+  one that only verifies with InsecureSkipVerify.
+- A program makes TLS client connections when rapid type analysis from the main package's init and
+  main functions reaches net/http's (*Client).do, which http.Client requests go through, or a
+  net/http RoundTrip method called from outside net/http, such as by httputil.ReverseProxy or
+  through http.DefaultTransport.RoundTrip, even when its only calls use http URLs, because the URL
+  scheme is decided at run time; or when it reaches crypto/tls's Client, Dial, DialWithDialer,
+  QUICClient, (*Dialer).Dial or (*Dialer).DialContext from code outside crypto/tls and net/http.
+  net/http's HTTP/2 transport dials crypto/tls itself in any program that serves HTTP, so a server
+  alone is not reported. As in rapid type analysis generally, a function value that is created but
+  never called counts as reached when the program imports reflect.Value.Call, as any program using
+  fmt does.
+- The whole program, including the standard library, is loaded from source, and each main package
+  that imports crypto/tls directly or through its dependencies is converted to SSA on its own, which
+  costs seconds per program on a large application.
+- Packages with type errors anywhere in the program disable the rule for the load.
+
+### Example: Embed the fallback root bundle in the program
+
+**Incorrect**
+
+```go
+package main
+
+import "net/http"
+
+func main() {
+	response, err := http.Get("https://api.example.com/rates")
+	...
+}
+```
+
+**Correct**
+
+```go
+package main
+
+import (
+	"net/http"
+
+	_ "golang.org/x/crypto/x509roots/fallback"
+)
+
+func main() {
+	response, err := http.Get("https://api.example.com/rates")
+	...
+}
+```
+
 ## missing-sum-type-case
 
 detects type switches that do not name every variant of a sealed sum type
@@ -13216,10 +13629,15 @@ None.
 ### Known limitations
 
 - Transactions are pgx.Tx, *sql.Tx and *sqlx.Tx values; a *pgxpool.Tx is not tracked, since
-  pgxpool.Pool.Begin returns pgx.Tx. One is tracked when it comes from a call whose name starts with
-  Begin and that returns the transaction and an error, followed directly by a returning err != nil
-  guard, or when it is a named parameter of the function or function literal; pgx.BeginFunc
-  callbacks are covered through their transaction parameter.
+  pgxpool.Pool.Begin returns pgx.Tx. One is tracked when it comes from a call that
+  sql-transaction-not-completed also recognizes, followed directly by a returning err != nil guard:
+  a function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx,
+  error); database/sql DB.Begin, DB.BeginTx and Conn.BeginTx; or sqlx Beginx and BeginTxx on DB and
+  Conn. Wrappers returning (*sql.Tx, error) or (*sqlx.Tx, error) are not followed. Commit or
+  Rollback through an embedded field, such as tx.Tx.Commit() on an *sqlx.Tx, completes the
+  transaction; a helper that receives tx.Tx is not followed. The transaction lifecycle rules leave
+  sqlx transactions alone. A named transaction parameter of the function or function literal is
+  tracked too, which covers pgx.BeginFunc callbacks.
 - Network calls are net/http Get, Head, Post and PostForm; http.Client Do, Get, Head, Post and
   PostForm, matched on the method's declared receiver so an embedded *http.Client counts; any method
   named Do or RoundTrip with the signature func(*http.Request) (*http.Response, error), which covers
@@ -17297,6 +17715,67 @@ pattern := regexp.MustCompile(`^[a-z]+$`)
 for _, value := range values { pattern.MatchString(value) }
 ```
 
+## relative-path-in-service
+
+detects file operations on constant relative paths outside tool packages
+
+A relative path is resolved against the process's working directory, which the image's WORKDIR, the
+process manager or the test runner chooses, not the source tree. config/rates.yaml found on a
+developer machine is missing in the container or names a different file. The rule reports a constant
+relative path passed to os.Open, OpenFile, ReadFile, WriteFile, Create, Stat, Lstat, ReadDir,
+Remove, RemoveAll, Mkdir, MkdirAll or DirFS, or to ParseFiles or ParseGlob of html/template and
+text/template, as a function or a Template method, outside the packages the tool-packages option
+lists.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `tool-packages` (`strings`; optional, default `[]`): import paths of command-line tools and
+  generators that run from a known directory; a trailing /... matches a package and everything below
+  it, and an external test package counts as the package it tests; an entry that is empty, relative,
+  starts or ends with a slash, or has ... anywhere but a trailing /... fails the analysis when the
+  rule runs
+
+### Known limitations
+
+- Only constant paths are read, including named constants; a path built at run time, such as
+  filepath.Join(dir, "rates.yaml"), is not checked.
+- A path is relative when it is not empty and does not start with a slash; Windows drive paths are
+  treated as relative. The working directory itself, . or ./, is asked for on purpose, as in
+  os.DirFS(".") for a .env lookup, and is not reported.
+- Command-line tools and go:generate programs that run from a known directory use relative paths on
+  purpose; list them in tool-packages. This is why the rule is opt-in.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Resolve files from configuration or embed them
+
+**Incorrect**
+
+```go
+rates, err := os.ReadFile("config/rates.yaml")
+```
+
+**Correct**
+
+```go
+rates, err := os.ReadFile(filepath.Join(config.Directory, "rates.yaml"))
+```
+
 ## request-context-in-goroutine
 
 detects goroutines that use a request's context after the handler may have returned
@@ -19448,9 +19927,9 @@ None.
 ### Known limitations
 
 - The contract recognizes calls to a function or method whose name starts with begin, in any letter
-  case, and that returns (pgx.Tx, error), and database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx
-  calls, in assignments or one-spec initialized local var declarations followed immediately by an
-  err != nil guard whose body returns; declarations containing multiple specifications and parallel
+  case, and that returns (pgx.Tx, error), database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx calls,
+  in assignments or one-spec initialized local var declarations followed immediately by an err !=
+  nil guard whose body returns; declarations containing multiple specifications and parallel
   multi-expression declarations remain conservative.
 - A statically resolved helper in a selected local-source module that provably borrows the
   transaction leaves the obligation open; guaranteed Commit, Rollback, or transfer must cover every
@@ -19467,6 +19946,10 @@ None.
 - database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx,
   including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are
   not followed.
+- Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for
+  network-call-in-transaction, are left alone on purpose: they are completed and handed on through
+  the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does
+  not follow.
 - Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
   method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
   obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
@@ -19545,6 +20028,10 @@ None.
 
 ### Known limitations
 
+- Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for
+  network-call-in-transaction, are left alone on purpose: they are completed and handed on through
+  the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does
+  not follow.
 - The initial contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx
   assignments followed immediately by a returning acquisition-error guard.
 - A finding requires every reaching path to have completed the transaction; conditional completion,
@@ -19620,8 +20107,13 @@ None.
   the same function, in source order; strings.Builder, helper functions, and assignments in other
   functions are not followed. A Sprintf format with explicit argument indexes such as %[1]s or a *
   width is kept whole as one operand rather than split.
-- A value built into a variable that several queries in one function use is reported once, at the
-  first query that reports it, and an operand that one query reaches twice is reported once.
+- A variable that a function literal captures from an enclosing function is followed through that
+  function's assignments before the literal. When the variable is also assigned at or after the
+  start of the literal, inside it or later in the enclosing function, the literal may run after that
+  assignment, so the variable stays one operand and nothing in it is reported.
+- A value built into a variable that several queries in one function, or in function literals that
+  capture it, use is reported once, at the first query in source order that reports it, and an
+  operand that one query reaches twice is reported once.
 - Operands that are not strings, %d and other numeric verbs, strconv results, pgx
   Identifier.Sanitize results, lib/pq QuoteLiteral and QuoteIdentifier results, strings.Repeat of a
   constant, and strings.Join with a constant separator of a local slice whose every element is
@@ -19783,6 +20275,10 @@ None.
 
 ### Known limitations
 
+- Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for
+  network-call-in-transaction, are left alone on purpose: they are completed and handed on through
+  the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does
+  not follow.
 - The pool is matched by the identifier or field-selector path used to begin the transaction, such
   as pool or s.pool; a copy of the pool in another variable, a pool passed to a helper, and wrappers
   around the pool are not followed.
@@ -24604,10 +25100,10 @@ None.
   generic code counts as reading every field.
 - Package variables declared in test files are not checked, because they are usually benchmark
   sinks.
-- A struct value converted to an interface in a call, assignment, return, send, or composite literal
-  counts as reading every field, because fmt, encoders, and other reflection may read them; fields
-  with struct tags and fields of structs converted to other struct types or through unsafe.Pointer
-  count as read too.
+- A struct value converted to an interface in a call, assignment, range statement, return, send, or
+  composite literal counts as reading every field, because fmt, encoders, and other reflection may
+  read them; fields with struct tags and fields of structs converted to other struct types or
+  through unsafe.Pointer count as read too.
 - Reads in files the current build tags exclude, or through reflection this rule cannot see, are not
   counted.
 - No fix is offered because removing the state may also remove the code that computes it.

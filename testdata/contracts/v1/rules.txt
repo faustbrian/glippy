@@ -76,6 +76,7 @@ duration-times-duration	default=warn	presets=suspicious	tier=types	fixes=none
 duration-unit-suffix	default=warn	presets=style	tier=types	fixes=none
 dynamic-regexp	default=warn	presets=suspicious	tier=types	fixes=none
 elaborate-sleep	default=warn	presets=style	tier=types	fixes=safe
+embed-drops-dotfiles	default=warn	presets=restriction	tier=types	fixes=none
 embedded-mutex	default=warn	presets=pedantic	tier=types	fixes=none
 empty-branch	default=warn	presets=pedantic	tier=syntax	fixes=none
 empty-critical-section	default=warn	presets=suspicious	tier=types	fixes=none
@@ -94,6 +95,8 @@ exact-suffix-as-cutset	default=warn	presets=nursery	tier=types	fixes=unsafe
 excessive-nesting	default=warn	presets=complexity	tier=syntax	fixes=none
 exec-cmd-reused	default=warn	presets=correctness	tier=control-flow	fixes=none
 exec-command-shell-string	default=warn	presets=suspicious	tier=types	fixes=none
+exec-env-replaced	default=warn	presets=restriction	tier=types	fixes=none
+exec-output-after-redirect	default=warn	presets=correctness	tier=types	fixes=none
 exec-pipe-run	default=warn	presets=correctness	tier=types	fixes=none
 exec-start-not-waited	default=warn	presets=restriction	tier=control-flow	fixes=none
 exit-after-defer	default=warn	presets=suspicious	tier=control-flow	fixes=none
@@ -170,12 +173,14 @@ lifecycle/no-process-control	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/transaction-rollback	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/unbounded-goroutine-fanout	default=warn	presets=policy	tier=types	fixes=none
 literal-division-truncates-to-zero	default=warn	presets=suspicious	tier=types	fixes=none
+local-module-replace	default=warn	presets=restriction	tier=types	fixes=none
 lock-held-across-blocking-call	default=warn	presets=suspicious	tier=control-flow	fixes=none
 lock-not-released	default=warn	presets=suspicious	tier=control-flow	fixes=none
 lock-order-inversion	default=warn	presets=suspicious	tier=types	fixes=none
 log-and-return-error	default=warn	presets=suspicious	tier=types	fixes=none
 loop-capture	default=warn	presets=correctness	tier=types	fixes=none
 loop-condition-unchanged	default=warn	presets=suspicious	tier=ssa	fixes=none
+loopback-listen-address	default=warn	presets=restriction	tier=types	fixes=none
 lost-map-value-update	default=warn	presets=suspicious	tier=types	fixes=none
 manual-append-loop	default=warn	presets=style	tier=types	fixes=suggestion
 manual-bit-length	default=warn	presets=style	tier=types	fixes=safe
@@ -195,6 +200,7 @@ messaging/outbox-only	default=warn	presets=policy	tier=types	fixes=none
 mismatched-bit-width	default=warn	presets=suspicious	tier=types	fixes=none
 missing-enum-map-key	default=warn	presets=restriction	tier=types	fixes=none
 missing-enum-switch-case	default=warn	presets=restriction	tier=types	fixes=none
+missing-root-cas	default=warn	presets=restriction	tier=types	fixes=none
 missing-sum-type-case	default=warn	presets=restriction	tier=types	fixes=none
 missing-tzdata	default=warn	presets=restriction	tier=types	fixes=none
 mixed-atomic-access	default=warn	presets=suspicious	tier=types	fixes=none
@@ -274,6 +280,7 @@ redundant-range-guard	default=warn	presets=style	tier=types	fixes=safe
 redundant-type-assertion	default=warn	presets=style	tier=types	fixes=none
 redundant-type-declaration	default=warn	presets=pedantic	tier=types	fixes=safe
 regexp-compile-in-loop	default=warn	presets=performance	tier=types	fixes=none
+relative-path-in-service	default=warn	presets=restriction	tier=types	fixes=none
 request-context-in-goroutine	default=warn	presets=suspicious	tier=types	fixes=none
 request-template-conversion	default=warn	presets=suspicious	tier=types	fixes=none
 resilience/idempotent-consumer	default=warn	presets=policy	tier=types	fixes=none
