@@ -228,6 +228,7 @@ the documented compatibility policy.
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
+- [retry-without-backoff](#retry-without-backoff)
 - [safety/no-mutable-global](#safetyno-mutable-global)
 - [security/no-unsafe](#securityno-unsafe)
 - [security/sensitive-sink](#securitysensitive-sink)
@@ -276,6 +277,7 @@ the documented compatibility policy.
 - [type-switch-reassertion](#type-switch-reassertion)
 - [typed-nil-error-return](#typed-nil-error-return)
 - [unbounded-body-read](#unbounded-body-read)
+- [unbounded-retry](#unbounded-retry)
 - [unbuffered-signal-channel](#unbuffered-signal-channel)
 - [uncatchable-signal](#uncatchable-signal)
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
@@ -13141,6 +13143,82 @@ _, err = file.Read(buffer)
 file.Close()
 ```
 
+## retry-without-backoff
+
+detects retry loops that retry immediately, wait a constant time, or back off without jitter
+
+Retrying at once, or after the same fixed delay, makes every client that failed together retry
+together, so one slow dependency turns into a retry storm; exponential backoff without jitter keeps
+the clients in step. The rule reports a retry loop whose failure path never waits, waits only a
+constant duration, or waits a growing duration in a function that never draws a random number.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A retry loop is a for statement without a range clause that assigns a call's error result to a
+  local, and either leaves the loop through return or break when that error is nil, or continues the
+  loop when it is not nil and ends in return or break. Loops that keep working after a success, such
+  as workers and consumers, are not retry loops. Retries through helpers, recursion or goroutines
+  are not followed.
+- A wait is a call to time.Sleep, time.After, time.NewTimer, time.Timer.Reset, or any function or
+  method whose name contains sleep, wait, backoff, delay or pause. A wait whose time.Duration
+  argument is computed by a call, read from a field or a parameter, or indexed from a schedule, and
+  a wait with no time.Duration argument, such as a backoff helper's Wait(ctx), are treated as proper
+  backoff.
+- A duration is constant when it is a constant expression or a local variable assigned only
+  constants. It grows when it multiplies or shifts, or passes to math.Pow, a local variable assigned
+  more than once, such as an attempt counter or a delay that the loop doubles, directly or through
+  other locals. Growth counts as jittered when the function calls anything in math/rand,
+  math/rand/v2 or crypto/rand, or any function whose name contains rand or jitter.
+- Immediate retries of optimistic-concurrency conflicts, such as a serialization failure in a
+  database transaction, and fixed waits for a server's rate-limit window are often deliberate; they
+  are why this is a restriction rule.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Back off exponentially with jitter
+
+**Incorrect**
+
+```go
+for attempt := 0; attempt < 5; attempt++ {
+	if err = send(ctx); err == nil {
+		return nil
+	}
+	time.Sleep(time.Second)
+}
+```
+
+**Correct**
+
+```go
+for attempt := 0; attempt < 5; attempt++ {
+	if err = send(ctx); err == nil {
+		return nil
+	}
+	delay := time.Duration(1<<attempt) * 100 * time.Millisecond
+	time.Sleep(delay/2 + rand.N(delay/2))
+}
+```
+
 ## safety/no-mutable-global
 
 Composite package variables hide shared ownership and mutable process state.
@@ -15990,6 +16068,83 @@ func handle(writer http.ResponseWriter, request *http.Request) {
 	request.Body = http.MaxBytesReader(writer, request.Body, 1<<20)
 	var input Input
 	_ = json.NewDecoder(request.Body).Decode(&input)
+}
+```
+
+## unbounded-retry
+
+detects retry loops with no attempt limit and no cancellation check
+
+A loop that repeats a failing call until it succeeds, with no attempt limit, deadline or context
+check, never gives up: a dependency that stays down keeps the caller retrying forever, and a
+cancelled context makes the call fail at once, so the loop spins. The rule reports a retry loop
+whose loop condition is missing or reads only the error, and whose failure path has no return or
+break guarded by anything other than the error, such as an attempt counter, ctx.Err() or a select on
+ctx.Done().
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A retry loop is a for statement without a range clause that assigns a call's error result to a
+  local, and either leaves the loop through return or break when that error is nil, or continues the
+  loop when it is not nil and ends in return or break. Loops that keep working after a success, such
+  as workers and consumers, are not retry loops. Retries through helpers, recursion or goroutines
+  are not followed.
+- Any return, break, panic, os.Exit or log.Fatal on the failure path counts as a bound when it is
+  unconditional or guarded by a condition that reads a local variable other than the error,
+  including a variable derived from the error, or by a select case; so a loop bounded only by an
+  error classification, such as if !retryable(err) { return err }, is reported, while one that reads
+  a status code taken from the error is not.
+- A loop condition that reads any local variable other than the error bounds the loop, even when
+  nothing changes that variable.
+- Startup loops that wait for a dependency forever are reported; they are why this is a restriction
+  rule.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Bound the attempts and honour cancellation
+
+**Incorrect**
+
+```go
+for {
+	if err := client.Book(ctx, request); err == nil {
+		return nil
+	}
+	time.Sleep(time.Second)
+}
+```
+
+**Correct**
+
+```go
+for attempt := 0; attempt < maxAttempts; attempt++ {
+	if err := client.Book(ctx, request); err == nil {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(backoff(attempt)):
+	}
 }
 ```
 
