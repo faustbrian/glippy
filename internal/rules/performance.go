@@ -414,9 +414,6 @@ func variableDefinition(file *ast.File, name *ast.Ident) *ast.CallExpr {
 // everyTypeTerm reports whether matches holds for type_, or for every term
 // a type parameter's constraint names.
 func everyTypeTerm(type_ types.Type, matches func(types.Type) bool) bool {
-	if type_ == nil {
-		return false
-	}
 	parameter, ok := types.Unalias(type_).(*types.TypeParam)
 	if !ok {
 		return matches(type_)

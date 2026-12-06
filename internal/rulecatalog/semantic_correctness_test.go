@@ -1020,6 +1020,12 @@ func plus(f float64) bool {
 func keep(*float64) {}
 
 func values() (float64, error) { return math.NaN(), nil }
+
+func called(f float64) bool {
+	return f == zero()
+}
+
+func zero() float64 { return 0 }
 `
 	result := runSemanticCorrectnessRules(t, input, []string{"nan-comparison"})
 	want := []string{
