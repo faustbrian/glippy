@@ -263,12 +263,13 @@ paths = ["cmd/**", "internal/config/**"]
 ```
 
 Test files are never checked. A `main` package outside `cmd/`, and a
-package that passes the environment to a child process with `os.Environ()`,
-are reported too; add each one's path to the exempt entry. A reference that passes a function without calling it, such
-as `os.Expand(text, os.Getenv)` or `lookup := os.LookupEnv`, is not
-reported. As with the clock recipe, the overrides apply to every
-`forbidden-apis` entry; without them, list the configuration packages in
-each entry's `allowed-packages` by exact import path instead.
+package that passes the environment to a child process with
+`os.Environ()`, are reported too; add each one's path to the exempt entry.
+A reference that passes a function without calling it, such as
+`os.Expand(text, os.Getenv)` or `lookup := os.LookupEnv`, is not reported.
+As with the clock recipe, the overrides apply to every `forbidden-apis`
+entry; without them, list the configuration packages in each entry's
+`allowed-packages` by exact import path instead.
 
 ## 7. Format The Repository
 
