@@ -63,12 +63,11 @@ function value, is not checked.
 
 ## Frequency And Dogfood
 
-A read-only run on 2026-12-06 over every module in the monorepo and golib
+A read-only run on 2026-12-06 over every module in the private application monorepo and golib
 at any depth, 268 modules including Glippy, reported one site:
-`request.ReadyAt.Format("15:01:05")` in
-`mono/apps/ship/internal/ship/provider/bring/pickup.go`, the Bring pickup
-ready time. It is a real defect, already filed as DEVELOP-6641: Bring
-receives the month as the minutes of the ready time. The run was repeated
+a `Format("15:01:05")` call in an application that sends a ready time to
+a carrier. It is a real defect in an application, already filed: the
+carrier receives the month as the minutes of the ready time. The run was repeated
 after the rule moved from a pattern match to the layout tokenization and
 the `.`, `h` and adjacent forms, and found the same single site.
 
