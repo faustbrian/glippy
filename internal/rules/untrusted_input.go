@@ -36,15 +36,15 @@ type taintPolicy struct {
 	// way, typically in a condition found with inCondition; they and the
 	// variables they are assigned from count as checked.
 	checked func(t *untrustedInput) []types.Object
-	// endsAt reports whether a use of a variable with a single assignment,
-	// whose value is given, carries no taint at that use.
-	endsAt func(t *untrustedInput, use *ast.Ident, value ast.Expr) bool
 	// endsValue reports whether an expression's value carries no taint
 	// under this policy, whatever its operands carry.
 	endsValue func(t *untrustedInput, expression ast.Expr) bool
 	// trusted reports whether a selector on a request carries no taint
 	// under this policy, as the Host header does for a redirect.
 	trusted func(t *untrustedInput, selector *ast.SelectorExpr) bool
+	// endsAt reports whether a use of a variable with a single assignment,
+	// whose value is given, carries no taint at that use.
+	endsAt func(t *untrustedInput, use *ast.Ident, value ast.Expr) bool
 	// singleAssignment follows only variables declared in the body and
 	// assigned exactly once there, counting a function literal's parameters
 	// and results as declarations, so no flow reasoning is needed; any other
