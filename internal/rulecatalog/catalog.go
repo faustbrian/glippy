@@ -276,6 +276,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewSQLTransactionUsedAfterCompletionRule(),
 		rules.NewSQLPlaceholderMismatchRule(),
 		rules.NewSQLMultiStatementArgumentsRule(),
+		rules.NewUnescapedURLSegmentRule(),
 		rules.NewNetworkCallInTransactionRule(),
 		rules.NewPGXListenOnPoolRule(),
 		rules.NewPGTypeNullUncheckedRule(),

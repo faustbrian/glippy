@@ -320,6 +320,7 @@ the documented compatibility policy.
 - [unchecked-split-index](#unchecked-split-index)
 - [unchecked-writer-error](#unchecked-writer-error)
 - [undocumented-must-call](#undocumented-must-call)
+- [unescaped-url-segment](#unescaped-url-segment)
 - [unlock-without-lock](#unlock-without-lock)
 - [unnecessary-conversion](#unnecessary-conversion)
 - [unnecessary-format](#unnecessary-format)
@@ -19121,6 +19122,72 @@ pattern := regexp.MustCompile(config.Pattern)
 ```go
 // Panic: Config.Validate already compiled this pattern.
 pattern := regexp.MustCompile(config.Pattern)
+```
+
+## unescaped-url-segment
+
+detects strings inserted into request URL paths or queries without escaping
+
+A tracking number, postcode or other value concatenated or formatted into a request URL path or
+query without url.PathEscape or url.QueryEscape breaks when it contains /, ?, #, % or a space, and
+can call a different endpoint than intended. The rule reports a string operand of + or a %s, %v or
+%q argument of fmt.Sprintf that builds the URL argument of http.NewRequest,
+http.NewRequestWithContext, or the Get, Head, Post and PostForm functions and http.Client methods,
+when the operand lies after the scheme and host and is not an escaping call, a constant, a field of
+the method's receiver, or a value of a named string type.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The URL argument is followed through one local variable assigned once in the same function; URLs
+  built in helpers or other functions are not followed.
+- A non-constant operand with no text before it is the base URL, and an operand between :// and the
+  first /, ? or # is the host; neither is reported. Only a :// before any path character names the
+  scheme, so one inside a query, as in /cb?next=http://, does not reset the path. Constants,
+  including named constants and locals assigned a constant, are never reported. A fmt.Sprintf format
+  with explicit argument indexes or starred widths is not followed.
+- Escaped operands are calls to url.PathEscape, url.QueryEscape, url.Values.Encode, url.URL.String,
+  EscapedPath and RequestURI, and strconv formatting functions. Fields of the method's receiver are
+  treated as configuration, such as a base URL, while fields of other values, such as
+  shipment.TrackingNumber, are reported. Values of named string types, and conversions from them,
+  are treated as already-safe identifiers, so a type TrackingNumber string silences the rule. A
+  local variable assigned once is judged by its value.
+- A path built elsewhere and passed in as a plain string, such as a path parameter, is reported even
+  when its builder escaped it, which is why this is a restriction rule.
+- strings.Join and url.JoinPath are not followed.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Escape the path segment
+
+**Incorrect**
+
+```go
+request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/shipments/"+trackingNumber, nil)
+```
+
+**Correct**
+
+```go
+request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/shipments/"+url.PathEscape(trackingNumber), nil)
 ```
 
 ## unlock-without-lock
