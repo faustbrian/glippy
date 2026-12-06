@@ -101,6 +101,7 @@ the documented compatibility policy.
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
 - [http-response-body-used-after-close](#http-response-body-used-after-close)
+- [http-response-status-not-checked](#http-response-status-not-checked)
 - [http-server-timeout](#http-server-timeout)
 - [http-status-literal](#http-status-literal)
 - [http/client-timeout](#httpclient-timeout)
@@ -5686,6 +5687,76 @@ response, err := http.Get(url)
 if err != nil { return err }
 _, err = io.ReadAll(response.Body)
 response.Body.Close()
+```
+
+## http-response-status-not-checked
+
+detects HTTP response bodies read in a function that never checks the status code
+
+An HTTP client call returns a response for every status the server sends, including 4xx and 5xx
+errors. Decoding or reading the body without ever looking at StatusCode or Status treats an error
+page as success: JSON decodes into zero values, or fails with a parse error that hides the server's
+real answer. The rule follows a response from a net/http call, or from a Do or RoundTrip method of
+an interface such as an injected doer, checked with a returning err != nil guard, and reports a JSON
+or XML decoder, io.ReadAll, bytes.Buffer.ReadFrom or io.Copy on its Body when the function never
+reads StatusCode or Status and never lets the response escape, before or after the read.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Responses are tracked from net/http functions and methods, such as http.Client.Do and http.Get,
+  and from methods named Do or RoundTrip of an interface, followed directly by a returning err !=
+  nil guard. Methods of concrete wrapper types, such as a go-http-client client that turns error
+  statuses into errors itself, are not tracked.
+- Any read of StatusCode or Status in the function outside defer and go statements counts as a
+  check, whether it comes before or after the body read and whatever is done with it, so code that
+  reads the body first and checks the status afterwards is not reported. Returning the response,
+  passing it to a function or storing it counts too, which keeps pass-through RoundTrippers quiet.
+- Draining the body is not a read: a copy into io.Discard or ioutil.Discard, and an io.ReadAll whose
+  results are all discarded. An io.Copy into a real destination stays reported even when its results
+  are discarded. Reads in defer and go statements are not reported.
+- An acquisition is found only as a statement in a block followed by its guard; acquisitions in
+  switch case, select comm clause and other non-block statement lists are not tracked.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Check the status before decoding
+
+**Incorrect**
+
+```go
+response, err := client.Do(request)
+if err != nil { return err }
+defer response.Body.Close()
+return json.NewDecoder(response.Body).Decode(&result)
+```
+
+**Correct**
+
+```go
+response, err := client.Do(request)
+if err != nil { return err }
+defer response.Body.Close()
+if response.StatusCode != http.StatusOK { return fmt.Errorf("status %d", response.StatusCode) }
+return json.NewDecoder(response.Body).Decode(&result)
 ```
 
 ## http-server-timeout

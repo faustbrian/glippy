@@ -243,6 +243,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewUndocumentedMustCallRule(),
 		rules.NewSQLTransactionNotCompletedRule(),
 		rules.NewSQLTransactionUsedAfterCompletionRule(),
+		rules.NewHTTPResponseStatusNotCheckedRule(),
 		rules.NewDatabaseCallWithoutContextRule(),
 		rules.NewDatabaseCallWithoutContextVariantRule(),
 		rules.NewHTTPServerTimeoutRule(),

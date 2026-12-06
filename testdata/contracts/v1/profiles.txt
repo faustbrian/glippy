@@ -256,6 +256,7 @@ rule http-error-without-return: warn (profile strict)
 rule http-response-before-error: warn (profile strict)
 rule http-response-body-not-closed: warn (profile strict)
 rule http-response-body-used-after-close: warn (profile strict)
+rule http-response-status-not-checked: warn (profile strict)
 rule http-server-timeout: warn (profile strict)
 rule http-status-literal: warn (profile strict)
   option allowed-codes=["200", "400", "404", "500"]
@@ -410,8 +411,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/199
-type errors: enabled rules eligible=5/199
+generated files: readable; writes refused; enabled rules eligible=0/200
+type errors: enabled rules eligible=5/200
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -497,6 +498,7 @@ rule http-error-without-return: warn (profile pedantic)
 rule http-response-before-error: warn (profile pedantic)
 rule http-response-body-not-closed: warn (profile pedantic)
 rule http-response-body-used-after-close: warn (profile pedantic)
+rule http-response-status-not-checked: warn (profile pedantic)
 rule http-server-timeout: warn (profile pedantic)
 rule http-status-literal: warn (profile pedantic)
   option allowed-codes=["200", "400", "404", "500"]
@@ -672,8 +674,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/227
-type errors: enabled rules eligible=5/227
+generated files: readable; writes refused; enabled rules eligible=0/228
+type errors: enabled rules eligible=5/228
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
