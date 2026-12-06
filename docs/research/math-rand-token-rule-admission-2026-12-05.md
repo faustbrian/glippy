@@ -10,8 +10,13 @@ password, or identifier built from them can be guessed. gosec reports every
 ## Existing Coverage
 
 `invalid-random-bound` checks the bounds passed to `math/rand`, not what the
-numbers are used for. `deprecated-identifier-use` reports `math/rand.Read`,
-the other common way to make random bytes, because it is deprecated.
+numbers are used for. `deprecated-identifier-use` reports the package
+function `math/rand.Read`, because it is deprecated. Nothing reports the
+method `(*math/rand.Rand).Read` or `math/rand/v2`'s `(*ChaCha8).Read`, which
+also fill byte slices; this rule does not cover them either, and the gap is
+listed in its limitations. `ChaCha8` is a cryptographically strong
+generator, but its output is fixed by its seed, so a predictable seed makes
+it as guessable as any other.
 
 ## Choosing The Signal
 
@@ -58,6 +63,25 @@ A read-only run over the 10 application modules in the monorepo and the 256
 golib modules, nested modules included, reported nothing. The production
 `math/rand` uses there are retry and circuit-breaker jitter, cache expiry
 spread, relay backoff, and a benchmark report. The rule is preventive.
+
+## Frequency, Cost, And Dogfood
+
+The run covered Glippy itself, which is one of the golib modules, and
+reported nothing there. Eight golib modules did not load because their
+local dependencies are out of step, so they were not checked: `go-identity/apikey/postgres`, `go-identity/http/scim`,
+`go-identity/http/session`, `go-identity/oauth`, `go-identity/reference`,
+`go-identity/risk/postgres`, `go-library-tools/release/compatibility-consumer`,
+and `go-passkey`.
+
+Cost probe: on Track, the largest application module, a warm run of
+`glippy lint --only=math-rand-token` took 1.2 to 1.6 seconds against 1.4 to 2.3
+seconds for `--only=yoda-condition` over the same packages, so the rule's
+cost is within run-to-run variation; package loading dominates. The rule looks only at index expressions whose index is a direct call.
+
+## Compiler And Go Vet Boundary
+
+The compiler and `go vet` accept any use of `math/rand`; `go vet` has no
+check for predictable randomness on any supported Go version.
 
 ## Preset
 

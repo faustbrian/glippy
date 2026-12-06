@@ -19,9 +19,10 @@ The rule reports:
 - a `crypto/tls.Config` composite literal, by value or behind `&`, whose
   `InsecureSkipVerify` field is the constant `true`; and
 - an assignment `x.InsecureSkipVerify = true` to the field of a `tls.Config`,
-  including one target of a parallel assignment.
+  including a field promoted from an embedded `*tls.Config`, with one
+  finding per target of a parallel assignment.
 
-The finding sits on the key-value pair or the assignment.
+The finding sits on the key-value pair or the assignment target.
 
 ## Near Misses
 
@@ -30,15 +31,27 @@ Each has a fixture:
 - a value that is not constant, such as `InsecureSkipVerify: insecure` read
   from configuration, because the caller chose it;
 - the constant `false`;
-- a literal that also sets `VerifyConnection` or `VerifyPeerCertificate`,
-  the documented way to replace the default verification with a custom one;
-- an assignment when the same function assigns a non-nil `VerifyConnection`
-  or `VerifyPeerCertificate` through the same variable;
+- a `tls.Config` literal that sets a non-nil `VerifyConnection` or
+  `VerifyPeerCertificate` in the same literal as the skip, the documented
+  way to replace the default verification with a custom one;
 - a field named `InsecureSkipVerify` on another type; and
 - test files, where `httptest` servers with self-signed certificates are the
   normal setup.
 
-A literal that sets `VerifyConnection: nil` is still reported.
+## Why The Exemption Is Syntactic
+
+Three review cycles tried to accept a verifier that is assigned to the
+field elsewhere in the function, matching the config by its variable and
+field chain, and each found another way the check could be fooled: a skip
+set before a rebinding, a `Clone()`, branches that set the verifier on only
+one path, and configs built by constructor helpers. A data-flow proof that
+a field-assigned verifier covers the same config the skip was set on is not
+cheap or reliable enough, so the exemption is syntactic: only the
+single-literal form is accepted. Everything else is reported on purpose,
+including the field-assigned forms in either order, rebinding, switch
+branches, value copies, and promoted fields one and two embedding levels
+deep, each of which has a reported fixture. The finding's help says to set
+the verifier in the same literal, or to suppress with the reason.
 
 ## Difference From gosec
 
