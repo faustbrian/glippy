@@ -598,6 +598,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
+| DEVELOP-6602 | `network-call-in-transaction` | performance | admitted, see [record](research/network-call-in-transaction-rule-admission-2026-12-05.md) |
 | DEVELOP-6621 | `errgroup-parent-context` | suspicious | admitted, see [record](research/errgroup-parent-context-rule-admission-2026-12-05.md) |
 | DEVELOP-6621 | `copied-buffer` | suspicious | admitted, see [record](research/copied-buffer-rule-admission-2026-12-05.md) |
 | DEVELOP-6616 | `shared-append-base` | suspicious | admitted, see [record](research/shared-append-base-rule-admission-2026-12-05.md) |
