@@ -25,6 +25,27 @@ func runAnnotatedRule(
 	files map[string]string,
 ) (got, want []string, messages map[string]string) {
 	t.Helper()
+	return runAnnotatedFixture(t, ruleID, files, false)
+}
+
+// runIllTypedAnnotatedRule runs one rule over a fixture that is meant not
+// to type-check, and fails unless the load reports that it doesn't.
+func runIllTypedAnnotatedRule(
+	t *testing.T,
+	ruleID string,
+	files map[string]string,
+) (got, want []string, messages map[string]string) {
+	t.Helper()
+	return runAnnotatedFixture(t, ruleID, files, true)
+}
+
+func runAnnotatedFixture(
+	t *testing.T,
+	ruleID string,
+	files map[string]string,
+	illTyped bool,
+) (got, want []string, messages map[string]string) {
+	t.Helper()
 	root := t.TempDir()
 	writeFixture(
 		t,
@@ -40,6 +61,16 @@ func runAnnotatedRule(
 		}
 	}
 	result := runOneRulePackages(t, root, ruleID)
+	// A fixture that doesn't type-check is skipped by every rule, so its
+	// expectations would prove nothing unless it is meant to be ill-typed.
+	if illTyped != (len(result.LoadDiagnostics) != 0) {
+		t.Fatalf(
+			"%s fixture load diagnostics = %v, want ill-typed %t",
+			ruleID,
+			result.LoadDiagnostics,
+			illTyped,
+		)
+	}
 	messages = make(map[string]string)
 	for _, file := range result.Files {
 		name := filepath.ToSlash(strings.TrimPrefix(file.Path, root + "/"))

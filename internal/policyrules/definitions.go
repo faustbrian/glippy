@@ -6,6 +6,7 @@ import (
 	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/deniedmodule"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/forbiddentype"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/idempotentconsumer"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/backenderror"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/blockingcontext"
@@ -884,6 +885,49 @@ var definitions = []definition{
 			"Only direct conversions keep the evidence; concatenation, formatting, and other " +
 				"expressions drop it.",
 			"Values held in interfaces, struct fields, and channels are not tracked.",
+		},
+	},
+	{
+		rule: idempotentconsumer.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return idempotentconsumer.New(configured.IdempotentConsumerPackages)
+		},
+		policyKeys: []string{"idempotent-consumer-packages"},
+		owner: "platform-runtime",
+		overlaps: "resilience/idempotent-mutation owns HTTP and JSON-RPC registrations; this " +
+			"rule owns queue consumer handlers.",
+		documentation: "Inactive until idempotent-consumer-packages lists governed packages or /... " +
+			"trees. There every argument passed to a parameter of a queue consumer handler type is " +
+			"a registration: a go-queue run function (a func(context.Context, core.TaskMessage) " +
+			"error, such as a WithRunFunc argument), a go-rabbitmq-queues DeliveryHandler, or a " +
+			"go-kafka Handler, HandlerFunc, BatchHandler or BatchHandlerFunc. Queues deliver at " +
+			"least once, so every registered handler is presumed to have effects. A registration " +
+			"passes when its handler expression refers to a go-idempotency entry point, " +
+			"recognized as in resilience/idempotent-mutation, directly or one hop into a " +
+			"same-package function or method. A parameter forwarded to such a parameter, nil, and " +
+			"the arguments of a function that returns a consumer handler, such as a telemetry " +
+			"wrapper, are not registrations; the call that passes the handler or the wrapped " +
+			"result on is. Mark a naturally " +
+			"idempotent consumer, or one that deduplicates without go-idempotency, with " +
+			"//analysis:idempotent and a reason on its own line directly above the registering " +
+			"call; a marker without a reason is reported.",
+		example: rules.Example{
+			Title: "Run the consumer through go-idempotency",
+			Incorrect: "valkeystream.WithRunFunc(worker.dispatch)",
+			Correct: "// dispatch calls processor.Handle\n" +
+				"valkeystream.WithRunFunc(worker.dispatch)",
+		},
+		limitations: []string{
+			"Handlers are recognized only by the parameter type they are passed to. A handler " +
+				"set as a struct field, such as go-kafka kafkaservice.ConsumerOptions.Handler or " +
+				"go-queue queueservice.HandlerOptions.Handler, is not a registration and is not " +
+				"checked.",
+			"A handler held in a local variable is judged by the value of its only assignment in " +
+				"the package, as in h, err := wrap(w.handle); a variable assigned more than once, " +
+				"a package-level variable, or a field is judged by the name alone.",
+			"Deduplication behind an application interface, in another package, more than one hop " +
+				"away, or without go-idempotency is not recognized and needs the marker.",
+			"Calls with a spread variadic argument are not inspected.",
 		},
 	},
 	{

@@ -4628,6 +4628,71 @@ func TestAdaptAnalyzerRejectsDirectoryReadsWithFacts(t *testing.T) {
 	}
 }
 
+func TestAdaptAnalyzerRejectsDirectoryReadsFromPrerequisites(t *testing.T) {
+	t.Parallel()
+
+	prerequisite := &goanalysis.Analyzer{
+		Name: "readingprerequisite",
+		Doc: "lists directories for a later step",
+		ResultType: reflect.TypeFor[*readingResult](),
+		Run: func(*goanalysis.Pass) (any, error) {
+			return &readingResult{}, nil
+		},
+	}
+	analyzer := &goanalysis.Analyzer{
+		Name: "readingfinal",
+		Doc: "uses a prerequisite's directory listing",
+		Requires: []*goanalysis.Analyzer{prerequisite},
+		Run: func(*goanalysis.Pass) (any, error) {
+			return nil, nil
+		},
+	}
+	options := adapterOptions("reading-prerequisite")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	_, err := analysis.AdaptAnalyzer(analyzer, options)
+	if err == nil ||
+		!strings.Contains(
+			err.Error(),
+			`prerequisite "readingprerequisite" reports directory reads`,
+		) {
+		t.Fatalf("AdaptAnalyzer() error = %v", err)
+	}
+}
+
+func TestAdaptAnalyzerRejectsDirectoryReadsWithPrerequisiteFacts(t *testing.T) {
+	t.Parallel()
+
+	prerequisite := &goanalysis.Analyzer{
+		Name: "factprerequisite",
+		Doc: "exports facts for a later step",
+		Run: func(*goanalysis.Pass) (any, error) {
+			return nil, nil
+		},
+		FactTypes: []goanalysis.Fact{new(adapterFact)},
+	}
+	analyzer := &goanalysis.Analyzer{
+		Name: "readingafterfacts",
+		Doc: "lists directories after a fact-bearing step",
+		Requires: []*goanalysis.Analyzer{prerequisite},
+		ResultType: reflect.TypeFor[*readingResult](),
+		Run: func(*goanalysis.Pass) (any, error) {
+			return &readingResult{}, nil
+		},
+	}
+	options := adapterOptions("reading-after-facts")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	_, err := analysis.AdaptAnalyzer(analyzer, options)
+	if err == nil ||
+		!strings.Contains(
+			err.Error(),
+			"directory reads are not available to analyzers with facts",
+		) {
+		t.Fatalf("AdaptAnalyzer() error = %v", err)
+	}
+}
+
 func TestAdaptAnalyzerRejectsCompiledSyntaxOutsidePolicyRules(t *testing.T) {
 	t.Parallel()
 
@@ -4995,6 +5060,161 @@ func TestAdaptAnalyzerRejectsCachedResultAfterGeneratedPolicyChanges(t *testing.
 			runs,
 			coldRuns,
 			second,
+		)
+	}
+}
+
+func TestAdaptAnalyzerRejectsCachedResultAfterFixMappingChanges(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapterfixmapping\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "dep", "dep.go"),
+		"package dep\nconst _greeting_ = \"hello\"\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "main.go"),
+		"package adapterfixmapping\nimport _ \"example.com/adapterfixmapping/dep\"\nconst Value = 1\n",
+	)
+
+	upstream := *pkgfactanalyzer.Analyzer
+	runs := 0
+	run := upstream.Run
+	upstream.Run = func(pass *goanalysis.Pass) (any, error) {
+		runs++
+		result, err := run(pass)
+		for _, file := range pass.Files {
+			for _, declaration := range file.Decls {
+				general, ok := declaration.(*ast.GenDecl)
+				if !ok || general.Tok != token.CONST {
+					continue
+				}
+				value := general.Specs[0].(*ast.ValueSpec).Values[0]
+				pass.Report(
+					goanalysis.Diagnostic{
+						Pos: value.Pos(),
+						End: value.End(),
+						Message: "replace the value",
+						SuggestedFixes: []goanalysis.SuggestedFix{
+							{
+								Message: "Replace value",
+								TextEdits: []goanalysis.TextEdit{
+									{
+										Pos: value.Pos(),
+										End: value.End(),
+										NewText: []byte(
+											"2",
+										),
+									},
+								},
+							},
+						},
+					},
+				)
+			}
+		}
+		return result, err
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	runOptions := analysis.RunOptions{
+		Preset: rules.PresetCorrectness,
+		Cache: packageAnalyzerCacheOptions(store),
+	}
+	loadOptions := analysis.PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"."},
+		ModuleMode: analysis.ModuleReadonly,
+		Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off"),
+		GOOS: runtime.GOOS,
+		GOARCH: runtime.GOARCH,
+	}
+	lint := func(importPath string) []rules.ImportRequirement {
+		t.Helper()
+		options := adapterOptions("fix-mapping-cache")
+		options.Metadata.Requirement = rules.RequireTypes
+		options.ReadOnlyAudited = true
+		options.SuggestedFixes = []analysis.AnalyzerFixMapping{
+			{
+				Message: "Replace value",
+				Name: "replace-value",
+				Description: "replace the value",
+				Safety: rules.FixSafe,
+				Audited: true,
+				RequiredImports: []rules.ImportRequirement{
+					{Path: importPath, Name: importPath},
+				},
+			},
+		}
+		adapted, err := analysis.AdaptAnalyzer(&upstream, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		registry, err := rules.NewRegistry(adapted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			runOptions,
+			loadOptions,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range result.Files {
+			for _, diagnostic := range file.Diagnostics {
+				if len(diagnostic.Fixes) == 1 {
+					return diagnostic.Fixes[0].RequiredImports
+				}
+			}
+		}
+		t.Fatalf("fix-mapping result has no fix = %#v", result)
+		return nil
+	}
+
+	first := lint("net")
+	coldRuns := runs
+	repeated := lint("net")
+	if runs != coldRuns ||
+		!reflect.DeepEqual(first, []rules.ImportRequirement{{Path: "net", Name: "net"}}) ||
+		!reflect.DeepEqual(repeated, first) {
+		t.Fatalf(
+			"unchanged mapping runs = %d (cold %d), imports = %#v, %#v",
+			runs,
+			coldRuns,
+			first,
+			repeated,
+		)
+	}
+	changed := lint("strings")
+	if runs == coldRuns ||
+		!reflect.DeepEqual(
+			changed,
+			[]rules.ImportRequirement{{Path: "strings", Name: "strings"}},
+		) {
+		t.Fatalf(
+			"changed mapping runs = %d (cold %d), imports = %#v",
+			runs,
+			coldRuns,
+			changed,
 		)
 	}
 }
