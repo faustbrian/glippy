@@ -191,6 +191,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewRetriedRequestBodyReusedRule(),
 		rules.NewDebugEndpointImportRule(),
 		rules.NewDebugEndpointExposedRule(),
+		rules.NewOpenRedirectRule(),
 		rules.NewPathTraversalRule(),
 		rules.NewPathTraversalFlowRule(),
 		rules.NewMathRandUseRule(),
