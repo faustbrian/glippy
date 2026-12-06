@@ -117,7 +117,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA1020 | Using an invalid host:port pair with a net.Listen-related function | `invalid-listen-address` | covered |  |
 | SA1021 | Using bytes.Equal to compare two net.IP | `net-ip-bytes-equal` | covered |  |
 | SA1023 | Modifying the buffer in an io.Writer implementation | `writer-modifies-buffer` | covered |  |
-| SA1024 | A string cutset contains duplicate characters | `duplicate-cutset-character` | partial | Checks only cutsets written in direct calls, not a constant held in a local variable or a call through a function variable, and leaves invalid UTF-8 to invalid-utf8-cutset. |
+| SA1024 | A string cutset contains duplicate characters | `duplicate-cutset-character` | partial | Reports all of Staticcheck's test cases. Intended: only a cutset written in the call is proven constant; one held in a variable or passed through a function value may change, and invalid UTF-8 is reported by invalid-utf8-cutset instead. |
 | SA1025 | It is not possible to use (*time.Timer).Reset's return value correctly | `timer-reset-result` | covered |  |
 | SA1026 | Cannot marshal channels or functions | `unsupported-marshal` | covered |  |
 | SA1027 | Atomic access to 64-bit variable must be 64-bit aligned |  | out of scope | Only 32-bit platforms misalign 64-bit atomics; mono and golib build for 64-bit, and atomic.Int64 avoids it. |
@@ -126,69 +126,69 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA1030 | Invalid argument in call to a strconv function | `invalid-strconv-argument` | covered |  |
 | SA1031 | Overlapping byte slices passed to an encoder | `overlapping-encoder-slices` | covered |  |
 | SA1032 | Wrong order of arguments to errors.Is | `errors-is-arguments` | covered |  |
-| SA2000 | (*sync.WaitGroup).Add called inside the goroutine, leading to a race condition | `waitgroup-misuse` | partial | Reported only when the launching function waits on the group afterwards. |
-| SA2001 | Empty critical section, did you mean to defer the unlock? | `empty-critical-section` | partial | Compares receivers by source text, so receivers that differ only in spacing or comments are not reported. |
+| SA2000 | (*sync.WaitGroup).Add called inside the goroutine, leading to a race condition | `waitgroup-misuse` | partial | Intended: reported only when the launching function later waits on the group and no earlier positive Add on it can still hold that Wait, so the early return is proven. Staticcheck's one test case has such an earlier Add. |
+| SA2001 | Empty critical section, did you mean to defer the unlock? | `empty-critical-section` | partial | Reports all of Staticcheck's test cases. Intended: the Lock and Unlock receivers must be the same expression, so two different expressions are never treated as one mutex. |
 | SA2002 | Called testing.T.FailNow or SkipNow in a goroutine, which isn't allowed | `goroutine-test-termination` | covered |  |
 | SA2003 | Deferred Lock right after locking, likely meant to defer Unlock instead | `deferred-lock` | covered |  |
 | SA3000 | TestMain doesn't call os.Exit, hiding test failures |  | out of scope | Since Go 1.15 TestMain need not call os.Exit; Glippy supports only newer toolchains. |
 | SA3001 | Assigning to b.N in benchmarks distorts the results | `benchmark-n-assignment` | covered |  |
-| SA4000 | Binary operator has identical expressions on both sides | `identical-operands` | partial | Skips operands that contain a function call other than a conversion or a pure builtin, or a channel receive, because two evaluations can differ, and also skips complex operands and type parameters whose embedded constraints each admit a float, which Staticcheck reports. |
+| SA4000 | Binary operator has identical expressions on both sides | `identical-operands` | partial | Reports all of Staticcheck's test cases. Intended: operands containing a call other than a conversion or a pure builtin, or a channel receive, can differ between evaluations, and complex operands and type parameters that admit a float can be NaN, so they are left out to stay sound. |
 | SA4001 | &*x gets simplified to x, it does not copy x | `ineffective-copy` | covered |  |
 | SA4003 | Comparing unsigned values against negative values is pointless | `impossible-comparison` | partial | Reports 31 of Staticcheck's 37 test cases. Intended: x >= max and x <= min can be true, so they are not reported as constant results, and int and uint stay unbounded because math.MaxInt64 and math.MaxUint64 bound them only on 64-bit targets. |
-| SA4004 | The loop exits unconditionally after one iteration | `single-iteration-loop` | partial | A type parameter counts every type named in its constraint unions, so some intersecting constraints are not reported. |
+| SA4004 | The loop exits unconditionally after one iteration | `single-iteration-loop` | partial | Reports all of Staticcheck's test cases. Intended: a type parameter is read as every term its constraint names, which can only widen its type set, so a loop over some intersecting constraints is left out rather than reported unsoundly. |
 | SA4005 | Field assignment that will never be observed. Did you mean to use a pointer receiver? | `ineffective-value-receiver-assignment` | covered |  |
 | SA4006 | A value assigned to a variable is never read before being overwritten. Forgotten error check or dead code? | `ineffective-assignment`, `overwritten-error` | covered | Also reports values Staticcheck leaves out, such as an initial pointer value replaced in a loop before any read, and an error overwritten before it is checked. |
 | SA4008 | The variable in the loop condition never changes, are you incrementing the wrong variable? | `loop-condition-unchanged` | covered |  |
 | SA4009 | A function argument is overwritten before its first use | `overwritten-parameter` | covered |  |
-| SA4010 | The result of append will never be observed anywhere | `ignored-append-result`, `ineffective-assignment` | partial | Reports an append result that is discarded, or assigned and never read, not every unobserved append. |
+| SA4010 | The result of append will never be observed anywhere | `ignored-append-result`, `ineffective-assignment` | partial | Intended: ineffective-assignment reports the last append result that is never read, also where Staticcheck treats it as observable through a shared backing array, because the stored value itself is dead. An append whose result only feeds another unread append, as in s = append(s, 1); s = append(s, 1), is reported once, on the last one. |
 | SA4011 | Break statement with no effect. Did you mean to break out of an outer loop? | `ineffective-break` | covered |  |
 | SA4012 | Comparing a value against NaN even though no value is equal to NaN | `nan-comparison` | covered | A NaN held in a variable is followed only for a local whose single definition is math.NaN() and that is never changed. |
 | SA4013 | Negating a boolean twice (!!b) is the same as writing b. This is either redundant, or a typo. | `double-negation` | covered |  |
 | SA4014 | An if/else if chain has repeated conditions and no side-effects; if the condition didn't match the first time, it won't match the second time, either | `duplicate-condition` | covered |  |
 | SA4015 | Calling functions like math.Ceil on floats converted from integers doesn't do anything useful | `pointless-integer-rounding` | covered |  |
-| SA4016 | Certain bitwise operations, such as x ^ 0, do not do anything useful | `ineffective-bitwise-operation` | partial | An equality comparison of x & 0 with a constant is left to bad-bit-mask and identical operands to identical-operands (SA4000), and a type parameter whose constraint intersects a non-integer term is not reported. |
-| SA4017 | Discarding the return values of a function without side effects, making the call pointless | `discarded-pure-result` | partial | Purity comes from facts for the selected modules and a standard-library table, so some pure calls go unreported. |
-| SA4018 | Self-assignment of variables | `self-assignment` | partial | Leaves out effectful operands and map index expressions. |
+| SA4016 | Certain bitwise operations, such as x ^ 0, do not do anything useful | `ineffective-bitwise-operation` | partial | Reports all of Staticcheck's test cases. Intended: an equality comparison of x & 0 with a constant is reported by bad-bit-mask, identical operands by identical-operands (SA4000), and a type parameter whose constraint allows a non-integer term is left out. |
+| SA4017 | Discarding the return values of a function without side effects, making the call pointless | `discarded-pure-result` | partial | Reports all of Staticcheck's test cases. Intended: purity comes from facts for the selected modules and a standard-library table, so a call is reported only when it is proven to have no effect. |
+| SA4018 | Self-assignment of variables | `self-assignment` | partial | Intended: a map index self-assignment m[k] = m[k] inserts k when it is missing, so it is not a no-op, and an operand containing a call is evaluated twice and may differ, so both are left out. |
 | SA4019 | Multiple, identical build constraints in the same file | `duplicate-build-constraint` | covered |  |
 | SA4020 | Unreachable case clause in a type switch | `unreachable-type-case` | covered |  |
 | SA4021 | 'x = append(y)' is equivalent to 'x = y' | `append-no-values` | covered |  |
-| SA4022 | Comparing the address of a variable against nil | `nilness` | partial | Reported only where SSA proves the address non-nil. |
-| SA4023 | Impossible comparison of interface value with untyped nil | `impossible-interface-nil-comparison` | partial | Reports 1 of Staticcheck's 24 test cases. |
+| SA4022 | Comparing the address of a variable against nil | `nilness` | partial | Intended: nilness reports an address compared with nil wherever the comparison decides a branch. A comparison whose result is never used, as in Staticcheck's test cases, is dropped from SSA and has no effect on the program. |
+| SA4023 | Impossible comparison of interface value with untyped nil | `impossible-interface-nil-comparison` | partial | Reports only an interface conversion compared with nil directly. Following typed nil values returned through functions needs a cross-function summary of returned interface values, which glippy does not have yet. |
 | SA4024 | Checking for impossible return value from a builtin function | `tautological-comparison` | covered |  |
 | SA4025 | Integer division of literals that results in zero | `literal-division-truncates-to-zero`, `integer-division-before-conversion` | covered | integer-division-before-conversion also reports a non-constant integer division converted to a floating-point type, such as float64(index/2); Staticcheck reports only constant divisions that truncate. |
-| SA4026 | Go constants cannot express negative zero | `constant-negative-zero` | partial | A conversion to a local type that shadows float64 is not reported. |
+| SA4026 | Go constants cannot express negative zero | `constant-negative-zero` | partial | Reports all of Staticcheck's test cases. Intended: a conversion to a local type that shadows float64 is not followed, because the conversion is not to the builtin type. |
 | SA4027 | (*net/url.URL).Query returns a copy, modifying it doesn't change the URL | `ineffective-url-query-mutation` | covered |  |
 | SA4028 | x % 1 is always zero | `tautological-comparison` | partial | Reported inside a comparison only, not as a standalone x % 1. |
 | SA4029 | Ineffective attempt at sorting slice | `ineffective-sort-conversion` | covered |  |
 | SA4030 | Ineffective attempt at generating random number | `invalid-random-bound` | covered |  |
-| SA4031 | Checking never-nil value against nil | `nilness`, `nil-function-comparison` | partial | Reported for functions and where SSA proves the value non-nil. |
+| SA4031 | Checking never-nil value against nil | `nilness`, `nil-function-comparison` | partial | Intended: nilness reports a never-nil value compared with nil wherever the comparison decides a branch. A comparison guarding an empty block, as in most of Staticcheck's test cases, is dropped from SSA and changes nothing, and a value merged from allocations on several paths is not tracked by nilness. |
 | SA4032 | Comparing runtime.GOOS or runtime.GOARCH against impossible value | `impossible-platform-comparison` | covered |  |
-| SA5000 | Assignment to nil map | `nil-map-write` | partial | Follows straight-line code and if branches, including nil checks that return before the write, but not loop, switch or select bodies, so a write inside one is not reported. |
+| SA5000 | Assignment to nil map | `nil-map-write` | partial | Follows straight-line code and if branches, including nil checks that return before the write. A write inside a loop, switch or select body is not reported, because proving that the body runs needs the control-flow tier. |
 | SA5001 | Deferring Close before checking for a possible error | `defer-before-error-check`, `http-response-before-error` | covered |  |
-| SA5002 | The empty for loop ('for {}') spins and can block the scheduler | `empty-spin-loop` | partial | A call inside a type expression in the condition, such as the array length in for [len(arr)]int{} == x {}, counts as a possible change, so that loop is not reported. |
+| SA5002 | The empty for loop ('for {}') spins and can block the scheduler | `empty-spin-loop` | partial | Reports all of Staticcheck's test cases. Intended: a call inside a type expression in the condition, such as the array length in for [len(arr)]int{} == x {}, counts as a possible change, so that loop is left out. |
 | SA5003 | Defers in infinite loops will never execute | `defer-in-infinite-loop` | covered |  |
 | SA5004 | 'for { select { ...' with an empty default branch spins | `busy-select-loop` | covered |  |
 | SA5005 | The finalizer references the finalized object, preventing garbage collection | `finalizer-captures-object` | covered |  |
 | SA5007 | Infinite recursive call | `infinite-recursion` | covered | Reports a self-call in a top-level statement that no earlier statement can skip; a self-call nested in a branch is not followed. |
-| SA5008 | Invalid struct tag | `invalid-struct-tag` | partial | The go vet structtag checks; Staticcheck's encoding option checks are not reported. |
+| SA5008 | Invalid struct tag | `invalid-struct-tag` | partial | Reports the go vet structtag checks only. Staticcheck's checks of encoding/json and encoding/xml tag options, such as duplicate or unknown options, are not implemented yet. |
 | SA5009 | Invalid Printf call | `printf-arguments` | covered |  |
 | SA5010 | Impossible type assertion | `impossible-type-assertion` | covered |  |
-| SA5012 | Passing odd-sized slice to function expecting even size | `odd-pair-argument` | partial | Matches length checks on the syntax tree, so checks Staticcheck learns from any dominating block are not all seen. |
+| SA5012 | Passing odd-sized slice to function expecting even size | `odd-pair-argument` | partial | Reports all of Staticcheck's test cases. Intended: length checks are matched on the syntax tree, so a check Staticcheck learns from a dominating block elsewhere is not seen and the call is left out rather than reported unsoundly. |
 | SA6000 | Using regexp.Match or related in a loop, should use regexp.Compile | `regexp-compile-in-loop` | covered |  |
-| SA6001 | Missing an optimization opportunity when indexing maps by byte slices | `map-key-conversion-not-inlined` | partial | A type parameter constrained by both comparable and ~string \| []byte is not reported, because its type set holds no byte slice. |
+| SA6001 | Missing an optimization opportunity when indexing maps by byte slices | `map-key-conversion-not-inlined` | partial | Reports all of Staticcheck's test cases. Intended: a type parameter constrained by both comparable and ~string \| []byte has no byte slice in its type set, so there is no conversion to report. |
 | SA6002 | Storing non-pointer values in sync.Pool allocates memory | `sync-pool-non-pointer` | covered |  |
 | SA6003 | Converting a string to a slice of runes before ranging over it | `string-range-rune-conversion` | covered | A rune slice built first is followed only when := stores it in a local variable that nothing else reads or writes. |
 | SA6005 | Inefficient string comparison with strings.ToLower or strings.ToUpper | `inefficient-string-comparison` | covered |  |
 | SA6006 | Using io.WriteString to write []byte | `inefficient-io-string-write` | covered |  |
 | SA9001 | Defers in range loops may not run when you expect them to | `defer-in-loop` | covered | Reports a defer in any finite loop, where it accumulates until the function returns; Staticcheck reports only a range over a channel the loop never leaves. |
 | SA9002 | Using a non-octal os.FileMode that looks like it was meant to be in octal. | `non-octal-file-mode` | covered |  |
-| SA9003 | Empty body in an if or else branch | `empty-branch` | partial | Reports direct if and else blocks only, and treats a block holding only a comment as deliberate. |
+| SA9003 | Empty body in an if or else branch | `empty-branch` | partial | Intended: a block holding only a comment counts as deliberate, as with a TODO, and only direct if and else blocks are checked. empty-branch also reports an empty if body before a non-empty else, which Staticcheck leaves out. |
 | SA9004 | Only the first constant has an explicit type | `partially-typed-const-group` | covered |  |
-| SA9005 | Trying to marshal a struct with no public fields nor custom marshaling | `marshal-without-exported-fields` | partial | Checks the static type, so a struct reached through a local interface variable is not reported. |
+| SA9005 | Trying to marshal a struct with no public fields nor custom marshaling | `marshal-without-exported-fields` | partial | Reports all of Staticcheck's test cases. Intended: the static type is checked, so a struct reached through a local interface variable is left out, since the dynamic type is not proven. |
 | SA9006 | Dubious bit shifting of a fixed size integer value | `oversized-shift` | covered |  |
 | SA9007 | Deleting a directory that shouldn't be deleted | `dangerous-remove-all` | covered |  |
 | SA9008 | else branch of a type assertion is probably not reading the right value | `failed-type-assertion-value` | covered |  |
-| SA9009 | Ineffectual Go compiler directive | `invalid-directive` | partial | Requires whitespace or the end of the comment after the directive name, so wrapped prose such as // go:generate. is not reported. |
+| SA9009 | Ineffectual Go compiler directive | `invalid-directive` | partial | Reports all of Staticcheck's test cases. Intended: the directive name must be followed by whitespace or the end of the comment, so wrapped prose such as // go:generate. is not read as a directive. |
 | SA9010 | Returned function should be called in defer | `deferred-function-not-called` | covered |  |
 
 ## Simplifications (S1)
@@ -216,7 +216,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | S1021 | Merge variable declaration and assignment | `split-declaration-assignment` | covered |  |
 | S1023 | Omit redundant control flow | `redundant-jump` | covered |  |
 | S1024 | Replace x.Sub(time.Now()) with time.Until(x) | `time-until` | covered |  |
-| S1025 | Don't use fmt.Sprintf("%s", x) unnecessarily | `unnecessary-sprintf`, `sprintf-of-stringer` | partial | Together the rules leave out spread argument lists and generated files, and unnecessary-sprintf leaves out rune slices and the wider formatting cases it documents. |
+| S1025 | Don't use fmt.Sprintf("%s", x) unnecessarily | `unnecessary-sprintf`, `sprintf-of-stringer` | partial | Reports all of Staticcheck's test cases. Intended: a spread argument list cannot be proven to hold one string, a rune slice formats differently from its string, and generated files are skipped, so those are left out rather than risk a wrong rewrite. |
 | S1028 | Simplify error construction with fmt.Errorf | `errors-new-sprintf` | covered |  |
 | S1029 | Range over the string directly | `string-range-rune-conversion` | covered | A rune slice built first is followed only when := stores it in a local variable that nothing else reads or writes. |
 | S1030 | Use bytes.Buffer.String or bytes.Buffer.Bytes | `buffer-string-conversion` | covered |  |
@@ -249,10 +249,10 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | ST1017 | Don't use Yoda conditions | `yoda-condition` | covered |  |
 | ST1018 | Avoid zero-width and control characters in string literals | `invisible-character-literal` | covered |  |
 | ST1019 | Importing the same package multiple times |  | out of scope | Importing one package under two names is a style choice the compiler accepts; DEVELOP-6521 left it out. |
-| ST1020 | The documentation of an exported function should start with the function's name | `exported-api-documentation` | partial | Needs require-documentation disabled, accepts punctuation or a line break after the name where Staticcheck requires a space, and lets a grouped declaration comment count for the whole group. |
-| ST1021 | The documentation of an exported type should start with type's name | `exported-api-documentation` | partial | Needs require-documentation disabled, accepts punctuation or a line break after the name where Staticcheck requires a space, and lets a grouped declaration comment count for the whole group. |
-| ST1022 | The documentation of an exported variable or constant should start with variable's name | `exported-api-documentation` | partial | Needs require-documentation disabled, accepts punctuation or a line break after the name where Staticcheck requires a space, and lets a grouped declaration comment count for the whole group. |
-| ST1023 | Redundant type in variable declaration | `redundant-type-declaration` | partial | Also reports package-level and blank variables; leaves out specs with several names and typed constant expressions other than a literal, a constant name or a conversion. |
+| ST1020 | The documentation of an exported function should start with the function's name | `exported-api-documentation` | partial | Intended: needs require-documentation disabled, accepts punctuation or a line break after the name where Staticcheck requires a space, and lets a grouped declaration comment count for the whole group, because gofmt and godoc treat those forms as documentation. |
+| ST1021 | The documentation of an exported type should start with type's name | `exported-api-documentation` | partial | Intended: needs require-documentation disabled, accepts punctuation or a line break after the name where Staticcheck requires a space, and lets a grouped declaration comment count for the whole group, because gofmt and godoc treat those forms as documentation. |
+| ST1022 | The documentation of an exported variable or constant should start with variable's name | `exported-api-documentation` | partial | Intended: needs require-documentation disabled, accepts punctuation or a line break after the name where Staticcheck requires a space, and lets a grouped declaration comment count for the whole group, because gofmt and godoc treat those forms as documentation. |
+| ST1023 | Redundant type in variable declaration | `redundant-type-declaration` | partial | Reports all of Staticcheck's test cases. Intended: it also reports package-level and blank variables, and leaves out specs with several names and typed constant expressions other than a literal, a constant name or a conversion, where dropping the type could change it. |
 
 ## Quick fixes (QF)
 
