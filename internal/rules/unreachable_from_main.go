@@ -57,6 +57,7 @@ func (unreachableFromMainRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Reachability is judged from the main packages in the load, so lint the whole module; a load without a main package reports nothing, and a load that omits some main packages reports what only those reach. A configured root in a loaded package that matches no function is reported on that package.",
 			"Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are not seen; list such entry points in roots.",
+			"Code with no SSA body, a cgo file or every file of a package whose cgo file initializes a package variable, is read from its type information alone, so everything it names counts as reached and used, even inside functions nothing reaches, along with every method of the named types it names.",
 			"The result holds for one GOOS, GOARCH, cgo, and build-tag selection, so code used only under another is reported unless analysis.targets lists it; a target matrix reports only what every target compiling the file reports, and a root is unmatched only when no target compiling its package resolves it.",
 			"A target matrix entry that loads no main package, or no main package in a module, abstains for that module's packages, so the matrix judges their findings and unmatched roots by the other targets alone.",
 			"Methods promoted into a generic exported type from an embedded internal type are not entry points, so they are reported when only that type's users could call them.",
@@ -397,11 +398,14 @@ func analyzeMainReachability(
 		}
 		hiddenRoots, live := hiddenCallRoots(
 			program,
-			usesOutside(view.Info(), ssaSyntax(view)),
+			usesOutside(fileSet, view.Info(), ssaSyntax(view)),
 		)
 		roots = append(roots, hiddenRoots...)
 		rootPositions = append(rootPositions, live...)
-		hiddenUses = append(hiddenUses, usesOutside(view.Info(), viewSyntax(view))...)
+		hiddenUses = append(
+			hiddenUses,
+			usesOutside(fileSet, view.Info(), viewSyntax(view))...,
+		)
 	}
 	unmatchedRoots := make(map[string][]string)
 	for root := range rootSet {
@@ -492,21 +496,18 @@ func ssaSyntax(view PackageDependency) []*ast.File {
 // usesOutside returns the objects that a package's type information records
 // as used at positions outside the given syntax files, such as in cgo files
 // the view has no syntax for, ordered by the position of their first use.
-func usesOutside(info *types.Info, files []*ast.File) []types.Object {
+func usesOutside(fileSet *token.FileSet, info *types.Info, files []*ast.File) []types.Object {
 	type use struct {
 		position token.Pos
 		object types.Object
 	}
+	covered := make(map[*token.File]bool, len(files))
+	for _, file := range files {
+		covered[fileSet.File(file.FileStart)] = true
+	}
 	uses := make([]use, 0)
 	for identifier, object := range info.Uses {
-		if object == nil ||
-			slices.ContainsFunc(
-				files,
-				func(file *ast.File) bool {
-					return file.FileStart <= identifier.Pos() &&
-						identifier.Pos() < file.FileEnd
-				},
-			) {
+		if object == nil || covered[fileSet.File(identifier.Pos())] {
 			continue
 		}
 		uses = append(uses, use{identifier.Pos(), object})
@@ -540,7 +541,9 @@ func hiddenCallRoots(program *ssa.Program, objects []types.Object) ([]*ssa.Funct
 		switch value := object.(type) {
 		case *types.Func:
 			positions = append(positions, value.Pos())
-			concrete, live := concreteRoots(program.FuncValue(value))
+			// A method of an instantiated generic type has no SSA function of
+			// its own; its generic origin holds the body.
+			concrete, live := concreteRoots(program.FuncValue(value.Origin()))
 			roots = append(roots, concrete...)
 			positions = append(positions, live...)
 		case *types.TypeName:

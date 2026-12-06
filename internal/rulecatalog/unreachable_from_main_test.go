@@ -653,9 +653,42 @@ func Run() {
 	_ = shared.Option{Name: "x"}
 	_ = shared.Level
 	Local()
+	_ = Boxed()
 }
 `,
 		"internal/bridge/local.go": "package bridge\n\nfunc Local() {}\n",
+		// Only a cgo file calls Get, on a Box[int] it never names, so the
+		// instantiated method must root its generic body.
+		"internal/bridge/boxed.go": `package bridge
+
+// #include <stdlib.h>
+import "C"
+
+import "example.com/app/internal/shared"
+
+func Boxed() int {
+	C.free(nil)
+	return shared.NewBox(1).Get()
+}
+`,
+		// A package built from its types alone counts every use as live,
+		// even inside a dead function, so OnlyFromUnused is not reported.
+		"internal/limits/extra.go": `package limits
+
+import "example.com/app/internal/shared"
+
+func Unused() { shared.OnlyFromUnused() }
+`,
+		"internal/limits/limits_test.go": `package limits
+
+import (
+	"testing"
+
+	"example.com/app/internal/shared"
+)
+
+func TestShared(t *testing.T) { shared.OnlyFromTest() }
+`,
 		"internal/limits/limits.go": `package limits
 
 import "example.com/app/internal/shared"
@@ -679,6 +712,21 @@ func Helper() {}
 func FromPlain() {}
 
 func Dead() {}
+
+func OnlyFromUnused() {}
+
+func OnlyFromTest() {}
+
+func Inner() {}
+
+type Box[T any] struct{ value T }
+
+func NewBox[T any](value T) Box[T] { return Box[T]{value: value} }
+
+func (b Box[T]) Get() T {
+	Inner()
+	return b.value
+}
 
 type Worker struct{}
 
@@ -718,7 +766,11 @@ const Level = 3
 		}
 	}
 	slices.Sort(got)
-	want := []string{"shared.go: function Dead is not reachable from any main package"}
+	want := []string{
+		"extra.go: function Unused is not reachable from any main package",
+		"shared.go: function Dead is not reachable from any main package",
+		"shared.go: function OnlyFromTest is not reachable from any main package",
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("unreachable-from-main diagnostics = %q, want %q", got, want)
 	}
