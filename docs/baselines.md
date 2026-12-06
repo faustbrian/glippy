@@ -25,8 +25,13 @@ expiry-cutoff = "2026-08-13"
 
 Each entry identifies an exact rule ID and message key, a slash-separated
 project-relative path, a lowercase SHA-256 fingerprint of the diagnostic's
-exact source span, and an occurrence count. The document never stores source
-snippets. Entries may carry a reason and a `YYYY-MM-DD` expiry date.
+exact source span, and an occurrence count. A diagnostic reported at a
+position, with an empty span, as policy analyzers report them, is
+fingerprinted by its enclosing top-level declaration, such as
+`func (*Store).Reconcile`, and its full message instead, so findings of one
+rule in different declarations of a file stay separate entries and moving the
+code keeps them. The document never stores source snippets. Entries may carry
+a reason and a `YYYY-MM-DD` expiry date.
 
 Glippy applies ordinary source suppressions before the baseline. Matching
 diagnostics are counted as baselined, are omitted from visible diagnostics,

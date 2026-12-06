@@ -486,3 +486,189 @@ func TestBaselineRoundTripsCategoryPrefixedPolicyRuleIDs(t *testing.T) {
 		t.Fatalf("Parse() error = %v, want unknown policy rule", err)
 	}
 }
+
+// zeroWidthEntries generates a baseline for findings reported at a position,
+// as policy analyzers report them, in a file with the given source.
+func zeroWidthEntries(t *testing.T, input string, offsets ...int) []baseline.Entry {
+	t.Helper()
+	root := t.TempDir()
+	file, _ := source.Load(filepath.Join(root, "file.go"), []byte(input))
+	if file == nil {
+		t.Fatal("source.Load returned no file")
+	}
+	diagnostics := make([]rules.Diagnostic, 0, len(offsets))
+	for _, offset := range offsets {
+		diagnostics = append(
+			diagnostics,
+			baselineDiagnostic(
+				file,
+				"context/no-background",
+				"nobackground",
+				source.Range{Start: offset, End: offset},
+			),
+		)
+	}
+	document, err := baseline.Generate(
+		root,
+		[]baseline.InputFile{{File: file, Diagnostics: diagnostics}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return document.Entries
+}
+
+func TestGenerateSeparatesZeroWidthFindingsByDeclaration(t *testing.T) {
+	t.Parallel()
+
+	const input = "package sample\n\n" +
+		"type Store struct{}\n\n" +
+		"func (s *Store) Reconcile() { target(); target() }\n\n" +
+		"func inTransaction() { target() }\n"
+	reconcile := strings.Index(input, "target()")
+	reconcileAgain := strings.Index(input, "target() }")
+	transaction := strings.LastIndex(input, "target()")
+	if entries := zeroWidthEntries(t, input, reconcile, reconcileAgain);
+		len(entries) != 1 || entries[0].Count != 2 {
+		t.Fatalf("one declaration's two findings: entries = %#v", entries)
+	}
+	separate := zeroWidthEntries(t, input, reconcile, transaction)
+	if len(separate) != 2 || separate[0].Count != 1 || separate[1].Count != 1 {
+		t.Fatalf("two declarations: entries = %#v", separate)
+	}
+
+	// Moving the code or editing another declaration keeps the fingerprints.
+	const moved = "package sample\n\n// Store keeps rows.\n" +
+		"type Store struct{ rows int }\n\n\n" +
+		"func (s *Store) Reconcile() { target(); target() }\n\n" +
+		"func inTransaction() { target() }\n"
+	again := zeroWidthEntries(
+		t,
+		moved,
+		strings.Index(moved, "target()"),
+		strings.LastIndex(moved, "target()"),
+	)
+	if !slices.Equal(separate, again) {
+		t.Fatalf("unrelated edit changed entries:\n%#v\n%#v", separate, again)
+	}
+}
+
+func TestApplyReportsZeroWidthFindingInAnotherDeclaration(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	const input = "package sample\n\n" +
+		"func first() { target() }\n\n" +
+		"func second() { target() }\n"
+	file := loadBaselineFileWithSource(t, filepath.Join(root, "file.go"), input)
+	at := func(offset int) rules.Diagnostic {
+		return baselineDiagnostic(
+			file,
+			"context/no-background",
+			"nobackground",
+			source.Range{Start: offset, End: offset},
+		)
+	}
+	first := at(strings.Index(input, "target()"))
+	second := at(strings.LastIndex(input, "target()"))
+	document, err := baseline.Generate(
+		root,
+		[]baseline.InputFile{{File: file, Diagnostics: []rules.Diagnostic{first}}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := baseline.Apply(
+		root,
+		document,
+		[]baseline.InputFile{{File: file, Diagnostics: []rules.Diagnostic{second}}},
+		baseline.ApplyOptions{ReportStale: true},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files[0].Diagnostics) != 1 || len(result.Problems) != 1 {
+		t.Fatalf("Apply() = %#v", result)
+	}
+}
+
+func TestGenerateNamesZeroWidthDeclarationKinds(t *testing.T) {
+	t.Parallel()
+
+	const input = "package sample\n\n" +
+		"import \"context\"\n\n" +
+		"type (\n\tA struct{}\n\tB struct{}\n)\n\n" +
+		"type C struct{}\n\n" +
+		"var x, y = context.TODO(), 1\n\n" +
+		"func (A) Run() {}\n\n" +
+		"func (C) Run() {}\n\n" +
+		"func () Run() {}\n\n" +
+		"func Run() {}\n"
+	markers := []string{
+		"package",
+		"\"context\"",
+		"A struct",
+		"B struct",
+		"C struct",
+		"x, y",
+		"(A) Run",
+		"(C) Run",
+		"() Run",
+		"func Run",
+	}
+	offsets := make([]int, 0, len(markers))
+	for _, marker := range markers {
+		offsets = append(offsets, strings.Index(input, marker))
+	}
+	entries := zeroWidthEntries(t, input, offsets...)
+	// A and B share one type declaration, so they share one entry.
+	if len(entries) != 9 {
+		t.Fatalf("entries = %#v", entries)
+	}
+}
+
+func TestGenerateGivesZeroWidthFindingsInUnparsedFilesTheFileScope(t *testing.T) {
+	t.Parallel()
+
+	const input = "package sample\nfunc broken( {\n"
+	entries := zeroWidthEntries(
+		t,
+		input,
+		strings.Index(input, "func"),
+		strings.Index(input, "broken"),
+	)
+	if len(entries) != 1 || entries[0].Count != 2 {
+		t.Fatalf("entries = %#v", entries)
+	}
+}
+
+func TestGenerateKeepsRangedFingerprints(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	file := loadBaselineFile(t, filepath.Join(root, "file.go"))
+	document, err := baseline.Generate(
+		root,
+		[]baseline.InputFile{
+			{
+				File: file,
+				Diagnostics: []rules.Diagnostic{
+					baselineDiagnostic(
+						file,
+						"call-rule",
+						"call",
+						source.Range{Start: 26, End: 34},
+					),
+				},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// SHA-256 of "glippy-baseline-source-v1\x00target()", the v1.4.0 value.
+	const want = "7016433ce83d8f902a42313a0e3e3beb1971c1e56b7f9ff521273074c128a8f1"
+	if document.Entries[0].SourceFingerprint != want {
+		t.Fatalf("fingerprint = %s", document.Entries[0].SourceFingerprint)
+	}
+}

@@ -7,6 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
 	"io"
 	"path"
 	"path/filepath"
@@ -23,6 +26,10 @@ import (
 const SchemaVersion = 1
 
 const fingerprintDomain = "glippy-baseline-source-v1\x00"
+
+// declarationFingerprintDomain separates fingerprints of findings without a
+// source span, which name their enclosing declaration and full message.
+const declarationFingerprintDomain = "glippy-baseline-declaration-v1\x00"
 
 // Document is one portable, deterministic lint baseline.
 type Document struct {
@@ -384,14 +391,76 @@ func diagnosticKey(
 		)
 	}
 	hash := sha256.New()
-	_, _ = hash.Write([]byte(fingerprintDomain))
-	_, _ = hash.Write([]byte(span))
+	if span == "" {
+		// A finding reported at a position has no source text to identify
+		// it, so its enclosing declaration and full message do.
+		_, _ = hash.Write([]byte(declarationFingerprintDomain))
+		_, _ = hash.Write([]byte(enclosingDeclaration(file, diagnostic.Range.Start)))
+		_, _ = hash.Write([]byte{0})
+		_, _ = hash.Write([]byte(diagnostic.Message))
+	} else {
+		_, _ = hash.Write([]byte(fingerprintDomain))
+		_, _ = hash.Write([]byte(span))
+	}
 	return entryKey{
 		RuleID: diagnostic.RuleID,
 		Path: portable,
 		MessageKey: diagnostic.MessageKey,
 		SourceFingerprint: hex.EncodeToString(hash.Sum(nil)),
 	}, nil
+}
+
+// enclosingDeclaration names the top-level declaration that contains offset,
+// such as "func (*Store).Reconcile" or "type Store". A position outside every
+// declaration belongs to the file itself, and so does every position of a
+// file that does not parse, because such a file has no declarations.
+func enclosingDeclaration(file *source.File, offset int) string {
+	name := "file"
+	_ = file.ReadSyntaxView(
+		func(fileSet *token.FileSet, syntax *ast.File) error {
+			tokenFile := fileSet.File(syntax.Pos())
+			for _, declaration := range syntax.Decls {
+				start := tokenFile.Offset(declaration.Pos())
+				end := tokenFile.Offset(declaration.End())
+				if offset >= start && offset < end {
+					name = declarationName(declaration)
+					return nil
+				}
+			}
+			return nil
+		},
+	)
+	return name
+}
+
+// declarationName identifies a declaration of a file that parsed, which holds
+// only function and general declarations.
+func declarationName(declaration ast.Decl) string {
+	if function, isFunction := declaration.(*ast.FuncDecl); isFunction {
+		if function.Recv == nil {
+			return "func " + function.Name.Name
+		}
+		receiver := ""
+		if len(function.Recv.List) != 0 {
+			receiver = types.ExprString(function.Recv.List[0].Type)
+		}
+		return "func (" + receiver + ")." + function.Name.Name
+	}
+	general := declaration.(*ast.GenDecl)
+	names := make([]string, 0, len(general.Specs))
+	for _, spec := range general.Specs {
+		switch spec := spec.(type) {
+		case *ast.ImportSpec:
+			names = append(names, spec.Path.Value)
+		case *ast.TypeSpec:
+			names = append(names, spec.Name.Name)
+		case *ast.ValueSpec:
+			for _, identifier := range spec.Names {
+				names = append(names, identifier.Name)
+			}
+		}
+	}
+	return general.Tok.String() + " " + strings.Join(names, ",")
 }
 
 func canonicalEntries(entries []Entry) []Entry {
