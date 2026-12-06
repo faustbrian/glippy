@@ -458,6 +458,7 @@ rule uncancellable-loop: warn (profile strict)
   option include-tests=false
 rule uncatchable-signal: warn (profile strict)
 rule unchecked-csv-writer-error: warn (profile strict)
+rule unchecked-file-close: warn (profile strict)
 rule unchecked-rows-error: warn (profile strict)
 rule unchecked-scanner-error: warn (profile strict)
 rule unchecked-writer-error: warn (profile strict)
@@ -483,8 +484,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/253
-type errors: enabled rules eligible=5/253
+generated files: readable; writes refused; enabled rules eligible=5/254
+type errors: enabled rules eligible=5/254
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -772,6 +773,7 @@ rule uncancellable-loop: warn (profile pedantic)
   option include-tests=false
 rule uncatchable-signal: warn (profile pedantic)
 rule unchecked-csv-writer-error: warn (profile pedantic)
+rule unchecked-file-close: warn (profile pedantic)
 rule unchecked-rows-error: warn (profile pedantic)
 rule unchecked-scanner-error: warn (profile pedantic)
 rule unchecked-writer-error: warn (profile pedantic)
@@ -800,8 +802,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/281
-type errors: enabled rules eligible=5/281
+generated files: readable; writes refused; enabled rules eligible=5/282
+type errors: enabled rules eligible=5/282
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
