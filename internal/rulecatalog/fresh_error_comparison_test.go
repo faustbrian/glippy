@@ -112,6 +112,34 @@ func other(err error) bool {
 
 func compute() error { return nil }
 
+func injected(run func(error) error) bool {
+	want := errors.New("injected")
+	got := run(want)
+	return got == want
+}
+
+func captured(err error) func() bool {
+	kept := fmt.Errorf("x")
+	return func() bool { return err == kept }
+}
+
+func localSwitches() int {
+	tagged := fmt.Errorf("x")
+	switch tagged {
+	case ErrTarget:
+		return 1
+	}
+	listed := errors.New("y")
+	if ErrNotFound == listed {
+		return 2
+	}
+	switch ErrNotFound {
+	case listed:
+		return 3
+	}
+	return 0
+}
+
 type holder struct{ err error }
 
 func stored(h *holder, err error, a, b int) bool {
@@ -140,6 +168,10 @@ func TestFreshErrorComparisonReportsNewErrors(t *testing.T) {
 			"fmt.Errorf(\"lookup: %w\", ErrNotFound)",
 			"ErrTarget",
 			"err == first",
+			"err == kept",
+			"ErrTarget",
+			"ErrNotFound == listed",
+			"listed",
 		},
 	)
 	if result.Files[0].Diagnostics[0].Message !=

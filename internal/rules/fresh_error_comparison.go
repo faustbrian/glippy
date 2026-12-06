@@ -19,7 +19,7 @@ func (freshErrorComparisonRule) Metadata() Metadata {
 	return Metadata{
 		ID: "fresh-error-comparison",
 		Summary: "detects == and != against an error created by fmt.Errorf, errors.New or errors.Join just before",
-		Documentation: "fmt.Errorf and errors.New return a new error value on every call, and errors.Join returns a new one whenever any of its errors is not nil. Comparing such a value with == or != therefore never matches another error: err == fmt.Errorf(\"lookup: %w\", ErrNotFound) is always false, even when err wraps ErrNotFound, and fmt.Errorf(...) != nil is always true. The comparison was meant to be errors.Is against the sentinel, or the check is dead. The rule reports a comparison, or a switch case, whose operand is such a call, or a local variable assigned once from one and never changed.",
+		Documentation: "fmt.Errorf and errors.New return a new error value on every call, and errors.Join returns a new one whenever any of its errors is not nil. Comparing such a value with == or != therefore never matches another error: err == fmt.Errorf(\"lookup: %w\", ErrNotFound) is always false, even when err wraps ErrNotFound, and fmt.Errorf(...) != nil is always true. The comparison was meant to be errors.Is against the sentinel, or the check is dead. The rule reports a comparison, or a switch case, whose operand is such a call, or a local variable declared from one and used only in comparisons.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.25",
@@ -28,7 +28,7 @@ func (freshErrorComparisonRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"errors.Join counts only when one of its arguments is itself a call to fmt.Errorf or errors.New, because errors.Join of nil errors returns nil.",
-			"A local variable counts only when it is declared from the call by := or var, within one top-level function including its function literals, and is never assigned again, incremented or has its address taken; a variable compared with itself is not reported.",
+			"A local variable counts only when it is declared from the call by := or var, within one top-level function including its function literals, and is used nowhere but in == and != comparisons and switch tags and cases: a variable passed to a call, stored, returned, captured or assigned may come back as the same value, as in a test that injects an error and checks that it is returned unchanged. A variable compared with itself is not reported.",
 			"No fix is offered, because whether errors.Is against a sentinel or removing the check is right depends on the intent.",
 		},
 		Examples: []Example{
@@ -227,6 +227,26 @@ func freshErrorLocals(info *types.Info, body *ast.BlockStmt) map[types.Object]bo
 			return true
 		},
 	)
+	// A variable used anywhere but in a comparison may reach code that
+	// returns or stores the same value, which then compares equal.
+	var stack []ast.Node
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if node == nil {
+				stack = stack[:len(stack) - 1]
+				return true
+			}
+			if identifier, ok := node.(*ast.Ident);
+				ok &&
+					declared[info.Uses[identifier]] &&
+					!comparedOnly(stack, identifier) {
+				changed[info.Uses[identifier]] = true
+			}
+			stack = append(stack, node)
+			return true
+		},
+	)
 	fresh := make(map[types.Object]bool)
 	for object := range declared {
 		if !changed[object] {
@@ -244,4 +264,20 @@ func sameErrorIdentifier(info *types.Info, left, right ast.Expr) bool {
 		rightOK &&
 		info.Uses[leftIdentifier] != nil &&
 		info.Uses[leftIdentifier] == info.Uses[rightIdentifier]
+}
+
+// comparedOnly reports whether identifier, enclosed by stack with its
+// innermost node last, is an operand of == or !=, a switch tag, or a case
+// expression of a switch with a tag.
+func comparedOnly(stack []ast.Node, identifier *ast.Ident) bool {
+	switch parent := stack[len(stack) - 1].(type) {
+	case *ast.BinaryExpr:
+		return parent.Op == token.EQL || parent.Op == token.NEQ
+	case *ast.SwitchStmt:
+		return parent.Tag == ast.Expr(identifier)
+	case *ast.CaseClause:
+		statement, _ := stack[len(stack) - 3].(*ast.SwitchStmt)
+		return statement != nil && statement.Tag != nil
+	}
+	return false
 }
