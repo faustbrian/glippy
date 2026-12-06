@@ -30,6 +30,7 @@ func (localModuleReplaceRule) Metadata() Metadata {
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
+		RequiresPackageBuild: true,
 		Categories: []Category{CategoryCorrectness},
 		Options: []OptionMetadata{
 			{

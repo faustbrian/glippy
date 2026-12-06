@@ -8,11 +8,53 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
+	"golang.org/x/mod/module"
 	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/rules"
 )
+
+// badEmbedName mirrors the go command's isBadEmbedName: version control
+// directories and names that module paths reject, such as aux or con, are
+// never embedded.
+func badEmbedName(name string) bool {
+	switch name {
+	case ".bzr", ".hg", ".git", ".svn":
+		return true
+	}
+	return module.CheckFilePath(name) != nil
+}
+
+// packageBuildMemo computes each package's build facts at most once per
+// load, for the cache identity and the rules that ask for them.
+type packageBuildMemo struct {
+	lock sync.Mutex
+	entries map[*packages.Package]packageBuildEntry
+}
+
+type packageBuildEntry struct {
+	build rules.PackageBuild
+	err error
+}
+
+func newPackageBuildMemo() *packageBuildMemo {
+	return &packageBuildMemo{entries: make(map[*packages.Package]packageBuildEntry)}
+}
+
+// get returns the package's build facts, computing them on first use. A
+// failure is memoized with them.
+func (m *packageBuildMemo) get(pkg *packages.Package) (rules.PackageBuild, error) {
+	m.lock.Lock()
+	defer m.lock.Unlock()
+	entry, found := m.entries[pkg]
+	if !found {
+		entry.build, entry.err = packageBuild(pkg)
+		m.entries[pkg] = entry
+	}
+	return entry.build, entry.err
+}
 
 // packageBuild collects the build facts of a loaded package: its module,
 // what its //go:embed patterns leave out, and which imports come from a
@@ -120,6 +162,13 @@ func patternExclusions(files fs.FS, pattern string) ([]rules.EmbedExclusion, err
 					return err
 				}
 				name := entry.Name()
+				if path != match && badEmbedName(name) {
+					// The go command skips these silently, even under all:.
+					if entry.IsDir() {
+						return fs.SkipDir
+					}
+					return nil
+				}
 				if path != match &&
 					(strings.HasPrefix(name, ".") ||
 						strings.HasPrefix(name, "_")) {

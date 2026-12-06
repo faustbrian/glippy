@@ -102,6 +102,8 @@ var _ = 0
 		"static/index.html": "index",
 		"static/.well-known/assetlinks.json": "{}",
 		"static/.well-known/security.txt": "contact",
+		"static/.git": "gitdir: ../.git/modules/static",
+		"static/aux/_x.css": "skipped",
 		"templates/page.html": "page",
 		"templates/_partial.html": "partial",
 		"templates/.hidden": "hidden",

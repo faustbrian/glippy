@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
 func TestPackageBuildReportsUnreadableEmbedInput(t *testing.T) {
@@ -176,8 +178,68 @@ func TestPackageSelectionRejectsUnreadableEmbedInput(t *testing.T) {
 				EmbedPatterns: []string{filepath.Join(root, "[")},
 			},
 		},
+		newPackageBuildMemo(),
 	)
 	if err == nil || !strings.Contains(err.Error(), "syntax error in pattern") {
 		t.Fatalf("addPackageSelectionComponents = %v", err)
+	}
+}
+
+func TestPackageRulesAbstainWithoutBuildFacts(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for name, content := range
+		map[string]string{
+			"go.mod": "module example.com/site\n\ngo 1.25.0\n",
+			"site.go": "package site\n\nimport \"embed\"\n\n//go:embed static\nvar content embed.FS\n",
+			"static/.env": "secret",
+			"static/index.html": "index",
+		} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loaded, err := LoadPackages(
+		t.Context(),
+		PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			Requirement: rules.RequireTypes,
+			ModuleMode: ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(rules.NewEmbedDropsDotfilesRule())
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(
+		rules.PresetCorrectness,
+		map[string]rules.Severity{"embed-drops-dotfiles": rules.SeverityWarn},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Seed the memo with a failure, as when the package tree cannot be read.
+	for _, pkg := range loaded.Packages {
+		loaded.builds.entries[pkg] = packageBuildEntry{err: errors.New("unreadable")}
+	}
+	diagnostics, abstentions, err := runTypes(t.Context(), loaded, registry, selection)
+	if err != nil ||
+		len(diagnostics) != 0 ||
+		len(abstentions) != 1 ||
+		abstentions[0].RuleID != "embed-drops-dotfiles" {
+		t.Fatalf("runTypes = %#v, %#v, %v", diagnostics, abstentions, err)
+	}
+	build, err := loaded.builds.get(loaded.Packages[0])
+	if err == nil || build.Module != "" {
+		t.Fatalf("memoized failure = %#v, %v", build, err)
 	}
 }

@@ -33,6 +33,7 @@ func (embedDropsDotfilesRule) Metadata() Metadata {
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
+		RequiresPackageBuild: true,
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"The files left out by a pattern are reported even when another pattern for the same variable, such as all:static next to static, embeds them.",

@@ -40,6 +40,7 @@ type nativeRuleSnapshot struct {
 	RequiresDependencySyntax bool `json:"requiresDependencySyntax"`
 	RequiresEffectFacts bool `json:"requiresEffectFacts"`
 	RequiresPurityFacts bool `json:"requiresPurityFacts,omitempty"`
+	RequiresPackageBuild bool `json:"requiresPackageBuild,omitempty"`
 	RunOnGenerated bool `json:"runOnGenerated"`
 	RunDespiteTypeErrors bool `json:"runDespiteTypeErrors"`
 	MinimumGoVersion string `json:"minimumGoVersion"`
@@ -88,7 +89,12 @@ func runNativePackageAnalysis(
 		return nil, nil, err
 	}
 
-	key, cacheable := nativePackageCacheKey(loaded, loadOptions, cachePlan)
+	packageBuild := false
+	for _, selected := range selection {
+		metadata, _ := registry.Metadata(selected.ID)
+		packageBuild = packageBuild || metadata.RequiresPackageBuild
+	}
+	key, cacheable := nativePackageCacheKey(loaded, loadOptions, cachePlan, packageBuild)
 	statistics := statisticsFromContext(ctx)
 	invalidHit := false
 	if cacheable {
@@ -172,12 +178,14 @@ func nativePackageCacheKey(
 	loaded PackageLoadResult,
 	loadOptions PackageLoadOptions,
 	plan *packageCachePlan,
+	packageBuild bool,
 ) (cache.Key, bool) {
 	if plan == nil {
 		return cache.Key{}, false
 	}
 	key, err := buildPackageCacheKey(
 		packageCacheKeyInput{
+			PackageBuild: packageBuild,
 			Namespace: "native-analysis-v1",
 			ToolVersion: plan.options.ToolVersion,
 			BuildGoVersion: plan.options.BuildGoVersion,
@@ -268,6 +276,7 @@ func nativeRuleSnapshots(
 			RequiresDependencySyntax: metadata.RequiresDependencySyntax,
 			RequiresEffectFacts: metadata.RequiresEffectFacts,
 			RequiresPurityFacts: metadata.RequiresPurityFacts,
+			RequiresPackageBuild: metadata.RequiresPackageBuild,
 			RunOnGenerated: metadata.RunOnGenerated,
 			RunDespiteTypeErrors: metadata.RunDespiteTypeErrors,
 			MinimumGoVersion: metadata.MinimumGoVersion,

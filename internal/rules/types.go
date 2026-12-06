@@ -184,6 +184,9 @@ type Metadata struct {
 	// RequiresPurityFacts derives purity for the linted packages as well as
 	// their selected-module dependencies. It requires RequiresEffectFacts.
 	RequiresPurityFacts bool
+	// RequiresPackageBuild gives package rules the package's build facts,
+	// which the analysis computes only for rules that ask for them.
+	RequiresPackageBuild bool
 	RunOnGenerated bool
 	RunDespiteTypeErrors bool
 	Categories []Category
