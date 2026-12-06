@@ -217,6 +217,7 @@ rule contradictory-condition: warn (profile strict)
 rule copied-lock: warn (profile strict)
 rule dangerous-remove-all: warn (profile strict)
 rule database-pool-per-request: warn (profile strict)
+rule decompressed-request-body-without-limit: warn (profile strict)
 rule default-case-position: warn (profile strict)
 rule defer-before-error-check: warn (profile strict)
 rule defer-in-infinite-loop: warn (profile strict)
@@ -409,8 +410,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/198
-type errors: enabled rules eligible=5/198
+generated files: readable; writes refused; enabled rules eligible=0/199
+type errors: enabled rules eligible=5/199
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -452,6 +453,7 @@ rule contradictory-condition: warn (profile pedantic)
 rule copied-lock: warn (profile pedantic)
 rule dangerous-remove-all: warn (profile pedantic)
 rule database-pool-per-request: warn (profile pedantic)
+rule decompressed-request-body-without-limit: warn (profile pedantic)
 rule default-case-position: warn (profile pedantic)
 rule defer-before-error-check: warn (profile pedantic)
 rule defer-in-infinite-loop: warn (profile pedantic)
@@ -670,8 +672,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/226
-type errors: enabled rules eligible=5/226
+generated files: readable; writes refused; enabled rules eligible=0/227
+type errors: enabled rules eligible=5/227
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
