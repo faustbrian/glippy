@@ -2,6 +2,7 @@ package rulecatalog_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -617,5 +618,160 @@ func unreachableFromMainOptions(includeTests bool, roots []string) analysis.RunO
 			),
 		},
 		SourceGoVersion: "go1.25",
+	}
+}
+
+func TestUnreachableFromMainKeepsWhatCgoFilesUse(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module example.com/app\n\ngo 1.25.0\n",
+		"main.go": `package main
+
+import (
+	"example.com/app/internal/bridge"
+	"example.com/app/internal/limits"
+)
+
+func main() {
+	bridge.Run()
+	limits.Plain()
+}
+`,
+		"internal/bridge/bridge.go": `package bridge
+
+// #include <stdlib.h>
+import "C"
+
+import "example.com/app/internal/shared"
+
+func Run() {
+	C.free(nil)
+	shared.Helper()
+	shared.Worker{}.Work()
+	_ = shared.Option{Name: "x"}
+	_ = shared.Level
+	Local()
+	_ = Boxed()
+}
+`,
+		"internal/bridge/local.go": "package bridge\n\nfunc Local() {}\n",
+		// Only a cgo file calls Get, on a Box[int] it never names, so the
+		// instantiated method must root its generic body.
+		"internal/bridge/boxed.go": `package bridge
+
+// #include <stdlib.h>
+import "C"
+
+import "example.com/app/internal/shared"
+
+func Boxed() int {
+	C.free(nil)
+	return shared.NewBox(1).Get()
+}
+`,
+		// A package built from its types alone counts every use as live,
+		// even inside a dead function, so OnlyFromUnused is not reported.
+		"internal/limits/extra.go": `package limits
+
+import "example.com/app/internal/shared"
+
+func Unused() { shared.OnlyFromUnused() }
+`,
+		"internal/limits/limits_test.go": `package limits
+
+import (
+	"testing"
+
+	"example.com/app/internal/shared"
+)
+
+func TestShared(t *testing.T) { shared.OnlyFromTest() }
+`,
+		"internal/limits/limits.go": `package limits
+
+import "example.com/app/internal/shared"
+
+func Plain() {
+	shared.FromPlain()
+	_ = Limit
+}
+`,
+		"internal/limits/limits_cgo.go": `package limits
+
+// #define LIMIT 4
+import "C"
+
+var Limit = int(C.LIMIT) + 1
+`,
+		"internal/shared/shared.go": `package shared
+
+func Helper() {}
+
+func FromPlain() {}
+
+func Dead() {}
+
+func OnlyFromUnused() {}
+
+func OnlyFromTest() {}
+
+func Inner() {}
+
+type Box[T any] struct{ value T }
+
+func NewBox[T any](value T) Box[T] { return Box[T]{value: value} }
+
+func (b Box[T]) Get() T {
+	Inner()
+	return b.value
+}
+
+type Worker struct{}
+
+func (Worker) Work() {}
+
+type Option struct{ Name string }
+
+const Level = 3
+`,
+	}
+	for name, content := range files {
+		writeFixture(t, filepath.Join(root, filepath.FromSlash(name)), content)
+	}
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		unreachableFromMainOptions(false, nil),
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			Tests: true,
+			ModuleMode: analysis.ModuleReadonly,
+			Env: append(os.Environ(), "CGO_ENABLED=1"),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			got = append(got, filepath.Base(file.Path) + ": " + diagnostic.Message)
+		}
+	}
+	slices.Sort(got)
+	want := []string{
+		"extra.go: function Unused is not reachable from any main package",
+		"shared.go: function Dead is not reachable from any main package",
+		"shared.go: function OnlyFromTest is not reachable from any main package",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("unreachable-from-main diagnostics = %q, want %q", got, want)
 	}
 }
