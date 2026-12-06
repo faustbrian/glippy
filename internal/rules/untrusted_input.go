@@ -45,6 +45,9 @@ type taintPolicy struct {
 	// endsAt reports whether a use of a variable with a single assignment,
 	// whose value is given, carries no taint at that use.
 	endsAt func(t *untrustedInput, use *ast.Ident, value ast.Expr) bool
+	// source returns the taint an expression introduces by itself under
+	// this policy, such as one header read, or 0.
+	source func(t *untrustedInput, expression ast.Expr) taintKind
 	// propagates reports whether a function outside fmt, strings, net/url,
 	// path, and path/filepath passes its arguments' taint to its result.
 	propagates func(function *types.Func) bool
@@ -521,6 +524,11 @@ func (t *untrustedInput) kind(expression ast.Expr) taintKind {
 	}
 	if t.policy.endsValue != nil && t.policy.endsValue(t, expression) {
 		return 0
+	}
+	if t.policy.source != nil {
+		if kind := t.policy.source(t, expression); kind != 0 {
+			return kind
+		}
 	}
 	switch current := expression.(type) {
 	case *ast.Ident:

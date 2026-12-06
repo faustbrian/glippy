@@ -77,7 +77,7 @@ func (forwardedForTrustedRule) Metadata() Metadata {
 		[]NodeKind{NodeFuncDecl},
 		[]string{
 			"The value is read from the Header of a *http.Request parameter with Get, Values, or an index for X-Forwarded-For or Forwarded, and followed as in path-traversal-flow, also through net and net/netip parsing. An element taken counted from the right, as in parts[len(parts)-1], is the proxy's and is not followed.",
-			"A use is reported when the value, other than an error or another interface value such as the error of a parse, is compared with == or != or used as a switch tag, checked with a Contains method or slices.Contains in a condition, or used as a map index. Logging and other uses are not reported. X-Real-IP and similar headers, which a configured proxy overwrites, are left to the opt-in client-ip-header.",
+			"A use is reported when the value, other than an error or another interface value such as the error of a parse, is compared with == or != against anything but \"\" or used as a switch tag, checked with a Contains method or slices.Contains in a condition, or used as a map index. Logging and other uses are not reported. X-Real-IP and similar headers, which a configured proxy overwrites, are left to the opt-in client-ip-header.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -113,28 +113,33 @@ func (forwardedForTrustedRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 				call *ast.CallExpr,
 				function *types.Func,
 			) bool {
-				if key := requestHeaderKey(t.info, call); key != "" {
-					return !forwardedForHeaders[key]
-				}
 				selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 				if !ok {
 					return false
 				}
-				base, ok := ast.Unparen(selector.X).(*ast.Ident)
+				root := ast.Unparen(selector.X)
+				for {
+					inner, ok := root.(*ast.SelectorExpr)
+					if !ok {
+						break
+					}
+					root = ast.Unparen(inner.X)
+				}
+				base, ok := root.(*ast.Ident)
 				return ok && t.requests[t.info.Uses[base]]
 			},
 			trusted: func(t *untrustedInput, selector *ast.SelectorExpr) bool {
-				return selector.Sel.Name != "Header"
+				return true
+			},
+			source: func(t *untrustedInput, expression ast.Expr) taintKind {
+				if forwardedForHeaders[requestHeaderKey(t.info, expression)] {
+					return taintRequest
+				}
+				return 0
 			},
 			endsValue: func(t *untrustedInput, expression ast.Expr) bool {
 				index, ok := expression.(*ast.IndexExpr)
-				if !ok {
-					return false
-				}
-				if key := requestHeaderKey(t.info, index); key != "" {
-					return !forwardedForHeaders[key]
-				}
-				return countedFromRight(t.info, index.Index)
+				return ok && countedFromRight(t.info, index.Index)
 			},
 			propagates: func(function *types.Func) bool {
 				path := function.Pkg().Path()
@@ -155,7 +160,9 @@ func (forwardedForTrustedRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 		func(node ast.Node) bool {
 			switch current := node.(type) {
 			case *ast.BinaryExpr:
-				if current.Op != token.EQL && current.Op != token.NEQ {
+				if current.Op != token.EQL && current.Op != token.NEQ ||
+					emptyString(info, current.X) ||
+					emptyString(info, current.Y) {
 					return true
 				}
 				for _, operand := range []ast.Expr{current.X, current.Y} {
@@ -436,4 +443,11 @@ func hostURLFormat(info *types.Info, requests map[types.Object]bool, call *ast.C
 		return false
 	}
 	return host < len(call.Args) && requestHostExpression(info, requests, call.Args[host])
+}
+
+// emptyString reports whether expression is the constant "", so comparing
+// with it checks presence, not identity.
+func emptyString(info *types.Info, expression ast.Expr) bool {
+	value := info.Types[ast.Unparen(expression)].Value
+	return value != nil && value.Kind() == constant.String && constant.StringVal(value) == ""
 }
