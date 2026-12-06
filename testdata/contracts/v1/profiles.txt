@@ -26,6 +26,7 @@ rule exec-output-after-redirect: warn (profile default)
 rule exec-pipe-run: warn (profile default)
 rule failed-type-assertion-value: warn (profile default)
 rule finalizer-captures-object: warn (profile default)
+rule fresh-error-comparison: warn (profile default)
 rule http-response-before-error: warn (profile default)
 rule impossible-comparison: warn (profile default)
 rule impossible-interface-nil-comparison: warn (profile default)
@@ -83,8 +84,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/72
-type errors: enabled rules eligible=5/72
+generated files: readable; writes refused; enabled rules eligible=0/73
+type errors: enabled rules eligible=5/73
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -126,6 +127,7 @@ rule exec-output-after-redirect: warn (profile recommended)
 rule exec-pipe-run: warn (profile recommended)
 rule failed-type-assertion-value: warn (profile recommended)
 rule finalizer-captures-object: warn (profile recommended)
+rule fresh-error-comparison: warn (profile recommended)
 rule http-response-before-error: warn (profile recommended)
 rule http-response-body-not-closed: warn (profile recommended)
 rule identical-branches: warn (profile recommended)
@@ -198,8 +200,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/91
-type errors: enabled rules eligible=5/91
+generated files: readable; writes refused; enabled rules eligible=0/92
+type errors: enabled rules eligible=5/92
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -289,6 +291,7 @@ rule failed-type-assertion-value: warn (profile strict)
 rule finalizer-captures-object: warn (profile strict)
 rule fixed-aead-nonce: warn (profile strict)
 rule for-true-loop: warn (profile strict)
+rule fresh-error-comparison: warn (profile strict)
 rule goroutine-test-termination: warn (profile strict)
 rule http-canonical-header-key: warn (profile strict)
 rule http-error-without-return: warn (profile strict)
@@ -359,6 +362,7 @@ rule misaligned-atomic-field: warn (profile strict)
 rule mismatched-bit-width: warn (profile strict)
 rule mixed-atomic-access: warn (profile strict)
 rule modulo-by-one: warn (profile strict)
+rule month-as-minutes-layout: warn (profile strict)
 rule must-use-result: warn (profile strict)
 rule naked-return-in-long-function: warn (profile strict)
   option maximum=30
@@ -496,8 +500,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/262
-type errors: enabled rules eligible=5/262
+generated files: readable; writes refused; enabled rules eligible=5/264
+type errors: enabled rules eligible=5/264
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -594,6 +598,7 @@ rule failed-type-assertion-value: warn (profile pedantic)
 rule finalizer-captures-object: warn (profile pedantic)
 rule fixed-aead-nonce: warn (profile pedantic)
 rule for-true-loop: warn (profile pedantic)
+rule fresh-error-comparison: warn (profile pedantic)
 rule goroutine-test-termination: warn (profile pedantic)
 rule http-canonical-header-key: warn (profile pedantic)
 rule http-error-without-return: warn (profile pedantic)
@@ -669,6 +674,7 @@ rule mismatched-bit-width: warn (profile pedantic)
 rule mixed-atomic-access: warn (profile pedantic)
 rule mixed-receiver-type: warn (profile pedantic)
 rule modulo-by-one: warn (profile pedantic)
+rule month-as-minutes-layout: warn (profile pedantic)
 rule must-use-result: warn (profile pedantic)
 rule naked-return-in-long-function: warn (profile pedantic)
   option maximum=30
@@ -822,8 +828,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/290
-type errors: enabled rules eligible=5/290
+generated files: readable; writes refused; enabled rules eligible=5/292
+type errors: enabled rules eligible=5/292
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
