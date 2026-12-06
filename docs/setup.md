@@ -206,6 +206,71 @@ every package that may read the clock. A reference
 such as `now: time.Now`, which passes the function without calling it, is
 not reported.
 
+### Keep Environment Reads In Configuration Code
+
+A service that calls `os.Getenv` wherever it needs a setting reads its
+configuration lazily: nothing validates it at startup, nothing lists it in
+one place, and a missing variable fails deep inside a request.
+`api/forbidden-call` keeps those reads in the entrypoints and the
+configuration package: forbid the environment functions, then turn the
+rule off for those paths. Later overrides win, so the exempt entry comes
+last.
+
+```toml
+[lint.rules]
+"api/forbidden-call" = "warn"
+
+[[lint.policy.forbidden-apis]]
+package = "os"
+symbol = "Getenv"
+replacement = "the configuration loaded at startup"
+
+[[lint.policy.forbidden-apis]]
+package = "os"
+symbol = "LookupEnv"
+replacement = "the configuration loaded at startup"
+
+[[lint.policy.forbidden-apis]]
+package = "os"
+symbol = "Environ"
+replacement = "the configuration loaded at startup"
+
+[[lint.policy.forbidden-apis]]
+package = "os"
+symbol = "ExpandEnv"
+replacement = "the configuration loaded at startup"
+
+[[lint.policy.forbidden-apis]]
+package = "syscall"
+symbol = "Getenv"
+replacement = "the configuration loaded at startup"
+
+[[lint.policy.forbidden-apis]]
+package = "syscall"
+symbol = "Environ"
+replacement = "the configuration loaded at startup"
+
+[[lint.policy.forbidden-apis]]
+package = "golang.org/x/sys/unix"
+symbol = "Getenv"
+replacement = "the configuration loaded at startup"
+
+[[lint.overrides]]
+paths = ["cmd/**", "internal/config/**"]
+
+[lint.overrides.rules]
+"api/forbidden-call" = "off"
+```
+
+Test files are never checked. A `main` package outside `cmd/`, and a
+package that passes the environment to a child process with
+`os.Environ()`, are reported too; add each one's path to the exempt entry.
+A reference that passes a function without calling it, such as
+`os.Expand(text, os.Getenv)` or `lookup := os.LookupEnv`, is not reported.
+As with the clock recipe, the overrides apply to every `forbidden-apis`
+entry; without them, list the configuration packages in each entry's
+`allowed-packages` by exact import path instead.
+
 ## 7. Format The Repository
 
 ```sh
