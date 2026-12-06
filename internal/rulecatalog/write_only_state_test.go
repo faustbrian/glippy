@@ -133,6 +133,21 @@ func ReceiverSpread() bool { return sink.take(loadReceiverSpread()) }
 
 type rangedConcrete struct{ rangedConcrete int }
 
+type rangedConcreteValue struct{ rangedConcreteValue int }
+
+type rangedAnyKey struct{ value int }
+
+func RangedMixed() any {
+	var key any
+	var element rangedConcreteValue
+	for key, element = range map[rangedAnyKey]rangedConcreteValue{
+		{value: 1}: {rangedConcreteValue: 2},
+	} {
+	}
+	_ = element
+	return key
+}
+
 func RangedConcrete() bool {
 	var item rangedConcrete
 	ok := false
@@ -150,6 +165,7 @@ func RangedConcrete() bool {
 		"sample.go: field defined is assigned but never read",
 		"sample.go: field label is assigned but never read",
 		"sample.go: field rangedConcrete is assigned but never read",
+		"sample.go: field rangedConcreteValue is assigned but never read",
 		"sample.go: field receiverSpread is assigned but never read",
 		"sample.go: field retries is assigned but never read",
 		"sample.go: field returned is assigned but never read",
@@ -481,7 +497,10 @@ func RangedArrays() (any, any) {
 
 type rangedChannel struct{ value int }
 
-func RangedChannel(ch chan rangedChannel) any {
+func RangedChannel() any {
+	ch := make(chan rangedChannel, 1)
+	ch <- rangedChannel{value: 1}
+	close(ch)
 	var item any
 	for item = range ch {
 	}
@@ -497,7 +516,10 @@ func rangeParameter[S ~[]rangedParameter](values S) any {
 	return item
 }
 
-func RangedParameter() any { return rangeParameter([]rangedParameter{{value: 1}}) }
+func writeRangedParameter() {
+	var parameter rangedParameter
+	parameter.value = 1
+}
 
 type rangedYielded struct{ value int }
 
