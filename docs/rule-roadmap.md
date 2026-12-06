@@ -631,7 +631,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6611 | `leaked-guarded-state` | restriction | admitted, see [record](research/leaked-guarded-state-rule-admission-2026-12-05.md) |
 | DEVELOP-6611 | `lock-order-inversion` | suspicious | admitted, see [record](research/lock-order-inversion-rule-admission-2026-12-05.md) |
 | DEVELOP-6628 | `http-response-status-not-checked` | suspicious | admitted, see [record](research/http-response-status-not-checked-rule-admission-2026-12-05.md) |
-| DEVELOP-6628 | `http-response-body-not-drained` | none | rejected, see [record](research/http-response-body-not-drained-rule-admission-2026-12-05.md) |
+| DEVELOP-6628 | `http-response-body-not-drained` | restriction | admitted for go before 1.27, see [record](research/http-response-body-not-drained-rule-admission-2026-12-06.md) |
 | DEVELOP-6614 | `parse-without-location` | restriction | admitted, see [record](research/parse-without-location-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `date-format-in-server-zone` | restriction | admitted, see [record](research/date-format-in-server-zone-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `add-date-month-overflow` | restriction | admitted, see [record](research/add-date-month-overflow-rule-admission-2026-12-05.md) |
