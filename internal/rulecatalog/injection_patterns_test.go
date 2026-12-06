@@ -25,7 +25,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -45,7 +47,60 @@ func search(w http.ResponseWriter, r *http.Request, conn *pgx.Conn, db *sql.DB) 
 	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1 OR nick LIKE $1", "%"+r.FormValue("o")+"%")
 	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE upper($1) || '%'", r.FormValue("u"))
 	_ = context.Background()
+	logged := r.FormValue("logged")
+	if strings.ContainsAny(logged, "%_") {
+		log.Printf("wildcard in %q", logged)
+	}
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", logged+"%")
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", url.QueryEscape(r.FormValue("k"))+"%")
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", url.PathEscape(r.FormValue("j"))+"%")
+	empty := r.FormValue("empty")
+	if strings.ContainsAny(empty, "%_") {
+	}
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", empty+"%")
+	counted := r.FormValue("counted")
+	if strings.ContainsAny(counted, "%_") {
+		hits++
+	}
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", counted+"%")
+	flagged := r.FormValue("flagged")
+	wild := strings.ContainsAny(flagged, "%_")
+	if wild {
+		hits++
+	}
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", flagged+"%")
+	for attempt := 0; attempt < 2; attempt++ {
+		switched := r.FormValue("switched")
+		switch attempt {
+		case 0:
+			if strings.ContainsAny(switched, "%_") {
+				break
+			}
+		}
+		_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", switched+"%")
+	}
+	looped := r.FormValue("looped")
+	for strings.ContainsAny(looped, "%_") {
+		looped = looped[1:]
+	}
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", looped+"%")
+	waited := r.FormValue("waited")
+	if strings.ContainsAny(waited, "%_") {
+		<-r.Context().Done()
+	}
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", waited+"%")
+	picked := r.FormValue("picked")
+pick:
+	switch {
+	default:
+		if strings.ContainsAny(picked, "%_") {
+			break pick
+		}
+	}
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", picked+"%")
 }
+
+var hits int
 `
 	result := runSQLValueInterpolationRule(
 		t,
@@ -62,6 +117,16 @@ func search(w http.ResponseWriter, r *http.Request, conn *pgx.Conn, db *sql.DB) 
 		"r.FormValue(\"v\")",
 		"\"%\"+r.FormValue(\"o\")+\"%\"",
 		"r.FormValue(\"u\")",
+		"logged+\"%\"",
+		"url.QueryEscape(r.FormValue(\"k\"))+\"%\"",
+		"url.PathEscape(r.FormValue(\"j\"))+\"%\"",
+		"empty+\"%\"",
+		"counted+\"%\"",
+		"flagged+\"%\"",
+		"switched+\"%\"",
+		"looped+\"%\"",
+		"waited+\"%\"",
+		"picked+\"%\"",
 	}
 	if got := ruleDiagnosticTexts(input, result.Files[0].Diagnostics);
 		!reflect.DeepEqual(got, want) {
@@ -118,6 +183,40 @@ func checked(r *http.Request, conn *pgx.Conn) {
 	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", "%"+term(r.FormValue("t")).Escape()+"%")
 	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE '%' || replace(replace($1, '%', '\\%'), '_', '\\_') || '%'", r.FormValue("e"))
 	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE coalesce($1, '%')", r.FormValue("c"))
+	i := r.FormValue("i")
+	if wild := strings.ContainsAny(i, "%_"); wild {
+		return
+	}
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", i+"%")
+	p := r.FormValue("p")
+	if strings.ContainsAny(p, "%_") {
+		panic("wildcard")
+	}
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", p+"%")
+	for attempt := 0; attempt < 2; attempt++ {
+		skipped := r.FormValue("skipped")
+		if strings.ContainsAny(skipped, "%_") {
+			continue
+		}
+		_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", skipped+"%")
+		stopped := r.FormValue("stopped")
+		if strings.ContainsAny(stopped, "%_") {
+			break
+		}
+		_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", stopped+"%")
+	}
+outer:
+	for {
+		labeled := r.FormValue("labeled")
+		switch {
+		default:
+			if strings.ContainsAny(labeled, "%_") {
+				break outer
+			}
+		}
+		_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", labeled+"%")
+		return
+	}
 }
 
 var likeEscaper = strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_")
@@ -192,6 +291,25 @@ func export(out io.Writer, shipments []shipment) error {
 func echo(w http.ResponseWriter, r *http.Request) {
 	_ = csv.NewWriter(w).Write([]string{r.FormValue("reference")})
 }
+
+type counter struct{}
+
+func (counter) Inc() {}
+
+var metrics counter
+
+func guarded(w http.ResponseWriter, r *http.Request, code, tail string) {
+	ref := r.FormValue("ref")
+	if strings.HasPrefix(ref, "=") {
+		metrics.Inc()
+	}
+	tail += code
+	blank := ""
+	blank += code
+	var spare string
+	spare += code
+	_ = csv.NewWriter(w).Write([]string{ref, strings.TrimLeft(code, "=+-@"), tail, blank, spare})
+}
 `
 	result := runSecurityRule(t, "csv-formula-injection", map[string]string{"sample.go": input})
 	want := []string{
@@ -205,6 +323,11 @@ func echo(w http.ResponseWriter, r *http.Request) {
 		"s.Recipient + \" kg\"",
 		"shipments[0].Recipient",
 		"r.FormValue(\"reference\")",
+		"ref",
+		"strings.TrimLeft(code, \"=+-@\")",
+		"tail",
+		"blank",
+		"spare",
 	}
 	if got := ruleDiagnosticTexts(input, result.Files[0].Diagnostics);
 		!reflect.DeepEqual(got, want) {
@@ -216,7 +339,7 @@ func echo(w http.ResponseWriter, r *http.Request) {
 		map[string]string{"sample.go": input},
 	)
 	if got := ruleDiagnosticTexts(input, request.Files[0].Diagnostics);
-		!reflect.DeepEqual(got, []string{"r.FormValue(\"reference\")"}) {
+		!reflect.DeepEqual(got, []string{"r.FormValue(\"reference\")", "ref"}) {
 		t.Fatalf("request-csv-formula-injection diagnostics = %q", got)
 	}
 	if diagnostic := request.Files[0].Diagnostics[0];
@@ -267,6 +390,8 @@ func neutralized(out io.Writer, ref, owner, note, code, tag, label string) {
 	}
 	owner = "'" + owner
 	safe := "'" + note
+	quoted := "'"
+	quoted += note
 	trimmed := strings.TrimLeft(code, "=+-@\t\r")
 	if strings.HasPrefix(tag, "=") || strings.ContainsRune(tag, '@') {
 		return
@@ -274,7 +399,7 @@ func neutralized(out io.Writer, ref, owner, note, code, tag, label string) {
 	if formula.MatchString(label) {
 		return
 	}
-	_ = w.Write([]string{ref, owner, safe, trimmed, tag, label})
+	_ = w.Write([]string{ref, owner, safe, quoted, trimmed, tag, label})
 }
 `,
 			"sample_test.go": "package sample\n\nimport (\n\t\"encoding/csv\"\n\t\"io\"\n)\n\nfunc exportTest(out io.Writer, name string) { _ = csv.NewWriter(out).Write([]string{name}) }\n",

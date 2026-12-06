@@ -40,11 +40,16 @@ reports the argument when:
 
 A value passed through `strings.Replace` or `strings.ReplaceAll` of `%`,
 `_` or `\`, a `strings.Replacer`, a function or method whose name contains
-`escape`, or any function outside `fmt`, `strings`, `path`, `path/filepath`
-and `net/url` counts as escaped, and so does a value the function checks
-in a condition with `strings.ContainsAny`, `IndexAny` or `ContainsRune`
-for `%` or `_`, or with a regexp's `MatchString`. Each argument is reported
-once per call. A pattern taken
+`escape`, other than the `html` and `net/url` escapers such as
+`url.QueryEscape`, which leave `%` and `_` alone, or any function outside
+`fmt`, `strings`, `path`, `path/filepath` and `net/url` counts as escaped.
+So does a value the function checks with `strings.ContainsAny`, `IndexAny`
+or `ContainsRune` for `%` or `_`, or with a regexp's `MatchString`, in the
+condition of an `if` statement whose body ends in a return, a panic, a
+continue, or a break that leaves a loop. A check whose result is first
+stored in a variable, or whose `if` body only logs and goes on to the
+query, does not count; the first is a known miss that can report a guarded
+value. Each argument is reported once per call. A pattern taken
 from the request whole, with no added wildcards, is not reported, because
 the caller may mean to accept wildcards. Spread arguments and SQL built at
 run time are not followed.
@@ -56,14 +61,20 @@ Each has a fixture: a `strings.Replacer`, an escaping helper, and
 `LIKE`; a parameter that is not request input; a wildcard on another
 parameter; a spread argument list; SQL built at run time; a placeholder
 number past the arguments; a value rejected after `ContainsAny`,
-`ContainsRune` or a regexp check; an `Escape` method on a request value;
+`ContainsRune` or a regexp check, by a return, a check in the `if`
+initializer, a panic, a continue, a break out of a loop and a labeled
+break out of a loop; an `Escape` method on a request value;
 escaping with nested `replace` in the SQL; `coalesce($1, '%')`; and test
 files. Positives: `"%"+q+"%"` with
 `$1`, `'%' || $1 || '%'` in the SQL, `fmt.Sprintf("%%%s%%", q)` with a `?`
 placeholder, a trimmed value made into a prefix pattern through two locals
 with `lower($1)::text`, a pattern closed by a parenthesis, `?`
 placeholders after `id=?` and inside `'%'||?||'%'`, one argument used by
-two patterns, which is reported once, and `upper($1) || '%'`.
+two patterns, which is reported once, `upper($1) || '%'`,
+`url.QueryEscape` and `url.PathEscape`, and checks that do not leave: an
+`if` body that logs, counts or waits, an empty body, a check stored in a
+variable, a `for` condition, a break that ends a `switch`, and a labeled
+break out of a `switch`.
 
 ## Frequency And Classification
 

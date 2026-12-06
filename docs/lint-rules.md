@@ -2897,14 +2897,17 @@ None.
   local variable assigned once, and of [][]string literals passed to WriteAll. A record built with
   append, or passed in from elsewhere, is not followed.
 - A cell counts as neutralized when it is a constant, a strconv result, strings.TrimLeft with a
-  cutset holding =, +, - and @, a concatenation or fmt.Sprintf whose leading constant text is not
-  empty and does not start with a formula character, or the result of a function outside fmt,
-  strings, path, path/filepath and net/url, which is taken to be a sanitizer. A variable is followed
-  through its assignments: it is neutralized when every assignment is, when any assignment prefixes
-  it with safe text as in v = "'" + v, conditional or not, or when the function checks it in a
-  condition with strings.ContainsAny, IndexAny, ContainsRune or HasPrefix for a formula character,
-  or with a regexp's MatchString. A numeric value formatted with strconv can start with - but is a
-  number, not a formula.
+  cutset holding =, +, -, @, a tab and a carriage return, a concatenation or fmt.Sprintf whose
+  leading constant text is not empty and does not start with a formula character, or the result of a
+  function outside fmt, strings, path, path/filepath and net/url, which is taken to be a sanitizer.
+  A variable is followed through its assignments: it is neutralized when every assignment is, when
+  any assignment prefixes it with safe text as in v = "'" + v, conditional or not, when it starts as
+  safe constant text and only grows with +=, or when the function checks it with
+  strings.ContainsAny, IndexAny, ContainsRune or HasPrefix for a formula character, or with a
+  regexp's MatchString, in the condition of an if statement whose body ends in a return, a panic, a
+  continue, or a break that leaves a loop. A check whose result is stored in a variable first, or
+  whose if body goes on to write the cell, does not count. A numeric value formatted with strconv
+  can start with - but is a number, not a formula.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 
@@ -17081,14 +17084,17 @@ None.
   local variable assigned once, and of [][]string literals passed to WriteAll. A record built with
   append, or passed in from elsewhere, is not followed.
 - A cell counts as neutralized when it is a constant, a strconv result, strings.TrimLeft with a
-  cutset holding =, +, - and @, a concatenation or fmt.Sprintf whose leading constant text is not
-  empty and does not start with a formula character, or the result of a function outside fmt,
-  strings, path, path/filepath and net/url, which is taken to be a sanitizer. A variable is followed
-  through its assignments: it is neutralized when every assignment is, when any assignment prefixes
-  it with safe text as in v = "'" + v, conditional or not, or when the function checks it in a
-  condition with strings.ContainsAny, IndexAny, ContainsRune or HasPrefix for a formula character,
-  or with a regexp's MatchString. A numeric value formatted with strconv can start with - but is a
-  number, not a formula.
+  cutset holding =, +, -, @, a tab and a carriage return, a concatenation or fmt.Sprintf whose
+  leading constant text is not empty and does not start with a formula character, or the result of a
+  function outside fmt, strings, path, path/filepath and net/url, which is taken to be a sanitizer.
+  A variable is followed through its assignments: it is neutralized when every assignment is, when
+  any assignment prefixes it with safe text as in v = "'" + v, conditional or not, when it starts as
+  safe constant text and only grows with +=, or when the function checks it with
+  strings.ContainsAny, IndexAny, ContainsRune or HasPrefix for a formula character, or with a
+  regexp's MatchString, in the condition of an if statement whose body ends in a return, a panic, a
+  continue, or a break that leaves a loop. A check whose result is stored in a variable first, or
+  whose if body goes on to write the cell, does not count. A numeric value formatted with strconv
+  can start with - but is a number, not a formula.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 
@@ -22446,11 +22452,14 @@ None.
   a % in a constant string of the SQL pattern, or a constant containing % in the Go expression of
   the argument.
 - A value passed through strings.ReplaceAll or strings.Replace that replaces %, _ or \, a
-  strings.Replacer, a function or method whose name contains escape, or any function outside fmt,
-  strings, path, path/filepath and net/url counts as escaped, and so does a value the function
-  checks in a condition with strings.ContainsAny, IndexAny or ContainsRune for % or _, or with a
-  regexp's MatchString. Each argument is reported once per call. A pattern taken from the request as
-  a whole, without added wildcards, is not reported, since the caller may mean to accept wildcards.
+  strings.Replacer, a function or method whose name contains escape, other than the html and net/url
+  escapers such as url.QueryEscape, or any function outside fmt, strings, path, path/filepath and
+  net/url counts as escaped, and so does a value the function checks with strings.ContainsAny,
+  IndexAny or ContainsRune for % or _, or with a regexp's MatchString, in the condition of an if
+  statement whose body ends in a return, a panic, a continue, or a break that leaves a loop. A check
+  whose result is stored in a variable first, or whose if body goes on to the query, does not count.
+  Each argument is reported once per call. A pattern taken from the request as a whole, without
+  added wildcards, is not reported, since the caller may mean to accept wildcards.
 - Arguments spread with args... and queries built at run time are not followed.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.

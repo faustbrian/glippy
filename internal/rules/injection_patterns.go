@@ -29,7 +29,7 @@ func (unescapedLikePatternRule) Metadata() Metadata {
 		[]NodeKind{NodeFuncDecl},
 		[]string{
 			"The query is a constant SQL argument of a call that querySources recognizes. Each LIKE or ILIKE pattern is read with sqlscan: its parameters ($n, or ? when the query has no $n, also inside operator tokens such as =? and ||?||) and constant strings, joined with ||, through lower, upper, trim, btrim, ltrim, rtrim, concat and unaccent, and casts. The arguments of any other SQL function, such as replace, regexp_replace, translate or coalesce, are skipped, since it can escape or replace the value. A parameter is reported when its argument derives from a *http.Request parameter of the function, followed as in path-traversal-flow, and wildcards are added around it: a % in a constant string of the SQL pattern, or a constant containing % in the Go expression of the argument.",
-			"A value passed through strings.ReplaceAll or strings.Replace that replaces %, _ or \\, a strings.Replacer, a function or method whose name contains escape, or any function outside fmt, strings, path, path/filepath and net/url counts as escaped, and so does a value the function checks in a condition with strings.ContainsAny, IndexAny or ContainsRune for % or _, or with a regexp's MatchString. Each argument is reported once per call. A pattern taken from the request as a whole, without added wildcards, is not reported, since the caller may mean to accept wildcards.",
+			"A value passed through strings.ReplaceAll or strings.Replace that replaces %, _ or \\, a strings.Replacer, a function or method whose name contains escape, other than the html and net/url escapers such as url.QueryEscape, or any function outside fmt, strings, path, path/filepath and net/url counts as escaped, and so does a value the function checks with strings.ContainsAny, IndexAny or ContainsRune for % or _, or with a regexp's MatchString, in the condition of an if statement whose body ends in a return, a panic, a continue, or a break that leaves a loop. A check whose result is stored in a variable first, or whose if body goes on to the query, does not count. Each argument is reported once per call. A pattern taken from the request as a whole, without added wildcards, is not reported, since the caller may mean to accept wildcards.",
 			"Arguments spread with args... and queries built at run time are not followed.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
@@ -97,11 +97,13 @@ func (unescapedLikePatternRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 }
 
 // likeEscaped reports whether a call escapes LIKE wildcards: a function or
-// method whose name contains "escape", or strings.Replace or
+// method whose name contains "escape", other than the HTML and URL
+// escapers of the standard library, or strings.Replace or
 // strings.ReplaceAll of a constant containing %, _ or \.
 func likeEscaped(t *untrustedInput, call *ast.CallExpr, function *types.Func) bool {
 	if strings.Contains(strings.ToLower(function.Name()), "escape") {
-		return true
+		return function.Pkg() == nil ||
+			function.Pkg().Path() != "net/url" && function.Pkg().Path() != "html"
 	}
 	if function.Pkg() == nil || function.Pkg().Path() != "strings" || len(call.Args) < 2 {
 		return false
@@ -116,15 +118,16 @@ func likeEscaped(t *untrustedInput, call *ast.CallExpr, function *types.Func) bo
 }
 
 // characterChecks returns a check policy for calls that test a value for
-// any of characters in a condition: strings.ContainsAny or IndexAny with a
-// constant containing one of them, strings.ContainsRune with one of them,
+// any of characters in the condition of an if statement whose body leaves
+// the code that follows: strings.ContainsAny or IndexAny with a constant
+// containing one of them, strings.ContainsRune with one of them,
 // strings.HasPrefix with a constant starting with one of them, and a
 // regexp's MatchString.
 func characterChecks(
 	characters string,
 ) func(*untrustedInput, *ast.CallExpr, *types.Func) []ast.Expr {
 	return func(t *untrustedInput, call *ast.CallExpr, function *types.Func) []ast.Expr {
-		if function.Pkg() == nil || len(call.Args) == 0 {
+		if function.Pkg() == nil || len(call.Args) == 0 || !exitGuard(t, call) {
 			return nil
 		}
 		if function.Pkg().Path() == "regexp" &&
@@ -160,6 +163,104 @@ func characterChecks(
 		}
 		return nil
 	}
+}
+
+// exitGuard reports whether call sits in the condition or initializer of
+// an if statement whose body ends by leaving the code that follows it: a
+// return, a panic, a continue, or a break that leaves a loop.
+func exitGuard(t *untrustedInput, call *ast.CallExpr) bool {
+	var node ast.Node = call
+	for {
+		switch parent := t.parent(node).(type) {
+		case *ast.IfStmt:
+			return leavesFollowingCode(t, parent)
+		case ast.Expr:
+			node = parent
+		case *ast.AssignStmt:
+			statement, _ := t.parent(parent).(*ast.IfStmt)
+			if statement == nil || statement.Init != parent {
+				return false
+			}
+			node = parent
+		default:
+			return false
+		}
+	}
+}
+
+// leavesFollowingCode reports whether the body of statement ends in a
+// return, a panic, a continue, or a break whose target is a loop.
+func leavesFollowingCode(t *untrustedInput, statement *ast.IfStmt) bool {
+	if len(statement.Body.List) == 0 {
+		return false
+	}
+	switch last := statement.Body.List[len(statement.Body.List) - 1].(type) {
+	case *ast.ReturnStmt:
+		return true
+	case *ast.ExprStmt:
+		call, _ := ast.Unparen(last.X).(*ast.CallExpr)
+		return call != nil && builtinPanic(t.info, call.Fun)
+	case *ast.BranchStmt:
+		switch last.Tok {
+		case token.CONTINUE:
+			return true
+		case token.BREAK:
+			return breakLeavesLoop(t, statement, last.Label)
+		}
+	}
+	return false
+}
+
+// builtinPanic reports whether function names the panic builtin.
+func builtinPanic(info *types.Info, function ast.Expr) bool {
+	identifier, _ := ast.Unparen(function).(*ast.Ident)
+	builtin, _ := info.Uses[identifier].(*types.Builtin)
+	return builtin != nil && builtin.Name() == "panic"
+}
+
+// breakLeavesLoop reports whether a break in the body of statement, with
+// label when it has one, ends a for or range loop rather than a switch or
+// select.
+func breakLeavesLoop(t *untrustedInput, statement *ast.IfStmt, label *ast.Ident) bool {
+	var target ast.Node
+	if label != nil {
+		object := t.info.Uses[label]
+		ast.Inspect(
+			t.body,
+			func(node ast.Node) bool {
+				if labeled, ok := node.(*ast.LabeledStmt);
+					ok && t.info.Defs[labeled.Label] == object {
+					target = labeled.Stmt
+				}
+				return target == nil
+			},
+		)
+	} else {
+		target = t.parent(statement)
+		for !endsOnBreak(target) {
+			target = t.parent(target)
+		}
+	}
+	switch target.(type) {
+	case *ast.ForStmt, *ast.RangeStmt:
+		return true
+	}
+	return false
+}
+
+// endsOnBreak reports whether an unlabeled break inside node's body ends
+// node, or node is nil because no enclosing statement is left.
+func endsOnBreak(node ast.Node) bool {
+	switch node.(type) {
+	case nil,
+		*ast.ForStmt,
+		*ast.RangeStmt,
+		*ast.SwitchStmt,
+		*ast.TypeSwitchStmt,
+		*ast.SelectStmt:
+		return true
+	}
+	return false
 }
 
 // likePatternArguments returns the request-derived arguments of call's
@@ -359,7 +460,7 @@ const csvFormulaDocumentation = "A spreadsheet opening a CSV file treats a cell 
 
 var csvFormulaShared = []string{
 	"Cells are the elements of a []string literal passed to (*csv.Writer).Write, directly or through a local variable assigned once, and of [][]string literals passed to WriteAll. A record built with append, or passed in from elsewhere, is not followed.",
-	"A cell counts as neutralized when it is a constant, a strconv result, strings.TrimLeft with a cutset holding =, +, - and @, a concatenation or fmt.Sprintf whose leading constant text is not empty and does not start with a formula character, or the result of a function outside fmt, strings, path, path/filepath and net/url, which is taken to be a sanitizer. A variable is followed through its assignments: it is neutralized when every assignment is, when any assignment prefixes it with safe text as in v = \"'\" + v, conditional or not, or when the function checks it in a condition with strings.ContainsAny, IndexAny, ContainsRune or HasPrefix for a formula character, or with a regexp's MatchString. A numeric value formatted with strconv can start with - but is a number, not a formula.",
+	"A cell counts as neutralized when it is a constant, a strconv result, strings.TrimLeft with a cutset holding =, +, -, @, a tab and a carriage return, a concatenation or fmt.Sprintf whose leading constant text is not empty and does not start with a formula character, or the result of a function outside fmt, strings, path, path/filepath and net/url, which is taken to be a sanitizer. A variable is followed through its assignments: it is neutralized when every assignment is, when any assignment prefixes it with safe text as in v = \"'\" + v, conditional or not, when it starts as safe constant text and only grows with +=, or when the function checks it with strings.ContainsAny, IndexAny, ContainsRune or HasPrefix for a formula character, or with a regexp's MatchString, in the condition of an if statement whose body ends in a return, a panic, a continue, or a break that leaves a loop. A check whose result is stored in a variable first, or whose if body goes on to write the cell, does not count. A numeric value formatted with strconv can start with - but is a number, not a formula.",
 	"Test files are not reported.",
 	"Generated files and packages with type errors are excluded.",
 }
@@ -546,10 +647,26 @@ func csvNeutralized(input *untrustedInput, cell ast.Expr, depth int) bool {
 		if len(list) == 0 {
 			return false
 		}
+		appended, based := false, false
 		for _, assignment := range list {
-			if assignment.value == nil ||
-				assignment.ranged ||
-				!csvNeutralized(input, assignment.value, depth + 1) {
+			appended = appended || assignment.add
+			based = based || !assignment.add
+		}
+		if !based {
+			return false
+		}
+		for _, assignment := range list {
+			switch {
+			case assignment.value == nil || assignment.ranged:
+				return false
+			case assignment.add:
+			case appended:
+				// Appending keeps the leading character, so every other
+				// assignment needs a safe constant start.
+				if !safeCSVPrefix(info, assignment.value) {
+					return false
+				}
+			case !csvNeutralized(input, assignment.value, depth + 1):
 				return false
 			}
 		}
@@ -589,7 +706,7 @@ func csvNeutralized(input *untrustedInput, cell ast.Expr, depth int) bool {
 				return false
 			}
 			cutset := constant.StringVal(value)
-			for _, character := range "=+-@" {
+			for _, character := range "=+-@\t\r" {
 				if !strings.ContainsRune(cutset, character) {
 					return false
 				}
