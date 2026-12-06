@@ -2,12 +2,18 @@ package rulecatalog_test
 
 import (
 	"context"
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"path/filepath"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
+	"github.com/faustbrian/glippy/internal/source"
 )
 
 func runUnescapedURLSegment(t *testing.T, files map[string]string) analysis.PackageResult {
@@ -248,13 +254,16 @@ func TestUnescapedURLSegmentHandlesConstantsAndNestedSchemes(t *testing.T) {
 
 	input := `package sample
 
-import "net/http"
+import (
+	"fmt"
+	"net/http"
+)
 
 const healthPath = "/health"
 
 type client struct{ base string }
 
-func (c client) probe(next, after string) {
+func (c client) probe(next, after, s, host, id string) {
 	path := "/health"
 	var declared = "/ready"
 	named := healthPath
@@ -264,6 +273,9 @@ func (c client) probe(next, after string) {
 	_, _ = http.Get(c.base + healthPath)
 	_, _ = http.Get("https://example.com/cb?next=http://" + next)
 	_, _ = http.Get(c.base + "/cb?next=http://" + after)
+	_, _ = http.Get("http" + s + "://" + host + "/v1/" + id)
+	_, _ = http.Get(fmt.Sprintf("http%s://%s/v1/%s", s, host, id))
+	_, _ = http.Get(fmt.Sprintf("%s/%s", c.base, healthPath))
 }
 `
 	result := runUnescapedURLSegment(t, map[string]string{"sample.go": input})
@@ -271,7 +283,7 @@ func (c client) probe(next, after string) {
 		t.Fatalf("unescaped-url-segment result = %#v", result)
 	}
 	diagnostics := result.Files[0].Diagnostics
-	want := []string{"next", "after"}
+	want := []string{"next", "after", "s", "id", "s", "id"}
 	if len(diagnostics) != len(want) {
 		t.Fatalf("unescaped-url-segment diagnostics = %#v", diagnostics)
 	}
@@ -279,5 +291,104 @@ func (c client) probe(next, after string) {
 		if input[diagnostic.Range.Start:diagnostic.Range.End] != want[index] {
 			t.Fatalf("unescaped-url-segment diagnostic[%d] = %#v", index, diagnostic)
 		}
+	}
+}
+
+func TestUnescapedURLSegmentCoversLiteralsFormatsAndRoots(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"fmt"
+	"net/http"
+)
+
+type client struct {
+	base string
+	id string
+}
+
+func (c client) self() client { return c }
+
+func (c *client) edges(format, id string, encode func(string) string) {
+	_ = http.StatusText(http.StatusOK)
+	path := "/x"
+	pointer := &path
+	field := &c.base
+	negative := -1
+	_, _, _ = pointer, field, negative
+	c.id = id
+	_, _ = http.Get(c.base + "/v1/" + (*c).id + "/" + id)
+	_, _ = http.Get(c.base + "/" + c.self().id)
+	_, _ = http.Get(c.base + "/" + encode(id))
+	_, _ = http.Get(fmt.Sprintf(format, id))
+	_, _ = http.Get(fmt.Sprintf("%s/100%%/%-s", c.base, id))
+	_, _ = http.Get(fmt.Sprintf("%s/%s", c.base))
+	run := func() {
+		_, _ = http.Get(c.base + "/lit/" + id)
+		go func() {}()
+	}
+	run()
+}
+`
+	result := runUnescapedURLSegment(t, map[string]string{"sample.go": input})
+	if len(result.Files) != 1 {
+		t.Fatalf("unescaped-url-segment result = %#v", result)
+	}
+	diagnostics := result.Files[0].Diagnostics
+	want := []string{"id", "c.self().id", "encode(id)", "id", "id"}
+	if len(diagnostics) != len(want) {
+		t.Fatalf("unescaped-url-segment diagnostics = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		if input[diagnostic.Range.Start:diagnostic.Range.End] != want[index] {
+			t.Fatalf("unescaped-url-segment diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+}
+
+func TestUnescapedURLSegmentRejectsMissingContextAndUnmappedRanges(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\nimport \"net/http\"\n\nfunc run(base, id string) {\n\t_, _ = http.Get(base + \"/v1/\" + id)\n}\n"
+	fileSet := token.NewFileSet()
+	syntax, err := parser.ParseFile(fileSet, "sample.go", input, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Types: map[ast.Expr]types.TypeAndValue{},
+		Defs: map[*ast.Ident]types.Object{},
+		Uses: map[*ast.Ident]types.Object{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
+	}
+	package_, err := (&types.Config{
+		Importer: importer.Default(),
+	}).Check("example.com/sample", fileSet, []*ast.File{syntax}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := rules.NewUnescapedURLSegmentRule().(rules.TypesRule)
+	if findings, err := rule.RunTypes(nil, nil); err == nil || findings != nil {
+		t.Fatalf("RunTypes(nil) = %v, %v", findings, err)
+	}
+	file, err := source.Load("other.go", []byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := rules.NewTypesContext(
+		file,
+		syntax,
+		fileSet,
+		"",
+		package_,
+		info,
+		false,
+		rules.OptionSet{},
+		nil,
+	)
+	if findings, err := rule.RunTypes(ctx, syntax); err == nil || findings != nil {
+		t.Fatalf("RunTypes(other.go) = %v, %v", findings, err)
 	}
 }

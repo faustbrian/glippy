@@ -156,10 +156,7 @@ func requestURLArgument(info *types.Info, call *ast.CallExpr) ast.Expr {
 	if function == nil || function.Pkg() == nil || function.Pkg().Path() != "net/http" {
 		return nil
 	}
-	signature, _ := function.Type().(*types.Signature)
-	if signature == nil {
-		return nil
-	}
+	signature := function.Signature()
 	index := -1
 	if signature.Recv() == nil {
 		switch function.Name() {
@@ -176,7 +173,7 @@ func requestURLArgument(info *types.Info, call *ast.CallExpr) ast.Expr {
 			index = 0
 		}
 	}
-	if index < 0 || index >= len(call.Args) {
+	if index < 0 {
 		return nil
 	}
 	return call.Args[index]
@@ -271,7 +268,7 @@ func unescapedURLOperands(
 					inPath = true
 				}
 			}
-			pathStarted = pathStarted || inPath && text != ""
+			pathStarted = pathStarted || inPath && strings.ContainsAny(text, "/?#")
 			continue
 		}
 		if text == "" && !base {
@@ -302,9 +299,7 @@ func urlOperands(info *types.Info, expression ast.Expr) []urlOperand {
 	}
 	switch value := expression.(type) {
 	case *ast.BinaryExpr:
-		if value.Op != token.ADD || !basicString(info.TypeOf(value)) {
-			return nil
-		}
+		// A string-valued binary expression is always a concatenation.
 		left := urlOperands(info, value.X)
 		if left == nil {
 			left = []urlOperand{{expression: ast.Unparen(value.X)}}
@@ -399,9 +394,7 @@ func safeURLOperand(
 			return receiver != nil && rootObject(info, value) == receiver
 		}
 	case *ast.Ident:
-		if _, isConstant := info.ObjectOf(value).(*types.Const); isConstant {
-			return true
-		}
+		// Named constants already have a constant value above.
 		if assigned := assignments[info.ObjectOf(value)]; assigned != nil && depth > 0 {
 			return safeURLOperand(info, assigned, assignments, receiver, depth - 1)
 		}
