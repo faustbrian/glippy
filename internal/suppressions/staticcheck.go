@@ -141,6 +141,8 @@ var staticcheckRules = map[string][]string{
 	"SA9008": {"failed-type-assertion-value"},
 	"SA9009": {"invalid-directive"},
 	"SA9010": {"deferred-function-not-called"},
+	"ST1001": {"dot-import"},
+	"ST1003": {"identifier-naming"},
 	"ST1008": {"error-not-last-result"},
 	"ST1011": {"duration-unit-suffix"},
 	"ST1013": {"http-status-literal"},

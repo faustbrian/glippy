@@ -71,6 +71,7 @@ discarded-error	default=warn	presets=suspicious	tier=types	fixes=none
 discarded-pure-result	default=warn	presets=suspicious	tier=control-flow	fixes=none
 distinct-on-without-order-by	default=warn	presets=suspicious	tier=types	fixes=none
 domain/typed-identifier	default=warn	presets=policy	tier=types	fixes=none
+dot-import	default=warn	presets=restriction	tier=syntax	fixes=none
 double-negation	default=warn	presets=suspicious	tier=syntax	fixes=suggestion
 dropped-context-cancellation	default=warn	presets=restriction	tier=types	fixes=none
 duplicate-build-constraint	default=warn	presets=suspicious	tier=syntax	fixes=none
@@ -129,6 +130,7 @@ http/no-default-client	default=warn	presets=policy	tier=types	fixes=none
 idempotency-key-per-attempt	default=warn	presets=suspicious	tier=types	fixes=none
 identical-branches	default=warn	presets=suspicious,pedantic	tier=syntax	fixes=none
 identical-operands	default=warn	presets=suspicious	tier=types	fixes=none
+identifier-naming	default=warn	presets=restriction	tier=syntax	fixes=none
 if-as-logical-operator	default=warn	presets=pedantic	tier=types	fixes=none
 if-return-condition	default=warn	presets=style	tier=types	fixes=safe
 ignored-append-result	default=warn	presets=suspicious	tier=types	fixes=none

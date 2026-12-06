@@ -82,6 +82,7 @@ the documented compatibility policy.
 - [discarded-pure-result](#discarded-pure-result)
 - [distinct-on-without-order-by](#distinct-on-without-order-by)
 - [domain/typed-identifier](#domaintyped-identifier)
+- [dot-import](#dot-import)
 - [double-negation](#double-negation)
 - [dropped-context-cancellation](#dropped-context-cancellation)
 - [duplicate-build-constraint](#duplicate-build-constraint)
@@ -140,6 +141,7 @@ the documented compatibility policy.
 - [idempotency-key-per-attempt](#idempotency-key-per-attempt)
 - [identical-branches](#identical-branches)
 - [identical-operands](#identical-operands)
+- [identifier-naming](#identifier-naming)
 - [if-as-logical-operator](#if-as-logical-operator)
 - [if-return-condition](#if-return-condition)
 - [ignored-append-result](#ignored-append-result)
@@ -4869,6 +4871,64 @@ func Cancel(ctx context.Context, shipmentID string) error
 func Cancel(ctx context.Context, shipmentID ShipmentID) error
 ```
 
+## dot-import
+
+detects dot imports outside test files
+
+A dot import puts every exported name of a package into the file's scope, so a reader cannot tell
+whether Quux is declared in this package or in an imported one. Go Code Review Comments allows
+import . only in a test that cannot be part of the package under test because of an import cycle.
+This restriction rule reports dot imports in non-test files, except for the packages in
+allowed-imports, whose default matches Staticcheck's dot_import_whitelist. Staticcheck reports the
+same convention as ST1001.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `allowed-imports` (`strings`; optional, default `["simd/archsimd", "github.com/mmcloughlin/avo/build", "github.com/mmcloughlin/avo/operand", "github.com/mmcloughlin/avo/reg"]`): import
+  paths that may be dot-imported, like Staticcheck's dot_import_whitelist
+
+### Known limitations
+
+- Every file whose name ends in _test.go is skipped, including internal tests, as in Staticcheck.
+- allowed-imports lists exact import paths; the default allows simd/archsimd and the avo build,
+  operand and reg packages, as Staticcheck does.
+- Generated files are excluded.
+- No fix is offered because qualifying the imported names means finding every use.
+
+### Example: Import the package under its name
+
+**Incorrect**
+
+```go
+import . "strings"
+
+var parts = Split(line, ",")
+```
+
+**Correct**
+
+```go
+import "strings"
+
+var parts = strings.Split(line, ",")
+```
+
 ## double-negation
 
 detects a boolean negated twice
@@ -8440,6 +8500,68 @@ if left.ID == left.ID {
 
 ```go
 if left.ID == right.ID {
+```
+
+## identifier-naming
+
+detects names with underscores, ALL_CAPS, or miscased initialisms
+
+Effective Go and Go Code Review Comments name things in MixedCaps: no underscores, no ALL_CAPS
+constants, lower-case package names, and initialisms such as ID, URL or HTTP in one case, as in
+userID or ServeHTTP. This restriction rule reports declared names that break those conventions and
+suggests the conventional spelling: package names, functions and methods, their parameters and
+results, variables declared with var or :=, range variables, constants, types, struct fields, and
+interface method parameters and results. The initialisms option lists the words kept in one case;
+its default matches Staticcheck's. Staticcheck reports the same convention as ST1003, which it
+leaves off by default.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`, `assign-stmt`, `func-decl`, `gen-decl`, `interface-type`, `range-stmt`, `struct-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `initialisms` (`strings`; optional, default `["ACL", "API", "ASCII", "CPU", "CSS", "DNS", "EOF", "GUID", "HTML", "HTTP", "HTTPS", "ID", "IP", "JSON", "QPS", "RAM", "RPC", "SLA", "SMTP", "SQL", "SSH", "TCP", "TLS", "TTL", "UDP", "UI", "GID", "UID", "UUID", "URI", "URL", "UTF8", "VM", "XML", "XMPP", "XSRF", "XSS", "SIP", "RTP", "AMQP", "DB", "TS"]`): upper-case
+  words kept in one case, like Staticcheck's initialisms
+
+### Known limitations
+
+- Exported function names marked //export or //go:linkname, functions without a body, interface
+  method names, and Test, Benchmark, Example and Fuzz functions in test files are not checked,
+  because other code dictates them, as in Staticcheck.
+- LastInsertId and kWh are always accepted because database/sql and unit names dictate them.
+- A word counts as an initialism only when it is upper-cased exactly as listed in initialisms;
+  mixed-case brands such as iOS need a suppression.
+- Names used but not declared, such as fields of composite literals or labels, are not checked.
+- Generated files are excluded.
+- No fix is offered because renaming an exported name breaks its callers.
+
+### Example: Use MixedCaps and keep initialisms in one case
+
+**Incorrect**
+
+```go
+var user_id int
+func parseUrl(raw string) {}
+```
+
+**Correct**
+
+```go
+var userID int
+func parseURL(raw string) {}
 ```
 
 ## if-as-logical-operator
