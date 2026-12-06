@@ -35,6 +35,7 @@ func (narrowingIntegerConversionRule) Metadata() Metadata {
 			"Ranges are followed through constants, widening conversions, len, cap, masks with &, remainders by a constant, right shifts of unsigned values by a constant, additions of a constant that stay within the type, min and max, strconv.ParseInt and ParseUint, and values merged at a branch; any other arithmetic has its type's full range. A loop counter that steps by one keeps its start as a bound when its step can't wrap: a comparison of the counter with another value of its type dominates the step, or a comparison of the stepped value dominates the way back to the loop and the start isn't already at the type's limit, and not both kinds at once. A value stepped by one under a dominating comparison of the counter is assumed not to pass the limit; other counters have their type's full range.",
 			"Conversions written to wrap on purpose, as in hashing or checksums, are reported and need a reasoned suppression or a mask that states the intended width.",
 			"Conversions to and from floating-point types, and conversions of type parameters, are not checked.",
+			"A range check in the enclosing function does not count for a conversion inside a function literal or a range-over-func loop body, which reads the value as a captured variable, so such a conversion is reported.",
 			"Package-level variable initializers are not checked.",
 			"No fix is offered because whether to reject, clamp or widen an out-of-range value is a program decision.",
 		},
