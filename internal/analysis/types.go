@@ -101,6 +101,7 @@ func runTypes(
 		loaded.Sources,
 		packageRules,
 		loaded.Tests,
+		loaded.builds,
 	)
 	if err != nil {
 		return nil, nil, err
@@ -332,7 +333,11 @@ func runNativePackageRules(
 	sources PackageSourceSet,
 	activeRules []activePackageRule,
 	testsLoaded bool,
+	builds *packageBuildMemo,
 ) ([]rules.Diagnostic, []packageAbstention, error) {
+	if builds == nil {
+		builds = newPackageBuildMemo()
+	}
 	testFiles := loadedTestFilesByDirectory(packages_)
 	owners := make(map[string]string, len(ownedFiles))
 	for _, owned := range ownedFiles {
@@ -429,6 +434,22 @@ func runNativePackageRules(
 			)
 			if programValues != nil {
 				ruleContext = ruleContext.WithProgram(programViews, programValues)
+			}
+			if active.metadata.RequiresPackageBuild {
+				build, err := builds.get(pkg)
+				if err != nil {
+					// The package's files cannot be read the way the go
+					// command reads them, so the rule cannot judge it.
+					abstentions = append(
+						abstentions,
+						packageAbstention{
+							PackageID: pkg.ID,
+							RuleID: active.metadata.ID,
+						},
+					)
+					continue
+				}
+				ruleContext = ruleContext.WithBuild(build)
 			}
 			if variant := testVariants[pkg.PkgPath];
 				pkg.ForTest == "" && variant != nil {

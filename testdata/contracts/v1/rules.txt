@@ -76,6 +76,7 @@ duration-times-duration	default=warn	presets=suspicious	tier=types	fixes=none
 duration-unit-suffix	default=warn	presets=style	tier=types	fixes=none
 dynamic-regexp	default=warn	presets=suspicious	tier=types	fixes=none
 elaborate-sleep	default=warn	presets=style	tier=types	fixes=safe
+embed-drops-dotfiles	default=warn	presets=restriction	tier=types	fixes=none
 embedded-mutex	default=warn	presets=pedantic	tier=types	fixes=none
 empty-branch	default=warn	presets=pedantic	tier=syntax	fixes=none
 empty-critical-section	default=warn	presets=suspicious	tier=types	fixes=none
@@ -172,6 +173,7 @@ lifecycle/no-process-control	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/transaction-rollback	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/unbounded-goroutine-fanout	default=warn	presets=policy	tier=types	fixes=none
 literal-division-truncates-to-zero	default=warn	presets=suspicious	tier=types	fixes=none
+local-module-replace	default=warn	presets=restriction	tier=types	fixes=none
 lock-held-across-blocking-call	default=warn	presets=suspicious	tier=control-flow	fixes=none
 lock-not-released	default=warn	presets=suspicious	tier=control-flow	fixes=none
 lock-order-inversion	default=warn	presets=suspicious	tier=types	fixes=none

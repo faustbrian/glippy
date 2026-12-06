@@ -87,6 +87,7 @@ the documented compatibility policy.
 - [duration-unit-suffix](#duration-unit-suffix)
 - [dynamic-regexp](#dynamic-regexp)
 - [elaborate-sleep](#elaborate-sleep)
+- [embed-drops-dotfiles](#embed-drops-dotfiles)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-critical-section](#empty-critical-section)
@@ -183,6 +184,7 @@ the documented compatibility policy.
 - [lifecycle/transaction-rollback](#lifecycletransaction-rollback)
 - [lifecycle/unbounded-goroutine-fanout](#lifecycleunbounded-goroutine-fanout)
 - [literal-division-truncates-to-zero](#literal-division-truncates-to-zero)
+- [local-module-replace](#local-module-replace)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [lock-order-inversion](#lock-order-inversion)
@@ -5077,6 +5079,63 @@ case <-time.After(backoff):
 
 ```go
 time.Sleep(backoff)
+```
+
+## embed-drops-dotfiles
+
+detects //go:embed directory patterns that leave out files whose names begin with . or _
+
+A //go:embed pattern that names a directory, directly or through a glob, embeds the files below it
+except those whose names begin with . or _, and the directories that do, unless the pattern starts
+with all:. A .well-known file, a _partial.html template or an _assets directory is then missing from
+the binary, which shows up only when the program asks for it in production. The rule reads the
+package directory the way the go command does and reports a pattern without all: that leaves out
+such a file or directory, other than .gitkeep, .keep, .gitignore and .DS_Store.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The files left out by a pattern are reported even when another pattern for the same variable, such
+  as all:static next to static, embeds them.
+- Some dotfiles are left out on purpose, such as editor or linter configuration inside an assets
+  directory; .gitkeep, .keep, .gitignore and .DS_Store are not reported, and any other one is. This
+  is why the rule is opt-in.
+- Directories that hold another module are not read, as the go command does not embed them.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Embed dotfiles and underscore files too
+
+**Incorrect**
+
+```go
+//go:embed static
+var static embed.FS
+```
+
+**Correct**
+
+```go
+//go:embed all:static
+var static embed.FS
 ```
 
 ## embedded-mutex
@@ -10699,6 +10758,72 @@ root := math.Pow(x, 1/2)
 
 ```go
 root := math.Pow(x, 1.0/2)
+```
+
+## local-module-replace
+
+detects imports that a replace directive serves from a local directory
+
+A replace directive such as replace github.com/faustbrian/go-x => ../go-x builds on a workstation
+that has the sibling checkout and fails in a container build or CI job that does not, often only
+after merge. go.work is the local-only way to work on several modules together. The rule reports,
+once per package and replaced module, the first import of a package from a module that the build
+replaces with a local directory, unless the analyzed package's module is listed in the
+allowed-modules option.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `allowed-modules` (`strings`; optional, default `[]`): module paths whose packages may import
+  through a local replace directive, such as an examples module that replaces the module it ships
+  with
+
+### Known limitations
+
+- The rule reads the replacements the go command applied to the load, so a replace in a go.work file
+  is reported like one in go.mod; run the analysis with GOWORK=off to check only committed go.mod
+  files.
+- A replace that points inside the same repository, such as a monorepo module next to its consumer,
+  builds everywhere the repository is checked out; list the consuming modules in allowed-modules.
+  This is why the rule is opt-in.
+- A replaced module that the package does not import is not reported, because the rule reports at an
+  import.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Use go.work for local development
+
+**Incorrect**
+
+```go
+// go.mod
+replace github.com/faustbrian/go-x => ../go-x
+```
+
+**Correct**
+
+```go
+// go.work
+go 1.25
+
+use (
+	.
+	../go-x
+)
 ```
 
 ## lock-held-across-blocking-call
