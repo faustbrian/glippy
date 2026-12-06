@@ -147,6 +147,7 @@ the documented compatibility policy.
 - [invalid-utf8-cutset](#invalid-utf8-cutset)
 - [invisible-character-literal](#invisible-character-literal)
 - [json-number-precision-loss](#json-number-precision-loss)
+- [leaked-guarded-state](#leaked-guarded-state)
 - [legacy-octal-literal](#legacy-octal-literal)
 - [lifecycle/cleanup-ownership](#lifecyclecleanup-ownership)
 - [lifecycle/lock-across-call](#lifecyclelock-across-call)
@@ -159,6 +160,7 @@ the documented compatibility policy.
 - [literal-division-truncates-to-zero](#literal-division-truncates-to-zero)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
+- [lock-order-inversion](#lock-order-inversion)
 - [log-and-return-error](#log-and-return-error)
 - [loop-capture](#loop-capture)
 - [loop-condition-unchanged](#loop-condition-unchanged)
@@ -8203,6 +8205,74 @@ decoder.Decode(&payload)
 id, err := payload["id"].(json.Number).Int64()
 ```
 
+## leaked-guarded-state
+
+detects methods that return a mutex-guarded slice or map field without copying it
+
+A method that locks its struct's mutex and then returns one of the struct's slice or map fields
+hands the caller the same backing array or map that the lock guards. The lock is released when the
+method returns, but the caller keeps reading or writing the data while other methods change it in
+place under the lock, which is a data race the lock was meant to prevent. Return a copy, such as
+slices.Clone or maps.Clone, or keep the data behind methods that hold the lock.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only methods are checked, and only a lock taken through a sync.Mutex or sync.RWMutex reached from
+  the receiver, named or embedded; a mutex held as a sync.Locker, a package-level mutex, or a lock
+  taken or released by a helper is not followed.
+- The lock is followed in source order: Lock or RLock marks it held and a call to Unlock or RUnlock
+  that is not deferred releases it. The held set is saved before each branch and restored after a
+  branch that ends in return, panic, break, continue or goto.
+- A returned field must be guarded: some method in the same file changes it in place while holding a
+  mutex of its receiver, by an indexed assignment or increment, delete, clear, copy, an in-place
+  slices, sort or maps call, or a truncation such as f = f[:k]. A field that is only replaced as a
+  whole (copy-on-write), appended to, initialized lazily, or written in other files is not reported,
+  because a caller holding the old slice or map does not race with those writes.
+- Pointers into the data, such as &r.items[0], and slices or maps reached through other fields are
+  not reported.
+
+### Example: Return a copy of guarded data
+
+**Incorrect**
+
+```go
+func (c *cache) Keys() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.keys
+}
+```
+
+**Correct**
+
+```go
+func (c *cache) Keys() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.keys)
+}
+```
+
 ## legacy-octal-literal
 
 detects octal integer literals written with a bare leading zero instead of 0o
@@ -8932,6 +9002,92 @@ mu.Unlock()
 mu.Lock()
 defer mu.Unlock()
 if failed { return }
+```
+
+## lock-order-inversion
+
+detects two mutexes acquired in opposite orders within one package
+
+When one function locks mutex A and then B while another locks B and then A, two goroutines running
+them at the same time can each hold one lock and wait forever for the other. The deadlock needs both
+orders to overlap, so it appears under load and rarely in tests. Pick one order for every pair of
+locks in the package and acquire them in that order everywhere. The rule identifies a mutex by its
+chain of struct fields from the value it is reached through, or by its variable, follows locks in
+source order within each function and through direct calls to functions of the same package one
+level deep, and reports every acquisition whose order is inverted elsewhere.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A mutex is identified by its chain of struct fields from the value it is reached through, as in
+  db.users.Mutex, not by the value itself, so two instances of one type are the same lock and
+  locking a.mu and then b.mu of one type is not reported, while two fields of one type, such as
+  db.users and db.orders, are different locks.
+- Locks are followed in source order within one function: Lock or RLock marks a mutex held and a
+  call to Unlock or RUnlock that is not deferred releases it. The held set is saved before each
+  branch and restored after a branch that ends in return, panic, break, continue or goto; function
+  literals are analyzed on their own, a function started by a go statement does not run under the
+  caller's locks, and TryLock is not tracked because it cannot wait.
+- Calls are followed one level deep, to functions and methods declared in the same package and
+  called directly, and only the locks the callee takes itself count; locks taken through function
+  values, interfaces, or other packages are not seen. A callee's locks count as taken while the
+  caller's are held, except after the callee unlocks the caller's mutex in a statement of its own
+  body or of a block whose later statements take the lock; a re-lock of that mutex later in the same
+  block is not modeled.
+- Only sync.Mutex and sync.RWMutex fields and package variables are tracked, not a sync.Locker; read
+  locks count like write locks, because a waiting writer blocks new readers.
+
+### Example: Acquire the two locks in one order everywhere
+
+**Incorrect**
+
+```go
+func (s *store) move() {
+	s.accounts.Lock()
+	s.ledger.Lock()
+	// ...
+}
+
+func (s *store) audit() {
+	s.ledger.Lock()
+	s.accounts.Lock()
+	// ...
+}
+```
+
+**Correct**
+
+```go
+func (s *store) move() {
+	s.accounts.Lock()
+	s.ledger.Lock()
+	// ...
+}
+
+func (s *store) audit() {
+	s.accounts.Lock()
+	s.ledger.Lock()
+	// ...
+}
 ```
 
 ## log-and-return-error

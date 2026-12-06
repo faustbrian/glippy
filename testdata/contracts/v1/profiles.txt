@@ -300,6 +300,7 @@ rule legacy-octal-literal: warn (profile strict)
 rule literal-division-truncates-to-zero: warn (profile strict)
 rule lock-held-across-blocking-call: warn (profile strict)
 rule lock-not-released: warn (profile strict)
+rule lock-order-inversion: warn (profile strict)
 rule log-and-return-error: warn (profile strict)
 rule loop-capture: warn (profile strict)
 rule loop-condition-unchanged: warn (profile strict)
@@ -412,8 +413,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/201
-type errors: enabled rules eligible=5/201
+generated files: readable; writes refused; enabled rules eligible=0/202
+type errors: enabled rules eligible=5/202
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -546,6 +547,7 @@ rule legacy-octal-literal: warn (profile pedantic)
 rule literal-division-truncates-to-zero: warn (profile pedantic)
 rule lock-held-across-blocking-call: warn (profile pedantic)
 rule lock-not-released: warn (profile pedantic)
+rule lock-order-inversion: warn (profile pedantic)
 rule log-and-return-error: warn (profile pedantic)
 rule loop-capture: warn (profile pedantic)
 rule loop-condition-unchanged: warn (profile pedantic)
@@ -676,8 +678,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/229
-type errors: enabled rules eligible=5/229
+generated files: readable; writes refused; enabled rules eligible=0/230
+type errors: enabled rules eligible=5/230
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
