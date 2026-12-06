@@ -44,6 +44,7 @@ type nativeRuleSnapshot struct {
 	RunOnGenerated bool `json:"runOnGenerated"`
 	RunDespiteTypeErrors bool `json:"runDespiteTypeErrors"`
 	MinimumGoVersion string `json:"minimumGoVersion"`
+	MaximumGoVersion string `json:"maximumGoVersion,omitempty"`
 	Fixes []nativeFixSnapshot `json:"fixes"`
 	OptionsDigest string `json:"optionsDigest"`
 }
@@ -280,6 +281,7 @@ func nativeRuleSnapshots(
 			RunOnGenerated: metadata.RunOnGenerated,
 			RunDespiteTypeErrors: metadata.RunDespiteTypeErrors,
 			MinimumGoVersion: metadata.MinimumGoVersion,
+			MaximumGoVersion: metadata.MaximumGoVersion,
 			Fixes: fixes,
 			OptionsDigest: hex.EncodeToString(optionsDigest[:]),
 		}

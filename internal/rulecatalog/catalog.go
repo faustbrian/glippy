@@ -357,6 +357,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewPGXListenOnPoolRule(),
 		rules.NewPGTypeNullUncheckedRule(),
 		rules.NewHTTPResponseStatusNotCheckedRule(),
+		rules.NewHTTPResponseBodyNotDrainedRule(),
 		rules.NewDatabaseCallWithoutContextRule(),
 		rules.NewDatabaseCallWithoutContextVariantRule(),
 		rules.NewHTTPServerTimeoutRule(),

@@ -66,6 +66,9 @@ func writeRuleMarkdown(output *strings.Builder, metadata rules.Metadata) {
 	fmt.Fprintf(output, "- Default severity: `%s`\n", metadata.DefaultSeverity)
 	fmt.Fprintf(output, "- Presets: %s\n", markdownPresetList(metadata.Presets))
 	fmt.Fprintf(output, "- Minimum Go: `%s`\n", metadata.MinimumGoVersion)
+	if metadata.MaximumGoVersion != "" {
+		fmt.Fprintf(output, "- Before Go: `%s`\n", metadata.MaximumGoVersion)
+	}
 	fmt.Fprintf(output, "- Analysis tier: %s\n", metadata.Requirement)
 	fmt.Fprintf(output, "- Node interests: %s\n", markdownNodeKindList(metadata.NodeInterests))
 	fmt.Fprintf(output, "- Dependency syntax: %s\n", catalogDependencyPolicy(metadata))
