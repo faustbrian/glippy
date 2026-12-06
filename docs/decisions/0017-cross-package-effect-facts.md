@@ -177,6 +177,14 @@ mutual recursion, and unknown callees reject the fact.
 `docs/research/purity-facts-2026-12-04.md` records the definition and its
 differences from staticcheck.
 
+The 2026-12-06 formatting-borrow correction advances the active schema and
+cache component to `native-effects-v20`. A parameter passed to a `fmt`
+function, or as an `any`-typed argument of a `log` or `log/slog` function or
+method, is a borrow in the parameter summary rather than an unknown callee,
+because those calls only format the value. A writer or handler handed to
+`log.New`, `log.SetOutput`, `slog.New` or a handler constructor is kept by the
+logger and still makes the summary unknown.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
