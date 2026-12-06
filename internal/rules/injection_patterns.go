@@ -28,8 +28,8 @@ func (unescapedLikePatternRule) Metadata() Metadata {
 		"In a SQL LIKE or ILIKE pattern, % matches any text and _ any one character. A search that wraps request input in wildcards, as in '%' || $1 || '%' or a parameter built as \"%\" + q + \"%\", lets the client send % or _ of its own: a single % matches every row, which can expose data the search was meant to narrow and makes the query scan the whole table. Escape \\, % and _ in the input before adding the wildcards, for example with strings.NewReplacer(`\\`, `\\\\`, `%`, `\\%`, `_`, `\\_`), or match with = when wildcards are not needed.",
 		[]NodeKind{NodeFuncDecl},
 		[]string{
-			"The query is a constant SQL argument of a call that querySources recognizes. Each LIKE or ILIKE pattern is read with sqlscan: its parameters ($n or ?) and constant strings, joined with ||, through function calls such as lower(...), and casts. A parameter is reported when its argument derives from a *http.Request parameter of the function, followed as in path-traversal-flow, and wildcards are added around it: a % in a constant string of the SQL pattern, or a constant containing % in the Go expression of the argument.",
-			"A value passed through strings.ReplaceAll or strings.Replace that replaces %, _ or \\, a strings.Replacer, or any function outside fmt, strings, path, path/filepath and net/url counts as escaped. A pattern taken from the request as a whole, without added wildcards, is not reported, since the caller may mean to accept wildcards.",
+			"The query is a constant SQL argument of a call that querySources recognizes. Each LIKE or ILIKE pattern is read with sqlscan: its parameters ($n, or ? when the query has no $n, also inside operator tokens such as =? and ||?||) and constant strings, joined with ||, through lower, upper, trim, btrim, ltrim, rtrim, concat and unaccent, and casts. The arguments of any other SQL function, such as replace, regexp_replace, translate or coalesce, are skipped, since it can escape or replace the value. A parameter is reported when its argument derives from a *http.Request parameter of the function, followed as in path-traversal-flow, and wildcards are added around it: a % in a constant string of the SQL pattern, or a constant containing % in the Go expression of the argument.",
+			"A value passed through strings.ReplaceAll or strings.Replace that replaces %, _ or \\, a strings.Replacer, a function or method whose name contains escape, or any function outside fmt, strings, path, path/filepath and net/url counts as escaped, and so does a value the function checks in a condition with strings.ContainsAny, IndexAny or ContainsRune for % or _, or with a regexp's MatchString. Each argument is reported once per call. A pattern taken from the request as a whole, without added wildcards, is not reported, since the caller may mean to accept wildcards.",
 			"Arguments spread with args... and queries built at run time are not followed.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
@@ -60,7 +60,7 @@ func (unescapedLikePatternRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 		info,
 		declaration.Type.Params,
 		declaration.Body,
-		taintPolicy{ends: likeEscaped},
+		taintPolicy{ends: likeEscaped, checks: characterChecks("%_")},
 	)
 	findings := make([]Finding, 0)
 	var failure error
@@ -96,9 +96,13 @@ func (unescapedLikePatternRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	return findings, nil
 }
 
-// likeEscaped reports whether a call escapes LIKE wildcards: strings.Replace
-// or strings.ReplaceAll of a constant containing %, _ or \.
+// likeEscaped reports whether a call escapes LIKE wildcards: a function or
+// method whose name contains "escape", or strings.Replace or
+// strings.ReplaceAll of a constant containing %, _ or \.
 func likeEscaped(t *untrustedInput, call *ast.CallExpr, function *types.Func) bool {
+	if strings.Contains(strings.ToLower(function.Name()), "escape") {
+		return true
+	}
 	if function.Pkg() == nil || function.Pkg().Path() != "strings" || len(call.Args) < 2 {
 		return false
 	}
@@ -109,6 +113,53 @@ func likeEscaped(t *untrustedInput, call *ast.CallExpr, function *types.Func) bo
 	return value != nil &&
 		value.Kind() == constant.String &&
 		strings.ContainsAny(constant.StringVal(value), `%_\`)
+}
+
+// characterChecks returns a check policy for calls that test a value for
+// any of characters in a condition: strings.ContainsAny or IndexAny with a
+// constant containing one of them, strings.ContainsRune with one of them,
+// strings.HasPrefix with a constant starting with one of them, and a
+// regexp's MatchString.
+func characterChecks(
+	characters string,
+) func(*untrustedInput, *ast.CallExpr, *types.Func) []ast.Expr {
+	return func(t *untrustedInput, call *ast.CallExpr, function *types.Func) []ast.Expr {
+		if function.Pkg() == nil || len(call.Args) == 0 {
+			return nil
+		}
+		if function.Pkg().Path() == "regexp" &&
+			function.Name() == "MatchString" &&
+			len(call.Args) == 1 {
+			return call.Args
+		}
+		if function.Pkg().Path() != "strings" || len(call.Args) != 2 {
+			return nil
+		}
+		value := t.info.Types[ast.Unparen(call.Args[1])].Value
+		if value == nil {
+			return nil
+		}
+		switch function.Name() {
+		case "ContainsAny", "IndexAny":
+			if value.Kind() == constant.String &&
+				strings.ContainsAny(constant.StringVal(value), characters) {
+				return call.Args[:1]
+			}
+		case "ContainsRune":
+			if rune_, ok := constant.Int64Val(constant.ToInt(value));
+				ok && strings.ContainsRune(characters, rune(rune_)) {
+				return call.Args[:1]
+			}
+		case "HasPrefix":
+			if value.Kind() == constant.String {
+				text := constant.StringVal(value)
+				if text != "" && strings.ContainsRune(characters, rune(text[0])) {
+					return call.Args[:1]
+				}
+			}
+		}
+		return nil
+	}
 }
 
 // likePatternArguments returns the request-derived arguments of call's
@@ -124,57 +175,85 @@ func likePatternArguments(input *untrustedInput, call *ast.CallExpr) []ast.Expr 
 		return nil
 	}
 	tokens := make([]sqlscan.Token, 0)
+	numbered := false
 	for _, token := range sqlscan.Tokenize(constant.StringVal(value)) {
 		if !token.Comment() {
 			tokens = append(tokens, token)
+			numbered = numbered || token.Kind == sqlscan.TokenParameter
 		}
 	}
 	questions := 0
-	ordinal := map[int]int{}
+	ordinals := map[int][]int{}
 	for position, token := range tokens {
-		if token.Kind == sqlscan.TokenOperator && token.Text == "?" {
+		if numbered || token.Kind != sqlscan.TokenOperator {
+			continue
+		}
+		for range strings.Count(token.Text, "?") {
 			questions++
-			ordinal[position] = questions
+			ordinals[position] = append(ordinals[position], questions)
 		}
 	}
 	found := make([]ast.Expr, 0)
+	seen := map[ast.Expr]bool{}
 	for position, token := range tokens {
 		if !token.Is("LIKE") && !token.Is("ILIKE") {
 			continue
 		}
-		parameters, wildcards := likePattern(tokens, position + 1)
+		parameters, wildcards := likePattern(tokens, position + 1, ordinals)
 		for _, parameter := range parameters {
-			number := ordinal[parameter]
+			numbers := ordinals[parameter]
 			if text := tokens[parameter].Text; strings.HasPrefix(text, "$") {
-				number, _ = strconv.Atoi(text[1:])
+				number, _ := strconv.Atoi(text[1:])
+				numbers = []int{number}
 			}
-			if number < 1 || index + number >= len(call.Args) {
-				continue
+			for _, number := range numbers {
+				if number < 1 || index + number >= len(call.Args) {
+					continue
+				}
+				argument := call.Args[index + number]
+				if seen[argument] ||
+					input.kind(argument) & (taintRequest | taintRequestPath) ==
+						0 ||
+					!wildcards && !addsWildcard(input, argument, 0) {
+					continue
+				}
+				seen[argument] = true
+				found = append(found, argument)
 			}
-			argument := call.Args[index + number]
-			if input.kind(argument) & (taintRequest | taintRequestPath) == 0 ||
-				!wildcards && !addsWildcard(input, argument, 0) {
-				continue
-			}
-			found = append(found, argument)
 		}
 	}
 	return found
 }
 
+// likePassThrough are SQL functions that return their text argument
+// changed only in case, whitespace, accents, or by concatenation, so its
+// wildcards survive.
+var likePassThrough = map[string]bool{
+	"lower": true,
+	"upper": true,
+	"trim": true,
+	"btrim": true,
+	"ltrim": true,
+	"rtrim": true,
+	"concat": true,
+	"unaccent": true,
+}
+
 // likePattern reads the pattern expression that starts at tokens[start]:
-// parameters, constant strings, || operators, casts, and function calls,
-// and returns the positions of its parameters and whether a constant string
-// in it holds a %.
-func likePattern(tokens []sqlscan.Token, start int) ([]int, bool) {
+// parameters, constant strings, || operators, casts, and calls of
+// likePassThrough functions, and returns the positions of its parameters
+// and whether a constant string in it holds a %. The arguments of any other
+// function call, such as replace or coalesce, are skipped, since the
+// function can escape or replace the value. An operator token holding a
+// placeholder, from ordinals, counts as a parameter.
+func likePattern(tokens []sqlscan.Token, start int, ordinals map[int][]int) ([]int, bool) {
 	parameters := make([]int, 0)
 	wildcards := false
 	depth := 0
 	for position := start; position < len(tokens); position++ {
 		token := tokens[position]
 		switch {
-		case token.Kind == sqlscan.TokenParameter,
-			token.Kind == sqlscan.TokenOperator && token.Text == "?":
+		case token.Kind == sqlscan.TokenParameter, len(ordinals[position]) > 0:
 			parameters = append(parameters, position)
 		case token.Kind == sqlscan.TokenString, token.Kind == sqlscan.TokenDollarString:
 			wildcards = wildcards || strings.Contains(token.Text, "%")
@@ -192,6 +271,20 @@ func likePattern(tokens []sqlscan.Token, start int) ([]int, bool) {
 		case token.Kind == sqlscan.TokenWord &&
 			position + 1 < len(tokens) &&
 			tokens[position + 1].Kind == sqlscan.TokenLeftParen:
+			if likePassThrough[strings.ToLower(token.Text)] {
+				continue
+			}
+			nested := 0
+			for position++; position < len(tokens); position++ {
+				if tokens[position].Kind == sqlscan.TokenLeftParen {
+					nested++
+				} else if tokens[position].Kind == sqlscan.TokenRightParen {
+					nested--
+					if nested == 0 {
+						break
+					}
+				}
+			}
 		default:
 			if depth == 0 {
 				return parameters, wildcards
@@ -266,7 +359,7 @@ const csvFormulaDocumentation = "A spreadsheet opening a CSV file treats a cell 
 
 var csvFormulaShared = []string{
 	"Cells are the elements of a []string literal passed to (*csv.Writer).Write, directly or through a local variable assigned once, and of [][]string literals passed to WriteAll. A record built with append, or passed in from elsewhere, is not followed.",
-	"A cell counts as neutralized when it is a constant, a strconv result, a concatenation or fmt.Sprintf whose leading constant text is not empty and does not start with a formula character, or the result of a function outside fmt, strings, path, path/filepath and net/url, which is taken to be a sanitizer. A numeric value formatted with strconv can start with - but is a number, not a formula.",
+	"A cell counts as neutralized when it is a constant, a strconv result, strings.TrimLeft with a cutset holding =, +, - and @, a concatenation or fmt.Sprintf whose leading constant text is not empty and does not start with a formula character, or the result of a function outside fmt, strings, path, path/filepath and net/url, which is taken to be a sanitizer. A variable is followed through its assignments: it is neutralized when every assignment is, when any assignment prefixes it with safe text as in v = \"'\" + v, conditional or not, or when the function checks it in a condition with strings.ContainsAny, IndexAny, ContainsRune or HasPrefix for a formula character, or with a regexp's MatchString. A numeric value formatted with strconv can start with - but is a number, not a formula.",
 	"Test files are not reported.",
 	"Generated files and packages with type errors are excluded.",
 }
@@ -325,7 +418,12 @@ func (rule csvFormulaInjectionRule) RunTypes(ctx *TypesContext, node ast.Node) (
 	if rule.request && !hasUntrustedSources(info, declaration.Type.Params, declaration.Body) {
 		return nil, nil
 	}
-	input := newUntrustedInput(info, declaration.Type.Params, declaration.Body, taintPolicy{})
+	input := newUntrustedInput(
+		info,
+		declaration.Type.Params,
+		declaration.Body,
+		taintPolicy{checks: characterChecks("=+-@\t\r")},
+	)
 	findings := make([]Finding, 0)
 	var failure error
 	ast.Inspect(
@@ -336,7 +434,7 @@ func (rule csvFormulaInjectionRule) RunTypes(ctx *TypesContext, node ast.Node) (
 				return failure == nil
 			}
 			for _, cell := range csvCells(input, call) {
-				if csvNeutralized(info, cell) ||
+				if csvNeutralized(input, cell, 0) ||
 					rule.request &&
 						input.kind(cell) &
 							(taintRequest | taintRequestPath) ==
@@ -416,13 +514,46 @@ func csvCells(input *untrustedInput, call *ast.CallExpr) []ast.Expr {
 }
 
 // csvNeutralized reports whether a CSV cell cannot start with a formula
-// character supplied by data.
-func csvNeutralized(info *types.Info, cell ast.Expr) bool {
+// character supplied by data. A variable is followed through its
+// assignments: it is neutralized when the function checks it for formula
+// characters in a condition, when one of its assignments prefixes it with
+// safe text, as in v = "'" + v, or when every assignment is neutralized.
+func csvNeutralized(input *untrustedInput, cell ast.Expr, depth int) bool {
+	info := input.info
 	cell = ast.Unparen(cell)
 	if value := info.Types[cell].Value; value != nil {
 		return true
 	}
 	switch current := cell.(type) {
+	case *ast.Ident:
+		object := info.Uses[current]
+		list := input.assignments[object]
+		if object == nil || depth > 4 {
+			return false
+		}
+		if input.validated[object] {
+			return true
+		}
+		for _, assignment := range list {
+			if binary, ok := ast.Unparen(assignment.value).(*ast.BinaryExpr);
+				ok && binary.Op == token.ADD && safeCSVPrefix(info, binary.X) {
+				if self, ok := ast.Unparen(binary.Y).(*ast.Ident);
+					ok && info.Uses[self] == object {
+					return true
+				}
+			}
+		}
+		if len(list) == 0 {
+			return false
+		}
+		for _, assignment := range list {
+			if assignment.value == nil ||
+				assignment.ranged ||
+				!csvNeutralized(input, assignment.value, depth + 1) {
+				return false
+			}
+		}
+		return true
 	case *ast.BinaryExpr:
 		return safeCSVPrefix(info, current.X)
 	case *ast.CallExpr:
@@ -449,7 +580,22 @@ func csvNeutralized(info *types.Info, cell ast.Expr) bool {
 			return format != "" &&
 				(numericVerbFirst(format) ||
 					format[0] != '%' && !formulaStart(format[0]))
-		case "strings", "path", "path/filepath", "net/url":
+		case "strings":
+			if function.Name() != "TrimLeft" || len(current.Args) != 2 {
+				return false
+			}
+			value := info.Types[ast.Unparen(current.Args[1])].Value
+			if value == nil || value.Kind() != constant.String {
+				return false
+			}
+			cutset := constant.StringVal(value)
+			for _, character := range "=+-@" {
+				if !strings.ContainsRune(cutset, character) {
+					return false
+				}
+			}
+			return true
+		case "path", "path/filepath", "net/url":
 			return false
 		}
 		return true

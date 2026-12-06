@@ -22,8 +22,13 @@ reported wildcard injection.
 The rule reads the constant SQL argument of every call that `querySources`
 recognizes, including wrapper and interface receivers, with `sqlscan`. For
 each `LIKE` or `ILIKE`, it reads the pattern expression that follows:
-parameters (`$n` or `?`), constant strings, `||`, function calls such as
-`lower(...)`, and casts. It maps each parameter to the call's argument and
+parameters (`$n`, or `?` when the query has no `$n`, also inside operator
+tokens such as `=?` and `||?||`), constant strings, `||`, casts, and calls
+of `lower`, `upper`, `trim`, `btrim`, `ltrim`, `rtrim`, `concat` and
+`unaccent`, which keep the value's wildcards. The arguments of any other
+SQL function, such as `replace`, `regexp_replace`, `translate` or
+`coalesce`, are skipped, because the function can escape or replace the
+value. It maps each parameter to the call's argument and
 reports the argument when:
 
 - it derives from a `*http.Request` parameter of the function, through the
@@ -34,8 +39,12 @@ reports the argument when:
   once.
 
 A value passed through `strings.Replace` or `strings.ReplaceAll` of `%`,
-`_` or `\`, a `strings.Replacer`, or any function outside `fmt`, `strings`,
-`path`, `path/filepath` and `net/url` counts as escaped. A pattern taken
+`_` or `\`, a `strings.Replacer`, a function or method whose name contains
+`escape`, or any function outside `fmt`, `strings`, `path`, `path/filepath`
+and `net/url` counts as escaped, and so does a value the function checks
+in a condition with `strings.ContainsAny`, `IndexAny` or `ContainsRune`
+for `%` or `_`, or with a regexp's `MatchString`. Each argument is reported
+once per call. A pattern taken
 from the request whole, with no added wildcards, is not reported, because
 the caller may mean to accept wildcards. Spread arguments and SQL built at
 run time are not followed.
@@ -46,10 +55,15 @@ Each has a fixture: a `strings.Replacer`, an escaping helper, and
 `strings.ReplaceAll` of `%`; a request pattern used whole; `=` instead of
 `LIKE`; a parameter that is not request input; a wildcard on another
 parameter; a spread argument list; SQL built at run time; a placeholder
-number past the arguments; and test files. Positives: `"%"+q+"%"` with
+number past the arguments; a value rejected after `ContainsAny`,
+`ContainsRune` or a regexp check; an `Escape` method on a request value;
+escaping with nested `replace` in the SQL; `coalesce($1, '%')`; and test
+files. Positives: `"%"+q+"%"` with
 `$1`, `'%' || $1 || '%'` in the SQL, `fmt.Sprintf("%%%s%%", q)` with a `?`
 placeholder, a trimmed value made into a prefix pattern through two locals
-with `lower($1)::text`, and a pattern closed by a parenthesis.
+with `lower($1)::text`, a pattern closed by a parenthesis, `?`
+placeholders after `id=?` and inside `'%'||?||'%'`, one argument used by
+two patterns, which is reported once, and `upper($1) || '%'`.
 
 ## Frequency And Classification
 

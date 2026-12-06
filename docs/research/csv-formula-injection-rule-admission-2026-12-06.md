@@ -24,11 +24,18 @@ local assigned once, and of `[][]string` literals passed to `WriteAll`.
 
 - `csv-formula-injection` (restriction) reports every cell that is not
   neutralized. A cell is neutralized when it is a constant, a `strconv`
-  result, a concatenation or `fmt.Sprintf` whose leading constant text is
-  not empty and does not start with a formula character, or the result of a
-  function outside `fmt`, `strings`, `path`, `path/filepath` and `net/url`,
-  which is taken to be a sanitizer. A number formatted with `strconv` can
-  start with `-` but is a number, not a formula. The rule cannot tell which
+  result or a `fmt.Sprintf` with a leading numeric verb, `strings.TrimLeft`
+  with a cutset holding `=`, `+`, `-` and `@`, a concatenation or
+  `fmt.Sprintf` whose leading constant text is not empty and does not start
+  with a formula character, or the result of a function outside `fmt`,
+  `strings`, `path`, `path/filepath` and `net/url`, which is taken to be a
+  sanitizer. A formatted number can start with `-` but is a number, not a
+  formula. A variable is followed through its assignments: it is
+  neutralized when every assignment is, when an assignment prefixes it with
+  safe text as in OWASP's `v = "'" + v`, whether or not that is
+  conditional, or when the function checks it in a condition with
+  `strings.ContainsAny`, `IndexAny`, `ContainsRune` or `HasPrefix` for a
+  formula character, or with a regexp's `MatchString`. The rule cannot tell which
   stored values came from users, so it is opt-in.
 - `request-csv-formula-injection` (suspicious) reports the same cells only
   when they derive from a `*http.Request` parameter of the function, through
@@ -38,7 +45,10 @@ Records built with `append` or passed in from elsewhere are not followed.
 
 ## Near Misses
 
-Each has a fixture: a sanitizer function, a `strconv` result, a constant,
+Each has a fixture: OWASP's conditional quote prefix, an unconditional
+`v = "'" + v`, a `safe := "'" + v` copy, `strings.TrimLeft` of the formula
+characters, values rejected after `HasPrefix`, `ContainsRune` or a regexp
+check, a sanitizer function, a `strconv` result, a constant,
 a concatenation with a safe constant prefix, a `fmt.Sprintf` with a safe
 leading text, records built with `append` or passed in, `WriteAll` of a
 record variable, and test files. Positives for the restriction rule: a

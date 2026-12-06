@@ -40,6 +40,10 @@ func search(w http.ResponseWriter, r *http.Request, conn *pgx.Conn, db *sql.DB) 
 	pattern := term + "%"
 	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE lower(name) LIKE lower($1)::text", pattern)
 	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE (name LIKE $1 || '%')", r.PathValue("p"))
+	_, _ = db.Query("SELECT id FROM users WHERE id=? AND name LIKE ?", 1, "%"+r.FormValue("w")+"%")
+	_, _ = db.Query("SELECT id FROM users WHERE name LIKE '%'||?||'%'", r.FormValue("v"))
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1 OR nick LIKE $1", "%"+r.FormValue("o")+"%")
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE upper($1) || '%'", r.FormValue("u"))
 	_ = context.Background()
 }
 `
@@ -54,6 +58,10 @@ func search(w http.ResponseWriter, r *http.Request, conn *pgx.Conn, db *sql.DB) 
 		"fmt.Sprintf(\"%%%s%%\", r.URL.Query().Get(\"s\"))",
 		"pattern",
 		"r.PathValue(\"p\")",
+		"\"%\"+r.FormValue(\"w\")+\"%\"",
+		"r.FormValue(\"v\")",
+		"\"%\"+r.FormValue(\"o\")+\"%\"",
+		"r.FormValue(\"u\")",
 	}
 	if got := ruleDiagnosticTexts(input, result.Files[0].Diagnostics);
 		!reflect.DeepEqual(got, want) {
@@ -78,10 +86,39 @@ func TestUnescapedLikePatternIgnoresEscapedAndUnwrappedInput(t *testing.T) {
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
+
+type term string
+
+func (t term) Escape() string { return string(t) }
+
+var plain = regexp.MustCompile("^[a-z]+$")
+
+func checked(r *http.Request, conn *pgx.Conn) {
+	ctx := r.Context()
+	q := r.FormValue("q")
+	if strings.ContainsAny(q, "%_") {
+		return
+	}
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", "%"+q+"%")
+	n := r.FormValue("n")
+	if strings.ContainsRune(n, '%') {
+		return
+	}
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", n+"%")
+	m := r.FormValue("m")
+	if !plain.MatchString(m) {
+		return
+	}
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", m+"%")
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE $1", "%"+term(r.FormValue("t")).Escape()+"%")
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE '%' || replace(replace($1, '%', '\\%'), '_', '\\_') || '%'", r.FormValue("e"))
+	_, _ = conn.Query(ctx, "SELECT id FROM users WHERE name LIKE coalesce($1, '%')", r.FormValue("c"))
+}
 
 var likeEscaper = strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_")
 
@@ -208,6 +245,8 @@ func TestCSVFormulaInjectionIgnoresUnfollowedRecordsAndTests(t *testing.T) {
 import (
 	"encoding/csv"
 	"io"
+	"regexp"
+	"strings"
 )
 
 func export(out io.Writer, rows [][]string, name string) error {
@@ -217,6 +256,25 @@ func export(out io.Writer, rows [][]string, name string) error {
 	_ = w.Write(record)
 	_ = w.Write(rows[0])
 	return w.WriteAll(rows)
+}
+
+var formula = regexp.MustCompile("^[=+@-]")
+
+func neutralized(out io.Writer, ref, owner, note, code, tag, label string) {
+	w := csv.NewWriter(out)
+	if strings.ContainsAny(ref[:1], "=+-@") {
+		ref = "'" + ref
+	}
+	owner = "'" + owner
+	safe := "'" + note
+	trimmed := strings.TrimLeft(code, "=+-@\t\r")
+	if strings.HasPrefix(tag, "=") || strings.ContainsRune(tag, '@') {
+		return
+	}
+	if formula.MatchString(label) {
+		return
+	}
+	_ = w.Write([]string{ref, owner, safe, trimmed, tag, label})
 }
 `,
 			"sample_test.go": "package sample\n\nimport (\n\t\"encoding/csv\"\n\t\"io\"\n)\n\nfunc exportTest(out io.Writer, name string) { _ = csv.NewWriter(out).Write([]string{name}) }\n",

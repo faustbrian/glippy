@@ -2896,11 +2896,15 @@ None.
 - Cells are the elements of a []string literal passed to (*csv.Writer).Write, directly or through a
   local variable assigned once, and of [][]string literals passed to WriteAll. A record built with
   append, or passed in from elsewhere, is not followed.
-- A cell counts as neutralized when it is a constant, a strconv result, a concatenation or
-  fmt.Sprintf whose leading constant text is not empty and does not start with a formula character,
-  or the result of a function outside fmt, strings, path, path/filepath and net/url, which is taken
-  to be a sanitizer. A numeric value formatted with strconv can start with - but is a number, not a
-  formula.
+- A cell counts as neutralized when it is a constant, a strconv result, strings.TrimLeft with a
+  cutset holding =, +, - and @, a concatenation or fmt.Sprintf whose leading constant text is not
+  empty and does not start with a formula character, or the result of a function outside fmt,
+  strings, path, path/filepath and net/url, which is taken to be a sanitizer. A variable is followed
+  through its assignments: it is neutralized when every assignment is, when any assignment prefixes
+  it with safe text as in v = "'" + v, conditional or not, or when the function checks it in a
+  condition with strings.ContainsAny, IndexAny, ContainsRune or HasPrefix for a formula character,
+  or with a regexp's MatchString. A numeric value formatted with strconv can start with - but is a
+  number, not a formula.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 
@@ -17076,11 +17080,15 @@ None.
 - Cells are the elements of a []string literal passed to (*csv.Writer).Write, directly or through a
   local variable assigned once, and of [][]string literals passed to WriteAll. A record built with
   append, or passed in from elsewhere, is not followed.
-- A cell counts as neutralized when it is a constant, a strconv result, a concatenation or
-  fmt.Sprintf whose leading constant text is not empty and does not start with a formula character,
-  or the result of a function outside fmt, strings, path, path/filepath and net/url, which is taken
-  to be a sanitizer. A numeric value formatted with strconv can start with - but is a number, not a
-  formula.
+- A cell counts as neutralized when it is a constant, a strconv result, strings.TrimLeft with a
+  cutset holding =, +, - and @, a concatenation or fmt.Sprintf whose leading constant text is not
+  empty and does not start with a formula character, or the result of a function outside fmt,
+  strings, path, path/filepath and net/url, which is taken to be a sanitizer. A variable is followed
+  through its assignments: it is neutralized when every assignment is, when any assignment prefixes
+  it with safe text as in v = "'" + v, conditional or not, or when the function checks it in a
+  condition with strings.ContainsAny, IndexAny, ContainsRune or HasPrefix for a formula character,
+  or with a regexp's MatchString. A numeric value formatted with strconv can start with - but is a
+  number, not a formula.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 
@@ -22429,15 +22437,20 @@ None.
 ### Known limitations
 
 - The query is a constant SQL argument of a call that querySources recognizes. Each LIKE or ILIKE
-  pattern is read with sqlscan: its parameters ($n or ?) and constant strings, joined with ||,
-  through function calls such as lower(...), and casts. A parameter is reported when its argument
-  derives from a *http.Request parameter of the function, followed as in path-traversal-flow, and
-  wildcards are added around it: a % in a constant string of the SQL pattern, or a constant
-  containing % in the Go expression of the argument.
+  pattern is read with sqlscan: its parameters ($n, or ? when the query has no $n, also inside
+  operator tokens such as =? and ||?||) and constant strings, joined with ||, through lower, upper,
+  trim, btrim, ltrim, rtrim, concat and unaccent, and casts. The arguments of any other SQL
+  function, such as replace, regexp_replace, translate or coalesce, are skipped, since it can escape
+  or replace the value. A parameter is reported when its argument derives from a *http.Request
+  parameter of the function, followed as in path-traversal-flow, and wildcards are added around it:
+  a % in a constant string of the SQL pattern, or a constant containing % in the Go expression of
+  the argument.
 - A value passed through strings.ReplaceAll or strings.Replace that replaces %, _ or \, a
-  strings.Replacer, or any function outside fmt, strings, path, path/filepath and net/url counts as
-  escaped. A pattern taken from the request as a whole, without added wildcards, is not reported,
-  since the caller may mean to accept wildcards.
+  strings.Replacer, a function or method whose name contains escape, or any function outside fmt,
+  strings, path, path/filepath and net/url counts as escaped, and so does a value the function
+  checks in a condition with strings.ContainsAny, IndexAny or ContainsRune for % or _, or with a
+  regexp's MatchString. Each argument is reported once per call. A pattern taken from the request as
+  a whole, without added wildcards, is not reported, since the caller may mean to accept wildcards.
 - Arguments spread with args... and queries built at run time are not followed.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
