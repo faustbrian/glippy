@@ -11043,8 +11043,10 @@ detects redirects to a URL taken from the request without a check
 http.Redirect to a URL read from the request, such as a next or return_to parameter, lets anyone
 build a link on this site that sends the visitor to a site of their choosing: an open redirect,
 which phishing pages use to borrow the site's name, and which can leak tokens in the URL to the
-other site. Redirect only to relative paths on this site, or parse the URL and compare its host with
-an allow list before redirecting.
+other site. A path that starts with / is not enough: //evil.com and /\evil.com name another host,
+and http.Redirect cleans a path such as /a/../\evil.com into /\evil.com after any string check.
+Compare the target with an exact allow list, or parse it, check the parsed URL's host, and redirect
+to the parsed URL's String().
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -11069,19 +11071,27 @@ None.
 ### Known limitations
 
 - The URL argument of net/http Redirect and RedirectHandler is checked. Request input is followed as
-  in path-traversal: from the *http.Request parameters of the function or of function literals
-  inside it, within one function declaration.
-- The URL counts as checked when, in a condition or in a variable a condition reads, a variable it
-  is built from is compared with strings.EqualFold against a constant, is tested with
-  strings.HasPrefix against a constant absolute same-origin URL such as https://example.com/, or is
-  tested with strings.HasPrefix against / while the function also rules out // and /\ prefixes; or
-  when the Host, Hostname, IsAbs, Scheme, or Opaque of a *url.URL parsed from it is read in such a
-  condition. A HasPrefix(target, "/") check alone does not count, because //example.com passes it.
-  Whether the condition rejects every external URL is not verified.
+  in path-traversal-flow: from the *http.Request parameters of the function or of function literals
+  inside it, within one function declaration, through reassignments in source order. The request's
+  Host and URL.Host are not request input here: a victim's browser sends the host it was already
+  visiting, so "https://"+r.Host+r.URL.RequestURI() is not reported.
+- The target counts as checked when a variable it is built from is compared with == or != against a
+  constant, or with strings.EqualFold against a constant, in a condition or in a variable a
+  condition reads; is the key of a map index read in such a condition; or is the tag of a switch
+  whose case lists are all constants. String prefix checks do not count, since /\, a tab, or a path
+  that cleans to one passes them. Whether the condition rejects every other target is not verified.
+- A *url.URL counts as checked when its Host or Hostname is read in such a condition; then only its
+  String() and RequestURI() results, which escape a backslash, are safe redirect targets. The raw
+  string it was parsed from, and fields such as Path, stay reported. IsAbs, Scheme, and Opaque do
+  not count without a Host check, because //evil.com has no scheme.
+- The request path, r.URL.Path, and a constant prefix plus request input, such as "/orders/"+id, are
+  reported: a request for /%5Cevil.com has the path /\evil.com, and an id of ../\evil.com cleans to
+  it. The Referer header is reported too, because the page that links here sets it, so an attacker's
+  page gets sent back to itself through this site.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 
-### Example: Allow only paths on this site
+### Example: Redirect only to a parsed URL on this site
 
 **Incorrect**
 
@@ -11092,12 +11102,11 @@ http.Redirect(w, r, r.FormValue("next"), http.StatusFound)
 **Correct**
 
 ```go
-next := r.FormValue("next")
-target, err := url.Parse(next)
-if err != nil || target.IsAbs() || target.Host != "" {
-	next = "/"
+target, err := url.Parse(r.FormValue("next"))
+if err != nil || target.Host != "" || target.Scheme != "" {
+	target = &url.URL{Path: "/"}
 }
-http.Redirect(w, r, next, http.StatusFound)
+http.Redirect(w, r, target.String(), http.StatusFound)
 ```
 
 ## overlapping-encoder-slices

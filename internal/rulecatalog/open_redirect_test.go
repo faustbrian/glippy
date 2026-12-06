@@ -51,58 +51,14 @@ func hostRead(w http.ResponseWriter, r *http.Request) {
 	_ = host
 	http.Redirect(w, r, target.String(), http.StatusFound)
 }
-`
-	result := runSecurityRule(t, "open-redirect", map[string]string{"sample.go": input})
-	want := []string{
-		"r.FormValue(\"next\")",
-		"target+\"?from=login\"",
-		"target.String()",
-		"r.PathValue(\"to\")",
-		"back",
-		"target.String()",
-	}
-	if len(result.Files[0].Diagnostics) != len(want) {
-		t.Fatalf("open-redirect diagnostics = %#v", result.Files[0].Diagnostics)
-	}
-	for index, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.MessageKey != "open-redirect" ||
-			input[diagnostic.Range.Start:diagnostic.Range.End] != want[index] {
-			t.Fatalf(
-				"open-redirect diagnostic %d = %q",
-				index,
-				input[diagnostic.Range.Start:diagnostic.Range.End],
-			)
-		}
-	}
-	for _, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.Message !=
-			"the redirect target comes from the request without a check that it stays on this site" ||
-			diagnostic.Help !=
-				"redirect only to relative paths, or parse the URL and compare its host with an allow list" {
-			t.Fatalf("open-redirect diagnostic = %#v", diagnostic)
-		}
-	}
+
+func requestPath(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, r.URL.Path, http.StatusMovedPermanently)
 }
 
-func TestOpenRedirectIgnoresCheckedAndConstantTargets(t *testing.T) {
-	t.Parallel()
-
-	result := runSecurityRule(
-		t,
-		"open-redirect",
-		map[string]string{
-			"sample.go": `package sample
-
-import (
-	"net/http"
-	"net/url"
-	"strings"
-)
-
-var allowed = map[string]bool{"example.com": true}
-
-func constant(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, "/login", http.StatusFound)
+func prefixed(w http.ResponseWriter, r *http.Request) {
+	id := r.FormValue("id")
+	http.Redirect(w, r, "/orders/"+id, http.StatusFound)
 }
 
 func relative(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +92,147 @@ func sameOrigin(w http.ResponseWriter, r *http.Request) {
 		next = "https://example.com/"
 	}
 	http.Redirect(w, r, next, http.StatusFound)
+}
+
+func hostCheckedPath(w http.ResponseWriter, r *http.Request) {
+	target, err := url.Parse(r.FormValue("next"))
+	if err != nil || target.Host != "" {
+		return
+	}
+	http.Redirect(w, r, target.Path, http.StatusFound)
+}
+
+func dynamicCase(w http.ResponseWriter, r *http.Request, home string) {
+	next := r.FormValue("next")
+	switch next {
+	case home, "/account":
+		http.Redirect(w, r, next, http.StatusFound)
+	}
+}
+
+func schemeOnly(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "https://"+r.FormValue("host"), http.StatusFound)
+	http.Redirect(w, r, "https://"+r.URL.Path, http.StatusFound)
+}
+
+var allowed = map[string]bool{"example.com": true}
+`
+	result := runSecurityRule(t, "open-redirect", map[string]string{"sample.go": input})
+	want := []string{
+		"r.FormValue(\"next\")",
+		"target+\"?from=login\"",
+		"target.String()",
+		"r.PathValue(\"to\")",
+		"back",
+		"target.String()",
+		"r.URL.Path",
+		"\"/orders/\"+id",
+		"next",
+		"next",
+		"target.String()",
+		"next",
+		"target.Path",
+		"next",
+		"\"https://\"+r.FormValue(\"host\")",
+		"\"https://\"+r.URL.Path",
+	}
+	if len(result.Files[0].Diagnostics) != len(want) {
+		for _, diagnostic := range result.Files[0].Diagnostics {
+			t.Logf("%q", input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+		t.Fatalf(
+			"open-redirect diagnostics = %d, want %d",
+			len(result.Files[0].Diagnostics),
+			len(want),
+		)
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.MessageKey != "open-redirect" ||
+			input[diagnostic.Range.Start:diagnostic.Range.End] != want[index] {
+			t.Fatalf(
+				"open-redirect diagnostic %d = %q",
+				index,
+				input[diagnostic.Range.Start:diagnostic.Range.End],
+			)
+		}
+	}
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message !=
+			"the redirect target comes from the request without a check that it stays on this site" ||
+			diagnostic.Help !=
+				"compare the target with an exact allow list, or parse it, check its host, and redirect to the parsed URL's String()" {
+			t.Fatalf("open-redirect diagnostic = %#v", diagnostic)
+		}
+	}
+}
+
+func TestOpenRedirectIgnoresCheckedAndConstantTargets(t *testing.T) {
+	t.Parallel()
+
+	result := runSecurityRule(
+		t,
+		"open-redirect",
+		map[string]string{
+			"sample.go": `package sample
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+var allowed = map[string]bool{"/account": true}
+
+func constant(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/login", http.StatusFound)
+}
+
+func listed(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	if next == "/account" || "/orders" == next {
+		http.Redirect(w, r, next, http.StatusFound)
+	}
+}
+
+func mapped(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	if !allowed[next] {
+		return
+	}
+	http.Redirect(w, r, next, http.StatusFound)
+}
+
+func switched(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	switch next {
+	case "/account", "/orders":
+		http.Redirect(w, r, next, http.StatusFound)
+	default:
+		http.Redirect(w, r, "/", http.StatusFound)
+	}
+}
+
+func parsedHost(w http.ResponseWriter, r *http.Request) {
+	target, err := url.Parse(r.FormValue("next"))
+	if err != nil || target.Host != "" || target.Scheme != "" {
+		target = &url.URL{Path: "/"}
+	}
+	http.Redirect(w, r, target.String(), http.StatusFound)
+}
+
+func parsedHostname(w http.ResponseWriter, r *http.Request) {
+	target, err := url.Parse(r.FormValue("next"))
+	if err != nil || target.Hostname() != "example.com" {
+		return
+	}
+	http.Redirect(w, r, target.RequestURI(), http.StatusFound)
+}
+
+func upgrade(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
+	http.Redirect(w, r, "https://"+r.URL.Host+"/", http.StatusMovedPermanently)
+	target := "http://" + r.Host + r.URL.Path
+	http.Redirect(w, r, target, http.StatusMovedPermanently)
 }
 
 func exact(w http.ResponseWriter, r *http.Request) {
@@ -175,7 +272,7 @@ func TestOpenRedirectMetadata(t *testing.T) {
 			metadata.Categories,
 			[]rules.Category{rules.CategorySafety, rules.CategorySuspicious},
 		) ||
-		len(metadata.KnownLimitations) != 4 {
+		len(metadata.KnownLimitations) != 6 {
 		t.Fatalf("open-redirect metadata = %#v, found = %v", metadata, found)
 	}
 	typed, ok := rules.NewOpenRedirectRule().(rules.TypesRule)

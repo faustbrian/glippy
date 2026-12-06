@@ -3,9 +3,8 @@ package rules
 import (
 	"fmt"
 	"go/ast"
-	"go/constant"
+	"go/token"
 	"go/types"
-	"strings"
 
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -22,18 +21,20 @@ func (openRedirectRule) Metadata() Metadata {
 	return securityMetadata(
 		"open-redirect",
 		"detects redirects to a URL taken from the request without a check",
-		"http.Redirect to a URL read from the request, such as a next or return_to parameter, lets anyone build a link on this site that sends the visitor to a site of their choosing: an open redirect, which phishing pages use to borrow the site's name, and which can leak tokens in the URL to the other site. Redirect only to relative paths on this site, or parse the URL and compare its host with an allow list before redirecting.",
+		"http.Redirect to a URL read from the request, such as a next or return_to parameter, lets anyone build a link on this site that sends the visitor to a site of their choosing: an open redirect, which phishing pages use to borrow the site's name, and which can leak tokens in the URL to the other site. A path that starts with / is not enough: //evil.com and /\\evil.com name another host, and http.Redirect cleans a path such as /a/../\\evil.com into /\\evil.com after any string check. Compare the target with an exact allow list, or parse it, check the parsed URL's host, and redirect to the parsed URL's String().",
 		[]NodeKind{NodeFuncDecl},
 		[]string{
-			"The URL argument of net/http Redirect and RedirectHandler is checked. Request input is followed as in path-traversal: from the *http.Request parameters of the function or of function literals inside it, within one function declaration.",
-			"The URL counts as checked when, in a condition or in a variable a condition reads, a variable it is built from is compared with strings.EqualFold against a constant, is tested with strings.HasPrefix against a constant absolute same-origin URL such as https://example.com/, or is tested with strings.HasPrefix against / while the function also rules out // and /\\ prefixes; or when the Host, Hostname, IsAbs, Scheme, or Opaque of a *url.URL parsed from it is read in such a condition. A HasPrefix(target, \"/\") check alone does not count, because //example.com passes it. Whether the condition rejects every external URL is not verified.",
+			"The URL argument of net/http Redirect and RedirectHandler is checked. Request input is followed as in path-traversal-flow: from the *http.Request parameters of the function or of function literals inside it, within one function declaration, through reassignments in source order. The request's Host and URL.Host are not request input here: a victim's browser sends the host it was already visiting, so \"https://\"+r.Host+r.URL.RequestURI() is not reported.",
+			"The target counts as checked when a variable it is built from is compared with == or != against a constant, or with strings.EqualFold against a constant, in a condition or in a variable a condition reads; is the key of a map index read in such a condition; or is the tag of a switch whose case lists are all constants. String prefix checks do not count, since /\\, a tab, or a path that cleans to one passes them. Whether the condition rejects every other target is not verified.",
+			"A *url.URL counts as checked when its Host or Hostname is read in such a condition; then only its String() and RequestURI() results, which escape a backslash, are safe redirect targets. The raw string it was parsed from, and fields such as Path, stay reported. IsAbs, Scheme, and Opaque do not count without a Host check, because //evil.com has no scheme.",
+			"The request path, r.URL.Path, and a constant prefix plus request input, such as \"/orders/\"+id, are reported: a request for /%5Cevil.com has the path /\\evil.com, and an id of ../\\evil.com cleans to it. The Referer header is reported too, because the page that links here sets it, so an attacker's page gets sent back to itself through this site.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Example{
-			Title: "Allow only paths on this site",
+			Title: "Redirect only to a parsed URL on this site",
 			Incorrect: "http.Redirect(w, r, r.FormValue(\"next\"), http.StatusFound)",
-			Correct: "next := r.FormValue(\"next\")\ntarget, err := url.Parse(next)\nif err != nil || target.IsAbs() || target.Host != \"\" {\n\tnext = \"/\"\n}\nhttp.Redirect(w, r, next, http.StatusFound)",
+			Correct: "target, err := url.Parse(r.FormValue(\"next\"))\nif err != nil || target.Host != \"\" || target.Scheme != \"\" {\n\ttarget = &url.URL{Path: \"/\"}\n}\nhttp.Redirect(w, r, target.String(), http.StatusFound)",
 		},
 	)
 }
@@ -52,12 +53,26 @@ func (openRedirectRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, e
 	if !hasUntrustedSources(info, declaration.Type.Params, declaration.Body) {
 		return nil, nil
 	}
+	var checkedURLs map[types.Object]bool
 	input := newUntrustedInput(
 		info,
 		declaration.Type.Params,
 		declaration.Body,
-		taintPolicy{checks: redirectChecks, checked: checkedRedirectURLs},
+		taintPolicy{
+			checks: redirectChecks,
+			checked: allowListedTargets,
+			trusted: requestHost,
+			endsValue: sameHostURL,
+			ends: func(
+				t *untrustedInput,
+				call *ast.CallExpr,
+				function *types.Func,
+			) bool {
+				return checkedURLString(t, call, function, checkedURLs)
+			},
+		},
 	)
+	checkedURLs = hostCheckedURLs(input)
 	findings := make([]Finding, 0)
 	var failure error
 	ast.Inspect(
@@ -83,7 +98,7 @@ func (openRedirectRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, e
 					MessageKey: "open-redirect",
 					Message: "the redirect target comes from the request without a check that it stays on this site",
 					Range: range_,
-					Help: "redirect only to relative paths, or parse the URL and compare its host with an allow list",
+					Help: "compare the target with an exact allow list, or parse it, check its host, and redirect to the parsed URL's String()",
 				},
 			)
 			return true
@@ -109,105 +124,132 @@ func redirectTarget(info *types.Info, call *ast.CallExpr) ast.Expr {
 	return nil
 }
 
-// redirectChecks returns the arguments of a call that checks a redirect
-// target strongly enough: EqualFold against a constant, HasPrefix against a
-// constant absolute URL, or HasPrefix against "/" when the function also
-// rules out "//" and "/\" for the same variable.
+// redirectChecks returns the argument of strings.EqualFold that is compared
+// with a constant, an exact match like ==.
 func redirectChecks(t *untrustedInput, call *ast.CallExpr, function *types.Func) []ast.Expr {
-	if function.Pkg() == nil || function.Pkg().Path() != "strings" || len(call.Args) != 2 {
+	if function.Pkg() == nil ||
+		function.Pkg().Path() != "strings" ||
+		function.Name() != "EqualFold" ||
+		len(call.Args) != 2 {
 		return nil
 	}
-	switch function.Name() {
-	case "EqualFold":
-		if t.info.Types[call.Args[1]].Value != nil {
-			return call.Args[:1]
-		}
-		if t.info.Types[call.Args[0]].Value != nil {
-			return call.Args[1:]
-		}
-	case "HasPrefix":
-		prefix := t.info.Types[call.Args[1]].Value
-		if prefix == nil || prefix.Kind() != constant.String {
-			return nil
-		}
-		text := constant.StringVal(prefix)
-		if sameOriginPrefix(text) {
-			return call.Args[:1]
-		}
-		if text == "/" && rulesOutPrefixes(t, call.Args[0], "//", `/\`) {
-			return call.Args[:1]
-		}
+	if t.info.Types[call.Args[1]].Value != nil {
+		return call.Args[:1]
+	}
+	if t.info.Types[call.Args[0]].Value != nil {
+		return call.Args[1:]
 	}
 	return nil
 }
 
-// sameOriginPrefix reports whether text is an absolute http or https URL
-// whose host is followed by a /, so a prefix match fixes the host.
-func sameOriginPrefix(text string) bool {
-	for _, scheme := range []string{"https://", "http://"} {
-		if strings.HasPrefix(text, scheme) {
-			return strings.Index(text[len(scheme):], "/") > 0
+// allowListedTargets returns the variables the function matches against an
+// exact allow list: compared with == or != against a constant in a
+// condition, used as the key of a map index read in a condition, or used as
+// the tag of a switch whose case lists are all constants.
+func allowListedTargets(t *untrustedInput) []types.Object {
+	checked := make([]types.Object, 0)
+	variable := func(expression ast.Expr) types.Object {
+		identifier, ok := ast.Unparen(expression).(*ast.Ident)
+		if !ok {
+			return nil
 		}
+		object, _ := t.info.Uses[identifier].(*types.Var)
+		if object == nil {
+			return nil
+		}
+		return object
 	}
-	return false
-}
-
-// rulesOutPrefixes reports whether the function tests the same variable
-// with strings.HasPrefix against every one of prefixes.
-func rulesOutPrefixes(t *untrustedInput, target ast.Expr, prefixes ...string) bool {
-	identifier, ok := ast.Unparen(target).(*ast.Ident)
-	if !ok {
-		return false
+	constant := func(expression ast.Expr) bool {
+		return t.info.Types[expression].Value != nil
 	}
-	object := t.info.Uses[identifier]
-	seen := map[string]bool{}
 	ast.Inspect(
 		t.body,
 		func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
-			if !ok || len(call.Args) != 2 {
-				return true
-			}
-			function, _ := typeutil.Callee(t.info, call).(*types.Func)
-			if function == nil ||
-				function.Pkg() == nil ||
-				function.Pkg().Path() != "strings" ||
-				function.Name() != "HasPrefix" {
-				return true
-			}
-			argument, ok := ast.Unparen(call.Args[0]).(*ast.Ident)
-			value := t.info.Types[call.Args[1]].Value
-			if ok &&
-				t.info.Uses[argument] == object &&
-				value != nil &&
-				value.Kind() == constant.String {
-				seen[constant.StringVal(value)] = true
+			switch current := node.(type) {
+			case *ast.BinaryExpr:
+				if current.Op != token.EQL && current.Op != token.NEQ ||
+					!t.inCondition(current) {
+					return true
+				}
+				if object := variable(current.X);
+					object != nil && constant(current.Y) {
+					checked = append(checked, object)
+				}
+				if object := variable(current.Y);
+					object != nil && constant(current.X) {
+					checked = append(checked, object)
+				}
+			case *ast.IndexExpr:
+				_, isMap := t.info.TypeOf(current.X).Underlying().(*types.Map)
+				if object := variable(current.Index);
+					object != nil && isMap && t.inCondition(current) {
+					checked = append(checked, object)
+				}
+			case *ast.SwitchStmt:
+				object := variable(current.Tag)
+				if object == nil {
+					return true
+				}
+				cases := 0
+				for _, clause := range current.Body.List {
+					for _, value := range clause.(*ast.CaseClause).List {
+						if !constant(value) {
+							return true
+						}
+						cases++
+					}
+				}
+				if cases > 0 {
+					checked = append(checked, object)
+				}
 			}
 			return true
 		},
 	)
-	for _, prefix := range prefixes {
-		if !seen[prefix] {
-			return false
-		}
-	}
-	return true
+	return checked
 }
 
-// checkedRedirectURLs returns the *url.URL variables whose host, scheme,
-// or absoluteness the function reads in a condition.
-func checkedRedirectURLs(t *untrustedInput) []types.Object {
-	checked := make([]types.Object, 0)
+// requestHost reports whether selector is the Host of a request or of its
+// URL, which the victim's own browser supplies.
+func requestHost(t *untrustedInput, selector *ast.SelectorExpr) bool {
+	if selector.Sel.Name != "Host" {
+		return false
+	}
+	base := ast.Unparen(selector.X)
+	if inner, ok := base.(*ast.SelectorExpr); ok && inner.Sel.Name == "URL" {
+		base = ast.Unparen(inner.X)
+	}
+	identifier, ok := base.(*ast.Ident)
+	return ok && t.requests[t.info.Uses[identifier]]
+}
+
+// sameHostURL reports whether expression is a concatenation that starts
+// with a constant "http://" or "https://" followed by the request's Host,
+// which names the host the victim is already on whatever follows it.
+func sameHostURL(t *untrustedInput, expression ast.Expr) bool {
+	binary, ok := expression.(*ast.BinaryExpr)
+	if !ok || binary.Op != token.ADD {
+		return false
+	}
+	operands := concatenationOperands(binary)
+	value := t.info.Types[operands[0]].Value
+	if value == nil ||
+		value.ExactString() != `"https://"` && value.ExactString() != `"http://"` {
+		return false
+	}
+	selector, ok := ast.Unparen(operands[1]).(*ast.SelectorExpr)
+	return ok && requestHost(t, selector)
+}
+
+// hostCheckedURLs returns the *url.URL variables whose Host or Hostname
+// the function reads in a condition.
+func hostCheckedURLs(t *untrustedInput) map[types.Object]bool {
+	checked := map[types.Object]bool{}
 	ast.Inspect(
 		t.body,
 		func(node ast.Node) bool {
 			selector, ok := node.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			switch selector.Sel.Name {
-			case "Host", "Hostname", "IsAbs", "Scheme", "Opaque":
-			default:
+			if !ok || selector.Sel.Name != "Host" && selector.Sel.Name != "Hostname" {
 				return true
 			}
 			base, ok := ast.Unparen(selector.X).(*ast.Ident)
@@ -216,12 +258,31 @@ func checkedRedirectURLs(t *untrustedInput) []types.Object {
 			}
 			object, ok := t.info.Uses[base].(*types.Var)
 			if ok && isURLType(object.Type()) && t.inCondition(selector) {
-				checked = append(checked, object)
+				checked[object] = true
 			}
 			return true
 		},
 	)
 	return checked
+}
+
+// checkedURLString reports whether call is String or RequestURI of a
+// *url.URL variable whose host the function checks.
+func checkedURLString(
+	t *untrustedInput,
+	call *ast.CallExpr,
+	function *types.Func,
+	checked map[types.Object]bool,
+) bool {
+	if function.Name() != "String" && function.Name() != "RequestURI" {
+		return false
+	}
+	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	base, ok := ast.Unparen(selector.X).(*ast.Ident)
+	return ok && checked[t.info.Uses[base]] && isURLType(t.info.TypeOf(base))
 }
 
 func isURLType(type_ types.Type) bool {

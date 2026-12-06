@@ -39,6 +39,12 @@ type taintPolicy struct {
 	// endsAt reports whether a use of a variable with a single assignment,
 	// whose value is given, carries no taint at that use.
 	endsAt func(t *untrustedInput, use *ast.Ident, value ast.Expr) bool
+	// endsValue reports whether an expression's value carries no taint
+	// under this policy, whatever its operands carry.
+	endsValue func(t *untrustedInput, expression ast.Expr) bool
+	// trusted reports whether a selector on a request carries no taint
+	// under this policy, as the Host header does for a redirect.
+	trusted func(t *untrustedInput, selector *ast.SelectorExpr) bool
 	// singleAssignment follows only variables assigned exactly once in the
 	// function, so no flow reasoning is needed; a variable assigned more
 	// than once carries no taint.
@@ -487,6 +493,9 @@ func (t *untrustedInput) kind(expression ast.Expr) taintKind {
 		ok && basic.Info() & (types.IsNumeric | types.IsBoolean) != 0 {
 		return 0
 	}
+	if t.policy.endsValue != nil && t.policy.endsValue(t, expression) {
+		return 0
+	}
 	switch current := expression.(type) {
 	case *ast.Ident:
 		return t.identifierKind(current)
@@ -651,6 +660,9 @@ func typeUnderlyingBasic(type_ types.Type) (*types.Basic, bool) {
 
 func (t *untrustedInput) selectorKind(selector *ast.SelectorExpr) taintKind {
 	info := t.info
+	if t.policy.trusted != nil && t.policy.trusted(t, selector) {
+		return 0
+	}
 	if isArchiveEntryName(info, selector) {
 		if t.fieldChecked(selector) {
 			return 0
