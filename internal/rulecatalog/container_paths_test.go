@@ -139,6 +139,8 @@ func safe(address string) {
 	_, _ = net.Listen("tcp", ":8080")
 	_, _ = net.Listen("tcp", "0.0.0.0:8080")
 	_, _ = net.Listen("tcp", "127.0.0.1:0")
+	_, _ = net.Listen("tcp", "127.0.0.1:")
+	_, _ = net.Listen("tcp", "[::1]:00")
 	_, _ = net.Listen("tcp", address)
 	_, _ = net.Listen("tcp", "localhost")
 	_, _ = net.Listen("tcp", "example.com:80")
@@ -299,7 +301,7 @@ func main() {
 	}
 	if message := result.Files[0].Diagnostics[0].Message;
 		message !=
-			`ReadFile opens "config/rates.yaml" relative to the working directory, which the container or process manager chooses` {
+			`ReadFile uses "config/rates.yaml" relative to the working directory, which the container or process manager chooses` {
 		t.Fatalf("relative-path-in-service message = %q", message)
 	}
 	unscoped := runContainerRule(
@@ -376,7 +378,7 @@ func TestContainerPathRulesRejectBadInput(t *testing.T) {
 						),
 					},
 				),
-				"not an import path",
+				`tool-packages entry "./tools" is not an import path`,
 			},
 		} {
 		typed := test.rule.(rules.TypesRule)

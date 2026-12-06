@@ -32,8 +32,9 @@ in a file of a `main` package.
 - Only main packages are checked. A library that listens on loopback, such
   as go-service's default management address, is configured by the program
   that uses it.
-- Port `0` asks the kernel for an ephemeral port, which test servers,
-  probes and local helpers use, so it is not reported.
+- An empty port or port `0`, including `00`, asks the kernel for an
+  ephemeral port, which test servers, probes and local helpers use, so it
+  is not reported.
 - Addresses from configuration, environment variables or struct tag
   defaults are not followed; only constants are.
 - Methods such as `net.ListenConfig.Listen` and dials such as `net.Dial` are
@@ -62,7 +63,8 @@ Positives: `net.Listen` on `127.0.0.1:8080`; `net.ListenPacket` on
 `http.Server` literal with `Addr: "LOCALHOST:8081"`; and `Addr` assigned on
 an `*http.Server` and an `http.Server` value.
 
-Near misses: `:8080`, `0.0.0.0:8080`, `127.0.0.1:0`, a variable address,
+Near misses: `:8080`, `0.0.0.0:8080`, `127.0.0.1:0`, `127.0.0.1:`,
+`[::1]:00`, a variable address,
 `localhost` without a port, a remote host, an environment variable,
 `net.ListenConfig.Listen`, `net.Dial`, `http.Server` literals without
 `Addr`, a string slice, a different struct's `Addr` in a literal and by
@@ -71,14 +73,16 @@ listener in a `_test.go` file.
 
 ## Fix
 
-No fix is offered. Whether to listen on all interfaces or take the address
-from configuration is the program's decision.
+No fix is offered. The usual change is to take the address from
+configuration; when loopback is intended, a suppression with a reason
+records that.
 
 ## False-Positive Boundary
 
-A report is a program that binds loopback on purpose: an admin or debug port
-reached through a sidecar, a local proxy, or a developer tool. Those are why
-the rule is opt-in.
+A report is a program that binds loopback on purpose: a pprof or admin
+listener, a debug port reached through a sidecar, a local proxy, or a
+developer tool. Those are why the rule is opt-in, and a reasoned suppression
+documents the intent at the site.
 
 ## Frequency, Cost, And Dogfood
 

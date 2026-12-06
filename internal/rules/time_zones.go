@@ -32,14 +32,14 @@ func inBusinessLocalPackage(ctx *TypesContext) (bool, error) {
 	if len(patterns) == 0 {
 		return true, nil
 	}
-	return packageMatches(ctx, patterns)
+	return packageMatches(ctx, businessLocalPackagesOption, patterns)
 }
 
 // packageMatches reports whether the analyzed package matches one of the
 // import path patterns. An external test package, path_test, belongs to the
 // package it tests. It fails on a pattern that is not an import path or an
 // import path followed by /....
-func packageMatches(ctx *TypesContext, patterns []string) (bool, error) {
+func packageMatches(ctx *TypesContext, option string, patterns []string) (bool, error) {
 	for _, pattern := range patterns {
 		tree := strings.TrimSuffix(pattern, "/...")
 		if tree == "" ||
@@ -49,7 +49,8 @@ func packageMatches(ctx *TypesContext, patterns []string) (bool, error) {
 			strings.Contains(tree, "...") ||
 			strings.Contains(tree, "//") {
 			return false, fmt.Errorf(
-				"packages entry %q is not an import path or an import path followed by /...",
+				"%s entry %q is not an import path or an import path followed by /...",
+				option,
 				pattern,
 			)
 		}

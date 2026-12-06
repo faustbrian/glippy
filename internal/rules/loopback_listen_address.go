@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"net"
+	"strconv"
 	"strings"
 )
 
@@ -33,7 +34,7 @@ func (loopbackListenAddressRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"Only constant addresses are read, including named constants; an address from configuration, an environment variable or a struct tag default is not followed.",
-			"A loopback host is localhost, an address in 127.0.0.0/8, or ::1. Port 0 asks for an ephemeral port, which test servers and probes use, and is not reported.",
+			"A loopback host is localhost, an address in 127.0.0.0/8, or ::1. An empty port or port 0, such as 00, asks for an ephemeral port, which test servers and probes use, and is not reported.",
 			"Programs that bind loopback on purpose, such as an admin port behind a sidecar, a local proxy or a developer tool, are reported; they are why this is a restriction rule.",
 			"Only main packages are checked, and test files, generated files and packages with type errors are excluded.",
 		},
@@ -41,7 +42,7 @@ func (loopbackListenAddressRule) Metadata() Metadata {
 			{
 				Title: "Listen on every interface",
 				Incorrect: "log.Fatal(http.ListenAndServe(\"127.0.0.1:8080\", handler))",
-				Correct: "log.Fatal(http.ListenAndServe(\":8080\", handler))",
+				Correct: "log.Fatal(http.ListenAndServe(config.ListenAddress, handler))",
 			},
 		},
 	}
@@ -78,7 +79,7 @@ func (loopbackListenAddressRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 				text,
 			),
 			Range: range_,
-			Help: "listen on all interfaces, such as \":8080\", or take the address from configuration",
+			Help: "take the address from configuration, or suppress with a reason when loopback is intended",
 		},
 	}, nil
 }
@@ -144,10 +145,13 @@ func httpServer(type_ types.Type) bool {
 }
 
 // loopbackListenHost reports a host:port address whose host is loopback and
-// whose port is not 0.
+// whose port is not empty or zero, which ask for an ephemeral port.
 func loopbackListenHost(address string) bool {
 	host, port, err := net.SplitHostPort(address)
-	if err != nil || port == "0" {
+	if err != nil || port == "" {
+		return false
+	}
+	if number, err := strconv.Atoi(port); err == nil && number == 0 {
 		return false
 	}
 	if strings.EqualFold(host, "localhost") {

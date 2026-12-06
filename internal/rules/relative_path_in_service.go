@@ -91,7 +91,7 @@ func (relativePathInServiceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 		return nil, nil
 	}
 	tools, _ := ctx.StringsOption(relativePathToolsOption)
-	excluded, err := packageMatches(ctx, tools)
+	excluded, err := packageMatches(ctx, relativePathToolsOption, tools)
 	if err != nil || excluded {
 		return nil, err
 	}
@@ -128,7 +128,7 @@ func (relativePathInServiceRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 			Finding{
 				MessageKey: relativePathInServiceID,
 				Message: fmt.Sprintf(
-					"%s opens %q relative to the working directory, which the container or process manager chooses",
+					"%s uses %q relative to the working directory, which the container or process manager chooses",
 					function.Name(),
 					path,
 				),
