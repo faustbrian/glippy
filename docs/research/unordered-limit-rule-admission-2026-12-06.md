@@ -100,8 +100,8 @@ and the 92 `~/Developer/golib` go-* module roots, test files included, with
 only the three paging rules enabled. go-passkey's test package did not
 type-check in the local checkout and was not analyzed.
 
-unordered-limit reported 32 queries, all in mono: 27 in track, five of
-them in integration tests, two sqlc constants in ship, two in location,
+unordered-limit reported 27 query positions, all in mono: 22 in track,
+five of them in integration tests, two sqlc constants in ship, two in location,
 and one in checkout. The reviewed reports are correct code of the shapes
 the false-positive boundary names. Count guards such as `LIMIT 2` or
 `LIMIT $2` with `len(ids)+1`, in track's identity capture and publication

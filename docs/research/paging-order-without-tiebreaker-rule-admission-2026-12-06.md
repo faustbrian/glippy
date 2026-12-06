@@ -106,9 +106,9 @@ and the 92 `~/Developer/golib` go-* module roots, test files included, with
 only the three paging rules enabled. go-passkey's test package did not
 type-check in the local checkout and was not analyzed.
 
-paging-order-without-tiebreaker reported 52 queries: 42 in mono, 16 of
-them sqlc constants in ship and postal and one in a track test, and ten in
-golib's go-queue-control-plane and go-sequencer. The reviewed reports end
+paging-order-without-tiebreaker reported 43 query positions: 35 in mono,
+nine of them sqlc constants in ship and postal and one in a track test,
+and eight in golib's go-queue-control-plane and go-sequencer. The reviewed reports end
 in columns that are unique within the query's filter: ship's
 `attempt_number` under `UNIQUE (operation_id, attempt_number)`, a
 per-revision `sequence`, `public_id`, `idempotency_key`, and

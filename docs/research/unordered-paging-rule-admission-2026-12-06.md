@@ -123,8 +123,7 @@ and the 92 `~/Developer/golib` go-* module roots, test files included, with
 only the three paging rules enabled. go-passkey's test package did not
 type-check in the local checkout and was not analyzed.
 
-unordered-paging reported nothing. Every OFFSET in those modules sits
-under an ORDER BY.
+unordered-paging reported nothing.
 
 Each statement costs one walk over its query levels and their clauses.
 
