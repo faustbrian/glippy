@@ -57,12 +57,15 @@ later reassignment are positives.
 
 ## Noise
 
-A read-only run over the 12 application monorepo modules, the 139 golib
-modules and Glippy reported 226 sites, 146 of them in tests. Counting checks
-on a split or matched input as evidence removed none of them. The one site
-added since the previous run is a stack read in Glippy's
-`unchecked_iteration_error.go`, new on main and non-empty by construction.
-Most of the 80
+The latest read-only run, on 2026-12-06, covered every module in the
+monorepo and golib at any depth, 268 modules including Glippy, and
+reported 281 sites, 162 of them in tests. Counting checks on a split or
+matched input as evidence, including a check in a tagless `switch` case,
+removed none of them. Of the 119 production sites, 73 are in the modules
+an earlier run covered (the 12 application monorepo modules, the 139
+top-level golib modules and Glippy), which reported 80 then; the other 46
+are in nested modules that run skipped, mostly `go-identity` storage
+modules, and were not classified one by one. Most of the earlier
 production sites are correct code whose non-emptiness a function-local rule
 cannot see:
 
