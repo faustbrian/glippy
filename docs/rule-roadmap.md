@@ -598,6 +598,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
+| DEVELOP-6614 | `duration-times-duration` | suspicious | admitted, see [record](research/duration-times-duration-rule-admission-2026-12-05.md) |
+| DEVELOP-6614 | `unix-time-unit-mismatch` | suspicious | admitted, see [record](research/unix-time-unit-mismatch-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `missing-tzdata` | restriction | admitted, see [record](research/missing-tzdata-rule-admission-2026-12-05.md) |
 | DEVELOP-6628 | `unescaped-url-segment` | restriction | admitted, see [record](research/unescaped-url-segment-rule-admission-2026-12-05.md) |
 | DEVELOP-6602 | `network-call-in-transaction` | performance | admitted, see [record](research/network-call-in-transaction-rule-admission-2026-12-05.md) |
