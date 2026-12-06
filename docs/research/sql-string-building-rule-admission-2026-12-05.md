@@ -13,14 +13,20 @@ constant SQL or a reviewed suppression for every dynamic part.
 ## Contract
 
 `sql-string-building` uses the same queries and the same builder as
-`sql-value-interpolation`: `database/sql`, pgx v5, pgxpool, and pgx
-`Batch.Queue`, followed through `+`, `fmt.Sprintf`, and local variables. It
-reports every non-constant string operand in any position, identifiers
-included, and a query that is entirely a parameter, a field, or a helper's
-result. Numeric operands and verbs, `strconv` results, pgx
-`Identifier.Sanitize`, and `pq.QuoteLiteral` and `pq.QuoteIdentifier`
-results are not reported, nor are constant SQL and test files. Each has a
-fixture.
+`sql-value-interpolation`: `database/sql`, pgx v5, pgxpool, pgx
+`Batch.Queue`, and any interface or concrete method shaped like their query
+methods, which `querySources` recognizes, followed through `+`,
+`fmt.Sprintf`, and local variables. It reports every non-constant string
+operand in any position, identifiers included, and a query that is entirely
+a parameter, a field, or a helper's result, except the SQL parameter inside
+a method that is itself shaped like a query method, whose callers are
+checked instead. Each operand is reported once per function, at the first
+query that reaches it. Numeric operands and verbs, `strconv` results, pgx
+`Identifier.Sanitize`, `pq.QuoteLiteral` and `pq.QuoteIdentifier` results,
+placeholder lists built with `strings.Repeat` of a constant or
+`strings.Join` of placeholder text, constant SQL, and test files are not
+reported. Each has a fixture, as do an interface wrapper receiver, a query
+variable run by two calls, and a whole query from a field.
 
 ## Why Restriction
 
@@ -35,23 +41,27 @@ A read-only run over the 10 application modules in the monorepo and the 256
 golib modules, nested modules included, reported 255 findings with the
 first version, which recognized only direct pgx and `database/sql` calls.
 With the shared receiver resolution of `querySources`, which also covers
-repository wrappers and interfaces shaped like them, it reports 793. They
-are classified from the operand text at each location:
+repository wrappers and interfaces shaped like them, it reports 685. Each
+operand is reported once per function, and the SQL parameter inside a
+method that is itself shaped like a query method is skipped, since its
+callers are checked; without those two, the count was 793. The hits are
+bucketed by the operand text at each location and are not audited for
+injection beyond the `sql-value-interpolation` run over the same code:
 
 | Kind | Count | Classification |
 | --- | ---: | --- |
-| Schema name chosen when the store is built, such as `s.schema + ".table"` | 374 | identifier, checked at construction |
-| Whole query from a parameter, field, or helper function, such as a wrapper passing `sql` on | 293 | statement assembled elsewhere |
+| Schema name chosen when the store is built, such as `s.schema + ".table"` | 362 | identifier, checked at construction |
+| Whole query from a parameter, field, or helper function | 197 | statement assembled elsewhere |
 | Statement fragments from helpers such as `subjectSelect(r.schema)`, and other spliced text | 82 | identifiers and prebuilt SQL |
 | Table or column name, or a column list from a helper | 43 | identifier |
 | Lock list `strings.Join(tables, ", ")` | 1 | identifiers |
 
 The `go-migrations` ledger name, already a `sql-value-interpolation`
 finding, is among the spliced text. The largest users are `go-identity`
-(425), `go-oauth-server` (121), Track (38), Location (29),
-`go-state-machine`, `go-workflow`, and `go-migrations`, which all keep the
-schema configurable or pass prebuilt statements through a wrapper. None is
-an injection, which is why the rule is opt-in.
+(368), `go-oauth-server` (109), Location (28), Track (26), `go-migrations`,
+`go-transactional-outbox`, `go-workflow`, and `go-state-machine`, which
+keep the schema configurable or pass prebuilt statements through a
+wrapper. The rule is opt-in because these are dynamic SQL by design.
 
 ## Preset
 
