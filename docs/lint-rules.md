@@ -231,6 +231,7 @@ the documented compatibility policy.
 - [mixed-receiver-type](#mixed-receiver-type)
 - [modernize](#modernize)
 - [money/no-float-amount](#moneyno-float-amount)
+- [month-as-minutes-layout](#month-as-minutes-layout)
 - [must-use-result](#must-use-result)
 - [mutex-as-queue](#mutex-as-queue)
 - [naked-return-in-long-function](#naked-return-in-long-function)
@@ -7905,9 +7906,9 @@ link := config.BaseURL + "/reset?token=" + token
 
 detects noncanonical keys used in direct http.Header access
 
-The methods on http.Header canonicalize header names, but direct map access does not. Reading or
-writing a constant noncanonical key can therefore miss an existing value or create a second entry
-whose spelling disagrees with values managed through Header.Get, Set, Add, or Del.
+The methods on http.Header canonicalize header names, but direct map access does not. Reading a
+constant noncanonical key can therefore miss a value stored through Header.Set or Add. Writing one
+is how net/http documents storing a key without canonicalization, so writes are not reported.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -7933,6 +7934,8 @@ None.
 
 - Only compile-time string keys used through direct indexing of the standard library http.Header
   type are checked.
+- An index on the left side of an assignment is a write, which net/http documents for keys that must
+  keep a noncanonical spelling, and is not reported.
 - Dynamic keys and values deliberately stored with noncanonical spelling require
   application-specific ownership knowledge and are not inferred.
 - No fix is offered because changing a direct map key can change behavior when the map intentionally
@@ -9444,6 +9447,9 @@ None.
   variables, standalone var declarations, and incoming parameter values are excluded.
 - Constant SSA values are excluded because the compiler and SSA builder can merge them independently
   of the source assignment.
+- A variable read through a len, cap or unsafe call that the compiler folds to a constant is skipped
+  in every assignment in the function, because SSA cannot tell which assignment that read observes;
+  a later dead assignment of the same variable is not reported.
 - Address-taken values may be represented through memory and are conservatively excluded when SSA
   cannot identify the assigned value precisely.
 - Generated files and packages with type errors are excluded.
@@ -13929,6 +13935,65 @@ type Invoice struct { Amount float64 }
 
 ```go
 type Invoice struct { Amount money.Money }
+```
+
+## month-as-minutes-layout
+
+detects time layouts that write the month 01 after an hour where the minutes 04 belong
+
+In a Go time layout, 01 is the month and 04 is the minutes. A layout such as "15:01:05" or "3:01
+PM", copied from a pattern such as HH:mm:ss in Java, ICU, .NET or moment, where mm means minutes,
+formats the month in the minutes' place, so 14:30 in December prints as 14:12, and parses a minute
+value as a month. The rule reports a constant layout passed to Time.Format, Time.AppendFormat,
+time.Parse or time.ParseInLocation in which an hour token, 15, 03 or 3, is followed by the
+zero-padded month 01 directly or after one :, . or h, as in "15:01", "15.01", "15h01" or "150105".
+The layout is read with the time package's digit tokens, so "200615:01" is the year, the hour and
+the month. time-layout covers the transposed date 2006-02-01.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a constant layout passed directly, as a literal, a named constant or a constant expression,
+  is checked, also through a method expression such as time.Time.Format(at, layout); a layout built
+  at run time, or a call through a method value or function value such as f := at.Format or parse :=
+  time.Parse, is not.
+- Only :, . and h between the hour and the month, or nothing, are taken as a time separator; an hour
+  followed by a space, / or - and then 01 may start a date, as in "15 01/02/2006", and is not
+  reported.
+- No fix is offered, because the layout may also be wrong elsewhere; replace 01 after the hour with
+  04.
+
+### Example: Use 04 for the minutes
+
+**Incorrect**
+
+```go
+ready.Format("15:01:05")
+```
+
+**Correct**
+
+```go
+ready.Format("15:04:05")
 ```
 
 ## must-use-result
@@ -25326,6 +25391,9 @@ None.
   package.
 - Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are
   not seen; list such entry points in roots.
+- Code with no SSA body, a cgo file or every file of a package whose cgo file initializes a package
+  variable, is read from its type information alone, so everything it names counts as reached and
+  used, even inside functions nothing reaches, along with every method of the named types it names.
 - The result holds for one GOOS, GOARCH, cgo, and build-tag selection, so code used only under
   another is reported unless analysis.targets lists it; a target matrix reports only what every
   target compiling the file reports, and a root is unmatched only when no target compiling its
