@@ -290,12 +290,13 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 		seen[current] = true
 		pathTerminated := false
 		for _, node := range current.block.Nodes[current.offset:] {
-			effect, guaranteed, ambiguous := a.parameterNodeEffect(
+			effect, guaranteed, partial, ambiguous := a.parameterNodeEffect(
 				info,
 				node,
 				parameter,
 				receiver,
 			)
+			kinds |= partial
 			if ambiguous {
 				known = false
 				pathTerminated = true
@@ -345,13 +346,14 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 	node ast.Node,
 	parameter types.Object,
 	receiver bool,
-) (rules.ParameterEffectKind, rules.ParameterEffectKind, bool) {
+) (rules.ParameterEffectKind, rules.ParameterEffectKind, rules.ParameterEffectKind, bool) {
 	if asynchronous, ok := node.(*ast.GoStmt);
 		ok && expressionUsesObjectForEffects(info, asynchronous.Call, parameter) {
-		return rules.ParameterEffectTransfer, rules.ParameterEffectTransfer, false
+		return rules.ParameterEffectTransfer, rules.ParameterEffectTransfer, 0, false
 	}
 	var effect rules.ParameterEffectKind
 	var guaranteed rules.ParameterEffectKind
+	var partial rules.ParameterEffectKind
 	ambiguous := false
 	ast.PreorderStack(
 		node,
@@ -380,6 +382,13 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					parameter,
 				);
 					completion != 0 {
+					if completion == rules.ParameterEffectRelease &&
+						hasCloseMethod(parameter.Type()) {
+						// A value that also has Close may still be closed
+						// after Release, so Release does not end the path.
+						partial |= completion
+						return false
+					}
 					effect = completion
 					guaranteed = effect
 					return false
@@ -408,12 +417,10 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					if summary.Always {
 						effect |= summary.Kinds
 						guaranteed |= summary.GuaranteedKinds
-					} else if summary.Kinds != 0 {
-						// The callee ends the value on some paths but not
-						// others; forwarding it is neither a proven borrow
-						// nor a guaranteed effect.
-						ambiguous = true
-						return false
+					} else {
+						// A callee that ends the value on only some paths
+						// contributes its kinds without ending this path.
+						partial |= summary.Kinds
 					}
 				}
 				for index, argument := range current.Args {
@@ -446,12 +453,10 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					if summary.Always {
 						effect |= summary.Kinds
 						guaranteed |= summary.GuaranteedKinds
-					} else if summary.Kinds != 0 {
-						// The callee ends the value on some paths but not
-						// others; forwarding it is neither a proven borrow
-						// nor a guaranteed effect.
-						ambiguous = true
-						return false
+					} else {
+						// A callee that ends the value on only some paths
+						// contributes its kinds without ending this path.
+						partial |= summary.Kinds
 					}
 				}
 			case *ast.ReturnStmt:
@@ -542,7 +547,7 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 			return true
 		},
 	)
-	return effect, guaranteed, ambiguous
+	return effect, guaranteed, partial, ambiguous
 }
 
 func staticCallReceiverObject(info *types.Info, call *ast.CallExpr) types.Object {
@@ -595,6 +600,15 @@ func directParameterCompletion(
 		if len(call.Args) == 0 {
 			return rules.ParameterEffectClose
 		}
+	case "Next":
+		// pgx closes rows itself once Next returns false, so a helper
+		// that iterates pgx.Rows takes over the obligation to finish them.
+		if len(call.Args) == 0 &&
+			function.Pkg() != nil &&
+			function.Pkg().Path() == "github.com/jackc/pgx/v5" &&
+			types.TypeString(parameter.Type(), nil) == "github.com/jackc/pgx/v5.Rows" {
+			return rules.ParameterEffectTransfer
+		}
 	case "Release", "Hijack":
 		if len(call.Args) == 0 && releasesPooledConnection(function) {
 			return rules.ParameterEffectRelease
@@ -625,6 +639,13 @@ func releasesPooledConnection(function *types.Func) bool {
 		(function.Pkg() != nil &&
 			function.Pkg().Path() == "github.com/jackc/pgx/v5/pgxpool" ||
 			types.IsInterface(signature.Recv().Type()))
+}
+
+// hasCloseMethod reports whether type_ has a Close method in its method set.
+func hasCloseMethod(type_ types.Type) bool {
+	object, _, _ := types.LookupFieldOrMethod(type_, true, nil, "Close")
+	_, method := object.(*types.Func)
+	return method
 }
 
 func pgxConnPointer(type_ types.Type) bool {

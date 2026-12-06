@@ -187,6 +187,8 @@ overwritten-error	default=warn	presets=suspicious	tier=ssa	fixes=none
 overwritten-parameter	default=warn	presets=suspicious	tier=ssa	fixes=none
 partially-typed-const-group	default=warn	presets=suspicious	tier=types	fixes=suggestion
 permissive-file-mode	default=warn	presets=restriction	tier=types	fixes=none
+pgx-conn-not-released	default=warn	presets=correctness	tier=control-flow	fixes=none
+pgx-rows-not-closed	default=warn	presets=correctness	tier=control-flow	fixes=none
 pointer-to-reference-type	default=warn	presets=pedantic	tier=types	fixes=none
 pointless-integer-rounding	default=warn	presets=suspicious	tier=types	fixes=none
 pooled-value-escape	default=warn	presets=suspicious	tier=types	fixes=none

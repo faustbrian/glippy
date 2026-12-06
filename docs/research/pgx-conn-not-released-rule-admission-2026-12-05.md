@@ -31,7 +31,11 @@ the default vet catalog accept the omission.
 ## Contract
 
 Candidates are a single-call assignment or one-spec initialized `var`
-declaration of such an `Acquire` call or same-package wrapper. Getters
+declaration of such an `Acquire` call or same-package wrapper. A
+wrapper counts only when the acquired variable is used for nothing but
+being returned and the wrapper returns no function, so a wrapper that
+hands back `c.Release` or registers `t.Cleanup(conn.Release)` arranges
+the release itself and is not a candidate source. Getters
 that return a connection the caller does not own, such as a
 `session.Conn()` method returning a stored connection, are not
 candidates, and neither are wrappers in other packages, `AcquireFunc`,
@@ -52,7 +56,9 @@ Helper summaries record a release as its own effect kind,
 unchanged. The kind is recorded for `Release` with the signature `func()`
 and `Hijack` with the signature `func() *pgx.Conn`, when the method is
 declared by pgxpool or on an interface that a pool connection is held
-as.
+as. On a value whose type also has `Close`, `Release` is recorded
+without ending the summary, so a later `Close` on the same path still
+makes the summary guarantee closing for the generic rules.
 
 ## Fixture
 
@@ -66,7 +72,9 @@ helper that releases through a local interface, a connection from a call
 through a function value, returning the connection, returning
 `conn.Release` as a cleanup function, a `session.Conn()` getter, a
 function that only returns `nil`, an `Acquire` method on a type that is
-not a pgxpool pool, and a function returning `*pgxpool.Conn` without an
+not a pgxpool pool, a wrapper returning the connection with its
+`Release` method value, a test helper that registers
+`t.Cleanup(conn.Release)`, and a function returning `*pgxpool.Conn` without an
 error.
 
 ## False-Positive Boundary

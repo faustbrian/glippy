@@ -58,10 +58,11 @@ func (pgxRowsNotClosedRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
 			"Candidates are identifier-backed local assignments or one-spec initialized local var declarations whose call result has the exact type pgx.Rows; rows received as parameters, stored in fields, or held in containers are not tracked.",
-			"A false Next result, from a direct rows.Next() call or a variable declared from one and never reassigned, discharges the obligation, as does a non-nil error assigned from rows.Scan or rows.Values in the statement directly before the condition and a non-nil acquisition error that has not been reassigned since the query; conditions combined with &&, || and ! are followed.",
+			"A false Next result, from a direct rows.Next() call or a variable declared from one and never reassigned, discharges the obligation, as does a non-nil error assigned from rows.Scan or rows.Values in the statement directly before the condition and a non-nil acquisition error that has not been reassigned since the query; conditions combined with &&, || and ! are followed. A stored Next result no longer counts once the rows variable is assigned again.",
+			"Only err != nil and err == nil comparisons prove that the acquisition failed; guards such as errors.As(err, &target), errors.Is(err, target) or a switch on err are not recognized, so rows checked only through them before the nil check are reported.",
 			"Passing the rows together with the unchanged acquisition error to one call hands them off when the callee's summary is unknown or closes or transfers the rows on some path; a known summary that never closes them leaves the obligation open.",
 			"A break out of a Next loop leaves the rows open and reports here; unchecked-rows-error reports the same shape when an Err check precedes Close on rows of a RETURNING query.",
-			"A statically resolved helper in a selected local-source module that provably borrows the rows leaves the obligation open; helpers outside those modules, dynamic calls, and function literals that capture the rows transfer ownership conservatively.",
+			"A statically resolved helper in a selected local-source module that calls Next on its pgx.Rows parameter takes ownership, because pgx closes the rows once Next returns false; one that provably borrows the rows without iterating them leaves the obligation open; helpers outside those modules, dynamic calls, and function literals that capture the rows transfer ownership conservatively.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -86,8 +87,8 @@ func (pgxConnNotReleasedRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
-			"Candidates are identifier-backed local assignments or one-spec initialized local var declarations of a method named Acquire declared on pgxpool.Pool, including promoted methods, or of a same-package function whose every return passes on such a result or nil; getters, wrappers in other packages, AcquireFunc and AcquireAllIdle are not candidates.",
-			"Helper summaries record Release with the signature func() and Hijack with the signature func() *pgx.Conn as a release when the method is declared by pgxpool or on an interface; the effect is a separate kind that only this rule accepts.",
+			"Candidates are identifier-backed local assignments or one-spec initialized local var declarations of a method named Acquire declared on pgxpool.Pool, including promoted methods, or of a same-package function whose every return passes on such a result or nil, that uses the acquired connection for nothing but returning it, and that returns no function; getters, wrappers in other packages, AcquireFunc and AcquireAllIdle are not candidates.",
+			"Helper summaries record Release with the signature func() and Hijack with the signature func() *pgx.Conn as a release when the method is declared by pgxpool or on an interface; the effect is a separate kind that only this rule accepts. On a value whose type also has Close, Release is recorded without ending the summary, so a later Close still counts.",
 			"A statically resolved helper in a selected local-source module that provably borrows the connection leaves the obligation open; helpers outside those modules, dynamic calls, and function literals that capture the connection transfer ownership conservatively.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -155,6 +156,7 @@ func runPGXResourceNotReleased(ctx *ControlFlowContext, spec pgxResourceSpec) ([
 		errorObject := acquisitionErrorObject(info, candidate.acquisition)
 		errorAssignments := objectAssignments(info, ctx.Body(), errorObject)
 		nextResults := storedNextResults(info, ctx.Body(), candidate.object)
+		rowsAssignments := objectAssignments(info, ctx.Body(), candidate.object)
 		if !found ||
 			!obligationReachesOpenReturnWithEdgeDischarge(
 				start,
@@ -207,6 +209,7 @@ func runPGXResourceNotReleased(ctx *ControlFlowContext, spec pgxResourceSpec) ([
 								to,
 								candidate.object,
 								nextResults,
+								rowsAssignments,
 							) ||
 								edgeFollowsScanFailure(
 									info,
@@ -488,7 +491,11 @@ func edgeProvesAcquisitionFailed(
 			to,
 			func(atom ast.Expr, outcome bool) bool {
 				return errorNonNilOutcome(info, atom, outcome) == errorObject &&
-					!positionAssignedBetween(assignments, acquisition.End(), atom.Pos())
+					!positionAssignedBetween(
+						assignments,
+						acquisition.End(),
+						atom.Pos(),
+					)
 			},
 		)
 }
@@ -545,13 +552,14 @@ func edgeFollowsScanFailure(info *types.Info, from, to *cfg.Block, rows types.Ob
 }
 
 // storedNextResults returns the variables declared from a direct Next call
-// on the rows and never assigned again.
+// on the rows and never assigned again, each with the position after which
+// it holds that Next result.
 func storedNextResults(
 	info *types.Info,
 	body *ast.BlockStmt,
 	rows types.Object,
-) map[types.Object]bool {
-	result := make(map[types.Object]bool)
+) map[types.Object]token.Pos {
+	result := make(map[types.Object]token.Pos)
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
@@ -568,7 +576,7 @@ func storedNextResults(
 			if pgxMethodCallOn(info, call, rows, "Next") &&
 				object != nil &&
 				len(objectAssignments(info, body, object)) == 0 {
-				result[object] = true
+				result[object] = assignment.End()
 			}
 			return true
 		},
@@ -618,7 +626,8 @@ func edgeFollowsFalseNext(
 	info *types.Info,
 	from, to *cfg.Block,
 	object types.Object,
-	nextResults map[types.Object]bool,
+	nextResults map[types.Object]token.Pos,
+	rowsAssignments []token.Pos,
 ) bool {
 	return edgeConditionProves(
 		from,
@@ -626,9 +635,15 @@ func edgeFollowsFalseNext(
 		func(atom ast.Expr, outcome bool) bool {
 			call, _ := atom.(*ast.CallExpr)
 			stored, _ := atom.(*ast.Ident)
+			declared, isStored := nextResults[info.ObjectOf(stored)]
 			return !outcome &&
 				(pgxMethodCallOn(info, call, object, "Next") ||
-					nextResults[info.ObjectOf(stored)])
+					isStored &&
+						!positionAssignedBetween(
+							rowsAssignments,
+							declared,
+							atom.Pos(),
+						))
 		},
 	)
 }
@@ -696,7 +711,21 @@ func acquireWrapperCall(ctx *ControlFlowContext, call *ast.CallExpr) bool {
 			}
 		}
 	}
-	return body != nil && returnsOnlyAcquireResults(info, body)
+	return body != nil &&
+		!returnsFunction(callee.Signature()) &&
+		returnsOnlyAcquireResults(info, body)
+}
+
+// returnsFunction reports whether any result of signature is a function,
+// such as a release callback that leaves the caller nothing to release.
+func returnsFunction(signature *types.Signature) bool {
+	for index := 0; index < signature.Results().Len(); index++ {
+		if _, function := signature.Results().At(index).Type().Underlying().(*types.Signature);
+			function {
+			return true
+		}
+	}
+	return false
 }
 
 func returnsOnlyAcquireResults(info *types.Info, body *ast.BlockStmt) bool {
@@ -736,5 +765,37 @@ func returnsOnlyAcquireResults(info *types.Info, body *ast.BlockStmt) bool {
 			return true
 		},
 	)
-	return acquiredReturns != 0 && only
+	return acquiredReturns != 0 && only && usedOnlyInReturns(info, body, acquired)
+}
+
+// usedOnlyInReturns reports whether every use of the acquired objects is a
+// returned first result. A method value, a capture or a call argument
+// means the wrapper arranges the release itself, for example through
+// t.Cleanup(conn.Release).
+func usedOnlyInReturns(info *types.Info, body *ast.BlockStmt, acquired map[types.Object]bool) bool {
+	returned := make(map[*ast.Ident]bool)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if statement, isReturn := node.(*ast.ReturnStmt);
+				isReturn && len(statement.Results) != 0 {
+				identifier, _ := ast.Unparen(statement.Results[0]).(*ast.Ident)
+				returned[identifier] = true
+			}
+			return true
+		},
+	)
+	only := true
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			identifier, _ := node.(*ast.Ident)
+			only = only &&
+				(identifier == nil ||
+					!acquired[info.Uses[identifier]] ||
+					returned[identifier])
+			return only
+		},
+	)
+	return only
 }

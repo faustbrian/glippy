@@ -1336,3 +1336,268 @@ type DB struct{ *sql.DB }
 		[]string{"promotedTx"},
 	)
 }
+
+func TestPGXRowsNotClosedTreatsIteratingHelpersAsOwners(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"example.com/pgxlifecycle/helper"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func scanIDs(rows pgx.Rows) ([]int, error) {
+	var ids []int
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil { return nil, err }
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func list(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "SELECT id FROM t")
+	if err != nil { return nil, err }
+	return scanIDs(rows)
+}
+
+func listRemote(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "SELECT id FROM t")
+	if err != nil { return nil, err }
+	return helper.ScanIDs(rows)
+}
+
+func peek(rows pgx.Rows) error { return rows.Err() }
+
+func peeked(ctx context.Context, pool *pgxpool.Pool) error {
+	peekedRows, err := pool.Query(ctx, "SELECT id FROM t")
+	if err != nil { return err }
+	return peek(peekedRows)
+}
+`
+	root := pgxLifecycleModule(
+		t,
+		map[string]string{
+			"sample/sample.go": input,
+			"helper/helper.go": `package helper
+
+import "github.com/jackc/pgx/v5"
+
+func ScanIDs(rows pgx.Rows) ([]int, error) {
+	var ids []int
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil { return nil, err }
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+`,
+		},
+	)
+	result := runPGXLifecycleRule(t, root, "pgx-rows-not-closed")
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"pgx-rows-not-closed",
+		"rows-not-closed",
+		[]string{"peekedRows"},
+	)
+}
+
+func TestPGXRowsNotClosedForgetsStoredNextAfterReacquisition(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func reacquired(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, "a")
+	if err != nil { return err }
+	first := rows.Next()
+	rows.Close()
+	rows, err = pool.Query(ctx, "b")
+	if err != nil { return err }
+	if !first { return nil }
+	rows.Close()
+	return nil
+}
+
+func stored(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, err := pool.Query(ctx, "a")
+	if err != nil { return err }
+	more := rows.Next()
+	if !more { return nil }
+	rows.Close()
+	return nil
+}
+`
+	root := pgxLifecycleModule(t, map[string]string{"sample/sample.go": input})
+	result := runPGXLifecycleRule(t, root, "pgx-rows-not-closed")
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 1 {
+		t.Fatalf("pgx-rows-not-closed result = %#v", result)
+	}
+	want := strings.Index(input, "rows, err = pool")
+	if got := result.Files[0].Diagnostics[0].Range.Start; got != want {
+		t.Fatalf("diagnostic start = %d, want %d", got, want)
+	}
+}
+
+func TestPGXConnNotReleasedSkipsWrappersThatArrangeRelease(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func acquire(ctx context.Context, p *pgxpool.Pool) (*pgxpool.Conn, func(), error) {
+	c, err := p.Acquire(ctx)
+	if err != nil { return nil, nil, err }
+	return c, c.Release, nil
+}
+
+func use(ctx context.Context, p *pgxpool.Pool) error {
+	conn, release, err := acquire(ctx, p)
+	if err != nil { return err }
+	defer release()
+	_, err = conn.Exec(ctx, "SELECT 1")
+	return err
+}
+
+func acquireForTest(t *testing.T, p *pgxpool.Pool) *pgxpool.Conn {
+	conn, err := p.Acquire(context.Background())
+	if err != nil { t.Fatal(err) }
+	t.Cleanup(conn.Release)
+	return conn
+}
+
+func useInTest(t *testing.T, p *pgxpool.Pool) {
+	conn := acquireForTest(t, p)
+	_, _ = conn.Exec(context.Background(), "SELECT 1")
+}
+
+func plainAcquire(ctx context.Context, p *pgxpool.Pool) (*pgxpool.Conn, error) {
+	c, err := p.Acquire(ctx)
+	if err != nil { return nil, err }
+	return c, nil
+}
+
+func usePlain(ctx context.Context, p *pgxpool.Pool) error {
+	plainConn, err := plainAcquire(ctx, p)
+	if err != nil { return err }
+	_, err = plainConn.Exec(ctx, "SELECT 1")
+	return err
+}
+`
+	root := pgxLifecycleModule(t, map[string]string{"sample/sample.go": input})
+	result := runPGXLifecycleRule(t, root, "pgx-conn-not-released")
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"pgx-conn-not-released",
+		"connection-not-released",
+		[]string{"plainConn"},
+	)
+}
+
+func TestResourceNotClosedKeepsPartialHelperCloses(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"os"
+	"testing"
+)
+
+type store struct{ f *os.File }
+
+func openStore() (*store, error) {
+	f, err := os.Create("x")
+	return &store{f}, err
+}
+
+func (s *store) Close() error { return s.f.Close() }
+
+func (s *store) flushOrClose() {
+	if err := s.f.Sync(); err != nil { _ = s.Close() }
+}
+
+func (s *store) Shutdown() { s.flushOrClose(); _ = s.Close() }
+
+func useStore() error {
+	s, err := openStore()
+	if err != nil { return err }
+	s.Shutdown()
+	return nil
+}
+
+func flushOrCloseFile(f *os.File) {
+	if err := f.Sync(); err != nil { _ = f.Close() }
+}
+
+func finish(f *os.File) { flushOrCloseFile(f); _ = f.Close() }
+
+func openTemp(t *testing.T) *os.File {
+	f, _ := os.CreateTemp("", "x")
+	t.Cleanup(func() { finish(f) })
+	return f
+}
+
+func useTemp(t *testing.T) {
+	f := openTemp(t)
+	_, _ = f.WriteString("x")
+}
+
+type lease struct{}
+
+func (*lease) Release() {}
+func (*lease) Close() error { return nil }
+
+func newLease() *lease { return &lease{} }
+
+type releaseCloser interface {
+	Release()
+	Close() error
+}
+
+func finishLease(l releaseCloser) { l.Release(); _ = l.Close() }
+
+func useLease() {
+	l := newLease()
+	finishLease(l)
+}
+
+func leaked() {
+	leakedFile, _ := os.Create("y")
+	_, _ = leakedFile.WriteString("y")
+}
+`
+	root := pgxLifecycleModule(t, map[string]string{"sample/sample.go": input})
+	result := runPGXLifecycleRule(t, root, "resource-not-closed")
+	if len(result.Files) != 1 {
+		t.Fatalf("resource-not-closed result = %#v", result)
+	}
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != 1 ||
+		diagnostics[0].Range.Start != strings.Index(input, "leakedFile") {
+		t.Fatalf("resource-not-closed diagnostics = %#v", diagnostics)
+	}
+}

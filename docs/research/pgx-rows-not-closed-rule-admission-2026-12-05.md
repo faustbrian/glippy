@@ -58,11 +58,15 @@ These discharge the obligation on a path:
   guard; conjunctions, disjunctions and negations in the condition are
   followed;
 - the edge on which a direct `rows.Next()`, or a variable declared from
-  it and never reassigned, is false;
+  it and never reassigned, is false, provided the rows variable has not
+  been assigned again since that variable was declared;
 - the edge on which an error assigned from `rows.Scan` or `rows.Values`
   in the statement directly before the condition, including an `if`
   initializer, is non-nil;
-- a selected-module helper whose effect summary guarantees `Close`;
+- a selected-module helper whose effect summary guarantees `Close`, or
+  one that calls `Next` on its `pgx.Rows` parameter: pgx closes the rows
+  once `Next` returns false, so a helper that iterates them takes over
+  the obligation;
   returning, storing or capturing the rows; and passing the rows to a
   helper outside the selected modules, which covers `pgx.CollectRows`,
   `pgx.CollectOneRow`, `pgx.ForEachRow` and the other collectors;
@@ -71,6 +75,12 @@ These discharge the obligation on a path:
   transfers the rows on some path. A callee whose summary is known and
   never closes the rows only borrows them, and the obligation stays.
 
+Only `err != nil` and `err == nil` prove that the acquisition failed.
+Guards such as `errors.As(err, &pgErr)`, `errors.Is(err, target)` or a
+`switch err` placed before the nil check are not recognized, so rows
+guarded only by them are reported; the rule's known limitations list
+these shapes.
+
 A `break` out of a `Next` loop does not discharge, since the rows stay
 open. `unchecked-rows-error` reports the same `break` shape when the rows
 come from a `RETURNING` query and `Err` is checked before `Close`; the
@@ -78,9 +88,12 @@ two rules describe different consequences of one missing `Close`.
 
 The rule surfaced one gap in the shared parameter-effect summaries: a
 helper that forwarded a parameter to a callee that closes it on some
-paths but not all was summarized as a proven borrow. Such a forward is
-now an unknown summary, which every lifecycle rule treats
-conservatively, and the effect fact schema version moved to 19.
+paths but not all was summarized as a proven borrow. The forwarding
+summary now records the callee's kinds without ending the path, so the
+forward closes the rows on some path and counts as a hand-off, while a
+later unconditional `Close` on the same path still makes the summary
+guarantee it. Iterating a `pgx.Rows` parameter with `Next` is recorded
+as a transfer. The effect fact schema version moved to 19.
 
 ## Fixture
 
@@ -90,13 +103,15 @@ and their error handed to a helper whose summary never closes them, a
 `err == nil && ready` guard whose false branch returns with the rows
 open, a
 `break` out of the loop, rows that are never read, rows passed to a
-selected helper that only borrows them, and a query in each branch of an
+selected helper that only borrows them without iterating them, rows
+reacquired after a stored `Next` result was taken, and a query in each branch of an
 `if`/`else` without a later close. Near misses cover a `Scan` error
 returned from inside the loop, a `Values` error assigned before its
 guard, a stored `Next` result, an error guard that continues a loop, a
 guard after an intervening call, a method reader that reassigns the
 error in the same statement, a helper that forwards the rows to a
-maybe-closing helper, `defer rows.Close()`, a loop drained to
+maybe-closing helper, same-package and cross-package helpers that drain
+the rows with `Next` (`scanIDs`), `defer rows.Close()`, a loop drained to
 completion, a single-row `!rows.Next()` read followed by `Close`,
 `pgx.CollectRows`, `pgx.ForEachRow`, a selected helper that closes the
 rows, returning the rows, a shared guard after an `if`/`else if`/`else`
@@ -151,9 +166,17 @@ This is a new rule in the default `correctness` preset, so it can add
 findings to code that passed before and ships in a minor release, never
 a patch. Code that reports adds `defer rows.Close()` after the query
 guard, collects with `pgx.CollectRows`, or suppresses a deliberate
-hand-off with `//glippy:ignore pgx-rows-not-closed`. The
-parameter-effect change can only remove findings from other lifecycle
-rules.
+hand-off with `//glippy:ignore pgx-rows-not-closed`.
+
+The parameter-effect changes reach other lifecycle rules. A summary that
+used to stop at a partial callee now keeps that callee's kinds and
+continues, which removes `resource-not-closed` findings for helpers that
+forward to a maybe-closing callee and then close unconditionally, such
+as a `Shutdown` method that calls `flushOrClose` and then `Close`, or a
+`t.Cleanup` callback that does the same. The new `Release` kind is only
+recorded without ending the summary for a value whose type also has
+`Close`, so a later `Close` still counts. Regression fixtures pin the
+receiver, cleanup and release-then-close shapes.
 
 ## Cost
 
