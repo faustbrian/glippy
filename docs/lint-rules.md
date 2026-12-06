@@ -25204,6 +25204,9 @@ None.
   package.
 - Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are
   not seen; list such entry points in roots.
+- Code with no SSA body, a cgo file or every file of a package whose cgo file initializes a package
+  variable, is read from its type information alone, so everything it names counts as reached and
+  used, even inside functions nothing reaches, along with every method of the named types it names.
 - The result holds for one GOOS, GOARCH, cgo, and build-tag selection, so code used only under
   another is reported unless analysis.targets lists it; a target matrix reports only what every
   target compiling the file reports, and a root is unmatched only when no target compiling its
