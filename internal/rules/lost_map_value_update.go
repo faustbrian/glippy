@@ -326,13 +326,13 @@ func copyValuePath(info *types.Info, expression ast.Expr) (*ast.Ident, []string)
 // each embedded field it is promoted through, then the selected field or
 // method.
 func selectionFieldPath(selection *types.Selection) []string {
-	return promotedPath(selection.Recv(), selection.Index(), selection.Obj().Name())
+	return lostUpdateFieldPath(selection.Recv(), selection.Index(), selection.Obj().Name())
 }
 
-// promotedPath follows index from receiver through embedded fields and ends
+// lostUpdateFieldPath follows index from receiver through embedded fields and ends
 // with name. When a step's type is not a struct, which valid Go does not
 // produce, only name is returned.
-func promotedPath(receiver types.Type, index []int, name string) []string {
+func lostUpdateFieldPath(receiver types.Type, index []int, name string) []string {
 	path := make([]string, 0, len(index))
 	current := receiver
 	for _, position := range index[:len(index) - 1] {

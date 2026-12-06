@@ -6,11 +6,11 @@ import (
 	"testing"
 )
 
-func TestPromotedPathFallsBackToTheNameWithoutAStruct(t *testing.T) {
+func TestLostUpdateFieldPathFallsBackToTheNameWithoutAStruct(t *testing.T) {
 	t.Parallel()
 
-	got := promotedPath(types.Typ[types.Int], []int{0, 0}, "Count")
+	got := lostUpdateFieldPath(types.Typ[types.Int], []int{0, 0}, "Count")
 	if !reflect.DeepEqual(got, []string{"Count"}) {
-		t.Fatalf("promotedPath() = %v", got)
+		t.Fatalf("lostUpdateFieldPath() = %v", got)
 	}
 }
