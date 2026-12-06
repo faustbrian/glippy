@@ -19,6 +19,7 @@ blank-error-discard	default=warn	presets=restriction	tier=types	fixes=none
 blank-import-in-library	default=warn	presets=restriction	tier=syntax	fixes=none
 buffer-string-conversion	default=warn	presets=pedantic	tier=types	fixes=none
 busy-select-loop	default=warn	presets=suspicious	tier=syntax	fixes=none
+byte-rune-index-mix	default=warn	presets=suspicious	tier=types	fixes=none
 case-folded-literal-mismatch	default=warn	presets=suspicious	tier=types	fixes=none
 channel-used-after-close	default=warn	presets=correctness	tier=control-flow	fixes=none
 commented-out-code	default=warn	presets=pedantic	tier=syntax	fixes=none
@@ -41,6 +42,8 @@ dangerous-remove-all	default=warn	presets=suspicious	tier=ssa	fixes=none
 database-call-without-context	default=warn	presets=suspicious	tier=types	fixes=suggestion
 database-call-without-context-variant	default=warn	presets=restriction	tier=types	fixes=none
 database-pool-cap-unset	default=warn	presets=restriction	tier=types	fixes=none
+database-pool-per-call	default=warn	presets=restriction	tier=control-flow	fixes=none
+database-pool-per-request	default=warn	presets=suspicious	tier=control-flow	fixes=none
 date-format-in-server-zone	default=warn	presets=restriction	tier=types	fixes=none
 debug-endpoint-exposed	default=warn	presets=suspicious	tier=types	fixes=none
 debug-endpoint-import	default=warn	presets=restriction	tier=types	fixes=none
@@ -58,6 +61,7 @@ deprecated-ioutil	default=warn	presets=migration	tier=types	fixes=none
 direct-panic	default=warn	presets=restriction	tier=types	fixes=none
 discarded-error	default=warn	presets=suspicious	tier=types	fixes=none
 discarded-pure-result	default=warn	presets=suspicious	tier=control-flow	fixes=none
+distinct-on-without-order-by	default=warn	presets=suspicious	tier=types	fixes=none
 domain/typed-identifier	default=warn	presets=policy	tier=types	fixes=none
 double-negation	default=warn	presets=suspicious	tier=syntax	fixes=suggestion
 dropped-context-cancellation	default=warn	presets=restriction	tier=types	fixes=none
@@ -203,6 +207,7 @@ observability/dynamic-label-name	default=warn	presets=policy	tier=types	fixes=no
 observability/high-cardinality-label	default=warn	presets=policy	tier=types	fixes=none
 obsolete-timer-drain	default=warn	presets=style	tier=types	fixes=suggestion
 odd-pair-argument	default=warn	presets=restriction	tier=types	fixes=none
+offset-paging	default=warn	presets=restriction	tier=types	fixes=none
 once-cached-context-error	default=warn	presets=suspicious	tier=types	fixes=none
 once-cached-error	default=warn	presets=restriction	tier=types	fixes=none
 overlapping-encoder-slices	default=warn	presets=correctness	tier=ssa	fixes=none
@@ -255,11 +260,13 @@ retried-request-body-reused	default=warn	presets=suspicious	tier=types	fixes=non
 safety/no-mutable-global	default=warn	presets=policy	tier=types	fixes=none
 security/no-unsafe	default=warn	presets=policy	tier=types	fixes=none
 security/sensitive-sink	default=warn	presets=policy	tier=types	fixes=none
+select-star-by-position	default=warn	presets=suspicious	tier=types	fixes=none
 self-assignment	default=warn	presets=correctness	tier=types	fixes=suggestion
 sentinel-error-comparison	default=warn	presets=restriction	tier=types	fixes=unsafe
 shadowed-error	default=warn	presets=suspicious	tier=types	fixes=none
 shadowed-predeclared	default=warn	presets=pedantic	tier=types	fixes=none
 shared-append-base	default=warn	presets=suspicious	tier=types	fixes=none
+short-result-last-index	default=warn	presets=suspicious	tier=types	fixes=none
 shutdown-with-done-context	default=warn	presets=suspicious	tier=types	fixes=none
 single-case-select	default=warn	presets=style	tier=types	fixes=safe
 single-iteration-loop	default=warn	presets=suspicious	tier=types	fixes=none
@@ -309,6 +316,7 @@ unbuffered-signal-channel	default=warn	presets=correctness	tier=types	fixes=sugg
 uncancellable-loop	default=warn	presets=suspicious	tier=types	fixes=none
 uncatchable-signal	default=warn	presets=correctness	tier=types	fixes=none
 unchecked-csv-writer-error	default=warn	presets=correctness	tier=control-flow	fixes=none
+unchecked-last-index	default=warn	presets=restriction	tier=types	fixes=none
 unchecked-rows-error	default=warn	presets=suspicious	tier=control-flow	fixes=none
 unchecked-scanner-error	default=warn	presets=suspicious	tier=control-flow	fixes=none
 unchecked-split-index	default=warn	presets=nursery	tier=types	fixes=none
@@ -320,6 +328,8 @@ unlock-without-lock	default=warn	presets=correctness	tier=control-flow	fixes=non
 unnecessary-conversion	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unnecessary-format	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unnecessary-sprintf	default=warn	presets=pedantic	tier=types	fixes=suggestion
+unordered-aggregate	default=warn	presets=restriction	tier=types	fixes=none
+unordered-row-numbering	default=warn	presets=restriction	tier=types	fixes=none
 unreachable-code	default=warn	presets=correctness	tier=control-flow	fixes=suggestion
 unreachable-from-main	default=warn	presets=restriction	tier=types	fixes=none
 unreachable-type-case	default=warn	presets=suspicious	tier=types	fixes=none
@@ -337,6 +347,7 @@ waitgroup-negative-counter	default=warn	presets=correctness	tier=control-flow	fi
 weak-hash	default=warn	presets=restriction	tier=types	fixes=none
 weak-hmac	default=warn	presets=restriction	tier=types	fixes=none
 weak-signature-hash	default=warn	presets=suspicious	tier=types	fixes=none
+window-without-order	default=warn	presets=suspicious	tier=types	fixes=none
 world-writable-chmod	default=warn	presets=suspicious	tier=types	fixes=none
 write-only-state	default=warn	presets=restriction	tier=types	fixes=none
 writer-modifies-buffer	default=warn	presets=suspicious	tier=ssa	fixes=none

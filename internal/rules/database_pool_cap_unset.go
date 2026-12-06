@@ -95,7 +95,10 @@ func (databasePoolCapUnsetRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 
 func poolCapUnset(info *types.Info, body *ast.BlockStmt, call *ast.CallExpr) bool {
 	constructor, found := databaseConstructorCall(info, call)
-	if !found || !constructor.pool || len(call.Args) <= constructor.configArgument {
+	if !found ||
+		!constructor.pool ||
+		constructor.wraps ||
+		len(call.Args) <= constructor.configArgument {
 		return false
 	}
 	switch constructor.capKind {
