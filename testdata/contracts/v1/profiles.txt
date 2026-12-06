@@ -372,6 +372,7 @@ rule sprintf-of-stringer: warn (profile strict)
 rule sql-transaction-not-completed: warn (profile strict)
 rule sql-transaction-used-after-completion: warn (profile strict)
 rule standard-library-version: warn (profile strict)
+rule statement-outside-transaction: warn (profile strict)
 rule string-range-rune-conversion: warn (profile strict)
 rule struct-literal-conversion: warn (profile strict)
 rule subsumed-condition: warn (profile strict)
@@ -421,8 +422,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/209
-type errors: enabled rules eligible=5/209
+generated files: readable; writes refused; enabled rules eligible=0/210
+type errors: enabled rules eligible=5/210
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -638,6 +639,7 @@ rule sql-transaction-not-completed: warn (profile pedantic)
 rule sql-transaction-used-after-completion: warn (profile pedantic)
 rule standard-library-version: warn (profile pedantic)
 rule standard-method-signature: warn (profile pedantic)
+rule statement-outside-transaction: warn (profile pedantic)
 rule string-range-rune-conversion: warn (profile pedantic)
 rule struct-literal-conversion: warn (profile pedantic)
 rule subsumed-condition: warn (profile pedantic)
@@ -694,8 +696,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/237
-type errors: enabled rules eligible=5/237
+generated files: readable; writes refused; enabled rules eligible=0/238
+type errors: enabled rules eligible=5/238
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

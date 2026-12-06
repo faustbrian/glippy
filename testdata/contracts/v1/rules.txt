@@ -39,6 +39,7 @@ copy-into-empty-slice	default=warn	presets=suspicious	tier=types	fixes=none
 dangerous-remove-all	default=warn	presets=suspicious	tier=ssa	fixes=none
 database-call-without-context	default=warn	presets=suspicious	tier=types	fixes=suggestion
 database-call-without-context-variant	default=warn	presets=restriction	tier=types	fixes=none
+database-pool-cap-unset	default=warn	presets=restriction	tier=types	fixes=none
 date-format-in-server-zone	default=warn	presets=restriction	tier=types	fixes=none
 decompressed-request-body-without-limit	default=warn	presets=suspicious	tier=types	fixes=none
 decompression-without-limit	default=warn	presets=restriction	tier=types	fixes=none
@@ -253,6 +254,7 @@ sql-transaction-not-completed	default=warn	presets=correctness	tier=control-flow
 sql-transaction-used-after-completion	default=warn	presets=correctness	tier=control-flow	fixes=none
 standard-library-version	default=warn	presets=correctness,migration	tier=types	fixes=none
 standard-method-signature	default=warn	presets=pedantic	tier=types	fixes=none
+statement-outside-transaction	default=warn	presets=suspicious	tier=control-flow	fixes=none
 static-worker-pool	default=warn	presets=restriction	tier=types	fixes=none
 string-range-rune-conversion	default=warn	presets=performance	tier=types	fixes=none
 string-rune-truncation	default=warn	presets=nursery	tier=types	fixes=none

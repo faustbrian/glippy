@@ -50,6 +50,7 @@ the documented compatibility policy.
 - [dangerous-remove-all](#dangerous-remove-all)
 - [database-call-without-context](#database-call-without-context)
 - [database-call-without-context-variant](#database-call-without-context-variant)
+- [database-pool-cap-unset](#database-pool-cap-unset)
 - [date-format-in-server-zone](#date-format-in-server-zone)
 - [decompressed-request-body-without-limit](#decompressed-request-body-without-limit)
 - [decompression-without-limit](#decompression-without-limit)
@@ -264,6 +265,7 @@ the documented compatibility policy.
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
 - [standard-method-signature](#standard-method-signature)
+- [statement-outside-transaction](#statement-outside-transaction)
 - [static-worker-pool](#static-worker-pool)
 - [string-range-rune-conversion](#string-range-rune-conversion)
 - [string-rune-truncation](#string-rune-truncation)
@@ -2733,6 +2735,69 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	_, err := db.ExecContext(ctx, schema)
 	return err
 }
+```
+
+## database-pool-cap-unset
+
+detects connection pools opened without an explicit connection cap
+
+database/sql, sqlx and pgx's stdlib driver open an unlimited number of connections by default.
+pgxpool caps a pool at the larger of four and runtime.NumCPU() unless the configuration or the
+connection string says otherwise, and NumCPU counts the node's cores, not the container's CPU quota,
+so the same image opens far more connections on a large node. Neither default is tied to what the
+database server allows, so several replicas under load can exceed its connection limit and every new
+connection fails. This opt-in rule reports pool constructors whose result never receives
+SetMaxOpenConns in the opening function, pgxpool configurations that never have MaxConns assigned
+there, and pgxpool connection strings that are not constants naming pool_max_conns.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The cap must be set in the same function that opens the pool, on the same identifier or
+  field-selector path that receives it; a pool whose cap is set by the caller, or carried in a
+  connection string read from configuration, is reported.
+- A pool opened in a function literal must be capped inside that literal; a cap set in the enclosing
+  function is not seen.
+- Test files are excluded: a pool opened by a test lives for one test and is sized by the test
+  database, not by production load.
+- Generated files and packages with type errors are excluded.
+
+### Example: Cap the pool explicitly
+
+**Incorrect**
+
+```go
+config, err := pgxpool.ParseConfig(dsn)
+if err != nil { return nil, err }
+return pgxpool.NewWithConfig(ctx, config)
+```
+
+**Correct**
+
+```go
+config, err := pgxpool.ParseConfig(dsn)
+if err != nil { return nil, err }
+config.MaxConns = maxConns
+return pgxpool.NewWithConfig(ctx, config)
 ```
 
 ## date-format-in-server-zone
@@ -15582,6 +15647,72 @@ func (value) WriteTo(io.Writer) error
 
 ```go
 func (value) WriteTo(io.Writer) (int64, error)
+```
+
+## statement-outside-transaction
+
+detects pool statements issued while a transaction from the same pool is open
+
+A transaction begun on a *pgxpool.Pool or *sql.DB holds one pooled connection. A Query, QueryRow,
+Exec, SendBatch or CopyFrom call made on the same pool before that transaction commits or rolls back
+borrows a second connection, so it does not see the transaction's uncommitted writes, and its own
+writes are not rolled back with the transaction. Each request on this path needs two connections at
+once; when as many requests as the pool has connections each hold their transaction and wait for a
+second connection, none can proceed, and every one of them waits until its context expires, or
+indefinitely without a deadline. This rule follows each transaction from its acquisition guard
+through the shared control-flow graph and reports statement calls on the same pool expression until
+Commit, Rollback, or an ownership transfer ends the transaction. A deferred Rollback does not end it
+early.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The pool is matched by the identifier or field-selector path used to begin the transaction, such
+  as pool or s.pool; a copy of the pool in another variable, a pool passed to a helper, and wrappers
+  around the pool are not followed.
+- Transactions are the ones sql-transaction-not-completed tracks: calls returning (pgx.Tx, error)
+  and database/sql Begin methods, followed by a returning error guard; only a Begin made directly on
+  a *pgxpool.Pool or *sql.DB names the pool to watch.
+- Statements inside function literals, goroutines and deferred calls are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Run the statement inside the transaction
+
+**Incorrect**
+
+```go
+tx, err := pool.Begin(ctx)
+if err != nil { return err }
+defer tx.Rollback(ctx)
+_, err = pool.Exec(ctx, insertAudit)
+```
+
+**Correct**
+
+```go
+tx, err := pool.Begin(ctx)
+if err != nil { return err }
+defer tx.Rollback(ctx)
+_, err = tx.Exec(ctx, insertAudit)
 ```
 
 ## static-worker-pool
