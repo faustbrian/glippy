@@ -424,6 +424,9 @@ func contextCancelNodeUses(
 					if ast.Unparen(expression) != identifier {
 						continue
 					}
+					if FormattingBorrow(info, call, argument) {
+						return false
+					}
 					summary := ctx.ParameterEffect(call, argument)
 					if !summary.Known ||
 						summary.GuaranteesAny(

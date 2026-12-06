@@ -212,3 +212,123 @@ func released(ctx context.Context, pool *pgxpool.Pool) error {
 		"describedConn, err",
 	)
 }
+
+func TestPGXResourceRulesIgnoreFormattingBeforeErrorGuard(t *testing.T) {
+	t.Parallel()
+
+	rowsInput := `package sample
+
+import (
+	"context"
+	"log/slog"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func logged(ctx context.Context, pool *pgxpool.Pool) error {
+	loggedRows, err := pool.Query(ctx, "SELECT 1")
+	slog.Debug("q", "rows", loggedRows, "err", err)
+	if err != nil { return err }
+	return nil
+}
+`
+	assertFormattingBorrowStarts(t, "pgx-rows-not-closed", rowsInput, "loggedRows, err")
+
+	connInput := `package sample
+
+import (
+	"context"
+	"log/slog"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func logged(ctx context.Context, pool *pgxpool.Pool) error {
+	loggedConn, err := pool.Acquire(ctx)
+	slog.Debug("q", "conn", loggedConn, "err", err)
+	if err != nil { return err }
+	return nil
+}
+`
+	assertFormattingBorrowStarts(t, "pgx-conn-not-released", connInput, "loggedConn, err")
+}
+
+func TestStatementOutsideTransactionTreatsFormattingAsBorrow(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"database/sql"
+	"log"
+)
+
+func logged(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil { return err }
+	defer tx.Rollback()
+	log.Printf("tx %v", tx)
+	if _, err := db.ExecContext(ctx, "UPDATE audit SET seen = true"); err != nil { return err }
+	return tx.Commit()
+}
+`
+	assertFormattingBorrowStarts(t, "statement-outside-transaction", input, "db.ExecContext")
+}
+
+func TestHTTPResponseBodyNotClosedTreatsFormattingAsBorrow(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"fmt"
+	"net/http"
+)
+
+func logged() error {
+	loggedResponse, err := http.Get("https://example.com")
+	if err != nil { return err }
+	fmt.Println(loggedResponse)
+	return nil
+}
+`
+	assertFormattingBorrowStarts(
+		t,
+		"http-response-body-not-closed",
+		input,
+		"loggedResponse, err",
+	)
+}
+
+func TestContextCancelLeakTreatsFormattingAsBorrow(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"log"
+	"log/slog"
+	"os"
+)
+
+func logged(parent context.Context) context.Context {
+	child, loggedCancel := context.WithCancel(parent)
+	slog.Info("cancel", "f", loggedCancel)
+	return child
+}
+
+func kept() *slog.Logger {
+	keptFile, _ := os.Create("x")
+	return slog.New(slog.NewJSONHandler(keptFile, nil))
+}
+
+func output() {
+	outputFile, _ := os.Create("y")
+	log.SetOutput(outputFile)
+}
+`
+	assertFormattingBorrowStarts(t, "context-cancel-leak", input, "child, loggedCancel")
+	assertFormattingBorrowStarts(t, "resource-not-closed", input)
+}

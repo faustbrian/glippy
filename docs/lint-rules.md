@@ -2276,6 +2276,8 @@ None.
   same cancellation variable; new alias bindings remain outside the tracked ownership identity.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules
   retain the conservative use-or-transfer behavior when no summary is available.
+- Passing the cancellation function to a fmt function, or as an any-typed argument of a log or
+  log/slog function or method, only formats it and neither calls nor transfers it.
 - The shared CFG propagates no-return behavior through selected local-source modules. Third-party
   helpers outside those modules remain conservatively returning unless they match an exact
   standard-library terminal API.
@@ -6828,6 +6830,9 @@ None.
   path.
 - Dynamic calls, interface dispatch, recursion, response wrappers, middleware, and helpers outside
   selected modules retain the conservative transfer behavior when no summary is available.
+- Passing the response or its Body to a fmt function, or as an any-typed argument of a log or
+  log/slog function or method, only formats it and leaves the obligation open; a Body handed to
+  log.New or log.SetOutput is kept and transfers ownership.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Close a successful HTTP response body
@@ -18752,6 +18757,9 @@ None.
   and database/sql Begin methods, followed by a returning error guard; only a Begin made directly on
   a *pgxpool.Pool or *sql.DB names the pool to watch.
 - Statements inside function literals, goroutines and deferred calls are not reported.
+- Passing the transaction to a fmt function, or as an any-typed argument of a log or log/slog
+  function or method, only formats it, so the transaction stays open and later pool statements are
+  still reported.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Run the statement inside the transaction
