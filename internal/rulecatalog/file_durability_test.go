@@ -141,6 +141,68 @@ func variableFlag(path string, flag int) error {
 	return err
 }
 
+func declared(path string) error {
+	var declaredFile, err = os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer declaredFile.Close()
+	_, err = declaredFile.WriteString("x")
+	return err
+}
+
+func pair(left, right string) error {
+	first, err := os.Create(left)
+	if err != nil {
+		return err
+	}
+	second, err := os.Create(right)
+	if err != nil {
+		return err
+	}
+	defer second.Close()
+	defer first.Close()
+	_, _ = first.WriteString("x")
+	_, err = second.WriteString("y")
+	return err
+}
+
+func reopened(path string) error {
+	again, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	_ = again.Close()
+	again, err = os.Create(path)
+	if err != nil {
+		return err
+	}
+	_, err = again.WriteString("x")
+	return err
+}
+
+func methodValue(path string) error {
+	file, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	write := file.WriteString
+	_, err = write("x")
+	return err
+}
+
+func copied(path string) error {
+	file, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	var alias = file
+	defer file.Close()
+	_, err = alias.WriteString("x")
+	return err
+}
+
 func compared(path string) error {
 	maybe, err := os.Create(path)
 	if maybe != nil {
@@ -169,6 +231,9 @@ func TestUncheckedFileCloseReportsDiscardedCloses(t *testing.T) {
 			"out.Close()",
 			"target.Close()",
 			"temp.Close()",
+			"declaredFile.Close()",
+			"second.Close()",
+			"first.Close()",
 			"maybe.Close()",
 		},
 	)
@@ -231,6 +296,14 @@ func bump(path string) error {
 		return err
 	}
 	return os.WriteFile(path, append(data, '\n'), 0o600)
+}
+
+func variableFlag(flag int) error {
+	file, err := os.OpenFile(statePath, flag, 0o600)
+	if err != nil {
+		return err
+	}
+	return file.Close()
 }
 
 func writeOnly(data []byte) error { return os.WriteFile("report.txt", data, 0o600) }

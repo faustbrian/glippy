@@ -188,9 +188,6 @@ func pathKey(info *types.Info, path ast.Expr) (filePathKey, bool) {
 	default:
 		return filePathKey{}, false
 	}
-	switch object := info.Uses[identifier].(type) {
-	case *types.Var:
-		return filePathKey{object: object}, true
-	}
-	return filePathKey{}, false
+	variable, _ := info.Uses[identifier].(*types.Var)
+	return filePathKey{object: variable}, variable != nil
 }

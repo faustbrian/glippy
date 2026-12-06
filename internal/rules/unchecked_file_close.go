@@ -30,7 +30,7 @@ func (uncheckedFileCloseRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only a local variable assigned directly from os.Create, os.CreateTemp or os.OpenFile is followed, within one top-level function including its function literals; a file returned, stored, assigned to another variable or whose address is taken is not reported, because another owner may close it.",
+			"Only a local variable assigned directly from os.Create, os.CreateTemp or os.OpenFile is followed, within one top-level function including its function literals; a file returned, stored, assigned to another variable, reassigned or whose address is taken is not reported, because another owner may close it or the variable names more than one file.",
 			"os.OpenFile counts only with a constant flag that includes os.O_WRONLY, os.O_RDWR, os.O_APPEND or os.O_CREATE.",
 			"A checked Close or Sync anywhere in the function accepts every discarded Close of that file, such as a deferred Close kept as a safety net beside an explicit checked Close, without checking that the checked call runs on every successful return path.",
 			"Passing the file to any call counts as writing to it.",
@@ -190,10 +190,8 @@ func observeFileUse(identifier *ast.Ident, stack []ast.Node, state *writableFile
 	parent := stack[len(stack) - 1]
 	switch parent := parent.(type) {
 	case *ast.SelectorExpr:
-		if parent.X != identifier || len(stack) < 2 {
-			state.escaped = true
-			return
-		}
+		// A file variable is only ever the X of a selector, which always
+		// has an enclosing node.
 		call, _ := stack[len(stack) - 2].(*ast.CallExpr)
 		if call == nil || call.Fun != parent {
 			state.escaped = true
@@ -203,34 +201,15 @@ func observeFileUse(identifier *ast.Ident, stack []ast.Node, state *writableFile
 		case "Write", "WriteString", "WriteAt", "ReadFrom":
 			state.written = true
 		case "Close", "Sync":
-			if !resultDiscarded(call, stack[:len(stack) - 2]) {
+			if !resultDiscarded(stack[:len(stack) - 2]) {
 				state.checked = true
 			} else if parent.Sel.Name == "Close" && state.discarded == nil {
 				state.discarded = call
 			}
 		}
 	case *ast.CallExpr:
-		if parent.Fun == ast.Expr(identifier) {
-			state.escaped = true
-			return
-		}
+		// A file is never called, so it is an argument.
 		state.written = true
-	case *ast.AssignStmt:
-		// The opening assignment and its later reassignments write the
-		// variable itself; any other appearance copies the file.
-		for _, target := range parent.Lhs {
-			if target == ast.Expr(identifier) {
-				return
-			}
-		}
-		state.escaped = true
-	case *ast.ValueSpec:
-		for _, name := range parent.Names {
-			if name == identifier {
-				return
-			}
-		}
-		state.escaped = true
 	case *ast.BinaryExpr:
 	// A comparison such as file != nil reads the variable only.
 	default:
@@ -238,13 +217,10 @@ func observeFileUse(identifier *ast.Ident, stack []ast.Node, state *writableFile
 	}
 }
 
-// resultDiscarded reports whether the result of call, enclosed by stack
+// resultDiscarded reports whether the result of a call, enclosed by stack
 // with its innermost node last, is thrown away: the call is a statement, a
 // deferred or spawned call, or assigned only to blank identifiers.
-func resultDiscarded(call *ast.CallExpr, stack []ast.Node) bool {
-	if len(stack) == 0 {
-		return false
-	}
+func resultDiscarded(stack []ast.Node) bool {
 	switch parent := stack[len(stack) - 1].(type) {
 	case *ast.ExprStmt, *ast.DeferStmt, *ast.GoStmt:
 		return true
