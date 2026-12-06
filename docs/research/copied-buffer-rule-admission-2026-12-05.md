@@ -42,9 +42,13 @@ elements, at these sites:
   `strings.Builder`, whose address the function doesn't take, and which
   no function literal in it uses. Taking the address covers `&local`,
   `&local.field` and `&local[i]` through direct fields and array elements,
-  slicing an array that holds it, and a pointer-receiver method value such
-  as `write := b.WriteString`. Calling the method, as in `b.WriteString(x)`,
-  doesn't count;
+  slicing an array, a pointer-receiver method value such as
+  `write := b.WriteString`, and a call to a pointer-receiver method, which
+  may keep its receiver, as in `s.register()`. Each counts only when the
+  addressed part holds a `bytes.Buffer`, so `json.Unmarshal(data,
+  &m.meta)` doesn't, and only when no pointer is followed on the way, so
+  a method of a pointer field doesn't. Calling a `bytes.Buffer` method,
+  as in `b.WriteString(x)`, doesn't keep the address and doesn't count;
 - a sent value and a composite literal element;
 - a range value variable;
 - a variable a three-clause `for` statement declares, which Go 1.22 and

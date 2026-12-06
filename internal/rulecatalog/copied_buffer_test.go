@@ -208,6 +208,62 @@ func calledMethod() bytes.Buffer {
 	return b
 }
 
+type embedded struct{ bytes.Buffer }
+
+func promotedCall() embedded {
+	var e embedded
+	e.WriteString("x")
+	return e
+}
+
+type sink struct{ buf bytes.Buffer }
+
+var sinks []*sink
+
+func (s *sink) register() { sinks = append(sinks, s) }
+
+func registered() sink {
+	var s sink
+	s.register()
+	return s //@ diag a pointer method may keep its receiver
+}
+
+type counter struct{ n int }
+
+func (c *counter) inc() { c.n++ }
+
+type msg struct {
+	buf   bytes.Buffer
+	meta  map[string]string
+	count counter
+	ids   [2]int
+	next  *sink
+}
+
+func decode(data []byte, scan func(any)) msg {
+	var m msg
+	scan(&m.meta)
+	m.count.inc()
+	tick := m.count.inc
+	tick()
+	_ = m.ids[:]
+	register := m.next.register
+	register()
+	return m
+}
+
+type viaPointer struct {
+	buf bytes.Buffer
+	*sink
+}
+
+func promotedThroughPointer() viaPointer {
+	var v viaPointer
+	register := v.register
+	register()
+	return v
+}
+
 func closed() (bytes.Buffer, func()) {
 	var local bytes.Buffer
 	write := func() { local.WriteString("x") }

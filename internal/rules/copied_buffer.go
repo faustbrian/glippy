@@ -19,7 +19,7 @@ func (copiedBufferRule) Metadata() Metadata {
 	return Metadata{
 		ID: "copied-buffer",
 		Summary: "detects strings.Builder and bytes.Buffer values copied by value",
-		Documentation: "A strings.Builder records its own address on first use and panics when a copy of it is written to. A bytes.Buffer is not documented as unsafe to copy, but a copy shares its backing array with the original, so when both are used afterwards, writes through one can overwrite or truncate what the other holds. go vet's copylocks check, which Glippy adapts as copied-lock, covers sync types and noCopy values but not these two. The rule reports these copy sites, including through structs and arrays that hold one by value: the right-hand side of an assignment or declaration to a non-blank target, call arguments except to builtins other than append and to conversions, returns except a move: a value holding only a bytes.Buffer returned from the function's own local or parameter, whose address the function doesn't take (with &, by slicing an array that holds it, or through a pointer-receiver method value) and which no function literal in it uses, sends, composite literal elements, range values, variables a three-clause for loop declares, which Go 1.22 copies on every iteration, and value receivers and parameters. Pass and store a pointer instead.",
+		Documentation: "A strings.Builder records its own address on first use and panics when a copy of it is written to. A bytes.Buffer is not documented as unsafe to copy, but a copy shares its backing array with the original, so when both are used afterwards, writes through one can overwrite or truncate what the other holds. go vet's copylocks check, which Glippy adapts as copied-lock, covers sync types and noCopy values but not these two. The rule reports these copy sites, including through structs and arrays that hold one by value: the right-hand side of an assignment or declaration to a non-blank target, call arguments except to builtins other than append and to conversions, returns except a move: a value holding only a bytes.Buffer returned from the function's own local or parameter, whose address the function doesn't take (with & on a part that holds the buffer, by slicing an array that holds it, or through a pointer-receiver method value or a call to a pointer-receiver method other than a bytes.Buffer one) and which no function literal in it uses, sends, composite literal elements, range values, variables a three-clause for loop declares, which Go 1.22 copies on every iteration, and value receivers and parameters. Pass and store a pointer instead.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -264,6 +264,16 @@ func copiedBufferShared(info *types.Info, function ast.Node, variable *types.Var
 			return true
 		},
 	)
+	// An address shares the variable's buffers only when the addressed
+	// storage, the variable or a part of it, holds one.
+	addressed := func(expression ast.Expr) bool {
+		return copiedBufferRoot(info, expression) == variable &&
+			copiedBufferHolds(
+				info.TypeOf(expression),
+				"bytes.Buffer",
+				make(map[types.Type]bool),
+			)
+	}
 	var visit func(node ast.Node, nested bool) bool
 	visit = func(node ast.Node, nested bool) bool {
 		if shared {
@@ -281,23 +291,25 @@ func copiedBufferShared(info *types.Info, function ast.Node, variable *types.Var
 				return false
 			}
 		case *ast.UnaryExpr:
-			if value.Op == token.AND && copiedBufferRoot(info, value.X) == variable {
+			if value.Op == token.AND && addressed(value.X) {
 				shared = true
 			}
 		case *ast.SliceExpr:
 			// Slicing an array takes its address.
 			if _, array := copiedBufferUnderlying(info, value.X).(*types.Array);
-				array && copiedBufferRoot(info, value.X) == variable {
+				array && addressed(value.X) {
 				shared = true
 			}
 		case *ast.SelectorExpr:
-			// A pointer-receiver method value binds the variable's address.
+			// A pointer-receiver method value or call binds the variable's
+			// address. Calling a bytes.Buffer method doesn't keep it.
 			selection := info.Selections[value]
 			if selection != nil &&
 				selection.Kind() == types.MethodVal &&
-				!called[value] &&
+				!selection.Indirect() &&
 				copiedBufferPointerMethod(selection) &&
-				copiedBufferRoot(info, value.X) == variable {
+				!(called[value] && copiedBufferBufferMethod(selection)) &&
+				addressed(value.X) {
 				shared = true
 			}
 		case *ast.Ident:
@@ -352,6 +364,19 @@ func copiedBufferPointerMethod(selection *types.Selection) bool {
 	}
 	_, pointer := signature.Recv().Type().(*types.Pointer)
 	return pointer
+}
+
+// copiedBufferBufferMethod reports whether a method selection calls a
+// bytes.Buffer method, directly or promoted through an embedded field.
+func copiedBufferBufferMethod(selection *types.Selection) bool {
+	function := selection.Obj().(*types.Func)
+	return function.Pkg() != nil &&
+		function.Pkg().Path() == "bytes" &&
+		copiedBufferHolds(
+			function.Signature().Recv().Type().(*types.Pointer).Elem(),
+			"bytes.Buffer",
+			make(map[types.Type]bool),
+		)
 }
 
 // copiedBufferUnderlying returns the underlying type of an expression, or nil.
