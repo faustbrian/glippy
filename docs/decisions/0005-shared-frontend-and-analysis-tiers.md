@@ -125,12 +125,12 @@ Dependencies receive type-backed package shells without speculative body
 construction. Each source function declaration and literal maps to its
 package's built `ssa.Function`; package initializer closures and methods are
 included, while synthetic wrappers and range-over-function helpers are not
-separate callbacks. Amended 2026-12-06 (DEVELOP-6552): the synthetic yield
-function of a range-over-func loop body is a callback whose source is the
-loop's range statement, because its code is in no other function. Rules share the program, package, function, typed values,
+separate callbacks. Rules share the program, package, function, typed values,
 and exact source within the wave without mutation. Shared effect summaries are
 completed before the first wave, and the previous wave program becomes
 unreachable before the next is constructed.
+
+ADR 0025 supersedes the range-over-function helper clause above for the yield functions of range-over-func loop bodies.
 
 When tests are enabled, `go/packages` may expose one production file through
 both its ordinary package and an augmented test variant. Glippy analyzes that

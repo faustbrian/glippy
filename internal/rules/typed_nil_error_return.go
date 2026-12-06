@@ -30,6 +30,7 @@ func (typedNilErrorReturnRule) Metadata() Metadata {
 			"Only explicit one-to-one return operands are considered; bare returns and tuple-returning calls are excluded.",
 			"Values are reported only when SSA proves every incoming value nil; values that may be nil are conservatively excluded.",
 			"Generated files and packages with type errors are excluded.",
+			"Variables captured by a function literal or a range-over-func loop body are not followed, so a typed nil declared outside the literal or loop and returned inside it is not reported.",
 		},
 		Examples: []Example{
 			{

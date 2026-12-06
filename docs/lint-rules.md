@@ -22994,6 +22994,8 @@ None.
 - Values are reported only when SSA proves every incoming value nil; values that may be nil are
   conservatively excluded.
 - Generated files and packages with type errors are excluded.
+- Variables captured by a function literal or a range-over-func loop body are not followed, so a
+  typed nil declared outside the literal or loop and returned inside it is not reported.
 
 ### Example: Return a nil error interface directly
 
@@ -26201,6 +26203,8 @@ None.
   checked.
 - Only a direct element store into the parameter and an append to the parameter are reported; copies
   made through other slices, helpers, or a reassigned parameter are not followed.
+- Captured variables are not followed, so a change to the buffer inside a function literal or a
+  range-over-func loop body in Write is not reported.
 
 ### Example: Copy before changing the data
 
