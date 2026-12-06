@@ -38,7 +38,7 @@ type QueuedQuery struct{}
 
 func (*QueuedQuery) Exec(func(int64) error) {}
 
-type Batch struct{}
+type Batch struct{ QueuedQueries []*QueuedQuery }
 
 func (*Batch) Queue(string, ...any) *QueuedQuery { return nil }
 func (*Batch) Len() int { return 0 }
@@ -353,6 +353,69 @@ func branchQueue(ctx context.Context, pool *pgxpool.Pool, extra bool) error {
 	return err
 }
 
+func newBatch(ctx context.Context, newPool *pgxpool.Pool) error {
+	batch := new(pgx.Batch)
+	batch.Queue("INSERT INTO a VALUES (1)")
+	batch.Queue("INSERT INTO b VALUES (1)")
+	results := newPool.SendBatch(ctx, batch)
+	defer results.Close()
+	_, err := results.Exec()
+	return err
+}
+
+func buildAuditBatch(string) *pgx.Batch { return &pgx.Batch{} }
+
+func aliased(ctx context.Context, tx pgx.Tx, shared *pgx.Batch) error {
+	batch := shared
+	batch.Queue("INSERT INTO a VALUES (1)")
+	results := tx.SendBatch(ctx, batch)
+	defer results.Close()
+	_, err := results.Exec()
+	if err != nil { return err }
+	_, err = results.Exec()
+	return err
+}
+
+func helperBuilt(ctx context.Context, tx pgx.Tx) error {
+	batch := buildAuditBatch("event")
+	results := tx.SendBatch(ctx, batch)
+	defer results.Close()
+	_, err := results.Exec()
+	return err
+}
+
+func queuedLiteral(ctx context.Context, tx pgx.Tx, queued []*pgx.QueuedQuery) error {
+	batch := &pgx.Batch{QueuedQueries: queued}
+	results := tx.SendBatch(ctx, batch)
+	defer results.Close()
+	_, err := results.Exec()
+	return err
+}
+
+func reassigned(ctx context.Context, tx pgx.Tx) error {
+	batch := &pgx.Batch{}
+	batch = buildAuditBatch("event")
+	results := tx.SendBatch(ctx, batch)
+	defer results.Close()
+	_, err := results.Exec()
+	return err
+}
+
+type recorder struct{}
+
+func (recorder) SendBatch(context.Context, *pgx.Batch) {}
+
+func recorded(ctx context.Context, pool *pgxpool.Pool, rec recorder) error {
+	batch := &pgx.Batch{}
+	batch.Queue("INSERT INTO a VALUES (1)")
+	batch.Queue("INSERT INTO b VALUES (1)")
+	rec.SendBatch(ctx, batch)
+	results := pool.SendBatch(ctx, batch)
+	defer results.Close()
+	_, err := results.Exec()
+	return err
+}
+
 func readInLiteral(ctx context.Context, pool *pgxpool.Pool) error {
 	batch := &pgx.Batch{}
 	batch.Queue("INSERT INTO a VALUES (1)")
@@ -376,6 +439,7 @@ func readInLiteral(ctx context.Context, pool *pgxpool.Pool) error {
 			"tx.SendBatch(ctx, &batch)",
 			"tx.SendBatch(ctx, batch)",
 			"discardPool.SendBatch(ctx, batch)",
+			"newPool.SendBatch(ctx, batch)",
 		},
 	)
 }

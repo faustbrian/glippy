@@ -12726,9 +12726,11 @@ None.
 
 ### Known limitations
 
-- Counts are taken only when the batch is a local variable, every Queue call and every result read
-  is outside loops and function literals, no Queue result is used for a callback, and neither the
-  batch nor the results are passed elsewhere; any other shape is skipped.
+- Counts are taken only when the batch is a local variable declared once as var b pgx.Batch, an
+  element-free pgx.Batch{} or &pgx.Batch{} literal, or new(pgx.Batch) and never reassigned, so a
+  batch built by a helper or from a QueuedQueries literal is skipped; every Queue call and every
+  result read is outside loops and function literals, no Queue result is used for a callback, and
+  neither the batch nor the results are passed elsewhere; any other shape is skipped.
 - A Queue call or result read inside an if or else branch or a switch or select case skips the
   batch, because the number of times it runs is not fixed.
 - Reading fewer results than were queued is not reported when the error of a Close call on the

@@ -45,11 +45,12 @@ favors missed leaks over noise.
 
 ## Hit Run
 
-A read-only run covered every module under `~/Developer/mono/apps` at
-`ae64a43e27` and every `~/Developer/golib` `go-*` module, with six
-modules unloadable as in earlier runs. Nine non-test files in mono's
-location and track call `SendBatch`. The run reported no findings: each
-result set is closed on every path.
+A read-only run with this rule and `pgx-batch-result-count` enabled, on
+an otherwise empty preset set, covered all 10 modules under
+`~/Developer/mono/apps` at `ae64a43e27` and all 92 `~/Developer/golib`
+`go-*` modules. Every module loaded. Nine non-test files in mono's
+location and track call `SendBatch`; no golib module does. The run
+reported no findings: each result set is closed on every path.
 
 ## Preset
 

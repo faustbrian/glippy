@@ -78,7 +78,7 @@ func (pgxBatchResultCountRule) Metadata() Metadata {
 		Requirement: RequireControlFlow,
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
-			"Counts are taken only when the batch is a local variable, every Queue call and every result read is outside loops and function literals, no Queue result is used for a callback, and neither the batch nor the results are passed elsewhere; any other shape is skipped.",
+			"Counts are taken only when the batch is a local variable declared once as var b pgx.Batch, an element-free pgx.Batch{} or &pgx.Batch{} literal, or new(pgx.Batch) and never reassigned, so a batch built by a helper or from a QueuedQueries literal is skipped; every Queue call and every result read is outside loops and function literals, no Queue result is used for a callback, and neither the batch nor the results are passed elsewhere; any other shape is skipped.",
 			"A Queue call or result read inside an if or else branch or a switch or select case skips the batch, because the number of times it runs is not fixed.",
 			"Reading fewer results than were queued is not reported when the error of a Close call on the results is used, because Close reads the remaining results and returns their first error.",
 			"Generated files and packages with type errors are excluded.",
@@ -102,8 +102,16 @@ func (pgxBatchResultCountRule) RunControlFlow(ctx *ControlFlowContext) ([]Findin
 	info := ctx.Info()
 	body := ctx.Body()
 	findings := make([]Finding, 0)
-	for _, send := range batchSends(info, body) {
-		queued, readable := countBatchUses(info, body, send.batch, batchQueueUse)
+	sends := batchSends(info, body)
+	sendCalls := make(map[*ast.CallExpr]bool, len(sends))
+	for _, send := range sends {
+		sendCalls[send.call] = true
+	}
+	for _, send := range sends {
+		if !batchDeclaredEmpty(info, body, send.batch) {
+			continue
+		}
+		queued, readable := countBatchUses(info, body, send.batch, batchQueueUse(sendCalls))
 		read, countable := countBatchUses(info, body, send.results, batchReadUse)
 		if !readable ||
 			!countable ||
@@ -231,23 +239,82 @@ func countBatchUses(
 // discarded counts, the address or value passed to SendBatch is neutral,
 // and anything else, including a Queue call whose QueuedQuery is used for a
 // callback, is not understood.
-func batchQueueUse(info *types.Info, identifier ast.Node, stack []ast.Node) batchUse {
-	parent := stackParent(stack, 0)
-	if unary, address := parent.(*ast.UnaryExpr); address && unary.X == identifier {
-		parent = stackParent(stack, 1)
-	}
-	if call, isCall := parent.(*ast.CallExpr); isCall {
-		selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-		if selector != nil && selector.Sel.Name == "SendBatch" {
+func batchQueueUse(
+	sendCalls map[*ast.CallExpr]bool,
+) func(*types.Info, ast.Node, []ast.Node) batchUse {
+	return func(_ *types.Info, identifier ast.Node, stack []ast.Node) batchUse {
+		parent := stackParent(stack, 0)
+		if unary, address := parent.(*ast.UnaryExpr); address && unary.X == identifier {
+			parent = stackParent(stack, 1)
+		}
+		if call, isCall := parent.(*ast.CallExpr); isCall && sendCalls[call] {
 			return batchNeutralUse
 		}
+		selector, _ := parent.(*ast.SelectorExpr)
+		statement, _ := stackParent(stack, 2).(*ast.ExprStmt)
+		if selector != nil && selector.Sel.Name == "Queue" && statement != nil {
+			return batchCountedUse
+		}
+		return batchOtherUse
 	}
-	selector, _ := parent.(*ast.SelectorExpr)
-	statement, _ := stackParent(stack, 2).(*ast.ExprStmt)
-	if selector != nil && selector.Sel.Name == "Queue" && statement != nil {
-		return batchCountedUse
+}
+
+// batchDeclaredEmpty reports whether the batch is declared exactly once in
+// body, as var b pgx.Batch, an element-free pgx.Batch{} or &pgx.Batch{}
+// literal, or new(pgx.Batch), and never assigned again. A batch built by a
+// helper or from a QueuedQueries literal holds statements this function
+// cannot count.
+func batchDeclaredEmpty(info *types.Info, body *ast.BlockStmt, batch types.Object) bool {
+	declarations := 0
+	empty := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				for index, target := range node.Lhs {
+					identifier, _ := target.(*ast.Ident)
+					if identifier == nil || info.ObjectOf(identifier) != batch {
+						continue
+					}
+					declarations++
+					empty = len(node.Lhs) == len(node.Rhs) &&
+						emptyBatchExpression(info, node.Rhs[index])
+				}
+			case *ast.ValueSpec:
+				for index, name := range node.Names {
+					if info.ObjectOf(name) != batch {
+						continue
+					}
+					declarations++
+					empty = len(node.Values) == 0 ||
+						len(node.Values) == len(node.Names) &&
+							emptyBatchExpression(
+								info,
+								node.Values[index],
+							)
+				}
+			}
+			return true
+		},
+	)
+	return declarations == 1 && empty
+}
+
+func emptyBatchExpression(info *types.Info, expression ast.Expr) bool {
+	expression = ast.Unparen(expression)
+	if unary, address := expression.(*ast.UnaryExpr); address && unary.Op == token.AND {
+		expression = ast.Unparen(unary.X)
 	}
-	return batchOtherUse
+	switch expression := expression.(type) {
+	case *ast.CompositeLit:
+		return len(expression.Elts) == 0
+	case *ast.CallExpr:
+		function, _ := ast.Unparen(expression.Fun).(*ast.Ident)
+		builtin, _ := info.Uses[function].(*types.Builtin)
+		return builtin != nil && builtin.Name() == "new"
+	}
+	return false
 }
 
 var batchReadMethods = map[string]bool{"Exec": true, "Query": true, "QueryRow": true}

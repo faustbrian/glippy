@@ -26,8 +26,12 @@ after queuing several inserts, loses nothing and is not reported.
 ## Contract
 
 Counts are compared only when both are known. The batch must be a
-variable declared in the function and passed to `SendBatch` directly or
-by address; the results must be assigned to a local variable. Every
+variable declared once in the function, as `var b pgx.Batch`, an
+element-free `pgx.Batch{}` or `&pgx.Batch{}` literal, or
+`new(pgx.Batch)`, never assigned again, and passed to `SendBatch`
+directly or by address; the results must be assigned to a local
+variable. A batch built by a helper or from a `QueuedQueries` literal
+holds statements the function cannot count, so it is skipped. Every
 `Queue` call must be an expression statement, so a `QueuedQuery` used
 for a callback, which `Close` consumes, skips the batch. Every read and
 every `Queue` call must be outside loops, function literals, the body
@@ -37,22 +41,26 @@ runs exactly once; the init and condition of an `if` count, which keeps
 is returned, compared or assigned to anything but the blank identifier,
 including inside a deferred function literal, counts as checked;
 `defer results.Close()`, `results.Close()` as a statement and
-`_ = results.Close()` do not. and the
-batch and results may otherwise appear only in `Close` calls and nil
-comparisons. Any other use skips the function's batch.
+`_ = results.Close()` do not. Otherwise the batch may appear only in
+`Queue` calls and in a `SendBatch` call that produced counted results,
+and the results only in `Close` calls and nil comparisons. Any other
+use skips the function's batch.
 
 ## Fixture
 
 `internal/rulecatalog/pgx_batch_test.go` covers two queues and one read,
 one queue and two reads on a by-value batch, one queue and two reads
-behind a nil check, and two queues closed with `_ = results.Close()` as
-positives. Near misses cover matched `Exec` and `Query` reads, queues in
+behind a nil check, two queues closed with `_ = results.Close()`, and a
+`new(pgx.Batch)` with two queues and one read as positives. Near misses cover matched `Exec` and `Query` reads, queues in
 a loop, queued callbacks, results passed to a helper, a batch received
 as a parameter, a read inside a function literal, a batch returned to
 the caller, fewer reads with `return results.Close()`, with a checked
 `Close` in an `if` init and with a deferred literal that assigns the
 `Close` error, reads in both branches of an `if`/`else`, reads in
-`switch` cases, and a `Queue` call inside an `if`.
+`switch` cases, a `Queue` call inside an `if`, a batch built by a
+helper, a batch built from a `QueuedQueries` literal, a batch reassigned
+after its declaration, and a batch also handed to an unrelated method
+named `SendBatch`.
 
 ## False-Positive Boundary
 
@@ -66,14 +74,16 @@ path that already returns an error.
 
 ## Hit Run
 
-A read-only run covered every module under `~/Developer/mono/apps` at
-`ae64a43e27` and every `~/Developer/golib` `go-*` module, with six
-modules unloadable as in earlier runs. The run reported no findings.
-Most of mono's batches are built in loops, which the rule skips. By
-inspection, track's fixed-size snapshot batches, such as the insert
-batch in `canonical_tracking_event_snapshot.go`, queue one statement,
-compare the results with nil and read one result, so they are counted
-and match.
+A read-only run with this rule and `pgx-batch-not-closed` enabled, on an
+otherwise empty preset set, covered all 10 modules under
+`~/Developer/mono/apps` at `ae64a43e27` and all 92 `~/Developer/golib`
+`go-*` modules. Every module loaded, and the run reported no findings.
+The only `SendBatch` callers are nine non-test files in mono's location
+and track. Most of their batches are built in loops, which the rule
+skips. By inspection, track's fixed-size snapshot batches, such as the
+insert batch in `canonical_tracking_event_snapshot.go`, queue one
+statement, compare the results with nil and read one result, so they
+are counted and match.
 
 ## Preset
 
