@@ -28,24 +28,31 @@ Constructors come from one table in
 `internal/rules/database_lifecycle.go`, which `database-pool-cap-unset`,
 `database-pool-per-request` and `database-pool-per-call` all read.
 
+`sqlx.NewDb` wraps a pool the caller already opened and is never
+reported.
+
 The result escapes, and is not reported, when it is returned, stored into
-a field, map, slice, composite literal, channel or a variable declared
-outside the function, passed as an argument to a call whose result can
-hold it, or captured by a function literal that is returned or stored.
-A call result can hold the pool unless every result is a basic type or
-`error`, so `append`, `sqlx.NewDb(db, "pgx")` and `newRepo(db)` are
-escapes while `countWith(ctx, db)` is a borrow. When the function defers
-the pool's `Close`, directly or in a deferred literal, call arguments
-are not escapes, because whatever wraps the pool holds a closed pool
-once the call returns. A result assigned to a package variable or a
+a field, map, slice, composite literal, channel or any other variable,
+passed to a goroutine, passed as an argument to a call that may keep it,
+or captured by a function literal that is returned or stored. A call
+may keep the pool unless the callee's parameter summary, from glippy's
+effect facts, proves a plain borrow, as for `countWith(ctx, db)`, or an
+unconditional top-level `Close` with no return in between follows the
+call. Interface methods, function values and library calls without a
+summary, such as `atomic.Pointer.Store`, `append` and `sqlx.NewDb`,
+therefore count as keeping it, as does a same-package constructor such
+as `newRepo(db)` whose summary records the hand-off. When the function
+defers the pool's `Close`, directly or in a deferred literal, call
+arguments other than a `go` statement's are not escapes, because
+whatever wraps the pool holds a closed pool once the call returns. A result assigned to a package variable or a
 named result is not declared in the function and is skipped too.
 
 `internal/rulecatalog/database_pool_per_call_test.go` covers `pgxpool.New`
 with a deferred `Close`, `pgx.Connect` and `sql.Open` closed before
 return, a pool captured by a local function literal, function literals
-that open and close a pool, a pool passed to helpers returning only
-basic values and errors, a pool wrapped by `newRepo` under a deferred
-`Close`, and `sqlx.MustOpen`, `sqlx.ConnectContext` and pgx v4
+that open and close a pool, a pool passed to helpers whose summaries
+prove a borrow, a pool passed to an interface method and then closed
+unconditionally, a pool wrapped by `newRepo` under a deferred `Close`, and `sqlx.MustOpen`, `sqlx.ConnectContext` and pgx v4
 `stdlib.OpenDB` with deferred `Close`, as positives. Near misses cover a
 constructor that returns the pool, an open that closes only when `Ping`
 fails and otherwise returns the pool, a Wire-style provider returning
@@ -53,7 +60,11 @@ the pool with a cleanup function, a named result, pools stored into a
 field, a channel, a map, a composite literal, a package variable and a
 stored closure, pools passed to `newRepo` and returned, appended to a
 registry, wrapped by `sqlx.NewDb` and returned, or wrapped by a helper
-returning `(*Repo, error)`, a
+returning `(*Repo, error)`, a pool kept in an outer variable by a retry
+loop (`keepFirst`), a pool kept through `atomic.Pointer.Store`, a
+setter, an interface `Register` or a `go` statement, a pool passed to
+an interface method followed by an early return before `Close`,
+`sqlx.NewDb` in a handler, a
 returned closure, a package-variable `Setup`, `init`, `main.main`, and a
 test function.
 
@@ -96,8 +107,10 @@ A new rule in an opt-in preset. It ships in a minor release.
 
 ## Cost
 
-One walk of each function body plus one body walk per constructor call
-assigned to a variable. No CFG search or SSA.
+One walk of each function body plus a few body walks per constructor
+call assigned to a variable. The rule reads glippy's parameter effect
+facts, so it needs `RequiresEffectFacts`; the facts are shared with the
+other lifecycle rules. No CFG search or SSA.
 
 ## Revisit Triggers
 

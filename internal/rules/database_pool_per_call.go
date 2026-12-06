@@ -38,7 +38,7 @@ func (databasePoolPerRequestRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Handlers are recognized by their (http.ResponseWriter, *http.Request) parameters; message and RPC handlers with other signatures, and constructors reached through helpers, are not followed.",
 			"A loop is reported only when the pool is opened and closed or discarded inside the same loop body, does not escape it, and has arguments that do not change between iterations; pools opened per tenant, per DSN, from an argument that calls a function, or in a retry loop that returns or keeps the first success are not reported.",
-			"A handler that keeps the pool for later requests only through a helper the rule cannot see, such as a custom once type or a cache whose Store method has a proven no-effect summary, is still reported.",
+			"A handler that keeps the pool for later requests through a helper whose parameter summary shows a plain borrow is still reported.",
 			"Dedicated connections from pgx.Connect and pgx.ConnectConfig are not reported, because a per-subscriber LISTEN connection is deliberate.",
 			"An embedded database/sql driver such as SQLite opens files rather than network connections, so a pool per request is cheaper there; such calls still report.",
 			"Generated files and packages with type errors are excluded.",

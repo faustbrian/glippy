@@ -5,12 +5,15 @@
 Admit `database-pool-cap-unset` to the opt-in `restriction` preset at
 warning severity. The types-tier rule reports `sql.Open`, `sql.OpenDB`,
 pgx's `stdlib.OpenDB` in v4 and v5, and sqlx's `Open`, `MustOpen`,
-`Connect`, `ConnectContext`, `MustConnect` and `NewDb` pool results
-that never receive
+`Connect`, `ConnectContext` and `MustConnect` pool results that never
+receive
 `SetMaxOpenConns` in the opening function,
 `pgxpool.NewWithConfig` calls whose configuration never has `MaxConns`
 assigned in that function, and `pgxpool.New` calls whose connection
-string is not a constant naming `pool_max_conns`. Test files, generated
+string is not a constant naming `pool_max_conns`. `sqlx.NewDb` wraps a
+`*sql.DB` the caller already opened and is never reported; the wrapped
+pool is the one that needs the cap, and an `sql.Open` or `sql.OpenDB`
+in the same function still reports on its own. Test files, generated
 files and ill-typed packages are excluded, and no fix is offered.
 
 The ticket asked whether this should be a suspicious rule or a policy
@@ -54,14 +57,14 @@ reported because no cap call can be matched to it.
 `internal/rulecatalog/pgx_pool_usage_test.go` covers `sql.Open` assigned
 and returned directly, `sql.OpenDB`, `stdlib.OpenDB`, `pgxpool.New` with
 a variable connection string, `NewWithConfig` without `MaxConns`, each
-sqlx constructor, and pgx v4's `pgxpool.Connect` and `stdlib.OpenDB` as
+sqlx constructor other than `NewDb`, and pgx v4's `pgxpool.Connect` and `stdlib.OpenDB` as
 positives. Near misses cover `SetMaxOpenConns` on a local variable, on
 a `var`-declared variable, on a field path, and on an sqlx pool directly
 and through its embedded `db.DB`; pgx v4's `ConnectConfig` with
 `MaxConns` and `Connect` with `pool_max_conns`; a dedicated
 `pgx.Connect`; a constant connection string with `pool_max_conns`;
-`config.MaxConns = 10`; unrelated calls; and a pool opened in a test
-file.
+`config.MaxConns = 10`; `sqlx.NewDb` over a parameter and over
+`s.raw`; unrelated calls; and a pool opened in a test file.
 
 ## False-Positive Boundary
 
