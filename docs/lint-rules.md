@@ -76,6 +76,7 @@ the documented compatibility policy.
 - [duplicate-cutset-character](#duplicate-cutset-character)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [duration-unit-suffix](#duration-unit-suffix)
+- [dynamic-regexp](#dynamic-regexp)
 - [elaborate-sleep](#elaborate-sleep)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
@@ -251,6 +252,7 @@ the documented compatibility policy.
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [request-context-in-goroutine](#request-context-in-goroutine)
+- [request-template-conversion](#request-template-conversion)
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
@@ -290,6 +292,7 @@ the documented compatibility policy.
 - [test-failure-omits-value](#test-failure-omits-value)
 - [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
+- [text-template-response](#text-template-response)
 - [time-duration-unit](#time-duration-unit)
 - [time-equality](#time-equality)
 - [time-key-or-struct-equality](#time-key-or-struct-equality)
@@ -322,6 +325,7 @@ the documented compatibility policy.
 - [unreachable-from-main](#unreachable-from-main)
 - [unreachable-type-case](#unreachable-type-case)
 - [unsafe-host-port](#unsafe-host-port)
+- [unsafe-template-conversion](#unsafe-template-conversion)
 - [unsupported-marshal](#unsupported-marshal)
 - [unused-identifier](#unused-identifier)
 - [unused-interface-or-generic](#unused-interface-or-generic)
@@ -4274,6 +4278,68 @@ var timeoutSecs = 30 * time.Second
 
 ```go
 var timeout = 30 * time.Second
+```
+
+## dynamic-regexp
+
+detects regular expressions compiled from patterns taken from requests
+
+A regular expression compiled from an HTTP request lets the client choose what is compiled and
+matched. Go's regexp runs in linear time, so there is no catastrophic backtracking, but compiling
+and matching are not free. Counted repetition expands the program: a 9 KB pattern of repeated
+\pL{1000} compiles for about 0.4 seconds and allocates about 240 MB, regexp/syntax accepts programs
+of up to about 128 MB of instructions, and matching costs time in proportion to the program size
+times the input. MustCompile panics on a pattern that does not parse; net/http recovers a panic in
+the handler goroutine, but one in a goroutine the handler started crashes the process. Quote request
+text with regexp.QuoteMeta to match it literally; a search feature that must accept patterns has to
+cap the pattern length or parse it with regexp/syntax and bound the program size before compiling.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Compile, CompilePOSIX, MustCompile, and MustCompilePOSIX are reported when the pattern derives
+  from a *http.Request parameter of the function or of a function literal inside it, followed as in
+  path-traversal-flow, unless it passes through regexp.QuoteMeta or another function outside fmt,
+  strings, path, path/filepath, and net/url.
+- MustCompile with a non-constant pattern that does not come from a request, such as one built from
+  configuration, is not reported here; the restriction rule undocumented-must-call reports runtime
+  Must calls that lack a Panic: comment.
+- Only function declarations and the function literals inside them are checked; a handler written as
+  a function literal in a package-level variable is not.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Match request text literally
+
+**Incorrect**
+
+```go
+pattern, err := regexp.Compile(r.FormValue("q"))
+```
+
+**Correct**
+
+```go
+pattern, err := regexp.Compile(regexp.QuoteMeta(r.FormValue("q")))
 ```
 
 ## elaborate-sleep
@@ -14803,6 +14869,68 @@ ctx := context.WithoutCancel(r.Context())
 go audit.Record(ctx, event)
 ```
 
+## request-template-conversion
+
+detects request input converted to html/template's trusted content types
+
+html/template escapes every value for the context it is written into, except values of its HTML,
+HTMLAttr, JS, JSStr, CSS, URL, and Srcset types, which it inserts unchanged because the program
+vouches for them. Converting a string to one of these types switches the escaping off for that
+value, so any user-controlled part of it can inject script: cross-site scripting. Keep the value a
+plain string so the template escapes it, or build the trusted fragment only from constants and
+values escaped with template.HTMLEscapeString or its relatives.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Conversions to the html/template types HTML, HTMLAttr, JS, JSStr, CSS, URL, and Srcset are
+  reported when the operand derives from a *http.Request parameter of the function or of a function
+  literal inside it, followed as in path-traversal-flow. A value passed through
+  template.HTMLEscapeString, html.EscapeString, url.QueryEscape, url.PathEscape, url.Values.Encode,
+  a sanitizer method such as bluemonday's Sanitize, or any function outside fmt, strings, path,
+  path/filepath, and net/url ends the chain, and so does a value stored in a struct field or
+  returned from another function.
+- Only function declarations and the function literals inside them are checked; a handler written as
+  a function literal in a package-level variable is not.
+- A conversion whose operand already has the target type is not reported.
+- unsafe-template-conversion also reports these conversions; enabling both reports such a call
+  twice.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Let the template escape the request value
+
+**Incorrect**
+
+```go
+data := map[string]any{"Bio": template.HTML(r.FormValue("bio"))}
+```
+
+**Correct**
+
+```go
+data := map[string]any{"Bio": r.FormValue("bio")}
+```
+
 ## resilience/idempotent-mutation
 
 Callers retry mutating requests after timeouts; without an idempotency key checked through go-idempotency a retry can apply the mutation twice.
@@ -17270,6 +17398,71 @@ go func() { t.Fatal("failed") }()
 if err := <-result; err != nil { t.Fatal(err) }
 ```
 
+## text-template-response
+
+detects text/template output written to an HTTP response
+
+text/template never escapes its output. Rendering it into an http.ResponseWriter serves every value
+exactly as written, and without a Content-Type the server sniffs HTML from the output, so a value
+containing markup or script becomes part of the page: cross-site scripting. html/template has the
+same API and escapes each value for its context; use it for anything a browser renders.
+text/template remains right for plain text, email bodies, and code generation that are not served as
+HTML.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Execute and ExecuteTemplate of text/template's *Template whose writer argument has the static
+  type http.ResponseWriter are reported; a response written through a wrapper, a buffer, or an
+  io.Writer variable is not.
+- A call is not reported when the last Content-Type the function sets on the same writer variable
+  before it, through Header().Set or Add, a local assigned once from Header(), or an index
+  assignment on the header, is a constant plain type: text/plain, text/csv, application/json,
+  application/octet-stream, or a shell script type. A Content-Type set after a WriteHeader or Write
+  on that writer has no effect and is ignored. Other types, including image/svg+xml, XML types, and
+  an empty value, are reported, since a browser can run script from them. Statements are read in
+  source order and branches are not followed; a Content-Type set through a helper or a non-constant
+  value is not seen.
+- Only function declarations and the function literals inside them are checked; a handler written as
+  a function literal in a package-level variable is not.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Render HTML with html/template
+
+**Incorrect**
+
+```go
+page := texttemplate.Must(texttemplate.New("page").Parse(source))
+page.Execute(w, data)
+```
+
+**Correct**
+
+```go
+page := template.Must(template.New("page").Parse(source)) // html/template
+page.Execute(w, data)
+```
+
 ## time-duration-unit
 
 detects nonzero bare integer durations passed to waiting APIs
@@ -19204,6 +19397,61 @@ net.Dial("tcp", fmt.Sprintf("%s:%d", host, port))
 
 ```go
 net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+```
+
+## unsafe-template-conversion
+
+detects non-constant values converted to html/template's trusted content types
+
+html/template escapes every value for the context it is written into, except values of its HTML,
+HTMLAttr, JS, JSStr, CSS, URL, and Srcset types, which it inserts unchanged because the program
+vouches for them. Converting a string to one of these types switches the escaping off for that
+value, so any user-controlled part of it can inject script: cross-site scripting. Keep the value a
+plain string so the template escapes it, or build the trusted fragment only from constants and
+values escaped with template.HTMLEscapeString or its relatives.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Conversions to the html/template types HTML, HTMLAttr, JS, JSStr, CSS, URL, and Srcset whose
+  operand is not a constant are reported, whatever the operand's source; a value already escaped,
+  such as the result of template.HTMLEscapeString or a sanitizer, is still reported and needs a
+  suppression. request-template-conversion is the default-reachable form for request input.
+- A conversion whose operand already has the target type is not reported.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Let the template escape the value
+
+**Incorrect**
+
+```go
+data := map[string]any{"Bio": template.HTML(user.Bio)}
+```
+
+**Correct**
+
+```go
+data := map[string]any{"Bio": user.Bio}
 ```
 
 ## unsupported-marshal

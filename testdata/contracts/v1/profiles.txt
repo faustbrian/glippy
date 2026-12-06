@@ -242,6 +242,7 @@ rule duplicate-build-constraint: warn (profile strict)
 rule duplicate-condition: warn (profile strict)
 rule duplicate-cutset-character: warn (profile strict)
 rule duration-unit-suffix: warn (profile strict)
+rule dynamic-regexp: warn (profile strict)
 rule elaborate-sleep: warn (profile strict)
 rule empty-critical-section: warn (profile strict)
 rule empty-spin-loop: warn (profile strict)
@@ -370,6 +371,7 @@ rule redundant-range-guard: warn (profile strict)
 rule redundant-type-assertion: warn (profile strict)
 rule regexp-compile-in-loop: warn (profile strict)
 rule request-context-in-goroutine: warn (profile strict)
+rule request-template-conversion: warn (profile strict)
 rule resource-not-closed: warn (profile strict)
 rule retried-request-body-reused: warn (profile strict)
 rule self-assignment: warn (profile strict)
@@ -395,6 +397,7 @@ rule swapped-seek-arguments: warn (profile strict)
 rule sync-pool-non-pointer: warn (profile strict)
 rule tautological-comparison: warn (profile strict)
 rule testing-goroutine-call: warn (profile strict)
+rule text-template-response: warn (profile strict)
 rule time-duration-unit: warn (profile strict)
 rule time-layout: warn (profile strict)
 rule timer-channel-len: warn (profile strict)
@@ -435,8 +438,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/217
-type errors: enabled rules eligible=5/217
+generated files: readable; writes refused; enabled rules eligible=0/220
+type errors: enabled rules eligible=5/220
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -498,6 +501,7 @@ rule duplicate-condition: warn (profile pedantic)
 rule duplicate-cutset-character: warn (profile pedantic)
 rule duplicated-sentinel-error: warn (profile pedantic)
 rule duration-unit-suffix: warn (profile pedantic)
+rule dynamic-regexp: warn (profile pedantic)
 rule elaborate-sleep: warn (profile pedantic)
 rule embedded-mutex: warn (profile pedantic)
 rule empty-branch: warn (profile pedantic)
@@ -641,6 +645,7 @@ rule redundant-type-assertion: warn (profile pedantic)
 rule redundant-type-declaration: warn (profile pedantic)
 rule regexp-compile-in-loop: warn (profile pedantic)
 rule request-context-in-goroutine: warn (profile pedantic)
+rule request-template-conversion: warn (profile pedantic)
 rule resource-not-closed: warn (profile pedantic)
 rule retried-request-body-reused: warn (profile pedantic)
 rule self-assignment: warn (profile pedantic)
@@ -671,6 +676,7 @@ rule tautological-comparison: warn (profile pedantic)
 rule test-context-not-t-context: warn (profile pedantic)
 rule test-failure-omits-value: warn (profile pedantic)
 rule testing-goroutine-call: warn (profile pedantic)
+rule text-template-response: warn (profile pedantic)
 rule time-duration-unit: warn (profile pedantic)
 rule time-layout: warn (profile pedantic)
 rule time-since: warn (profile pedantic)
@@ -716,8 +722,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/245
-type errors: enabled rules eligible=5/245
+generated files: readable; writes refused; enabled rules eligible=0/248
+type errors: enabled rules eligible=5/248
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

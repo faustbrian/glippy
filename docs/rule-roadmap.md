@@ -627,6 +627,10 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6609 | weak-hash | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-hmac | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-signature-hash | suspicious | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | unsafe-template-conversion | restriction | admitted, see [record](research/unsafe-template-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | request-template-conversion | suspicious | admitted, see [record](research/unsafe-template-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | text-template-response | suspicious | admitted, see [record](research/unsafe-template-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | dynamic-regexp | suspicious | admitted, see [record](research/dynamic-regexp-rule-admission-2026-12-05.md) |
 | DEVELOP-6617 | request-context-in-goroutine | suspicious | admitted, see [record](research/request-context-in-goroutine-rule-admission-2026-12-05.md) |
 | DEVELOP-6617 | retried-request-body-reused | suspicious | admitted, see [record](research/retried-request-body-reused-rule-admission-2026-12-05.md) |
 | DEVELOP-6617 | debug-endpoint-import | restriction | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
