@@ -10,8 +10,6 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
-const pgxpoolPackagePath = "github.com/jackc/pgx/v5/pgxpool"
-
 type pgxRowsNotClosedRule struct{}
 
 type pgxConnNotReleasedRule struct{}
