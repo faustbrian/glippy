@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"golang.org/x/tools/go/cfg"
-	"golang.org/x/tools/go/types/typeutil"
 
 	"github.com/faustbrian/glippy/internal/sqlscan"
 )
@@ -235,12 +234,10 @@ func iterationReceiverHandedOff(
 						directObject(info, result) == receiver
 				}
 			case *ast.CallExpr:
-				if formattingCall(info, current) {
-					return true
-				}
-				for _, argument := range current.Args {
+				for index, argument := range current.Args {
 					handedOff = handedOff ||
-						directObject(info, argument) == receiver
+						directObject(info, argument) == receiver &&
+							!FormattingBorrow(info, current, index)
 				}
 			}
 			return !handedOff
@@ -248,15 +245,6 @@ func iterationReceiverHandedOff(
 	)
 	return handedOff
 }
-
-// formattingCall reports whether call is a function or method of fmt, log
-// or log/slog, which only format their arguments and never take ownership.
-func formattingCall(info *types.Info, call *ast.CallExpr) bool {
-	callee := typeutil.Callee(info, call)
-	return callee != nil && callee.Pkg() != nil && formattingPackages[callee.Pkg().Path()]
-}
-
-var formattingPackages = map[string]bool{"fmt": true, "log": true, "log/slog": true}
 
 // nodeClosesIterationObject reports whether node calls Close directly on
 // the receiver. A deferred Close runs only at return, after any error
