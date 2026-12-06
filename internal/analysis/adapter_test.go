@@ -4628,6 +4628,71 @@ func TestAdaptAnalyzerRejectsDirectoryReadsWithFacts(t *testing.T) {
 	}
 }
 
+func TestAdaptAnalyzerRejectsDirectoryReadsFromPrerequisites(t *testing.T) {
+	t.Parallel()
+
+	prerequisite := &goanalysis.Analyzer{
+		Name: "readingprerequisite",
+		Doc: "lists directories for a later step",
+		ResultType: reflect.TypeFor[*readingResult](),
+		Run: func(*goanalysis.Pass) (any, error) {
+			return &readingResult{}, nil
+		},
+	}
+	analyzer := &goanalysis.Analyzer{
+		Name: "readingfinal",
+		Doc: "uses a prerequisite's directory listing",
+		Requires: []*goanalysis.Analyzer{prerequisite},
+		Run: func(*goanalysis.Pass) (any, error) {
+			return nil, nil
+		},
+	}
+	options := adapterOptions("reading-prerequisite")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	_, err := analysis.AdaptAnalyzer(analyzer, options)
+	if err == nil ||
+		!strings.Contains(
+			err.Error(),
+			`prerequisite "readingprerequisite" reports directory reads`,
+		) {
+		t.Fatalf("AdaptAnalyzer() error = %v", err)
+	}
+}
+
+func TestAdaptAnalyzerRejectsDirectoryReadsWithPrerequisiteFacts(t *testing.T) {
+	t.Parallel()
+
+	prerequisite := &goanalysis.Analyzer{
+		Name: "factprerequisite",
+		Doc: "exports facts for a later step",
+		Run: func(*goanalysis.Pass) (any, error) {
+			return nil, nil
+		},
+		FactTypes: []goanalysis.Fact{new(adapterFact)},
+	}
+	analyzer := &goanalysis.Analyzer{
+		Name: "readingafterfacts",
+		Doc: "lists directories after a fact-bearing step",
+		Requires: []*goanalysis.Analyzer{prerequisite},
+		ResultType: reflect.TypeFor[*readingResult](),
+		Run: func(*goanalysis.Pass) (any, error) {
+			return &readingResult{}, nil
+		},
+	}
+	options := adapterOptions("reading-after-facts")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	_, err := analysis.AdaptAnalyzer(analyzer, options)
+	if err == nil ||
+		!strings.Contains(
+			err.Error(),
+			"directory reads are not available to analyzers with facts",
+		) {
+		t.Fatalf("AdaptAnalyzer() error = %v", err)
+	}
+}
+
 func TestAdaptAnalyzerRejectsCompiledSyntaxOutsidePolicyRules(t *testing.T) {
 	t.Parallel()
 

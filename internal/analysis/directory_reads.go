@@ -16,6 +16,12 @@ import (
 // analyzer itself defines and can recompute; a caller that keeps a result
 // across file system changes revalidates it with that analyzer's own
 // listing. [PackageResult.DirectoryReads] collects them by rule.
+//
+// Only the adapted analyzer itself may return this result; a prerequisite
+// that does is refused at adaptation. An analyzer with facts in any step may
+// not return it either, because only fact-bearing analyzers use the
+// persistent package cache, which neither stores nor revalidates directory
+// reads.
 type DirectoryReadsResult interface {
 	DirectoryReads() map[string]cache.Digest
 }
