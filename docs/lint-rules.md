@@ -52,6 +52,8 @@ the documented compatibility policy.
 - [database-call-without-context-variant](#database-call-without-context-variant)
 - [database-pool-cap-unset](#database-pool-cap-unset)
 - [date-format-in-server-zone](#date-format-in-server-zone)
+- [debug-endpoint-exposed](#debug-endpoint-exposed)
+- [debug-endpoint-import](#debug-endpoint-import)
 - [decompressed-request-body-without-limit](#decompressed-request-body-without-limit)
 - [decompression-without-limit](#decompression-without-limit)
 - [default-case-position](#default-case-position)
@@ -219,6 +221,8 @@ the documented compatibility policy.
 - [path-traversal](#path-traversal)
 - [path-traversal-flow](#path-traversal-flow)
 - [permissive-file-mode](#permissive-file-mode)
+- [pgx-conn-not-released](#pgx-conn-not-released)
+- [pgx-rows-not-closed](#pgx-rows-not-closed)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
 - [pooled-value-escape](#pooled-value-escape)
@@ -244,9 +248,11 @@ the documented compatibility policy.
 - [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
+- [request-context-in-goroutine](#request-context-in-goroutine)
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
+- [retried-request-body-reused](#retried-request-body-reused)
 - [safety/no-mutable-global](#safetyno-mutable-global)
 - [security/no-unsafe](#securityno-unsafe)
 - [security/sensitive-sink](#securitysensitive-sink)
@@ -2866,6 +2872,128 @@ period := time.Now().Format("2006-01")
 
 ```go
 period := time.Now().In(helsinki).Format("2006-01")
+```
+
+## debug-endpoint-exposed
+
+detects packages that import net/http/pprof or expvar and serve the default mux on a reachable address
+
+Importing net/http/pprof or expvar registers debug handlers on http.DefaultServeMux. When the same
+package serves that mux, with a nil handler or http.DefaultServeMux, on an address that is not a
+loopback address, anyone who can reach the port can read CPU and heap profiles, goroutine stacks,
+command lines, and memory statistics, and can make the process spend CPU on profiling. Serve the
+default mux only on localhost, as the net/http/pprof documentation shows, or register the debug
+handlers on a separate mux behind authentication.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- http.ListenAndServe, ListenAndServeTLS, Serve, and ServeTLS with a nil handler or
+  http.DefaultServeMux, and an http.Server literal whose Handler is nil or http.DefaultServeMux, or
+  omitted and not set later in the file through the variable or field chain holding the literal, are
+  checked; a server whose only serving calls are Serve or ServeTLS on a loopback listener is not
+  reported, since its Addr is unused,, in a package that imports net/http/pprof or expvar in any
+  file.
+- An address counts as loopback when its host is localhost or a loopback IP and is a constant: a
+  constant address, a concatenation whose leading constant operands spell such a host and a colon,
+  as in "localhost:"+port or debugHost+":"+port, fmt.Sprintf with a constant format starting so,
+  net.JoinHostPort with such a constant host or a local assigned it once, or a local assigned
+  exactly once from one of these. An empty host such as :6060 listens on every interface and is
+  reported, and so is a host read at run time. Serve and ServeTLS count as loopback only for a
+  listener assigned exactly once from net.Listen with such an address; any other listener is
+  reported.
+- The default mux served from another package than the one that imports the debug package is not
+  seen.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Serve the default mux only on localhost
+
+**Incorrect**
+
+```go
+import _ "net/http/pprof"
+
+go http.ListenAndServe(":6060", nil)
+```
+
+**Correct**
+
+```go
+import _ "net/http/pprof"
+
+go http.ListenAndServe("localhost:6060", nil)
+```
+
+## debug-endpoint-import
+
+detects imports of net/http/pprof and expvar, which register debug endpoints on the default mux
+
+Importing net/http/pprof registers /debug/pprof/ handlers on http.DefaultServeMux, and importing
+expvar registers /debug/vars, in the packages' init functions. Any server that serves the default
+mux then exposes CPU and heap profiles, goroutine stacks, command lines, and memory statistics. This
+restriction rule reports every import so that a codebase can keep the debug handlers in one reviewed
+package; the suspicious rule debug-endpoint-exposed reports the case where the same package serves
+the default mux on a reachable address. gosec reports the pprof import as G108.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Every import of net/http/pprof or expvar in a non-test file is reported, blank or named, because
+  the registration happens in init whether or not the program uses the default mux.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Keep profiling off the default mux
+
+**Incorrect**
+
+```go
+import _ "net/http/pprof"
+```
+
+**Correct**
+
+```go
+// Serve runtime/pprof data from a separate, localhost-only listener.
 ```
 
 ## decompressed-request-body-without-limit
@@ -9058,10 +9186,10 @@ rollback-method deferred immediately, either right after the call or after one e
 err) guard whose last statement is return, break, continue, or goto. Returning the transaction at
 once transfers ownership to the caller.
 
-golangci-lint sqlclosecheck remains authoritative for rows, statements, named statements, and pgx
-query results. Glippy's sql-transaction-not-completed proves pgx and database/sql completion on
-every path; this rule owns the configured immediate-defer contract, so enabling both can report one
-missing rollback twice.
+golangci-lint sqlclosecheck remains authoritative for database/sql rows, statements, and named
+statements; Glippy's pgx-rows-not-closed covers pgx query results. Glippy's
+sql-transaction-not-completed proves pgx and database/sql completion on every path; this rule owns
+the configured immediate-defer contract, so enabling both can report one missing rollback twice.
 
 Configured by [lint.policy] `transactions`. Owner: platform-runtime.
 
@@ -12831,6 +12959,163 @@ err := os.WriteFile(path, data, 0o644)
 err := os.WriteFile(path, data, 0o600)
 ```
 
+## pgx-conn-not-released
+
+detects acquired pgxpool connections left unreleased
+
+pgxpool.Pool.Acquire checks a connection out of the pool exclusively for the caller. The connection
+returns to the pool only when Conn.Release runs, so a path that returns without releasing it shrinks
+the pool for the life of the process and eventually makes every Acquire wait. This rule follows the
+*pgxpool.Conn returned by a pgxpool Acquire method, including a promoted one, or by a same-package
+function that only passes such a result on, through the shared control-flow graph and reports when a
+normally returning path reaches neither Release nor Hijack nor an ownership hand-off. A deferred
+Release covers every path, and returning the connection or its Release method value hands it to the
+caller.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Candidates are identifier-backed local assignments or one-spec initialized local var declarations
+  of a method named Acquire declared on pgxpool.Pool, including promoted methods, or of a
+  same-package function whose every return passes on such a result or nil, that uses the acquired
+  connection for nothing but returning it, and that returns no function; getters, wrappers in other
+  packages, AcquireFunc and AcquireAllIdle are not candidates.
+- Helper summaries record Release with the signature func() and Hijack with the signature func()
+  *pgx.Conn as a release when the method is declared by pgxpool or on an interface; the effect is a
+  separate kind that only this rule accepts. On a value whose type also has Close, Release is
+  recorded without ending the summary, so a later Close still counts.
+- A statically resolved helper in a selected local-source module that provably borrows the
+  connection leaves the obligation open; helpers outside those modules, dynamic calls, and function
+  literals that capture the connection transfer ownership conservatively.
+- Generated files and packages with type errors are excluded.
+
+### Example: Release an acquired connection
+
+**Incorrect**
+
+```go
+conn, err := pool.Acquire(ctx)
+if err != nil { return err }
+_, err = conn.Exec(ctx, query)
+return err
+```
+
+**Correct**
+
+```go
+conn, err := pool.Acquire(ctx)
+if err != nil { return err }
+defer conn.Release()
+_, err = conn.Exec(ctx, query)
+return err
+```
+
+## pgx-rows-not-closed
+
+detects pgx rows left open on a returning path
+
+pgx v5 Rows hold their connection until they are closed. pgx closes rows itself when Next returns
+false and when Scan or Values fails; otherwise a pool connection returns only when Close runs. A
+path that returns while the rows are still open, for example a validation error inside the loop
+after a successful Scan, keeps the connection checked out and eventually exhausts the pool. This
+rule follows locally acquired pgx.Rows through the shared control-flow graph and reports when a
+normally returning path reaches neither Close, nor a point at which pgx has closed the rows, nor an
+ownership hand-off. A deferred Close covers every path, and passing the rows to pgx.CollectRows,
+pgx.ForEachRow or another helper outside the selected modules transfers ownership.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Candidates are identifier-backed local assignments or one-spec initialized local var declarations
+  whose call result has the exact type pgx.Rows; rows received as parameters, stored in fields, or
+  held in containers are not tracked.
+- A false Next result, from a direct rows.Next() call or a variable declared from one and never
+  reassigned, discharges the obligation, as does a non-nil error assigned from rows.Scan or
+  rows.Values in the statement directly before the condition and a non-nil acquisition error that
+  has not been reassigned since the query; conditions combined with &&, || and ! are followed. A
+  stored Next result no longer counts once the rows variable is assigned again.
+- Only err != nil and err == nil comparisons prove that the acquisition failed; guards such as
+  errors.As(err, &target), errors.Is(err, target) or a switch on err are not recognized, so rows
+  checked only through them before the nil check are reported.
+- Passing the rows together with the unchanged acquisition error to one call hands them off when the
+  callee's summary is unknown or closes or transfers the rows on some path; a known summary that
+  never closes them leaves the obligation open.
+- A break out of a Next loop leaves the rows open and reports here; unchecked-rows-error reports the
+  same shape when an Err check precedes Close on rows of a RETURNING query.
+- A statically resolved helper in a selected local-source module that calls Next on its pgx.Rows
+  parameter takes ownership, because pgx closes the rows once Next returns false; one that provably
+  borrows the rows without iterating them leaves the obligation open; helpers outside those modules,
+  dynamic calls, and function literals that capture the rows transfer ownership conservatively.
+- A helper that calls Next on its pgx.Rows parameter is treated as the owner even when it reads only
+  some rows, for example one Next check followed by Scan and a return, or a return inside the Next
+  loop; the leak is then in the helper and its caller is not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Close rows before an early return
+
+**Incorrect**
+
+```go
+rows, err := pool.Query(ctx, query)
+if err != nil { return err }
+for rows.Next() {
+	if err := rows.Scan(&id); err != nil { return err }
+	if id < 0 { return errNegative }
+}
+return rows.Err()
+```
+
+**Correct**
+
+```go
+rows, err := pool.Query(ctx, query)
+if err != nil { return err }
+defer rows.Close()
+for rows.Next() {
+	if err := rows.Scan(&id); err != nil { return err }
+	if id < 0 { return errNegative }
+}
+return rows.Err()
+```
+
 ## pointer-to-reference-type
 
 detects parameters that point to an interface, map, channel, or function but only read through the pointer
@@ -14326,6 +14611,71 @@ pattern := regexp.MustCompile(`^[a-z]+$`)
 for _, value := range values { pattern.MatchString(value) }
 ```
 
+## request-context-in-goroutine
+
+detects goroutines that use a request's context after the handler may have returned
+
+The context of an incoming *http.Request is canceled when the handler returns. A goroutine that the
+handler starts and does not wait for, and that uses r.Context() or a context derived from it, is
+canceled partway through its work as soon as the response is written, usually without any error
+being reported. Detach the work with context.WithoutCancel(r.Context()), which keeps the request's
+values but not its cancellation, and give it its own deadline, or wait for the goroutine before
+returning.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A handler is a function declaration or literal whose signature takes both an http.ResponseWriter
+  and a *http.Request; RoundTrip and client wrappers that take only a request are not handlers.
+  Package-level handler literals are not checked.
+- A context counts as the request's when it is r.Context() or a local variable whose every
+  assignment derives from it through context.WithCancel, WithCancelCause, WithDeadline,
+  WithDeadlineCause, WithTimeout, WithTimeoutCause, or WithValue; context.WithoutCancel ends the
+  chain.
+- Among the go call's arguments only context.Context values count, so go work(r) is not reported;
+  inside a function literal, reading a value with ctx.Value is not reported. A helper that starts
+  its own goroutine with the request's context is not followed.
+- The handler counts as waiting when, after the go statement, the function that contains it calls a
+  Wait method, receives from a channel, ranges over a channel, or runs a select, or when anywhere in
+  that function a defer calls Wait or runs a literal that waits. Waits inside helper functions are
+  not followed, and whether a wait covers this goroutine is not checked.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Detach background work from the request
+
+**Incorrect**
+
+```go
+go audit.Record(r.Context(), event)
+```
+
+**Correct**
+
+```go
+ctx := context.WithoutCancel(r.Context())
+go audit.Record(ctx, event)
+```
+
 ## resilience/idempotent-mutation
 
 Callers retry mutating requests after timeouts; without an idempotency key checked through go-idempotency a retry can apply the mutation twice.
@@ -14581,6 +14931,77 @@ file, err := os.Open(path)
 if err != nil { return err }
 _, err = file.Read(buffer)
 file.Close()
+```
+
+## retried-request-body-reused
+
+detects requests with a body sent again in a loop without resetting the body
+
+Sending an *http.Request reads its Body to the end and closes it. When the same request value is
+sent again, as in a retry loop, the second send reads the already-drained body: the server receives
+an empty or truncated body, or the send fails. This holds for every body type, bytes and strings
+readers included: Client.Do calls GetBody only to follow redirects, never for a new Do. Build the
+request inside the loop, or reset the body before each send with request.Body, err =
+request.GetBody().
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only (*http.Client).Do and RoundTrip of http.RoundTripper or *http.Transport called inside a for
+  or range loop are checked, for a local request variable. A request derived with WithContext or
+  Clone, assigned or passed inline, counts as the request it came from; both copies share its Body.
+- The request must be created by http.NewRequest or http.NewRequestWithContext with a body other
+  than nil or http.NoBody; a request built by a helper or passed as a parameter is not followed.
+- Each enclosing loop is checked from the innermost outwards, and a send is reported when one of
+  them neither creates the request nor resets its body. A loop resets the body when, anywhere inside
+  it, before or after the send, it rebuilds the sent request, or a request it derives from inside
+  that loop, or assigns its Body, from a body built inside the loop: a GetBody call, or a call such
+  as bytes.NewReader(payload) none of whose arguments is a reader from outside the loop. Rebuilding
+  the request around a reader created outside the loop is reported, since that reader is drained
+  after the first send, unless the loop rewinds that reader with Seek and it has no Close method, so
+  the transport does not close it.
+- Whether the loop actually repeats the send, for example because it returns after the first
+  success, is not checked.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Build the request on every attempt
+
+**Incorrect**
+
+```go
+request, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(payload))
+for attempt := 0; attempt < 3; attempt++ {
+	response, err = client.Do(request)
+}
+```
+
+**Correct**
+
+```go
+for attempt := 0; attempt < 3; attempt++ {
+	request, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(payload))
+	response, err = client.Do(request)
+}
 ```
 
 ## safety/no-mutable-global

@@ -51,6 +51,8 @@ rule nil-map-write: warn (profile default)
 rule non-slice-sort: warn (profile default)
 rule overlapping-encoder-slices: warn (profile default)
 rule oversized-shift: warn (profile default)
+rule pgx-conn-not-released: warn (profile default)
+rule pgx-rows-not-closed: warn (profile default)
 rule printf-arguments: warn (profile default)
 rule self-assignment: warn (profile default)
 rule sql-transaction-not-completed: warn (profile default)
@@ -72,8 +74,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/61
-type errors: enabled rules eligible=5/61
+generated files: readable; writes refused; enabled rules eligible=0/63
+type errors: enabled rules eligible=5/63
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -147,6 +149,8 @@ rule non-slice-sort: warn (profile recommended)
 rule overlapping-encoder-slices: warn (profile recommended)
 rule oversized-shift: warn (profile recommended)
 rule overwritten-error: warn (profile recommended)
+rule pgx-conn-not-released: warn (profile recommended)
+rule pgx-rows-not-closed: warn (profile recommended)
 rule printf-arguments: warn (profile recommended)
 rule self-assignment: warn (profile recommended)
 rule shadowed-error: warn (profile recommended)
@@ -176,8 +180,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/80
-type errors: enabled rules eligible=5/80
+generated files: readable; writes refused; enabled rules eligible=0/82
+type errors: enabled rules eligible=5/82
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -219,6 +223,7 @@ rule copied-lock: warn (profile strict)
 rule copy-into-empty-slice: warn (profile strict)
 rule dangerous-remove-all: warn (profile strict)
 rule database-call-without-context: warn (profile strict)
+rule debug-endpoint-exposed: warn (profile strict)
 rule decompressed-request-body-without-limit: warn (profile strict)
 rule default-case-position: warn (profile strict)
 rule defer-before-error-check: warn (profile strict)
@@ -341,6 +346,8 @@ rule overwritten-error: warn (profile strict)
 rule overwritten-parameter: warn (profile strict)
 rule partially-typed-const-group: warn (profile strict)
 rule path-traversal: warn (profile strict)
+rule pgx-conn-not-released: warn (profile strict)
+rule pgx-rows-not-closed: warn (profile strict)
 rule pointless-integer-rounding: warn (profile strict)
 rule pooled-value-escape: warn (profile strict)
 rule print-of-sprintf: warn (profile strict)
@@ -359,7 +366,9 @@ rule redundant-map-access-guard: warn (profile strict)
 rule redundant-range-guard: warn (profile strict)
 rule redundant-type-assertion: warn (profile strict)
 rule regexp-compile-in-loop: warn (profile strict)
+rule request-context-in-goroutine: warn (profile strict)
 rule resource-not-closed: warn (profile strict)
+rule retried-request-body-reused: warn (profile strict)
 rule self-assignment: warn (profile strict)
 rule shadowed-error: warn (profile strict)
 rule shared-append-base: warn (profile strict)
@@ -423,8 +432,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/211
-type errors: enabled rules eligible=5/211
+generated files: readable; writes refused; enabled rules eligible=0/216
+type errors: enabled rules eligible=5/216
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -468,6 +477,7 @@ rule copied-lock: warn (profile pedantic)
 rule copy-into-empty-slice: warn (profile pedantic)
 rule dangerous-remove-all: warn (profile pedantic)
 rule database-call-without-context: warn (profile pedantic)
+rule debug-endpoint-exposed: warn (profile pedantic)
 rule decompressed-request-body-without-limit: warn (profile pedantic)
 rule default-case-position: warn (profile pedantic)
 rule defer-before-error-check: warn (profile pedantic)
@@ -601,6 +611,8 @@ rule overwritten-error: warn (profile pedantic)
 rule overwritten-parameter: warn (profile pedantic)
 rule partially-typed-const-group: warn (profile pedantic)
 rule path-traversal: warn (profile pedantic)
+rule pgx-conn-not-released: warn (profile pedantic)
+rule pgx-rows-not-closed: warn (profile pedantic)
 rule pointer-to-reference-type: warn (profile pedantic)
 rule pointless-integer-rounding: warn (profile pedantic)
 rule pooled-value-escape: warn (profile pedantic)
@@ -624,7 +636,9 @@ rule redundant-range-guard: warn (profile pedantic)
 rule redundant-type-assertion: warn (profile pedantic)
 rule redundant-type-declaration: warn (profile pedantic)
 rule regexp-compile-in-loop: warn (profile pedantic)
+rule request-context-in-goroutine: warn (profile pedantic)
 rule resource-not-closed: warn (profile pedantic)
+rule retried-request-body-reused: warn (profile pedantic)
 rule self-assignment: warn (profile pedantic)
 rule shadowed-error: warn (profile pedantic)
 rule shadowed-predeclared: warn (profile pedantic)
@@ -698,8 +712,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/239
-type errors: enabled rules eligible=5/239
+generated files: readable; writes refused; enabled rules eligible=0/244
+type errors: enabled rules eligible=5/244
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
