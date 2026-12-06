@@ -117,6 +117,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewParseWithoutLocationRule(),
 		rules.NewDateFormatInServerZoneRule(),
 		rules.NewAddDateMonthOverflowRule(),
+		rules.NewTimeEqualityRule(),
+		rules.NewTimeKeyOrStructEqualityRule(),
 		rules.NewInvalidTemplateRule(),
 		rules.NewInvalidTimeParseLayoutRule(),
 		rules.NewExecCommandShellStringRule(),

@@ -601,6 +601,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6614 | `parse-without-location` | restriction | admitted, see [record](research/parse-without-location-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `date-format-in-server-zone` | restriction | admitted, see [record](research/date-format-in-server-zone-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `add-date-month-overflow` | restriction | admitted, see [record](research/add-date-month-overflow-rule-admission-2026-12-05.md) |
+| DEVELOP-6604 | `time-equality` | restriction | admitted, see [record](research/time-equality-rule-admission-2026-12-05.md) |
+| DEVELOP-6614 | `time-key-or-struct-equality` | restriction | admitted, see [record](research/time-key-or-struct-equality-rule-admission-2026-12-05.md) |
 | DEVELOP-6601 | `grow-only-package-state` | restriction | admitted, see [record](research/grow-only-package-state-rule-admission-2026-12-05.md) |
 | DEVELOP-6601 | `unbounded-body-read` | restriction | admitted, see [record](research/unbounded-body-read-rule-admission-2026-12-05.md) |
 | DEVELOP-6601 | `decompression-without-limit` | restriction | admitted, see [record](research/decompression-without-limit-rule-admission-2026-12-05.md) |

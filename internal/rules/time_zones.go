@@ -312,14 +312,6 @@ func isTimeTimeMethod(method *types.Func) bool {
 	return receiver != nil && isTimeTime(receiver.Type())
 }
 
-func isTimeTime(type_ types.Type) bool {
-	named, _ := types.Unalias(type_).(*types.Named)
-	return named != nil &&
-		named.Obj().Pkg() != nil &&
-		named.Obj().Pkg().Path() == "time" &&
-		named.Obj().Name() == "Time"
-}
-
 // localAssignments maps each variable declared in a function of file to the
 // values assigned to it there; a nil value marks an assignment whose value
 // cannot be read, such as a multi-value call or a range variable.
