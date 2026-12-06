@@ -232,6 +232,7 @@ func retryLoops(info *types.Info, body *ast.BlockStmt) []retryLoop {
 // continues it on failure.
 func retryLoopShape(info *types.Info, loop *ast.ForStmt, label *ast.Ident) (retryLoop, bool) {
 	statements := loop.Body.List
+	varying := loopVaryingLocals(info, loop)
 	for index, statement := range statements {
 		condition, isIf := statement.(*ast.IfStmt)
 		if !isIf {
@@ -243,7 +244,10 @@ func retryLoopShape(info *types.Info, loop *ast.ForStmt, label *ast.Ident) (retr
 				continue
 			}
 			call := attemptCall(info, condition, statements[:index], failed)
-			if call == nil {
+			if call == nil || readsVarying(info, call, varying) {
+				// A call whose arguments or receiver change from one
+				// iteration to the next searches, such as for a parent
+				// directory or the next candidate, rather than retries.
 				continue
 			}
 			retry := retryLoop{loop: loop, label: label, call: call, failed: failed}
@@ -279,6 +283,94 @@ func retryLoopShape(info *types.Info, loop *ast.ForStmt, label *ast.Ident) (retr
 		}
 	}
 	return retryLoop{}, false
+}
+
+// loopVaryingLocals returns the locals whose values can differ between
+// iterations of the loop: those declared outside the loop body and assigned
+// in it or in its post statement, and those declared in the body from a
+// value that reads one of them.
+func loopVaryingLocals(info *types.Info, loop *ast.ForStmt) map[types.Object]bool {
+	values := make(map[types.Object][]ast.Expr)
+	varying := make(map[types.Object]bool)
+	record := func(target ast.Expr, value ast.Expr) {
+		identifier, _ := ast.Unparen(target).(*ast.Ident)
+		object := info.ObjectOf(identifier)
+		if identifier == nil || object == nil {
+			return
+		}
+		if object.Pos() < loop.Body.Pos() || object.Pos() >= loop.Body.End() {
+			varying[object] = true
+			return
+		}
+		values[object] = append(values[object], value)
+	}
+	for _, node := range []ast.Node{loop.Body, loop.Post} {
+		if node == nil {
+			continue
+		}
+		ast.Inspect(
+			node,
+			func(node ast.Node) bool {
+				switch statement := node.(type) {
+				case *ast.FuncLit:
+					return false
+				case *ast.AssignStmt:
+					for index, target := range statement.Lhs {
+						var value ast.Expr = statement.Rhs[0]
+						if len(statement.Lhs) == len(statement.Rhs) {
+							value = statement.Rhs[index]
+						}
+						record(target, value)
+					}
+				case *ast.ValueSpec:
+					for index, name := range statement.Names {
+						if len(statement.Values) == len(statement.Names) {
+							record(name, statement.Values[index])
+						} else if len(statement.Values) == 1 {
+							record(name, statement.Values[0])
+						}
+					}
+				case *ast.IncDecStmt:
+					record(statement.X, statement.X)
+				case *ast.RangeStmt:
+					record(statement.Key, statement.X)
+					record(statement.Value, statement.X)
+				}
+				return true
+			},
+		)
+	}
+	for changed := true; changed; {
+		changed = false
+		for object, assigned := range values {
+			if varying[object] {
+				continue
+			}
+			for _, value := range assigned {
+				if readsVarying(info, value, varying) {
+					varying[object] = true
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	return varying
+}
+
+// readsVarying reports whether an expression reads one of the objects.
+func readsVarying(info *types.Info, expression ast.Expr, varying map[types.Object]bool) bool {
+	found := false
+	ast.Inspect(
+		expression,
+		func(node ast.Node) bool {
+			if identifier, isIdentifier := node.(*ast.Ident); isIdentifier {
+				found = found || varying[info.Uses[identifier]]
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 // testedError returns the error local that a condition, or one of its &&
@@ -360,7 +452,7 @@ func assignedCall(info *types.Info, statement ast.Stmt, object types.Object) *as
 		return nil
 	}
 	for index, target := range targets {
-		if target == nil || info.ObjectOf(target) != object {
+		if target == nil || info.ObjectOf(target) != object || len(values) == 0 {
 			continue
 		}
 		value := values[0]

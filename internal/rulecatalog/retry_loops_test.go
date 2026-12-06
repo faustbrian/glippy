@@ -239,6 +239,23 @@ retry:
 		return
 	}
 }
+
+func fresh(ctx context.Context, base string, items []int) {
+	for {
+		request := base + "/x"
+		var first, second = 1, 2
+		var number, failure = fetch()
+		_, _, _, _ = first, second, number, failure
+		for index := range items {
+			_ = index
+		}
+		count := 0
+		count++
+		if err := call(ctx, request); err == nil {
+			return
+		}
+	}
+}
 `
 	result := runRetryLoopRule(t, "unbounded-retry", input)
 	assertRuleRanges(
@@ -247,7 +264,16 @@ retry:
 		result,
 		"unbounded-retry",
 		"unbounded-retry",
-		[]string{"call()", "fetch()", "fetch()", "call()", "call()", "fetch()", "call()"},
+		[]string{
+			"call()",
+			"fetch()",
+			"fetch()",
+			"call()",
+			"call()",
+			"fetch()",
+			"call()",
+			"call(ctx, request)",
+		},
 	)
 	if result.Files[0].Diagnostics[0].Message !=
 		"call is retried until it succeeds, with no attempt limit and no cancellation check" {
@@ -403,6 +429,36 @@ func odd(done bool, pointer *int, ch chan int) {
 			return
 		}
 		if err == nil {
+		}
+	}
+}
+
+func declaredOnly() {
+	for {
+		var err error
+		if err != nil {
+			continue
+		}
+		return
+	}
+}
+
+func walk(path string) {
+	current := path
+	for {
+		_, err := os.Stat(current)
+		if err == nil {
+			return
+		}
+		current = current + "/.."
+	}
+}
+
+func derived() {
+	for attempt := 0; ; attempt++ {
+		name := attempt + 1
+		if err := call(name); err == nil {
+			return
 		}
 	}
 }
