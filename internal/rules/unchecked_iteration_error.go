@@ -371,8 +371,8 @@ func nodeAssignsObject(info *types.Info, node ast.Node, object types.Object) boo
 // callQueryHasReturning reports whether the constant query of call has a
 // RETURNING clause at any query level, read from the scanned statement so
 // comments, string literals and dollar-quoted bodies never match. The query
-// is the argument of a recognized database call, or otherwise the string
-// parameter directly before a final variadic parameter, as in a local
+// is the argument of a recognized database call, or otherwise the
+// string-typed parameter directly before a final variadic parameter, as in a local
 // query(ctx, sql, args...) helper.
 func callQueryHasReturning(info *types.Info, call *ast.CallExpr) bool {
 	text, ok := callQueryText(info, call)
@@ -392,8 +392,8 @@ func callQueryHasReturning(info *types.Info, call *ast.CallExpr) bool {
 }
 
 // callQueryText returns the constant query text of a recognized database
-// call, or of a call whose string parameter directly precedes a final
-// variadic parameter.
+// call, or of a call whose string-typed parameter directly precedes a
+// final variadic parameter.
 func callQueryText(info *types.Info, call *ast.CallExpr) (string, bool) {
 	if source, ok := callQuerySource(info, call); ok {
 		return source.Text, true
@@ -406,7 +406,7 @@ func callQueryText(info *types.Info, call *ast.CallExpr) (string, bool) {
 		return "", false
 	}
 	query := signature.Params().Len() - 2
-	if !types.Identical(signature.Params().At(query).Type(), types.Typ[types.String]) {
+	if !stringType(signature.Params().At(query).Type()) {
 		return "", false
 	}
 	return constantStringValue(info, call.Args[query])

@@ -343,6 +343,31 @@ func namedQueryType(ctx context.Context, s *store) ([]int, error) {
 	return ids, namedRows.Err()
 }
 
+func (s *store) queryByID(ctx context.Context, id int, args ...any) (pgx.Rows, error) {
+	return s.pool.Query(ctx, "SELECT id FROM t WHERE id = $1", append([]any{id}, args...)...)
+}
+
+func idQuery(ctx context.Context, s *store) ([]int, error) {
+	rows, err := s.queryByID(ctx, 1)
+	if err != nil { return nil, err }
+	defer rows.Close()
+	var ids []int
+	for rows.Next() { break }
+	return ids, rows.Err()
+}
+
+func deadRows(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	rows, err := pool.Query(ctx, "SELECT id FROM t")
+	if err != nil { return nil, err }
+	defer rows.Close()
+	var ids []int
+	for rows.Next() {
+		break
+		rows, err = pool.Query(ctx, "INSERT INTO t (v) VALUES (1) RETURNING id")
+	}
+	return ids, rows.Err()
+}
+
 func cteReturning(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
 	cteRows, err := pool.Query(ctx, "WITH d AS (DELETE FROM t RETURNING id) SELECT id FROM d")
 	if err != nil { return nil, err }
@@ -486,6 +511,7 @@ func unrelated(rows *lookalike) {
 			"insertedRows.Next()",
 			"branchRows.Next()",
 			"helperRows.Next()",
+			"namedRows.Next()",
 			"cteRows.Next()",
 			"loggedRows.Next()",
 		},

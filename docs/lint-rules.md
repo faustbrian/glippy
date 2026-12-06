@@ -21122,14 +21122,15 @@ None.
   containers, or other variables are not tracked.
 - Returning the rows, or passing them to a call whose effect summary does not prove a borrow, hands
   them off after the loop, and the receiver of the hand-off is expected to check Err.
-- For pgx rows where any acquisition that reaches the loop on the control-flow graph is a recognized
-  database call whose constant query has a RETURNING clause, when the loop can exit through a break
-  that is not directly preceded by rows.Close(), an Err check counts only after a direct
-  rows.Close() on that path; pgx stores the error of an abandoned stream in Close, so Err before
-  Close can miss a failed write. A SELECT page abandoned early keeps the earlier contract, because
-  its unread rows carry no effect, and so do database/sql rows. RETURNING is read from the scanned
-  query, so the word in a comment, string literal or dollar-quoted body does not count, and a
-  non-constant query is not held to Close first.
+- For pgx rows where any acquisition that reaches the loop on the control-flow graph has a constant
+  query with a RETURNING clause, where the query is the query argument of a recognized pgx or
+  database/sql call or wrapper, or otherwise the string parameter directly before a final variadic
+  parameter, when the loop can exit through a break that is not directly preceded by rows.Close(),
+  an Err check counts only after a direct rows.Close() on that path; pgx stores the error of an
+  abandoned stream in Close, so Err before Close can miss a failed write. A SELECT page abandoned
+  early keeps the earlier contract, because its unread rows carry no effect, and so do database/sql
+  rows. RETURNING is read from the scanned query, so the word in a comment, string literal or
+  dollar-quoted body does not count, and a non-constant query is not held to Close first.
 - A loop variable initialized from a borrowed parameter, as in for r := rows; r.Next(); {}, is
   treated as owned because the rule does not follow aliases; such a loop reports.
 - A direct assignment to the rows variable invalidates later checks against a replacement value;
