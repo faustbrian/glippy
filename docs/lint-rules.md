@@ -10,6 +10,7 @@ the documented compatibility policy.
 ## Rules
 
 - [abandoned-unbuffered-send](#abandoned-unbuffered-send)
+- [ack-before-effects](#ack-before-effects)
 - [add-date-month-overflow](#add-date-month-overflow)
 - [almost-swapped](#almost-swapped)
 - [always-true-filter](#always-true-filter)
@@ -33,6 +34,7 @@ the documented compatibility policy.
 - [byte-rune-index-mix](#byte-rune-index-mix)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [channel-used-after-close](#channel-used-after-close)
+- [check-then-insert-race](#check-then-insert-race)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
 - [constant-negative-zero](#constant-negative-zero)
@@ -235,6 +237,8 @@ the documented compatibility policy.
 - [path-traversal-flow](#path-traversal-flow)
 - [permissive-file-mode](#permissive-file-mode)
 - [pgtype-null-unchecked](#pgtype-null-unchecked)
+- [pgx-batch-not-closed](#pgx-batch-not-closed)
+- [pgx-batch-result-count](#pgx-batch-result-count)
 - [pgx-conn-not-released](#pgx-conn-not-released)
 - [pgx-listen-on-pool](#pgx-listen-on-pool)
 - [pgx-rows-not-closed](#pgx-rows-not-closed)
@@ -265,6 +269,7 @@ the documented compatibility policy.
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [request-context-in-goroutine](#request-context-in-goroutine)
 - [request-template-conversion](#request-template-conversion)
+- [resilience/idempotent-consumer](#resilienceidempotent-consumer)
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
@@ -335,6 +340,7 @@ the documented compatibility policy.
 - [unchecked-scanner-error](#unchecked-scanner-error)
 - [unchecked-split-index](#unchecked-split-index)
 - [unchecked-writer-error](#unchecked-writer-error)
+- [unconditional-message-ack](#unconditional-message-ack)
 - [undocumented-must-call](#undocumented-must-call)
 - [unescaped-url-segment](#unescaped-url-segment)
 - [unix-time-unit-mismatch](#unix-time-unit-mismatch)
@@ -439,6 +445,75 @@ case value := <-result:
 case <-ctx.Done():
 	return 0, ctx.Err()
 }
+```
+
+## ack-before-effects
+
+detects go-queue deliveries acknowledged before a later call that can fail
+
+An acknowledged delivery is gone from the queue. When a consumer acknowledges a go-queue delivery
+and only then commits a transaction, writes a row or calls another service, a failure or a crash
+between the two loses the work: the broker will not redeliver it. Acknowledge last, after every
+effect the delivery stands for has succeeded.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the Ack methods declared in go-queue's core and job packages count, as in
+  unconditional-message-ack.
+- The Ack may be made by a statement of the block itself, as an expression statement, an assigned or
+  returned value, or an if statement's init or condition, or in a nested statement list whose path
+  continues after the statement, as in if ok { _ = message.Ack() }. A nested list that ends in a
+  return, a branch statement or a call to panic, such as an early return, leaves first, so its Ack
+  is not followed by the outer block's later calls. The later call must be in a statement after the
+  acknowledging one in the same block; calls after the end of an enclosing block, in other
+  functions, or in function literals are not followed.
+- A later call counts when its last result is an error, except errors.New, errors.Join, fmt.Errorf
+  and further settlement calls. Whether the call has an effect the delivery stands for is not
+  checked, so a fallible call that only reads or logs is reported too; that is why the rule is
+  opt-in.
+- Calls in the acknowledging statement itself, such as the error branch of if err := message.Ack();
+  err != nil, are not later calls.
+- Test files are not checked, because tests settle deliveries by hand and then inspect the backend.
+- No fix is offered.
+
+### Example: Acknowledge after the effect
+
+**Incorrect**
+
+```go
+if err := message.Ack(); err != nil {
+	return err
+}
+return tx.Commit(ctx)
+```
+
+**Correct**
+
+```go
+if err := tx.Commit(ctx); err != nil {
+	return err
+}
+return message.Ack()
 ```
 
 ## add-date-month-overflow
@@ -1779,6 +1854,78 @@ updates <- 1
 updates := make(chan int)
 updates <- 1
 close(updates)
+```
+
+## check-then-insert-race
+
+detects inserts that run only after a lookup on the same table found no row
+
+Looking for a row and inserting it when the lookup returns pgx.ErrNoRows or sql.ErrNoRows is a race:
+two concurrent requests, or a redelivered message, both see no row and both insert. The result is a
+duplicate booking or charge, or a unique-violation error the caller does not expect. This rule
+reports an INSERT INTO a table, without ON CONFLICT, that runs only when the error of an earlier
+SELECT from the same table in the same function is ErrNoRows: inside an if statement whose condition
+proves that error is ErrNoRows, or after an if statement that returns whenever it is not. Constant
+SQL text is read; functions that take an advisory lock, lock a table, lock a row of another table
+with FOR UPDATE or FOR NO KEY UPDATE, or run a serializable transaction are skipped. Use INSERT ...
+ON CONFLICT, or serialize the check and the insert.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Query text is read through querySources and internal/sqlscan, only from constant query arguments
+  of pgx, database/sql and wrapper calls, including named constants such as sqlc-generated queries;
+  queries built at run time are not checked.
+- The insert must sit in the body of an if statement whose condition proves, through errors.Is, ==
+  or an && operand, that the lookup's Scan error is pgx.ErrNoRows or sql.ErrNoRows, or after an if
+  statement in the same block that returns whenever that error is not ErrNoRows; the error must not
+  be reassigned in between. Switch cases, empty scans, inserts made by a helper and checks in
+  another function are not followed.
+- SELECT EXISTS and SELECT count(*) existence checks are out of scope, because they return a row
+  either way.
+- A function is skipped when it mentions pgx.Serializable or sql.LevelSerializable, runs a query
+  that calls a blocking pg_advisory function, names the SERIALIZABLE isolation level or starts a
+  statement with LOCK, or locks a row of another table with FOR UPDATE or FOR NO KEY UPDATE without
+  SKIP LOCKED. A pg_try_advisory function, a shared FOR SHARE or FOR KEY SHARE lock and SKIP LOCKED
+  do not serialize, even when a try-lock result is checked, and a lock or isolation level set by a
+  caller, including TxOptions passed to pgx.BeginTxFunc around a function literal, is not seen; such
+  functions report.
+- Generated files and packages with type errors are excluded.
+
+### Example: Let the database resolve the race
+
+**Incorrect**
+
+```go
+err := tx.QueryRow(ctx, "SELECT id FROM bookings WHERE key = $1", key).Scan(&id)
+if errors.Is(err, pgx.ErrNoRows) {
+	_, err = tx.Exec(ctx, "INSERT INTO bookings (key) VALUES ($1)", key)
+}
+```
+
+**Correct**
+
+```go
+_, err := tx.Exec(ctx, "INSERT INTO bookings (key) VALUES ($1) ON CONFLICT (key) DO NOTHING", key)
 ```
 
 ## commented-out-code
@@ -13950,6 +14097,135 @@ if row.Nickname.Valid {
 }
 ```
 
+## pgx-batch-not-closed
+
+detects pgx batch results left open on a returning path
+
+pgx v5 BatchResults hold their connection until Close runs. Until then the connection is busy, so
+the next query on it fails with conn busy, and on a pool the connection is never returned. This rule
+follows locally acquired pgx.BatchResults, from SendBatch on a connection, transaction or pool or
+from any call returning that type, through the shared control-flow graph and reports when a normally
+returning path reaches neither Close nor an ownership hand-off. A deferred Close covers every path.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Candidates are identifier-backed local assignments or one-spec initialized local var declarations
+  of a call whose result has the exact type pgx.BatchResults; results stored in fields or containers
+  transfer ownership and are not followed.
+- A statically resolved helper in a selected local-source module that provably borrows the results
+  leaves the obligation open; helpers outside those modules, dynamic calls, and function literals
+  that capture the results transfer ownership conservatively.
+- Generated files and packages with type errors are excluded.
+
+### Example: Close batch results
+
+**Incorrect**
+
+```go
+results := pool.SendBatch(ctx, batch)
+_, err := results.Exec()
+return err
+```
+
+**Correct**
+
+```go
+results := pool.SendBatch(ctx, batch)
+defer results.Close()
+_, err := results.Exec()
+return err
+```
+
+## pgx-batch-result-count
+
+detects pgx batches read a different number of times than they were queued
+
+pgx v5 returns one result per queued statement, in queue order. Reading fewer results than were
+queued leaves the errors of the remaining statements to Close, where they are often ignored; reading
+more returns an error that names no statement. Either way an error is attributed to the wrong
+statement or lost. This rule reports a pgx.Batch built in one function with a fixed number of Queue
+calls, sent with SendBatch, whose results are read with Exec, Query or QueryRow a different fixed
+number of times in the same function. Reading fewer results is reported only when no Close call on
+the results has its error used, since a checked Close returns the remaining statements' first error.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Counts are taken only when the batch is a local variable declared once as var b pgx.Batch, an
+  element-free pgx.Batch{} or &pgx.Batch{} literal, or new(pgx.Batch) and never reassigned, so a
+  batch built by a helper or from a QueuedQueries literal is skipped; every Queue call and every
+  result read is outside loops and function literals, no Queue result is used for a callback, and
+  neither the batch nor the results are passed elsewhere; any other shape is skipped.
+- A Queue call or result read inside an if or else branch or a switch or select case skips the
+  batch, because the number of times it runs is not fixed.
+- Reading fewer results than were queued is not reported when the error of a Close call on the
+  results is used, because Close reads the remaining results and returns their first error.
+- Generated files and packages with type errors are excluded.
+
+### Example: Read every queued result
+
+**Incorrect**
+
+```go
+batch.Queue(insertA)
+batch.Queue(insertB)
+results := tx.SendBatch(ctx, batch)
+defer results.Close()
+_, err := results.Exec()
+return err
+```
+
+**Correct**
+
+```go
+batch.Queue(insertA)
+batch.Queue(insertB)
+results := tx.SendBatch(ctx, batch)
+defer results.Close()
+if _, err := results.Exec(); err != nil { return err }
+_, err := results.Exec()
+return err
+```
+
 ## pgx-conn-not-released
 
 detects acquired pgxpool connections left unreleased
@@ -15789,6 +16065,82 @@ data := map[string]any{"Bio": template.HTML(r.FormValue("bio"))}
 data := map[string]any{"Bio": r.FormValue("bio")}
 ```
 
+## resilience/idempotent-consumer
+
+Queues deliver at least once; a consumer that does not check redelivered messages through go-idempotency applies their effects twice.
+
+Queues deliver at least once; a consumer that does not check redelivered messages through
+go-idempotency applies their effects twice. Run the handler through go-idempotency, or mark a
+naturally idempotent consumer with //analysis:idempotent and a reason.
+
+Inactive until idempotent-consumer-packages lists governed packages or /... trees. There every
+argument passed to a parameter of a queue consumer handler type is a registration: a go-queue run
+function (a func(context.Context, core.TaskMessage) error, such as a WithRunFunc argument), a
+go-rabbitmq-queues DeliveryHandler, or a go-kafka Handler, HandlerFunc, BatchHandler or
+BatchHandlerFunc. Queues deliver at least once, so every registered handler is presumed to have
+effects. A registration passes when its handler expression refers to a go-idempotency entry point,
+recognized as in resilience/idempotent-mutation, directly or one hop into a same-package function or
+method. A parameter forwarded to such a parameter, nil, and the arguments of a function that returns
+a consumer handler, such as a telemetry wrapper, are not registrations; the call that passes the
+handler or the wrapped result on is. Mark a naturally idempotent consumer, or one that deduplicates
+without go-idempotency, with //analysis:idempotent and a reason on its own line directly above the
+registering call; a marker without a reason is reported.
+
+resilience/idempotent-mutation owns HTTP and JSON-RPC registrations; this rule owns queue consumer
+handlers.
+
+Configured by [lint.policy] `idempotent-consumer-packages`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Handlers are recognized only by the parameter type they are passed to. A handler set as a struct
+  field, such as go-kafka kafkaservice.ConsumerOptions.Handler or go-queue
+  queueservice.HandlerOptions.Handler, is not a registration and is not checked.
+- A handler held in a local variable is judged by the value of its only assignment in the package,
+  as in h, err := wrap(w.handle); a variable assigned more than once, a package-level variable, or a
+  field is judged by the name alone.
+- Deduplication behind an application interface, in another package, more than one hop away, or
+  without go-idempotency is not recognized and needs the marker.
+- Calls with a spread variadic argument are not inspected.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Run the consumer through go-idempotency
+
+**Incorrect**
+
+```go
+valkeystream.WithRunFunc(worker.dispatch)
+```
+
+**Correct**
+
+```go
+// dispatch calls processor.Handle
+valkeystream.WithRunFunc(worker.dispatch)
+```
+
 ## resilience/idempotent-mutation
 
 Callers retry mutating requests after timeouts; without an idempotency key checked through go-idempotency a retry can apply the mutation twice.
@@ -15902,8 +16254,8 @@ None.
 - Acquisitions recognize one call returning into an assignment or a one-spec initialized local var
   declaration; declarations containing multiple specifications and parallel multi-expression
   declarations remain conservative.
-- Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized and are excluded
-  from this generic closer rule.
+- Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized, and
+  pgx.BatchResults belongs to pgx-batch-not-closed; both are excluded from this generic closer rule.
 - An exact selected-module Close() error method whose complete body only returns a field reached
   directly from its receiver is treated as a no-op closer. Returning nil or another expression,
   mutation, calls, additional statements, unavailable source, and package-variant disagreement
@@ -20162,6 +20514,78 @@ defer writer.Close()
 
 ```go
 if err := writer.Close(); err != nil { return err }
+```
+
+## unconditional-message-ack
+
+detects go-queue deliveries settled by a deferred call or inside a run function the queue settles
+
+go-queue settles a delivery from its run function's result: Ack when it returns nil, and NackFailure
+or Nack, which retry or dead-letter it, when it returns an error. A run function registered with
+WithRunFunc that calls Ack, Nack or NackFailure itself settles first, and backends such as
+valkeystream settle a delivery only once, so a failure returned afterwards is acknowledged and lost.
+A consumer that takes deliveries with Worker.Request settles them itself, and a deferred Ack there
+runs on the failure paths too. Return the outcome from a run function and let the queue settle it;
+in a manual consumer, Ack only after the work succeeded and Nack or NackFailure otherwise.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `defer-stmt`, `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Settlement calls are the Ack, Nack and NackFailure methods declared in go-queue's core and job
+  packages, called through core.Acknowledger, core.FailureAcknowledger or *job.Message; wrappers and
+  other queue libraries are not recognized. go-rabbitmq-queues and go-kafka settle from the
+  handler's result and give the handler no settlement call.
+- A deferred call is reported when it settles directly, or when the function literal it calls
+  settles in a top-level statement of its body, as an expression statement, an assigned or returned
+  value, or an if statement's init or condition, before any statement that can return. A literal
+  that chooses Ack or NackFailure from the outcome, such as one that returns after NackFailure when
+  err is set and acknowledges otherwise, is not reported. Any unconditional settlement, including a
+  deferred Nack, is reported, because it runs on every path.
+- A run function is the argument of a WithRunFunc option from a go-queue package. A function literal
+  argument is checked in its own body, and a function or method of the current package that the
+  argument names is checked one hop deep; settlements in nested function literals and further calls
+  are not followed.
+- The rule is opt-in because a run function may settle on purpose, for example to dead-letter a
+  malformed delivery before the queue retries it.
+- Test files are not checked, because tests settle deliveries by hand to drive a backend.
+- No fix is offered.
+
+### Example: Let the queue settle from the result
+
+**Incorrect**
+
+```go
+valkeystream.WithRunFunc(func(ctx context.Context, task core.TaskMessage) error {
+	defer task.(*job.Message).Ack()
+	return handle(ctx, task)
+})
+```
+
+**Correct**
+
+```go
+valkeystream.WithRunFunc(func(ctx context.Context, task core.TaskMessage) error {
+	return handle(ctx, task)
+})
 ```
 
 ## undocumented-must-call
