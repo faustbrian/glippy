@@ -53,6 +53,12 @@ concrete method shaped like those, such as a repository's
 `Exec(ctx, sql string, args ...any)` or sqlc's `DBTX`. pgx comes first
 because it is our standard; `database/sql` is covered the same way. The rule follows `+`, `fmt.Sprintf` with a constant
 format, and a local variable built with `=`, `:=`, and `+=` before the call.
+A query run inside a function literal, such as an `errgroup.Go` callback,
+follows a variable it captures from an enclosing function through that
+function's assignments before the literal. When the captured variable is
+also assigned at or after the start of the literal, the literal may run
+after that assignment, so the variable stays one operand and nothing in it
+is reported: a miss rather than a report of text the query may not run.
 The finding is on the spliced operand.
 
 ## Near Misses
@@ -67,7 +73,8 @@ placeholder lists built with `strings.Repeat("?,", n)` or with
 `strings.Join` of a local slice of `"$" + strconv.Itoa(i)` or
 `fmt.Sprintf("$%d", i)` elements; and test files. A value built into one
 variable and run by two queries is reported once, at the first query that
-reports it, an operand one query reaches twice is reported once, and
+reports it, also when one of them runs in a function literal that captures
+the variable, an operand one query reaches twice is reported once, and
 an eleven-operand `+` chain keeps its quote state. The scanner review added
 near misses for an apostrophe in a comment, a quoted identifier holding an
 apostrophe, an escape string and a dollar-quoted constant before an
