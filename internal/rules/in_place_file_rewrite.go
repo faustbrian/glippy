@@ -28,7 +28,7 @@ func (inPlaceFileRewriteRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
-			"A path matches only when both calls pass the same constant text, the same variable or constant, or the same struct field reached through field selections from the same variable or from receivers of the same named type; a path built by filepath.Join, selected through an index, a call or a package-qualified variable, or passed through another function is not matched.",
+			"A path matches only when both calls pass the same constant text, the same variable or constant, or the same fields selected in the same order from the same variable or from receivers of the same named type; a path built by filepath.Join, selected through an index, a call or a package-qualified variable, or passed through another function is not matched.",
 			"Reads and writes through os.Root, io/fs or helpers are not seen; a write through a temp-file-and-rename helper such as renameio is not reported, because it does not call these functions on the original path.",
 			"A rewrite that first renames the original away as a backup is still reported.",
 			"Test files are not checked, because tests rewrite scratch files on purpose.",
@@ -50,6 +50,9 @@ type filePathKey struct {
 	text string
 	object types.Object
 	root types.Object
+	// fields names the fields selected between the root and the final
+	// field, so p.in.Path and p.out.Path differ.
+	fields string
 }
 
 func (inPlaceFileRewriteRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
@@ -199,36 +202,44 @@ func pathKey(info *types.Info, path ast.Expr) (filePathKey, bool) {
 		return filePathKey{object: variable}, variable != nil
 	case *ast.SelectorExpr:
 		variable, _ := info.Uses[path.Sel].(*types.Var)
-		root, known := selectionRoot(info, path.X)
-		return filePathKey{object: variable, root: root}, variable != nil && known
+		root, fields, known := selectionRoot(info, path.X)
+		return filePathKey{
+			object: variable,
+			root: root,
+			fields: fields,
+		}, variable != nil && known
 	}
 	return filePathKey{}, false
 }
 
 // selectionRoot returns what identifies the root of a chain of field
-// selections: the receiver's named type for a method receiver, or the
-// root variable. A chain rooted elsewhere, such as at a call, an index or a
-// package-qualified variable, is not identified.
-func selectionRoot(info *types.Info, chain ast.Expr) (types.Object, bool) {
+// selections, the receiver's named type for a method receiver or the root
+// variable, and the fields selected on the way, innermost last. A chain
+// rooted elsewhere, such as at a call, an index or a package-qualified
+// variable, is not identified.
+func selectionRoot(info *types.Info, chain ast.Expr) (types.Object, string, bool) {
+	var fields []string
 	for {
 		switch current := ast.Unparen(chain).(type) {
 		case *ast.SelectorExpr:
+			fields = append(fields, fmt.Sprintf("%p", info.Uses[current.Sel]))
 			chain = current.X
 		case *ast.StarExpr:
 			chain = current.X
 		case *ast.Ident:
+			path := strings.Join(fields, ".")
 			variable, _ := info.Uses[current].(*types.Var)
 			if variable == nil || variable.Kind() != types.RecvVar {
-				return variable, variable != nil
+				return variable, path, variable != nil
 			}
 			receiver := variable.Type()
 			if pointer, ok := receiver.(*types.Pointer); ok {
 				receiver = pointer.Elem()
 			}
 			// A method receiver's base type is always a named type.
-			return types.Unalias(receiver).(*types.Named).Obj(), true
+			return types.Unalias(receiver).(*types.Named).Obj(), path, true
 		default:
-			return nil, false
+			return nil, "", false
 		}
 	}
 }

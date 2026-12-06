@@ -33,11 +33,11 @@ file of the same package also reads that path with `os.ReadFile`,
 write-only nor truncating, with flag values from the analyzed platform's
 `os` package. Two path arguments are the same when both are the same
 constant text, name the same variable or constant, or select the same
-struct field through field selections from the same variable or from
-receivers of the same named type. A read-modify-write of one parameter
+fields in the same order from the same variable or from receivers of the
+same named type. A read-modify-write of one parameter
 matches, and so does `s.path` read in one method and written in another,
-while `from.Path` and `to.Path`, or `items[i].Path` and `items[j].Path`,
-do not.
+while `from.Path` and `to.Path`, `p.in.Path` and `p.out.Path`, or
+`items[i].Path` and `items[j].Path`, do not.
 
 ## Near Misses
 
@@ -46,8 +46,9 @@ with `os.O_APPEND` and no `os.O_TRUNC`, a write to another function's
 parameter of the same name, paths built by `filepath.Join`, a write-only
 `os.OpenFile` with no read of its path, a non-constant `os.OpenFile` flag,
 a temporary file written and renamed over the original, the same field of
-two different variables, fields of two indexed elements, and fields of
-two call results.
+two different variables, the same field reached through two different
+fields of one receiver type or one variable, fields of two indexed
+elements, and fields of two call results.
 
 Positives: `os.WriteFile` of a constant read with `os.ReadFile`,
 `os.Create` of a package variable read with `os.Open`, a truncating

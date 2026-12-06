@@ -243,7 +243,7 @@ func failingThenReleased(path string, data []byte) error {
 		fmt.Println("write failed")
 		return err
 	}
-	release(kept)
+	_, _ = kept.WriteString("tail")
 	return nil
 }
 
@@ -257,7 +257,7 @@ func failingInLiteral(path string, data []byte) func() error {
 			inner.Close()
 			return err
 		}
-		release(inner)
+		_, _ = inner.WriteString("tail")
 		return nil
 	}
 }
@@ -274,7 +274,7 @@ func failingSelect(path string, data []byte, stop chan struct{}) error {
 		return io.ErrClosedPipe
 	default:
 	}
-	release(waiting)
+	_, _ = waiting.WriteString("tail")
 	return nil
 }
 
@@ -287,7 +287,7 @@ func failingDeferred(path string, data []byte) error {
 		defer deferredInBranch.Close()
 		return err
 	}
-	release(deferredInBranch)
+	_, _ = deferredInBranch.WriteString("tail")
 	return nil
 }
 
@@ -300,7 +300,7 @@ func failingNilReturn(path string, data []byte) error {
 		nilled.Close()
 		return nil
 	}
-	release(nilled)
+	_, _ = nilled.WriteString("tail")
 	return nil
 }
 
@@ -472,7 +472,7 @@ func fatal(path string, data []byte) {
 		ended.Close()
 		log.Fatalf("write: %v", err)
 	}
-	release(ended)
+	_, _ = ended.WriteString("tail")
 }
 
 func panicked(path string, data []byte) {
@@ -484,7 +484,7 @@ func panicked(path string, data []byte) {
 		thrown.Close()
 		panic(err)
 	}
-	release(thrown)
+	_, _ = thrown.WriteString("tail")
 }
 
 func counted(path string, data []byte) int {
@@ -496,7 +496,7 @@ func counted(path string, data []byte) int {
 		tally.Close()
 		return -1
 	}
-	release(tally)
+	_, _ = tally.WriteString("tail")
 	return len(data)
 }
 
@@ -536,7 +536,7 @@ func switchInit(path string, data []byte) {
 	if err != nil {
 		return
 	}
-	release(initClosed)
+	_, _ = initClosed.WriteString("tail")
 	switch initClosed.Close(); {
 	}
 }
@@ -550,7 +550,7 @@ func exited(path string, data []byte) {
 		gone.Close()
 		os.Exit(1)
 	}
-	release(gone)
+	_, _ = gone.WriteString("tail")
 }
 
 func check(_ int, err error) {
@@ -566,6 +566,131 @@ func nestedCall(path string) {
 	}
 	defer argument.Close()
 	check(io.WriteString(argument, "x"))
+}
+
+func checkSink(*sinkWriter) error { return nil }
+
+func openSink(path string) (_ *sinkWriter, err error) {
+	sinkFile, err := os.Create(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			_ = sinkFile.Close()
+		}
+	}()
+	sink := newSink(sinkFile)
+	if err = checkSink(sink); err != nil {
+		return nil, err
+	}
+	return sink, nil
+}
+
+func lock(*os.File) error { return nil }
+
+func locked(path string) error {
+	lockFile, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	defer lockFile.Close()
+	if err := lock(lockFile); err != nil {
+		return err
+	}
+	return nil
+}
+
+func succeeded(path string, data []byte) error {
+	positive, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	_, err = positive.Write(data)
+	if err == nil {
+		_, _ = positive.WriteString("tail")
+	} else {
+		positive.Close()
+		return err
+	}
+	return positive.Close()
+}
+
+func exitElse(path string, data []byte, ok bool) {
+	leaving, err := os.Create(path)
+	if err != nil {
+		os.Exit(1)
+	}
+	_, _ = leaving.Write(data)
+	if ok {
+		_, _ = leaving.WriteString("tail")
+	} else {
+		leaving.Close()
+		fmt.Println("abandoned")
+		os.Exit(2)
+	}
+	_, _ = leaving.WriteString("end")
+}
+
+func panicElse(path string, data []byte, ok bool) {
+	aborted, err := os.Create(path)
+	if err != nil {
+		return
+	}
+	_, _ = aborted.Write(data)
+	if ok {
+		_, _ = aborted.WriteString("tail")
+	} else {
+		aborted.Close()
+		panic("abandoned")
+	}
+}
+
+func nilElse(path string, data []byte, ok bool) error {
+	quiet, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	_, _ = quiet.Write(data)
+	if ok {
+		_, _ = quiet.WriteString("tail")
+	} else {
+		quiet.Close()
+		return nil
+	}
+	return nil
+}
+
+func literalElse(path string, data []byte, ok bool) func() error {
+	return func() error {
+		literalFile, err := os.Create(path)
+		if err != nil {
+			return err
+		}
+		_, _ = literalFile.Write(data)
+		if ok {
+			_, _ = literalFile.WriteString("tail")
+		} else {
+			literalFile.Close()
+			return io.ErrShortWrite
+		}
+		return nil
+	}
+}
+
+func countElse(path string, data []byte, ok bool) int {
+	counter, err := os.Create(path)
+	if err != nil {
+		return -1
+	}
+	_, _ = counter.Write(data)
+	if ok {
+		_, _ = counter.WriteString("tail")
+	} else {
+		counter.Close()
+		return -1
+	}
+	return len(data)
 }
 
 func compared(path string) error {
@@ -599,16 +724,15 @@ func TestUncheckedFileCloseReportsDiscardedCloses(t *testing.T) {
 			"declaredFile.Close()",
 			"second.Close()",
 			"first.Close()",
-			"nilled.Close()",
-			"noisy.Close()",
 			"done.Close()",
 			"ending.Close()",
 			"bare.Close()",
 			"given.Close()",
 			"later.Close()",
-			"tally.Close()",
 			"initClosed.Close()",
 			"argument.Close()",
+			"quiet.Close()",
+			"counter.Close()",
 			"maybe.Close()",
 		},
 	)
@@ -732,6 +856,22 @@ type settings struct{ inner job }
 func (s *settings) read() ([]byte, error) { return os.ReadFile(s.inner.Path) }
 
 func (s *settings) write(data []byte) error { return os.WriteFile(s.inner.Path, data, 0o600) }
+
+type pair struct{ in, out job }
+
+func (p *pair) load() ([]byte, error) { return os.ReadFile(p.in.Path) }
+
+func (p *pair) save(b []byte) error { return os.WriteFile(p.out.Path, b, 0o600) }
+
+type transfer struct{ Source, Target job }
+
+func relay(j transfer) error {
+	data, err := os.ReadFile(j.Source.Path)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(j.Target.Path, data, 0o600)
+}
 
 func writeOnly(data []byte) error { return os.WriteFile("report.txt", data, 0o600) }
 

@@ -52,27 +52,31 @@ opening `:=` or `var`, or declared first and opened by `f, err =
 os.Create(path)`. It is reported when:
 
 - the function writes to the file, by a `Write`, `WriteString`, `WriteAt`
-  or `ReadFrom` call, or by passing it to a parameter of type `*os.File`
-  or of an interface type with the `io.Writer` `Write` method, such as
-  `io.Copy(file, source)`, `bufio.NewWriter(file)` or `fmt.Fprintf(file,
-  ...)`; opening for writing alone is not a write;
+  or `ReadFrom` call, or by passing it to a parameter of an interface type
+  with the `io.Writer` `Write` method, such as `io.Copy(file, source)`,
+  `bufio.NewWriter(file)` or `fmt.Fprintf(file, ...)`; opening for writing
+  alone is not a write;
 - no `Close` or `Sync` call on it in the function has its result used;
 - the variable is not returned, stored, copied, reassigned after it was
   opened, used as a method value, converted, given to a builtin such as
-  `append`, passed to any other parameter, such as the `io.Reader` of
+  `append`, passed to an `*os.File` parameter, which may lock, read, keep
+  or close it, or to any other parameter, such as the `io.Reader` of
   `io.ReadAll`, `json.NewDecoder` or the source of `io.Copy`, or passed
   to a call whose result is returned or stored outside a local variable,
   such as `return newSink(file), nil`.
 
 A `Close` is discarded when it is deferred, run as a statement or as a
 goroutine, or assigned only to blank identifiers, including inside a
-deferred function literal. A discarded `Close` in the body or else block
-of an `if`, or in a case, is on a failing path and is not reported when a
-later statement there returns a non-nil last result from a function whose
-last result is an `error`, or calls `panic`, `os.Exit` or a `log` `Fatal`
-or `Panic` function. A file opened at a constant path under `/dev/`, such
-as `/dev/stderr`, is not followed, because a device buffers nothing that
-`Close` could fail to write.
+deferred function literal. A discarded `Close` in the body of
+`if err != nil` or the `else` of `if err == nil`, for any error-typed
+expression, is on a failing path and is not reported; this covers a
+deferred cleanup that closes the file only when the function fails. A
+discarded `Close` in the body or `else` of another `if`, or in a case, is
+on a failing path too when a later statement there returns a non-nil last
+result from a function whose last result is an `error`, or calls `panic`,
+`os.Exit` or a `log` `Fatal` or `Panic` function. A file opened at a
+constant path under `/dev/`, such as `/dev/stderr`, is not followed,
+because a device buffers nothing that `Close` could fail to write.
 
 ## Near Misses
 
@@ -80,35 +84,39 @@ Each has a fixture: an explicit `return file.Close()`, a deferred `Close`
 kept as a safety net beside a checked `Close`, a checked `Sync`, a file
 opened read-only, a file never written, a file opened with
 `os.O_RDWR|os.O_CREATE` and only read by `io.ReadAll`, read by
-`json.NewDecoder` or copied out by `io.Copy`, a file returned, stored in a
-map, wrapped by `return newSink(file), nil`, held in a field through
-`bufio.NewWriter`, converted to `io.Writer`, appended to a slice or passed
-spread in a slice literal, a non-constant `os.OpenFile` flag, a file
-reopened into the same variable, a method value, a copy into another
-variable, and discarded closes on failing paths: before a non-nil return
-after other statements, in an `else` block, in a `select` case, deferred in
-an error branch, inside a function literal, and before `os.Exit`,
-`log.Fatalf` and `panic`. `/dev/stderr` is not followed. The flags are
-checked against linux, darwin and windows targets.
+`json.NewDecoder`, copied out by `io.Copy` or passed to an `*os.File`
+locking helper, a file returned, stored in a map, wrapped by `return
+newSink(file), nil`, held in a field through `bufio.NewWriter`, converted
+to `io.Writer`, appended to a slice or passed spread in a slice literal, a
+non-constant `os.OpenFile` flag, a file reopened into the same variable, a
+method value, a copy into another variable, and discarded closes on
+failing paths: in the body of `if err != nil`, including a deferred
+cleanup after the file was handed to a sink kept in a local variable, in
+the `else` of `if err == nil`, before a non-nil return after other
+statements in the `else` of another `if` and in a `select` case, inside
+a function literal, and before `os.Exit` and `panic`. `/dev/stderr` is
+not followed. The flags are checked against linux, darwin and windows
+targets.
 
 Positives: a deferred `Close`, a `Close` statement, `_ = file.Close()`, a
 deferred function literal over `os.CreateTemp` written through `bufio`, a
 `var` declaration, a variable declared first and opened by assignment, two
 files in one function, a file passed to a variadic `io.Writer` parameter
 or nested inside another call's arguments, a `Close` statement before
-`return nil`, before falling off the end, before a bare return, before a
-non-return statement in an error branch, before `return nil` in an error
-branch, before `return -1` in a function that returns no error, in a
-`switch` init, and a deferred `Close` guarded by `file != nil`.
+`return nil`, before falling off the end and before a bare return, a
+`Close` in the `else` of another `if` before `return nil`, or before
+`return -1` in a function that returns no error, a `Close` in a `switch`
+init, and a deferred `Close` guarded by `file != nil`.
 
 ## False-Positive Boundary
 
 A checked `Close` or `Sync` anywhere in the function accepts every
 discarded `Close` of that file without checking that it runs on every
-successful path. A file passed to an `*os.File` parameter of a helper that
-closes it as a statement, such as `release(file)`, counts as written, so a
-discarded `Close` elsewhere in the function is reported unless it is on a
-failing path.
+successful path. A file passed to an `*os.File` parameter escapes, so a
+helper that writes it, such as `writeHeader(file)`, hides a discarded
+`Close` elsewhere in the function. A file that only an `io.Writer`
+parameter writes counts as written even when the writer is never
+flushed.
 
 ## Frequency And Dogfood
 
@@ -120,7 +128,8 @@ sites, none a defect, and the contract above was narrowed to drop them:
 - two `_ = file.Close()` calls in the CSV writers of
   `go-concurrency-limit/benchmarks/comparison/cmd/report/main.go`, each in
   the error branch after a failed write that returns that error, now
-  accepted as a failing path;
+  accepted as a failing path, and passed to a helper that also closes it,
+  now an escape;
 - a deferred `Close` of `/dev/stderr` reopened in
   `mono/apps/postal/cmd/postal-legacy-migrate/progress.go`, where a device
   buffers nothing, now not followed.

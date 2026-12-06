@@ -22,7 +22,7 @@ func (uncheckedFileCloseRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unchecked-file-close",
 		Summary: "detects a discarded Close error on a file opened for writing and written to",
-		Documentation: "A write to an *os.File can be reported as failed only by Close, for example when a network file system or a full disk refuses data the kernel accepted earlier. defer f.Close(), f.Close() as a statement or _ = f.Close() on a file opened for writing throws that error away, so the function reports success for data that was lost. unchecked-writer-error covers buffered and encoding writers but not *os.File. The rule reports the first such discarded Close of a local *os.File opened by os.Create, os.CreateTemp or os.OpenFile with a constant flag that opens it for writing, when the function also writes to the file, by a Write, WriteString, WriteAt or ReadFrom call or by passing it as an *os.File or io.Writer-like argument, and never uses the result of a Close or Sync call on it.",
+		Documentation: "A write to an *os.File can be reported as failed only by Close, for example when a network file system or a full disk refuses data the kernel accepted earlier. defer f.Close(), f.Close() as a statement or _ = f.Close() on a file opened for writing throws that error away, so the function reports success for data that was lost. unchecked-writer-error covers buffered and encoding writers but not *os.File. The rule reports the first such discarded Close of a local *os.File opened by os.Create, os.CreateTemp or os.OpenFile with a constant flag that opens it for writing, when the function also writes to the file, by a Write, WriteString, WriteAt or ReadFrom call or by passing it as an io.Writer-like argument, and never uses the result of a Close or Sync call on it.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -33,8 +33,8 @@ func (uncheckedFileCloseRule) Metadata() Metadata {
 			"Only a local variable assigned directly from os.Create, os.CreateTemp or os.OpenFile is followed, within one top-level function including its function literals; a file returned, stored, assigned to another variable, reassigned after it was opened or whose address is taken is not reported; a variable declared first and opened by f, err = os.Create(path) is followed, because another owner may close it or the variable names more than one file.",
 			"os.OpenFile counts only with a constant flag that includes os.O_WRONLY, os.O_RDWR, os.O_APPEND or os.O_CREATE, using the values of the analyzed platform's os package; opening for writing alone is not a write.",
 			"A checked Close or Sync anywhere in the function accepts every discarded Close of that file, such as a deferred Close kept as a safety net beside an explicit checked Close, without checking that the checked call runs on every successful return path.",
-			"Passing the file to a parameter of type *os.File, or of an interface type with the io.Writer Write method, counts as writing to it; passing it to any other parameter, to a conversion or a builtin, or to a call whose result is returned or stored outside a local variable lets it escape, because the callee may read it, keep it or close it.",
-			"A discarded Close in the body or else block of an if statement, or in a case, is on a failing path and is not reported when a later statement there returns a non-nil last result from a function whose last result is an error, or calls panic, os.Exit or a log Fatal or Panic function; a file opened at a constant path under /dev/, such as /dev/stderr, which buffers nothing for Close to lose, is not followed.",
+			"Passing the file to a parameter of an interface type with the io.Writer Write method counts as writing to it; passing it to an *os.File or any other parameter, to a conversion or a builtin, or to a call whose result is returned or stored outside a local variable lets it escape, because the callee may read, lock, keep or close it.",
+			"A discarded Close in the body of if err != nil or the else of if err == nil, for any error-typed expression, is on a failing path and is not reported, nor is one in the body or else block of another if statement, or in a case, when a later statement there returns a non-nil last result from a function whose last result is an error, or calls panic, os.Exit or a log Fatal or Panic function; a file opened at a constant path under /dev/, such as /dev/stderr, which buffers nothing for Close to lose, is not followed.",
 			"Test files are not checked, because tests write scratch files whose loss the test itself reveals.",
 			"No fix is offered, because returning the Close error from a deferred call needs a named result or a different structure.",
 		},
@@ -299,11 +299,13 @@ func writerParameter(info *types.Info, call *ast.CallExpr, argument ast.Expr) bo
 		ok && signature.Variadic() && position == signature.Params().Len() - 1 {
 		parameter = slice.Elem()
 	}
+	// An *os.File parameter may lock, read, close or keep the file, so it
+	// is an escape. A parameter of another type that a file is assignable
+	// to is an interface, which writes when its method set has the
+	// io.Writer Write.
 	if types.Identical(parameter, info.TypeOf(argument)) {
-		return true
+		return false
 	}
-	// A parameter of another type that a file is assignable to is an
-	// interface, so it writes when its method set has the io.Writer Write.
 	method, _, _ := types.LookupFieldOrMethod(parameter, false, nil, "Write")
 	write, _ := method.(*types.Func)
 	if write == nil {
@@ -360,6 +362,13 @@ func onFailingBranch(info *types.Info, stack []ast.Node) bool {
 		if branch == nil || branch.Body != container && branch.Else != ast.Stmt(container) {
 			return false
 		}
+		// The branch an error takes: the body of if err != nil, or the
+		// else of if err == nil.
+		if branch.Body == container && errorComparison(info, branch.Cond, token.NEQ) ||
+			branch.Else == ast.Stmt(container) &&
+				errorComparison(info, branch.Cond, token.EQL) {
+			return true
+		}
 		list = container.List
 	case *ast.CaseClause:
 		list = container.Body
@@ -384,6 +393,20 @@ func onFailingBranch(info *types.Info, stack []ast.Node) bool {
 		}
 	}
 	return false
+}
+
+// errorComparison reports whether condition compares an error-typed
+// expression with nil by operator.
+func errorComparison(info *types.Info, condition ast.Expr, operator token.Token) bool {
+	comparison, ok := ast.Unparen(condition).(*ast.BinaryExpr)
+	if !ok || comparison.Op != operator {
+		return false
+	}
+	errorType := types.Universe.Lookup("error").Type()
+	return info.Types[comparison.Y].IsNil() &&
+		types.Identical(info.TypeOf(comparison.X), errorType) ||
+		info.Types[comparison.X].IsNil() &&
+			types.Identical(info.TypeOf(comparison.Y), errorType)
 }
 
 // returnsError reports whether the function innermost in stack has an
