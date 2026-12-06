@@ -82,6 +82,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewUnwrappedErrorCauseRule(),
 		rules.NewUnwrappedErrorFormatRule(),
 		rules.NewUnreachableTypeCaseRule(),
+		rules.NewSelectStarByPositionRule(),
+		rules.NewOffsetPagingRule(),
 		rules.NewEmptyCriticalSectionRule(),
 		rules.NewEmptySpinLoopRule(),
 		rules.NewIneffectiveSortConversionRule(),

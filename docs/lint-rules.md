@@ -219,6 +219,7 @@ the documented compatibility policy.
 - [observability/high-cardinality-label](#observabilityhigh-cardinality-label)
 - [obsolete-timer-drain](#obsolete-timer-drain)
 - [odd-pair-argument](#odd-pair-argument)
+- [offset-paging](#offset-paging)
 - [once-cached-context-error](#once-cached-context-error)
 - [once-cached-error](#once-cached-error)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
@@ -269,6 +270,7 @@ the documented compatibility policy.
 - [safety/no-mutable-global](#safetyno-mutable-global)
 - [security/no-unsafe](#securityno-unsafe)
 - [security/sensitive-sink](#securitysensitive-sink)
+- [select-star-by-position](#select-star-by-position)
 - [self-assignment](#self-assignment)
 - [sentinel-error-comparison](#sentinel-error-comparison)
 - [shadowed-error](#shadowed-error)
@@ -12848,6 +12850,64 @@ strings.NewReplacer("a", "b", "c")
 strings.NewReplacer("a", "b", "c", "d")
 ```
 
+## offset-paging
+
+advises keyset paging for constant SQL that pages with OFFSET
+
+OFFSET n makes PostgreSQL produce and discard n rows before the page, so deep pages cost as much as
+reading everything before them, and rows inserted or deleted between requests shift the window so
+clients see duplicates or miss rows. Keyset paging, `WHERE (created_at, id) > ($1, $2) ORDER BY
+created_at, id LIMIT $3`, reads only the page and is stable under writes. OFFSET is still right for
+small fixed tables and admin screens, so this advisory rule is in the opt-in restriction preset. It
+reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with
+the same method shape, and in sqlc-generated query constants, and reports a statement-level OFFSET
+other than OFFSET 0.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- OFFSET inside a subquery or common table expression is not reported.
+- The rule does not know whether the table is small or the paging is for an internal tool; enable it
+  where keyset paging is the policy.
+- It reports the cost of skipping rows, not their order; unordered-paging reports an OFFSET without
+  ORDER BY, so a query can get both findings.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Page by key
+
+**Incorrect**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id, title FROM posts ORDER BY id LIMIT 50 OFFSET $1", offset)
+```
+
+**Correct**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id, title FROM posts WHERE id > $1 ORDER BY id LIMIT 50", lastID)
+```
+
 ## once-cached-context-error
 
 detects sync.Once functions that keep the first caller's context error for every caller
@@ -16093,6 +16153,72 @@ slog.Any("token", token) // with Token and slog.Any configured
 
 ```go
 slog.String("token", token.Redacted())
+```
+
+## select-star-by-position
+
+detects constant SELECT * results that are read by column position
+
+Scan and pgx.RowToStructByPos assign columns by position. When the query selects `*` or `t.*`, the
+column list is whatever the table has at run time, so a migration that adds, drops, or reorders a
+column makes the scan fail, or worse, silently swaps two values of the same type. The rule reads
+compile-time constant SQL passed to pgx v5 and database/sql query methods and to wrappers with the
+same method shape, and reports a query whose outermost SELECT list or RETURNING list contains `*` or
+`t.*` when its result is read by position in the same function: Scan on the returned row or rows,
+pgx.ForEachRow, or pgx.CollectRows, CollectOneRow, CollectExactlyOneRow, or AppendRows with
+RowToStructByPos, RowToAddrOfStructByPos, RowTo, or RowToAddrOf. Name-based mappers such as
+pgx.RowToStructByName are the fix.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- sqlc expands `*` into the column list when it generates code, so sqlc query constants never
+  contain it and are not checked.
+- The result must be read in the function that runs the query; rows returned to or scanned by
+  another function are not followed.
+- A result variable is followed from its assignment to the next assignment to it, in source order,
+  and when it is assigned more than once only reads inside the assigning statement's own block
+  count, so a read that a loop reaches after a later reassignment, or a read after the block of a
+  branch that reassigned it, is not seen; a closure defined earlier that reads the variable is not
+  followed either.
+- A bare `*` is not reported when every FROM item is a common table expression, a derived table, or
+  a function call, whose columns the query fixes, and `t.*` is not reported when t names one; a
+  function declared to return a table's row type, such as SETOF users, is treated as fixed too.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Name the columns
+
+**Incorrect**
+
+```go
+err := conn.QueryRow(ctx, "SELECT * FROM users WHERE id = $1", id).Scan(&user.ID, &user.Email)
+```
+
+**Correct**
+
+```go
+err := conn.QueryRow(ctx, "SELECT id, email FROM users WHERE id = $1", id).Scan(&user.ID, &user.Email)
 ```
 
 ## self-assignment
