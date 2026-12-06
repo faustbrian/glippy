@@ -29,7 +29,8 @@ func (sqlValueInterpolationRule) Metadata() Metadata {
 		[]string{
 			"Query, QueryContext, QueryRow, QueryRowContext, Exec, ExecContext, Prepare, and PrepareContext on database/sql DB, Tx, and Conn, Query, QueryRow, Exec, and Prepare on pgx v5 Conn and Tx and pgxpool Pool, Conn, and Tx, and pgx Batch.Queue are recognized, and so is a method of any interface or concrete type shaped like them: Exec, Query, or QueryRow taking (context.Context, string, ...any) or (string, ...any), or ExecContext, QueryContext, or QueryRowContext taking (context.Context, string, ...any), where the string parameter may be any type whose underlying type is string. Methods of the Cassandra gocql drivers, whose CQL is not PostgreSQL, are not.",
 			"The query is followed through +, fmt.Sprintf, and a local variable assigned with =, :=, and += in the same function, in source order; strings.Builder, helper functions, and assignments in other functions are not followed. A Sprintf format with explicit argument indexes such as %[1]s or a * width is kept whole as one operand rather than split.",
-			"A value built into a variable that several queries in one function use is reported once, at the first query that reports it, and an operand that one query reaches twice is reported once.",
+			"A variable that a function literal captures from an enclosing function is followed through that function's assignments before the literal. When the variable is also assigned at or after the start of the literal, inside it or later in the enclosing function, the literal may run after that assignment, so the variable stays one operand and nothing in it is reported.",
+			"A value built into a variable that several queries in one function, or in function literals that capture it, use is reported once, at the first query in source order that reports it, and an operand that one query reaches twice is reported once.",
 			"Operands that are not strings, %d and other numeric verbs, strconv results, pgx Identifier.Sanitize results, lib/pq QuoteLiteral and QuoteIdentifier results, strings.Repeat of a constant, and strings.Join with a constant separator of a local slice whose every element is placeholder text, such as \"$\" + strconv.Itoa(i), are not reported. A string operand after = that names an identifier, as in SET search_path = schema, is reported.",
 			"Test files are not reported, because tests build DDL fixtures such as CREATE ROLE ... PASSWORD, which PostgreSQL does not accept as parameters.",
 			"Generated files and packages with type errors are excluded.",
@@ -57,7 +58,7 @@ func (sqlValueInterpolationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 	if query == nil {
 		return nil, nil
 	}
-	body := enclosingFunctionBody(ctx.Syntax(), call)
+	body := outermostFunctionBody(ctx.Syntax(), call)
 	var holes []ast.Expr
 	if body == nil {
 		holes = sqlFragmentBuilder{
@@ -113,6 +114,16 @@ type sqlFragmentBuilder struct {
 	info *types.Info
 	body *ast.BlockStmt
 	call *ast.CallExpr
+	// enclosing lists the function bodies around body, innermost first,
+	// each with the function literal inside it that holds the call.
+	enclosing []sqlEnclosingBody
+}
+
+// sqlEnclosingBody is a function body around the query's own body, with
+// the function literal in it that contains the query call.
+type sqlEnclosingBody struct {
+	body *ast.BlockStmt
+	literal *ast.FuncLit
 }
 
 const sqlFragmentDepth = 8
@@ -265,26 +276,85 @@ type sqlAssignment struct {
 // localAssignments returns a local string variable declared in the
 // enclosing function and its assignments in source order before the query
 // call. An assignment the builder cannot follow becomes an opaque operand.
+// A variable that a function literal captures from an enclosing function is
+// followed through that function's assignments before the literal, unless
+// it is assigned at or after the literal's start, because the literal may
+// run after such an assignment; it then stays one opaque operand.
 func (b sqlFragmentBuilder) localAssignments(identifier *ast.Ident) (*types.Var, []sqlAssignment) {
 	variable, _ := b.info.Uses[identifier].(*types.Var)
-	if variable == nil ||
-		b.body == nil ||
-		variable.Pos() < b.body.Pos() ||
-		variable.Pos() > b.body.End() ||
-		!isStringType(variable.Type()) {
+	if variable == nil || b.body == nil || !isStringType(variable.Type()) {
 		return variable, nil
 	}
+	body, cutoff := b.body, b.call.Pos()
+	if !containsPosition(body, variable.Pos()) {
+		body = nil
+		for _, outer := range b.enclosing {
+			if containsPosition(outer.body, variable.Pos()) {
+				body, cutoff = outer.body, outer.literal.Pos()
+				break
+			}
+		}
+		if body == nil || sqlAssignedFrom(b.info, body, variable, cutoff) {
+			return variable, nil
+		}
+	}
+	assignments := sqlAssignmentsBefore(b.info, body, variable, cutoff)
+	if len(assignments) == 0 {
+		return variable, nil
+	}
+	return variable, assignments
+}
+
+func containsPosition(node ast.Node, position token.Pos) bool {
+	return position >= node.Pos() && position <= node.End()
+}
+
+// sqlAssignedFrom reports whether body assigns variable at or after from.
+func sqlAssignedFrom(
+	info *types.Info,
+	body *ast.BlockStmt,
+	variable *types.Var,
+	from token.Pos,
+) bool {
+	assigned := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			statement, ok := node.(*ast.AssignStmt)
+			if assigned || !ok || statement.Pos() < from {
+				return !assigned
+			}
+			for _, target := range statement.Lhs {
+				name, ok := ast.Unparen(target).(*ast.Ident)
+				if ok && info.ObjectOf(name) == variable {
+					assigned = true
+				}
+			}
+			return !assigned
+		},
+	)
+	return assigned
+}
+
+// sqlAssignmentsBefore returns the declarations of and assignments to
+// variable in body that start before cutoff, in source order.
+func sqlAssignmentsBefore(
+	info *types.Info,
+	body *ast.BlockStmt,
+	variable *types.Var,
+	cutoff token.Pos,
+) []sqlAssignment {
 	assignments := make([]sqlAssignment, 0)
 	ast.Inspect(
-		b.body,
+		body,
 		func(node ast.Node) bool {
-			if node == nil || node.Pos() >= b.call.Pos() {
+			if node == nil || node.Pos() >= cutoff {
 				return false
 			}
 			switch statement := node.(type) {
 			case *ast.ValueSpec:
 				for index, name := range statement.Names {
-					if b.info.Defs[name] != variable {
+					if info.Defs[name] != variable {
 						continue
 					}
 					switch {
@@ -308,7 +378,7 @@ func (b sqlFragmentBuilder) localAssignments(identifier *ast.Ident) (*types.Var,
 			case *ast.AssignStmt:
 				for index, target := range statement.Lhs {
 					name, ok := ast.Unparen(target).(*ast.Ident)
-					if !ok || b.info.ObjectOf(name) != variable {
+					if !ok || info.ObjectOf(name) != variable {
 						continue
 					}
 					switch {
@@ -342,10 +412,7 @@ func (b sqlFragmentBuilder) localAssignments(identifier *ast.Ident) (*types.Var,
 			return true
 		},
 	)
-	if len(assignments) == 0 {
-		return variable, nil
-	}
-	return variable, assignments
+	return assignments
 }
 
 // safeHole reports whether a spliced operand cannot carry SQL syntax.
@@ -535,33 +602,49 @@ func sqlCalleeIdentifier(expression ast.Expr) *ast.Ident {
 	return identifier
 }
 
-// sqlReportedHolesByCall walks the query calls of one function body in
-// source order, leaving function literals to their own pass, and returns,
-// per call, the operands it reports. An operand
-// built into a variable that several queries use is reported by the first
-// query that reports it; one pass keeps the cost linear in the calls.
+// sqlReportedHolesByCall walks the query calls of one top-level function
+// body and the function literals inside it, in source order, and returns,
+// per call, the operands it reports. An operand built into a variable that
+// several queries use, including queries in function literals that capture
+// it, is reported by the first query that reports it; one pass keeps the
+// cost linear in the calls.
 func sqlReportedHolesByCall(info *types.Info, body *ast.BlockStmt) map[*ast.CallExpr][]ast.Expr {
 	byCall := map[*ast.CallExpr][]ast.Expr{}
 	reported := map[ast.Expr]bool{}
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			if _, literal := node.(*ast.FuncLit); literal {
-				return false
-			}
-			call, ok := node.(*ast.CallExpr)
-			if !ok {
+	var walk func(*ast.BlockStmt, []sqlEnclosingBody)
+	walk = func(current *ast.BlockStmt, enclosing []sqlEnclosingBody) {
+		ast.Inspect(
+			current,
+			func(node ast.Node) bool {
+				if literal, ok := node.(*ast.FuncLit); ok {
+					inner := make([]sqlEnclosingBody, 0, len(enclosing) + 1)
+					inner = append(
+						inner,
+						sqlEnclosingBody{body: current, literal: literal},
+					)
+					walk(literal.Body, append(inner, enclosing...))
+					return false
+				}
+				call, ok := node.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				query := sqlQueryArgument(info, call)
+				if query == nil {
+					return true
+				}
+				builder := sqlFragmentBuilder{
+					info: info,
+					body: current,
+					call: call,
+					enclosing: enclosing,
+				}
+				byCall[call] = builder.reportedHoles(query, reported)
 				return true
-			}
-			query := sqlQueryArgument(info, call)
-			if query == nil {
-				return true
-			}
-			builder := sqlFragmentBuilder{info: info, body: body, call: call}
-			byCall[call] = builder.reportedHoles(query, reported)
-			return true
-		},
-	)
+			},
+		)
+	}
+	walk(body, nil)
 	return byCall
 }
 
