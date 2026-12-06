@@ -678,6 +678,11 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
+| DEVELOP-6625 | `subtest-stops-parent` | suspicious | admitted, see [record](research/subtest-stops-parent-rule-admission-2026-12-06.md) |
+| DEVELOP-6625 | `subtest-uses-parent-test` | restriction | admitted, see [record](research/subtest-stops-parent-rule-admission-2026-12-06.md) |
+| DEVELOP-6625 | `defer-before-parallel-subtests` | suspicious | admitted, see [record](research/defer-before-parallel-subtests-rule-admission-2026-12-06.md) |
+| DEVELOP-6625 | `parallel-test-mutates-process-state` | suspicious | admitted, see [record](research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
+| DEVELOP-6625 | `parallel-test-assigns-package-variable` | restriction | admitted, see [record](research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
 
 ## Admission Evidence
 

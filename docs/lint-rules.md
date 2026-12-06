@@ -62,6 +62,7 @@ the documented compatibility policy.
 - [decompression-without-limit](#decompression-without-limit)
 - [default-case-position](#default-case-position)
 - [defer-before-error-check](#defer-before-error-check)
+- [defer-before-parallel-subtests](#defer-before-parallel-subtests)
 - [defer-in-infinite-loop](#defer-in-infinite-loop)
 - [defer-in-loop](#defer-in-loop)
 - [deferred-function-not-called](#deferred-function-not-called)
@@ -226,6 +227,8 @@ the documented compatibility policy.
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
 - [panicking-sync-once](#panicking-sync-once)
+- [parallel-test-assigns-package-variable](#parallel-test-assigns-package-variable)
+- [parallel-test-mutates-process-state](#parallel-test-mutates-process-state)
 - [parse-without-location](#parse-without-location)
 - [partially-typed-const-group](#partially-typed-const-group)
 - [path-traversal](#path-traversal)
@@ -296,6 +299,8 @@ the documented compatibility policy.
 - [string-rune-truncation](#string-rune-truncation)
 - [struct-literal-conversion](#struct-literal-conversion)
 - [subsumed-condition](#subsumed-condition)
+- [subtest-stops-parent](#subtest-stops-parent)
+- [subtest-uses-parent-test](#subtest-uses-parent-test)
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [swapped-seek-arguments](#swapped-seek-arguments)
@@ -3536,6 +3541,82 @@ if err != nil { return err }
 resource, err := acquire()
 if err != nil { return err }
 defer resource.Close()
+```
+
+## defer-before-parallel-subtests
+
+detects a defer that releases state its parallel subtests still use
+
+A subtest that calls t.Parallel pauses until its parent's function returns, and only then runs.
+Deferred calls in the parent run when that function returns, so they run before the parallel
+subtests start: a deferred db.Close, cancel, srv.Close, or os.RemoveAll has already released what
+the subtests then use, and they fail or test nothing. t.Cleanup runs after every subtest, including
+parallel ones, has finished. The rule reports a defer whose call uses a local variable, or one
+declared in the same statement as it, that a parallel subtest literal of the same function also
+uses.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked. A parallel subtest is a function literal passed directly to Run
+  on the function's own *testing.T or *testing.B parameter whose body calls Parallel on its own
+  parameter outside nested function literals; subtests run inside a group Run are not counted,
+  because the group waits for them.
+- A defer is reported only when it uses a local variable or parameter, other than a testing value,
+  that such a subtest also uses, or one declared by the same assignment or var specification, such
+  as cancel next to the ctx the subtests use; error variables do not link. Defers that touch nothing
+  the subtests use, such as a deferred Unlock or an unrelated cleanup, are correct and not reported.
+- Deferred calls on values from package sync, such as mu.Unlock, are not reported, because releasing
+  a lock before the subtests start is harmless.
+- Helpers that run subtests, and subtests passed as named functions, are not followed.
+- No fix is offered: moving the call into t.Cleanup changes when it runs for the sequential subtests
+  too.
+
+### Example: Release shared state in t.Cleanup
+
+**Incorrect**
+
+```go
+db := openDB(t)
+defer db.Close()
+for _, tc := range cases {
+	t.Run(tc.name, func(t *testing.T) {
+		t.Parallel()
+		check(t, db, tc)
+	})
+}
+```
+
+**Correct**
+
+```go
+db := openDB(t)
+t.Cleanup(func() { db.Close() })
+for _, tc := range cases {
+	t.Run(tc.name, func(t *testing.T) {
+		t.Parallel()
+		check(t, db, tc)
+	})
+}
 ```
 
 ## defer-in-infinite-loop
@@ -13294,6 +13375,134 @@ loadConfig := sync.OnceValues(func() (*template.Template, error) {
 })
 ```
 
+## parallel-test-assigns-package-variable
+
+detects a parallel test that assigns a package-level variable
+
+A package-level variable is shared by every test in the package. Assigning it after t.Parallel races
+with every other parallel test that reads it, and with the other cases of the same table when each
+subtest is parallel, so results depend on scheduling and go test -race reports a data race. Swap the
+dependency through a parameter or a field of the value under test, or keep the test sequential. The
+rule is opt-in because an assignment guarded by a mutex, or a variable only this test touches, is
+correct.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked, and only assignments, compound assignments, and increments that
+  come after a call of Parallel on the enclosing function's own *testing.T parameter.
+- The target is reported when its root is a package-level variable of any package, through fields,
+  indexes, and dereferences, as in config.Timeout = d, cache[k] = v, or http.DefaultClient = c.
+  Locks and atomic operations are not recognized, so guarded writes are reported too.
+- Helpers called from the test are not followed.
+- No fix is offered.
+
+### Example: Inject the dependency instead of replacing a global
+
+**Incorrect**
+
+```go
+func TestFetch(t *testing.T) {
+	t.Parallel()
+	httpClient = fakeClient
+}
+```
+
+**Correct**
+
+```go
+func TestFetch(t *testing.T) {
+	t.Parallel()
+	fetcher := Fetcher{Client: fakeClient}
+}
+```
+
+## parallel-test-mutates-process-state
+
+detects a parallel test that changes the environment or working directory
+
+The environment and the working directory belong to the whole process. A test that calls t.Parallel
+runs at the same time as every other parallel test in the package, so os.Setenv, os.Unsetenv,
+os.Clearenv, or os.Chdir after t.Parallel changes what those tests read: a relative testdata path
+opens the wrong file, a configuration test sees another test's variable, and the failures depend on
+scheduling. The testing package treats this as an error itself: t.Setenv and t.Chdir panic in a test
+that has called t.Parallel. Set the state before t.Parallel with t.Setenv or t.Chdir, or pass it to
+the code under test instead of reading it from the process.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked. A call is reported when it comes after a call of Parallel on the
+  enclosing function's own *testing.T parameter, anywhere later in that function's body, including
+  function literals and sequential subtests inside it, which run while other parallel tests do. The
+  Parallel call itself must be outside nested function literals.
+- Only direct calls of os.Setenv, os.Unsetenv, os.Clearenv, os.Chdir, syscall.Setenv,
+  syscall.Unsetenv, and syscall.Clearenv are reported; helpers called from the test are not
+  followed, because a helper usually takes the testing value and then uses t.Setenv or t.Chdir,
+  which panic on their own, and following plain helpers would need the whole call graph.
+- Calls before t.Parallel are not reported, nor are calls in a test that never calls t.Parallel,
+  even when one of its subtests does.
+- No fix is offered.
+
+### Example: Set the environment before going parallel, or not at all
+
+**Incorrect**
+
+```go
+func TestConfig(t *testing.T) {
+	t.Parallel()
+	os.Setenv("APP_MODE", "test")
+}
+```
+
+**Correct**
+
+```go
+func TestConfig(t *testing.T) {
+	cfg := load(map[string]string{"APP_MODE": "test"})
+	t.Parallel()
+	check(t, cfg)
+}
+```
+
 ## parse-without-location
 
 detects time.Parse of a date layout without a zone in business-local code
@@ -17824,6 +18033,135 @@ if value > 0 { use() } else if value > 10 { specialize() }
 
 ```go
 if value > 10 { specialize() } else if value > 0 { use() }
+```
+
+## subtest-stops-parent
+
+detects a subtest that calls FailNow, Fatal, or Skip on its parent test
+
+testing.T.Run and testing.B.Run run the function literal in a new goroutine, and FailNow, Fatal,
+Fatalf, SkipNow, Skip, and Skipf must be called from the goroutine running the test they belong to.
+When a subtest calls one of them on the enclosing test's value instead of its own parameter,
+runtime.Goexit ends the subtest's goroutine, the parent keeps running the statements after Run as if
+it had not stopped, and the testing package reports "subtest may have called FailNow on a parent
+test". The require package of testify calls FailNow on the value it is given, so require assertions
+on the parent fail the same way.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked, and only function literals passed directly as the second argument
+  of testing.T.Run or testing.B.Run; a named function or a function value is not followed.
+- The parent is a local variable or parameter of type *testing.T, *testing.B, or testing.TB declared
+  outside the literal; a testing value reached through a struct field, such as a suite's s.t, is not
+  reported.
+- Calls inside a function literal started by a go statement are left to goroutine-test-termination,
+  which reports them for any test value.
+- Helpers that receive the parent and call FailNow are not followed, except testify's require
+  package functions, which always do.
+- No fix is offered, because the subtest's own parameter may be blank or named differently.
+
+### Example: Stop the subtest, not its parent
+
+**Incorrect**
+
+```go
+t.Run(name, func(st *testing.T) {
+	if err != nil {
+		t.Fatal(err)
+	}
+})
+```
+
+**Correct**
+
+```go
+t.Run(name, func(st *testing.T) {
+	if err != nil {
+		st.Fatal(err)
+	}
+})
+```
+
+## subtest-uses-parent-test
+
+detects a subtest that reports, logs, or registers work on its parent test
+
+Inside a function literal passed to testing.T.Run or testing.B.Run, the subtest's own parameter is
+the value to report through. Error, Errorf, Fail, Log, Logf, Cleanup, Setenv, and similar calls on
+the enclosing test's value attribute the failure or output to the parent, run the cleanup only when
+the parent ends, or change the parent's timers, and passing the parent to an assertion helper does
+the same. A failure still fails the run, but go test -run Parent/sub reports it against the wrong
+test and the subtest passes. The rule is opt-in because some suites log or register cleanup on the
+parent on purpose.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked, and only function literals passed directly as the second argument
+  of testing.T.Run or testing.B.Run.
+- Read-only methods, Name, Failed, Skipped, Deadline, Context, TempDir, Helper, Output, and
+  ArtifactDir, are not reported, nor are FailNow, Fatal, and Skip calls and testify require
+  functions, which subtest-stops-parent reports.
+- Any call that takes the parent as an argument is reported, including a helper that only reads its
+  name; other uses, such as storing the parent in a variable, are not.
+- Uses inside a function literal started by a go statement are not reported.
+- No fix is offered.
+
+### Example: Report through the subtest
+
+**Incorrect**
+
+```go
+t.Run(name, func(st *testing.T) {
+	t.Errorf("got %v", got)
+})
+```
+
+**Correct**
+
+```go
+t.Run(name, func(st *testing.T) {
+	st.Errorf("got %v", got)
+})
 ```
 
 ## suspicious-range
