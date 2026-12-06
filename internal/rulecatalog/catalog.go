@@ -282,6 +282,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewSharedAppendBaseRule(),
 		rules.NewCopyIntoEmptySliceRule(),
 		rules.NewLostMapValueUpdateRule(),
+		rules.NewMonthAsMinutesLayoutRule(),
 		rules.NewUncheckedFileCloseRule(),
 		rules.NewInPlaceFileRewriteRule(),
 		rules.NewJSONNumberPrecisionLossRule(),
