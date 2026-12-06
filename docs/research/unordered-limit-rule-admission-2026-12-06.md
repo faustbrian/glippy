@@ -101,21 +101,20 @@ No fix is offered: which rows to keep is program knowledge.
 
 ## Frequency, Cost, And Dogfood
 
-The read-only hit run covered the ten Go modules in
-`~/Developer/mono/apps` and the 92 `~/Developer/golib` go-* module
-roots, test files included, with only the three paging rules enabled.
-go-passkey's test package did not type-check in the local checkout and
-was not analyzed.
+The read-only hit run covered the ten Go modules in the private application
+monorepo and the 92 `~/Developer/golib` go-* module roots, test files included,
+with only the three paging rules enabled. go-passkey's test package did not
+type-check in the local checkout and was not analyzed.
 
-unordered-limit reported 27 query positions, all in mono: 22 in track,
-five of them in integration tests, two sqlc constants in ship, two in
-location, and one in checkout. The reviewed reports are correct code of
-the shapes the false-positive boundary names. Count guards such as
-`LIMIT 2` or `LIMIT $2` with `len(ids)+1`, in track's identity capture
-and publication readers, read every row and fail on extra ones. One-row
-lookups on a store id, a carrier type code, or an operation's identity
-filter on columns the code treats as unique. No report was confirmed as
-a defect, which is why the rule is opt-in.
+unordered-limit reported 27 query positions, all in the monorepo: 22 in
+application A, five of them in integration tests, two sqlc constants in
+application B, two in application C, and one in application D. The reviewed
+reports are correct code of the shapes the false-positive boundary names. Count
+guards such as `LIMIT 2` or `LIMIT $2` with `len(ids)+1`, in application A's
+identity capture and publication readers, read every row and fail on extra ones.
+One-row lookups on a store id, a carrier type code, or an operation's identity
+filter on columns the code treats as unique. No report was confirmed as a
+defect, which is why the rule is opt-in.
 
 Each statement costs one walk over its query levels and their clauses.
 

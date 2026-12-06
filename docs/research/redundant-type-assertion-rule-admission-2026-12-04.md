@@ -16,16 +16,15 @@ directly instead of relying on the assertion to panic or report false.
 
 ## Existing Coverage
 
-This is Staticcheck S1040. The compiler and `go vet` accept the form.
-gofmt's `-s` simplification and Glippy's modernize adapter do not cover it.
+This is Staticcheck S1040. The compiler and `go vet` accept the form. gofmt's
+`-s` simplification and Glippy's modernize adapter do not cover it.
 `impossible-type-assertion` reports assertions that can never succeed,
-`failed-type-assertion-value` reports reads of the zero value after a
-failed assertion, and `unnecessary-conversion` reports identity
-conversions; none of them reports an assertion to the operand's own type,
-and each keeps its findings. Staticcheck runs through golangci-lint in the
-checkout, document, forex, identity, postal, rate and ship applications, and
-through `make lint` in location and postal. The core, mcp and track
-applications, the reusable modules and Glippy users have no such check.
+`failed-type-assertion-value` reports reads of the zero value after a failed
+assertion, and `unnecessary-conversion` reports identity conversions; none of
+them reports an assertion to the operand's own type, and each keeps its
+findings. Staticcheck runs through golangci-lint in applications A, B, C, D, E,
+F and G, and through `make lint` in applications H and E. Applications I, J and
+K, the reusable modules and Glippy users have no such check.
 
 ## Contract
 

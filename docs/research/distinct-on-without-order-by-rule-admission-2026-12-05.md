@@ -111,15 +111,15 @@ No fix is offered: which row each group keeps is program knowledge.
 
 ## Frequency, Cost, And Dogfood
 
-The read-only hit run covered the ten Go modules in `~/Developer/mono/apps`
-and the 138 `~/Developer/golib` go-* modules, test files included. A second
-run after the shell, set-operation, and projection changes covered the ten
-mono modules and the 92 golib go-* module roots, and also reported nothing. Outside
-tests the query source helper finds 1,807 constant SQL texts there, 172 of
-them sqlc query constants.
-It reported nothing: no DISTINCT ON in these texts lacks a tiebreaking
-ORDER BY. The rule is preventive. go-passkey's and go-identity/oauth's test
-packages did not type-check in the local checkouts and were not analyzed.
+The read-only hit run covered the ten Go modules in the private application
+monorepo and the 138 `~/Developer/golib` go-* modules, test files included. A
+second run after the shell, set-operation, and projection changes covered the
+ten monorepo modules and the 92 golib go-* module roots, and also reported
+nothing. Outside tests the query source helper finds 1,807 constant SQL texts
+there, 172 of them sqlc query constants. It reported nothing: no DISTINCT ON in
+these texts lacks a tiebreaking ORDER BY. The rule is preventive. go-passkey's
+and go-identity/oauth's test packages did not type-check in the local checkouts
+and were not analyzed.
 
 Each query level costs one look at its SELECT and ORDER BY clauses.
 

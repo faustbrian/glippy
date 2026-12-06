@@ -77,8 +77,8 @@ and reads in a `_test.go` file.
 
 ## False-Positive Boundary
 
-A report is wrong when a limit applied outside the function already bounds
-the body, as in the document service, whose handler wraps the request in its
+A report is wrong when a limit applied outside the function already bounds the
+body, as in one application's service, whose handler wraps the request in its
 caller. The rule cannot see that limit, which is why it is opt-in. Within its
 contract it reports only unlimited reads of a body field.
 
@@ -89,8 +89,8 @@ golib modules, at any depth, with test files excluded, found three reports:
 
 | Location | Class |
 | --- | --- |
-| `mono/apps/document/internal/adapter/httpapi/render.go:69` | false positive: the handler's caller applies `MaxBytesReader` |
-| `mono/apps/document/internal/adapter/httpapi/unavailable_render.go:28` | false positive: same caller limit |
+| `internal/adapter/httpapi/render.go:69` in application A | false positive: the handler's caller applies `MaxBytesReader` |
+| `internal/adapter/httpapi/unavailable_render.go:28` in application A | false positive: same caller limit |
 | `golib/go-jsonrpc/interoperability/runner.go:242` | intended: reads the result of an in-process `httptest.ResponseRecorder` |
 
 An earlier run that included test files found hundreds of reports, nearly

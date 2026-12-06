@@ -2,13 +2,13 @@
 
 ## Defect
 
-`required-subpackages` reported only for a matching package that has a Go
-file of its own. A matching directory without Go files is not a package, so
-nothing checked it. That left out the domain-first layout: in the private
-monorepo, 18 of the 40 directories matching `apps/*/internal/{package}` hold
-no Go files, including every bounded-context root such as `internal/rate`,
-so "each bounded context must contain `domain/` and `application/`" could
-not be enforced. DEVELOP-6547 tracks it.
+`required-subpackages` reported only for a matching package that has a Go file
+of its own. A matching directory without Go files is not a package, so nothing
+checked it. That left out the domain-first layout: in the private monorepo, 18
+of the 40 directories matching `apps/*/internal/{package}` hold no Go files,
+including every bounded-context root such as application A's
+`internal/<context>`, so "each bounded context must contain `domain/` and
+`application/`" could not be enforced. DEVELOP-6547 tracks it.
 
 ## Existing Coverage
 
@@ -20,16 +20,16 @@ reports its own placement, not a fact about the ancestor.
 ## Design
 
 A finding about the directory must anchor in exactly one package below it.
-Reporting from every package below it would repeat the finding in each, up
-to 15 times for `internal/rate`. The anchor is the package reached by
-descending from the directory into its first subdirectory, in name order,
-skipping the dot, underscore and `testdata` directories the go command
-ignores, until a directory holds a Go file the go command would build: not
-a test file, and not named with a leading dot or underscore. A
-package can tell whether it is that anchor from the listings of its own
-ancestors alone: the matching directory and every directory between it
-and the package hold no Go file, and each path segment is its parent's
-first subdirectory. No sibling subtree has to be read.
+Reporting from every package below it would repeat the finding in each, up to 15
+times for application A's `internal/<context>`. The anchor is the package
+reached by descending from the directory into its first subdirectory, in name
+order, skipping the dot, underscore and `testdata` directories the go command
+ignores, until a directory holds a Go file the go command would build: not a
+test file, and not named with a leading dot or underscore. A package can tell
+whether it is that anchor from the listings of its own ancestors alone: the
+matching directory and every directory between it and the package hold no Go
+file, and each path segment is its parent's first subdirectory. No sibling
+subtree has to be read.
 
 Ancestors are checked only inside the analyzed package's module, because
 import paths above a module root do not follow directories; without a
@@ -117,15 +117,14 @@ No fix is offered. Creating a package is a design decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten Go applications in the private monorepo with
-the layout of the earlier record, each `apps/*/internal/{package}`
-requiring `domain` and `application`, reported 60 findings, up from 34,
-each missing subpackage exactly once. The 26 new ones come from 13
-directories without Go files, such as `checkout/internal/adapter` and
-`rate/internal/rate`, each reported from its first descendant package, such
-as `rate/internal/rate/adjustment`. `forex`, `location`, `postal` and
-`track` already hold both subpackages and report nothing. These measure
-adoption cost, not defects.
+A read-only run over the ten Go applications in the private monorepo with the
+layout of the earlier record, each `apps/*/internal/{package}` requiring
+`domain` and `application`, reported 60 findings, up from 34, each missing
+subpackage exactly once. The 26 new ones come from 13 directories without Go
+files, such as application B's `internal/adapter` and application A's
+`internal/<context>`, each reported from its first descendant package, such as
+`internal/<context>/adjustment`. Applications C, D, E and F already hold both
+subpackages and report nothing. These measure adoption cost, not defects.
 
 Each package costs one directory listing per matching ancestor and
 directory between them, plus a walk of the subtrees of each earlier sibling
@@ -144,11 +143,11 @@ rather than widening a released boundary.
 ## Addendum: Package-Less Subdirectories (DEVELOP-6587)
 
 The descent first took the first subdirectory in name order and reached no
-package when that subdirectory held no Go file the go command would build
-and had no subdirectories, such as an empty or test-only directory. In mono,
-`apps/location/internal/architecture` held only a test file, which switched
-off the location layout's `closed` and `required-subpackages` checks until a
-`doc.go` was added.
+package when that subdirectory held no Go file the go command would build and
+had no subdirectories, such as an empty or test-only directory. In the private
+application monorepo, application D's `internal/architecture` held only a test
+file, which switched off the application D layout's `closed` and
+`required-subpackages` checks until a `doc.go` was added.
 
 The descent now passes over subdirectories that lead to no Go file the go
 command would build at any depth and takes the first one that does. Within

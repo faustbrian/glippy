@@ -63,11 +63,10 @@ local `go-*` checkouts (253 modules) reported 15 calls: 7 in production code and
 packages missing from sibling checkouts; that is checkout drift, not a rule
 failure.
 
-- 6 are in the monorepo's `rate` service, which sets retention deadlines
-  with `AddDate(0, 24, 0)` and `AddDate(2, 0, 0)`. Normalization moves a
-  deadline by a day at most, which a retention period tolerates, so the
-  intent is normalization and each needs a reasoned suppression if the
-  rule is enabled.
+- 6 are in application A, which sets retention deadlines with `AddDate(0, 24,
+  0)` and `AddDate(2, 0, 0)`. Normalization moves a deadline by a day at most,
+  which a retention period tolerates, so the intent is normalization and each
+  needs a reasoned suppression if the rule is enabled.
 - 1 is `go-scheduler`'s cron compiler, which bounds its search with
   `AddDate(5, 0, 0)`; normalization is intended.
 - The test reports build fixtures one month or year apart.

@@ -71,14 +71,14 @@ no fix is offered.
 
 ## Frequency And Classification
 
-A read-only run over the 10 application modules under the monorepo's
-`apps` and the 92 golib `go-*` modules reported two sites, both in the ship
-application:
+A read-only run over the 10 application modules under the monorepo's `apps` and
+the 92 golib `go-*` modules reported two sites, both in one application's
+carrier adapters:
 
 | Location | Classification |
 | --- | --- |
-| `booking/adapter/citymail/provider.go`: `rounded`, `int64(value*1000 + 0.5)` | rounds parcel weights and dimensions, which are non-negative; correct, but `math.Round` states it |
-| `provider/posti/booking.go`: `round`, `int64(v*factor + 0.5)` | rounds volumes computed from unsigned dimensions; correct for the same reason |
+| `booking/adapter/.../provider.go`: `rounded`, `int64(value*1000 + 0.5)` | rounds parcel weights and dimensions, which are non-negative; correct, but `math.Round` states it |
+| `provider/.../booking.go`: `round`, `int64(v*factor + 0.5)` | rounds volumes computed from unsigned dimensions; correct for the same reason |
 
 Neither is a defect. Both are general helpers whose correctness depends on
 every caller passing a non-negative value, which the rule exists to

@@ -103,16 +103,13 @@ requirement.
 A read-only run over the 10 application modules in the monorepo and all 253
 golib modules reported 52 main packages. None is a defect today.
 
-- 28 are monorepo programs in `checkout`, `document`, `forex`,
-  `location`, `mcp`, `postal`, `rate`, `ship` and `track`. They reach a
-  client through HTTP calls to carriers and services or through pgx's TLS
-  connections to PostgreSQL. Their images all have root certificates:
-  `checkout`, `forex`, `mcp`, `postal`, `rate`, `ship` and `track` run on
-  `distroless/static`, which includes them, `location` copies
-  `/etc/ssl/certs/ca-certificates.crt` into its Alpine image, and
-  `document`'s scratch image installs `ca-certificates-bundle`. Load
-  targets, probes and migration tools among them run where certificates
-  exist.
+- 28 are monorepo programs in nine applications, A to I. They reach a client
+  through HTTP calls to carriers and services or through pgx's TLS connections
+  to PostgreSQL. Their images all have root certificates: applications A, C, E,
+  F, G, H and I run on `distroless/static`, which includes them, application D
+  copies `/etc/ssl/certs/ca-certificates.crt` into its Alpine image, and
+  application B's scratch image installs `ca-certificates-bundle`. Load targets,
+  probes and migration tools among them run where certificates exist.
 - 24 are golib examples, benchmarks, integration programs and tools, such
   as go-postgres and go-queue examples, go-library-tools' `golib` command
   and go-queue-control-plane's commands. Examples and tools run on

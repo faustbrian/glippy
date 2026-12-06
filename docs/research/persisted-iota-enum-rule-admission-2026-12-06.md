@@ -99,7 +99,7 @@ found 14 reports, all in production code:
 - go-settings (2): the import and export file format and its runtime view.
 - go-scheduler (2): schedule policies in the HTTP API's JSON.
 - go-cli (1): argument cardinality in the generated command manifest.
-- the postal app (1): component types in its canonical place form.
+- an application (1): component types in its canonical place form.
 
 Every report is a value that is stored or sent with its number today; none
 is wrong yet, because no constant has been inserted. None was filed as a

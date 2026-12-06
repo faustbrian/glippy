@@ -110,17 +110,17 @@ goroutine restarts are program decisions.
 ## Frequency, Cost, And Dogfood
 
 Over the private application monorepo's applications and the reusable `go-*`
-modules, the rule reports 143 production goroutines: 35 in the applications
-and 108 in the modules, led by `go-rabbitmq-queues`, `go-service`,
-`go-filesystem`, and track. The survey's estimate of 58 counted function
-literals in a subset; this count adds named functions. Glippy itself has four.
-A sample of 15 were all instances of the pattern. Six run caller-supplied
-code, such as Kafka batch handlers, outbox relay processing, health checks,
-scheduled jobs, and rate provider candidates, where one panicking input
-stops the whole service. The other nine are servers, waiters, and process
-watchers, where a panic is a programming error and a crash is defensible.
-None is filed as a defect, because the choice between crashing and containing
-is the policy this rule lets a project make.
+modules, the rule reports 143 production goroutines: 35 in the applications and
+108 in the modules, led by `go-rabbitmq-queues`, `go-service`, `go-filesystem`,
+and an application. The survey's estimate of 58 counted function literals in a
+subset; this count adds named functions. Glippy itself has four. A sample of 15
+were all instances of the pattern. Six run caller-supplied code, such as Kafka
+batch handlers, outbox relay processing, health checks, scheduled jobs, and an
+application's provider candidates, where one panicking input stops the whole
+service. The other nine are servers, waiters, and process watchers, where a
+panic is a programming error and a crash is defensible. None is filed as a
+defect, because the choice between crashing and containing is the policy this
+rule lets a project make.
 
 A rerun after the stricter defer and map-key checks reports 167 production
 goroutines over the same modules. The rule before those checks also reports

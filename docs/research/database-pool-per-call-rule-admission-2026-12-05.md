@@ -79,27 +79,26 @@ They report, which is why the rule is opt-in.
 
 ## Hit Run
 
-A read-only run covered every module under `~/Developer/mono/apps` and
-every `~/Developer/golib` `go-*` module, with six modules unloadable as
-in earlier runs. All five findings are in `main` packages of commands,
-examples and scripts, and all are intended:
+A read-only run covered every module under the private application monorepo and
+every `~/Developer/golib` `go-*` module, with six modules unloadable as in
+earlier runs. All five findings are in `main` packages of commands, examples and
+scripts, and all are intended:
 
 | Location | Classification |
 | --- | --- |
 | `go-migrations/examples/job/main.go:34` | Intended. Example job's run function. |
-| `location/cmd/location-search-load-target/main.go:99` | Intended. Load-test target command. |
-| `location/scripts/rolling-probe/main.go:110`, `:275` | Intended. Probe script. |
-| `track/cmd/track-rpc-benchmark/main.go:161` | Intended. Benchmark command. |
+| application A's `cmd/<app>-search-load-target/main.go:99` | Intended. Load-test target command. |
+| application A's `scripts/rolling-probe/main.go:110`, `:275` | Intended. Probe script. |
+| application B's `cmd/<app>-rpc-benchmark/main.go:161` | Intended. Benchmark command. |
 
-Earlier versions also reported `forex-legacy-migrate`,
-`location-rpc-load-target` and a third `rolling-probe` call, and before
-the call-argument escape `go-scheduler`'s `distributed-singleton`
-example and `postal-legacy-migrate`. In all of them the pool escapes to
-the caller, returned directly, through its `Close` method value, or
-inside a store or composition built from it, and the escape check
-removes them. A rerun after the parameter-summary escape check reports
-the same five findings. No serving path opens a
-pool per call.
+Earlier versions also reported application C's `<app>-legacy-migrate`,
+application A's `<app>-rpc-load-target` and a third `rolling-probe` call, and
+before the call-argument escape `go-scheduler`'s `distributed-singleton` example
+and application D's `<app>-legacy-migrate`. In all of them the pool escapes to
+the caller, returned directly, through its `Close` method value, or inside a
+store or composition built from it, and the escape check removes them. A rerun
+after the parameter-summary escape check reports the same five findings. No
+serving path opens a pool per call.
 
 ## Preset
 

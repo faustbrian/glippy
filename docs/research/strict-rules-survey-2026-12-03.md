@@ -34,14 +34,13 @@ A candidate counts as covered when one of these already reports it:
   `unused`, and `wrapcheck`. Its `std-error-handling` exclusion preset hides
   unchecked `Close` and `Flush` errors from `errcheck`.
 
-Coverage is measured against that floor. Several applications extend it in
-their own `.golangci.yml`: `nilerr` runs in checkout, document, forex,
-identity, postal, rate, and ship; `forcetypeassert`, `gocritic`, and
-`modernize` run in checkout, document, forex, and rate; and `fatcontext` also
-runs in identity. Those rows say so, because promoting a linter to the floor
-can be cheaper than a port. Golib modules keep their own configurations,
-which differ from the floor, so a "covered" claim holds for the applications
-only.
+Coverage is measured against that floor. Several applications extend it in their
+own `.golangci.yml`: `nilerr` runs in applications A, B, C, D, E, F, and G;
+`forcetypeassert`, `gocritic`, and `modernize` run in applications A, B, C, and
+F; and `fatcontext` also runs in application D. Those rows say so, because
+promoting a linter to the floor can be cheaper than a port. Golib modules keep
+their own configurations, which differ from the floor, so a "covered" claim
+holds for the applications only.
 
 Every application module declares Go 1.27, so per-iteration loop variables
 (Go 1.22) and collectable unstopped timers and tickers (Go 1.23) close those
@@ -103,7 +102,7 @@ Analysis tiers use Glippy's names: syntax, types, CFG, SSA, and facts
 | Candidate | Source | Catches | Go mapping | Coverage | Tier | Hits and false positives |
 | --- | --- | --- | --- | --- | --- | --- |
 | Nil returned with nil error | golangci `nilnil`; NilAway | `return nil, nil` from `(*T, error)`, which callers dereference | Exact two-result pointer and error signatures | None | types | 269 prod; sampled hits are deliberate optional values. High false positives |
-| Interprocedural nil dereference | NilAway | A possibly nil result dereferenced in another function | Nil facts across calls | Glippy `nilness` with returned nil and error facts; `go vet` `nilness` | facts | Not estimated: NilAway runs advisory for forex and some golib modules, but it was not run here and its baselines were not read. Glippy's fact work already owns this class |
+| Interprocedural nil dereference | NilAway | A possibly nil result dereferenced in another function | Nil facts across calls | Glippy `nilness` with returned nil and error facts; `go vet` `nilness` | facts | Not estimated: NilAway runs advisory for application C and some golib modules, but it was not run here and its baselines were not read. Glippy's fact work already owns this class |
 | Typed nil in an interface, nil map writes | rustc (no null) | | | Glippy `typed-nil-error-return`, `nil-map-write`, `impossible-interface-nil-comparison` | Covered | |
 | Zero-value construction | rustc `invalid_value` | | | DEVELOP-6365 | Excluded | |
 
@@ -111,7 +110,7 @@ Analysis tiers use Glippy's names: syntax, types, CFG, SSA, and facts
 
 | Candidate | Source | Catches | Go mapping | Coverage | Tier | Hits and false positives |
 | --- | --- | --- | --- | --- | --- | --- |
-| Swallowed error | golangci `nilerr` | `if err != nil { return nil }` in a function that returns `error` | Exact error-result functions returning only nil after a non-nil check | `nilerr` in seven applications, not in location, mcp, or track | types, CFG | 7 prod: two clean shutdowns on `ctx.Err()`, two already suppressed with `nolint:nilerr`, one test helper, one SCIM audit skip, and one swallowed decryption failure in track. Medium false positives without a reasoned marker |
+| Swallowed error | golangci `nilerr` | `if err != nil { return nil }` in a function that returns `error` | Exact error-result functions returning only nil after a non-nil check | `nilerr` in seven applications, not in applications H, I, or J | types, CFG | 7 prod: two clean shutdowns on `ctx.Err()`, two already suppressed with `nolint:nilerr`, one test helper, one SCIM audit skip, and one swallowed decryption failure in application J. Medium false positives without a reasoned marker |
 | Ignored `Close` error on a written file | rustc `unused_must_use`; errcheck | Data loss when closing a written `*os.File` fails | `defer f.Close()` after `os.Create` or a write-mode `os.OpenFile` | Glippy `unchecked-writer-error` and `writer-not-finalized` cover buffered and encoded writers; the floor's errcheck preset excludes `Close` | types, CFG | 7 candidate prod files open a file for writing and defer a `Close`; the 3 read close the written file explicitly and check the error. About 0 |
 | Unchecked, unwrapped, and compared errors | errcheck, errorlint, wrapcheck | | | Floor linters; Glippy `discarded-error`, `blank-error-discard`, `shadowed-error`, `overwritten-error`, `nil-error-wrap`, `errors-as-target` | Covered | |
 | Result discarded | rustc `unused_must_use`, GHC `-Wunused-do-bind` | | | Glippy `must-use-result`, `unused-result` | Covered | |

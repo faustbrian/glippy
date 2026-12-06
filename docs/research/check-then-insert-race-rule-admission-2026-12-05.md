@@ -112,37 +112,35 @@ are false negatives.
 
 ## Hit Run
 
-A read-only run with only this rule enabled covered all 10 modules
-under `~/Developer/mono/apps` at `ae64a43e27` and all 92
-`~/Developer/golib` `go-*` modules, and every module loaded. The
-first version, which only recognized inserts inside the `ErrNoRows`
-branch, reported nothing; mono writes this pattern with an inverted
-guard instead, which the contract now covers. The final run, after the
-guard was tied to the lookup's own error, reports the same single
-finding: its guard returns unless that lookup's `err` is `ErrNoRows`,
-and `err` is only reassigned after the guard.
+A read-only run with only this rule enabled covered all 10 modules in the
+private application monorepo at `ae64a43e27` and all 92 `~/Developer/golib`
+`go-*` modules, and every module loaded. The first version, which only
+recognized inserts inside the `ErrNoRows` branch, reported nothing; the monorepo
+writes this pattern with an inverted guard instead, which the contract now
+covers. The final run, after the guard was tied to the lookup's own error,
+reports the same single finding: its guard returns unless that lookup's `err` is
+`ErrNoRows`, and `err` is only reassigned after the guard.
 
 | Location | Classification |
 | --- | --- |
-| `location/internal/location/infrastructure/locationmutation/postgres_store.go:843` | False positive by contract. Both callers run `persistVersionWithHash` inside `runSerializable` after a `FOR UPDATE` lock on the owning row, and `application.service_points` has `UNIQUE (identity_id, content_hash)`. The serialization lives in the caller, which the rule cannot see. |
+| `internal/.../postgres_store.go:843` in application A | False positive by contract. Both callers run `persistVersionWithHash` inside `runSerializable` after a `FOR UPDATE` lock on the owning row, and `application.service_points` has `UNIQUE (identity_id, content_hash)`. The serialization lives in the caller, which the rule cannot see. |
 
-Forex's `publication_store.go` has the same lookup-then-insert shape, but
-it takes an advisory lock first and inserts through a helper, so it is
+Application B's `publication_store.go` has the same lookup-then-insert shape,
+but it takes an advisory lock first and inserts through a helper, so it is
 correctly not reported.
 
 ## Preset
 
-`restriction`. An `INSERT` without `ON CONFLICT` after a no-rows `SELECT`
-is race-free only while every caller serializes the work, so the shape
-is worth flagging for teams that want insert-if-absent written with
-`ON CONFLICT` everywhere. But the rule cannot see a caller's
-serializable transaction or lock, and its only corpus hit, location's
-`persistVersionWithHash`, is exactly that case: safe because both
-callers use `runSerializable` with a `FOR UPDATE` lock. The record
-therefore cannot show that every report is a real defect, which a
-default-reachable preset requires, so the rule is opt-in. The fix it
-asks for is cheap and local: `INSERT ... ON CONFLICT DO NOTHING` with a
-`RETURNING` or a follow-up `SELECT`.
+`restriction`. An `INSERT` without `ON CONFLICT` after a no-rows `SELECT` is
+race-free only while every caller serializes the work, so the shape is worth
+flagging for teams that want insert-if-absent written with `ON CONFLICT`
+everywhere. But the rule cannot see a caller's serializable transaction or lock,
+and its only corpus hit, application A's `persistVersionWithHash`, is exactly
+that case: safe because both callers use `runSerializable` with a `FOR UPDATE`
+lock. The record therefore cannot show that every report is a real defect, which
+a default-reachable preset requires, so the rule is opt-in. The fix it asks for
+is cheap and local: `INSERT ... ON CONFLICT DO NOTHING` with a `RETURNING` or a
+follow-up `SELECT`.
 
 ## Compatibility
 
