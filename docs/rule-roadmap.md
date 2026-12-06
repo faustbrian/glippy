@@ -602,6 +602,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6616 | `byte-rune-index-mix` | suspicious | admitted, see [record](research/byte-rune-index-mix-rule-admission-2026-12-05.md) |
 | DEVELOP-6616 | `unchecked-last-index` | restriction | admitted, see [record](research/unchecked-last-index-rule-admission-2026-12-05.md) |
 | DEVELOP-6616 | `short-result-last-index` | suspicious | admitted, see [record](research/short-result-last-index-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `negative-modulo-index` | restriction | admitted, see [record](research/negative-modulo-index-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `wrapped-unsigned-modulo-index` | suspicious | admitted, see [record](research/wrapped-unsigned-modulo-index-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `duration-times-duration` | suspicious | admitted, see [record](research/duration-times-duration-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `unix-time-unit-mismatch` | suspicious | admitted, see [record](research/unix-time-unit-mismatch-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `missing-tzdata` | restriction | admitted, see [record](research/missing-tzdata-rule-admission-2026-12-05.md) |
