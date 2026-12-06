@@ -391,9 +391,12 @@ func errorFirst(
 			// A new error replaces the Read error before any check.
 			return nil
 		}
-		data := readerMentions(info, statement, count) || readerMentions(info, statement, buffer)
+		data := readerMentions(info, statement, count) ||
+			readerMentions(info, statement, buffer)
 		conditional, ok := statement.(*ast.IfStmt)
-		if !ok || conditional.Init != nil || !readerMentions(info, conditional.Cond, failure) {
+		if !ok ||
+			conditional.Init != nil ||
+			!readerMentions(info, conditional.Cond, failure) {
 			if data {
 				return nil
 			}
