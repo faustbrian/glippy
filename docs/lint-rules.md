@@ -33,6 +33,7 @@ the documented compatibility policy.
 - [byte-rune-index-mix](#byte-rune-index-mix)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [channel-used-after-close](#channel-used-after-close)
+- [check-then-insert-race](#check-then-insert-race)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
 - [constant-negative-zero](#constant-negative-zero)
@@ -1776,6 +1777,78 @@ updates <- 1
 updates := make(chan int)
 updates <- 1
 close(updates)
+```
+
+## check-then-insert-race
+
+detects inserts that run only after a lookup on the same table found no row
+
+Looking for a row and inserting it when the lookup returns pgx.ErrNoRows or sql.ErrNoRows is a race:
+two concurrent requests, or a redelivered message, both see no row and both insert. The result is a
+duplicate booking or charge, or a unique-violation error the caller does not expect. This rule
+reports an INSERT INTO a table, without ON CONFLICT, that runs only when the error of an earlier
+SELECT from the same table in the same function is ErrNoRows: inside an if statement whose condition
+proves that error is ErrNoRows, or after an if statement that returns whenever it is not. Constant
+SQL text is read; functions that take an advisory lock, lock a table, lock a row of another table
+with FOR UPDATE or FOR NO KEY UPDATE, or run a serializable transaction are skipped. Use INSERT ...
+ON CONFLICT, or serialize the check and the insert.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Query text is read through querySources and internal/sqlscan, only from constant query arguments
+  of pgx, database/sql and wrapper calls, including named constants such as sqlc-generated queries;
+  queries built at run time are not checked.
+- The insert must sit in the body of an if statement whose condition proves, through errors.Is, ==
+  or an && operand, that the lookup's Scan error is pgx.ErrNoRows or sql.ErrNoRows, or after an if
+  statement in the same block that returns whenever that error is not ErrNoRows; the error must not
+  be reassigned in between. Switch cases, empty scans, inserts made by a helper and checks in
+  another function are not followed.
+- SELECT EXISTS and SELECT count(*) existence checks are out of scope, because they return a row
+  either way.
+- A function is skipped when it mentions pgx.Serializable or sql.LevelSerializable, runs a query
+  that calls a blocking pg_advisory function, names the SERIALIZABLE isolation level or starts a
+  statement with LOCK, or locks a row of another table with FOR UPDATE or FOR NO KEY UPDATE without
+  SKIP LOCKED. A pg_try_advisory function, a shared FOR SHARE or FOR KEY SHARE lock and SKIP LOCKED
+  do not serialize, even when a try-lock result is checked, and a lock or isolation level set by a
+  caller, including TxOptions passed to pgx.BeginTxFunc around a function literal, is not seen; such
+  functions report.
+- Generated files and packages with type errors are excluded.
+
+### Example: Let the database resolve the race
+
+**Incorrect**
+
+```go
+err := tx.QueryRow(ctx, "SELECT id FROM bookings WHERE key = $1", key).Scan(&id)
+if errors.Is(err, pgx.ErrNoRows) {
+	_, err = tx.Exec(ctx, "INSERT INTO bookings (key) VALUES ($1)", key)
+}
+```
+
+**Correct**
+
+```go
+_, err := tx.Exec(ctx, "INSERT INTO bookings (key) VALUES ($1) ON CONFLICT (key) DO NOTHING", key)
 ```
 
 ## commented-out-code
