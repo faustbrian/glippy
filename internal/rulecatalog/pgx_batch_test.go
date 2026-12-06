@@ -2,7 +2,11 @@ package rulecatalog_test
 
 import (
 	"path/filepath"
+	"reflect"
 	"testing"
+
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
 // pgxBatchModule writes a module with stub pgx v5 batch APIs.
@@ -374,4 +378,42 @@ func readInLiteral(ctx context.Context, pool *pgxpool.Pool) error {
 			"discardPool.SendBatch(ctx, batch)",
 		},
 	)
+}
+
+func TestPGXBatchRulesMetadataAndIncompleteContext(t *testing.T) {
+	t.Parallel()
+
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range
+		[]rules.Rule{rules.NewPGXBatchNotClosedRule(), rules.NewPGXBatchResultCountRule()} {
+		metadata, found := registry.Metadata(rule.Metadata().ID)
+		if !found ||
+			!reflect.DeepEqual(
+				metadata.Presets,
+				[]rules.Preset{rules.PresetCorrectness},
+			) ||
+			metadata.Requirement != rules.RequireControlFlow ||
+			metadata.RunOnGenerated ||
+			metadata.RunDespiteTypeErrors ||
+			len(metadata.Fixes) != 0 {
+			t.Fatalf(
+				"%s metadata = %#v, found = %v",
+				rule.Metadata().ID,
+				metadata,
+				found,
+			)
+		}
+		controlFlow := rule.(rules.ControlFlowRule)
+		if findings, err := controlFlow.RunControlFlow(nil); err == nil || findings != nil {
+			t.Fatalf(
+				"%s RunControlFlow(nil) = %#v, %v",
+				rule.Metadata().ID,
+				findings,
+				err,
+			)
+		}
+	}
 }

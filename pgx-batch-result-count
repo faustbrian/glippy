@@ -1,0 +1,204 @@
+/Users/brian/Developer/mono/apps/checkout: glippy check: inspect configuration path "/Users/brian/Developer/mono/apps/checkout/pgx-batch-not-closed": stat /Users/brian/Developer/mono/apps/checkout/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/mono/apps/checkout done
+/Users/brian/Developer/mono/apps/document: glippy check: inspect configuration path "/Users/brian/Developer/mono/apps/document/pgx-batch-not-closed": stat /Users/brian/Developer/mono/apps/document/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/mono/apps/document done
+/Users/brian/Developer/mono/apps/forex: glippy check: inspect configuration path "/Users/brian/Developer/mono/apps/forex/pgx-batch-not-closed": stat /Users/brian/Developer/mono/apps/forex/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/mono/apps/forex done
+/Users/brian/Developer/mono/apps/identity: glippy check: inspect configuration path "/Users/brian/Developer/mono/apps/identity/pgx-batch-not-closed": stat /Users/brian/Developer/mono/apps/identity/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/mono/apps/identity done
+/Users/brian/Developer/mono/apps/location: glippy check: inspect configuration path "/Users/brian/Developer/mono/apps/location/pgx-batch-not-closed": stat /Users/brian/Developer/mono/apps/location/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/mono/apps/location done
+/Users/brian/Developer/mono/apps/mcp: glippy check: inspect configuration path "/Users/brian/Developer/mono/apps/mcp/pgx-batch-not-closed": stat /Users/brian/Developer/mono/apps/mcp/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/mono/apps/mcp done
+/Users/brian/Developer/mono/apps/postal: glippy check: inspect configuration path "/Users/brian/Developer/mono/apps/postal/pgx-batch-not-closed": stat /Users/brian/Developer/mono/apps/postal/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/mono/apps/postal done
+/Users/brian/Developer/mono/apps/rate: glippy check: inspect configuration path "/Users/brian/Developer/mono/apps/rate/pgx-batch-not-closed": stat /Users/brian/Developer/mono/apps/rate/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/mono/apps/rate done
+/Users/brian/Developer/mono/apps/ship: glippy check: inspect configuration path "/Users/brian/Developer/mono/apps/ship/pgx-batch-not-closed": stat /Users/brian/Developer/mono/apps/ship/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/mono/apps/ship done
+/Users/brian/Developer/mono/apps/track: glippy check: inspect configuration path "/Users/brian/Developer/mono/apps/track/pgx-batch-not-closed": stat /Users/brian/Developer/mono/apps/track/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/mono/apps/track done
+/Users/brian/Developer/golib/go-adaptive-throttle: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-adaptive-throttle/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-adaptive-throttle/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-adaptive-throttle done
+/Users/brian/Developer/golib/go-analysis: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-analysis/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-analysis/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-analysis done
+/Users/brian/Developer/golib/go-api-query: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-api-query/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-api-query/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-api-query done
+/Users/brian/Developer/golib/go-audit: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-audit/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-audit/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-audit done
+/Users/brian/Developer/golib/go-authentication: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-authentication/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-authentication/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-authentication done
+/Users/brian/Developer/golib/go-authorization: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-authorization/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-authorization/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-authorization done
+/Users/brian/Developer/golib/go-barcode: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-barcode/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-barcode/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-barcode done
+/Users/brian/Developer/golib/go-bulkhead: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-bulkhead/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-bulkhead/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-bulkhead done
+/Users/brian/Developer/golib/go-cache: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-cache/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-cache/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-cache done
+/Users/brian/Developer/golib/go-calendar: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-calendar/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-calendar/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-calendar done
+/Users/brian/Developer/golib/go-capability: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-capability/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-capability/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-capability done
+/Users/brian/Developer/golib/go-circuit-breaker: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-circuit-breaker/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-circuit-breaker/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-circuit-breaker done
+/Users/brian/Developer/golib/go-cli: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-cli/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-cli/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-cli done
+/Users/brian/Developer/golib/go-clock: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-clock/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-clock/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-clock done
+/Users/brian/Developer/golib/go-cloudevents: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-cloudevents/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-cloudevents/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-cloudevents done
+/Users/brian/Developer/golib/go-concurrency-limit: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-concurrency-limit/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-concurrency-limit/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-concurrency-limit done
+/Users/brian/Developer/golib/go-config: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-config/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-config/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-config done
+/Users/brian/Developer/golib/go-correlation: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-correlation/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-correlation/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-correlation done
+/Users/brian/Developer/golib/go-ecma-regexp: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-ecma-regexp/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-ecma-regexp/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-ecma-regexp done
+/Users/brian/Developer/golib/go-event-sourcing: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-event-sourcing/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-event-sourcing/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-event-sourcing done
+/Users/brian/Developer/golib/go-external-sort: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-external-sort/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-external-sort/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-external-sort done
+/Users/brian/Developer/golib/go-fault-injection: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-fault-injection/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-fault-injection/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-fault-injection done
+/Users/brian/Developer/golib/go-feature-flags: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-feature-flags/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-feature-flags/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-feature-flags done
+/Users/brian/Developer/golib/go-filesystem: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-filesystem/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-filesystem/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-filesystem done
+/Users/brian/Developer/golib/go-geo: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-geo/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-geo/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-geo done
+/Users/brian/Developer/golib/go-hedge: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-hedge/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-hedge/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-hedge done
+/Users/brian/Developer/golib/go-http-client: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-http-client/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-http-client/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-http-client done
+/Users/brian/Developer/golib/go-http-middleware: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-http-middleware/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-http-middleware/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-http-middleware done
+/Users/brian/Developer/golib/go-http-signature: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-http-signature/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-http-signature/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-http-signature done
+/Users/brian/Developer/golib/go-idempotency: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-idempotency/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-idempotency/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-idempotency done
+/Users/brian/Developer/golib/go-identifier: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-identifier/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-identifier/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-identifier done
+/Users/brian/Developer/golib/go-identity: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-identity/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-identity/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-identity done
+/Users/brian/Developer/golib/go-international: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-international/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-international/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-international done
+/Users/brian/Developer/golib/go-json-schema: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-json-schema/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-json-schema/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-json-schema done
+/Users/brian/Developer/golib/go-jsonapi: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-jsonapi/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-jsonapi/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-jsonapi done
+/Users/brian/Developer/golib/go-jsonrpc: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-jsonrpc/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-jsonrpc/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-jsonrpc done
+/Users/brian/Developer/golib/go-kafka: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-kafka/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-kafka/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-kafka done
+/Users/brian/Developer/golib/go-keyphrase: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-keyphrase/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-keyphrase/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-keyphrase done
+/Users/brian/Developer/golib/go-knapsack: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-knapsack/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-knapsack/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-knapsack done
+/Users/brian/Developer/golib/go-lease: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-lease/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-lease/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-lease done
+/Users/brian/Developer/golib/go-library-tools: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-library-tools/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-library-tools/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-library-tools done
+/Users/brian/Developer/golib/go-localized: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-localized/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-localized/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-localized done
+/Users/brian/Developer/golib/go-log: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-log/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-log/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-log done
+/Users/brian/Developer/golib/go-math: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-math/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-math/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-math done
+/Users/brian/Developer/golib/go-measurement: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-measurement/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-measurement/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-measurement done
+/Users/brian/Developer/golib/go-merkle-patricia-trie: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-merkle-patricia-trie/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-merkle-patricia-trie/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-merkle-patricia-trie done
+/Users/brian/Developer/golib/go-merkle-tree: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-merkle-tree/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-merkle-tree/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-merkle-tree done
+/Users/brian/Developer/golib/go-migrations: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-migrations/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-migrations/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-migrations done
+/Users/brian/Developer/golib/go-money: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-money/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-money/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-money done
+/Users/brian/Developer/golib/go-oauth-server: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-oauth-server/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-oauth-server/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-oauth-server done
+/Users/brian/Developer/golib/go-openapi: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-openapi/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-openapi/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-openapi done
+/Users/brian/Developer/golib/go-opening-hours: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-opening-hours/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-opening-hours/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-opening-hours done
+/Users/brian/Developer/golib/go-openrpc: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-openrpc/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-openrpc/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-openrpc done
+/Users/brian/Developer/golib/go-organization: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-organization/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-organization/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-organization done
+/Users/brian/Developer/golib/go-passkey: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-passkey/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-passkey/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-passkey done
+/Users/brian/Developer/golib/go-password: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-password/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-password/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-password done
+/Users/brian/Developer/golib/go-postgres: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-postgres/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-postgres/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-postgres done
+/Users/brian/Developer/golib/go-prompts: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-prompts/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-prompts/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-prompts done
+/Users/brian/Developer/golib/go-queue-control-plane: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-queue-control-plane/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-queue-control-plane/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-queue-control-plane done
+/Users/brian/Developer/golib/go-queue: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-queue/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-queue/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-queue done
+/Users/brian/Developer/golib/go-rabbitmq-queues: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-rabbitmq-queues/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-rabbitmq-queues/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-rabbitmq-queues done
+/Users/brian/Developer/golib/go-rabbitmq-streams: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-rabbitmq-streams/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-rabbitmq-streams/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-rabbitmq-streams done
+/Users/brian/Developer/golib/go-rate-limit: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-rate-limit/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-rate-limit/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-rate-limit done
+/Users/brian/Developer/golib/go-resilience: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-resilience/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-resilience/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-resilience done
+/Users/brian/Developer/golib/go-retry: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-retry/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-retry/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-retry done
+/Users/brian/Developer/golib/go-router: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-router/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-router/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-router done
+/Users/brian/Developer/golib/go-rule-engine: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-rule-engine/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-rule-engine/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-rule-engine done
+/Users/brian/Developer/golib/go-scheduler: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-scheduler/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-scheduler/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-scheduler done
+/Users/brian/Developer/golib/go-schema-registry: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-schema-registry/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-schema-registry/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-schema-registry done
+/Users/brian/Developer/golib/go-scim: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-scim/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-scim/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-scim done
+/Users/brian/Developer/golib/go-search: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-search/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-search/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-search done
+/Users/brian/Developer/golib/go-secret-envelope: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-secret-envelope/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-secret-envelope/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-secret-envelope done
+/Users/brian/Developer/golib/go-secret-store: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-secret-store/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-secret-store/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-secret-store done
+/Users/brian/Developer/golib/go-semaphore: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-semaphore/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-semaphore/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-semaphore done
+/Users/brian/Developer/golib/go-sequencer: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-sequencer/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-sequencer/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-sequencer done
+/Users/brian/Developer/golib/go-service: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-service/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-service/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-service done
+/Users/brian/Developer/golib/go-settings: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-settings/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-settings/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-settings done
+/Users/brian/Developer/golib/go-sso: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-sso/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-sso/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-sso done
+/Users/brian/Developer/golib/go-state-machine: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-state-machine/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-state-machine/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-state-machine done
+/Users/brian/Developer/golib/go-tabular: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-tabular/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-tabular/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-tabular done
+/Users/brian/Developer/golib/go-telemetry: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-telemetry/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-telemetry/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-telemetry done
+/Users/brian/Developer/golib/go-temporal: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-temporal/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-temporal/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-temporal done
+/Users/brian/Developer/golib/go-tenancy: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-tenancy/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-tenancy/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-tenancy done
+/Users/brian/Developer/golib/go-transactional-outbox: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-transactional-outbox/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-transactional-outbox/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-transactional-outbox done
+/Users/brian/Developer/golib/go-validation: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-validation/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-validation/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-validation done
+/Users/brian/Developer/golib/go-verkle-tree: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-verkle-tree/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-verkle-tree/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-verkle-tree done
+/Users/brian/Developer/golib/go-webauthn: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-webauthn/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-webauthn/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-webauthn done
+/Users/brian/Developer/golib/go-webhook: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-webhook/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-webhook/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-webhook done
+/Users/brian/Developer/golib/go-wire: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-wire/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-wire/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-wire done
+/Users/brian/Developer/golib/go-workflow: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-workflow/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-workflow/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-workflow done
+/Users/brian/Developer/golib/go-wsdl: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-wsdl/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-wsdl/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-wsdl done
+/Users/brian/Developer/golib/go-xsd: glippy check: inspect configuration path "/Users/brian/Developer/golib/go-xsd/pgx-batch-not-closed": stat /Users/brian/Developer/golib/go-xsd/pgx-batch-not-closed: no such file or directory
+== /Users/brian/Developer/golib/go-xsd done
