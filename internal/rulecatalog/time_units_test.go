@@ -62,6 +62,7 @@ type config struct {
 	Timeout_secs clock.Duration
 	RetryMin clock.Duration
 	RetryMins clock.Duration
+	PollSec clock.Duration
 	SentMicroSec clock.Duration
 }
 
@@ -114,7 +115,8 @@ func use(c config, d clock.Duration, s seconds, values []clock.Duration, boxed a
 	_ = budgetPerSecond * clock.Second //@ diag a rate
 	_ = ratePerMilliSeconds * clock.Millisecond //@ diag a rate
 	_ = c.RetryMin * clock.Minute //@ diag min is a minimum
-	_ = timeoutSec * clock.Second //@ diag bare sec
+	_ = timeoutSec * clock.Second
+	_ = c.PollSec * clock.Second
 	_ = c.RetryMins * clock.Minute
 	_ = c.SentMicroSec * clock.Microsecond
 	_ = c.SentMicroSec * clock.Second //@ diag microseconds

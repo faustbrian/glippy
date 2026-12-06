@@ -33,7 +33,7 @@ func (durationTimesDurationRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeBinaryExpr, NodeAssignStmt},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"An operand is a count when every identifier and selector in it has a non-duration type, as an untyped constant or an integer variable has; when it is a time.Duration conversion of a count, though not of a duration; when it is a constant below one microsecond; when it is a quotient whose divisor is a duration, as in (d + time.Second - 1) / time.Second; or when it is a variable or field, not a constant, whose name gives the unit it is multiplied by, as in milliseconds * time.Millisecond or cfg.TimeoutSeconds * time.Second. The last two name words decide when they name any unit, else the last word, so waitMilliSeconds * time.Second is reported; a unit word after per is a rate, a unit word after micro or nano is in microseconds or nanoseconds, and the bare words min and sec give no unit.",
+			"An operand is a count when every identifier and selector in it has a non-duration type, as an untyped constant or an integer variable has; when it is a time.Duration conversion of a count, though not of a duration; when it is a constant below one microsecond; when it is a quotient whose divisor is a duration, as in (d + time.Second - 1) / time.Second; or when it is a variable or field, not a constant, whose name gives the unit it is multiplied by, as in milliseconds * time.Millisecond or cfg.TimeoutSeconds * time.Second. The last two name words decide when they name any unit, else the last word, so waitMilliSeconds * time.Second is reported; a unit word after per is a rate, a unit word after micro or nano is in microseconds or nanoseconds, and the bare word min gives no unit, because RetryMin usually means a minimum.",
 			"Any other count stored in a time.Duration, such as retries := time.Duration(3) multiplied by a variable duration, is reported, as in durationcheck; convert at the multiplication instead.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -200,8 +200,8 @@ var timeUnitOrder = []string{"Nanosecond", "Microsecond", "Millisecond", "Second
 // decides, so waitMilliSeconds is in milliseconds. A unit word after per is
 // a rate, as in budgetPerSecond, and gives no unit; a single unit word after
 // micro or nano, as in SentMicroSec, is in microseconds or nanoseconds. The
-// bare words min and sec, which often mean minimum and a section, give a
-// unit only when short is set.
+// bare word min, which often means a minimum, gives a unit only when short
+// is set.
 func nameTimeUnit(name string, short bool) string {
 	words := nameWords(name)
 	for span := 2; span >= 1; span-- {
@@ -226,7 +226,7 @@ func nameTimeUnit(name string, short bool) string {
 			return "Microsecond"
 		case before >= 0 && words[before] == "nano":
 			return "Nanosecond"
-		case !short && (candidate == "min" || candidate == "sec"):
+		case !short && candidate == "min":
 			return ""
 		}
 		return unit

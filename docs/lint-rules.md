@@ -3554,7 +3554,7 @@ None.
   time.Millisecond or cfg.TimeoutSeconds * time.Second. The last two name words decide when they
   name any unit, else the last word, so waitMilliSeconds * time.Second is reported; a unit word
   after per is a rate, a unit word after micro or nano is in microseconds or nanoseconds, and the
-  bare words min and sec give no unit.
+  bare word min gives no unit, because RetryMin usually means a minimum.
 - Any other count stored in a time.Duration, such as retries := time.Duration(3) multiplied by a
   variable duration, is reported, as in durationcheck; convert at the multiplication instead.
 - Generated files and packages with type errors are excluded.

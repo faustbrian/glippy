@@ -53,8 +53,9 @@ is a count. An operand is a count when:
   milliseconds and `waitMilliSeconds * time.Second` is reported. A unit
   word after `per` is a rate, as in `budgetPerSecond`, and gives no unit.
   A single unit word after `micro` or `nano`, as in `SentMicroSec`, is in
-  microseconds or nanoseconds. The bare words `min` and `sec` give no
-  unit, because `RetryMin` usually means a minimum.
+  microseconds or nanoseconds. The bare word `min` gives no unit,
+  because `RetryMin` usually means a minimum; the bare word `sec` reads
+  as seconds, so `cfg.PollSec * time.Second` is not reported.
 
 Any other expression is a count when its type is not `time.Duration`.
 
@@ -64,7 +65,8 @@ Not reported: `2 * time.Second`, `retries * d` with a small constant
 duration, `milliseconds * time.Millisecond`, `foo * time.Second` with an untyped
 constant, `time.Duration(n) * time.Second` and nested arithmetic inside
 the conversion, `d * 2`, `d / time.Second`, rounding to whole seconds with
-`d / time.Second * time.Second`, sums, and `*=` with a count. Reported:
+`d / time.Second * time.Second`, `timeoutSec * time.Second`, sums, and
+`*=` with a count. Reported:
 `time.Duration(d) * time.Second` when `d` is already a duration, a
 duration halved with `d / 2` and then multiplied by a unit, index and type
 assertion operands of type `time.Duration`, call results, a named count
