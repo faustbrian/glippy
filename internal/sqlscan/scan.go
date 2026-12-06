@@ -561,6 +561,15 @@ func (s *scanner) statements() {
 			statement.Comments = s.comments(byteStart, s.statementEnd(index))
 			s.script.Statements = append(s.script.Statements, statement)
 			byteStart = s.statementEnd(index)
+		} else if statements := s.script.Statements; len(statements) > 0 {
+			// An empty statement ends no SQL of its own, so the comments up to
+			// the end of its semicolon's line belong to the statement before it.
+			previous := statements[len(statements) - 1]
+			previous.Comments = append(
+				previous.Comments,
+				s.comments(byteStart, s.statementEnd(index))...,
+			)
+			byteStart = s.statementEnd(index)
 		}
 		start = index + 1
 	}

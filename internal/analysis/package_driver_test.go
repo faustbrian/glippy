@@ -1932,3 +1932,46 @@ func TestRunPackagesRejectsUnimplementedCheapTiersBeforeLoading(t *testing.T) {
 		t.Fatalf("RunPackages() error = %v", err)
 	}
 }
+
+func TestRunPackagesRecordsImportedPackageNames(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/names\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "names.go"),
+		"package names\n\nimport \"math/rand/v2\"\n\nfunc Roll() int { return rand.IntN(6) }\n",
+	)
+	registry, err := rules.NewRegistry(
+		typesRule{
+			metadata: typesMetadata("import-names", rules.NodeFile),
+			run: func(*rules.TypesContext, ast.Node) ([]rules.Finding, error) {
+				return nil, nil
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetCorrectness},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 || result.Files[0].ImportNames["math/rand/v2"] != "rand" {
+		t.Fatalf("RunPackages() import names = %#v", result.Files)
+	}
+}
