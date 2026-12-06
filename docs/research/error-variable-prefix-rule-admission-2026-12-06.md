@@ -67,7 +67,12 @@ None. Renaming an exported variable breaks callers in other packages.
 
 ## Frequency And Dogfood
 
-FREQUENCY
+A read-only run over the ten mono applications at origin/main d9e60463 and
+the 138 golib modules found no reports, so the rule is preventive there.
+Three golib modules did not load in their local checkouts:
+`go-identity/oauth`, `go-identity/reference` and `go-passkey`. Staticcheck
+v0.8.2 with only this check reports the same counts in every mono
+application. Each file costs one walk of its top-level var declarations.
 
 ## Compatibility
 

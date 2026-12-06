@@ -336,8 +336,11 @@ need their own waivers.
 | S1038 | [`print-of-sprintf`](lint-rules.md#print-of-sprintf) |
 | S1039 | [`unnecessary-format`](lint-rules.md#unnecessary-format) |
 | S1040 | [`redundant-type-assertion`](lint-rules.md#redundant-type-assertion) |
+| ST1005 | [`error-string-format`](lint-rules.md#error-string-format) |
+| ST1006 | [`generic-receiver-name`](lint-rules.md#generic-receiver-name) |
 | ST1008 | [`error-not-last-result`](lint-rules.md#error-not-last-result) |
 | ST1011 | [`duration-unit-suffix`](lint-rules.md#duration-unit-suffix) |
+| ST1012 | [`error-variable-prefix`](lint-rules.md#error-variable-prefix) |
 | ST1013 | [`http-status-literal`](lint-rules.md#http-status-literal) |
 | ST1015 | [`default-case-position`](lint-rules.md#default-case-position) |
 | ST1016 | [`inconsistent-receiver-name`](lint-rules.md#inconsistent-receiver-name) |

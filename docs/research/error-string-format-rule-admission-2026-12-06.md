@@ -84,7 +84,18 @@ the right wording is the author's choice.
 
 ## Frequency And Dogfood
 
-FREQUENCY
+A read-only run over the ten mono applications at origin/main d9e60463 and
+the 138 golib modules found 343 reports, all in mono: 206 in ship, 132 in
+postal and 5 in track, and none in golib. Every one starts with a proper
+noun, a carrier or provider name such as Doogal, Bring, Asendia, Posti,
+Google or La Poste, or an application name such as Postal or Track, so all
+are correct messages that the convention allows. They show why the rule is
+opt-in: a project that enables it suppresses or rewords those messages.
+Three golib modules did not load in their local checkouts:
+`go-identity/oauth`, `go-identity/reference` and `go-passkey`. Staticcheck
+v0.8.2 with only this check reports the same counts in every mono
+application. Each call costs a callee lookup and a constant lookup; only a
+capitalized first word triggers a scan of the package scope.
 
 ## Compatibility
 
