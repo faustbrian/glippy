@@ -598,6 +598,12 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
+| DEVELOP-6622 | `check-then-insert-race` | restriction | admitted, see [record](research/check-then-insert-race-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `byte-rune-index-mix` | suspicious | admitted, see [record](research/byte-rune-index-mix-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `unchecked-last-index` | restriction | admitted, see [record](research/unchecked-last-index-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `short-result-last-index` | suspicious | admitted, see [record](research/short-result-last-index-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `negative-modulo-index` | restriction | admitted, see [record](research/negative-modulo-index-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `wrapped-unsigned-modulo-index` | suspicious | admitted, see [record](research/wrapped-unsigned-modulo-index-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `duration-times-duration` | suspicious | admitted, see [record](research/duration-times-duration-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `unix-time-unit-mismatch` | suspicious | admitted, see [record](research/unix-time-unit-mismatch-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `missing-tzdata` | restriction | admitted, see [record](research/missing-tzdata-rule-admission-2026-12-05.md) |
@@ -627,6 +633,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6609 | tls-insecure-skip-verify | suspicious | admitted, see [record](research/tls-insecure-skip-verify-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | world-writable-chmod | suspicious | admitted, see [record](research/world-writable-chmod-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | permissive-file-mode | restriction | admitted, see [record](research/permissive-file-mode-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | sql-value-interpolation | suspicious | admitted, see [record](research/sql-value-interpolation-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | math-rand-token | suspicious | admitted, see [record](research/math-rand-token-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | path-traversal | suspicious | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | path-traversal-flow | restriction | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-hash | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
@@ -664,13 +672,30 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6615 | `json-number-precision-loss` | nursery | admitted, see [record](research/json-number-precision-loss-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `promoted-json-marshaler` | suspicious | admitted, see [record](research/promoted-json-marshaler-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `ineffective-array-omitempty` | suspicious | admitted, see [record](research/ineffective-array-omitempty-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `distinct-on-without-order-by` | suspicious | admitted, see [record](research/distinct-on-without-order-by-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `unordered-aggregate` | restriction | admitted, see [record](research/unordered-aggregate-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `window-without-order` | suspicious | admitted, see [record](research/window-without-order-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `unordered-row-numbering` | restriction | admitted, see [record](research/unordered-row-numbering-rule-admission-2026-12-06.md) |
+| DEVELOP-6629 | `unordered-paging` | suspicious | admitted, see [record](research/unordered-paging-rule-admission-2026-12-06.md) |
+| DEVELOP-6629 | `unordered-limit` | restriction | admitted, see [record](research/unordered-limit-rule-admission-2026-12-06.md) |
+| DEVELOP-6629 | `paging-order-without-tiebreaker` | restriction | admitted, see [record](research/paging-order-without-tiebreaker-rule-admission-2026-12-06.md) |
+| DEVELOP-6629 | `select-star-by-position` | suspicious | admitted, see [record](research/select-star-by-position-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `offset-paging` | restriction | admitted, see [record](research/offset-paging-rule-admission-2026-12-05.md) |
 | DEVELOP-6629 | `unscoped-delete-update` | suspicious | admitted, see [record](research/unscoped-delete-update-rule-admission-2026-12-05.md) |
 | DEVELOP-6629 | `always-true-filter` | suspicious | admitted, see [record](research/always-true-filter-rule-admission-2026-12-05.md) |
 | DEVELOP-6606 | `unwrapped-error-format` | restriction | admitted, see [record](research/unwrapped-error-format-rule-admission-2026-12-05.md) |
 | DEVELOP-6606 | `unwrapped-error-cause` | restriction | admitted, see [record](research/unwrapped-error-cause-rule-admission-2026-12-05.md) |
 | DEVELOP-6606 | `dropped-context-cancellation` | restriction | admitted, see [record](research/dropped-context-cancellation-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](research/sentinel-error-comparison-rule-admission-2026-12-05.md) |
+| DEVELOP-6624 | `unconditional-message-ack` | restriction | admitted, see [record](research/unconditional-message-ack-rule-admission-2026-12-06.md) |
+| DEVELOP-6624 | `ack-before-effects` | restriction | admitted, see [record](research/ack-before-effects-rule-admission-2026-12-06.md) |
+| DEVELOP-6624 | `unbounded-message-requeue` | none | rejected, see [record](research/unbounded-message-requeue-rule-admission-2026-12-06.md) |
+| DEVELOP-6624 | `resilience/idempotent-consumer` | policy | admitted, see [record](research/idempotent-consumer-rule-admission-2026-12-06.md) |
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
+| DEVELOP-6605 | `unbounded-retry` | restriction | admitted, see [record](research/unbounded-retry-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | `retry-without-backoff` | restriction | admitted, see [record](research/retry-without-backoff-rule-admission-2026-12-06.md) |
+| DEVELOP-6630 | `pgx-batch-not-closed` | correctness | admitted, see [record](research/pgx-batch-not-closed-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `pgx-batch-result-count` | correctness | admitted, see [record](research/pgx-batch-result-count-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
 
