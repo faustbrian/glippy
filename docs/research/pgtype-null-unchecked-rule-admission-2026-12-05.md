@@ -51,6 +51,11 @@ those without `Valid` is correct. A value built by a constructor that
 guarantees validity, or compared with a non-empty expected value, is
 also correct. These are why the rule is opt-in.
 
+Two textual gaps cause false positives. A parenthesized path such as
+`(r).Name.String` does not match a check of `r.Name.Valid`, and
+function literals are checked on their own, so a `Valid` check outside
+a closure does not cover a read inside it.
+
 ## Hit Run
 
 A read-only run covered every module under `~/Developer/mono/apps` at

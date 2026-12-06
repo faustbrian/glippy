@@ -29,7 +29,8 @@ func (pgtypeNullUncheckedRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"Any reference to the value's Valid field earlier in the function, or any earlier call that receives the whole value, counts as a check, whether or not it guards the read; this is a textual approximation of dominance that prefers missed reads over noise.",
-			"Values are identified by identifier and field-selector paths such as row.Name; reads through calls, index expressions or other dynamic paths are not followed.",
+			"Values are identified by identifier and field-selector paths such as row.Name; reads through calls, index expressions or other dynamic paths are not followed, and a parenthesized path such as (r).Name.String does not match a check of r.Name.Valid.",
+			"Function literals are checked on their own, so a Valid check outside a closure does not cover a read inside it.",
 			"A column that the schema declares NOT NULL never scans as NULL, but the rule cannot see the schema, so such reads report; that is why the rule is opt-in.",
 			"Writes, address-of operands such as &value.String passed to Scan, and values built from a composite literal in the function are not reported.",
 			"Generated files and packages with type errors are excluded.",

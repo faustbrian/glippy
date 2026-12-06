@@ -28,6 +28,7 @@ func (pgxListenOnPoolRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"Only constant statements are read, and only calls whose method is declared on pgxpool.Pool or database/sql.DB, including methods promoted through embedding; wrappers around a pool are not followed.",
+			"LISTEN inside a pgxpool or database/sql transaction followed by a commit, LISTEN on an acquired pgxpool.Conn that is then released, pgx v4's pgxpool, and LISTEN passed to Prepare are not reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -45,6 +46,16 @@ func (pgxListenOnPoolRule) Metadata() Metadata {
 var poolListenMethods = map[string]map[string]map[string]int{
 	"github.com/jackc/pgx/v5/pgxpool": {"Pool": pgxQueryArguments},
 	databaseSQLPackagePath: {"DB": sqlQueryArguments},
+}
+
+var poolListenMessages = map[string]string{
+	"LISTEN": "LISTEN through a pool subscribes a connection nothing reads from",
+	"UNLISTEN": "UNLISTEN through a pool unsubscribes whichever idle connection runs it, not the listening one",
+}
+
+var poolListenHelps = map[string]string{
+	"LISTEN": "acquire a connection, LISTEN on it and call WaitForNotification on the same connection",
+	"UNLISTEN": "run UNLISTEN on the connection that ran LISTEN, or release that connection",
 }
 
 func (pgxListenOnPoolRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
@@ -83,12 +94,9 @@ func (pgxListenOnPoolRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 	return []Finding{
 		{
 			MessageKey: "listen-on-pool",
-			Message: fmt.Sprintf(
-				"%s through a pool subscribes a connection nothing reads from",
-				statement,
-			),
+			Message: poolListenMessages[statement],
 			Range: range_,
-			Help: "acquire a connection, LISTEN on it and call WaitForNotification on the same connection",
+			Help: poolListenHelps[statement],
 		},
 	}, nil
 }

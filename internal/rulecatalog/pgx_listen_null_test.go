@@ -164,6 +164,15 @@ func subscribe(ctx context.Context, pool *pgxpool.Pool, db *sql.DB, wrapped embe
 			`db.Query("LISTEN jobs")`,
 		},
 	)
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		want := "LISTEN through a pool subscribes a connection nothing reads from"
+		if index == 1 {
+			want = "UNLISTEN through a pool unsubscribes whichever idle connection runs it, not the listening one"
+		}
+		if diagnostic.Message != want {
+			t.Fatalf("pgx-listen-on-pool diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
 }
 
 func TestPGTypeNullUncheckedReportsUncheckedReads(t *testing.T) {

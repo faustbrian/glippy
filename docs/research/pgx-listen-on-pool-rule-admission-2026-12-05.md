@@ -41,7 +41,15 @@ non-constant query, and an unrelated method.
 ## False-Positive Boundary
 
 None known: a `LISTEN` sent through a pool method is never read on the
-connection that holds it. Wrappers around a pool are false negatives.
+connection that holds it. An `UNLISTEN` sent through a pool does not
+subscribe anything; it unsubscribes whichever idle connection runs it,
+not the listening one, so the rule reports it with its own message.
+
+False negatives: wrappers around a pool; `LISTEN` inside a pgxpool or
+`database/sql` transaction that is then committed, which leaves the
+subscription on the pooled connection; `LISTEN` on an acquired
+`pgxpool.Conn` that is released without waiting for notifications;
+pgx v4's `pgxpool`; and `LISTEN` passed to `Prepare`.
 
 ## Hit Run
 

@@ -11295,7 +11295,10 @@ None.
   receives the whole value, counts as a check, whether or not it guards the read; this is a textual
   approximation of dominance that prefers missed reads over noise.
 - Values are identified by identifier and field-selector paths such as row.Name; reads through
-  calls, index expressions or other dynamic paths are not followed.
+  calls, index expressions or other dynamic paths are not followed, and a parenthesized path such as
+  (r).Name.String does not match a check of r.Name.Valid.
+- Function literals are checked on their own, so a Valid check outside a closure does not cover a
+  read inside it.
 - A column that the schema declares NOT NULL never scans as NULL, but the rule cannot see the
   schema, so such reads report; that is why the rule is opt-in.
 - Writes, address-of operands such as &value.String passed to Scan, and values built from a
@@ -11356,6 +11359,9 @@ None.
 - Only constant statements are read, and only calls whose method is declared on pgxpool.Pool or
   database/sql.DB, including methods promoted through embedding; wrappers around a pool are not
   followed.
+- LISTEN inside a pgxpool or database/sql transaction followed by a commit, LISTEN on an acquired
+  pgxpool.Conn that is then released, pgx v4's pgxpool, and LISTEN passed to Prepare are not
+  reported.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Listen on a held connection
