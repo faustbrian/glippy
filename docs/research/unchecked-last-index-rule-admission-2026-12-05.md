@@ -64,8 +64,28 @@ matched input as evidence, including a check in a tagless `switch` case,
 removed none of them. Of the 119 production sites, 73 are in the modules
 an earlier run covered (the 12 application monorepo modules, the 139
 top-level golib modules and Glippy), which reported 80 then; the other 46
-are in nested modules that run skipped, mostly `go-identity` storage
-modules, and were not classified one by one. Most of the earlier
+are in nested modules that run skipped. None of the 46 is a defect:
+
+- 36 are migration chains in the `go-identity` `mfa/postgres`,
+  `password/postgres` and `postgres` modules, which overwrite the last
+  slot of the history a predecessor source returned. Every source in the
+  chain returns either its base history with one migration appended or
+  that slice after such an overwrite, and the root sources reject an empty
+  base, so the history is never empty on success.
+- 4 index a slice just made non-empty: a cursor page cut to a request
+  limit validated as at least 1 (`go-identity/impersonation`,
+  `go-oauth-server` client reads and consents), and the send window in
+  `go-identity/otp`, built with `make` of at least one element.
+- 3 index values of fixed non-zero length: an HMAC digest in
+  `go-identity/mfa/totp.go`, a constant-length captcha evidence field in
+  `go-identity/risk`, and the migration slice in `go-identity/delivery`,
+  sized from its history plus one slot per configured version.
+- 3 index inputs validated first: a locale whose length is checked to be
+  at least 1 in `go-identity/delivery`, a timestamp whose shape check
+  requires 20 bytes in `go-rule-engine`, and successor-chain transitions
+  sized from children checked to be non-empty in `go-organization`.
+
+Most of the earlier
 production sites are correct code whose non-emptiness a function-local rule
 cannot see:
 
