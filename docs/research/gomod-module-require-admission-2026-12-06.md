@@ -37,6 +37,11 @@ the `module` line, each `require` line and every comment. The file becomes
 one more result beside the Go files, marked as a go.mod result, with
 diagnostics at byte ranges in it. Reporters, exit codes, changed-code
 filtering, target matrices and baselines therefore handle it like a Go file.
+A missing requirement concerns the file as a whole and sits on the
+unchanged module line, so `--new-from` counts it as changed whenever go.mod
+changed since the merge base; a change that only deletes the requirement
+still reports it. Each finding's message key carries the module path, so a
+baseline entry for one missing module does not cover another.
 Formatting and fixes skip it: `glippy check` reports it unchanged, and
 `glippy lint --fix` never snapshots or rewrites it.
 
@@ -94,7 +99,9 @@ it.
 
 ## Near Misses
 
-Each has a test: a required module that is the main module itself, an
+Each has a test: blank lines inside require and replace blocks, two
+different missing modules under one baseline, a change that only deletes a
+required line under `--new-from`, a required module that is the main module itself, an
 indirect requirement satisfying a required module, a required path whose
 major-version sibling is required, an indirect requirement of a denied
 module, a requirement of the next major version of a denied module, a nested

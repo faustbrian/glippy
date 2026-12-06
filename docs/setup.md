@@ -163,7 +163,7 @@ source. Editors show only the Go findings.
 "architecture/module-require-deny" = "warn"
 
 [[lint.policy.required-modules]]
-module = "github.com/faustbrian/go-telemetry"
+module = "github.com/faustbrian/go-telemetry/v4"
 reason = "every service reports through the shared telemetry module"
 ```
 

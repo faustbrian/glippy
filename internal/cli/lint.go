@@ -442,9 +442,23 @@ func filterChangedResult(scope *changed.Scope, file *source.File, result *analys
 			scope.Root(),
 		)
 	}
-	visible, preexisting, err := scope.FilterDiagnostics(file, result.Diagnostics)
+	// A finding about the whole file, such as a deleted go.mod requirement,
+	// sits on a line the change need not touch; any change to the file owns it.
+	var wholeFile, lineScoped []rules.Diagnostic
+	for _, diagnostic := range result.Diagnostics {
+		if scope.Changed(file.Path()) &&
+			slices.Contains(result.WholeFileRules, diagnostic.RuleID) {
+			wholeFile = append(wholeFile, diagnostic)
+		} else {
+			lineScoped = append(lineScoped, diagnostic)
+		}
+	}
+	visible, preexisting, err := scope.FilterDiagnostics(file, lineScoped)
 	if err != nil {
 		return err
+	}
+	if len(wholeFile) != 0 {
+		visible = analysis.OrderDiagnostics(append(wholeFile, visible...))
 	}
 	result.Diagnostics = visible
 	result.PreexistingDiagnostics = append(result.PreexistingDiagnostics, preexisting...)

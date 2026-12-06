@@ -47,8 +47,12 @@ func TestLoadModuleFileKeepsEveryCommentPosition(t *testing.T) {
 		"require ( //glippy:ignore-line c\n" +
 		"\t//glippy:ignore d\n" +
 		"\texample.com/x v1.0.0 //glippy:ignore-line e\n" +
+		"\n" +
+		"\texample.com/y v1.0.0\n" +
+		"\n" +
 		"\t//glippy:ignore-end f\n" +
 		") //glippy:ignore-line g\n\n" +
+		"replace (\n\texample.com/x => ./x\n\n\texample.com/y => ./y\n)\n\n" +
 		"//glippy:ignore-end h\n"
 	path := filepath.Join(t.TempDir(), "go.mod")
 	loaded, err := loadModuleFile(path, map[string][]byte{path: []byte(contents)})

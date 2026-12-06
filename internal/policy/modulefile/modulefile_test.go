@@ -109,14 +109,18 @@ func TestNewRequireReportsMissingRequirementsAtTheModuleLine(t *testing.T) {
 		{
 			Start: start,
 			End: end,
+			Key: "example.com/telemetry",
 			Message: "architecture/module-require: example.com/service does not require " +
 				"example.com/telemetry: shared observability",
+			WholeFile: true,
 		},
 		{
 			Start: start,
 			End: end,
+			Key: "example.com/errors",
 			Message: "architecture/module-require: example.com/service does not require " +
 				"example.com/errors: shared errors",
+			WholeFile: true,
 		},
 	}
 	if fmt.Sprint(findings) != fmt.Sprint(want) {

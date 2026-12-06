@@ -157,6 +157,11 @@ func moduleFileComments(syntax *modfile.FileSyntax) []source.Range {
 		for _, group := range
 			[][]modfile.Comment{comments.Before, comments.Suffix, comments.After} {
 			for _, comment := range group {
+				// modfile records a blank line inside a block as an empty
+				// comment placeholder.
+				if comment.Token == "" {
+					continue
+				}
 				ranges = append(
 					ranges,
 					source.Range{
@@ -193,25 +198,32 @@ func moduleFileDiagnostics(
 	selection []rules.Selection,
 	configured policy.Policy,
 	file moduleFileSource,
-) ([]rules.Diagnostic, error) {
+) ([]rules.Diagnostic, []string, error) {
 	var diagnostics []rules.Diagnostic
+	var wholeFileRules []string
 	for _, selected := range selection {
 		rule, _ := registry.Lookup(selected.ID)
 		check, err := rule.(*moduleFileRule).check(configured)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		findings, err := check(file.syntax)
 		if err != nil {
-			return nil, fmt.Errorf(
+			return nil, nil, fmt.Errorf(
 				"%s: check %s: %w",
 				selected.ID,
 				file.source.Path(),
 				err,
 			)
 		}
-		messageKey := selected.ID
 		for _, finding := range findings {
+			messageKey := selected.ID
+			if finding.Key != "" {
+				messageKey += ":" + finding.Key
+			}
+			if finding.WholeFile && !slices.Contains(wholeFileRules, selected.ID) {
+				wholeFileRules = append(wholeFileRules, selected.ID)
+			}
 			diagnostics = append(
 				diagnostics,
 				rules.Diagnostic{
@@ -226,7 +238,7 @@ func moduleFileDiagnostics(
 			)
 		}
 	}
-	return diagnostics, nil
+	return diagnostics, wholeFileRules, nil
 }
 
 // appendModuleFileResults adds one result for each main module go.mod file,
@@ -254,7 +266,12 @@ func appendModuleFileResults(
 		if err != nil {
 			return err
 		}
-		diagnostics, err := moduleFileDiagnostics(registry, selection, options.Policy, file)
+		diagnostics, wholeFileRules, err := moduleFileDiagnostics(
+			registry,
+			selection,
+			options.Policy,
+			file,
+		)
 		if err != nil {
 			return err
 		}
@@ -283,6 +300,7 @@ func appendModuleFileResults(
 				Path: path,
 				Digest: file.source.Digest(),
 				ModuleFile: true,
+				WholeFileRules: wholeFileRules,
 				Requirement: rules.MaximumRequirement(fileSelection),
 				Selection: slices.Clone(fileSelection),
 				Diagnostics: application.Diagnostics,

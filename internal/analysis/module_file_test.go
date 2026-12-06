@@ -76,11 +76,15 @@ func moduleFileRegistry(t *testing.T) *rules.Registry {
 const moduleFileFixture = "// The service.\nmodule example.com/service\n\ngo 1.25\n\n" +
 	"require (\n" +
 	"\texample.com/legacy v1.0.0 // the old one\n" +
+	"\n" +
 	"\t//glippy:ignore architecture/require-line -- migrating\n" +
 	"\texample.com/wrap v1.0.0\n" +
 	")\n\n" +
-	"replace example.com/legacy => ./legacy\n\n" +
-	"replace example.com/wrap => ./wrap\n"
+	"replace (\n" +
+	"\texample.com/legacy => ./legacy\n" +
+	"\n" +
+	"\texample.com/wrap => ./wrap\n" +
+	")\n"
 
 func writeModuleFileFixture(t *testing.T) string {
 	t.Helper()

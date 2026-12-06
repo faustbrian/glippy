@@ -277,8 +277,9 @@ var definitions = []definition{
 			"report quotes. The go.mod file of every main module that owns an analyzed " +
 			"package must require each listed module, directly or indirectly, unless it is " +
 			"that module. A missing requirement is reported at the go.mod module line, and a " +
-			"//glippy:ignore directive on the line above suppresses it. Duplicate modules are " +
-			"rejected.",
+			"//glippy:ignore directive on the line above suppresses it. With --new-from, it " +
+			"is reported whenever go.mod changed, since the change that drops a requirement " +
+			"never touches the module line. Duplicate modules are rejected.",
 		example: rules.Example{
 			Title: "Require the shared telemetry module",
 			Incorrect: "module example.com/service // required-modules: example.com/telemetry\n\n" +

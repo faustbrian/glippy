@@ -14,11 +14,16 @@ import (
 	shared "github.com/faustbrian/glippy/internal/policy/upstream/analysis"
 )
 
-// Finding is one go.mod finding at a byte range of the file.
+// Finding is one go.mod finding at a byte range of the file. Key names what
+// the finding is about, such as a module path, so that findings at the same
+// range stay distinct in baselines. WholeFile marks a finding about the file
+// as a whole, such as a missing line, which any change to the file can cause.
 type Finding struct {
 	Start int
 	End int
+	Key string
 	Message string
+	WholeFile bool
 }
 
 // Check reports the findings in one parsed go.mod file.
@@ -97,6 +102,8 @@ func NewRequire(entries []policy.RequiredModulePolicy) (Check, error) {
 				Finding{
 					Start: file.Module.Syntax.Start.Byte,
 					End: file.Module.Syntax.End.Byte,
+					Key: module.path,
+					WholeFile: true,
 					Message: fmt.Sprintf(
 						"%s: %s does not require %s: %s",
 						requireRuleID,

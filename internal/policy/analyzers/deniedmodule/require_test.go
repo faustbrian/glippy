@@ -31,6 +31,7 @@ func TestNewRequireCheckReportsDirectRequirementsOfDeniedModules(t *testing.T) {
 		"require legacy.example/errors v1.0.0\n\n" +
 		"require (\n" +
 		"\tlegacy.example/errors/wrap v1.1.0 // the wrapper\n" +
+		"\n" +
 		"\tother.example/m v1.0.0 // indirect\n" +
 		"\tother.example/m/v2 v2.0.0\n" +
 		"\tlegacy.example/errorsx v1.0.0\n" +
@@ -49,12 +50,14 @@ func TestNewRequireCheckReportsDirectRequirementsOfDeniedModules(t *testing.T) {
 		{
 			Start: direct,
 			End: direct + len("require legacy.example/errors v1.0.0"),
+			Key: "legacy.example/errors",
 			Message: "architecture/module-require-deny: go.mod requires denied module " +
 				"legacy.example/errors: use the standard errors package",
 		},
 		{
 			Start: nested,
 			End: nested + len("legacy.example/errors/wrap v1.1.0"),
+			Key: "legacy.example/errors/wrap",
 			Message: "architecture/module-require-deny: go.mod requires " +
 				"legacy.example/errors/wrap, which belongs to denied module " +
 				"legacy.example/errors: use the standard errors package",

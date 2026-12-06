@@ -144,6 +144,7 @@ func NewRequireCheck(entries []policy.DeniedModulePolicy) (modulefile.Check, err
 					modulefile.Finding{
 						Start: requirement.Syntax.Start.Byte,
 						End: requirement.Syntax.End.Byte,
+						Key: required,
 						Message: message,
 					},
 				)

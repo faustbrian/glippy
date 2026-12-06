@@ -264,3 +264,121 @@ func TestLSPKeepsGoModFindingsOutOfGoDocuments(t *testing.T) {
 		t.Fatalf("go.mod results %d, diagnostics %q", moduleResults, messages)
 	}
 }
+
+// TestBaselineKeepsDifferentMissingModulesApart covers two findings at the
+// same module line: a baseline entry for one missing module must not cover a
+// second one added later.
+func TestBaselineKeepsDifferentMissingModulesApart(t *testing.T) {
+	t.Parallel()
+
+	root, configurationPath := writeModuleFileCLIProject(t, "")
+	registry := newCLIModuleFileRegistry(t)
+	invocation := lintInvocation{
+		configPath: configurationPath,
+		generateBaseline: ".glippy-baseline.json",
+		paths: []string{filepath.Join(root, "...")},
+		reporter: glippyreport.Text,
+	}
+	if exitCode := runLintGenerateBaseline(
+		context.Background(),
+		invocation,
+		io.Discard,
+		io.Discard,
+		registry,
+	);
+		exitCode != ExitSuccess {
+		t.Fatalf("runLintGenerateBaseline() exit = %d", exitCode)
+	}
+	configuration, err := os.ReadFile(configurationPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeChangedCLIFile(
+		t,
+		configurationPath,
+		string(configuration) +
+			"\n[[lint.policy.required-modules]]\nmodule = \"example.com/money\"\n" +
+			"reason = \"shared amounts\"\n\n" +
+			"[lint.baseline]\npath = \".glippy-baseline.json\"\n",
+	)
+	invocation.generateBaseline = ""
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	runLintCheck(context.Background(), invocation, &stdout, &stderr, registry)
+	if strings.Contains(stdout.String(), "example.com/telemetry") ||
+		!strings.Contains(stdout.String(), "does not require example.com/money") ||
+		stderr.Len() != 0 {
+		t.Fatalf("baselined = stdout %q, stderr %q", stdout.String(), stderr.String())
+	}
+}
+
+// TestNewFromReportsAMissingRequirementWhenGoModChanged covers a change that
+// only deletes a required line: its finding sits on the unchanged module
+// line, and any change to go.mod reports it, while an unchanged go.mod does
+// not.
+func TestNewFromReportsAMissingRequirementWhenGoModChanged(t *testing.T) {
+	t.Parallel()
+
+	root := initializeChangedCLIRepository(t)
+	if err := os.MkdirAll(filepath.Join(root, "telemetry"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "telemetry", "go.mod"),
+		"module example.com/telemetry\n\ngo 1.26.0\n",
+	)
+	required := "module example.com/changed\n\ngo 1.26.0\n\n" +
+		"require example.com/telemetry v1.0.0\n\n" +
+		"replace example.com/telemetry => ./telemetry\n"
+	writeChangedCLIFile(t, filepath.Join(root, "go.mod"), required)
+	writeChangedCLIFile(t, filepath.Join(root, "source.go"), "package changed\n")
+	configurationPath := filepath.Join(root, ".glippy.toml")
+	writeChangedCLIFile(
+		t,
+		configurationPath,
+		"version = 1\n[lint]\npresets = []\n\n[lint.rules]\n" +
+			"\"architecture/module-require\" = \"warn\"\n\n" +
+			"[[lint.policy.required-modules]]\nmodule = \"example.com/telemetry\"\n" +
+			"reason = \"shared observability\"\n\n" +
+			"[[lint.policy.required-modules]]\nmodule = \"example.com/money\"\n" +
+			"reason = \"shared amounts\"\n",
+	)
+	runChangedCLIGit(t, root, "add", ".")
+	runChangedCLIGit(t, root, "commit", "-m", "chore: add go.mod baseline")
+	run := func() string {
+		t.Helper()
+		var stdout bytes.Buffer
+		var stderr bytes.Buffer
+		runLintCheck(
+			context.Background(),
+			lintInvocation{
+				configPath: configurationPath,
+				newFrom: "HEAD",
+				paths: []string{filepath.Join(root, "...")},
+				reporter: glippyreport.Text,
+			},
+			&stdout,
+			&stderr,
+			newCLIModuleFileRegistry(t),
+		)
+		if stderr.Len() != 0 {
+			t.Fatalf("stderr %q", stderr.String())
+		}
+		return stdout.String()
+	}
+	if got := run(); strings.Contains(got, "module-require") {
+		t.Fatalf("unchanged go.mod reported %q", got)
+	}
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/changed\n\ngo 1.26.0\n\n" +
+			"replace example.com/telemetry => ./telemetry\n",
+	)
+	got := run()
+	if !strings.Contains(got, "does not require example.com/telemetry") ||
+		!strings.Contains(got, "does not require example.com/money") {
+		t.Fatalf("changed go.mod reported %q", got)
+	}
+}
