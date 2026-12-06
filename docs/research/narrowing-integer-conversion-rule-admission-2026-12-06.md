@@ -56,7 +56,8 @@ in 32 bits. Between two of them the width is the same on every target. The value
   the start is below the type's limit, as in a range loop that adds one and
   checks the sum against the length. A value stepped by one where a
   comparison of the counter dominates it is clamped to the type's limit.
-  A counter with any other step or guard has its type's full range; and
+  A counter with any other step or guard, or with steps of both kinds,
+  has its type's full range; and
 - every comparison of `x` with a constant that holds on all paths to the
   conversion: the branch of an `if` whose block dominates it, including
   conjuncts and disjuncts and early returns. A check on a conversion of

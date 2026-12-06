@@ -31,7 +31,7 @@ func (manualHalfRoundingRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"An operand of x + 0.5 counts as non-negative when it is a non-negative constant, a conversion of an unsigned integer, len or cap, or a call to math.Abs, math.Sqrt, math.Exp or math.Hypot; the operand of either form counts as having the right sign when an enclosing if compares it with zero, in its body or, for the whole condition, its else branch. A value that an early return or the program's domain keeps non-negative, such as a weight or a duration, is reported and needs a reasoned suppression.",
-			"A sign check counts only for an operand built from names, selectors, constants and arithmetic that refer to the same variables and fields in the check and the sum, when the branch doesn't assign, increment or take the address of any of them before the conversion and the conversion isn't inside a function literal; a change through a call or another goroutine is not seen.",
+			"A sign check counts only for an operand built from names, selectors, constants and arithmetic that refer to the same variables and fields in the check and the sum, when the branch doesn't assign, increment or range into any of them, nothing in the file takes the address of one, and the conversion isn't inside a function literal; a change to a field through another pointer or another goroutine is not seen.",
 			"Only a constant 0.5, written as a literal or a named constant, directly in the sum is recognized; a variable holding 0.5 is not.",
 			"math.Floor(x + 0.5) is not reported: it rounds half toward positive infinity for every sign, which is a consistent rounding mode.",
 			"No fix is offered because math.Round rounds half away from zero, which differs from x + 0.5 at exact negative halves, and the right mode is a program decision.",
@@ -180,7 +180,12 @@ func manualHalfSignChecked(
 			if !manualHalfSame(info, subject, operand) ||
 				value == nil ||
 				constant.Sign(value) != 0 ||
-				manualHalfChanged(info, path[index - 1], call, operand) {
+				manualHalfChanged(
+					info,
+					path[index - 1],
+					path[len(path) - 1],
+					operand,
+				) {
 				continue
 			}
 			if !holds {
@@ -229,14 +234,11 @@ func manualHalfSame(info *types.Info, left, right ast.Expr) bool {
 	return false
 }
 
-// manualHalfChanged reports whether the branch, before the call, assigns,
-// increments or takes the address of a variable the operand reads.
-func manualHalfChanged(
-	info *types.Info,
-	branch ast.Node,
-	call *ast.CallExpr,
-	operand ast.Expr,
-) bool {
+// manualHalfChanged reports whether the branch assigns or increments a
+// variable the operand reads, or ranges into it, anywhere in the branch,
+// since a loop can run the change before the conversion again, or whether
+// the file takes the variable's address, which lets any call change it.
+func manualHalfChanged(info *types.Info, branch ast.Node, file ast.Node, operand ast.Expr) bool {
 	read := make(map[types.Object]bool)
 	ast.Inspect(
 		operand,
@@ -262,29 +264,36 @@ func manualHalfChanged(
 		}
 	}
 	changed := false
+	mark := func(targets ...ast.Expr) {
+		for _, target := range targets {
+			if target != nil && read[root(target)] {
+				changed = true
+			}
+		}
+	}
 	ast.Inspect(
 		branch,
 		func(node ast.Node) bool {
-			if changed || node == nil || node.Pos() >= call.Pos() {
-				return !changed
-			}
-			var targets []ast.Expr
 			switch value := node.(type) {
 			case *ast.AssignStmt:
-				targets = value.Lhs
+				mark(value.Lhs...)
 			case *ast.IncDecStmt:
-				targets = []ast.Expr{value.X}
-			case *ast.UnaryExpr:
-				if value.Op == token.AND {
-					targets = []ast.Expr{value.X}
+				mark(value.X)
+			case *ast.RangeStmt:
+				if value.Tok == token.ASSIGN {
+					mark(value.Key, value.Value)
 				}
 			}
-			for _, target := range targets {
-				if read[root(target)] {
-					changed = true
-				}
+			return !changed
+		},
+	)
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			if value, ok := node.(*ast.UnaryExpr); ok && value.Op == token.AND {
+				mark(value.X)
 			}
-			return true
+			return !changed
 		},
 	)
 	return changed

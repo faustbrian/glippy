@@ -9630,8 +9630,9 @@ None.
   reasoned suppression.
 - A sign check counts only for an operand built from names, selectors, constants and arithmetic that
   refer to the same variables and fields in the check and the sum, when the branch doesn't assign,
-  increment or take the address of any of them before the conversion and the conversion isn't inside
-  a function literal; a change through a call or another goroutine is not seen.
+  increment or range into any of them, nothing in the file takes the address of one, and the
+  conversion isn't inside a function literal; a change to a field through another pointer or another
+  goroutine is not seen.
 - Only a constant 0.5, written as a literal or a named constant, directly in the sum is recognized;
   a variable holding 0.5 is not.
 - math.Floor(x + 0.5) is not reported: it rounds half toward positive infinity for every sign, which
@@ -10915,8 +10916,9 @@ None.
   other arithmetic has its type's full range. A loop counter that steps by one keeps its start as a
   bound when its step can't wrap: a comparison of the counter with another value of its type
   dominates the step, or a comparison of the stepped value dominates the way back to the loop and
-  the start isn't already at the type's limit. A value stepped by one under a dominating comparison
-  of the counter is assumed not to pass the limit; other counters have their type's full range.
+  the start isn't already at the type's limit, and not both kinds at once. A value stepped by one
+  under a dominating comparison of the counter is assumed not to pass the limit; other counters have
+  their type's full range.
 - Conversions written to wrap on purpose, as in hashing or checksums, are reported and need a
   reasoned suppression or a mask that states the intended width.
 - Conversions to and from floating-point types, and conversions of type parameters, are not checked.

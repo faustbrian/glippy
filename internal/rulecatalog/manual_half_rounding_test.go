@@ -146,6 +146,38 @@ func throughPointer(p *holder) int {
 	return 0
 }
 
+func laterChange(amounts []float64) int {
+	total := 0
+	amount := amounts[0]
+	for range amounts {
+		if amount >= 0 {
+			total += int(amount + 0.5) //@ diag the loop changes amount after the call
+			amount -= 10
+		}
+	}
+	return total
+}
+
+func rangedInto(xs []float64) int {
+	total := 0
+	var amount float64
+	if amount >= 0 {
+		for _, amount = range xs {
+			total += int(amount + 0.5) //@ diag the range assigns amount
+		}
+	}
+	return total
+}
+
+func aliased(amount float64) int {
+	p := &amount
+	if amount >= 0 {
+		*p = -1
+		return int(amount + 0.5) //@ diag p points to amount
+	}
+	return 0
+}
+
 func unsigned(count uint) int {
 	return int(float64(count) - 0.5) //@ diag subtraction from a non-negative value
 }

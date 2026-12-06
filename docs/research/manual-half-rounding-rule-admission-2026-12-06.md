@@ -40,9 +40,9 @@ sign-split idiom, `if e >= 0 { int(e + 0.5) } else { int(e - 0.5) }`,
 which rounds half away from zero. The check must be the whole condition or
 a conjunct of `&&`, `e` must be built from names, selectors, constants
 and arithmetic that refer to the same variables and fields in both places,
-the branch must not assign, increment or take the address of any of them
-before the conversion, and the conversion must not be inside a function
-literal.
+the branch must not assign, increment or range into any of them, nothing
+in the file may take the address of one, and the conversion must not be
+inside a function literal.
 
 ## Near Misses
 
@@ -55,8 +55,10 @@ toward positive infinity for every sign, which is a consistent mode.
 
 The positives also cover a sign check followed by an assignment, an
 increment, a field assignment, a whole-struct store through a pointer or
-an address taken before the conversion, a shadowing variable, a
-conversion inside a function literal, and a check on another expression.
+an address taken before the conversion, an assignment after it in a loop,
+a range that assigns the operand, a pointer to the operand taken before
+the check, a shadowing variable, a conversion inside a function literal,
+and a check on another expression.
 
 ## False-Positive Boundary
 

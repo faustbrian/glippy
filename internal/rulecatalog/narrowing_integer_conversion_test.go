@@ -304,6 +304,25 @@ func startsAtLimit(start int8, n int8) {
 	}
 }
 
+func mixedSteps(flag func() bool, n int8) {
+	i := int8(0)
+	for {
+		_ = uint8(i) //@ diag a guarded step can carry i to 127, and the other step then wraps it
+		if flag() {
+			if i < n {
+				i = i + 1
+				continue
+			}
+			break
+		}
+		t := i + 1
+		if t >= 50 {
+			break
+		}
+		i = t
+	}
+}
+
 func parts() (string, int, int) { return "1", 10, 32 }
 
 func multiValue() int {
