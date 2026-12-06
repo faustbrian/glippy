@@ -358,6 +358,7 @@ rule marshal-without-exported-fields: warn (profile strict)
 rule math-rand-token: warn (profile strict)
 rule mismatched-bit-width: warn (profile strict)
 rule mixed-atomic-access: warn (profile strict)
+rule month-as-minutes-layout: warn (profile strict)
 rule must-use-result: warn (profile strict)
 rule naked-return-in-long-function: warn (profile strict)
   option maximum=30
@@ -494,8 +495,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/260
-type errors: enabled rules eligible=5/260
+generated files: readable; writes refused; enabled rules eligible=5/261
+type errors: enabled rules eligible=5/261
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -666,6 +667,7 @@ rule math-rand-token: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
 rule mixed-atomic-access: warn (profile pedantic)
 rule mixed-receiver-type: warn (profile pedantic)
+rule month-as-minutes-layout: warn (profile pedantic)
 rule must-use-result: warn (profile pedantic)
 rule naked-return-in-long-function: warn (profile pedantic)
   option maximum=30
@@ -818,8 +820,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/288
-type errors: enabled rules eligible=5/288
+generated files: readable; writes refused; enabled rules eligible=5/289
+type errors: enabled rules eligible=5/289
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

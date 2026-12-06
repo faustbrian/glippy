@@ -9,6 +9,7 @@ import (
 	"github.com/faustbrian/glippy/internal/policy/analyzers/forbiddentype"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/idempotentconsumer"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
+	"github.com/faustbrian/glippy/internal/policy/modulefile"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/backenderror"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/blockingcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/cleanupownership"
@@ -132,7 +133,7 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"interface-names"},
 		owner: "platform-architecture",
-		overlaps: "Staticcheck ST1003 remains authoritative for Go initialism spelling; this rule " +
+		overlaps: "identifier-naming (Staticcheck ST1003) owns Go initialism spelling; this rule " +
 			"owns configured architectural-role prefixes and suffixes.",
 		documentation: "Exported package-scope interfaces usable as runtime values in the exact " +
 			"packages or trailing /... trees of interface-names must carry the configured exported " +
@@ -255,13 +256,69 @@ var definitions = []definition{
 			"A transitive finding is reported at every import that reaches the module, so one " +
 				"dependency imported from many files is reported in each.",
 			"A transitive entry adds one metadata load of the package graph to each run.",
-			"A go.mod requirement that no package imports, and must-require lists, are not " +
-				"covered, because diagnostics anchor in Go source; such a requirement does not " +
-				"enter the build.",
+			"A go.mod requirement that no package imports is not reported; " +
+				"architecture/module-require-deny reports it at its go.mod line.",
 			"A nested module under a denied module path, other than a major version, counts as " +
 				"part of the denied module.",
 			"Imports keep their original path under a go.mod replace directive, so denying the " +
 				"replacement module matches nothing.",
+		},
+		native: true,
+	},
+	{
+		rule: modulefile.RequireRule,
+		moduleFile: func(configured policy.Policy) (modulefile.Check, error) {
+			return modulefile.NewRequire(configured.RequiredModules)
+		},
+		policyKeys: []string{"required-modules"},
+		owner: "platform-architecture",
+		overlaps: "architecture/module-require-deny denies go.mod requirements; this rule " +
+			"requires them.",
+		documentation: "Each required-modules entry names a module path and the reason the " +
+			"report quotes. The go.mod file of every main module that owns an analyzed " +
+			"package must require each listed module, directly or indirectly, unless it is " +
+			"that module. A missing requirement is reported at the go.mod module line, and a " +
+			"//glippy:ignore directive on the line above suppresses it. With --new-from, it " +
+			"is reported whenever go.mod changed, since the change that drops a requirement " +
+			"never touches the module line. Duplicate modules are rejected.",
+		example: rules.Example{
+			Title: "Require the shared telemetry module",
+			Incorrect: "module example.com/service // required-modules: example.com/telemetry\n\n" +
+				"require example.com/money v1.2.0",
+			Correct: "module example.com/service\n\nrequire (\n\texample.com/money v1.2.0\n" +
+				"\texample.com/telemetry v1.4.0\n)",
+		},
+		limitations: []string{
+			"A requirement satisfies the rule whatever its version, and whether or not code imports the module.",
+			"A replace or exclude directive does not change whether a module is required.",
+		},
+		native: true,
+	},
+	{
+		rule: deniedmodule.RequireDenyRule,
+		moduleFile: func(configured policy.Policy) (modulefile.Check, error) {
+			return deniedmodule.NewRequireCheck(configured.DeniedModules)
+		},
+		policyKeys: []string{"denied-modules"},
+		owner: "platform-architecture",
+		overlaps: "architecture/module-dependency-deny reports the imports of a denied module; " +
+			"this rule reports its go.mod requirements, including one no package imports.",
+		documentation: "The rule reads the denied-modules entries of " +
+			"architecture/module-dependency-deny but is enabled separately. Each direct " +
+			"requirement, in the go.mod file of a main module that owns an analyzed package, " +
+			"of a module that belongs to a denied module is reported at its require line, " +
+			"whether or not code imports it. A //glippy:ignore directive on the line above " +
+			"suppresses it.",
+		example: rules.Example{
+			Title: "Drop the requirement of a denied module",
+			Incorrect: "module example.com/service // denied-modules: github.com/pkg/errors\n\n" +
+				"require github.com/pkg/errors v0.9.1",
+			Correct: "module example.com/service\n\ngo 1.25",
+		},
+		limitations: []string{
+			"Requirements marked // indirect are not reported; with transitive = true, " +
+				"architecture/module-dependency-deny reports the imports that bring the module in.",
+			"A replace directive does not change which module a requirement names.",
 		},
 		native: true,
 	},

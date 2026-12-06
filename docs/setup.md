@@ -149,6 +149,24 @@ version = "1.0.0"
 evidence = "no findings on main"
 ```
 
+`architecture/module-require` and `architecture/module-require-deny` report
+in go.mod instead of Go source. The first reports a main module whose go.mod
+does not require a module from `[[lint.policy.required-modules]]`; the second
+reports a go.mod `require` line for a module in `denied-modules`, even when
+no code imports it. Both are enabled separately, and a `//glippy:ignore`
+comment on the line above a go.mod line suppresses its finding, as in Go
+source. Editors show only the Go findings.
+
+```toml
+[lint.rules]
+"architecture/module-require" = "warn"
+"architecture/module-require-deny" = "warn"
+
+[[lint.policy.required-modules]]
+module = "github.com/faustbrian/go-telemetry/v4"
+reason = "every service reports through the shared telemetry module"
+```
+
 A policy rule set to `error` needs a promotion record under
 `[lint.policy.promotions."<rule>"]` with a semantic `version` and non-empty
 `evidence`. Rules left at `warn` need none. The

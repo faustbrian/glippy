@@ -336,6 +336,9 @@ need their own waivers.
 | S1038 | [`print-of-sprintf`](lint-rules.md#print-of-sprintf) |
 | S1039 | [`unnecessary-format`](lint-rules.md#unnecessary-format) |
 | S1040 | [`redundant-type-assertion`](lint-rules.md#redundant-type-assertion) |
+| ST1000 | [`package-comment`](lint-rules.md#package-comment) |
+| ST1001 | [`dot-import`](lint-rules.md#dot-import) |
+| ST1003 | [`identifier-naming`](lint-rules.md#identifier-naming) |
 | ST1008 | [`error-not-last-result`](lint-rules.md#error-not-last-result) |
 | ST1011 | [`duration-unit-suffix`](lint-rules.md#duration-unit-suffix) |
 | ST1013 | [`http-status-literal`](lint-rules.md#http-status-literal) |
@@ -343,6 +346,7 @@ need their own waivers.
 | ST1016 | [`inconsistent-receiver-name`](lint-rules.md#inconsistent-receiver-name) |
 | ST1017 | [`yoda-condition`](lint-rules.md#yoda-condition) |
 | ST1018 | [`invisible-character-literal`](lint-rules.md#invisible-character-literal) |
+| ST1019 | [`duplicate-import`](lint-rules.md#duplicate-import) |
 | ST1020 | [`exported-api-documentation`](lint-rules.md#exported-api-documentation) |
 | ST1021 | [`exported-api-documentation`](lint-rules.md#exported-api-documentation) |
 | ST1022 | [`exported-api-documentation`](lint-rules.md#exported-api-documentation) |
