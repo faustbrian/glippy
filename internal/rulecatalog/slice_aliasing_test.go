@@ -494,6 +494,67 @@ func loopWhole(orders map[string]order, ids []string, sink func(order)) {
 		whole.Count++
 	}
 }
+
+func (o order) full() bool { return o.Count > 3 }
+
+func loopMethod(orders map[string]order, ids []string) {
+	tally := orders["first"]
+	for range ids {
+		if tally.full() {
+			break
+		}
+		tally.Count++
+	}
+}
+
+type base struct{ Count int }
+
+func (b base) full() bool { return b.Count > 3 }
+
+type layered struct {
+	base
+	Label string
+}
+
+func (l *layered) bump() { l.Count++ }
+
+func loopPromoted(entries map[string]layered, ids []string) {
+	tally := entries["first"]
+	for range ids {
+		if tally.Count > 3 {
+			break
+		}
+		tally.base.Count++
+	}
+}
+
+func loopPromotedMethod(entries map[string]layered, ids []string) {
+	tally := entries["first"]
+	for range ids {
+		if tally.full() {
+			break
+		}
+		tally.base.Count++
+	}
+}
+
+func loopEmbeddedMethod(entries map[string]layered, ids []string) {
+	tally := entries["first"]
+	for range ids {
+		if tally.base.full() {
+			break
+		}
+		tally.Count++
+	}
+}
+
+func loopPromotedOther(entries map[string]layered, ids []string) {
+	labelled := entries["first"]
+	for range ids {
+		_ = labelled.Label
+		labelled.base.Count++
+	}
+}
 `
 	result := runOnePedanticRule(t, "lost-map-value-update", input)
 	assertRuleRanges(
@@ -510,6 +571,7 @@ func loopWhole(orders map[string]order, ids []string, sink func(order)) {
 			"total.Count",
 			"item.Count",
 			"value.Status",
+			"labelled.base.Count",
 		},
 	)
 	if result.Files[0].Diagnostics[0].Message !=

@@ -139,9 +139,9 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 						object != nil {
 						escaped[object] = true
 					}
-					recordValuePath(node, readPaths)
+					recordValuePath(info, node, readPaths)
 				case *ast.IndexExpr:
-					recordValuePath(node, readPaths)
+					recordValuePath(info, node, readPaths)
 				case *ast.ForStmt, *ast.RangeStmt:
 					loops = append(loops, node)
 				case *ast.FuncLit:
@@ -191,7 +191,7 @@ func (lostMapValueUpdateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 					readPaths,
 					writeStarts[root],
 					writeEnds[root],
-					valuePathOf(writeRoots[root]),
+					valuePathOf(info, writeRoots[root]),
 				) {
 				continue
 			}
@@ -272,8 +272,8 @@ func readInEnclosingLoop(
 // recordValuePath records the field and element path of expression for its
 // root identifier, unless an enclosing expression, which ast.Inspect visits
 // first, already recorded a longer one.
-func recordValuePath(expression ast.Expr, paths map[token.Pos][]string) {
-	root, path := copyValuePath(expression)
+func recordValuePath(info *types.Info, expression ast.Expr, paths map[token.Pos][]string) {
+	root, path := copyValuePath(info, expression)
 	if root == nil {
 		return
 	}
@@ -284,20 +284,32 @@ func recordValuePath(expression ast.Expr, paths map[token.Pos][]string) {
 
 // valuePathOf returns the path of a write target, such as [Totals, []] for
 // v.Totals[0].
-func valuePathOf(target ast.Expr) []string {
-	_, path := copyValuePath(target)
+func valuePathOf(info *types.Info, target ast.Expr) []string {
+	_, path := copyValuePath(info, target)
 	return path
 }
 
 // copyValuePath returns the root identifier of a chain of field selections and
 // index expressions and the chain's path from the root outward, with "[]"
-// for any element.
-func copyValuePath(expression ast.Expr) (*ast.Ident, []string) {
+// for any element. A promoted field contributes the embedded fields it is
+// reached through, so v.Count and v.base.Count share a path. A method
+// selection may read any field of its receiver, so the path stops at the
+// receiver.
+func copyValuePath(info *types.Info, expression ast.Expr) (*ast.Ident, []string) {
 	var path []string
 	for {
 		switch current := ast.Unparen(expression).(type) {
 		case *ast.SelectorExpr:
-			path = append([]string{current.Sel.Name}, path...)
+			selection := info.Selections[current]
+			switch {
+			case selection == nil:
+				path = append([]string{current.Sel.Name}, path...)
+			case selection.Kind() == types.FieldVal:
+				path = append(selectionFieldPath(selection), path...)
+			default:
+				path = selectionFieldPath(selection)
+				path = path[:len(path) - 1]
+			}
 			expression = current.X
 		case *ast.IndexExpr:
 			path = append([]string{"[]"}, path...)
@@ -308,6 +320,30 @@ func copyValuePath(expression ast.Expr) (*ast.Ident, []string) {
 			return nil, nil
 		}
 	}
+}
+
+// selectionFieldPath returns the names a selection walks from its receiver:
+// each embedded field it is promoted through, then the selected field or
+// method.
+func selectionFieldPath(selection *types.Selection) []string {
+	index := selection.Index()
+	path := make([]string, 0, len(index))
+	current := selection.Recv()
+	for _, position := range index[:len(index) - 1] {
+		field := structOf(current).Field(position)
+		path = append(path, field.Name())
+		current = field.Type()
+	}
+	return append(path, selection.Obj().Name())
+}
+
+// structOf returns the struct a receiver or embedded field type denotes,
+// through one pointer.
+func structOf(value types.Type) *types.Struct {
+	if pointer, ok := types.Unalias(value).(*types.Pointer); ok {
+		value = pointer.Elem()
+	}
+	return value.Underlying().(*types.Struct)
 }
 
 // overlappingPaths reports whether a read of path read can observe a write

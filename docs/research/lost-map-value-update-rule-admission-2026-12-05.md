@@ -61,8 +61,11 @@ the variable's declaration, a read in that body, its condition or its post
 statement counts, because the next iteration runs it after the write, when
 it can observe the written path: a bare use of the variable, or a field or
 element path that is a prefix or an extension of the written one, with any
-index matching any other. A read inside the write's own statement does not
-count.
+index matching any other. A promoted field's path includes the embedded
+fields it is reached through, so `v.Count` and `v.base.Count` match. A method
+call may read any field of its receiver, so its path ends at the receiver:
+`v.full()` observes every write to `v`, and `v.base.full()` every write under
+`v.base`. A read inside the write's own statement does not count.
 
 ## Frequency And Dogfood
 
