@@ -113,6 +113,12 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 				Transitive: true,
 			},
 		},
+		RequiredModules: []policy.RequiredModulePolicy{
+			{
+				Module: "github.com/faustbrian/go-telemetry",
+				Reason: "shared observability",
+			},
+		},
 		PackageLayouts: []policy.PackageLayoutPolicy{
 			{
 				Pattern: "example.com/service/{package}",
@@ -142,6 +148,9 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 			{Package: "example.com/service/internal/..."},
 		},
 		InterfaceProviderPackages: []string{"example.com/service/internal/providers/..."},
+		ClassifiedAdapterPackages: []string{
+			"example.com/service/internal/adapter/carrier/...",
+		},
 		IdempotentConsumerPackages: []string{
 			"example.com/service/internal/adapter/queue/...",
 		},

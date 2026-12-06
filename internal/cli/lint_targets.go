@@ -373,6 +373,8 @@ func mergeTargetFileResults(left, right analysis.Result) (analysis.Result, error
 		)
 	}
 	left.Targets = mergeTargetNames(left.Targets, right.Targets)
+	// WholeFileRules stays the first target's: go.mod findings do not depend
+	// on the target, so every target reports the same whole-file rules.
 	if right.Requirement > left.Requirement {
 		left.Requirement = right.Requirement
 	}
