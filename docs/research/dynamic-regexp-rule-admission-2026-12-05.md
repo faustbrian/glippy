@@ -4,13 +4,24 @@
 
 A regular expression compiled from an HTTP request lets the client choose
 what is compiled and matched. Go's `regexp` runs in linear time, so there
-is no catastrophic backtracking, but compiling is not free.
-`regexp/syntax` accepts a compiled program of up to about 128 MB, its
-`maxSize` (`128 << 20 / instSize` instructions in
-`regexp/syntax/parse.go`), and a short pattern with nested counted
-repetition can expand close to that, so one request can make the process
-allocate that much and spend the CPU to build it. `MustCompile` on such a
-pattern also panics when it does not parse. Part of DEVELOP-6618.
+is no catastrophic backtracking, but compiling and matching are not free.
+Counted repetition expands the compiled program. `regexp/syntax` rejects
+nested repetition whose product exceeds 1000, so a short pattern such as
+`((a{1000}){1000}){3}` fails to parse, but the cost grows with the pattern
+length: measured on Go 1.27, a 9 KB pattern of repeated `\pL{1000}`
+compiles for about 0.4 seconds and allocates about 240 MB, and a 27 KB one
+about 1.2 seconds and 740 MB. The parser accepts programs of up to about
+128 MB of instructions (`maxSize` in `regexp/syntax/parse.go`), and each
+match costs time in proportion to the program size times the input. A
+length cap on the pattern therefore bounds the cost, but a request body
+easily carries such a pattern. `MustCompile` also panics on a pattern that
+does not parse; `net/http` recovers a panic in the handler goroutine, but
+one in a goroutine the handler started crashes the process.
+
+A request pattern should be quoted with `regexp.QuoteMeta` to match it
+literally. A search feature that must accept patterns has to cap the
+pattern length, or parse it with `regexp/syntax` and bound the program size,
+before compiling. Part of DEVELOP-6618.
 
 ## Existing Coverage
 

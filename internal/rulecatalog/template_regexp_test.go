@@ -120,6 +120,7 @@ func render(w http.ResponseWriter, r *http.Request) map[string]any {
 		"bio":  template.HTML(r.FormValue("bio")),
 		"name": template.HTML(fmt.Sprintf("<b>%s</b>", name)),
 		"next": template.URL(r.URL.Query().Get("next")),
+		"raw":  template.HTML(template.HTML(r.FormValue("raw"))),
 	}
 }
 `
@@ -138,6 +139,7 @@ func render(w http.ResponseWriter, r *http.Request) map[string]any {
 			"template.HTML(r.FormValue(\"bio\"))",
 			"template.HTML(fmt.Sprintf(\"<b>%s</b>\", name))",
 			"template.URL(r.URL.Query().Get(\"next\"))",
+			"template.HTML(r.FormValue(\"raw\"))",
 		},
 	)
 	if result.Files[0].Diagnostics[0].Message !=
@@ -160,8 +162,10 @@ func TestRequestTemplateConversionIgnoresEscapedAndStoredValues(t *testing.T) {
 
 import (
 	"fmt"
+	"html"
 	"html/template"
 	"net/http"
+	"net/url"
 )
 
 type sanitizer struct{}
@@ -178,6 +182,10 @@ func render(w http.ResponseWriter, r *http.Request, policy sanitizer, p profile,
 		template.HTML(p.Bio),
 		template.HTML(fragment),
 		template.HTML("<br>"),
+		template.HTML("<a href=\"/s?q=" + url.QueryEscape(r.FormValue("q")) + "\">"),
+		template.URL("/files/" + url.PathEscape(r.FormValue("f"))),
+		template.URL("/s?" + r.URL.Query().Encode()),
+		template.HTML(html.EscapeString(r.FormValue("name"))),
 	}
 }
 
@@ -222,6 +230,34 @@ func setLater(w http.ResponseWriter, kind string) {
 	_ = page.Execute(w, nil)
 	w.Header().Set("Content-Type", "text/plain")
 }
+
+func svg(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "image/svg+xml")
+	_ = page.Execute(w, nil)
+}
+
+func empty(w http.ResponseWriter) {
+	w.Header()["Content-Type"] = []string{""}
+	_ = page.Execute(w, nil)
+}
+
+func overridden(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/plain")
+	w.Header().Set("Content-Type", "text/xml")
+	_ = page.Execute(w, nil)
+}
+
+func afterWrite(w http.ResponseWriter) {
+	w.WriteHeader(http.StatusOK)
+	w.Header().Set("Content-Type", "text/plain")
+	_ = page.Execute(w, nil)
+}
+
+func cleared(w http.ResponseWriter, h http.Header) {
+	w.Header()["Content-Type"] = nil
+	h.Set("Content-Type", "text/plain")
+	_ = page.Execute(w, nil)
+}
 `
 	result := runSecurityRule(
 		t,
@@ -237,6 +273,11 @@ func setLater(w http.ResponseWriter, kind string) {
 		[]string{
 			"page.Execute(w, r.FormValue(\"name\"))",
 			"page.ExecuteTemplate(w, \"page\", nil)",
+			"page.Execute(w, nil)",
+			"page.Execute(w, nil)",
+			"page.Execute(w, nil)",
+			"page.Execute(w, nil)",
+			"page.Execute(w, nil)",
 			"page.Execute(w, nil)",
 			"page.Execute(w, nil)",
 		},
@@ -288,6 +329,17 @@ func plain(w http.ResponseWriter) {
 func script(w http.ResponseWriter) {
 	w.Header().Add("content-type", "application/x-sh")
 	_ = page.ExecuteTemplate(w, "install", nil)
+}
+
+func aliased(w http.ResponseWriter) {
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	_ = page.Execute(w, nil)
+}
+
+func indexed(w http.ResponseWriter) {
+	w.Header()["Content-Type"] = []string{"text/csv"}
+	_ = page.Execute(w, nil)
 }
 `,
 		},
@@ -410,9 +462,9 @@ func TestTemplateAndRegexpRuleMetadata(t *testing.T) {
 			limitations int
 		}{
 			{"unsafe-template-conversion", []rules.NodeKind{rules.NodeCallExpr}, 4},
-			{"request-template-conversion", []rules.NodeKind{rules.NodeFuncDecl}, 5},
-			{"text-template-response", []rules.NodeKind{rules.NodeFuncDecl}, 4},
-			{"dynamic-regexp", []rules.NodeKind{rules.NodeFuncDecl}, 4},
+			{"request-template-conversion", []rules.NodeKind{rules.NodeFuncDecl}, 6},
+			{"text-template-response", []rules.NodeKind{rules.NodeFuncDecl}, 5},
+			{"dynamic-regexp", []rules.NodeKind{rules.NodeFuncDecl}, 5},
 		} {
 		metadata, found := registry.Metadata(test.id)
 		preset := rules.PresetSuspicious

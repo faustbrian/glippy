@@ -39,13 +39,17 @@ and test files.
 The narrow form reports the same conversions only when the operand derives
 from request input, through the shared tracker in `untrusted_input.go` with
 `path-traversal-flow`'s sources and propagation. A value that passes
-through `template.HTMLEscapeString`, a sanitizer method, or any function
-outside `fmt`, `strings`, `path`, `path/filepath`, and `net/url` is not
-followed further, so the escaped and sanitized forms are near misses.
+through `template.HTMLEscapeString`, `html.EscapeString`,
+`url.QueryEscape`, `url.PathEscape`, `url.Values.Encode`, a sanitizer
+method, or any function outside `fmt`, `strings`, `path`, `path/filepath`,
+and `net/url` is not followed further, so the escaped and sanitized forms
+are near misses.
 Positives with fixtures: a form value, a `fmt.Sprintf` around a trimmed
 form value, and a query value converted to `template.URL`. Near misses with
 fixtures: `HTMLEscapeString` of a form value, directly and inside
-`fmt.Sprintf`; a sanitizer method; a struct field; an operand that already
+`fmt.Sprintf`; `html.EscapeString`; a query value escaped with
+`url.QueryEscape` inside a link, a `url.PathEscape` path, and an encoded
+query; a sanitizer method; a struct field; an operand that already
 has the target type; a constant; a function without a request; and test
 files. Enabling both conversion rules reports a request-derived conversion
 twice.
@@ -59,16 +63,29 @@ conversion changes nothing.
 The rule reports `Execute` and `ExecuteTemplate` of `text/template`'s
 `*Template` when the writer argument has the static type
 `http.ResponseWriter`. Without a `Content-Type`, `net/http` sniffs the
-output, so markup in it is served as HTML. A response whose `Content-Type`
-the same writer variable sets earlier in the function, through
-`Header().Set` or `Header().Add`, to a constant without `html`, such as
-`text/plain` or a shell script type, is not reported: that is plain text,
-email, or a generated file served as such. Near misses with fixtures: a
+output, so markup in it is served as HTML. A response is not reported when
+the last `Content-Type` the function sets on the same writer variable
+before the execute is a constant plain type: `text/plain`, `text/csv`,
+`application/json`, `application/octet-stream`, or a shell script type.
+The header may be set through `Header().Set` or `Add`, a local assigned
+once from `Header()`, or an index assignment on the header. A
+`Content-Type` set after `WriteHeader` or `Write` on that writer has no
+effect and is ignored. Every other type is reported, including
+`image/svg+xml` and XML types, which browsers can run script from, and an
+empty value, which leaves the browser to sniff. Statements are read in
+source order; branches are not followed. Near misses with fixtures: a
 `bytes.Buffer`, an `io.Writer` variable, `html/template` writing to the
-response, a `text/plain` response, and an `application/x-sh` response set
-with `Add` and a lower-case key. Positives: plain executes, a `text/html`
+response, a `text/plain` response, an `application/x-sh` response set with
+`Add` and a lower-case key, `application/json` set through a header local,
+and `text/csv` set by index. Positives: plain executes, a `text/html`
 `Content-Type`, a plain type set on another writer, a non-constant type,
-an unrelated header, and a plain type set only after the execute.
+an unrelated header, a plain type set only after the execute, an SVG type,
+an empty type, a plain type overridden by `text/xml`, a plain type set
+after `WriteHeader`, and a cleared header.
+
+All three rules check function declarations and the function literals
+inside them; a handler written as a function literal in a package-level
+variable is not checked, which is a documented limitation.
 
 ## Frequency And Classification
 
