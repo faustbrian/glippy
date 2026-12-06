@@ -545,6 +545,18 @@ func TestSecurityRuleMetadata(t *testing.T) {
 				4,
 				rules.PresetSuspicious,
 			},
+			{
+				"sql-value-interpolation",
+				[]rules.NodeKind{rules.NodeCallExpr},
+				6,
+				rules.PresetSuspicious,
+			},
+			{
+				"math-rand-token",
+				[]rules.NodeKind{rules.NodeIndexExpr},
+				5,
+				rules.PresetSuspicious,
+			},
 		} {
 		metadata, found := registry.Metadata(test.id)
 		if !found ||
@@ -577,6 +589,8 @@ func TestSecurityRulesRejectMissingInputs(t *testing.T) {
 			rules.NewWeakHashRule(),
 			rules.NewWeakHMACRule(),
 			rules.NewWeakSignatureHashRule(),
+			rules.NewSQLValueInterpolationRule(),
+			rules.NewMathRandTokenRule(),
 		} {
 		typed, ok := rule.(rules.TypesRule)
 		if !ok {

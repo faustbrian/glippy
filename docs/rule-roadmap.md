@@ -631,6 +631,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6609 | tls-insecure-skip-verify | suspicious | admitted, see [record](research/tls-insecure-skip-verify-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | world-writable-chmod | suspicious | admitted, see [record](research/world-writable-chmod-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | permissive-file-mode | restriction | admitted, see [record](research/permissive-file-mode-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | sql-value-interpolation | suspicious | admitted, see [record](research/sql-value-interpolation-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | math-rand-token | suspicious | admitted, see [record](research/math-rand-token-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | path-traversal | suspicious | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | path-traversal-flow | restriction | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-hash | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |

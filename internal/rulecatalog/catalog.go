@@ -177,6 +177,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewTLSInsecureSkipVerifyRule(),
 		rules.NewWorldWritableChmodRule(),
 		rules.NewPermissiveFileModeRule(),
+		rules.NewSQLValueInterpolationRule(),
+		rules.NewMathRandTokenRule(),
 		rules.NewRequestContextInGoroutineRule(),
 		rules.NewRetriedRequestBodyReusedRule(),
 		rules.NewDebugEndpointImportRule(),
