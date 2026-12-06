@@ -12,16 +12,17 @@ if err != nil {
 }
 ```
 
-The caller sees a nil error and an empty value, so a decryption failure, a
-carrier outage or a parse error reads as "nothing there". The mirror image,
+The caller sees a nil error and an empty value, so a decryption failure, an
+outage or a parse error reads as "nothing there". The mirror image,
 `return err` in a branch where `err == nil` holds, returns success while it
 reads as if it returned the error.
 
 ## Existing Coverage
 
-This is golangci-lint's nilerr, which seven monorepo applications run
-(strict-rules survey, DEVELOP-6416, rank 3). DEVELOP-6712 brings it into
-Glippy now that the monorepo runs Glippy. No Glippy rule reports it:
+The rule is modeled on golangci-lint's nilerr, which seven applications in
+the private application monorepo run (strict-rules survey, DEVELOP-6416,
+rank 3). DEVELOP-6712 brings it into Glippy now that the monorepo runs
+Glippy. No Glippy rule reports it:
 `discarded-error` and `blank-error-discard` report an error that is never
 read, and `nil-error-wrap` reports wrapping a nil error.
 
@@ -33,9 +34,19 @@ finds `if` statements whose whole condition compares a variable of type
 branch never mentions the variable, every `return` of that function whose
 error result is the `nil` literal is reported. In the branch where the
 variable is nil, when the branch never assigns it or takes its address,
-every `return` whose error result is that variable is reported. Returns of
-nested function literals belong to those literals. A return is reported
-once, however many enclosing branches qualify.
+every `return` whose error result is that variable is reported, unless the
+variable has its address taken or is assigned in a function literal anywhere
+in the function. An `else if` counts as the other branch. Returns of nested
+function literals belong to those literals. A return is reported once, for
+the innermost branch that qualifies, so the report names that branch's
+error.
+
+## Differences From nilerr
+
+nilerr works on SSA. This rule works on syntax and types, so the comparison
+must be the whole `if` condition, any mention of the error in the branch
+counts as handling it, and `switch` statements are not checked. It also
+skips the nil-branch check for an error a closure or a pointer may change.
 
 ## Near Misses
 
@@ -43,7 +54,7 @@ Each has a fixture: a branch that logs, compares or wraps the error, a
 function without an error result, a compound condition such as
 `err != nil && retry`, a comparison of something other than a variable, a
 concrete error pointer type, a branch that reassigns the variable or takes
-its address, a return of a non-nil or other error, a conversion such as
+its address, a variable assigned in a closure or changed through a pointer, a return of a non-nil or other error, a conversion such as
 `error(nil)`, a bare return of named results, and a return inside a nested
 function literal.
 
@@ -77,11 +88,11 @@ on the caller's contract.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over the private application monorepo and the reusable
-`go-*` modules reported 47 production and 4 test findings. In the monorepo,
-17 production findings: track's Laravel decryption helper returns nil on a
-decryption failure, the defect the survey found, and the track GLS adapter
-returns an empty event result when the carrier query fails, so an outage
-looks like a shipment without events. The rest convert parse failures into
+`go-*` modules reported 47 production and 4 test findings. Of the 17 in
+the monorepo, two may lose a failure: a decryption helper that returns nil
+when decryption fails, the case the survey found, and an adapter that
+returns an empty result when its upstream query fails. Both are
+tracked in the monorepo. The rest convert parse failures into
 invalid-field results, report denied or unavailable outcomes, or end on a
 finished context. The golib findings follow the same deliberate patterns,
 such as validators returning `false, nil` for unparsable input; one already

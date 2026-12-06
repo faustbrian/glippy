@@ -2786,7 +2786,11 @@ WithTimeout, every iteration also adds a child that its parent tracks until it i
 the context into a variable declared inside the loop, or derive it once before the loop. The rule
 reports an assignment, inside a for or range loop, of the result of a call that returns a
 context.Context to a variable declared outside the loop, when the call is passed that same variable.
-This is golangci-lint's fatcontext.
+An assignment is not reported when, earlier in the same iteration, the variable was set from an
+expression that does not mention it, or when a later statement always leaves the loop: a return, a
+goto, a panic, or a break that ends this loop or an enclosing one. The rule is modeled on
+golangci-lint's fatcontext; unlike fatcontext it reports any call that returns a context, such as a
+tracer's Start, and a context passed as a value argument, and it does not report struct fields.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -2812,8 +2816,8 @@ None.
 
 - Only local variables are tracked; a context stored in a struct field and rederived from it in a
   loop is not reported.
-- A loop that resets the variable before deriving it, or always leaves after deriving it, does not
-  grow the chain but is still reported.
+- A derivation followed by continue, inside a branch whose enclosing statements leave the loop, is
+  treated as leaving and not reported.
 
 ### Example: Derive the context inside the loop
 
@@ -22079,7 +22083,11 @@ returns success while reading as if it returned the error. A branch that uses th
 any way, such as logging it, comparing it or wrapping it, is taken to have handled it and is not
 reported. Most branches that return nil do so on purpose: a parse failure that becomes a false
 result, a denied outcome or a context that ended. The rule is therefore opt-in, for code bases that
-want every such branch to say why with a suppression. This is golangci-lint's nilerr.
+want every such branch to say why with a suppression. The rule is modeled on golangci-lint's nilerr;
+unlike nilerr it works on syntax rather than SSA, so it needs the comparison as the whole if
+condition, treats any mention of the error in the branch as handling it, attributes a return to the
+innermost branch that qualifies, and skips the nil-branch check when a closure or a pointer may
+change the error.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -22104,7 +22112,7 @@ None.
 ### Known limitations
 
 - Only a comparison of a variable of type error with nil, alone in the if condition, is recognized;
-  err != nil && retry and errors.Is checks are not.
+  err != nil && retry, errors.Is checks and switch statements are not.
 - Only returns whose error result is written out are checked; a bare return of named results is not.
 - The branch counts as handling the error when it mentions the variable anywhere, even in a call
   that ignores it.

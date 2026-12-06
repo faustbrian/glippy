@@ -68,6 +68,21 @@ func nested() error {
 	return nil
 }
 
+func elseIf(flag bool) (int, error) {
+	_, err := load()
+	if err == nil {
+		return 0, nil
+	} else if flag {
+		return 3, nil
+	}
+	if err != nil {
+		return 1, err
+	} else if flag {
+		return 4, err
+	}
+	return 5, nil
+}
+
 var literal = func() error {
 	_, err := load()
 	if err != nil {
@@ -110,8 +125,14 @@ var literal = func() error {
 		{
 			"func nested()",
 			"return nil",
-			"returns a nil error from the branch where outer != nil",
+			"returns a nil error from the branch where inner != nil",
 		},
+		{
+			"func elseIf(",
+			"return 3, nil",
+			"returns a nil error from the branch where err != nil",
+		},
+		{"func elseIf(", "return 4, err", "returns err from the branch where it is nil"},
 		{
 			"var literal",
 			"return nil",
@@ -242,6 +263,26 @@ func shapes() (int, error) {
 		return 0, (error)(nil)
 	}
 	return 0, err
+}
+
+func closure() error {
+	_, err := load()
+	reload := func() { _, err = load() }
+	if err == nil {
+		reload()
+		return err
+	}
+	return nil
+}
+
+func pointer() error {
+	_, err := load()
+	target := &err
+	if err == nil {
+		*target = errors.ErrUnsupported
+		return err
+	}
+	return nil
 }
 
 func named() (err error) {

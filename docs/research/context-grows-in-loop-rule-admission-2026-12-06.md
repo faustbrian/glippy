@@ -19,8 +19,9 @@ canceled. A long-running loop slows down and leaks.
 
 ## Existing Coverage
 
-This is golangci-lint's fatcontext, which five monorepo applications run
-(strict-rules survey, DEVELOP-6416, rank 9). DEVELOP-6712 brings it into
+The rule is modeled on golangci-lint's fatcontext, which five applications
+in the private application monorepo run (strict-rules survey, DEVELOP-6416,
+rank 9). DEVELOP-6712 brings it into
 Glippy. `context-cancel-leak` reports a cancel function that is never
 called, not a chain that grows.
 
@@ -33,26 +34,48 @@ operand is a local `context.Context` variable declared outside the loop and
 that same variable is passed to the call. Statements of nested loops are
 judged by those loops, and function literals are skipped.
 
+The loop body is walked in order. An assignment is not reported when,
+earlier in the same iteration, the variable was set from an expression that
+does not mention it, as in `ctx = r.Context()` or `ctx = base`, because the
+chain then starts afresh each time. Nor is it reported when a later
+statement, in its own list or an enclosing one inside the loop, always
+leaves the loop: a `return`, a `goto`, a `panic` call, or a `break` that
+ends this loop or an enclosing one. A `break` inside a `switch` or `select`,
+or to a label inside the loop, does not count.
+
+## Differences From fatcontext
+
+Unlike fatcontext, the rule reports any call that returns a context, such as
+a tracer's `Start`, and a context passed as a value argument, and it does
+not report a context stored in a struct field.
+
 ## Near Misses
 
 Each has a fixture: a context declared inside the loop, a call derived from
 another context, a call that does not return a context, a call returning a
 concrete type that embeds `context.Context`, a struct field, a parallel
-assignment, a function literal inside the loop, and the same derivation
-after the loop. Reported cases include `WithValue`, `WithTimeout` with its
+assignment, a function literal inside the loop, the same derivation after
+the loop, a reset from another context or from `context.WithCancel` before
+the derivation, and a derivation followed by `return`, `goto`, `panic`, a
+plain `break`, or a labeled `break` out of an enclosing loop, including in
+blocks, `if` statements with init and else, switches and type switches.
+Reported cases include a derivation followed by a `break` that ends only a
+`switch` or `select`, `WithValue`, `WithTimeout` with its
 cancel function, a tracer's `Start` returning `(context.Context, func())`,
 `WithoutCancel` in a nested loop, and a context passed as a value argument.
 
 ## False-Positive Boundary
 
 A report is a variable that holds, after the iteration, a context built
-from its value before the iteration, so the chain grows unless the loop
-resets the variable first or leaves right after. Both are known limitations.
+from its value at the start of the iteration, and the iteration can go on to
+the next one, so the chain grows. One growing case is skipped on purpose: a
+derivation followed by `continue` inside a branch whose enclosing statements
+then leave the loop.
 
 ## Preset
 
-Every report is a real growth, so the rule joins `suspicious`, with the
-performance category.
+Every report is a chain that grows across iterations, so the rule joins
+`suspicious`, with the performance category.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
@@ -81,5 +104,5 @@ The rule walks each loop body once. The focused benchmark is
 ## Compatibility
 
 `suspicious` is not in the default preset; the strict and pedantic profiles,
-which enable it, now include the rule. No monorepo code is reported. It is a
-minor change.
+which enable it, now include the rule. No code in the private application
+monorepo is reported. It is a minor change.
