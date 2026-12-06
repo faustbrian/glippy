@@ -106,9 +106,9 @@ same API, which no rule reports.
 
 ## Hit Run
 
-The three rules ran read-only over every module in `~/Developer/mono`
-(`apps` and `tools`, without `apps/ship` and `apps/rate`, which are being
-reworked) and `~/Developer/golib`, with the binary from `origin/main` and
+The three rules ran read-only over every module in the private
+application monorepo, except two applications that are being reworked,
+and in the Go library workspace, with the binary from `origin/main` and
 with this change. Both runs produced identical findings, 263 modules
 each. No module in either corpus imports `github.com/jmoiron/sqlx`, so
 the change adds no findings there; the fixtures carry the evidence.
