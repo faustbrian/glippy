@@ -320,6 +320,9 @@ the documented compatibility policy.
 - [unwrapped-error-format](#unwrapped-error-format)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
+- [weak-hash](#weak-hash)
+- [weak-hmac](#weak-hmac)
+- [weak-signature-hash](#weak-signature-hash)
 - [world-writable-chmod](#world-writable-chmod)
 - [write-only-state](#write-only-state)
 - [writer-modifies-buffer](#writer-modifies-buffer)
@@ -18971,6 +18974,181 @@ group.Done()
 var group sync.WaitGroup
 group.Add(1)
 group.Done()
+```
+
+## weak-hash
+
+detects uses of the MD5 and SHA-1 hash functions
+
+MD5 and SHA-1 are broken for collision resistance: an attacker can make two inputs with the same
+digest, so neither may protect signatures, certificates, or integrity checks against an attacker.
+Like every fast hash they are also unfit for passwords, which need a slow password hash such as
+Argon2id or bcrypt. They remain fine for checksums that only detect accidental corruption and for
+protocols that fix them, and a reference does not say which use it is. This restriction rule reports
+every reference to md5.New, md5.Sum, sha1.New, and sha1.Sum, to the crypto.MD5, crypto.SHA1, and
+crypto.MD5SHA1 hash identifiers, and to the x509 MD5WithRSA, SHA1WithRSA, DSAWithSHA1, and
+ECDSAWithSHA1 signature algorithms, so that each use is reviewed and suppressed with its reason, as
+gosec does with G401. The suspicious rule weak-signature-hash reports the narrow case of signing
+with these hashes.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `selector-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only package-qualified references are reported; a dot import of crypto/md5, crypto/sha1, crypto,
+  or crypto/x509 is not, nor are the Size and BlockSize constants or an import with no reference.
+  gosec G501 and G505 report the import itself.
+- Interoperability uses, such as the MD5 content checksums of storage APIs, SHA-1 HMAC for HOTP and
+  TOTP, whose RFC 6238 default is SHA-1, and the SHA-1 prefixes of the Have I Been Pwned range API,
+  are reported and need a suppression with the reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Hash with SHA-256
+
+**Incorrect**
+
+```go
+digest := md5.Sum(data)
+```
+
+**Correct**
+
+```go
+digest := sha256.Sum256(data)
+```
+
+## weak-hmac
+
+detects HMACs built directly on MD5 or SHA-1
+
+hmac.New(md5.New, key) and hmac.New(sha1.New, key) build a message authentication code on a hash
+that is broken for collision resistance. HMAC does not rely on collision resistance, so these MACs
+are not broken: NIST SP 800-131A Rev. 2, the current revision, rates HMAC with SHA-1 and a key of at
+least 112 bits acceptable, and RFC 6151 says HMAC-MD5 is not urgently at risk. NIST has proposed
+phasing SHA-1 out by 2030 and the Rev. 3 initial public draft follows that direction, so this
+restriction rule lets a codebase that wants SHA-256 or stronger for every new MAC find the remaining
+ones. Where a protocol fixes the hash, as HOTP does and TOTP does by default, suppress with the
+reason.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only crypto/hmac.New whose hash argument is md5.New or sha1.New, or a function literal that only
+  returns md5.New() or sha1.New(), is reported; a hash constructor passed through a variable, a
+  parameter, a wrapper function, or a dot import is not.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Build the MAC on SHA-256
+
+**Incorrect**
+
+```go
+mac := hmac.New(sha1.New, key)
+```
+
+**Correct**
+
+```go
+mac := hmac.New(sha256.New, key)
+```
+
+## weak-signature-hash
+
+detects signatures generated over MD5 or SHA-1 digests
+
+A signature over an MD5 or SHA-1 digest is only as strong as the hash's collision resistance, which
+is broken: an attacker can prepare two documents with the same digest, get one signed, and present
+the signature on the other. NIST SP 800-131A Rev. 2 Table 8 lists SHA-1 for digital signature
+generation as "Disallowed, except where specifically allowed by NIST protocol-specific guidance", so
+a signature a legacy protocol mandates is still reported and its suppression must name the protocol.
+Sign with SHA-256 or stronger. Verifying an existing SHA-1 signature is legacy use that the standard
+still allows, so verification is not reported.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The hash argument of crypto/rsa SignPKCS1v15 and SignPSS, where a constant non-zero Hash in
+  SignPSS's rsa.PSSOptions literal overrides it as the function does, and the SignerOpts argument of
+  a three-parameter Sign method whose last parameter is crypto.SignerOpts on a type that also has
+  Public, as crypto.Signer requires, are checked, including an rsa.PSSOptions literal's Hash field;
+  a hash held in a variable or chosen at run time is not.
+- Signatures that a legacy protocol mandates, such as TLS 1.0 MD5SHA1 handshakes or OpenPGP and
+  X.509 tooling that must produce SHA-1 signatures, are still reported; SP 800-131A allows them only
+  "where specifically allowed by NIST protocol-specific guidance", so a suppression has to name that
+  protocol.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Sign SHA-256 digests
+
+**Incorrect**
+
+```go
+signature, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA1, digest[:])
+```
+
+**Correct**
+
+```go
+signature, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
 ```
 
 ## world-writable-chmod

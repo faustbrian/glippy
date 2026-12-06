@@ -309,6 +309,9 @@ unwrapped-error-cause	default=warn	presets=restriction	tier=types	fixes=unsafe
 unwrapped-error-format	default=warn	presets=restriction	tier=types	fixes=unsafe
 waitgroup-misuse	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-negative-counter	default=warn	presets=correctness	tier=control-flow	fixes=none
+weak-hash	default=warn	presets=restriction	tier=types	fixes=none
+weak-hmac	default=warn	presets=restriction	tier=types	fixes=none
+weak-signature-hash	default=warn	presets=suspicious	tier=types	fixes=none
 world-writable-chmod	default=warn	presets=suspicious	tier=types	fixes=none
 write-only-state	default=warn	presets=restriction	tier=types	fixes=none
 writer-modifies-buffer	default=warn	presets=suspicious	tier=ssa	fixes=none

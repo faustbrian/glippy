@@ -316,6 +316,7 @@ rule manual-slide-loop: warn (profile strict)
 rule manual-trim: warn (profile strict)
 rule map-key-conversion-not-inlined: warn (profile strict)
 rule marshal-without-exported-fields: warn (profile strict)
+rule math-rand-token: warn (profile strict)
 rule mismatched-bit-width: warn (profile strict)
 rule mixed-atomic-access: warn (profile strict)
 rule must-use-result: warn (profile strict)
@@ -371,6 +372,7 @@ rule sprint-of-literal: warn (profile strict)
 rule sprintf-of-stringer: warn (profile strict)
 rule sql-transaction-not-completed: warn (profile strict)
 rule sql-transaction-used-after-completion: warn (profile strict)
+rule sql-value-interpolation: warn (profile strict)
 rule standard-library-version: warn (profile strict)
 rule string-range-rune-conversion: warn (profile strict)
 rule struct-literal-conversion: warn (profile strict)
@@ -421,8 +423,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/209
-type errors: enabled rules eligible=5/209
+generated files: readable; writes refused; enabled rules eligible=0/211
+type errors: enabled rules eligible=5/211
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -572,6 +574,7 @@ rule manual-slide-loop: warn (profile pedantic)
 rule manual-trim: warn (profile pedantic)
 rule map-key-conversion-not-inlined: warn (profile pedantic)
 rule marshal-without-exported-fields: warn (profile pedantic)
+rule math-rand-token: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
 rule mixed-atomic-access: warn (profile pedantic)
 rule mixed-receiver-type: warn (profile pedantic)
@@ -636,6 +639,7 @@ rule sprint-of-literal: warn (profile pedantic)
 rule sprintf-of-stringer: warn (profile pedantic)
 rule sql-transaction-not-completed: warn (profile pedantic)
 rule sql-transaction-used-after-completion: warn (profile pedantic)
+rule sql-value-interpolation: warn (profile pedantic)
 rule standard-library-version: warn (profile pedantic)
 rule standard-method-signature: warn (profile pedantic)
 rule string-range-rune-conversion: warn (profile pedantic)
@@ -694,8 +698,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/237
-type errors: enabled rules eligible=5/237
+generated files: readable; writes refused; enabled rules eligible=0/239
+type errors: enabled rules eligible=5/239
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
