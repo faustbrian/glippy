@@ -168,35 +168,11 @@ var pgxQueryMethods = map[string]bool{"Query": true, "QueryRow": true, "Exec": t
 // queryMethod returns the qualified method name when the call is a
 // recognized database query method, and an empty string otherwise.
 func (c queryLoopChecker) queryMethod(call *ast.CallExpr) string {
-	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil {
+	target, ok := resolveMethodCall(c.info, call)
+	if !ok || !queryLoopMethods[target.path][target.typeName][target.method] {
 		return ""
 	}
-	selection := c.info.Selections[selector]
-	if selection == nil || selection.Kind() != types.MethodVal {
-		return ""
-	}
-	function, _ := selection.Obj().(*types.Func)
-	if function == nil {
-		return ""
-	}
-	signature, _ := function.Type().(*types.Signature)
-	if signature == nil || signature.Recv() == nil {
-		return ""
-	}
-	receiver := types.Unalias(signature.Recv().Type())
-	if pointer, ok := receiver.(*types.Pointer); ok {
-		receiver = types.Unalias(pointer.Elem())
-	}
-	named, _ := receiver.(*types.Named)
-	if named == nil || named.Obj() == nil || named.Obj().Pkg() == nil {
-		return ""
-	}
-	path := named.Obj().Pkg().Path()
-	if queryLoopMethods[path][named.Obj().Name()][function.Name()] {
-		return named.Obj().Pkg().Name() + "." + named.Obj().Name() + "." + function.Name()
-	}
-	return ""
+	return target.qualifiedName()
 }
 
 // unbounded reports whether the loop iterates over a set whose size is not
