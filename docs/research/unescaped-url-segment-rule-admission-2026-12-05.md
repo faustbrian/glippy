@@ -86,9 +86,11 @@ second `%s` and a `%v` argument of `fmt.Sprintf("%s/postcodes/%s?country=%v",
 directly after a non-constant base, a DTO field `s.TrackingNumber` by `+` and
 by `%q`, a local assigned from that field, a `string(raw)` conversion from
 bytes, the path segment of `%s://%s/v1/%s`, a query value after `?`, and a
-value after `/cb?next=http://`.
+value after `/cb?next=http://`, both in a full URL and after a non-constant
+base.
 
-Near misses: a local assigned a constant path and a named constant path,
+Near misses: a local assigned a constant path by `:=` and by `var`, a local
+assigned a named constant, a named constant path,
 `url.PathEscape` and `url.QueryEscape` segments,
 `url.Values.Encode`, a host and port between the scheme and the path, the host
 in `%s://%s/v1/%s`, a field of the method receiver, a conversion of a named

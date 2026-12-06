@@ -254,17 +254,30 @@ const healthPath = "/health"
 
 type client struct{ base string }
 
-func (c client) probe(next string) {
+func (c client) probe(next, after string) {
 	path := "/health"
+	var declared = "/ready"
+	named := healthPath
 	_, _ = http.Get(c.base + path)
+	_, _ = http.Get(c.base + declared)
+	_, _ = http.Get(c.base + named)
 	_, _ = http.Get(c.base + healthPath)
 	_, _ = http.Get("https://example.com/cb?next=http://" + next)
+	_, _ = http.Get(c.base + "/cb?next=http://" + after)
 }
 `
 	result := runUnescapedURLSegment(t, map[string]string{"sample.go": input})
+	if len(result.Files) != 1 {
+		t.Fatalf("unescaped-url-segment result = %#v", result)
+	}
 	diagnostics := result.Files[0].Diagnostics
-	if len(diagnostics) != 1 ||
-		input[diagnostics[0].Range.Start:diagnostics[0].Range.End] != "next" {
+	want := []string{"next", "after"}
+	if len(diagnostics) != len(want) {
 		t.Fatalf("unescaped-url-segment diagnostics = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		if input[diagnostic.Range.Start:diagnostic.Range.End] != want[index] {
+			t.Fatalf("unescaped-url-segment diagnostic[%d] = %#v", index, diagnostic)
+		}
 	}
 }
