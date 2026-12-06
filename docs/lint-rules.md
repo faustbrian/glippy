@@ -218,6 +218,7 @@ the documented compatibility policy.
 - [math-rand-token](#math-rand-token)
 - [math-rand-use](#math-rand-use)
 - [messaging/outbox-only](#messagingoutbox-only)
+- [misaligned-atomic-field](#misaligned-atomic-field)
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
@@ -227,6 +228,7 @@ the documented compatibility policy.
 - [mixed-atomic-access](#mixed-atomic-access)
 - [mixed-receiver-type](#mixed-receiver-type)
 - [modernize](#modernize)
+- [modulo-by-one](#modulo-by-one)
 - [money/no-float-amount](#moneyno-float-amount)
 - [must-use-result](#must-use-result)
 - [mutex-as-queue](#mutex-as-queue)
@@ -300,6 +302,7 @@ the documented compatibility policy.
 - [redundant-map-access-guard](#redundant-map-access-guard)
 - [redundant-nil-check](#redundant-nil-check)
 - [redundant-range-guard](#redundant-range-guard)
+- [redundant-slice-length](#redundant-slice-length)
 - [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
@@ -13042,6 +13045,81 @@ err = writer.Insert(ctx, tx, envelope)
 return tx.Commit(ctx)
 ```
 
+## misaligned-atomic-field
+
+detects 64-bit sync/atomic calls on struct fields that a 32-bit target does not align to 8 bytes
+
+On 386, ARM and 32-bit MIPS, the 64-bit functions of sync/atomic, such as AddInt64, LoadUint64 and
+OrInt64, require their operand to be 64-bit aligned, and the caller must arrange it: only the first
+word of a variable or of an allocated struct, array or slice is guaranteed to be. A field whose
+offset from the start of that variable or allocation is not a multiple of 8 on such a target is
+never aligned, so the call panics at run time there. The rule adds up the offsets along the field
+path from the variable or the last pointer dereference, including embedded structs and constant
+array indexes, assuming that start is aligned, and reports the address of such a field passed to one
+of these functions, when the analysis target has 32-bit pointers, for example with --target
+linux/386. On 64-bit targets it reports nothing. The atomic.Int64 and atomic.Uint64 types are
+aligned on every target and avoid the problem. This is Staticcheck's SA1027.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the analysis targets with 32-bit pointers are checked, so a project analysed only for 64-bit
+  targets gets no findings; add a 32-bit target to report these.
+- The offset is counted from the variable or the last pointer dereference on the field path, which
+  the rule assumes to be 8-byte aligned, as Staticcheck does; sync/atomic only guarantees this for
+  the first word of a variable or allocation, so the address of a field reached through a pointer
+  into the middle of an allocation, such as p := &arr[1] followed by &p.C, can be reported although
+  it is aligned. An index that is not a constant into elements whose size is not a multiple of 8
+  makes the offset unknown, and the call is not reported, as does a field or element whose size
+  depends on a type parameter.
+- The address must be passed directly, as &v.f, or through a local variable assigned once from such
+  an address and never reassigned, address-taken or assigned by a range clause; package-level
+  variables are not followed, and only struct fields are checked, not bare array or slice elements.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use an atomic type, or put the field first
+
+**Incorrect**
+
+```go
+type counter struct {
+	ready bool
+	hits  int64
+}
+
+atomic.AddInt64(&c.hits, 1)
+```
+
+**Correct**
+
+```go
+type counter struct {
+	ready bool
+	hits  atomic.Int64
+}
+
+c.hits.Add(1)
+```
+
 ## mismatched-bit-width
 
 detects bit-length arithmetic that subtracts leading zeros of a different width
@@ -13678,6 +13756,58 @@ for i := 0; i < n; i++ {
 for i := range n {
 	use(i)
 }
+```
+
+## modulo-by-one
+
+detects remainders by the literal 1, which are always zero
+
+Every integer divided by one leaves a remainder of zero, so x % 1 and x %= 1 always produce zero.
+The divisor is usually a typo for another number, such as 10, or the remainder was meant to be taken
+on another operand. The rule reports a remainder whose divisor is an integer literal, optionally
+signed or parenthesized, whose value is 1, so x % -1 is not reported; a named constant equal to one
+is left alone because its value may differ between builds. A comparison of such a remainder with a
+constant is reported here and not again by tautological-comparison. This is Staticcheck's SA4028.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a divisor written as the literal 1 is reported; a named constant or a computed value equal to
+  one is not, as in Staticcheck.
+- The x %= 1 assignment is reported too, which Staticcheck does not do.
+- No fix is offered because the intended divisor is a program decision.
+
+### Example: Divide by the intended number
+
+**Incorrect**
+
+```go
+digit := n % 1
+```
+
+**Correct**
+
+```go
+digit := n % 10
 ```
 
 ## money/no-float-amount
@@ -18415,6 +18545,57 @@ for _, value := range values {
 }
 ```
 
+## redundant-slice-length
+
+detects s[a:len(s)], which is s[a:]
+
+The high index of a slice expression defaults to the length of the sliced value, so s[a:len(s)] and
+s[a:] are the same expression. Spelling out len(s) adds a second mention of s that a later edit can
+get out of step with. The rule reports a two-index slice expression whose high index is len of the
+same variable that is sliced, and its fix removes the high index. This is Staticcheck's S1010; gofmt
+-s makes the same rewrite.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `slice-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-slice-length` (`safe`): remove the high index that equals the length
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a sliced variable written as an identifier, optionally parenthesized, is reported, as in
+  Staticcheck; s.f[a:len(s.f)] and other expressions are not.
+- Three-index slices are not reported, because their high index cannot be omitted.
+- A diagnostic has no automatic fix when removing the high index would discard a comment.
+
+### Example: Leave out the default high index
+
+**Incorrect**
+
+```go
+tail := values[1:len(values)]
+```
+
+**Correct**
+
+```go
+tail := values[1:]
+```
+
 ## redundant-type-assertion
 
 detects type assertions to the interface type the value already has
@@ -21994,9 +22175,9 @@ return a negative number, a conversion from a smaller integer type keeps the sou
 bitwise AND with a non-negative constant mask stays between zero and the mask, and a remainder by a
 positive constant stays below the divisor. Comparing such an expression with a constant outside that
 range is always true or always false, which usually hides a dead branch or a wrong bound. A
-remainder by one is always zero. This covers Staticcheck's SA4024 (comparing a builtin's result with
-an impossible value) and SA4028 (x % 1 is always zero); impossible-comparison already reports
-comparisons decided by the operand's own type.
+remainder by a named constant equal to one is always zero; a remainder by the literal 1 is left to
+modulo-by-one. This covers Staticcheck's SA4024 (comparing a builtin's result with an impossible
+value); impossible-comparison already reports comparisons decided by the operand's own type.
 
 - Default severity: `warn`
 - Presets: `suspicious`
