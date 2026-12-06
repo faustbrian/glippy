@@ -189,6 +189,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDebugEndpointExposedRule(),
 		rules.NewPathTraversalRule(),
 		rules.NewPathTraversalFlowRule(),
+		rules.NewMathRandUseRule(),
+		rules.NewSQLStringBuildingRule(),
 		rules.NewWeakHashRule(),
 		rules.NewWeakHMACRule(),
 		rules.NewWeakSignatureHashRule(),

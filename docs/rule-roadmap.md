@@ -639,6 +639,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6609 | math-rand-token | suspicious | admitted, see [record](research/math-rand-token-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | path-traversal | suspicious | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | path-traversal-flow | restriction | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | math-rand-use | restriction | admitted, see [record](research/math-rand-use-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | sql-string-building | restriction | admitted, see [record](research/sql-string-building-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-hash | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-hmac | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-signature-hash | suspicious | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
