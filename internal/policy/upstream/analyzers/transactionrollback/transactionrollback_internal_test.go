@@ -48,7 +48,14 @@ func TestAnalyzeStatementIgnoresPackageLessFunction(t *testing.T) {
 	pass := &analysis.Pass{
 		TypesInfo: &types.Info{Uses: map[*ast.Ident]types.Object{callee: function}},
 	}
-	analyzeStatement(pass, &ast.BlockStmt{List: []ast.Stmt{assignment}}, 0, assignment, nil)
+	analyzeStatement(
+		pass,
+		nil,
+		&ast.BlockStmt{List: []ast.Stmt{assignment}},
+		0,
+		assignment,
+		nil,
+	)
 }
 
 func TestRollbackDeferRejectsWrongMethodAndNonIdentifierReceiver(t *testing.T) {
@@ -74,7 +81,7 @@ func TestRollbackDeferRejectsWrongMethodAndNonIdentifierReceiver(t *testing.T) {
 				},
 			},
 		} {
-		if isRollbackDefer(&analysis.Pass{}, deferred, nil, transaction) {
+		if isRollbackDefer(&analysis.Pass{}, deferred, nil, transaction, nil) {
 			t.Fatalf("isRollbackDefer(%#v) = true", deferred)
 		}
 	}

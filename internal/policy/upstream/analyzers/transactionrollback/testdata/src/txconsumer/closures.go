@@ -2,6 +2,8 @@ package txconsumer
 
 import (
 	"errors"
+	"runtime"
+	"unsafe"
 
 	api "txapi"
 )
@@ -238,4 +240,189 @@ func ClosureEarlyGoto(done bool) error {
 	end:
 	}()
 	return tx.Commit()
+}
+
+func ClosureReassignedInside() error {
+	other, _ := api.Begin()
+	defer other.Rollback()
+	tx, err := api.Begin() // want `lifecycle/transaction-rollback: transaction from txapi.Begin must immediately establish deferred Rollback ownership`
+	if err != nil {
+		return err
+	}
+	defer func() {
+		tx = other
+		_ = tx.Rollback()
+	}()
+	return tx.Commit()
+}
+
+func ClosureReassignedLater() error {
+	tx, err := api.Begin() // want `lifecycle/transaction-rollback: transaction from txapi.Begin must immediately establish deferred Rollback ownership`
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	tx, err = api.Begin() // want `lifecycle/transaction-rollback: transaction from txapi.Begin must immediately establish deferred Rollback ownership`
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func ClosureNamedResult() (tx *api.Tx, err error) {
+	tx, err = api.Begin() // want `lifecycle/transaction-rollback: transaction from txapi.Begin must immediately establish deferred Rollback ownership`
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	return nil, errTxDone
+}
+
+func keep(*api.Tx) {}
+
+func ClosureAddressTaken() error {
+	tx, err := api.Begin() // want `lifecycle/transaction-rollback: transaction from txapi.Begin must immediately establish deferred Rollback ownership`
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	keepAddress(&tx)
+	return tx.Commit()
+}
+
+func keepAddress(**api.Tx) {}
+
+func ClosureRangedInto() error {
+	tx, err := api.Begin() // want `lifecycle/transaction-rollback: transaction from txapi.Begin must immediately establish deferred Rollback ownership`
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, tx = range []*api.Tx{} {
+		keep(tx)
+	}
+	return nil
+}
+
+func ClosureIncremented() error {
+	tx, err := api.BeginCounter() // want `lifecycle/transaction-rollback: transaction from txapi.BeginCounter must immediately establish deferred Rollback ownership`
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	tx++
+	return nil
+}
+
+func ClosureCounterKept() error {
+	tx, err := api.BeginCounter()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	return nil
+}
+
+func ClosureConstantArgument() {
+	tx, _ := api.Begin() // want `lifecycle/transaction-rollback: transaction from txapi.Begin must immediately establish deferred Rollback ownership`
+	defer func() { _ = unsafe.Sizeof(tx.Rollback()) }()
+}
+
+func ClosureRightOfAnd(skip bool) {
+	tx, _ := api.Begin() // want `lifecycle/transaction-rollback: transaction from txapi.Begin must immediately establish deferred Rollback ownership`
+	defer func() { _ = skip && tx.Rollback() == nil }()
+}
+
+func ClosureIfCondition() {
+	tx, _ := api.Begin()
+	defer func() {
+		if tx.Rollback() != nil {
+			ignore(nil)
+		}
+	}()
+}
+
+func ClosureLeftOfOr(skip bool) {
+	tx, _ := api.Begin()
+	defer func() { _ = tx.Rollback() != nil || skip }()
+}
+
+func ClosureNestedPanic(done bool) {
+	tx, _ := api.Begin() // want `lifecycle/transaction-rollback: transaction from txapi.Begin must immediately establish deferred Rollback ownership`
+	defer func() {
+		if done {
+			panic("stop")
+		}
+		_ = tx.Rollback()
+	}()
+}
+
+func ClosureLocalPanic() {
+	tx, _ := api.Begin() // want `lifecycle/transaction-rollback: transaction from txapi.Begin must immediately establish deferred Rollback ownership`
+	defer func() {
+		panic := func(string) {}
+		panic("not the builtin")
+		_ = tx.Rollback()
+	}()
+}
+
+func ClosureGoexit(done bool) {
+	tx, _ := api.Begin() // want `lifecycle/transaction-rollback: transaction from txapi.Begin must immediately establish deferred Rollback ownership`
+	defer func() {
+		if done {
+			runtime.Goexit()
+		}
+		_ = tx.Rollback()
+	}()
+}
+
+func ClosureNestedReturn() {
+	tx, _ := api.Begin()
+	defer func() {
+		_ = func() error { return nil }
+		_ = tx.Rollback()
+	}()
+}
+
+func ClosureShadowed() {
+	other, _ := api.Begin()
+	defer other.Rollback()
+	tx, _ := api.Begin() // want `lifecycle/transaction-rollback: transaction from txapi.Begin must immediately establish deferred Rollback ownership`
+	defer func() {
+		tx := other
+		_ = tx.Rollback()
+	}()
+	keep(tx)
+}
+
+func ClosureSwitchInit() {
+	tx, _ := api.Begin() // want `lifecycle/transaction-rollback: transaction from txapi.Begin must immediately establish deferred Rollback ownership`
+	defer func() {
+		switch err := tx.Rollback(); err {
+		}
+	}()
+}
+
+func ClosureVarDeclaration() {
+	tx, _ := api.Begin() // want `lifecycle/transaction-rollback: transaction from txapi.Begin must immediately establish deferred Rollback ownership`
+	defer func() {
+		var err = tx.Rollback()
+		_ = err
+	}()
+}
+
+func ClosureLabelled() {
+	tx, _ := api.Begin() // want `lifecycle/transaction-rollback: transaction from txapi.Begin must immediately establish deferred Rollback ownership`
+	defer func() {
+	rollback:
+		_ = tx.Rollback()
+		goto done
+	done:
+		_ = 0
+		_ = 0
+		goto rollback
+	}()
 }

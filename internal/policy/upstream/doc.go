@@ -15,8 +15,9 @@
 // package documentation, and a fixture that exercises the divergence is
 // Glippy's own. nodefaulthttp diverges, with its fixture checked.go,
 // httpclienttimeout, with its fixture elements.go, and transactionrollback,
-// with its fixture closures.go, so porting any of them from upstream again
-// would undo its divergence.
+// whose transactionrollback_test.go, transactionrollback_internal_test.go and
+// fixture txapi.go change and whose fixture closures.go is new, so porting any
+// of them from upstream again would undo its divergence.
 // The port checks the upstream directory against the recorded go.sum hash.
 //
 // Port more packages from a go-analysis v1.4.0 module directory with:
