@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"strings"
 
 	"github.com/faustbrian/glippy/internal/sqlscan"
 )
@@ -39,7 +40,7 @@ func (windowWithoutOrderRule) Metadata() Metadata {
 	return Metadata{
 		ID: "window-without-order",
 		Summary: "detects constant SQL order-dependent window functions over a window without ORDER BY",
-		Documentation: "row_number, ntile, lag, lead, first_value, last_value, and nth_value depend on the order of rows in their window, and without ORDER BY in the window that order is unspecified, so `row_number() OVER (PARTITION BY a)` or `lag(x) OVER ()` numbers and picks rows arbitrarily from one run to the next. rank, dense_rank, percent_rank, and cume_dist without ORDER BY treat every row as a peer and return the same value for all rows. The rule reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with the same method shape, and in sqlc-generated query constants, and reports such a call whose OVER window, including a named window from the WINDOW clause and the windows it builds on, has no ORDER BY. row_number() and ntile() over a window with neither PARTITION BY nor ORDER BY are left to the opt-in unordered-row-numbering rule.",
+		Documentation: "row_number, ntile, lag, lead, first_value, last_value, and nth_value depend on the order of rows in their window, and without ORDER BY in the window that order is unspecified, so `row_number() OVER (PARTITION BY a)` or `lag(x) OVER ()` numbers and picks rows arbitrarily from one run to the next. rank, dense_rank, percent_rank, and cume_dist without ORDER BY treat every row as a peer and return the same value for all rows. The rule reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with the same method shape, and in sqlc-generated query constants, and reports such a call whose OVER window, including a named window from the WINDOW clause and the windows it builds on, has no ORDER BY. row_number() and ntile() over a window with neither PARTITION BY nor ORDER BY are left to the opt-in unordered-row-numbering rule. last_value() and nth_value() over a window that has ORDER BY but no frame clause are reported too: the default frame ends at the current row, so last_value returns the current row's last peer instead of the partition's last row.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -53,7 +54,7 @@ func (windowWithoutOrderRule) Metadata() Metadata {
 			"A window name that the query level's WINDOW clause does not define is not resolved, and the call is not reported.",
 			"An ORDER BY that does not break ties is accepted.",
 			"row_number() and ntile() over a window with neither PARTITION BY nor ORDER BY are left to the opt-in unordered-row-numbering rule, because numbering a whole result in arrival order is often intended.",
-			"last_value() and nth_value() over a window with ORDER BY and no frame clause use the default frame, which ends at the current row, so they return the current row's peer group rather than the partition's last or nth row; that is not checked.",
+			"last_value() and nth_value() over a window with ORDER BY and no frame clause, in the window or a named window it builds on, use the default frame, which ends at the current row and its peers, so last_value returns the current row's last peer and nth_value is NULL until the nth row; both are reported, except nth_value with the constant position 1. A frame that still ends at the current row, such as ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW, is taken as intended.",
 			"Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are skipped.",
 		},
 		Examples: []Example{
@@ -81,6 +82,22 @@ func unorderedWindows(script *sqlscan.Script, statement *sqlscan.Statement) []sq
 					continue
 				}
 				shape := resolveWindow(query, call.Over)
+				if shape.resolved &&
+					shape.ordered &&
+					!shape.framed &&
+					defaultFrameMisses(script, call) {
+					found = append(
+						found,
+						sqlQueryFinding{
+							message: fmt.Sprintf(
+								"%s() has a window with ORDER BY and no frame clause, so its default frame ends at the current row and it never sees the rows after it",
+								call.Name,
+							),
+							help: "add ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING to the window",
+						},
+					)
+					continue
+				}
 				if shape.ordered ||
 					!shape.resolved ||
 					bareRowNumbering(call.Name, shape) {
@@ -112,6 +129,7 @@ func unorderedWindows(script *sqlscan.Script, statement *sqlscan.Statement) []sq
 type windowShape struct {
 	ordered bool
 	partitioned bool
+	framed bool
 	// resolved reports that every referenced window name was found.
 	resolved bool
 }
@@ -124,6 +142,7 @@ func resolveWindow(query *sqlscan.Query, window *sqlscan.Window) windowShape {
 	for steps := 0; steps <= len(query.Windows); steps++ {
 		shape.ordered = shape.ordered || window.OrderBy != nil
 		shape.partitioned = shape.partitioned || window.PartitionBy != nil
+		shape.framed = shape.framed || window.Framed
 		if window.Reference == "" {
 			shape.resolved = true
 			return shape
@@ -136,6 +155,21 @@ func resolveWindow(query *sqlscan.Query, window *sqlscan.Window) windowShape {
 	// A WINDOW clause whose definitions refer to each other in a cycle is
 	// rejected by PostgreSQL.
 	return shape
+}
+
+// defaultFrameMisses reports whether call reads a row that the default
+// frame of an ordered window, which ends at the current row and its peers,
+// leaves out: last_value always, and nth_value unless its position is the
+// constant 1, which the frame always holds.
+func defaultFrameMisses(script *sqlscan.Script, call *sqlscan.Call) bool {
+	switch call.Name {
+	case "last_value":
+		return true
+	case "nth_value":
+		return len(call.Arguments) != 2 ||
+			strings.TrimSpace(script.Text(call.Arguments[1])) != "1"
+	}
+	return false
 }
 
 // windowOrdered reports whether the window or a window it builds on has

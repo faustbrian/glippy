@@ -259,6 +259,60 @@ func use(ctx context.Context, conn *pgx.Conn) {
 	}
 }
 
+func TestWindowWithoutOrderReportsValueFunctionsOverTheDefaultFrame(t *testing.T) {
+	t.Parallel()
+
+	got, diagnostics := sqlRuleDiagnostics(
+		t,
+		"window-without-order",
+		map[string]string{
+			"sample/sample.go": `package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func use(ctx context.Context, conn *pgx.Conn) {
+	_, _ = conn.Query(ctx, "SELECT last_value(x) OVER (PARTITION BY a ORDER BY b) FROM t")
+	_, _ = conn.Query(ctx, "SELECT nth_value(x, 2) OVER w FROM t WINDOW w AS (ORDER BY b)")
+	_, _ = conn.Query(ctx, "SELECT last_value(x) OVER (w) FROM t WINDOW w AS (PARTITION BY a ORDER BY b)")
+
+	_, _ = conn.Query(ctx, "SELECT last_value(x) OVER (ORDER BY b ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM t")
+	_, _ = conn.Query(ctx, "SELECT nth_value(x, 1) OVER (ORDER BY b), first_value(x) OVER (ORDER BY b), lag(x) OVER (ORDER BY b) FROM t")
+	_, _ = conn.Query(ctx, "SELECT last_value(x) OVER w FROM t WINDOW w AS (ORDER BY b RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)")
+	_, _ = conn.Query(ctx, "SELECT last_value(x) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM t WINDOW w AS (ORDER BY b)")
+	_, _ = conn.Query(ctx, "SELECT last_value(x) OVER (ORDER BY b ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM t")
+}
+`,
+		},
+	)
+	frame := "has a window with ORDER BY and no frame clause, so its default frame ends at the current row and it never sees the rows after it"
+	want := []string{
+		`sample.go "SELECT last_value(x) OVER (PARTITION BY a ORDER BY b) FROM t": last_value() ` +
+			frame,
+		`sample.go "SELECT nth_value(x, 2) OVER w FROM t WINDOW w AS (ORDER BY b)": nth_value() ` +
+			frame,
+		`sample.go "SELECT last_value(x) OVER (w) FROM t WINDOW w AS (PARTITION BY a ORDER BY b)": last_value() ` +
+			frame,
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf(
+			"window-without-order frame findings =\n%s\nwant\n%s",
+			strings.Join(got, "\n"),
+			strings.Join(want, "\n"),
+		)
+	}
+	if help := diagnosticHelp(diagnostics, "last_value()");
+		help !=
+			"add ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING to the window" {
+		t.Fatalf("help = %q", help)
+	}
+}
+
 func TestUnorderedRowNumberingReportsBareNumbering(t *testing.T) {
 	t.Parallel()
 
