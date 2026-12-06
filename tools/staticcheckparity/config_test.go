@@ -293,7 +293,10 @@ func TestMigrateConfigReportsSharedRulesAndSetsParityOptions(t *testing.T) {
 		got != `"nil-context" = "off"` ||
 			!strings.Contains(subdirectory.TOML, "paths = [\"svc/**\"]") ||
 			!strings.Contains(
-				subdirectory.TOML[strings.Index(subdirectory.TOML, "paths = [\"svc/**\"]"):],
+				subdirectory.TOML[strings.Index(
+					subdirectory.TOML,
+					"paths = [\"svc/**\"]",
+				):],
 				`"nil-context" = "warn"`,
 			) ||
 			!strings.Contains(

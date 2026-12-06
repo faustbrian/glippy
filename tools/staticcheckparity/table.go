@@ -158,8 +158,15 @@ func renderTable(mapping []Check) (string, error) {
 				StaticcheckVersion,
 			)
 		}
-		if !slices.Contains([]Status{Covered, Partial, Pending, Gap, OutOfScope}, check.Status) {
-			return "", fmt.Errorf("check %s has unknown status %q", check.ID, check.Status)
+		if !slices.Contains(
+			[]Status{Covered, Partial, Pending, Gap, OutOfScope},
+			check.Status,
+		) {
+			return "", fmt.Errorf(
+				"check %s has unknown status %q",
+				check.ID,
+				check.Status,
+			)
 		}
 		if (len(check.Rules) == 0) == (check.Status == Covered || check.Status == Partial) {
 			return "", fmt.Errorf(
@@ -178,7 +185,11 @@ func renderTable(mapping []Check) (string, error) {
 	for _, id := range order {
 		if !slices.ContainsFunc(
 			families,
-			func(family struct{ prefix, title string }) bool {
+			func(
+				family struct {
+					prefix, title string
+				},
+			) bool {
 				return strings.HasPrefix(id, family.prefix)
 			},
 		) {
@@ -306,24 +317,46 @@ recorded on DEVELOP-6525.
 ## Migrating staticcheck.conf
 
 The config command prints the Glippy configuration that selects the same
-checks as the ` + "`staticcheck.conf`" + ` files at or below a directory, merged
-from that directory down as Staticcheck merges them, including ` + "`inherit`" + `:
+checks as the ` +
+	"`staticcheck.conf`" +
+	` files at or below a directory, merged
+from that directory down as Staticcheck merges them, including ` +
+	"`inherit`" +
+	`:
 
-` + "```sh" + `
+` +
+	"```sh" +
+	`
 cd tools/staticcheckparity
 go run . config /path/to/module > /tmp/staticcheck.toml
-` + "```" + `
+` +
+	"```" +
+	`
 
-Merge its tables into the module's ` + "`.glippy.toml`" + `, combining them with any
-` + "`[lint.rules]`" + ` table already there.
+Merge its tables into the module's ` +
+	"`.glippy.toml`" +
+	`, combining them with any
+` +
+	"`[lint.rules]`" +
+	` table already there.
 
 Each setting maps as follows:
 
-- ` + "`checks`" + ` becomes ` + "`[lint.rules]`" + `: each rule of a covered or partial
-  check is ` + "`warn`" + ` when one of its checks is enabled and ` + "`off`" + ` otherwise.
+- ` +
+	"`checks`" +
+	` becomes ` +
+	"`[lint.rules]`" +
+	`: each rule of a covered or partial
+  check is ` +
+	"`warn`" +
+	` when one of its checks is enabled and ` +
+	"`off`" +
+	` otherwise.
   Every such rule is listed, so Staticcheck's defaults also turn off rules a
   Glippy profile would enable, such as the ones for ST1016. A subdirectory's
-  file becomes a ` + "`[[lint.overrides]]`" + ` entry for that directory, listing
+  file becomes a ` +
+	"`[[lint.overrides]]`" +
+	` entry for that directory, listing
   what differs from its nearest configured parent; put these entries after
   any existing overrides so they win for those directories.
 - One Glippy rule that covers several checks cannot follow a selection that
@@ -332,26 +365,56 @@ Each setting maps as follows:
   exits 1. A directory name that cannot be written as a path pattern is
   reported the same way.
 - Staticcheck enables SA1019 and SA5012 by default, so the output turns on
-  ` + "`deprecated-identifier-use`" + ` and ` + "`odd-pair-argument`" + `, which load
+  ` +
+	"`deprecated-identifier-use`" +
+	` and ` +
+	"`odd-pair-argument`" +
+	`, which load
   dependency syntax: analysis is slower, every dependency file counts against
   the package load limits, and editor reloads are not incremental. Disable
-  them in ` + "`[lint.rules]`" + ` if that cost is too high.
-- When ` + "`exported-api-documentation`" + ` is enabled for ST1020, ST1021, or
+  them in ` +
+	"`[lint.rules]`" +
+	` if that cost is too high.
+- When ` +
+	"`exported-api-documentation`" +
+	` is enabled for ST1020, ST1021, or
   ST1022, its options are set so it reports only what those checks report.
-  When ` + "`nil-context`" + ` is enabled for SA1012, its ` + "`include-tests`" + ` option is
+  When ` +
+	"`nil-context`" +
+	` is enabled for SA1012, its ` +
+	"`include-tests`" +
+	` option is
   set, because SA1012 also checks test files.
-- ` + "`http_status_code_whitelist`" + ` becomes the ` + "`allowed-codes`" + ` option of
-  ` + "`http-status-literal`" + `. Rule options apply to the whole module, so a
+- ` +
+	"`http_status_code_whitelist`" +
+	` becomes the ` +
+	"`allowed-codes`" +
+	` option of
+  ` +
+	"`http-status-literal`" +
+	`. Rule options apply to the whole module, so a
   subdirectory where the rule is on with a list different from the module
   root's is reported as not migrated. Entries that are not decimal codes never match, in
   Staticcheck too, and are dropped with a note.
-- ` + "`initialisms`" + ` and ` + "`dot_import_whitelist`" + ` configure ST1003 and
+- ` +
+	"`initialisms`" +
+	` and ` +
+	"`dot_import_whitelist`" +
+	` configure ST1003 and
   ST1001, which Glippy leaves out of scope, so they need no equivalent; the
   command notes them, and keys Staticcheck ignores.
 
-The walk skips ` + "`testdata`" + `, ` + "`vendor`" + `, directories whose name starts with a
+The walk skips ` +
+	"`testdata`" +
+	`, ` +
+	"`vendor`" +
+	`, directories whose name starts with a
 dot or an underscore, and nested modules, as Staticcheck does not lint them
 as part of the module. Files above the directory are not read. Staticcheck's
-` + "`//lint:ignore`" + ` and ` + "`//lint:file-ignore`" + ` directives keep working; see the
+` +
+	"`//lint:ignore`" +
+	` and ` +
+	"`//lint:file-ignore`" +
+	` directives keep working; see the
 [suppression documentation](suppressions.md#staticcheck-directives).
 `

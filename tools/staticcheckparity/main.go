@@ -317,7 +317,12 @@ func writeGlippyConfig(covers map[string][]string, target Target) (string, error
 	}
 	for _, rule := range sortedKeysOf(parityOptions) {
 		if _, compared := covers[rule]; compared {
-			fmt.Fprintf(&config, "\n[lint.rule-options.%q]\n%s", rule, parityOptions[rule])
+			fmt.Fprintf(
+				&config,
+				"\n[lint.rule-options.%q]\n%s",
+				rule,
+				parityOptions[rule],
+			)
 		}
 	}
 	path := filepath.Join(directory, "glippy.toml")
