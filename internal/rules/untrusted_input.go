@@ -38,9 +38,10 @@ type taintPolicy struct {
 	// endsAt reports whether a use of a variable with a single assignment,
 	// whose value is given, carries no taint at that use.
 	endsAt func(t *untrustedInput, use *ast.Ident, value ast.Expr) bool
-	// singleAssignment follows only variables assigned exactly once in the
-	// function, so no flow reasoning is needed; a variable assigned more
-	// than once carries no taint.
+	// singleAssignment follows only variables declared in the body and
+	// assigned exactly once there, counting a function literal's parameters
+	// and results as declarations, so no flow reasoning is needed; any other
+	// variable, such as a reassigned parameter, carries no taint.
 	singleAssignment bool
 }
 
@@ -192,6 +193,28 @@ func newUntrustedInput(
 					current.Type.Params,
 					tracker.requests,
 				)
+				for _, fields := range
+					[]*ast.FieldList{
+						current.Type.Params,
+						current.Type.Results,
+					} {
+					if fields == nil {
+						continue
+					}
+					for _, field := range fields.List {
+						for _, name := range field.Names {
+							if object := info.Defs[name];
+								object != nil {
+								tracker.assignments[object] = append(
+									tracker.assignments[object],
+									untrustedAssignment{
+										position: name.End(),
+									},
+								)
+							}
+						}
+					}
+				}
 			case *ast.IfStmt:
 				tracker.conditions = append(tracker.conditions, current.Cond)
 			case *ast.ForStmt:
@@ -527,7 +550,12 @@ func (t *untrustedInput) identifierKind(identifier *ast.Ident) taintKind {
 		return 0
 	}
 	if t.policy.singleAssignment {
-		if len(list) != 1 || list[0].value == nil || list[0].position > identifier.Pos() {
+		declared := object.Pos()
+		if declared < t.body.Pos() ||
+			declared >= t.body.End() ||
+			len(list) != 1 ||
+			list[0].value == nil ||
+			list[0].position > identifier.Pos() {
 			return 0
 		}
 		return t.kind(list[0].value)

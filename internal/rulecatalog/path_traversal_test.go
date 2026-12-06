@@ -430,6 +430,23 @@ func convertedBase(header *tar.Header, raw []byte) error {
 	return err
 }
 
+func reassignedParameter(w http.ResponseWriter, r *http.Request, name string) {
+	if name == "" {
+		name = r.FormValue("name")
+		http.Error(w, "missing "+name, http.StatusBadRequest)
+		return
+	}
+	_, _ = os.ReadFile(filepath.Join(base, name))
+}
+
+func reassignedLiteralParameter(r *http.Request) {
+	load := func(name string) {
+		name = r.FormValue("name")
+		_, _ = os.ReadFile(filepath.Join(base, name))
+	}
+	load("")
+}
+
 func cleanedLocal(r *http.Request) {
 	cleaned := path.Clean("/" + r.FormValue("f"))
 	_, _ = os.ReadFile(filepath.Join("/srv/files", cleaned))
@@ -640,6 +657,13 @@ func backslashTrimmed(r *http.Request) {
 		`+name)))
 }
 
+func parameterFallback(r *http.Request, name string) {
+	if name == "" {
+		name = r.FormValue("name")
+	}
+	_, _ = os.ReadFile(filepath.Join(base, name))
+}
+
 func absoluteDots(r *http.Request) {
 	full := filepath.Join(base, r.FormValue("f"))
 	full, _ = filepath.Abs(full)
@@ -663,6 +687,7 @@ func absoluteDots(r *http.Request) {
 		"filepath.Join(base, name)",
 		"filepath.Join(base, name)",
 		"filepath.Join(base, filepath.Clean(`\\`+name))",
+		"filepath.Join(base, name)",
 		"full",
 	}
 	diagnostics := result.Files[0].Diagnostics
@@ -754,6 +779,15 @@ outer:
 		}
 		_, _ = os.Open(filepath.Join(base, name))
 	}
+}
+
+func earlyParameter(w http.ResponseWriter, r *http.Request, name string) {
+	if name == "" {
+		name = r.FormValue("name")
+		http.Error(w, "missing "+name, http.StatusBadRequest)
+		return
+	}
+	_, _ = os.ReadFile(filepath.Join(base, name))
 }
 
 func reassignedBase(r *http.Request) {
