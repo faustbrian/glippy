@@ -60,8 +60,12 @@ findings. Eleven of them read a value only after passing it to a
 validation helper such as `validTerminalTimestamp`,
 `validBackfillLifecycleTimestamp` or `validConvergenceTimestamp`, which
 checks `Valid`; an earlier call that receives the whole value now counts
-as a check. The final run reports 43 findings, 15 of them in tests, and
-none is a defect:
+as a check. That run reported 43 findings. A rerun on 2026-12-06, with
+mono still at `ae64a43e27`, current golib modules and only `go-passkey`
+unloadable, reports 37 findings, 18 of them in tests. The six
+go-identity findings no longer appear on its current code, where two
+of the three files that held them are gone. None of the 37 is a
+defect:
 
 | Location | Classification |
 | --- | --- |
@@ -69,8 +73,6 @@ none is a defect:
 | postal `legacyimport/adapter/targetpostgres/run.go` (4) | Intended. `source_started_at`, `created_at` and `updated_at` are `NOT NULL` in the generated schema. |
 | postal `legacyimport/adapter/targetpostgres` tests (6) | Intended. Test assertions on rows the test inserted. |
 | ship `booking/adapter/evidence/postgres/store.go` (3) | Intended. `expires_at` and `created_at` are `NOT NULL` in `000002_retain_booking_evidence.sql`. |
-| go-identity `profile.go`, `recipient.go`, `username_lookup.go` (5) | Intended. The values are compared with non-empty expected values, so `NULL` fails the comparison and the row is rejected. |
-| go-identity `recipient_test.go` (1) | Intended. Test assertion on a populated row. |
 | go-temporal `sql.go` and `range_test.go` (16) | Intended. The ranges come from a constructor that always sets `Valid`, after an explicit validity check on the wrapper. |
 
 ## Preset

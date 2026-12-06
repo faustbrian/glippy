@@ -46,8 +46,10 @@ connection that holds it. Wrappers around a pool are false negatives.
 ## Hit Run
 
 A read-only run covered every module under `~/Developer/mono/apps` at
-`ae64a43e27` and every `~/Developer/golib` `go-*` module, with six
-modules unloadable as in earlier runs. The run reported no findings.
+`ae64a43e27` and every `~/Developer/golib` `go-*` module. A rerun on
+2026-12-06 with the `sqlscan`-based reader, where only `go-passkey` was
+unloadable because of a type error in its tests, also reported no
+findings.
 
 ## Preset
 
