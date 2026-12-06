@@ -34,6 +34,7 @@ separately.
 | `glippy rules [filters]` | Discover compiled rule metadata | No |
 | `glippy explain <rule>` | Print canonical rule documentation | No |
 | `glippy explain <rule> --json` | Print versioned canonical rule metadata | No |
+| `glippy wire [--config=<path>] [directory]` | Print the wire contract of the struct types under a directory | No |
 | `glippy version` | Print the resolved Glippy version | No |
 | `glippy completion <shell>` | Generate Bash, Zsh, or Fish completion | No |
 | `glippy help [command]` | Print the top-level summary or exact command usage | No |
@@ -406,6 +407,25 @@ before or after the ID. Its text and schema-version-1 JSON derive from the same
 immutable metadata used for rule registration and scheduling. Neither command
 performs project discovery or configuration loading. The
 [published rule catalog](lint-rules.md) is generated from the same metadata.
+
+## Wire Contract
+
+```sh
+glippy wire > wire.toml
+glippy wire --config=.glippy.toml ./services/orders > services/orders/wire.toml
+```
+
+`wire` loads the packages under one directory, `.` by default, with the
+discovered or explicit configuration and prints a deterministic project
+contract file that records the encoded shape of every exported, non-generic
+struct type marked `//glippy:wire`, or declared in a package that the
+`changed-wire-tag` rule's `packages` option matches. For each exported field
+and each `json`, `xml`, `yaml`, `toml`, `db`, `bson` or `msgpack` tag other
+than `-` it records the encoded name, the sorted tag options and the field's
+type. Test files are not read. The command writes standard output only; select
+the saved file in `analysis.contract-files` so that `changed-wire-tag` compares
+the code with it, and regenerate it to accept a deliberate change. A package
+with type errors fails the command.
 
 ## Version
 

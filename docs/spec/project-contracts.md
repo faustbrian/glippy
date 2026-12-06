@@ -146,6 +146,42 @@ types MUST be assignment-compatible.
 NOT infer unstated effects from a configured symbol or combine separate
 declarations for the same symbol.
 
+## Wire Types
+
+A contract file MAY record the encoded shape of struct types:
+
+```toml
+version = 1
+
+[[wire-types]]
+symbol = "example.com/project/api.Order"
+fields = [
+  { field = "ID", key = "json", name = "order_id", type = "string" },
+  { field = "Note", key = "json", name = "note", options = ["omitempty"], type = "string" },
+  { field = "Total", key = "db", name = "total_cents", type = "int64" },
+]
+```
+
+`symbol` uses the function spelling `package/path.Type`. Each field names an
+exported Go field, one key from `json`, `xml`, `yaml`, `toml`, `db`, `bson`
+and `msgpack`, the encoded name, the tag options after the name, and the
+field's type as `types.TypeString` writes it with package paths. Field names,
+keys, encoded names and types are REQUIRED; options MAY be omitted. A field
+MUST NOT be declared twice under one key, an option MUST NOT repeat, and a
+symbol MUST NOT be declared twice across the snapshot. One snapshot is limited
+to 4,096 wire types and one wire type to 1,024 fields. Glippy sorts fields by
+field name and key and options by name. Wire types contribute to the canonical
+contract identity only when present, so existing function-only snapshots keep
+their identity.
+
+`glippy wire` generates these declarations for types marked `//glippy:wire`
+and for the packages that the `changed-wire-tag` rule's `packages` option
+matches. That rule compares loaded struct types with the declarations whose
+package it analyzes and reports removed types and fields, renamed encoded
+names, changed options and changed types, and tagged fields and marked types
+that the contract does not record. Wire types are not resolved against the
+type graph for effect analysis and MUST NOT affect function contracts.
+
 ## Analysis Semantics
 
 Contract parsing is part of strict configuration loading. Symbol and signature
