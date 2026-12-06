@@ -45,6 +45,7 @@ func usedDeclarations(
 		AddrTaken bool
 	},
 	mainModules map[string]bool,
+	hiddenUses []types.Object,
 ) map[mainReachabilityKey]bool {
 	index := &declarationIndex{
 		fileSet: fileSet,
@@ -72,6 +73,18 @@ func usedDeclarations(
 			for _, instruction := range block.Instrs {
 				if conversion, ok := instruction.(*ssa.MakeInterface); ok {
 					index.markReflectedFields(conversion.X.Type())
+				}
+			}
+		}
+	}
+	// Syntax the views lack, such as a cgo file, may use a struct type's
+	// fields without naming them, in an unkeyed literal.
+	for _, object := range hiddenUses {
+		index.mark(object)
+		if name, ok := object.(*types.TypeName); ok {
+			if structure, ok := name.Type().Underlying().(*types.Struct); ok {
+				for field := range structure.Fields() {
+					index.mark(field)
 				}
 			}
 		}

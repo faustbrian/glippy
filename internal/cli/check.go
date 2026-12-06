@@ -628,7 +628,12 @@ func runCombinedPackageCheck(
 				err,
 			)
 		}
-		formatted, err := glippyformat.File(file, task.options.format)
+		// A go.mod file has no Go syntax to format; it is checked as it is.
+		formatted := file.Bytes()
+		var err error
+		if !analyzed.ModuleFile {
+			formatted, err = glippyformat.File(file, task.options.format)
+		}
 		if err != nil {
 			return reportCombinedPackageCheck(
 				invocation,

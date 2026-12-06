@@ -1,6 +1,6 @@
 # ADR 0005: Shared Frontend And Analysis Tiers
 
-- Status: accepted
+- Status: accepted; range-over-func callback clause superseded by ADR 0025
 - Date: 2026-08-09
 
 ## Context And Evidence
@@ -129,6 +129,8 @@ separate callbacks. Rules share the program, package, function, typed values,
 and exact source within the wave without mutation. Shared effect summaries are
 completed before the first wave, and the previous wave program becomes
 unreachable before the next is constructed.
+
+ADR 0025 supersedes the range-over-function helper clause above for the yield functions of range-over-func loop bodies.
 
 When tests are enabled, `go/packages` may expose one production file through
 both its ordinary package and an augmented test variant. Glippy analyzes that

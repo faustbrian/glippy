@@ -148,15 +148,18 @@ that work.
 
 The SSA runner MUST complete shared no-return and return-state summaries before
 building any package program. It MUST then build selected packages in canonical
-bounded waves, run each eligible rule once for every source function declaration
-and function literal in canonical physical file and function-position order,
-and drop all scheduler-owned references to one wave program before constructing
-the next. All SSA rules and functions in one wave MUST receive the same program;
+bounded waves, run each eligible rule once for every source function
+declaration, function literal and range-over-func loop body in canonical
+physical file and function-position order, and drop all scheduler-owned
+references to one wave program before constructing the next. All SSA rules and functions in one wave MUST receive the same program;
 rules for one package MUST receive the same SSA package; and rules for one source
 function MUST receive the same SSA function, typed values, and exact immutable
-physical source. An SSA rule MUST NOT mutate those shared values. Synthetic
-wrappers and range-over-function helpers MUST NOT become independent source-rule
-callbacks.
+physical source. An SSA rule MUST NOT mutate those shared values. A
+range-over-func loop body's synthetic yield function MUST be a callback whose
+source is the loop's range statement; it owns the loop's key, value and body,
+while the range expression belongs to the enclosing function, so no syntax is
+analyzed by two callbacks. Other synthetic wrappers and iterator helpers MUST
+NOT become independent source-rule callbacks.
 
 The scheduler MUST compute the maximum required representation across enabled
 rules and MUST NOT construct types, CFG, or SSA speculatively. Syntax rules
@@ -508,6 +511,11 @@ ranges. When multiple same-rule directives match one diagnostic, the first
 source-ordered directive MUST own it. Application MUST preserve diagnostic
 order and MUST report every valid `//glippy:` or `//gox:` directive that owns
 no diagnostic as unused.
+
+The same `//glippy:` and `//gox:` grammar MUST apply to go.mod findings, with
+comments located by the go.mod parser. A go.mod file has no package clause, so
+`ignore-file` MAY appear anywhere in it. Staticcheck directives do not apply
+to go.mod.
 
 Staticcheck's `//lint:ignore CHECKS reason` and
 `//lint:file-ignore CHECKS reason` MUST also be honoured for compatibility.
