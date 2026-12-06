@@ -53,6 +53,7 @@ the documented compatibility policy.
 - [copied-buffer](#copied-buffer)
 - [copied-lock](#copied-lock)
 - [copy-into-empty-slice](#copy-into-empty-slice)
+- [csv-formula-injection](#csv-formula-injection)
 - [dangerous-remove-all](#dangerous-remove-all)
 - [database-call-without-context](#database-call-without-context)
 - [database-call-without-context-variant](#database-call-without-context-variant)
@@ -142,6 +143,7 @@ the documented compatibility policy.
 - [impossible-interface-nil-comparison](#impossible-interface-nil-comparison)
 - [impossible-platform-comparison](#impossible-platform-comparison)
 - [impossible-type-assertion](#impossible-type-assertion)
+- [in-place-file-rewrite](#in-place-file-rewrite)
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
 - [index-for-contains](#index-for-contains)
 - [ineffective-array-omitempty](#ineffective-array-omitempty)
@@ -295,6 +297,7 @@ the documented compatibility policy.
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [relative-path-in-service](#relative-path-in-service)
 - [request-context-in-goroutine](#request-context-in-goroutine)
+- [request-csv-formula-injection](#request-csv-formula-injection)
 - [request-template-conversion](#request-template-conversion)
 - [resilience/idempotent-consumer](#resilienceidempotent-consumer)
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
@@ -370,6 +373,7 @@ the documented compatibility policy.
 - [uncancellable-loop](#uncancellable-loop)
 - [uncatchable-signal](#uncatchable-signal)
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
+- [unchecked-file-close](#unchecked-file-close)
 - [unchecked-index-bound](#unchecked-index-bound)
 - [unchecked-last-index](#unchecked-last-index)
 - [unchecked-rows-error](#unchecked-rows-error)
@@ -378,6 +382,7 @@ the documented compatibility policy.
 - [unchecked-writer-error](#unchecked-writer-error)
 - [unconditional-message-ack](#unconditional-message-ack)
 - [undocumented-must-call](#undocumented-must-call)
+- [unescaped-like-pattern](#unescaped-like-pattern)
 - [unescaped-url-segment](#unescaped-url-segment)
 - [unix-time-unit-mismatch](#unix-time-unit-mismatch)
 - [unlock-without-lock](#unlock-without-lock)
@@ -3045,6 +3050,74 @@ copy(dst, src)
 ```go
 dst := make([]byte, len(src))
 copy(dst, src)
+```
+
+## csv-formula-injection
+
+detects CSV cells written without neutralizing spreadsheet formulas
+
+A spreadsheet opening a CSV file treats a cell that starts with =, +, -, @, a tab, or a carriage
+return as a formula. A cell taken from user data, such as a shipment reference or a customer name,
+can therefore run a formula on the machine of whoever opens the export: DDE commands in older Excel,
+or HYPERLINK and WEBSERVICE calls that send other cells to another site. OWASP's CSV injection
+guidance is to prefix such cells with a single quote and to quote every cell, or to strip the
+leading character. This opt-in rule reports every cell that is not neutralized, because the rule
+cannot tell which stored values came from users.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Cells are the elements of a []string literal passed to (*csv.Writer).Write, directly or through a
+  local variable assigned once, and of [][]string literals passed to WriteAll. A record built with
+  append, or passed in from elsewhere, is not followed.
+- A cell counts as neutralized when it is a constant, a strconv result, strings.TrimLeft with a
+  cutset holding =, +, -, @, a tab and a carriage return, a concatenation or fmt.Sprintf whose
+  leading constant text is not empty and does not start with a formula character, or the result of a
+  function outside fmt, strings, path, path/filepath and net/url, which is taken to be a sanitizer.
+  A variable is followed through its assignments: it is neutralized when every assignment is, when
+  any assignment prefixes it with safe text as in v = "'" + v, conditional or not, when it starts as
+  safe constant text and only grows with +=, or when the function checks it with
+  strings.ContainsAny, IndexAny, ContainsRune or HasPrefix for a formula character, or with a
+  regexp's MatchString, in the condition of an if statement whose body ends in a return, a panic, a
+  continue, or a break that leaves a loop. A check whose result is stored in a variable first, or
+  whose if body goes on to write the cell, does not count. A check written directly on a request
+  read, as in strings.ContainsAny(r.FormValue("q"), "=+-@") before q := r.FormValue("q"), is not
+  credited, since it names no variable. A numeric value formatted with strconv can start with - but
+  is a number, not a formula.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Neutralize a leading formula character
+
+**Incorrect**
+
+```go
+_ = w.Write([]string{shipment.Reference, shipment.Recipient})
+```
+
+**Correct**
+
+```go
+_ = w.Write([]string{neutralizeCSV(shipment.Reference), neutralizeCSV(shipment.Recipient)})
 ```
 
 ## dangerous-remove-all
@@ -8517,6 +8590,81 @@ value.(interface{ Read(int) })
 
 ```go
 value.(interface{ Read() })
+```
+
+## in-place-file-rewrite
+
+detects a truncating rewrite of a file that the same package also reads
+
+os.WriteFile, os.Create and os.OpenFile with os.O_TRUNC truncate the file before writing it. A
+process that dies, or a disk that fills, between the truncation and the last write leaves a state or
+configuration file empty or half written, and the next read fails or loads the wrong data. Writing a
+temporary file in the same directory, syncing it and renaming it over the original replaces the file
+atomically. The rule reports such a truncating write when the package also reads the same path with
+os.ReadFile, os.Open, or os.OpenFile with a constant flag that is neither write-only nor truncating:
+the same constant text, or the same variable, constant or struct field.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A path matches only when both calls pass the same constant text, the same variable or constant, or
+  the same fields selected in the same order from the same variable or from receivers of the same
+  named type; a path built by filepath.Join, selected through an index, a call or a
+  package-qualified variable, or passed through another function is not matched.
+- Reads and writes through os.Root, io/fs or helpers are not seen; a write through a
+  temp-file-and-rename helper such as renameio is not reported, because it does not call these
+  functions on the original path.
+- A rewrite that first renames the original away as a backup is still reported.
+- Test files are not checked, because tests rewrite scratch files on purpose.
+- No fix is offered, because the temporary file, its permissions and the sync policy are program
+  decisions.
+
+### Example: Replace the file atomically
+
+**Incorrect**
+
+```go
+return os.WriteFile(statePath, data, 0o600)
+```
+
+**Correct**
+
+```go
+temp, err := os.CreateTemp(filepath.Dir(statePath), ".state-*")
+if err != nil {
+	return err
+}
+if _, err := temp.Write(data); err != nil {
+	temp.Close()
+	return err
+}
+if err := temp.Sync(); err != nil {
+	temp.Close()
+	return err
+}
+if err := temp.Close(); err != nil {
+	return err
+}
+return os.Rename(temp.Name(), statePath)
 ```
 
 ## inconsistent-receiver-name
@@ -18018,6 +18166,79 @@ ctx := context.WithoutCancel(r.Context())
 go audit.Record(ctx, event)
 ```
 
+## request-csv-formula-injection
+
+detects request input written as a CSV cell without neutralizing formulas
+
+A spreadsheet opening a CSV file treats a cell that starts with =, +, -, @, a tab, or a carriage
+return as a formula. A cell taken from user data, such as a shipment reference or a customer name,
+can therefore run a formula on the machine of whoever opens the export: DDE commands in older Excel,
+or HYPERLINK and WEBSERVICE calls that send other cells to another site. OWASP's CSV injection
+guidance is to prefix such cells with a single quote and to quote every cell, or to strip the
+leading character. This rule reports cells derived from a *http.Request parameter of the function,
+followed as in path-traversal-flow; csv-formula-injection reports every unneutralized cell for a
+codebase that opts in.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only cells derived from request input in the same function are reported; data read back from a
+  database or another service is not followed, which is the common export path and is covered by the
+  opt-in csv-formula-injection.
+- csv-formula-injection also reports these cells; enabling both reports such a cell twice.
+- Cells are the elements of a []string literal passed to (*csv.Writer).Write, directly or through a
+  local variable assigned once, and of [][]string literals passed to WriteAll. A record built with
+  append, or passed in from elsewhere, is not followed.
+- A cell counts as neutralized when it is a constant, a strconv result, strings.TrimLeft with a
+  cutset holding =, +, -, @, a tab and a carriage return, a concatenation or fmt.Sprintf whose
+  leading constant text is not empty and does not start with a formula character, or the result of a
+  function outside fmt, strings, path, path/filepath and net/url, which is taken to be a sanitizer.
+  A variable is followed through its assignments: it is neutralized when every assignment is, when
+  any assignment prefixes it with safe text as in v = "'" + v, conditional or not, when it starts as
+  safe constant text and only grows with +=, or when the function checks it with
+  strings.ContainsAny, IndexAny, ContainsRune or HasPrefix for a formula character, or with a
+  regexp's MatchString, in the condition of an if statement whose body ends in a return, a panic, a
+  continue, or a break that leaves a loop. A check whose result is stored in a variable first, or
+  whose if body goes on to write the cell, does not count. A check written directly on a request
+  read, as in strings.ContainsAny(r.FormValue("q"), "=+-@") before q := r.FormValue("q"), is not
+  credited, since it names no variable. A numeric value formatted with strconv can start with - but
+  is a number, not a formula.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Neutralize a leading formula character
+
+**Incorrect**
+
+```go
+_ = w.Write([]string{r.FormValue("reference")})
+```
+
+**Correct**
+
+```go
+_ = w.Write([]string{neutralizeCSV(r.FormValue("reference"))})
+```
+
 ## request-template-conversion
 
 detects request input converted to html/template's trusted content types
@@ -22786,6 +23007,96 @@ writer.Flush()
 return writer.Error()
 ```
 
+## unchecked-file-close
+
+detects a discarded Close error on a file opened for writing and written to
+
+A write to an *os.File can be reported as failed only by Close, for example when a network file
+system or a full disk refuses data the kernel accepted earlier. defer f.Close(), f.Close() as a
+statement or _ = f.Close() on a file opened for writing throws that error away, so the function
+reports success for data that was lost. unchecked-writer-error covers buffered and encoding writers
+but not *os.File. The rule reports the first such discarded Close of a local *os.File opened by
+os.Create, os.CreateTemp or os.OpenFile with a constant flag that opens it for writing, when the
+function also writes to the file, by a Write, WriteString, WriteAt or ReadFrom call or by passing it
+as an io.Writer-like argument, and never uses the result of a Close or Sync call on it.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a local variable assigned directly from os.Create, os.CreateTemp or os.OpenFile is followed,
+  within one top-level function including its function literals; a file returned, stored, assigned
+  to another variable, reassigned after it was opened or whose address is taken is not reported; a
+  variable declared first and opened by f, err = os.Create(path) is followed, because another owner
+  may close it or the variable names more than one file.
+- os.OpenFile counts only with a constant flag that includes os.O_WRONLY, os.O_RDWR, os.O_APPEND or
+  os.O_CREATE, using the values of the analyzed platform's os package; opening for writing alone is
+  not a write.
+- A checked Close or Sync anywhere in the function accepts every discarded Close of that file, such
+  as a deferred Close kept as a safety net beside an explicit checked Close, without checking that
+  the checked call runs on every successful return path.
+- Passing the file to a parameter of an interface type with the io.Writer Write method counts as
+  writing to it; passing it to an *os.File or any other parameter, to a conversion or a builtin, or
+  to a call whose result is returned or stored outside a local variable lets it escape, because the
+  callee may read, lock, keep or close it. So does a local that receives the result of a call the
+  file is passed to, such as sink := newSink(file), when that local is later returned, stored or
+  copied.
+- A discarded Close in the body of if err != nil or the else of if err == nil, for any error-typed
+  expression, is on a failing path and is not reported, nor is one in the body or else block of
+  another if statement, or in a case, when a later statement there returns a non-nil last result
+  from a function whose last result is an error, or calls panic, os.Exit or a log Fatal or Panic
+  function; a file opened at a constant path under /dev/, such as /dev/stderr, which buffers nothing
+  for Close to lose, is not followed.
+- Test files are not checked, because tests write scratch files whose loss the test itself reveals.
+- No fix is offered, because returning the Close error from a deferred call needs a named result or
+  a different structure.
+
+### Example: Return the Close error of a written file
+
+**Incorrect**
+
+```go
+file, err := os.Create(path)
+if err != nil {
+	return err
+}
+defer file.Close()
+_, err = file.Write(data)
+return err
+```
+
+**Correct**
+
+```go
+file, err := os.Create(path)
+if err != nil {
+	return err
+}
+if _, err := file.Write(data); err != nil {
+	file.Close()
+	return err
+}
+return file.Close()
+```
+
 ## unchecked-index-bound
 
 detects a strings or bytes search result used as a slice bound, directly, plus a constant, or through a variable, without a check for -1
@@ -23342,6 +23653,78 @@ pattern := regexp.MustCompile(config.Pattern)
 ```go
 // Panic: Config.Validate already compiled this pattern.
 pattern := regexp.MustCompile(config.Pattern)
+```
+
+## unescaped-like-pattern
+
+detects request input placed into a LIKE pattern without escaping its wildcards
+
+In a SQL LIKE or ILIKE pattern, % matches any text and _ any one character. A search that wraps
+request input in wildcards, as in '%' || $1 || '%' or a parameter built as "%" + q + "%", lets the
+client send % or _ of its own: a single % matches every row, which can expose data the search was
+meant to narrow and makes the query scan the whole table. Escape \, % and _ in the input before
+adding the wildcards, for example with strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`), or
+match with = when wildcards are not needed.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The query is a constant SQL argument of a call that querySources recognizes. Each LIKE or ILIKE
+  pattern is read with sqlscan: its parameters ($n, or ? when the query has no $n, also inside
+  operator tokens such as =? and ||?||) and constant strings, joined with ||, through lower, upper,
+  trim, btrim, ltrim, rtrim, concat and unaccent, and casts. The arguments of any other SQL
+  function, such as replace, regexp_replace, translate or coalesce, are skipped, since it can escape
+  or replace the value. A parameter is reported when its argument derives from a *http.Request
+  parameter of the function, followed as in path-traversal-flow, and wildcards are added around it:
+  a % in a constant string of the SQL pattern, or a constant containing % in the Go expression of
+  the argument.
+- A value passed through strings.ReplaceAll or strings.Replace that replaces %, _ or \, a
+  strings.Replacer, a function or method whose name contains escape, other than the html and net/url
+  escapers such as url.QueryEscape, or any function outside fmt, strings, path, path/filepath and
+  net/url counts as escaped, and so does a value the function checks with strings.ContainsAny,
+  IndexAny or ContainsRune for % or _, or with a regexp's MatchString, in the condition of an if
+  statement whose body ends in a return, a panic, a continue, or a break that leaves a loop. A check
+  whose result is stored in a variable first, or whose if body goes on to the query, does not count.
+  A check written directly on a request read, as in strings.ContainsAny(r.FormValue("q"), "%_")
+  before q := r.FormValue("q"), is not credited, since it names no variable. Each argument is
+  reported once per call. A pattern taken from the request as a whole, without added wildcards, is
+  not reported, since the caller may mean to accept wildcards.
+- Arguments spread with args... and queries built at run time are not followed.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Escape the wildcards before adding your own
+
+**Incorrect**
+
+```go
+rows, err := conn.Query(ctx, "SELECT id FROM users WHERE name ILIKE $1", "%"+r.FormValue("q")+"%")
+```
+
+**Correct**
+
+```go
+q := likeEscaper.Replace(r.FormValue("q"))
+rows, err := conn.Query(ctx, "SELECT id FROM users WHERE name ILIKE $1", "%"+q+"%")
 ```
 
 ## unescaped-url-segment
