@@ -389,6 +389,20 @@ rules are still selected by exact ID in `lint.rules`.
 | `[[denied-modules]]` | none (native) | `module`, `reason`, `transitive` |
 | `[[package-layouts]]` | none (native) | `pattern`, `required-files`, `optional-files`, `required-subpackages`, `subpackages`, `closed`, `[[contents]]` with `files`, `require`, `deny` |
 
+`constructor-only-packages` governs every exported non-interface type of a
+package, including its configuration, command and result structs, which
+callers build as literals on purpose. List the invariant types explicitly
+instead wherever a package holds anything else:
+
+```toml
+[lint.policy]
+constructor-only-types = [
+  "example.com/service/internal/money.Amount",
+  "example.com/service/internal/shipment.ShipmentID",
+]
+constructor-only-allowed-packages = ["example.com/service/internal/adapter/wire/..."]
+```
+
 Unknown keys MUST fail. The reserved `adapter-roots` key MUST fail with a
 pointer to `backend-clients`. A `[[packages]]` entry MUST fail when it allows
 imports without denying any, or when it declares no layer, context, denied

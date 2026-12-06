@@ -72,12 +72,16 @@ Each message names the type and its package and says how to exempt the site.
   `OrderID` into a `ShipmentID` skips the `ShipmentID` constructor as surely
   as converting a string does. A conversion of a value that already has the
   type, other than a constant, changes nothing and is not reported.
-- **Zero values callers discard are not reported.** An empty literal or a zero
-  constant (`""`, `0`, `false`) returned beside a non-nil error or the
-  constant `false` follows the Go convention that the other results are
-  unspecified on that path. A non-empty literal there, and any zero value
-  returned beside `nil` or `true`, is still reported. Without this exemption
-  the monorepo run below reported 1,906 sites instead of 1,005.
+- **Exact zero values callers discard are not reported.** An empty literal
+  `T{}`, or a local variable declared without an initializer and read only
+  as such a result, returned beside a non-nil error or the constant `false`
+  follows the Go convention that the other results are unspecified on that
+  path. A zero constant such as `return "", err` for an identifier type is
+  still reported, as are a non-empty literal there and any zero value
+  returned beside `nil` or `true`. A zero variable that is also assigned,
+  addressed or returned on success keeps its declaration report. Without any
+  such exemption the monorepo run below reported 1,906 sites instead of
+  1,023.
 - **Aliases name the aliased type.** `type Amt = money.Amount; Amt{}` is
   reported as `money.Amount`. A governed package's own alias of another
   package's type does not govern that type.
@@ -178,16 +182,18 @@ being reworked, and identity has no domain package.
 | checkout | `internal/money`, `internal/ordering` | 9 | 7 |
 | document | `internal/document`, `internal/media`, `internal/barcode` | 114 | 31 |
 | forex | `internal/forex`, go-money | 10 | 7 |
-| location | `internal/location` | 93 | 37 |
+| location | `internal/location` | 103 | 38 |
 | mcp | `internal/commodity` | 0 | 0 |
 | postal | `internal/location`, `internal/validation` | 16 | 6 |
-| track | `internal/track`, `internal/tracking` | 763 | 160 |
+| track | `internal/track`, `internal/tracking` | 771 | 162 |
 
-By form, track has 322 conversions, 2 implicit constants, 14 zero
+By form, track has 322 conversions, 10 implicit constants, 14 zero
 declarations and 425 literals; document has 66 conversions, 27 implicit
 constants and 21 literals of `barcode.Input`; location has 8 conversions, 10
-zero declarations and 75 literals, mostly of `ServicePoint`, `Location` and
-opening-hour values in adapters.
+implicit constants, 10 zero declarations and 75 literals, mostly of
+`ServicePoint`, `Location` and opening-hour values in adapters. The implicit
+constants in location and track are mostly `return "", err` or `return "",
+false` for identifier types, which the rule reports by design.
 
 Spot checks found no analysis errors: each site does build a governed value
 without a constructor. What the counts measure is configuration breadth.
@@ -198,7 +204,17 @@ types such as `IngestBatchConfig`, `QueryEventsResult` and
 `InboundWebhookDecision`, and the 322 conversions are mostly carrier status
 tables such as `tracking.EventStatus("IN_CUSTOMS")`. An app that adopts the
 rule should list its invariant types in `constructor-only-types` and use
-package entries only for packages that hold nothing else. The two
+package entries only for packages that hold nothing else, for example:
+
+```toml
+[lint.policy]
+constructor-only-types = [
+  "github.com/faustbrian/go-money/v3.Money",
+  "github.com/faustbrian/mono/apps/checkout/internal/money.Amount",
+  "github.com/shipitfi/mono/apps/track/internal/track.CarrierAccount",
+]
+```
+ The two
 `money.Amount{}` literals in checkout's ecwid and httpapi adapters are the
 kind of site the rule exists for.
 

@@ -138,15 +138,55 @@ func named() (a money.Amount) { return }
 var errFail = errors.New("fail")
 
 func failed() (money.Amount, ids.ShipmentID, error) {
-	return money.Amount{}, "", errFail
+	return money.Amount{}, "", errFail // want `constant converted to ids.ShipmentID`
 }
 
 func flagged() (ids.Flag, error) {
-	return false, errFail
+	return false, errFail // want `constant converted to ids.Flag`
 }
 
 func missing() (ids.ShipmentID, ids.Kind, bool) {
-	return "", 0, false
+	return "", 0, false // want `constant converted to ids.ShipmentID` `constant converted to ids.Kind`
+}
+
+func zeroVariable(fail bool) (money.Amount, error) {
+	var zero money.Amount
+	if fail {
+		return (zero), errFail
+	}
+	return zero, errors.New("other")
+}
+
+func notFound(known bool) (ids.ShipmentID, bool) {
+	var zero ids.ShipmentID
+	if !known {
+		return zero, false
+	}
+	return mustID(), true
+}
+
+func zeroVariableReturnedOnSuccess(fail bool) (money.Amount, error) {
+	var zero money.Amount // want `zero money.Amount declaration`
+	if fail {
+		return zero, errFail
+	}
+	return zero, nil
+}
+
+func zeroVariableAssigned() (money.Amount, error) {
+	var zero money.Amount // want `zero money.Amount declaration`
+	zero = mustAmount()
+	return zero, errFail
+}
+
+func zeroVariableUnused() {
+	var zero money.Amount // want `zero money.Amount declaration`
+	_ = zero
+}
+
+func mustID() ids.ShipmentID {
+	id, _ := ids.Parse("x")
+	return id
 }
 
 func discardedOnlyWhenZero() (ids.Route, ids.ShipmentID, error) {

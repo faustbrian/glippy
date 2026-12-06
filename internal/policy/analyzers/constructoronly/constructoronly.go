@@ -15,8 +15,10 @@
 //   - an untyped constant that becomes a governed value in a declaration,
 //     assignment, composite literal element, call argument, return or send.
 //
-// An empty literal or a zero constant returned beside a non-nil error or a
-// false ok result is not reported: callers discard it by convention.
+// The exact zero value returned beside a non-nil error or a false ok result
+// is not reported, because callers discard it by convention: an empty
+// literal T{}, or a local variable declared without an initializer and read
+// only in such returns. A zero constant such as "" is still reported.
 //
 // Constructor and other function calls, method calls, type assertions,
 // comparisons with constants and struct fields of a governed type are not
@@ -214,7 +216,11 @@ func parseType(value string) (typeKey, error) {
 type checker struct {
 	pass *analysis.Pass
 	config config
+	file *ast.File
 	markers map[int]marker
+	// discardedReads holds the identifiers read only as a discarded result,
+	// collected on first need.
+	discardedReads map[*ast.Ident]bool
 }
 
 type marker struct {
@@ -230,6 +236,7 @@ func run(pass *analysis.Pass, configured config) {
 		check := checker{
 			pass: pass,
 			config: configured,
+			file: file,
 			markers: markersByLine(pass.Fset, file),
 		}
 		for _, annotation := range check.markers {
@@ -282,15 +289,17 @@ func (check *checker) visit(node ast.Node, stack []ast.Node) {
 	}
 }
 
-// discarded reports whether a zero value is a result of a return statement
-// whose last result is a non-nil error or the constant false. Callers discard
-// the other results on such a path by convention, so the zero value is never
-// used as a domain value.
+// discarded reports whether an expression is a result of the return statement
+// on top of stack and that return is a failure path.
 func (check *checker) discarded(expression ast.Expr, stack []ast.Node) bool {
 	statement, ok := stack[len(stack) - 1].(*ast.ReturnStmt)
-	if !ok {
-		return false
-	}
+	return ok && check.failureResult(statement, expression)
+}
+
+// failureResult reports whether expression is a result other than the last of
+// a return statement whose last result is a non-nil error or the constant
+// false. Callers discard the other results on such a path by convention.
+func (check *checker) failureResult(statement *ast.ReturnStmt, expression ast.Expr) bool {
 	last := statement.Results[len(statement.Results) - 1]
 	if last == expression {
 		return false
@@ -304,15 +313,40 @@ func (check *checker) discarded(expression ast.Expr, stack []ast.Node) bool {
 
 var errorInterface = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
 
-// zeroConstant reports whether value is the zero value of its kind.
-func zeroConstant(value constant.Value) bool {
-	switch value.Kind() {
-	case constant.String:
-		return constant.StringVal(value) == ""
-	case constant.Bool:
-		return !constant.BoolVal(value)
+// onlyDiscarded reports whether a local variable is read only as a discarded
+// result of failure returns, so its zero value never reaches a caller.
+func (check *checker) onlyDiscarded(name *ast.Ident) bool {
+	object := check.pass.TypesInfo.Defs[name]
+	if object.Parent() == check.pass.Pkg.Scope() {
+		return false
 	}
-	return constant.Sign(value) == 0
+	if check.discardedReads == nil {
+		check.discardedReads = make(map[*ast.Ident]bool)
+		ast.Inspect(
+			check.file,
+			func(node ast.Node) bool {
+				if statement, ok := node.(*ast.ReturnStmt); ok {
+					for _, result := range statement.Results {
+						identifier, ok := ast.Unparen(result).(*ast.Ident)
+						if ok && check.failureResult(statement, result) {
+							check.discardedReads[identifier] = true
+						}
+					}
+				}
+				return true
+			},
+		)
+	}
+	read := false
+	for identifier, used := range check.pass.TypesInfo.Uses {
+		if used == object {
+			if !check.discardedReads[identifier] {
+				return false
+			}
+			read = true
+		}
+	}
+	return read
 }
 
 func (check *checker) call(call *ast.CallExpr) {
@@ -354,7 +388,7 @@ func (check *checker) valueSpec(spec *ast.ValueSpec) {
 		return
 	}
 	for _, name := range spec.Names {
-		if name.Name != "_" {
+		if name.Name != "_" && !check.onlyDiscarded(name) {
 			check.report(
 				name.Pos(),
 				object,
@@ -373,9 +407,7 @@ func (check *checker) constant(expression ast.Expr, stack []ast.Node) {
 		return
 	}
 	object := check.governed(value.Type)
-	if object == nil ||
-		!check.storedValue(stack) ||
-		(zeroConstant(value.Value) && check.discarded(expression, stack)) {
+	if object == nil || !check.storedValue(stack) {
 		return
 	}
 	check.report(expression.Pos(), object, "constant converted to %s bypasses its constructor")

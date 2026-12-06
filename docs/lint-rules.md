@@ -4813,20 +4813,23 @@ mark a reviewed site with //analysis:constructor-bypass and a reason.
 
 Inactive until constructor-only-types lists governed types as import/path.Name or
 constructor-only-packages lists packages or /... trees, each meaning every exported non-interface
-named type the package declares. constructor-only-allowed-packages exempts packages or trees that
-may build the values directly, such as generated code and wire mappers. A listed type must be
-exported and appear once and outside every listed package, and overlapping package entries in either
-list are invalid. Outside the type's own package the rule reports a composite literal of a governed
-type, including &T{}, a literal whose type is elided inside another literal, and an instantiation of
-a generic type; a conversion T(x) from any other type, including another governed type; a var
-declaration of a governed type without an initializer, other than the blank identifier; new(T); and
-an untyped constant that becomes a governed value in a declaration, an assignment, a composite
-literal, a call argument, a return or a send. An empty literal or a zero constant returned beside a
-non-nil error or the constant false is not reported, because callers discard it. Calls, including
-constructors, method calls, type assertions, struct fields of a governed type, comparisons and
-switch cases with constants, and arithmetic are not reported. An alias names the type it aliases.
-Mark a reviewed site with //analysis:constructor-bypass and a reason on its own line directly above
-it; a marker without a reason is reported.
+named type the package declares. Prefer an explicit type list: a package entry also governs the
+package's configuration, command and result structs, which callers build as literals on purpose.
+constructor-only-allowed-packages exempts packages or trees that may build the values directly, such
+as generated code and wire mappers. A listed type must be exported and appear once and outside every
+listed package, and overlapping package entries in either list are invalid. Outside the type's own
+package the rule reports a composite literal of a governed type, including &T{}, a literal whose
+type is elided inside another literal, and an instantiation of a generic type; a conversion T(x)
+from any other type, including another governed type; a var declaration of a governed type without
+an initializer, other than the blank identifier; new(T); and an untyped constant that becomes a
+governed value in a declaration, an assignment, a composite literal, a call argument, a return or a
+send. The exact zero value returned beside a non-nil error or the constant false is not reported,
+because callers discard it: an empty literal T{}, or a local variable declared without an
+initializer and read only in such returns. A zero constant such as "" is still reported. Calls,
+including constructors, method calls, type assertions, struct fields of a governed type, comparisons
+and switch cases with constants, and arithmetic are not reported. An alias names the type it
+aliases. Mark a reviewed site with //analysis:constructor-bypass and a reason on its own line
+directly above it; a marker without a reason is reported.
 
 domain/typed-identifier asks for named identifier types; this rule keeps values of governed named
 types from being built without their constructor.
@@ -4863,8 +4866,9 @@ None.
   expected, such as a []byte passed to a governed byte-slice parameter, is not reported; only
   untyped constants are followed.
 - Values built through reflection, unsafe, encoding/json or database scanning are not reported.
-- An empty literal or zero constant is treated as discarded whenever the return statement's last
-  result is a non-nil error or false, so a caller that reads it anyway is not caught.
+- An empty literal, or a zero variable read only in such returns, is treated as discarded whenever
+  the return statement's last result is a non-nil error or false, so a caller that reads it anyway
+  is not caught.
 - A constant group that repeats a governed type, as in const ( A Kind = iota; B ), is reported once,
   at its first value.
 - Test files and external test packages are never analyzed, like every policy rule.
