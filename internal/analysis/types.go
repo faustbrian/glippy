@@ -325,7 +325,7 @@ func prepareTypesRules(
 // files that the build selection excludes, so a rule can tell a type that
 // is gone from one that only another target compiles. An unreadable or
 // unparsable file declares nothing.
-func constrainedTypeNames(paths []string) map[string]bool {
+func constrainedTypeNames(packageName string, paths []string) map[string]bool {
 	names := make(map[string]bool)
 	for _, path := range paths {
 		if strings.HasSuffix(path, "_test.go") {
@@ -337,7 +337,9 @@ func constrainedTypeNames(paths []string) map[string]bool {
 			nil,
 			parser.SkipObjectResolution,
 		)
-		if err != nil {
+		// A generator excluded with //go:build ignore is usually another
+		// package, such as main, and declares nothing of this one.
+		if err != nil || file.Name.Name != packageName {
 			continue
 		}
 		for _, declaration := range file.Decls {
@@ -472,7 +474,7 @@ func runNativePackageRules(
 			if len(wireTypes) > 0 {
 				names, found := constrainedTypes[pkg]
 				if !found {
-					names = constrainedTypeNames(pkg.IgnoredFiles)
+					names = constrainedTypeNames(pkg.Name, pkg.IgnoredFiles)
 					constrainedTypes[pkg] = names
 				}
 				ruleContext = ruleContext.WithConstrainedTypeNames(names)

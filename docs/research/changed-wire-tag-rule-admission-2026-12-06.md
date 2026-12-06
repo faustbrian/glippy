@@ -72,11 +72,14 @@ Each has a fixture: a Go-only field rename that keeps the encoded name,
 generic, alias, unexported and non-struct types marked `//glippy:wire`,
 `//glippy:wired`, types of another package in the contract, a generated file
 whose recorded type differs, a recorded type declared only in a file another
-build target compiles, recorded options that differ only in ineffective
+build target compiles, a type defined per target whose other declaration
+differs, a `//go:build ignore` generator in package main that declares a
+removed type's name, recorded options that differ only in ineffective
 ones, and test files. Positives include a promoted
 field renamed through its embedded struct, a field that lost its json tag and
 is now encoded under its Go name, a packages-matched type that lost its
-last tag, a type that became an alias, and renamed fields of
+last tag, a type that became an alias, renamed fields promoted through embedded `*Box[int]`, `Pair[string, int]`
+and `api.Payload`, each reported at the embedded field, and renamed fields of
 `type Mirror api.Payload`, of a type whose struct is declared in another
 file, and of an alias of another package's type, each reported at the type's
 name.

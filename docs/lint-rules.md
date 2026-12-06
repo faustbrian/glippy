@@ -1866,6 +1866,11 @@ None.
   toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
+- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
+  instantiations keep the encoded shape.
+- A type with another declaration in a file the build selection excludes is defined per target, so
+  its fields are not compared; the persistent result cache keys those excluded files by path, so
+  editing one alone does not invalidate a cached result.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
   and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
   is compared by name only, so a change inside that type, or moving it to another package, is not
@@ -1948,6 +1953,11 @@ None.
   toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
+- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
+  instantiations keep the encoded shape.
+- A type with another declaration in a file the build selection excludes is defined per target, so
+  its fields are not compared; the persistent result cache keys those excluded files by path, so
+  editing one alone does not invalidate a cached result.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
   and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
   is compared by name only, so a change inside that type, or moving it to another package, is not
@@ -23762,6 +23772,11 @@ None.
   toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
+- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
+  instantiations keep the encoded shape.
+- A type with another declaration in a file the build selection excludes is defined per target, so
+  its fields are not compared; the persistent result cache keys those excluded files by path, so
+  editing one alone does not invalidate a cached result.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
   and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
   is compared by name only, so a change inside that type, or moving it to another package, is not

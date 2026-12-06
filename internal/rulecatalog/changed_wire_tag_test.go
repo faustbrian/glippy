@@ -46,9 +46,27 @@ type Meta struct {
 	`
 }
 
+type Box[T any] struct {
+	V T ` +
+	"`json:\"v\"`" +
+	`
+}
+
+type Pair[K, V any] struct {
+	Key K ` +
+	"`json:\"key\"`" +
+	`
+	Value V ` +
+	"`json:\"value\"`" +
+	`
+}
+
 //glippy:wire
 type Order struct {
 	Base
+	*Box[int]
+	Pair[string, int]
+	api.Payload
 	Meta ` +
 	"`json:\"meta\"`" +
 	`
@@ -146,6 +164,10 @@ const wireRulesContract = `version = 1
 symbol = "example.com/wire.Order"
 fields = [
   { field = "Base.ID", key = "json", name = "identifier", type = "string" },
+  { field = "Box.V", key = "json", name = "box_value", type = "int" },
+  { field = "Pair.Key", key = "json", name = "pair_key", type = "string" },
+  { field = "Payload.Code", key = "json", name = "payload_code", type = "string" },
+  { field = "Pair.Value", key = "json", name = "value", type = "int" },
   { field = "Base.Created", key = "json", name = "Created", type = "time.Time" },
   { field = "Meta", key = "json", name = "meta", options = ["bogus", "omitempty", "string"], type = "example.com/wire.Meta" },
   { field = "Ref", key = "json", name = "order_ref", type = "string" },
@@ -199,6 +221,10 @@ symbol = "example.com/wire.Aliased"
 fields = [{ field = "Code", key = "json", name = "c", type = "string" }]
 
 [[wire-types]]
+symbol = "example.com/wire.Dual"
+fields = [{ field = "Name", key = "json", name = "plan9_name", type = "string" }]
+
+[[wire-types]]
 symbol = "example.com/wire.Plan9Only"
 fields = [{ field = "Name", key = "json", name = "name", type = "string" }]
 
@@ -221,7 +247,18 @@ func runWireRule(t *testing.T, ruleID string, options rules.OptionSet) []rules.D
 	writeFixture(
 		t,
 		filepath.Join(root, "plan9.go"),
-		"//go:build plan9\n\npackage wire\n\n//glippy:wire\ntype Plan9Only struct {\n\tName string `json:\"name\"`\n}\n",
+		"//go:build plan9\n\npackage wire\n\n//glippy:wire\ntype Plan9Only struct {\n\tName string `json:\"name\"`\n}\n\n" +
+			"//glippy:wire\ntype Dual struct {\n\tName string `json:\"plan9_name\"`\n}\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "zdual.go"),
+		"//go:build !plan9\n\npackage wire\n\n//glippy:wire\ntype Dual struct {\n\tName string `json:\"name\"`\n}\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "generate.go"),
+		"//go:build ignore\n\npackage main\n\ntype Deleted struct{}\n",
 	)
 	writeFixture(
 		t,
@@ -344,6 +381,21 @@ func TestChangedWireTagReportsBreakingDifferences(t *testing.T) {
 				"renamed-wire-field",
 				"Base",
 				`field Base.ID is encoded under its json key as "id", but the wire contract records "identifier"`,
+			},
+			{
+				"renamed-wire-field",
+				"Box",
+				`field Box.V is encoded under its json key as "v", but the wire contract records "box_value"`,
+			},
+			{
+				"renamed-wire-field",
+				"Pair",
+				`field Pair.Key is encoded under its json key as "key", but the wire contract records "pair_key"`,
+			},
+			{
+				"renamed-wire-field",
+				"Payload",
+				`field Payload.Code is encoded under its json key as "code", but the wire contract records "payload_code"`,
 			},
 			{
 				"renamed-wire-field",

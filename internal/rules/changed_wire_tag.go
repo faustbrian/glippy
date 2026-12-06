@@ -57,6 +57,8 @@ func NewWireContractOutOfDateRule() Rule {
 var wireCommonLimitations = []string{
 	"The rules do nothing until a contract file selected in analysis.contract-files records wire types, and wire-contract-out-of-date also reports types marked //glippy:wire or matched by its packages option.",
 	"Under json the recorded fields follow encoding/json: exported fields under their tag name, or their Go name when the tag gives none or an invalid one, fields promoted from untagged embedded structs by their path such as Base.ID, an embedded struct with a tag name as a named field even when its type is unexported, and the shallowest or only tagged field of a name. Under xml, yaml, toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded, and a field tagged \",inline\" contributes its struct's fields by path instead of a key of its own. Custom marshalers, and xml's attribute and nesting rules, are not modeled.",
+	"A recorded type that becomes generic is reported as no longer a non-generic struct, even when its instantiations keep the encoded shape.",
+	"A type with another declaration in a file the build selection excludes is defined per target, so its fields are not compared; the persistent result cache keys those excluded files by path, so editing one alone does not invalidate a cached result.",
 	"A field's type is compared by name with package paths, after resolving an alias at the top level and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item, is compared by name only, so a change inside that type, or moving it to another package, is not seen or is reported as a type change.",
 	"A contract type is compared only when its package is loaded and type-checks; a type the contract lists in a package outside the load is not checked, and a type declared only in a file the build selection excludes is not reported as removed. glippy wire records the union of every analysis target. Types in generated files are compared, but findings are reported only in the files the lint run targets; a field declared outside the type's own declaration, as in type Order api.Order, is reported at the type's name.",
 	"Generic types and types declared inside functions are not recorded.",
@@ -195,7 +197,7 @@ func (rule wireContractRule) RunPackage(ctx *PackageContext) ([]PackageFinding, 
 			}
 		}
 	}
-	reporter := wireReporter{fileSet: ctx.FileSet(), findings: make([]PackageFinding, 0)}
+	reporter := wireReporter{info: ctx.Info(), findings: make([]PackageFinding, 0)}
 	names := make([]string, 0, len(specs))
 	for name := range specs {
 		names = append(names, name)
@@ -281,7 +283,18 @@ func (rule wireContractRule) RunPackage(ctx *PackageContext) ([]PackageFinding, 
 					),
 				)
 			}
-			compareWireType(rule.mode, &reporter, found, structure, contracted[name])
+			// A type with another declaration in a file the build
+			// excludes is defined per target; the contract records one
+			// target's shape, so comparing this one would be a guess.
+			if !ctx.ConstrainedTypeName(name) {
+				compareWireType(
+					rule.mode,
+					&reporter,
+					found,
+					structure,
+					contracted[name],
+				)
+			}
 		}
 	}
 	if reporter.failure != nil {
@@ -532,7 +545,7 @@ func hasWireDirective(group *ast.CommentGroup) bool {
 
 // wireReporter collects findings in target files.
 type wireReporter struct {
-	fileSet *token.FileSet
+	info *types.Info
 	findings []PackageFinding
 	failure error
 }
@@ -544,7 +557,7 @@ func (r *wireReporter) atField(found wireSpec, field *types.Var, key, message st
 	if r.failure != nil || !found.file.Target() {
 		return
 	}
-	if r.fileSet.PositionFor(field.Pos(), false).Filename != found.file.Source().Path() {
+	if !ownStructField(r.info, found.spec, field) {
 		r.at(found.file, found.spec.Name, key, message)
 		return
 	}
@@ -553,6 +566,50 @@ func (r *wireReporter) atField(found wireSpec, field *types.Var, key, message st
 		field.Pos() + token.Pos(len(field.Name())),
 	)
 	r.add(found.file, range_, err, key, message)
+}
+
+// ownStructField reports whether a field is declared in the struct type of
+// the declaration itself, rather than in a type the declaration names.
+func ownStructField(info *types.Info, spec *ast.TypeSpec, field *types.Var) bool {
+	structure, ok := spec.Type.(*ast.StructType)
+	if !ok {
+		return false
+	}
+	return slices.ContainsFunc(
+		structure.Fields.List,
+		func(declared *ast.Field) bool {
+			names := declared.Names
+			if len(names) == 0 {
+				names = []*ast.Ident{embeddedFieldName(declared.Type)}
+			}
+			return slices.ContainsFunc(
+				names,
+				func(name *ast.Ident) bool {
+					return info.Defs[name] == field
+				},
+			)
+		},
+	)
+}
+
+// embeddedFieldName returns the identifier that names an embedded field:
+// the type name, without a pointer, package qualifier or type arguments.
+func embeddedFieldName(expression ast.Expr) *ast.Ident {
+	for {
+		switch current := expression.(type) {
+		case *ast.StarExpr:
+			expression = current.X
+		case *ast.IndexExpr:
+			expression = current.X
+		case *ast.IndexListExpr:
+			expression = current.X
+		case *ast.SelectorExpr:
+			return current.Sel
+		default:
+			identifier, _ := expression.(*ast.Ident)
+			return identifier
+		}
+	}
 }
 
 func (r *wireReporter) at(file PackageFile, node ast.Node, key, message string) {
