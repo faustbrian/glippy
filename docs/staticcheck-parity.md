@@ -27,8 +27,17 @@ go run . compare -glippy /tmp/glippy testdata/corpus
 ```
 
 A finding that the two tools report on different lines shows up on both
-sides. The harness only lists differences; DEVELOP-6525 records which are
-fixed in Glippy and which are intended.
+sides. The harness only lists differences; the notes in the table above
+say which differences are intended, and DEVELOP-6525 records the results.
+
+To compare every mono application and every golib module, one module at a
+time, pass the two checkouts to the compare-all script. It builds both
+tools, keeps going when a module fails to load, and writes one report per
+module and a totals line to summary.txt in the output directory:
+
+```sh
+tools/staticcheckparity/compare-all.sh ~/Developer/mono ~/Developer/golib /tmp/parity
+```
 
 ## Migrating staticcheck.conf
 
@@ -94,17 +103,17 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA1005 | Invalid first argument to exec.Command | `exec-command-shell-string` | covered |  |
 | SA1006 | Printf with dynamic first argument and no further arguments | `printf-arguments` | covered |  |
 | SA1007 | Invalid URL in net/url.Parse | `invalid-url` | covered |  |
-| SA1008 | Non-canonical key in http.Header map | `http-canonical-header-key` | covered |  |
+| SA1008 | Non-canonical key in http.Header map | `http-canonical-header-key` | covered | Also reports a noncanonical constant key written into an http.Header, which Staticcheck checks only when it is read. |
 | SA1010 | (*regexp.Regexp).FindAll called with n == 0, which will always return zero results | `zero-regexp-match-limit` | covered |  |
 | SA1011 | Various methods in the 'strings' package expect valid UTF-8, but invalid input is provided | `invalid-utf8-cutset` | covered |  |
-| SA1012 | A nil context.Context is being passed to a function, consider using context.TODO instead | `nil-context` | covered |  |
+| SA1012 | A nil context.Context is being passed to a function, consider using context.TODO instead | `nil-context` | covered | Also reports nil passed to a context parameter of a function value, such as a struct field or a parameter, and to a context parameter other than the first, which Staticcheck skips. Skips a private same-package callee whose source accepts a nil context, which Staticcheck reports. |
 | SA1013 | io.Seeker.Seek is being called with the whence constant as the first argument, but it should be the second | `swapped-seek-arguments` | covered |  |
 | SA1014 | Non-pointer value passed to Unmarshal or Decode | `invalid-unmarshal-target` | covered |  |
 | SA1015 | Using time.Tick in a way that will leak. Consider using time.NewTicker, and only use time.Tick in tests, commands and endless functions |  | out of scope | Since Go 1.23 an unstopped ticker is collected, and Staticcheck skips go1.23 and later; Glippy supports only newer toolchains. |
 | SA1016 | Trapping a signal that cannot be trapped | `uncatchable-signal` | covered |  |
 | SA1017 | Channels used with os/signal.Notify should be buffered | `unbuffered-signal-channel` | covered |  |
 | SA1018 | strings.Replace called with n == 0, which does nothing | `zero-replace-count` | covered |  |
-| SA1019 | Using a deprecated function, variable, constant or field | `deprecated-identifier-use` | covered |  |
+| SA1019 | Using a deprecated function, variable, constant or field | `deprecated-identifier-use` | covered | Also reports a deprecated standard-library field reached through an embedded struct, and a deprecated identifier used after a deprecated function in the same file, which Staticcheck v0.8.2 misses: it looks up embedded fields under the outer type's name and keeps the earlier function as the enclosing one. |
 | SA1020 | Using an invalid host:port pair with a net.Listen-related function | `invalid-listen-address` | covered |  |
 | SA1021 | Using bytes.Equal to compare two net.IP | `net-ip-bytes-equal` | covered |  |
 | SA1023 | Modifying the buffer in an io.Writer implementation | `writer-modifies-buffer` | covered |  |
@@ -128,7 +137,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4003 | Comparing unsigned values against negative values is pointless | `impossible-comparison` | partial | Reports 8 of Staticcheck's 37 test cases. |
 | SA4004 | The loop exits unconditionally after one iteration | `single-iteration-loop` | partial | A type parameter counts every type named in its constraint unions, so some intersecting constraints are not reported. |
 | SA4005 | Field assignment that will never be observed. Did you mean to use a pointer receiver? | `ineffective-value-receiver-assignment` | covered |  |
-| SA4006 | A value assigned to a variable is never read before being overwritten. Forgotten error check or dead code? | `ineffective-assignment`, `overwritten-error` | covered |  |
+| SA4006 | A value assigned to a variable is never read before being overwritten. Forgotten error check or dead code? | `ineffective-assignment`, `overwritten-error` | covered | Also reports values Staticcheck leaves out, such as an initial pointer value replaced in a loop before any read, and an error overwritten before it is checked. |
 | SA4008 | The variable in the loop condition never changes, are you incrementing the wrong variable? | `loop-condition-unchanged` | covered |  |
 | SA4009 | A function argument is overwritten before its first use | `overwritten-parameter` | covered |  |
 | SA4010 | The result of append will never be observed anywhere | `ignored-append-result`, `ineffective-assignment` | partial | Reports an append result that is discarded, or assigned and never read, not every unobserved append. |
@@ -146,7 +155,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4022 | Comparing the address of a variable against nil | `nilness` | partial | Reported only where SSA proves the address non-nil. |
 | SA4023 | Impossible comparison of interface value with untyped nil | `impossible-interface-nil-comparison` | partial | Reports 1 of Staticcheck's 24 test cases. |
 | SA4024 | Checking for impossible return value from a builtin function | `tautological-comparison` | covered |  |
-| SA4025 | Integer division of literals that results in zero | `literal-division-truncates-to-zero`, `integer-division-before-conversion` | covered |  |
+| SA4025 | Integer division of literals that results in zero | `literal-division-truncates-to-zero`, `integer-division-before-conversion` | covered | integer-division-before-conversion also reports a non-constant integer division converted to a floating-point type, such as float64(index/2); Staticcheck reports only constant divisions that truncate. |
 | SA4026 | Go constants cannot express negative zero | `constant-negative-zero` | partial | A conversion to a local type that shadows float64 is not reported. |
 | SA4027 | (*net/url.URL).Query returns a copy, modifying it doesn't change the URL | `ineffective-url-query-mutation` | covered |  |
 | SA4028 | x % 1 is always zero | `tautological-comparison` | partial | Reported inside a comparison only, not as a standalone x % 1. |
@@ -171,7 +180,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA6003 | Converting a string to a slice of runes before ranging over it | `string-range-rune-conversion` | partial | Reports a direct conversion in the range clause only, not a rune slice built first. |
 | SA6005 | Inefficient string comparison with strings.ToLower or strings.ToUpper | `inefficient-string-comparison` | covered |  |
 | SA6006 | Using io.WriteString to write []byte | `inefficient-io-string-write` | covered |  |
-| SA9001 | Defers in range loops may not run when you expect them to | `defer-in-loop` | covered |  |
+| SA9001 | Defers in range loops may not run when you expect them to | `defer-in-loop` | covered | Reports a defer in any finite loop, where it accumulates until the function returns; Staticcheck reports only a range over a channel the loop never leaves. |
 | SA9002 | Using a non-octal os.FileMode that looks like it was meant to be in octal. | `non-octal-file-mode` | covered |  |
 | SA9003 | Empty body in an if or else branch | `empty-branch` | partial | Reports direct if and else blocks only, and treats a block holding only a comment as deliberate. |
 | SA9004 | Only the first constant has an explicit type | `partially-typed-const-group` | covered |  |
@@ -188,7 +197,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | --- | --- | --- | --- | --- |
 | S1000 | Use plain channel send or receive instead of single-case select | `single-case-select`, `elaborate-sleep` | covered |  |
 | S1001 | Replace for loop with call to copy | `manual-copy-loop` | covered |  |
-| S1002 | Omit comparison with boolean constant | `redundant-bool-comparison` | covered |  |
+| S1002 | Omit comparison with boolean constant | `redundant-bool-comparison` | covered | Also reports test files, which Staticcheck skips for this check. |
 | S1003 | Replace call to strings.Index with strings.Contains | `index-for-contains` | covered |  |
 | S1004 | Replace call to bytes.Compare with bytes.Equal | `compare-for-equal` | covered |  |
 | S1005 | Drop unnecessary use of the blank identifier | `needless-blank-identifier` | covered |  |
@@ -236,7 +245,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | ST1012 | Poorly chosen name for error variable |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
 | ST1013 | Should use constants for HTTP error codes, not magic numbers | `http-status-literal` | covered |  |
 | ST1015 | A switch's default case should be the first or last case | `default-case-position` | covered |  |
-| ST1016 | Use consistent method receiver names | `inconsistent-receiver-name` | covered |  |
+| ST1016 | Use consistent method receiver names | `inconsistent-receiver-name` | covered | Reports each method whose receiver name differs from the type's most common one; Staticcheck reports one finding per type, often on another method, so the same type shows on both sides of a comparison. |
 | ST1017 | Don't use Yoda conditions | `yoda-condition` | covered |  |
 | ST1018 | Avoid zero-width and control characters in string literals | `invisible-character-literal` | covered |  |
 | ST1019 | Importing the same package multiple times |  | out of scope | Importing one package under two names is a style choice the compiler accepts; DEVELOP-6521 left it out. |
