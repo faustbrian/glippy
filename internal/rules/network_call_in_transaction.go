@@ -12,7 +12,6 @@ import (
 
 const (
 	networkCallInTransactionID = "network-call-in-transaction"
-	pgxTransactionPackagePath = "github.com/jackc/pgx/v5"
 	sqlxTransactionPackagePath = "github.com/jmoiron/sqlx"
 	grpcPackagePath = "google.golang.org/grpc"
 )
@@ -391,7 +390,7 @@ func transactionType(type_ types.Type) bool {
 		return false
 	}
 	switch named.Obj().Pkg().Path() {
-	case pgxTransactionPackagePath:
+	case pgxPackagePath:
 		return !isPointer
 	case databaseSQLPackagePath, sqlxTransactionPackagePath:
 		return isPointer

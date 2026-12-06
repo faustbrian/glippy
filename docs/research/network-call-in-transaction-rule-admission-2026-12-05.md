@@ -65,7 +65,8 @@ transactional outbox, which `messaging/outbox-only` covers.
   returns, so it does not close the transaction for calls after it. A direct
   Commit or Rollback, or a helper whose effect summary guarantees completion,
   closes it on that path. The flow joins paths with "may be open", so a
-  Commit on only one branch still leaves the call reported. A helper's completion is read from its effect summary, which uses
+  Commit on only one branch still leaves the call reported. A helper's
+  completion is read from its effect summary, which uses
   `rules.CompletesTransaction` for both database/sql `Commit` and `Rollback`
   with no arguments and pgx `Commit` and `Rollback` with a context, so
   `commit(ctx, tx)` and `finish(tx)` helpers close the transaction.
@@ -115,8 +116,9 @@ before an explicit Rollback; a generated gRPC client method in a sqlx
 `http.DefaultClient.Do`, a doer interface's `Do`, `Do` through an embedded
 `*http.Client`, a concrete transport's `RoundTrip`,
 `http.DefaultTransport.RoundTrip`, `ClientConn.NewStream` and
-`Dialer.DialContext`; and `http.Get` in a loop body after a branch that rolls
-back and continues.
+`Dialer.DialContext`; `http.Get` in a loop body after a branch that rolls
+back and continues; and `http.Get` after a pgx helper that commits on only
+one path.
 
 Near misses: a call after a pgx `commit(ctx, tx)` helper and after a
 database/sql `finish(tx)` helper, a call after Commit, a call before Begin, a goroutine started after
