@@ -244,6 +244,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewErrgroupWithoutLimitRule(),
 		rules.NewUnboundedRetryRule(),
 		rules.NewRetryWithoutBackoffRule(),
+		rules.NewNonIdempotentRetryRule(),
+		rules.NewIdempotencyKeyPerAttemptRule(),
 		rules.NewGrowOnlyPackageStateRule(),
 		rules.NewUnboundedBodyReadRule(),
 		rules.NewDecompressionWithoutLimitRule(),

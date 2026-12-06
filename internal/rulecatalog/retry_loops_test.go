@@ -29,9 +29,11 @@ func runRetryLoopRule(t *testing.T, ruleID string, input string) analysis.Packag
 
 import "testing"
 
+func testAttempt() error { return nil }
+
 func TestRetry(t *testing.T) {
 	for {
-		if err := call(); err == nil {
+		if err := testAttempt(); err == nil {
 			return
 		}
 	}
@@ -59,6 +61,9 @@ func TestRetry(t *testing.T) {
 	)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(result.LoadDiagnostics) != 0 {
+		t.Fatalf("%s fixture does not load: %#v", ruleID, result.LoadDiagnostics)
 	}
 	files := make([]analysis.Result, 0, 1)
 	for _, file := range result.Files {
@@ -753,6 +758,8 @@ func configured(pause time.Duration, scale int) error {
 }
 
 func mixed(pause time.Duration) error {
+	var first, second = fetch()
+	_, _ = first, second
 	for attempt := 0; attempt < 5; attempt++ {
 		if err := call(); err == nil {
 			return nil
@@ -825,7 +832,12 @@ func TestRetryLoopRulesRejectMissingContextAndUnmappedRanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, rule := range
-		[]rules.Rule{rules.NewUnboundedRetryRule(), rules.NewRetryWithoutBackoffRule()} {
+		[]rules.Rule{
+			rules.NewUnboundedRetryRule(),
+			rules.NewRetryWithoutBackoffRule(),
+			rules.NewNonIdempotentRetryRule(),
+			rules.NewIdempotencyKeyPerAttemptRule(),
+		} {
 		typed := rule.(rules.TypesRule)
 		if findings, err := typed.RunTypes(nil, nil); err == nil || findings != nil {
 			t.Fatalf("%s RunTypes(nil) = %v, %v", rule.Metadata().ID, findings, err)
@@ -835,6 +847,12 @@ func TestRetryLoopRulesRejectMissingContextAndUnmappedRanges(t *testing.T) {
 				path string
 				fails bool
 			}{{"other.go", true}, {"other_test.go", false}} {
+			if rule.Metadata().ID == "non-idempotent-retry" ||
+				rule.Metadata().ID == "idempotency-key-per-attempt" {
+				// These rules do not report this fixture, so they never
+				// reach the range lookup.
+				test.fails = false
+			}
 			file, err := source.Load(test.path, []byte(input))
 			if err != nil {
 				t.Fatal(err)

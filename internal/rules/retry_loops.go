@@ -107,14 +107,17 @@ func (unboundedRetryRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding,
 		ctx,
 		node,
 		unboundedRetryID,
-		func(info *types.Info, _ *ast.BlockStmt, retry retryLoop) (string, string) {
+		func(info *types.Info, _ *ast.BlockStmt, retry retryLoop) retryReport {
 			if retryLoopBounded(info, retry) {
-				return "", ""
+				return retryReport{}
 			}
-			return fmt.Sprintf(
-				"%s is retried until it succeeds, with no attempt limit and no cancellation check",
-				types.ExprString(retry.call.Fun),
-			), "bound the attempts or the elapsed time, and leave the loop when the context is done"
+			return retryReport{
+				message: fmt.Sprintf(
+					"%s is retried until it succeeds, with no attempt limit and no cancellation check",
+					types.ExprString(retry.call.Fun),
+				),
+				help: "bound the attempts or the elapsed time, and leave the loop when the context is done",
+			}
 		},
 	)
 }
@@ -124,22 +127,32 @@ func (retryWithoutBackoffRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 		ctx,
 		node,
 		retryWithoutBackoffID,
-		func(info *types.Info, body *ast.BlockStmt, retry retryLoop) (string, string) {
-			callee := types.ExprString(retry.call.Fun)
-			help := "wait an exponentially growing, randomly jittered delay between attempts, or use a backoff helper"
+		func(info *types.Info, body *ast.BlockStmt, retry retryLoop) retryReport {
+			var problem string
 			switch retryBackoffKind(info, body, retry) {
 			case retryBackoffNone:
-				return callee +
-					" is retried immediately, without waiting between attempts", help
+				problem = " is retried immediately, without waiting between attempts"
 			case retryBackoffConstant:
-				return callee + " is retried after a constant delay", help
+				problem = " is retried after a constant delay"
 			case retryBackoffUnjittered:
-				return callee +
-					" is retried after a growing delay without jitter", help
+				problem = " is retried after a growing delay without jitter"
+			default:
+				return retryReport{}
 			}
-			return "", ""
+			return retryReport{
+				message: types.ExprString(retry.call.Fun) + problem,
+				help: "wait an exponentially growing, randomly jittered delay between attempts, or use a backoff helper",
+			}
 		},
 	)
+}
+
+// retryReport is what a retry-loop rule reports about one loop: an empty
+// message reports nothing, and a nil node reports at the retried call.
+type retryReport struct {
+	message string
+	help string
+	node ast.Node
 }
 
 // runRetryLoopRule finds the retry loops of every function in the file and
@@ -148,7 +161,7 @@ func runRetryLoopRule(
 	ctx *TypesContext,
 	node ast.Node,
 	ruleID string,
-	check func(*types.Info, *ast.BlockStmt, retryLoop) (string, string),
+	check func(*types.Info, *ast.BlockStmt, retryLoop) retryReport,
 ) ([]Finding, error) {
 	file, _ := node.(*ast.File)
 	if ctx == nil || ctx.Info() == nil || file == nil {
@@ -174,11 +187,14 @@ func runRetryLoopRule(
 				return failure == nil
 			}
 			for _, retry := range retryLoops(info, body) {
-				message, help := check(info, body, retry)
-				if message == "" {
+				report := check(info, body, retry)
+				if report.message == "" {
 					continue
 				}
-				range_, err := ctx.Range(retry.call)
+				if report.node == nil {
+					report.node = retry.call
+				}
+				range_, err := ctx.Range(report.node)
 				if err != nil {
 					failure = err
 					return false
@@ -187,9 +203,9 @@ func runRetryLoopRule(
 					findings,
 					Finding{
 						MessageKey: ruleID,
-						Message: message,
+						Message: report.message,
 						Range: range_,
-						Help: help,
+						Help: report.help,
 					},
 				)
 			}
@@ -788,7 +804,7 @@ func retryBackoffKind(info *types.Info, body *ast.BlockStmt, retry retryLoop) re
 	if len(waits) == 0 && !ticks {
 		return retryBackoffNone
 	}
-	assignments := durationAssignments(info, body)
+	assignments := localAssignments(info, body)
 	jittered := callsRandomness(info, body)
 	result := retryBackoffConstant
 	for _, wait := range waits {
@@ -894,10 +910,10 @@ func timeDuration(type_ types.Type) bool {
 	return timeTypeName(type_) == "Duration"
 }
 
-// durationAssignments returns every value assigned to each local in the
+// localAssignments returns every value assigned to each local in the
 // body; an operator assignment such as delay *= 2 is stored as the
 // equivalent binary expression.
-func durationAssignments(info *types.Info, body *ast.BlockStmt) map[types.Object][]ast.Expr {
+func localAssignments(info *types.Info, body *ast.BlockStmt) map[types.Object][]ast.Expr {
 	result := make(map[types.Object][]ast.Expr)
 	ast.Inspect(
 		body,
@@ -910,7 +926,9 @@ func durationAssignments(info *types.Info, body *ast.BlockStmt) map[types.Object
 					if identifier == nil || object == nil {
 						continue
 					}
-					var value ast.Expr
+					// A call that returns several results is stored for each
+					// of its targets.
+					value := statement.Rhs[0]
 					if len(statement.Lhs) == len(statement.Rhs) {
 						value = statement.Rhs[index]
 					}
@@ -927,8 +945,11 @@ func durationAssignments(info *types.Info, body *ast.BlockStmt) map[types.Object
 			case *ast.ValueSpec:
 				for index, name := range statement.Names {
 					var value ast.Expr
-					if len(statement.Values) == len(statement.Names) {
+					switch len(statement.Values) {
+					case len(statement.Names):
 						value = statement.Values[index]
+					case 1:
+						value = statement.Values[0]
 					}
 					result[info.ObjectOf(name)] = append(
 						result[info.ObjectOf(name)],
