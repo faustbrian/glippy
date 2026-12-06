@@ -179,6 +179,32 @@ func emptyOrExact(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, next, http.StatusFound)
 }
 
+func copiedHost(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	target, err := url.Parse(next)
+	if err != nil {
+		return
+	}
+	host := target.Hostname()
+	if host != "" && host != "example.com" {
+		return
+	}
+	http.Redirect(w, r, target.RequestURI(), http.StatusFound)
+	http.Redirect(w, r, target.String(), http.StatusFound)
+	http.Redirect(w, r, next, http.StatusFound)
+}
+
+func copiedHostRaw(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	if target, err := url.Parse(next); err == nil {
+		host := target.Hostname()
+		if host != "example.com" {
+			return
+		}
+	}
+	http.Redirect(w, r, next, http.StatusFound)
+}
+
 func urlHost(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "https://"+r.URL.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
 	http.Redirect(w, r, "https://"+r.URL.Host+"/", http.StatusMovedPermanently)
@@ -221,6 +247,10 @@ var allowed = map[string]bool{"example.com": true}
 		"next",
 		"target.RequestURI()",
 		"target.String()",
+		"next",
+		"target.RequestURI()",
+		"target.String()",
+		"next",
 		"next",
 		"\"https://\"+r.URL.Host+r.URL.RequestURI()",
 		"\"https://\"+r.URL.Host+\"/\"",
@@ -344,6 +374,26 @@ func sameOrigin(w http.ResponseWriter, r *http.Request) {
 		next = "https://example.com/"
 	}
 	http.Redirect(w, r, next, http.StatusFound)
+}
+
+func copiedHostChecked(w http.ResponseWriter, r *http.Request) {
+	target, err := url.Parse(r.FormValue("next"))
+	if err != nil {
+		return
+	}
+	host := target.Hostname()
+	if !strings.EqualFold(host, "example.com") || target.Scheme != "https" {
+		return
+	}
+	http.Redirect(w, r, target.String(), http.StatusFound)
+}
+
+func strictReject(w http.ResponseWriter, r *http.Request) {
+	target, err := url.Parse(r.FormValue("next"))
+	if err != nil || target.Host == "" || target.Host != "example.com" {
+		return
+	}
+	http.Redirect(w, r, target.String(), http.StatusFound)
 }
 
 func upgradedPaths(w http.ResponseWriter, r *http.Request) {

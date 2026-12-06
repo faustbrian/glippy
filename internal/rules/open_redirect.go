@@ -27,7 +27,7 @@ func (openRedirectRule) Metadata() Metadata {
 		[]NodeKind{NodeFuncDecl},
 		[]string{
 			"The URL argument of net/http Redirect and RedirectHandler is checked. Request input is followed as in path-traversal-flow: from the *http.Request parameters of the function or of function literals inside it, within one function declaration, through reassignments in source order. The request's Host is not request input here: a victim's browser sends the host it was already visiting, so \"https://\"+r.Host followed by nothing, a constant starting with /, ?, or #, or the request's own path, as in \"https://\"+r.Host+r.URL.RequestURI(), is not reported. Other input after the host, such as @evil.com, is, and so is the request URL's Host, which is empty for most server requests and makes https:// plus a path scheme-relative.",
-			"The target counts as checked when a variable it is built from is compared with == or != against a non-empty constant or the value of a range over a slice, or with strings.EqualFold against a non-empty constant, in a condition or in a variable a condition reads; is the key of a map index or the item of slices.Contains read in such a condition; is the tag of a switch whose case lists are all constants and not all empty; or is tested with strings.HasPrefix against a constant absolute URL whose authority ends in a slash, such as https://example.com/. A comparison with the empty string does not count. Other string prefix checks do not count, since /\\, a tab, or a path that cleans to one passes them. Whether the condition rejects every other target is not verified.",
+			"The target counts as checked when a variable it is built from is compared with == or != against a non-empty constant or the value of a range over a slice, or with strings.EqualFold against a non-empty constant, in a condition or in a variable a condition reads; or is the key of a map index or the item of slices.Contains read in such a condition. In each of these the checked value must be a plain variable, and a variable that only copies a parsed URL's Host or Hostname counts toward that URL's host check instead, never toward the string it was parsed from. A target also counts as checked when it is the tag of a switch whose case lists are all constants and not all empty; or is tested with strings.HasPrefix against a constant absolute URL whose authority ends in a slash, such as https://example.com/. A comparison with the empty string does not count. Other string prefix checks do not count, since /\\, a tab, or a path that cleans to one passes them. Whether the condition rejects every other target is not verified.",
 			"A *url.URL counts as checked when its Host or Hostname is compared with a non-empty constant and never with \"\", or is read in such a condition together with its Scheme, IsAbs, or Opaque, since an opaque URL such as x:../\\evil.com has no host and Host != \"\" && Host != \"example.com\" lets it through; then only its String() and RequestURI() results, which escape a backslash, are safe redirect targets. Fields such as Path, and the raw string the URL was parsed from, stay reported after any check of the parsed URL. IsAbs, Scheme, and Opaque do not count without a Host check, because //evil.com has no scheme.",
 			"The request path, r.URL.Path, and a constant prefix plus request input, such as \"/orders/\"+id, are reported: a request for /%5Cevil.com has the path /\\evil.com, and an id of ../\\evil.com cleans to it. The Referer header is reported too, because the page that links here sets it, so an attacker's page gets sent back to itself through this site.",
 			"Test files are not reported.",
@@ -144,8 +144,8 @@ func redirectChecks(t *untrustedInput, call *ast.CallExpr, function *types.Func)
 	}
 	switch function.Pkg().Path() + "." + function.Name() {
 	case "strings.EqualFold":
-		_, leftVariable := ast.Unparen(call.Args[0]).(*ast.Ident)
-		_, rightVariable := ast.Unparen(call.Args[1]).(*ast.Ident)
+		leftVariable := targetVariable(t, call.Args[0])
+		rightVariable := targetVariable(t, call.Args[1])
 		if leftVariable && nonEmptyConstant(t.info, call.Args[1]) {
 			return call.Args[:1]
 		}
@@ -160,7 +160,7 @@ func redirectChecks(t *untrustedInput, call *ast.CallExpr, function *types.Func)
 			return call.Args[:1]
 		}
 	case "slices.Contains":
-		if _, variable := ast.Unparen(call.Args[1]).(*ast.Ident); variable {
+		if targetVariable(t, call.Args[1]) {
 			return call.Args[1:]
 		}
 	}
@@ -186,15 +186,10 @@ func sameOriginPrefix(text string) bool {
 func allowListedTargets(t *untrustedInput) []types.Object {
 	checked := make([]types.Object, 0)
 	variable := func(expression ast.Expr) types.Object {
-		identifier, ok := ast.Unparen(expression).(*ast.Ident)
-		if !ok {
+		if !targetVariable(t, expression) {
 			return nil
 		}
-		object, _ := t.info.Uses[identifier].(*types.Var)
-		if object == nil {
-			return nil
-		}
-		return object
+		return t.info.Uses[ast.Unparen(expression).(*ast.Ident)]
 	}
 	rangedValues := map[types.Object]bool{}
 	ast.Inspect(
@@ -267,10 +262,51 @@ func allowListedTargets(t *untrustedInput) []types.Object {
 	return checked
 }
 
+// targetVariable reports whether expression is a variable whose value an
+// allow-list check vouches for: not a copy of a *url.URL's Host or
+// Hostname, whose checks exactHostURLs and hostCheckedURLs judge, so that a
+// check on a parsed URL never marks the string it was parsed from as
+// checked.
+func targetVariable(t *untrustedInput, expression ast.Expr) bool {
+	identifier, ok := ast.Unparen(expression).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	object, ok := t.info.Uses[identifier].(*types.Var)
+	return ok && hostAlias(t, object) == nil
+}
+
+// hostAlias returns the *url.URL variable whose Host or Hostname every
+// assignment of variable copies, or nil.
+func hostAlias(t *untrustedInput, variable types.Object) types.Object {
+	var url types.Object
+	for _, assignment := range t.assignments[variable] {
+		source := urlHostSelector(t, assignment.value)
+		if source == nil || url != nil && source != url {
+			return nil
+		}
+		url = source
+	}
+	return url
+}
+
 // urlHostOperand returns the *url.URL variable whose Host field or
-// Hostname() result expression is, or nil.
+// Hostname() result expression is, directly or through a variable that
+// copies it, or nil.
 func urlHostOperand(t *untrustedInput, expression ast.Expr) types.Object {
+	if identifier, ok := ast.Unparen(expression).(*ast.Ident); ok {
+		return hostAlias(t, t.info.Uses[identifier])
+	}
+	return urlHostSelector(t, expression)
+}
+
+// urlHostSelector returns the *url.URL variable whose Host field or
+// Hostname() result expression is, or nil.
+func urlHostSelector(t *untrustedInput, expression ast.Expr) types.Object {
 	expression = ast.Unparen(expression)
+	if expression == nil {
+		return nil
+	}
 	if call, ok := expression.(*ast.CallExpr); ok && len(call.Args) == 0 {
 		expression = ast.Unparen(call.Fun)
 	}
@@ -289,14 +325,17 @@ func urlHostOperand(t *untrustedInput, expression ast.Expr) types.Object {
 	return object
 }
 
-// exactHostURLs returns the *url.URL variables whose Host or Hostname the
-// function compares, in a condition, with == or != or strings.EqualFold
-// against a non-empty constant, and never against "", since a check such
-// as Host != "" && Host != "example.com" lets an empty host through.
+// exactHostURLs returns the *url.URL variables whose Host or Hostname,
+// directly or through a variable that copies it, the function compares, in
+// a condition, with == or != or strings.EqualFold against a non-empty
+// constant, unless it also tests that the host is not empty, with != "" or
+// with == "" inside an &&, since a check such as
+// Host != "" && Host != "example.com" lets an empty host through. A strict
+// reject such as Host == "" || Host != "example.com" still counts.
 func exactHostURLs(t *untrustedInput) map[types.Object]bool {
 	exact := map[types.Object]bool{}
 	empty := map[types.Object]bool{}
-	record := func(url types.Object, other ast.Expr) {
+	record := func(url types.Object, other ast.Expr, comparison ast.Node, negated bool) {
 		if url == nil {
 			return
 		}
@@ -304,22 +343,34 @@ func exactHostURLs(t *untrustedInput) map[types.Object]bool {
 		if value == nil || value.Kind() != constant.String {
 			return
 		}
-		if constant.StringVal(value) == "" {
-			empty[url] = true
-		} else {
+		if constant.StringVal(value) != "" {
 			exact[url] = true
+			return
+		}
+		parent := t.parent(comparison)
+		if !negated {
+			if unary, ok := parent.(*ast.UnaryExpr); ok && unary.Op == token.NOT {
+				negated = true
+				parent = t.parent(unary)
+			}
+		}
+		logical, ok := parent.(*ast.BinaryExpr)
+		if negated || ok && logical.Op == token.LAND {
+			empty[url] = true
 		}
 	}
 	ast.Inspect(
 		t.body,
 		func(node ast.Node) bool {
 			var left, right ast.Expr
+			negated := false
 			switch current := node.(type) {
 			case *ast.BinaryExpr:
 				if current.Op != token.EQL && current.Op != token.NEQ {
 					return true
 				}
 				left, right = current.X, current.Y
+				negated = current.Op == token.NEQ
 			case *ast.CallExpr:
 				function, _ := typeutil.Callee(t.info, current).(*types.Func)
 				if function == nil ||
@@ -336,8 +387,8 @@ func exactHostURLs(t *untrustedInput) map[types.Object]bool {
 			if !t.inCondition(node.(ast.Expr)) {
 				return true
 			}
-			record(urlHostOperand(t, left), right)
-			record(urlHostOperand(t, right), left)
+			record(urlHostOperand(t, left), right, node, negated)
+			record(urlHostOperand(t, right), left, node, negated)
 			return true
 		},
 	)

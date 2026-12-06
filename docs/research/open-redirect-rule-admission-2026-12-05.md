@@ -48,8 +48,11 @@ checks that count, each in a condition or in a variable a condition reads:
 - an exact allow list: a variable the target is built from compared with
   `==` or `!=` against a non-empty constant or the value of a range over a
   slice, or with `strings.EqualFold` against a non-empty constant, which is
-  an exact match up to case; the key of a map index or the item of
-  `slices.Contains`, when the checked value is a variable; or the tag of a switch whose case lists are all
+  an exact match up to case; or the key of a map index or the item of
+  `slices.Contains`. In each of these the checked value must be a plain
+  variable. A variable that only copies a parsed URL's `Host` or `Hostname`
+  counts toward that URL's host check below, with the same rules, and never
+  marks the string the URL was parsed from as checked; or the tag of a switch whose case lists are all
   constants, at least one of them not empty. A comparison with `""` only
   handles the empty case, so `if next == "" { next = "/" }` leaves every
   other value unchecked and does not count;
@@ -65,7 +68,9 @@ checks that count, each in a condition or in a variable a condition reads:
   host, and `RequestURI()` writes its opaque part raw, giving `/\evil.com`;
   `http:evil.com` has an empty host too. For the same reason
   `Host != "" && Host != "example.com"` is not an exact check, since it
-  lets an empty host through. Fields such as `Path`, and the raw string the
+  lets an empty host through: a comparison with `""` disqualifies the exact
+  check when it is `!= ""`, or `== ""` inside an `&&`. A strict reject such
+  as `Host == "" || Host != "example.com"` still counts. Fields such as `Path`, and the raw string the
   URL was parsed from, stay reported after any check of the parsed URL: a
   string that fails to parse, for example one with a tab, falls through such
   checks, and `http.Redirect` then sends it unchanged. `IsAbs`, `Scheme`,
@@ -105,7 +110,10 @@ with the empty string through `==`, `!=`, a `case ""`, and
 `Host != "" && Host != "example.com"`, redirected through `RequestURI()`,
 `String()`, and the raw string; HTTPS upgrades built on `r.URL.Host`; and a
 `strings.HasPrefix` check against `https://example.com` without the
-trailing slash.
+trailing slash. The last round added the same empty-host check through a
+local copy of `Hostname()`, for all three targets, and a raw string checked
+only through such a copy; near misses are a copied host checked with
+`strings.EqualFold` together with the scheme, and a strict reject.
 
 The `Referer` header stays reported. The page that links to this one sets
 it, so an attacker's page that links here gets the visitor sent back to the
