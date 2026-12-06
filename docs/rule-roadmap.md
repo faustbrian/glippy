@@ -598,6 +598,16 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
+| DEVELOP-6609 | tls-insecure-skip-verify | suspicious | admitted, see [record](research/tls-insecure-skip-verify-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | world-writable-chmod | suspicious | admitted, see [record](research/world-writable-chmod-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | permissive-file-mode | restriction | admitted, see [record](research/permissive-file-mode-rule-admission-2026-12-05.md) |
+| DEVELOP-6604 | `time-equality` | restriction | admitted, see [record](research/time-equality-rule-admission-2026-12-05.md) |
+| DEVELOP-6614 | `time-key-or-struct-equality` | restriction | admitted, see [record](research/time-key-or-struct-equality-rule-admission-2026-12-05.md) |
+| DEVELOP-6601 | `grow-only-package-state` | restriction | admitted, see [record](research/grow-only-package-state-rule-admission-2026-12-05.md) |
+| DEVELOP-6601 | `unbounded-body-read` | restriction | admitted, see [record](research/unbounded-body-read-rule-admission-2026-12-05.md) |
+| DEVELOP-6601 | `decompression-without-limit` | restriction | admitted, see [record](research/decompression-without-limit-rule-admission-2026-12-05.md) |
+| DEVELOP-6601 | `decompressed-request-body-without-limit` | suspicious | admitted, see [record](research/decompression-without-limit-rule-admission-2026-12-05.md) |
+| DEVELOP-6604 | wall-clock reads in domain code | policy | rejected, covered by an `api/forbidden-call` recipe, see [record](research/wall-clock-in-domain-rule-admission-2026-12-05.md) |
 | DEVELOP-6622 | `unchecked-rows-error` (pgx v5 rows) | suspicious | admitted, see [record](research/unchecked-rows-error-pgx-rule-admission-2026-12-05.md) |
 | DEVELOP-6622 | `sql-transaction-not-completed` (pgx v5 transactions) | correctness | admitted, see [record](research/sql-transaction-not-completed-pgx-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `json-number-precision-loss` | nursery | admitted, see [record](research/json-number-precision-loss-rule-admission-2026-12-05.md) |
@@ -606,6 +616,10 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6629 | `distinct-on-without-order-by` | suspicious | admitted, see [record](research/distinct-on-without-order-by-rule-admission-2026-12-05.md) |
 | DEVELOP-6629 | `unordered-aggregate` | restriction | admitted, see [record](research/unordered-aggregate-rule-admission-2026-12-05.md) |
 | DEVELOP-6629 | `window-without-order` | suspicious | admitted, see [record](research/window-without-order-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `unscoped-delete-update` | suspicious | admitted, see [record](research/unscoped-delete-update-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `always-true-filter` | suspicious | admitted, see [record](research/always-true-filter-rule-admission-2026-12-05.md) |
+| DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](research/sentinel-error-comparison-rule-admission-2026-12-05.md) |
+| DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 

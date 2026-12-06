@@ -1,5 +1,6 @@
 abandoned-unbuffered-send	default=warn	presets=suspicious	tier=types	fixes=none
 almost-swapped	default=warn	presets=suspicious	tier=types	fixes=none
+always-true-filter	default=warn	presets=suspicious	tier=types	fixes=none
 api/backend-error-boundary	default=warn	presets=policy	tier=types	fixes=none
 api/forbidden-call	default=warn	presets=policy	tier=types	fixes=none
 api/interface-naming	default=warn	presets=policy	tier=types	fixes=none
@@ -34,6 +35,8 @@ context/no-stored-context	default=warn	presets=policy	tier=types	fixes=none
 contradictory-condition	default=warn	presets=correctness	tier=types	fixes=none
 copied-lock	default=warn	presets=correctness	tier=types	fixes=none
 dangerous-remove-all	default=warn	presets=suspicious	tier=ssa	fixes=none
+decompressed-request-body-without-limit	default=warn	presets=suspicious	tier=types	fixes=none
+decompression-without-limit	default=warn	presets=restriction	tier=types	fixes=none
 default-case-position	default=warn	presets=style	tier=syntax	fixes=none
 defer-before-error-check	default=warn	presets=suspicious	tier=types	fixes=none
 defer-in-infinite-loop	default=warn	presets=suspicious	tier=control-flow	fixes=none
@@ -62,6 +65,7 @@ empty-deprecation-notice	default=warn	presets=pedantic	tier=syntax	fixes=none
 empty-spin-loop	default=warn	presets=suspicious	tier=types	fixes=none
 error-message-match	default=warn	presets=pedantic	tier=types	fixes=none
 error-not-last-result	default=warn	presets=style	tier=types	fixes=none
+error-type-assertion	default=warn	presets=restriction	tier=types	fixes=none
 errors-as-target	default=warn	presets=correctness	tier=types	fixes=none
 errors-is-arguments	default=warn	presets=suspicious	tier=types	fixes=none
 errors-new-sprintf	default=warn	presets=style	tier=types	fixes=safe
@@ -77,6 +81,7 @@ finalizer-captures-object	default=warn	presets=correctness	tier=ssa	fixes=none
 for-true-loop	default=warn	presets=style	tier=types	fixes=safe
 goroutine-test-termination	default=warn	presets=suspicious	tier=ssa	fixes=none
 goroutine-without-recover	default=warn	presets=restriction	tier=types	fixes=none
+grow-only-package-state	default=warn	presets=restriction	tier=types	fixes=none
 http-canonical-header-key	default=warn	presets=suspicious	tier=types	fixes=none
 http-error-without-return	default=warn	presets=suspicious	tier=types	fixes=none
 http-response-before-error	default=warn	presets=correctness	tier=types	fixes=none
@@ -183,6 +188,7 @@ oversized-shift	default=warn	presets=correctness	tier=types	fixes=none
 overwritten-error	default=warn	presets=suspicious	tier=ssa	fixes=none
 overwritten-parameter	default=warn	presets=suspicious	tier=ssa	fixes=none
 partially-typed-const-group	default=warn	presets=suspicious	tier=types	fixes=suggestion
+permissive-file-mode	default=warn	presets=restriction	tier=types	fixes=none
 pointer-to-reference-type	default=warn	presets=pedantic	tier=types	fixes=none
 pointless-integer-rounding	default=warn	presets=suspicious	tier=types	fixes=none
 pooled-value-escape	default=warn	presets=suspicious	tier=types	fixes=none
@@ -215,6 +221,7 @@ safety/no-mutable-global	default=warn	presets=policy	tier=types	fixes=none
 security/no-unsafe	default=warn	presets=policy	tier=types	fixes=none
 security/sensitive-sink	default=warn	presets=policy	tier=types	fixes=none
 self-assignment	default=warn	presets=correctness	tier=types	fixes=suggestion
+sentinel-error-comparison	default=warn	presets=restriction	tier=types	fixes=unsafe
 shadowed-error	default=warn	presets=suspicious	tier=types	fixes=none
 shadowed-predeclared	default=warn	presets=pedantic	tier=types	fixes=none
 shutdown-with-done-context	default=warn	presets=suspicious	tier=types	fixes=none
@@ -244,16 +251,20 @@ test-failure-omits-value	default=warn	presets=pedantic	tier=types	fixes=none
 test-pairing	default=warn	presets=restriction	tier=types	fixes=none
 testing-goroutine-call	default=warn	presets=correctness	tier=types	fixes=none
 time-duration-unit	default=warn	presets=suspicious	tier=types	fixes=none
+time-equality	default=warn	presets=restriction	tier=types	fixes=suggestion
+time-key-or-struct-equality	default=warn	presets=restriction	tier=types	fixes=none
 time-layout	default=warn	presets=correctness	tier=types	fixes=suggestion
 time-since	default=warn	presets=pedantic	tier=types	fixes=suggestion
 time-until	default=warn	presets=pedantic	tier=types	fixes=suggestion
 timer-channel-len	default=warn	presets=suspicious	tier=types	fixes=none
 timer-reset-result	default=warn	presets=suspicious	tier=ssa	fixes=none
+tls-insecure-skip-verify	default=warn	presets=suspicious	tier=types	fixes=none
 too-many-lines	default=warn	presets=complexity	tier=syntax	fixes=none
 too-many-parameters	default=warn	presets=complexity	tier=syntax	fixes=none
 too-many-results	default=warn	presets=complexity	tier=syntax	fixes=none
 type-switch-reassertion	default=warn	presets=style	tier=types	fixes=safe
 typed-nil-error-return	default=warn	presets=suspicious	tier=ssa	fixes=none
+unbounded-body-read	default=warn	presets=restriction	tier=types	fixes=none
 unbuffered-signal-channel	default=warn	presets=correctness	tier=types	fixes=suggestion
 uncatchable-signal	default=warn	presets=correctness	tier=types	fixes=none
 unchecked-csv-writer-error	default=warn	presets=correctness	tier=control-flow	fixes=none
@@ -271,6 +282,7 @@ unreachable-code	default=warn	presets=correctness	tier=control-flow	fixes=sugges
 unreachable-from-main	default=warn	presets=restriction	tier=types	fixes=none
 unreachable-type-case	default=warn	presets=suspicious	tier=types	fixes=none
 unsafe-host-port	default=warn	presets=correctness	tier=types	fixes=suggestion
+unscoped-delete-update	default=warn	presets=suspicious	tier=types	fixes=none
 unsupported-marshal	default=warn	presets=suspicious	tier=types	fixes=none
 unused-identifier	default=warn	presets=restriction	tier=types	fixes=none
 unused-interface-or-generic	default=warn	presets=restriction	tier=types	fixes=none
@@ -278,6 +290,7 @@ unused-result	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-misuse	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-negative-counter	default=warn	presets=correctness	tier=control-flow	fixes=none
 window-without-order	default=warn	presets=suspicious	tier=types	fixes=none
+world-writable-chmod	default=warn	presets=suspicious	tier=types	fixes=none
 write-only-state	default=warn	presets=restriction	tier=types	fixes=none
 writer-modifies-buffer	default=warn	presets=suspicious	tier=ssa	fixes=none
 writer-not-finalized	default=warn	presets=correctness	tier=control-flow	fixes=none
