@@ -571,7 +571,6 @@ func digestCallName(info *types.Info, call *ast.CallExpr) string {
 	return ""
 }
 
-
 // mentions reports whether an expression refers to the sink by its full
 // path.
 func mentions(info *types.Info, expression ast.Expr, sink sinkPath) bool {
