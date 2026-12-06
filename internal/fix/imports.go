@@ -68,11 +68,15 @@ func validateRequiredImportBindings(
 		requiredNames[requirement.Name] = requirement.Path
 		paths[requirement.Path] = requirement.Name
 	}
-	return file.ReadSyntax(
-		func(syntax *ast.File) error {
-			bindings, paths := importedBindings(syntax, names)
+	return file.ReadSyntaxView(
+		func(fileSet *token.FileSet, syntax *ast.File) error {
+			bindings, paths, guessed := importedBindings(syntax, names)
+			original := readGuessedImports(fileSet, syntax, names)
 			declared := declaredPackageNames(syntax)
 			for _, requirement := range requirements {
+				if guessed[requirement.Path] {
+					return guessedImportError(requirement.Path)
+				}
 				if path, found := bindings[requirement.Name]; found {
 					if path != requirement.Path {
 						return fmt.Errorf(
@@ -97,6 +101,15 @@ func validateRequiredImportBindings(
 						requirement.Name,
 					)
 				}
+				if err := guessedNameCollision(
+					requirement,
+					guessed,
+					original,
+					names,
+				);
+					err != nil {
+					return err
+				}
 			}
 			return nil
 		},
@@ -109,10 +122,11 @@ func coordinateImports(
 	requirements []rules.ImportRequirement,
 	names importNames,
 ) ([]byte, []ImportChange, error) {
-	if err := validateNewRequiredSelectorBindings(original, edited, requirements); err != nil {
+	guesses, err := validateNewRequiredSelectorBindings(original, edited, requirements, names)
+	if err != nil {
 		return nil, nil, err
 	}
-	withImports, additions, err := addRequiredImports(edited, requirements, names)
+	withImports, additions, err := addRequiredImports(edited, requirements, guesses, names)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -141,6 +155,7 @@ func coordinateImports(
 func addRequiredImports(
 	edited *source.File,
 	requirements []rules.ImportRequirement,
+	original guessedImports,
 	names importNames,
 ) ([]byte, []ImportChange, error) {
 	if edited == nil {
@@ -161,9 +176,12 @@ func addRequiredImports(
 	var grouped *ast.GenDecl
 	err := edited.ReadSyntaxView(
 		func(fileSet *token.FileSet, syntax *ast.File) error {
-			bindings, paths := importedBindings(syntax, names)
+			bindings, paths, guessed := importedBindings(syntax, names)
 			declared := declaredPackageNames(syntax)
 			for _, requirement := range requirements {
+				if guessed[requirement.Path] {
+					return guessedImportError(requirement.Path)
+				}
 				if path, found := bindings[requirement.Name]; found {
 					if path != requirement.Path {
 						return fmt.Errorf(
@@ -186,6 +204,15 @@ func addRequiredImports(
 						"required import name %q conflicts with a source binding",
 						requirement.Name,
 					)
+				}
+				if err := guessedNameCollision(
+					requirement,
+					guessed,
+					original,
+					names,
+				);
+					err != nil {
+					return err
 				}
 				missing = append(missing, requirement)
 			}
@@ -254,13 +281,21 @@ func addRequiredImports(
 	return result, changes, nil
 }
 
-func importedBindings(syntax *ast.File, names importNames) (map[string]string, map[string]string) {
+// importedBindings returns the names a file's imports bind, the name each
+// imported path binds, and the paths imported unnamed under a name that is
+// only guessed from the path.
+func importedBindings(
+	syntax *ast.File,
+	names importNames,
+) (map[string]string, map[string]string, map[string]bool) {
 	bindings := make(map[string]string)
 	paths := make(map[string]string)
+	guessed := make(map[string]bool)
 	for _, specification := range syntax.Imports {
-		path, name, _, found := rawImportBinding(specification, names)
+		path, name, certain, found := rawImportBinding(specification, names)
 		if found {
 			paths[path] = name
+			guessed[path] = guessed[path] || !certain
 		}
 		identity, eligible := importSpecIdentity(specification, names)
 		if !eligible {
@@ -268,7 +303,76 @@ func importedBindings(syntax *ast.File, names importNames) (map[string]string, m
 		}
 		bindings[identity.name] = identity.path
 	}
-	return bindings, paths
+	return bindings, paths, guessed
+}
+
+// guessedImports holds the paths a file imports unnamed under a guessed
+// name, and the qualifiers in that file that resolve to no certain binding.
+type guessedImports struct {
+	paths map[string]bool
+	unresolved map[string]bool
+}
+
+// readGuessedImports reads the guessed imports and unresolved qualifiers of
+// the original file, before any fix edits it.
+func readGuessedImports(
+	fileSet *token.FileSet,
+	syntax *ast.File,
+	names importNames,
+) guessedImports {
+	_, _, guessed := importedBindings(syntax, names)
+	return guessedImports{
+		paths: guessed,
+		unresolved: unresolvedQualifiers(fileSet, syntax, names),
+	}
+}
+
+// guessedNameCollision rejects adding a required import in a syntax-only
+// run when another path imported unnamed under a guessed name may already
+// bind the required name, as github.com/x/go-errors may declare errors. A
+// second binding of a name does not compile. An import already in the
+// original file may bind it only when that file uses the required name as
+// an unresolved qualifier, since a compiling file uses each import it
+// declares. An import the fix writes itself may bind any name. Typed runs
+// record every import's name, and final validation checks the fixed file.
+func guessedNameCollision(
+	requirement rules.ImportRequirement,
+	guessed map[string]bool,
+	original guessedImports,
+	names importNames,
+) error {
+	if names.typed() {
+		return nil
+	}
+	others := make([]string, 0, len(guessed))
+	for path, uncertain := range guessed {
+		if !uncertain || path == requirement.Path {
+			continue
+		}
+		if original.paths[path] && !original.unresolved[requirement.Name] {
+			continue
+		}
+		others = append(others, path)
+	}
+	if len(others) == 0 {
+		return nil
+	}
+	sort.Strings(others)
+	return fmt.Errorf(
+		"required import name %q may already be bound by import %q, whose name glippy cannot tell",
+		requirement.Name,
+		others[0],
+	)
+}
+
+// guessedImportError rejects a required import whose path the file already
+// imports unnamed under a guessed name. The import may not bind the required
+// name, and a second import naming it may redeclare the name it does bind.
+func guessedImportError(path string) error {
+	return fmt.Errorf(
+		"required import path %q is already imported, and glippy cannot tell which name it binds",
+		path,
+	)
 }
 
 // rawImportBinding returns an import's path, the name it binds, and whether
@@ -410,36 +514,46 @@ func collectDeclaredIdent(result map[string]bool, identifier *ast.Ident) {
 	}
 }
 
+// validateNewRequiredSelectorBindings rejects a fix whose new selectors on a
+// required name resolve to a local binding, and returns the original file's
+// guessed imports.
 func validateNewRequiredSelectorBindings(
 	original *source.File,
 	edited *source.File,
 	requirements []rules.ImportRequirement,
-) error {
+	names importNames,
+) (guessedImports, error) {
 	if len(requirements) == 0 {
-		return nil
+		return guessedImports{}, nil
 	}
 	if original == nil || edited == nil {
-		return fmt.Errorf("required selector validation requires source versions")
+		return guessedImports{}, fmt.Errorf(
+			"required selector validation requires source versions",
+		)
 	}
-	originalCounts, err := localSelectorCounts(original.Path(), original.Bytes())
+	originalCounts, fileSet, syntax, err := localSelectorCounts(
+		original.Path(),
+		original.Bytes(),
+	)
 	if err != nil {
-		return err
+		return guessedImports{}, err
 	}
-	editedCounts, err := localSelectorCounts(edited.Path(), edited.Bytes())
+	guesses := readGuessedImports(fileSet, syntax, names)
+	editedCounts, _, _, err := localSelectorCounts(edited.Path(), edited.Bytes())
 	if err != nil {
-		return err
+		return guessedImports{}, err
 	}
 	for _, requirement := range requirements {
 		for identity, count := range editedCounts {
 			if identity.name == requirement.Name && count > originalCounts[identity] {
-				return fmt.Errorf(
+				return guessedImports{}, fmt.Errorf(
 					"required import name %q resolves to a local source binding",
 					requirement.Name,
 				)
 			}
 		}
 	}
-	return nil
+	return guesses, nil
 }
 
 type localSelectorIdentity struct {
@@ -447,11 +561,14 @@ type localSelectorIdentity struct {
 	selector string
 }
 
-func localSelectorCounts(path string, input []byte) (map[localSelectorIdentity]int, error) {
+func localSelectorCounts(
+	path string,
+	input []byte,
+) (map[localSelectorIdentity]int, *token.FileSet, *ast.File, error) {
 	fileSet := token.NewFileSet()
 	syntax, err := parser.ParseFile(fileSet, path, input, parser.ParseComments)
 	if err != nil {
-		return nil, fmt.Errorf("resolve required import selectors: %w", err)
+		return nil, nil, nil, fmt.Errorf("resolve required import selectors: %w", err)
 	}
 	counts := make(map[localSelectorIdentity]int)
 	ast.Inspect(
@@ -471,7 +588,7 @@ func localSelectorCounts(path string, input []byte) (map[localSelectorIdentity]i
 			return true
 		},
 	)
-	return counts, nil
+	return counts, fileSet, syntax, nil
 }
 
 func safeGroupedImportInsertion(
@@ -528,10 +645,11 @@ func fullLineEnd(fileSet *token.FileSet, input []byte, position token.Pos) int {
 }
 
 // renderImportRequirement writes a required import unnamed only when its name
-// is the one an unnamed import binds.
+// is certainly the one an unnamed import binds. A guessed name is written
+// out, because the package may declare another one.
 func renderImportRequirement(requirement rules.ImportRequirement, names importNames) string {
 	quoted := strconv.Quote(requirement.Path)
-	if name, _ := names.name(requirement.Path); requirement.Name == name {
+	if name, certain := names.name(requirement.Path); certain && requirement.Name == name {
 		return quoted
 	}
 	return requirement.Name + " " + quoted

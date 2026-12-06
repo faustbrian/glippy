@@ -111,6 +111,8 @@ the documented compatibility policy.
 - [exported-api-documentation](#exported-api-documentation)
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [finalizer-captures-object](#finalizer-captures-object)
+- [fixed-aead-nonce](#fixed-aead-nonce)
+- [fixed-aead-nonce-local](#fixed-aead-nonce-local)
 - [for-true-loop](#for-true-loop)
 - [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
@@ -125,6 +127,7 @@ the documented compatibility policy.
 - [http-status-literal](#http-status-literal)
 - [http/client-timeout](#httpclient-timeout)
 - [http/no-default-client](#httpno-default-client)
+- [idempotency-key-per-attempt](#idempotency-key-per-attempt)
 - [identical-branches](#identical-branches)
 - [identical-operands](#identical-operands)
 - [if-as-logical-operator](#if-as-logical-operator)
@@ -188,6 +191,7 @@ the documented compatibility policy.
 - [manual-append-loop](#manual-append-loop)
 - [manual-bit-length](#manual-bit-length)
 - [manual-copy-loop](#manual-copy-loop)
+- [manual-half-rounding](#manual-half-rounding)
 - [manual-hypot](#manual-hypot)
 - [manual-min-max](#manual-min-max)
 - [manual-slide-loop](#manual-slide-loop)
@@ -195,6 +199,7 @@ the documented compatibility policy.
 - [map-key-conversion-not-inlined](#map-key-conversion-not-inlined)
 - [marshal-without-exported-fields](#marshal-without-exported-fields)
 - [math-rand-token](#math-rand-token)
+- [math-rand-use](#math-rand-use)
 - [messaging/outbox-only](#messagingoutbox-only)
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
@@ -209,6 +214,7 @@ the documented compatibility policy.
 - [mutex-as-queue](#mutex-as-queue)
 - [naked-return-in-long-function](#naked-return-in-long-function)
 - [nan-comparison](#nan-comparison)
+- [narrowing-integer-conversion](#narrowing-integer-conversion)
 - [needless-blank-identifier](#needless-blank-identifier)
 - [negative-modulo-index](#negative-modulo-index)
 - [negative-search-bound](#negative-search-bound)
@@ -219,6 +225,7 @@ the documented compatibility policy.
 - [nil-function-comparison](#nil-function-comparison)
 - [nil-map-write](#nil-map-write)
 - [nilness](#nilness)
+- [non-idempotent-retry](#non-idempotent-retry)
 - [non-octal-file-mode](#non-octal-file-mode)
 - [non-slice-sort](#non-slice-sort)
 - [non-strict-sort-comparator](#non-strict-sort-comparator)
@@ -281,6 +288,7 @@ the documented compatibility policy.
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
 - [retried-request-body-reused](#retried-request-body-reused)
+- [retry-on-client-error](#retry-on-client-error)
 - [retry-without-backoff](#retry-without-backoff)
 - [safety/no-mutable-global](#safetyno-mutable-global)
 - [security/no-unsafe](#securityno-unsafe)
@@ -303,6 +311,7 @@ the documented compatibility policy.
 - [sprintf-of-stringer](#sprintf-of-stringer)
 - [sql-multi-statement-arguments](#sql-multi-statement-arguments)
 - [sql-placeholder-mismatch](#sql-placeholder-mismatch)
+- [sql-string-building](#sql-string-building)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [sql-value-interpolation](#sql-value-interpolation)
@@ -334,6 +343,8 @@ the documented compatibility policy.
 - [time-until](#time-until)
 - [timer-channel-len](#timer-channel-len)
 - [timer-reset-result](#timer-reset-result)
+- [timing-unsafe-mac-compare](#timing-unsafe-mac-compare)
+- [timing-unsafe-secret-compare](#timing-unsafe-secret-compare)
 - [tls-insecure-skip-verify](#tls-insecure-skip-verify)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
@@ -6466,6 +6477,167 @@ value := &resource{}
 runtime.SetFinalizer(value, func(current *resource) { current.Close() })
 ```
 
+## fixed-aead-nonce
+
+detects AEAD encryption that reuses a fixed nonce under one key
+
+An AEAD such as AES-GCM or ChaCha20-Poly1305 must never encrypt two messages under one key with the
+same nonce. Reusing a GCM nonce reveals the XOR of the two plaintexts and lets an attacker recover
+the authentication key and forge messages. This rule reports a fixed nonce (a literal, a zero nonce
+made with make and never filled, or an unchanging package-level variable) when the key provably
+seals more than one message with it: the AEAD is a field of a value from outside the function or a
+package-level variable, or the Seal runs, without leaving the loop after it, in a loop over an AEAD
+declared and assigned outside the loop. Fill a fresh nonce from crypto/rand for every Seal, or use a
+counter that never repeats under the key. A fixed nonce with an AEAD from a parameter, a call
+result, or a local value, which may hold a single-use key, is left to the opt-in
+fixed-aead-nonce-local.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the nonce argument of Seal on crypto/cipher.AEAD is checked. A nonce is fixed when it is a
+  composite literal of constants, a conversion of a constant, make, a package-level variable that no
+  function in the package passes to a call, calls a method on, copies into, writes or increments an
+  element of, reassigns, or reads into another assignment, or a local variable assigned only from
+  make or a composite literal that its function treats the same way. Seal and Open on an AEAD do not
+  count as filling it.
+- A nonce taken from a parameter or a field is not followed, and any assignment that reads the nonce
+  counts as filling it, so a fixed nonce copied or sliced into another variable is missed.
+- A one-shot wrapper struct received as a parameter or method receiver, whose AEAD field seals a
+  single message, is reported by fixed-aead-nonce through the field and needs a suppression; one
+  built in the function, including one used inside a closure there, goes to fixed-aead-nonce-local.
+- A Seal in a loop is reported by fixed-aead-nonce only when it sits in the loop body, not in a for
+  statement's init or a range expression, which run once, and only when its plaintext or additional
+  data can change between iterations: a Seal of nil, a constant, or a variable declared outside the
+  loop that the loop neither assigns, writes an element of, nor passes to another call produces the
+  same ciphertext each time and leaks nothing, so it goes to fixed-aead-nonce-local. A receiver that
+  the loop assigns, takes the address of, or calls a pointer method on counts as changed.
+- A Seal in a loop is not reported by fixed-aead-nonce when its statement list, or one enclosing it
+  inside the loop, ends in a return, a goto, a panic, or a break or labeled continue that leaves the
+  loop, since it then seals at most once per entry to the loop; such a Seal and every Seal that two
+  calls on one AEAD in a function make with fixed nonces go to fixed-aead-nonce-local, because
+  branches, early returns, and reassigned receivers decide whether both run.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Draw a fresh nonce for every message
+
+**Incorrect**
+
+```go
+nonce := make([]byte, s.aead.NonceSize())
+sealed := s.aead.Seal(nil, nonce, plaintext, nil)
+```
+
+**Correct**
+
+```go
+nonce := make([]byte, s.aead.NonceSize())
+if _, err := rand.Read(nonce); err != nil {
+	return nil, err
+}
+sealed := s.aead.Seal(nil, nonce, plaintext, nil)
+```
+
+## fixed-aead-nonce-local
+
+detects a fixed nonce used with an AEAD built in the same function
+
+An AEAD such as AES-GCM or ChaCha20-Poly1305 must never encrypt two messages under one key with the
+same nonce. When the AEAD is built in the same function and seals once with a fixed nonce, the code
+is safe only if its key is used for exactly one message, as with age's per-file keys or HPKE-style
+one-shot keys; reusing the key with that nonce reveals the XOR of the plaintexts and, for GCM, the
+authentication key. AES-GCM-SIV tolerates a repeated nonce but is not in the standard library. This
+restriction rule reports these cases, including an AEAD that seals twice with fixed nonces in one
+function, so a codebase can review each key's lifetime; the suspicious fixed-aead-nonce reports the
+cases where reuse is provable.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the nonce argument of Seal on crypto/cipher.AEAD is checked. A nonce is fixed when it is a
+  composite literal of constants, a conversion of a constant, make, a package-level variable that no
+  function in the package passes to a call, calls a method on, copies into, writes or increments an
+  element of, reassigns, or reads into another assignment, or a local variable assigned only from
+  make or a composite literal that its function treats the same way. Seal and Open on an AEAD do not
+  count as filling it.
+- A nonce taken from a parameter or a field is not followed, and any assignment that reads the nonce
+  counts as filling it, so a fixed nonce copied or sliced into another variable is missed.
+- A one-shot wrapper struct received as a parameter or method receiver, whose AEAD field seals a
+  single message, is reported by fixed-aead-nonce through the field and needs a suppression; one
+  built in the function, including one used inside a closure there, goes to fixed-aead-nonce-local.
+- A Seal in a loop is reported by fixed-aead-nonce only when it sits in the loop body, not in a for
+  statement's init or a range expression, which run once, and only when its plaintext or additional
+  data can change between iterations: a Seal of nil, a constant, or a variable declared outside the
+  loop that the loop neither assigns, writes an element of, nor passes to another call produces the
+  same ciphertext each time and leaks nothing, so it goes to fixed-aead-nonce-local. A receiver that
+  the loop assigns, takes the address of, or calls a pointer method on counts as changed.
+- A Seal in a loop is not reported by fixed-aead-nonce when its statement list, or one enclosing it
+  inside the loop, ends in a return, a goto, a panic, or a break or labeled continue that leaves the
+  loop, since it then seals at most once per entry to the loop; such a Seal and every Seal that two
+  calls on one AEAD in a function make with fixed nonces go to fixed-aead-nonce-local, because
+  branches, early returns, and reassigned receivers decide whether both run.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Draw a fresh nonce unless the key is single-use
+
+**Incorrect**
+
+```go
+aead, _ := chacha20poly1305.New(key)
+sealed := aead.Seal(nil, make([]byte, aead.NonceSize()), plaintext, nil)
+```
+
+**Correct**
+
+```go
+aead, _ := chacha20poly1305.New(fileKey)
+nonce := make([]byte, aead.NonceSize())
+if _, err := rand.Read(nonce); err != nil {
+	return nil, err
+}
+sealed := aead.Seal(nil, nonce, plaintext, nil)
+```
+
 ## for-true-loop
 
 detects for loops whose only clause is the constant true
@@ -7352,6 +7524,88 @@ response, err := http.DefaultClient.Do(request)
 
 ```go
 response, err := client.Do(request)
+```
+
+## idempotency-key-per-attempt
+
+detects idempotency keys generated again on every retry attempt
+
+An idempotency key lets the server recognize a retry of a request it already applied. A key
+generated inside the retry loop, from a UUID, a random source or the clock, is new on every attempt,
+so the server sees each retry as a new request and a timeout followed by a retry still applies it
+twice. The rule reports a header whose name contains both idempotency and key, such as
+Idempotency-Key, set inside a retry loop to a value generated in the same iteration.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A retry loop is a for statement without a range clause, or a range over an integer, that assigns a
+  call's error result to a local, and either leaves the loop through return or break when that error
+  is nil, or continues the loop when it is not nil and ends in return or break. Loops that keep
+  working after a success, such as workers and consumers, are not retry loops. A loop whose call
+  reads a local that changes between iterations, such as the loop counter or a parent directory,
+  searches rather than retries and is not checked; a request built in the body from unchanged values
+  is still a retry, but one stored in a local declared outside the loop counts as changing. One loop
+  can be reported by several retry rules, since each checks a different property. Retries through
+  helpers, recursion or goroutines are not followed.
+- A range over an integer, such as for range 3, is not checked by this rule.
+- A header is an http.Header Set or Add call, an assignment to one of its keys, or an http.Header
+  literal entry, with a constant name containing both idempotency and key in any case. Only headers
+  set on every iteration count: directly in the loop body or in plain blocks, not under an if,
+  switch, select or inner loop, and not in function literals. Keys passed to client libraries as
+  arguments are not checked.
+- A value is generated when it is a UUID, ULID or nanoid constructor call such as uuid.New,
+  uuid.NewString, ulid.Make or gonanoid.New, any package-level function of crypto/rand, math/rand or
+  math/rand/v2, time.Now, or a function or method whose name starts with New or Generate and
+  contains uuid, ulid, nanoid or random, passed on through transparent wrappers only: a method on
+  its result such as .String(), a conversion, a concatenation, a composite literal, a formatting or
+  encoding call from fmt, strconv, strings, encoding/hex or encoding/base64, or a local declared in
+  the loop body and assigned unconditionally there. A generated value passed to any other call, such
+  as cmp.Or(existing, uuid.NewString()) or keys.LoadOrStore(id, uuid.NewString()), or created in a
+  function literal, is not counted, because it may not be used.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Create the key once, before the loop
+
+**Incorrect**
+
+```go
+for attempt := 0; attempt < 3; attempt++ {
+	request.Header.Set("Idempotency-Key", uuid.NewString())
+	if _, err = client.Do(request); err == nil {
+		return nil
+	}
+}
+```
+
+**Correct**
+
+```go
+request.Header.Set("Idempotency-Key", uuid.NewString())
+for attempt := 0; attempt < 3; attempt++ {
+	if _, err = client.Do(request); err == nil {
+		return nil
+	}
+}
 ```
 
 ## identical-branches
@@ -10964,6 +11218,74 @@ for i := range a {
 box.array = a
 ```
 
+## manual-half-rounding
+
+detects rounding written as an integer conversion of x + 0.5, which is wrong for negative values
+
+Converting a float to an integer truncates toward zero. Rounding written as int(x + 0.5) therefore
+rounds half up only for non-negative x: for negative x it rounds -2.7 to -2 and -2.5 to -2, and
+int(x - 0.5) has the mirror problem for positive x from 0.5 up. In percentage, weight and amount
+calculations, negative values such as refunds, credits and corrections then come out one unit off.
+The rule reports an integer conversion of a float expression plus 0.5 unless the expression is known
+to be non-negative, and of a float expression minus 0.5 unless it is known to be non-positive; an
+enclosing if that checks the expression's sign against zero, as in the idiom that adds 0.5 for x >=
+0 and subtracts it otherwise, counts as known. Use math.Round, which rounds half away from zero for
+every sign, or an explicit rounding mode on a decimal type.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An operand of x + 0.5 counts as non-negative when it is a non-negative constant, a conversion of
+  an unsigned integer, len or cap, or a call to math.Abs, math.Sqrt, math.Exp or math.Hypot; the
+  operand of either form counts as having the right sign when an enclosing if compares it with zero,
+  in its body or, for the whole condition, its else branch. A value that an early return or the
+  program's domain keeps non-negative, such as a weight or a duration, is reported and needs a
+  reasoned suppression.
+- A sign check counts only for an operand built from names, selectors, constants and arithmetic that
+  refer to the same variables and fields in the check and the sum, when the branch doesn't assign,
+  increment or range into any of them, nothing in the file takes the address of one, and the
+  conversion isn't inside a function literal; a change to a field through another pointer or another
+  goroutine is not seen.
+- Only a constant 0.5, written as a literal or a named constant, directly in the sum is recognized;
+  a variable holding 0.5 is not.
+- math.Floor(x + 0.5) is not reported: it rounds half toward positive infinity for every sign, which
+  is a consistent rounding mode.
+- No fix is offered because math.Round rounds half away from zero, which differs from x + 0.5 at
+  exact negative halves, and the right mode is a program decision.
+
+### Example: Round with math.Round
+
+**Incorrect**
+
+```go
+cents := int64(amount*100 + 0.5)
+```
+
+**Correct**
+
+```go
+cents := int64(math.Round(amount * 100))
+```
+
 ## manual-hypot
 
 detects square roots of two squares that math.Hypot computes without overflow
@@ -11386,6 +11708,58 @@ token[i] = letters[rand.Intn(len(letters))]
 
 ```go
 token := rand.Text() // crypto/rand
+```
+
+## math-rand-use
+
+detects calls into math/rand and math/rand/v2
+
+math/rand and math/rand/v2 produce predictable numbers. That is right for jitter, sampling, and
+shuffling, and wrong for anything that must be unguessable, and a call does not say which it serves.
+This restriction rule reports every call so that a codebase can require crypto/rand by default and
+review each math/rand use, as gosec does with G404. The suspicious rule math-rand-token reports the
+narrow case of characters picked for a token.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Calls of math/rand and math/rand/v2 package functions and of methods declared in those packages,
+  such as (*rand.Rand).IntN, are reported; a method value taken without a call is not.
+- Retry jitter, load spreading, and sampling are reported and need a suppression with the reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use crypto/rand
+
+**Incorrect**
+
+```go
+n := rand.IntN(len(codes))
+```
+
+**Correct**
+
+```go
+n, err := rand.Int(rand.Reader, big.NewInt(int64(len(codes)))) // crypto/rand
 ```
 
 ## messaging/outbox-only
@@ -12319,6 +12693,91 @@ value == math.NaN()
 math.IsNaN(value)
 ```
 
+## narrowing-integer-conversion
+
+detects integer conversions that can wrap because nothing proves the value fits
+
+Converting an integer to a type that cannot hold every value of its type, such as int64 to int32 or
+int to uint16, keeps only the low bits: a value that doesn't fit wraps silently, and a negative
+value converted to an unsigned type becomes a large positive one. For amounts in minor units,
+quantities and identifiers that come from input, the result is a wrong number with no error. The
+rule reports such a conversion unless the value is known to fit: a constant that fits, a value from
+a narrower type, len or cap, a mask, remainder or right shift that bounds it, min or max with
+constant bounds, strconv.ParseInt or ParseUint with a bit size that fits, including 0 or
+strconv.IntSize for a conversion to int or uint, or a comparison with a constant on every path to
+the conversion, such as an early return when the value is out of range. int, uint and uintptr are
+taken as 32 bits wide when converting to them from a fixed-width type, because they are on some
+targets. This is the gosec G115 check.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- int, uint and uintptr are 32 bits wide on some targets and 64 on others, so a conversion from them
+  is checked as from a 64-bit type and a conversion to them from a fixed-width type as to a 32-bit
+  type: int64 to int is reported, int32 to int is not, and int to uint is checked only for sign.
+- Only comparisons of the converted value itself, or of a conversion of it that widens on every
+  target such as uint64(x), with a constant count as bounds checks, where the same field read again
+  counts as the same value unless a store to that field of any struct of its type, or to a whole
+  struct of its type, can run between the check and the conversion; a comparison with a variable, a
+  check of another value it was computed from, or a check through a helper function is not seen, and
+  such a conversion is reported. A field read through a pointer is assumed not to change through a
+  call or another goroutine between the check and the conversion.
+- Ranges are followed through constants, widening conversions, len, cap, masks with &, remainders by
+  a constant, right shifts of unsigned values by a constant, additions of a constant that stay
+  within the type, min and max, strconv.ParseInt and ParseUint, and values merged at a branch; any
+  other arithmetic has its type's full range. A loop counter that steps by one keeps its start as a
+  bound when its step can't wrap: a comparison of the counter with another value of its type
+  dominates the step, or a comparison of the stepped value dominates the way back to the loop and
+  the start isn't already at the type's limit, and not both kinds at once. A value stepped by one
+  under a dominating comparison of the counter is assumed not to pass the limit; other counters have
+  their type's full range.
+- Conversions written to wrap on purpose, as in hashing or checksums, are reported and need a
+  reasoned suppression or a mask that states the intended width.
+- Conversions to and from floating-point types, and conversions of type parameters, are not checked.
+- Package-level variable initializers are not checked.
+- No fix is offered because whether to reject, clamp or widen an out-of-range value is a program
+  decision.
+
+### Example: Check the range before converting
+
+**Incorrect**
+
+```go
+func quantity(n int64) int32 {
+	return int32(n)
+}
+```
+
+**Correct**
+
+```go
+func quantity(n int64) (int32, error) {
+	if n < math.MinInt32 || n > math.MaxInt32 {
+		return 0, fmt.Errorf("quantity %d out of range", n)
+	}
+	return int32(n), nil
+}
+```
+
 ## needless-blank-identifier
 
 detects blank identifiers that discard values implicitly discarded by Go
@@ -12939,6 +13398,87 @@ if channel == nil { use(channel) }
 ```go
 channel := make(chan int)
 use(channel)
+```
+
+## non-idempotent-retry
+
+detects retried POST and PATCH requests without an idempotency key
+
+POST and PATCH are not idempotent: when an attempt times out after the server applied it, retrying
+it applies it again, such as a second booking or a second charge. The rule reports a retry loop
+whose retried call is http.Post, http.PostForm, the Client methods of the same names, or a call that
+takes a request built by http.NewRequest or http.NewRequestWithContext with the POST or PATCH
+method, when the function never sets a header whose name contains both idempotency and key, such as
+Idempotency-Key.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A retry loop is a for statement without a range clause, or a range over an integer, that assigns a
+  call's error result to a local, and either leaves the loop through return or break when that error
+  is nil, or continues the loop when it is not nil and ends in return or break. Loops that keep
+  working after a success, such as workers and consumers, are not retry loops. A loop whose call
+  reads a local that changes between iterations, such as the loop counter or a parent directory,
+  searches rather than retries and is not checked; a request built in the body from unchanged values
+  is still a retry, but one stored in a local declared outside the loop counts as changing. One loop
+  can be reported by several retry rules, since each checks a different property. Retries through
+  helpers, recursion or goroutines are not followed.
+- A range over an integer, such as for range 3, is not checked by this rule.
+- The method is read only from a constant argument of http.NewRequest or http.NewRequestWithContext
+  assigned in the same function to a local passed to the retried call, or from a Post or PostForm
+  call; requests built in helpers, by client libraries or with a variable method are not followed.
+  PUT and DELETE are idempotent by HTTP semantics and are not reported.
+- Any Set or Add call on an http.Header, assignment to one of its keys, or http.Header literal
+  entry, with a constant name containing both idempotency and key in any case, anywhere in the
+  function, counts as a key. A key set in a helper, or under a name built at run time such as
+  http.CanonicalHeaderKey(name), is not seen.
+- A server that deduplicates by a business identifier in the body, such as an order or shipment
+  reference, makes a keyless retry safe; that is why this is a restriction rule.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Send one idempotency key with every attempt
+
+**Incorrect**
+
+```go
+for attempt := 0; attempt < 3; attempt++ {
+	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if _, err = client.Do(request); err == nil {
+		return nil
+	}
+}
+```
+
+**Correct**
+
+```go
+key := uuid.NewString()
+for attempt := 0; attempt < 3; attempt++ {
+	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	request.Header.Set("Idempotency-Key", key)
+	if _, err = client.Do(request); err == nil {
+		return nil
+	}
+}
 ```
 
 ## non-octal-file-mode
@@ -16947,6 +17487,90 @@ for attempt := 0; attempt < 3; attempt++ {
 }
 ```
 
+## retry-on-client-error
+
+detects retry loops that retry 4xx responses
+
+A 4xx response other than 408, 425 or 429 says the request itself is wrong: a validation error, a
+missing resource or a conflict. Sending it again fails the same way, wastes the attempts and the
+server's capacity, and delays the real error. The rule follows a retry loop after an attempt that
+returned no error and a 400, 404 or 422 status, and reports the retried call when that response
+reaches the next attempt, such as when the loop succeeds only on status < 400 and retries everything
+else, or continues on status >= 400.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A retry loop is a for statement without a range clause, or a range over an integer, that assigns a
+  call's error result to a local, and either leaves the loop through return or break when that error
+  is nil, or continues the loop when it is not nil and ends in return or break. Loops that keep
+  working after a success, such as workers and consumers, are not retry loops. A loop whose call
+  reads a local that changes between iterations, such as the loop counter or a parent directory,
+  searches rather than retries and is not checked; a request built in the body from unchanged values
+  is still a retry, but one stored in a local declared outside the loop counts as changing. One loop
+  can be reported by several retry rules, since each checks a different property. Retries through
+  helpers, recursion or goroutines are not followed.
+- A range over an integer, such as for range 3, is not checked by this rule.
+- A status is the StatusCode field of the attempt's http.Response, or of a local declared in the
+  loop body from it, an integer result of the retried call whose name contains status, or a local
+  declared in the loop body and assigned once from one of them. A response read before the attempt,
+  such as when the attempt is a Decode, is not followed.
+- The loop body is followed from the attempt with the error nil, the response non-nil and the status
+  fixed. Conditions on the status, the error, the response and constants are evaluated. A condition
+  the rule cannot evaluate that reads the response, the status, the error or a local derived from
+  them, such as a classification helper, a lookup table or retry := shouldRetry(response), stops the
+  rule from reporting; other conditions, such as an attempt counter, are followed both ways. Inner
+  loops, type switches, goto, labeled branches other than a continue of the retry loop, and
+  assigning the response, status or error again also stop it.
+- Errors classified as permanent by a helper, rather than by status, are not checked; DEVELOP-6367
+  plans that classification.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Retry only transient statuses
+
+**Incorrect**
+
+```go
+for attempt := 0; attempt < 3; attempt++ {
+	response, err := client.Do(request)
+	if err == nil && response.StatusCode < 400 {
+		return response, nil
+	}
+	time.Sleep(backoff(attempt))
+}
+```
+
+**Correct**
+
+```go
+for attempt := 0; attempt < 3; attempt++ {
+	response, err := client.Do(request)
+	if err == nil && response.StatusCode < 500 && response.StatusCode != http.StatusTooManyRequests {
+		return response, nil
+	}
+	time.Sleep(backoff(attempt))
+}
+```
+
 ## retry-without-backoff
 
 detects retry loops that retry immediately, wait a constant time, or back off without jitter
@@ -18377,6 +19001,69 @@ pool.Exec(ctx, "UPDATE t SET a = $1, b = $2 WHERE id = $3", a, b)
 
 ```go
 pool.Exec(ctx, "UPDATE t SET a = $1, b = $2 WHERE id = $3", a, b, id)
+```
+
+## sql-string-building
+
+detects non-constant strings spliced into SQL text
+
+Building SQL with + or fmt.Sprintf from non-constant strings makes the statement depend on how those
+strings were checked. This restriction rule reports every such splice, identifiers included, so that
+a codebase can require constant SQL or a reviewed suppression for each dynamic table, schema, or
+column name, as gosec does with G201 and G202. The suspicious rule sql-value-interpolation reports
+the narrow case of a value spliced where a query parameter belongs.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The same queries and builders as sql-value-interpolation are recognized: database/sql, pgx v5,
+  pgxpool, pgx Batch.Queue, and any interface or concrete method shaped like their query methods,
+  followed through +, fmt.Sprintf, and local variables. A query that is entirely a parameter, a
+  field, or the result of a helper function is reported as one non-constant string, except when the
+  whole query is the SQL parameter of a method that is itself shaped like a query method and never
+  assigns that parameter, also as a range key or value, or takes its address; its callers are
+  checked instead.
+- Operands that are not strings, numeric verbs, strconv results, pgx Identifier.Sanitize results,
+  lib/pq QuoteLiteral and QuoteIdentifier results, strings.Repeat of a constant, and strings.Join
+  with a constant separator of a local slice of placeholder text are not reported.
+- An operand that one query reaches twice, or that an earlier query in the same function already
+  reaches, is reported once.
+- A schema or table name validated when a store is built is reported and needs a suppression with
+  the reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Keep the SQL constant
+
+**Incorrect**
+
+```go
+rows, err := conn.Query(ctx, "SELECT id FROM "+table)
+```
+
+**Correct**
+
+```go
+rows, err := conn.Query(ctx, "SELECT id FROM orders")
 ```
 
 ## sql-transaction-not-completed
@@ -20238,6 +20925,120 @@ if !timer.Reset(delay) {
 
 ```go
 timer.Reset(delay)
+```
+
+## timing-unsafe-mac-compare
+
+detects HMAC values compared with ==, bytes.Equal, or strings.EqualFold
+
+== and bytes.Equal stop at the first differing byte, so the time a comparison takes tells an
+attacker how many leading bytes of a guessed MAC were right. Repeating the guess byte by byte
+recovers a valid MAC for any message without the key. Compare MACs with hmac.Equal or
+subtle.ConstantTimeCompare, which take the same time whatever the input.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`, `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An operand counts as a MAC when it is the Sum of a hash created with crypto/hmac.New in the same
+  function, possibly through local variables, string or byte slice conversions, and hex, base64, or
+  base32 encoding.
+- A comparison with a constant or nil is not reported, nor one where both operands are HMAC sums, as
+  in double-HMAC verification, whose timing reveals nothing about the key.
+- Values from other functions, fields, and parameters are not followed; see the opt-in
+  timing-unsafe-secret-compare for a name-based check.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Compare MACs in constant time
+
+**Incorrect**
+
+```go
+if !bytes.Equal(mac.Sum(nil), received) {
+```
+
+**Correct**
+
+```go
+if !hmac.Equal(mac.Sum(nil), received) {
+```
+
+## timing-unsafe-secret-compare
+
+detects values named like secrets compared with ==, bytes.Equal, or strings.EqualFold
+
+Comparing a token, password, API key, signature, or MAC with == or bytes.Equal takes longer the more
+leading bytes match, which lets an attacker recover the expected value byte by byte. This
+restriction rule finds such comparisons by name: an operand whose variable, field, or method name
+contains token, secret, password, passwd, signature, hmac, mac, csrf, otp, or apikey, compared with
+another non-constant value. Names are a heuristic, so the rule is opt-in; the suspicious
+timing-unsafe-mac-compare reports HMAC sums without names. Compare secrets with
+subtle.ConstantTimeCompare or hmac.Equal.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`, `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Comparisons with a constant, such as token == "" or kind == "bearer", are presence or type checks
+  and are not reported, nor are normalization checks that compare a value with a transformation of
+  itself, such as strings.TrimSpace(token) == token or a decode and re-encode round trip through a
+  local variable.
+- Only operands of string or byte slice type are reported.
+- Name words are split at camel case, digits, and underscores, so tokenCount matches and
+  stockenization does not; a secret held under another name is not seen, and a non-secret named like
+  one, such as a lexer token or a macAddr network address, is reported.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Compare tokens in constant time
+
+**Incorrect**
+
+```go
+if presented == session.CSRFToken {
+```
+
+**Correct**
+
+```go
+if subtle.ConstantTimeCompare([]byte(presented), []byte(session.CSRFToken)) == 1 {
 ```
 
 ## tls-insecure-skip-verify

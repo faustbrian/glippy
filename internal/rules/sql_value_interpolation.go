@@ -536,7 +536,8 @@ func sqlCalleeIdentifier(expression ast.Expr) *ast.Ident {
 }
 
 // sqlReportedHolesByCall walks the query calls of one function body in
-// source order and returns, per call, the operands it reports. An operand
+// source order, leaving function literals to their own pass, and returns,
+// per call, the operands it reports. An operand
 // built into a variable that several queries use is reported by the first
 // query that reports it; one pass keeps the cost linear in the calls.
 func sqlReportedHolesByCall(info *types.Info, body *ast.BlockStmt) map[*ast.CallExpr][]ast.Expr {
@@ -545,6 +546,9 @@ func sqlReportedHolesByCall(info *types.Info, body *ast.BlockStmt) map[*ast.Call
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
+			if _, literal := node.(*ast.FuncLit); literal {
+				return false
+			}
 			call, ok := node.(*ast.CallExpr)
 			if !ok {
 				return true
