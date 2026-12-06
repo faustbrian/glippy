@@ -453,15 +453,6 @@ func isContextSentinel(variable *types.Var) bool {
 		(variable.Name() == "Canceled" || variable.Name() == "DeadlineExceeded")
 }
 
-func isNilIdentifier(info *types.Info, expression ast.Expr) bool {
-	identifier, ok := ast.Unparen(expression).(*ast.Ident)
-	if !ok {
-		return false
-	}
-	_, isNil := info.Uses[identifier].(*types.Nil)
-	return isNil
-}
-
 // singleAssignedValue returns the expression a local variable is assigned
 // when exactly one assignment or declaration in the body assigns it, taking
 // the single call of a multi-value assignment such as
