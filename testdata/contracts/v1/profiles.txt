@@ -216,6 +216,7 @@ rule context-not-first-parameter: warn (profile strict)
 rule contradictory-condition: warn (profile strict)
 rule copied-lock: warn (profile strict)
 rule dangerous-remove-all: warn (profile strict)
+rule database-call-without-context: warn (profile strict)
 rule decompressed-request-body-without-limit: warn (profile strict)
 rule default-case-position: warn (profile strict)
 rule defer-before-error-check: warn (profile strict)
@@ -256,6 +257,7 @@ rule http-response-before-error: warn (profile strict)
 rule http-response-body-not-closed: warn (profile strict)
 rule http-response-body-used-after-close: warn (profile strict)
 rule http-response-status-not-checked: warn (profile strict)
+rule http-server-timeout: warn (profile strict)
 rule http-status-literal: warn (profile strict)
   option allowed-codes=["200", "400", "404", "500"]
 rule identical-branches: warn (profile strict)
@@ -409,8 +411,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/198
-type errors: enabled rules eligible=5/198
+generated files: readable; writes refused; enabled rules eligible=0/200
+type errors: enabled rules eligible=5/200
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -451,6 +453,7 @@ rule context-not-first-parameter: warn (profile pedantic)
 rule contradictory-condition: warn (profile pedantic)
 rule copied-lock: warn (profile pedantic)
 rule dangerous-remove-all: warn (profile pedantic)
+rule database-call-without-context: warn (profile pedantic)
 rule decompressed-request-body-without-limit: warn (profile pedantic)
 rule default-case-position: warn (profile pedantic)
 rule defer-before-error-check: warn (profile pedantic)
@@ -496,6 +499,7 @@ rule http-response-before-error: warn (profile pedantic)
 rule http-response-body-not-closed: warn (profile pedantic)
 rule http-response-body-used-after-close: warn (profile pedantic)
 rule http-response-status-not-checked: warn (profile pedantic)
+rule http-server-timeout: warn (profile pedantic)
 rule http-status-literal: warn (profile pedantic)
   option allowed-codes=["200", "400", "404", "500"]
 rule identical-branches: warn (profile pedantic)
@@ -670,8 +674,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/226
-type errors: enabled rules eligible=5/226
+generated files: readable; writes refused; enabled rules eligible=0/228
+type errors: enabled rules eligible=5/228
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

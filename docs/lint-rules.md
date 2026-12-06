@@ -10,6 +10,7 @@ the documented compatibility policy.
 ## Rules
 
 - [abandoned-unbuffered-send](#abandoned-unbuffered-send)
+- [add-date-month-overflow](#add-date-month-overflow)
 - [almost-swapped](#almost-swapped)
 - [api/backend-error-boundary](#apibackend-error-boundary)
 - [api/forbidden-call](#apiforbidden-call)
@@ -45,6 +46,9 @@ the documented compatibility policy.
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
+- [database-call-without-context](#database-call-without-context)
+- [database-call-without-context-variant](#database-call-without-context-variant)
+- [date-format-in-server-zone](#date-format-in-server-zone)
 - [decompressed-request-body-without-limit](#decompressed-request-body-without-limit)
 - [decompression-without-limit](#decompression-without-limit)
 - [default-case-position](#default-case-position)
@@ -72,6 +76,7 @@ the documented compatibility policy.
 - [empty-critical-section](#empty-critical-section)
 - [empty-deprecation-notice](#empty-deprecation-notice)
 - [empty-spin-loop](#empty-spin-loop)
+- [errgroup-without-limit](#errgroup-without-limit)
 - [error-message-match](#error-message-match)
 - [error-not-last-result](#error-not-last-result)
 - [error-type-assertion](#error-type-assertion)
@@ -97,6 +102,7 @@ the documented compatibility policy.
 - [http-response-body-not-closed](#http-response-body-not-closed)
 - [http-response-body-used-after-close](#http-response-body-used-after-close)
 - [http-response-status-not-checked](#http-response-status-not-checked)
+- [http-server-timeout](#http-server-timeout)
 - [http-status-literal](#http-status-literal)
 - [http/client-timeout](#httpclient-timeout)
 - [http/no-default-client](#httpno-default-client)
@@ -197,6 +203,7 @@ the documented compatibility policy.
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
+- [parse-without-location](#parse-without-location)
 - [partially-typed-const-group](#partially-typed-const-group)
 - [permissive-file-mode](#permissive-file-mode)
 - [pointer-to-reference-type](#pointer-to-reference-type)
@@ -374,6 +381,59 @@ case value := <-result:
 case <-ctx.Done():
 	return 0, ctx.Err()
 }
+```
+
+## add-date-month-overflow
+
+detects AddDate with a month or year offset, which normalizes month ends
+
+time.Time.AddDate adds years and months to the date fields and then normalizes an overflowing day,
+so 31 January plus one month is 3 March, or 2 March in a leap year, and 29 February plus one year is
+1 March. Billing periods, subscription renewals and month-based deadlines usually mean the last day
+of the shorter month instead. The rule reports AddDate whose years or months argument is not the
+constant zero and asks for the intent: keep it where normalization is meant, or clamp to the month
+end.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Every AddDate with a month or year offset is reported, including calls on dates that can never be
+  a month end, such as the first of a month; those need a reasoned suppression.
+- AddDate called with a single multi-value argument is not reported, because its offsets cannot be
+  read.
+- Generated files and packages with type errors are excluded.
+
+### Example: Clamp to the end of the shorter month
+
+**Incorrect**
+
+```go
+next := start.AddDate(0, 1, 0)
+```
+
+**Correct**
+
+```go
+next := addMonthsClamped(start, 1) // last day of the month when start's day does not exist
 ```
 
 ## almost-swapped
@@ -2375,6 +2435,232 @@ if err != nil { return err }
 defer os.RemoveAll(directory)
 ```
 
+## database-call-without-context
+
+detects database calls that drop a context that is in scope
+
+A database call that does not carry the caller's context keeps running after the request is canceled
+or its deadline passes, and holds its pooled connection the whole time; under load, abandoned
+queries drain the pool. pgx v5 takes a context on every call, so the rule reports a pgx call whose
+context argument is context.Background() or context.TODO() written directly while a context is in
+scope. The same applies to the Context methods of database/sql and sqlx. database/sql and sqlx also
+keep methods such as Query, Exec, QueryRow, Prepare, Begin, Ping, Get and Select that run with
+context.Background internally; the rule reports a call to one of these that has a Context variant
+while a context is in scope. A context is in scope when a context.Context variable or an
+*http.Request variable is declared before the call. Calls in a defer statement, and pgx Rollback and
+Close calls anywhere, are not reported: pgx closes a connection whose Rollback or Close is canceled,
+so cleanup deliberately uses a root context.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `performance`
+
+### Fixes
+
+- `use-context-variant` (`suggestion`): call the Context variant with the context in scope
+- `pass-scope-context` (`suggestion`): pass the context in scope instead of a root context
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A root context is reported only when it is written directly as the call's context argument; a root
+  context stored in a variable first, or returned by a helper, is not followed.
+- Calls in a defer statement, including inside a deferred function literal, are not reported, and
+  neither are pgx Rollback and Close calls anywhere, such as _ = tx.Rollback(context.Background())
+  on an error branch, because cleanup must run even after the caller's context is canceled.
+- The context in scope is taken from the nearest function that has one, preferring a context.Context
+  over an *http.Request in that function. A context reached across a goroutine or callback function
+  literal, such as one passed to t.Cleanup, http.HandleFunc or a shutdown hook, is reported without
+  a fix and with help that names context.WithoutCancel, because that code may run after the caller
+  returns. The fix is also withheld when more than one context of the chosen kind is visible, when
+  one of the other kind is nearer, and when an existing argument would not fit the Context variant's
+  parameters, as with sqlx.Get given a Queryer that is not a QueryerContext.
+- Context-free calls made where no context is in scope, such as in main or init, are left to
+  database-call-without-context-variant.
+- Method values such as f := db.Query, and calls through wrappers and interfaces declared outside
+  database/sql, sqlx and pgx, such as sqlc's DBTX, are not reported.
+- Test files, generated files and packages with type errors are excluded. Tests commonly run setup
+  queries with a root context.
+- Both fixes are suggestions because a query that inherits the caller's context stops when the
+  caller is canceled, which is the intent but changes behavior for work that must finish.
+
+### Example: Pass the caller's context to pgx
+
+**Incorrect**
+
+```go
+func Load(ctx context.Context, pool *pgxpool.Pool) error {
+	_, err := pool.Exec(context.Background(), query)
+	return err
+}
+```
+
+**Correct**
+
+```go
+func Load(ctx context.Context, pool *pgxpool.Pool) error {
+	_, err := pool.Exec(ctx, query)
+	return err
+}
+```
+
+### Example: Use the database/sql Context variant
+
+**Incorrect**
+
+```go
+func Load(ctx context.Context, db *sql.DB) error {
+	_, err := db.Exec(query)
+	return err
+}
+```
+
+**Correct**
+
+```go
+func Load(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, query)
+	return err
+}
+```
+
+## database-call-without-context-variant
+
+detects context-free database/sql and sqlx calls where no context is in scope
+
+database/sql and sqlx keep methods such as Query, Exec, QueryRow, Prepare, Begin, Ping, Get and
+Select that run with context.Background internally, so nothing can cancel them or give them a
+deadline. This restriction rule reports a call to one of these that has a Context variant on the
+same receiver or in the same package, made where no context is in scope, such as in main, init or a
+function that does not accept a context. Calls made while a context is in scope are reported by
+database-call-without-context instead.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- No fix is offered, because the function first has to accept a context.
+- Calls in a defer statement where a context is in scope are reported by neither this rule nor
+  database-call-without-context.
+- It is a restriction rule because a command-line tool or migration run from main may reasonably
+  have no context to pass.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Accept a context and use the Context variant
+
+**Incorrect**
+
+```go
+func migrate(db *sql.DB) error {
+	_, err := db.Exec(schema)
+	return err
+}
+```
+
+**Correct**
+
+```go
+func migrate(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, schema)
+	return err
+}
+```
+
+## date-format-in-server-zone
+
+detects date-only formatting of a time not converted to a business location
+
+Format and AppendFormat write a time in its own location. A value from time.Now, or one read without
+a location, is in time.Local, which is UTC in most containers, so a billing period, pickup date or
+invoice date for a customer in Helsinki falls on the previous day between midnight and 02:00 or
+03:00 local time. The rule reports Format and AppendFormat with a constant layout that has date
+elements but no zone element, in the packages the packages option selects, or in every package where
+the rule is enabled when the option is empty, unless the time comes from In, UTC, time.Date with a
+location other than time.Local, time.Parse, which keeps the input's own zone or UTC, or
+time.ParseInLocation, directly, through Add, AddDate, Truncate or Round, or through a local variable
+that every assignment gives such a value.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `packages` (`strings`; optional, default `[]`): import paths of packages that handle
+  business-local times; a trailing /... matches a package and everything below it, an external test
+  package counts as the package it tests, and an empty list checks every package; an entry that is
+  empty, relative, starts or ends with a slash, or has ... anywhere but a trailing /... fails the
+  analysis when the rule runs
+
+### Known limitations
+
+- Only a local variable assigned in the same file is followed; a parameter, named result, field or
+  call result counts as unconverted, so a helper that formats a time its caller already converted is
+  reported and needs the conversion moved into it, on the receiver or into a new local, or a
+  reasoned suppression; reassigning the parameter does not count.
+- Values converted with UTC count as converted, because the conversion states the zone; a business
+  that runs on UTC needs no further change.
+- Only direct Format and AppendFormat calls with a constant layout are checked; method expressions
+  such as time.Time.Format(t, layout), a single multi-value argument, and layouts without a padded
+  date element are not. A layout ending in a literal Z is reported, because formatting a time that
+  is not in UTC with a Z suffix is wrong too.
+- Generated files and packages with type errors are excluded.
+
+### Example: Convert to the business location before formatting a date
+
+**Incorrect**
+
+```go
+period := time.Now().Format("2006-01")
+```
+
+**Correct**
+
+```go
+period := time.Now().In(helsinki).Format("2006-01")
+```
+
 ## decompressed-request-body-without-limit
 
 detects decompressed request bodies read without a size limit
@@ -3902,6 +4188,76 @@ go serve()
 select {}
 ```
 
+## errgroup-without-limit
+
+detects errgroup groups that start a goroutine per loop iteration without SetLimit
+
+errgroup.Group.Go starts a new goroutine for every call unless the group has a limit. Called once
+per item of a runtime-sized slice, map, channel or other loop, it starts as many goroutines as there
+are items, so the number of concurrent requests, connections and allocations follows the input size.
+Call SetLimit on the group before the loop. lifecycle/unbounded-goroutine-fanout reports loops that
+launch goroutines with the go statement and does not recognize errgroup, so the two rules report
+different call sites.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only groups declared in the function without a value and not as a pointer, or as
+  new(errgroup.Group), an errgroup.Group literal or its address, or errgroup.WithContext, are
+  checked; a group received as a parameter, copied from a field or returned by a helper may have its
+  limit set elsewhere. A group declared inside the loop is a group per item and is reported only for
+  a deeper loop.
+- sync.WaitGroup.Go, added in Go 1.25, also starts a goroutine per call and is not covered.
+- Any SetLimit call on the group in the function counts, whatever its argument and position.
+- A loop over a constant integer range, a constant string or an array, slice or map literal is
+  treated as bounded; every other loop, including a three-clause for loop, is treated as
+  runtime-sized.
+- Go and TryGo calls in nested function literals are not attributed to an outer loop.
+- It is a restriction rule because a loop over a small runtime-sized collection is often fine.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Limit the group
+
+**Incorrect**
+
+```go
+group, ctx := errgroup.WithContext(ctx)
+for _, id := range ids {
+	group.Go(func() error { return fetch(ctx, id) })
+}
+return group.Wait()
+```
+
+**Correct**
+
+```go
+group, ctx := errgroup.WithContext(ctx)
+group.SetLimit(8)
+for _, id := range ids {
+	group.Go(func() error { return fetch(ctx, id) })
+}
+return group.Wait()
+```
+
 ## error-message-match
 
 detects tests that identify an error by comparing or searching its message
@@ -5401,6 +5757,68 @@ if err != nil { return err }
 defer response.Body.Close()
 if response.StatusCode != http.StatusOK { return fmt.Errorf("status %d", response.StatusCode) }
 return json.NewDecoder(response.Body).Decode(&result)
+```
+
+## http-server-timeout
+
+detects HTTP servers without a timeout for reading request headers
+
+An http.Server whose ReadHeaderTimeout and ReadTimeout are both zero waits forever for a client to
+finish sending its headers. A slow or hostile client can hold every connection open that way, a
+slowloris attack, until the server runs out of file descriptors or memory. The package functions
+http.ListenAndServe, http.ListenAndServeTLS, http.Serve and http.ServeTLS build such a server and
+cannot set a timeout. gosec reports the two forms as G112 and G114. The rule reports an http.Server
+composite literal that sets neither field, a zero http.Server declared or allocated with new whose
+fields are not set later in the same function, and calls to those package functions.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A composite literal that sets ReadHeaderTimeout or ReadTimeout to any non-constant value is
+  accepted. A non-zero constant ReadHeaderTimeout decides alone by its sign, so a negative one is
+  reported even with a positive ReadTimeout; otherwise a missing field or a constant zero or
+  negative value is reported.
+- A zero server, or a literal stored in a variable or field path such as s.srv or an embedded
+  http.Server, is accepted when the same function assigns its ReadHeaderTimeout or ReadTimeout
+  through the same path. A zero server replaced by a whole-value assignment of a non-zero server, or
+  one that has its address taken or is passed as a pointer to a call, is also accepted, and so is a
+  literal passed to a call by address; assignments in other functions, and servers copied before the
+  assignment, are not followed.
+- WriteTimeout and IdleTimeout are not required. A missing IdleTimeout falls back to ReadTimeout,
+  and a streaming handler may need no WriteTimeout.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Bound the time to read request headers
+
+**Incorrect**
+
+```go
+server := &http.Server{Addr: ":8080", Handler: mux}
+```
+
+**Correct**
+
+```go
+server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 ```
 
 ## http-status-literal
@@ -11204,6 +11622,68 @@ func scale(value int) int {
 func scale(value int) int {
 	return value * 2
 }
+```
+
+## parse-without-location
+
+detects time.Parse of a date layout without a zone in business-local code
+
+time.Parse interprets a value without a zone or offset as UTC. A pickup date, billing period or
+carrier timestamp written in the business's local time is then off by the zone offset, and lands on
+the previous or next day near midnight. time.ParseInLocation takes the intended location. The rule
+reports time.Parse with a constant layout that has date elements but no zone element (MST, Z07 or
+-07 forms), and does not end in a literal Z, UTC or GMT that states the input is UTC, in the
+packages the packages option selects, or in every package where the rule is enabled when the option
+is empty.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `packages` (`strings`; optional, default `[]`): import paths of packages that handle
+  business-local times; a trailing /... matches a package and everything below it, an external test
+  package counts as the package it tests, and an empty list checks every package; an entry that is
+  empty, relative, starts or ends with a slash, or has ... anywhere but a trailing /... fails the
+  analysis when the rule runs
+
+### Known limitations
+
+- Only direct time.Parse calls with a constant layout are checked, not method values or other
+  wrappers; a layout without a year, month, weekday or day element, such as 15:04, is not reported,
+  and neither is a call whose time result is assigned to the blank identifier, which only validates
+  the input. Date elements are the padded forms and names (2006, 06, Jan, Mon, 01, 02, _2, 002), so
+  an unpadded layout such as 1/2 without a year is not recognized.
+- Inputs that are UTC by contract, such as a provider's documented UTC timestamps, are reported in
+  the selected packages and need time.ParseInLocation(layout, value, time.UTC) or a reasoned
+  suppression, which also documents the contract.
+- Generated files and packages with type errors are excluded.
+
+### Example: Parse local dates in their location
+
+**Incorrect**
+
+```go
+day, err := time.Parse("2006-01-02", input)
+```
+
+**Correct**
+
+```go
+day, err := time.ParseInLocation("2006-01-02", input, helsinki)
 ```
 
 ## partially-typed-const-group
