@@ -128,6 +128,8 @@ func TestIneffectiveAssignmentPreservesObservedAndExplicitlyIgnoredValues(t *tes
 
 	input := `package sample
 
+import "unsafe"
+
 func next() int { return 1 }
 func pair() (int, error) { return 1, nil }
 func observe(int) {}
@@ -173,6 +175,15 @@ func constantAssignment() {
 	value := next()
 	observe(value)
 	value = 0
+}
+
+func digest() ([32]byte, error) { return [32]byte{}, nil }
+
+func constantLength() {
+	sum, err := digest()
+	observe(len(sum))
+	observe(len("constant") + len([2]int{}) + int(unsafe.Sizeof(sum)))
+	if err != nil { panic(err) }
 }
 
 func tupleAssignment() {

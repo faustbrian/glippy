@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"go/types"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -52,6 +53,7 @@ func (ineffectiveAssignmentRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 	expressionValueSets := ineffectiveAssignmentExpressionValues(ctx.Function())
 	explicitUses := overwrittenErrorExplicitUses(ctx, expressionValues)
 	switchUses := overwrittenErrorSwitchUses(ctx, expressionValues)
+	constantSized := constantSizedObjects(ctx.Info(), ctx.Syntax())
 	findings := make([]Finding, 0)
 	var runErr error
 	inspectOwnedFunction(
@@ -69,6 +71,7 @@ func (ineffectiveAssignmentRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 					expressionValueSets,
 					explicitUses,
 					switchUses,
+					constantSized,
 					node,
 				)
 				findings = append(findings, assigned...)
@@ -99,13 +102,17 @@ func ineffectiveAssignmentFindings(
 	expressionValueSets map[ast.Expr][]ssa.Value,
 	explicitUses map[ssa.Value]struct{},
 	switchUses map[ssa.Value]struct{},
+	constantSized map[types.Object]bool,
 	assignment *ast.AssignStmt,
 ) ([]Finding, error) {
 	values := ineffectiveAssignedValues(expressionValues, assignment)
 	findings := make([]Finding, 0)
 	for index, destination := range assignment.Lhs {
 		identifier, ok := destination.(*ast.Ident)
-		if !ok || identifier.Name == "_" || index >= len(values) {
+		if !ok ||
+			identifier.Name == "_" ||
+			index >= len(values) ||
+			constantSized[ctx.Info().ObjectOf(identifier)] {
 			continue
 		}
 		value := values[index]
@@ -231,4 +238,33 @@ func ineffectiveAssignmentFinding(ctx *SSAContext, identifier *ast.Ident) (Findi
 		Range: range_,
 		Help: "use the assigned value or remove the ineffective destination while preserving right-hand-side effects",
 	}, nil
+}
+
+// constantSizedObjects returns the variables that body passes to a len or
+// cap call the compiler evaluates as a constant, such as len(digest) for an
+// array. SSA never loads such a variable, yet the source reads it, so its
+// assignment cannot be removed.
+func constantSizedObjects(info *types.Info, body ast.Node) map[types.Object]bool {
+	objects := make(map[types.Object]bool)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok || len(call.Args) != 1 || info.Types[call].Value == nil {
+				return true
+			}
+			callee, _ := ast.Unparen(call.Fun).(*ast.Ident)
+			if callee == nil {
+				return true
+			}
+			if _, builtin := info.Uses[callee].(*types.Builtin); !builtin {
+				return true
+			}
+			if argument, ok := ast.Unparen(call.Args[0]).(*ast.Ident); ok {
+				objects[info.ObjectOf(argument)] = true
+			}
+			return true
+		},
+	)
+	return objects
 }
