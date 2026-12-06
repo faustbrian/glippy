@@ -40,6 +40,7 @@ func bad(err error) {
 
 func good(ctx context.Context, err error) {
 	contextUse(ctx)
+	_ = (func(context.Context))(nil)
 	time.Sleep(time.Second)
 	time.Parse("2006-01-02", "2026-08-13")
 	var target *sampleError
