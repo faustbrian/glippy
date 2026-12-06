@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"strings"
 
+	"github.com/faustbrian/glippy/internal/sqlscan"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -93,80 +94,15 @@ func (sqlValueInterpolationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 	return findings, nil
 }
 
-var sqlQueryMethodSets = map[string]map[string]map[string]int{
-	"database/sql": {
-		"DB": sqlInterpolationMethods,
-		"Tx": sqlInterpolationMethods,
-		"Conn": sqlInterpolationMethods,
-	},
-	"github.com/jackc/pgx/v5": {
-		"Conn": pgxInterpolationMethods,
-		"Tx": pgxInterpolationMethods,
-		"Batch": {"Queue": 0},
-	},
-	"github.com/jackc/pgx/v5/pgxpool": {
-		"Pool": pgxInterpolationMethods,
-		"Conn": pgxInterpolationMethods,
-		"Tx": pgxInterpolationMethods,
-	},
-}
-
-// The value is the index of the query among the method's string parameters.
-var sqlInterpolationMethods = map[string]int{
-	"Query": 0,
-	"QueryContext": 0,
-	"QueryRow": 0,
-	"QueryRowContext": 0,
-	"Exec": 0,
-	"ExecContext": 0,
-	"Prepare": 0,
-	"PrepareContext": 0,
-}
-
-var pgxInterpolationMethods = map[string]int{"Query": 0, "QueryRow": 0, "Exec": 0, "Prepare": 1}
-
-// sqlQueryArgument returns the query argument of a recognized database call.
+// sqlQueryArgument returns the SQL text argument of a database call that
+// querySources recognizes: a pgx or database/sql query method, or a wrapper
+// method shaped like one.
 func sqlQueryArgument(info *types.Info, call *ast.CallExpr) ast.Expr {
-	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil {
+	index, _, ok := queryArgument(info, call)
+	if !ok || index >= len(call.Args) {
 		return nil
 	}
-	selection := info.Selections[selector]
-	if selection == nil || selection.Kind() != types.MethodVal {
-		return nil
-	}
-	function, _ := selection.Obj().(*types.Func)
-	if function == nil {
-		return nil
-	}
-	signature, _ := function.Type().(*types.Signature)
-	if signature == nil || signature.Recv() == nil {
-		return nil
-	}
-	receiver := types.Unalias(signature.Recv().Type())
-	if pointer, ok := receiver.(*types.Pointer); ok {
-		receiver = types.Unalias(pointer.Elem())
-	}
-	named, _ := receiver.(*types.Named)
-	if named == nil || named.Obj().Pkg() == nil {
-		return nil
-	}
-	position, found := sqlQueryMethodSets[named.Obj().Pkg().Path()][named.Obj().Name()][function.Name()]
-	if !found {
-		return nil
-	}
-	strings_ := 0
-	for index := 0; index < signature.Params().Len() && index < len(call.Args); index++ {
-		basic, _ := signature.Params().At(index).Type().Underlying().(*types.Basic)
-		if basic == nil || basic.Kind() != types.String {
-			continue
-		}
-		if strings_ == position {
-			return call.Args[index]
-		}
-		strings_++
-	}
-	return nil
+	return call.Args[index]
 }
 
 type sqlFragment struct {
@@ -460,47 +396,41 @@ func isStringType(type_ types.Type) bool {
 	return ok && basic.Info() & types.IsString != 0
 }
 
-var sqlValueKeywords = []string{
-	"LIKE",
-	"ILIKE",
-	"LIMIT",
-	"OFFSET",
-	"IN (",
-	"VALUES (",
-	"IN(",
-	"VALUES(",
-}
-
 // sqlValuePosition reports whether SQL text ending with prefix expects a
-// value next: inside an open single-quoted literal, or after a comparison
-// operator or a value keyword.
+// value next: inside an unterminated string or dollar-quoted constant, or
+// right after a comparison operator, LIKE, ILIKE, LIMIT, OFFSET, IN (, or
+// VALUES (. The text is tokenized with sqlscan, so quotes inside comments,
+// quoted identifiers, escape strings, and dollar-quoted constants do not
+// change the state. A splice inside a comment or a quoted identifier is not
+// a value.
 func sqlValuePosition(prefix string) bool {
-	if strings.Count(prefix, "'") % 2 == 1 {
-		return true
+	tokens := sqlscan.Tokenize(prefix)
+	significant := make([]sqlscan.Token, 0, len(tokens))
+	for _, token := range tokens {
+		if token.Unterminated {
+			return token.Kind == sqlscan.TokenString || token.Kind == sqlscan.TokenDollarString
+		}
+		if !token.Comment() {
+			significant = append(significant, token)
+		}
 	}
-	trimmed := strings.TrimRight(prefix, " \t\r\n")
-	for _, operator := range []string{"<>", "!=", "<=", ">=", "=", "<", ">"} {
-		if strings.HasSuffix(trimmed, operator) {
+	if len(significant) == 0 {
+		return false
+	}
+	last := significant[len(significant) - 1]
+	switch {
+	case last.Kind == sqlscan.TokenOperator:
+		switch last.Text {
+		case "=", "<>", "!=", "<", ">", "<=", ">=":
 			return true
 		}
-	}
-	upper := strings.ToUpper(trimmed)
-	for _, keyword := range sqlValueKeywords {
-		if strings.HasSuffix(upper, keyword) {
-			before := upper[:len(upper) - len(keyword)]
-			if before == "" || !isSQLWordByte(before[len(before) - 1]) {
-				return true
-			}
-		}
+	case last.Is("LIKE"), last.Is("ILIKE"), last.Is("LIMIT"), last.Is("OFFSET"):
+		return true
+	case last.Kind == sqlscan.TokenLeftParen && len(significant) > 1:
+		before := significant[len(significant) - 2]
+		return before.Is("IN") || before.Is("VALUES")
 	}
 	return false
-}
-
-func isSQLWordByte(character byte) bool {
-	return character == '_' ||
-		character >= 'A' && character <= 'Z' ||
-		character >= 'a' && character <= 'z' ||
-		character >= '0' && character <= '9'
 }
 
 // flattenConcatenation returns the operands of a + chain in order, without
