@@ -593,6 +593,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA4026 | `constant-negative-zero` | suspicious | admitted, see [record](research/constant-negative-zero-rule-admission-2026-12-05.md) |
 | SA4019 | `duplicate-build-constraint` | suspicious | admitted, see [record](research/duplicate-build-constraint-rule-admission-2026-12-05.md) |
 | SA9009 | `invalid-directive`, key `ineffectual-directive` | correctness | covered, see [record](research/ineffectual-directive-admission-2026-12-05.md) |
+| ST1000 | `package-comment` | restriction | admitted, see [record](research/package-comment-rule-admission-2026-12-06.md) |
+| ST1019 | `duplicate-import` | restriction | admitted, see [record](research/duplicate-import-rule-admission-2026-12-06.md) |
 
 ## Scaling And Stability Queue
 
