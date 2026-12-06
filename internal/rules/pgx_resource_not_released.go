@@ -10,8 +10,6 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
-const pgxpoolPackagePath = "github.com/jackc/pgx/v5/pgxpool"
-
 type pgxRowsNotClosedRule struct{}
 
 type pgxConnNotReleasedRule struct{}
@@ -63,6 +61,7 @@ func (pgxRowsNotClosedRule) Metadata() Metadata {
 			"Passing the rows together with the unchanged acquisition error to one call hands them off when the callee's summary is unknown or closes or transfers the rows on some path; a known summary that never closes them leaves the obligation open.",
 			"A break out of a Next loop leaves the rows open and reports here; unchecked-rows-error reports the same shape when an Err check precedes Close on rows of a RETURNING query.",
 			"A statically resolved helper in a selected local-source module that calls Next on its pgx.Rows parameter takes ownership, because pgx closes the rows once Next returns false; one that provably borrows the rows without iterating them leaves the obligation open; helpers outside those modules, dynamic calls, and function literals that capture the rows transfer ownership conservatively.",
+			"A helper that calls Next on its pgx.Rows parameter is treated as the owner even when it reads only some rows, for example one Next check followed by Scan and a return, or a return inside the Next loop; the leak is then in the helper and its caller is not reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
