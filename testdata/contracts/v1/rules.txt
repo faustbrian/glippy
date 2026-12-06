@@ -34,6 +34,7 @@ context/no-background	default=warn	presets=policy	tier=types	fixes=none
 context/no-stored-context	default=warn	presets=policy	tier=types	fixes=none
 contradictory-condition	default=warn	presets=correctness	tier=types	fixes=none
 copied-lock	default=warn	presets=correctness	tier=types	fixes=none
+copy-into-empty-slice	default=warn	presets=suspicious	tier=types	fixes=none
 dangerous-remove-all	default=warn	presets=suspicious	tier=ssa	fixes=none
 database-call-without-context	default=warn	presets=suspicious	tier=types	fixes=suggestion
 database-call-without-context-variant	default=warn	presets=restriction	tier=types	fixes=none
@@ -154,6 +155,7 @@ lock-order-inversion	default=warn	presets=suspicious	tier=types	fixes=none
 log-and-return-error	default=warn	presets=suspicious	tier=types	fixes=none
 loop-capture	default=warn	presets=correctness	tier=types	fixes=none
 loop-condition-unchanged	default=warn	presets=suspicious	tier=ssa	fixes=none
+lost-map-value-update	default=warn	presets=suspicious	tier=types	fixes=none
 manual-append-loop	default=warn	presets=style	tier=types	fixes=suggestion
 manual-bit-length	default=warn	presets=style	tier=types	fixes=safe
 manual-copy-loop	default=warn	presets=style	tier=types	fixes=safe,suggestion
@@ -236,6 +238,7 @@ self-assignment	default=warn	presets=correctness	tier=types	fixes=suggestion
 sentinel-error-comparison	default=warn	presets=restriction	tier=types	fixes=unsafe
 shadowed-error	default=warn	presets=suspicious	tier=types	fixes=none
 shadowed-predeclared	default=warn	presets=pedantic	tier=types	fixes=none
+shared-append-base	default=warn	presets=suspicious	tier=types	fixes=none
 shutdown-with-done-context	default=warn	presets=suspicious	tier=types	fixes=none
 single-case-select	default=warn	presets=style	tier=types	fixes=safe
 single-iteration-loop	default=warn	presets=suspicious	tier=types	fixes=none
