@@ -36,7 +36,7 @@ func (unscopedDeleteUpdateRule) Metadata() Metadata {
 			"SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names and parameter shapes, and sqlc-generated query constants.",
 			"A WHERE clause that is always true, such as WHERE true, counts as a WHERE clause here; always-true-filter reports it.",
 			"Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are skipped.",
-			"Findings in sqlc-generated files cannot be suppressed in the Go file. Put the opt-out comment inside the query body in its .sql file, on or after the first line of SQL, and regenerate: sqlc moves comment lines that come before the SQL into the Go doc comment, so they never reach the constant.",
+			"Findings in sqlc-generated files cannot be suppressed in the Go file. Put the opt-out comment in the query's .sql file at the end of a line of SQL, not on a line of its own, and regenerate: sqlc drops every comment line from the query text and moves those before the SQL into the Go doc comment, so they never reach the constant.",
 			"A DELETE or UPDATE with LIMIT, or with a JOIN in its target as in UPDATE a JOIN b ... SET, is MySQL syntax that PostgreSQL rejects, so it is not reported.",
 		},
 		Examples: []Example{

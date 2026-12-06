@@ -34,7 +34,7 @@ func (alwaysTrueFilterRule) Metadata() Metadata {
 			"SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names and parameter shapes, and sqlc-generated query constants.",
 			"`WHERE 1 = 1 AND condition` is not reported, because the other condition still filters.",
 			"A column compared with itself, such as x = x, is not reported: it is false for NULL values, so it filters.",
-			"Only literal numbers, strings, and TRUE or FALSE are evaluated; parameters, casts, functions, and string ordering are not.",
+			"Only literal numbers, strings, and TRUE or FALSE are evaluated; parameters, casts, functions, and string ordering are not, and two strings that differ only in letter case are not, since case-insensitive collations compare them equal.",
 			"Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are skipped.",
 		},
 		Examples: []Example{
@@ -219,7 +219,12 @@ func literalComparisonTrue(left, operator, right sqlscan.Token) bool {
 			return leftValue >= rightValue
 		}
 	case plainString(left) && plainString(right):
-		// String literals compare by their exact text, case included.
+		// Texts that differ only in letter case compare equal under the
+		// case-insensitive collations of MySQL and SQL Server but not under
+		// PostgreSQL's default, so neither result is certain.
+		if left.Text != right.Text && strings.EqualFold(left.Text, right.Text) {
+			return false
+		}
 		return equalityHolds(operator.Text, left.Text == right.Text)
 	case booleanLiteral(left) && booleanLiteral(right):
 		return equalityHolds(operator.Text, strings.EqualFold(left.Text, right.Text))

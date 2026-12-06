@@ -36,8 +36,11 @@ A condition is always true when it is:
 - a comparison of two numeric literals that holds, such as `1 = 1`, `2 > 1`,
   or `1.0 = 1`, with `=`, `<>`, `!=`, `<`, `<=`, `>`, or `>=`;
 - an equality or inequality of two plain string literals that holds,
-  comparing their exact text so `'A' = 'a'` is false, or of two boolean
-  literals, such as `'a' = 'a'`, `'A' <> 'a'`, or `TRUE = TRUE`;
+  such as `'a' = 'a'` or `'a' <> 'b'`, or of two boolean literals, such as
+  `TRUE = TRUE`. Two strings that differ only in letter case are evaluated
+  neither way: `'A' = 'a'` is false under PostgreSQL's default collation but
+  true under the case-insensitive collations of MySQL and SQL Server, so
+  neither `'A' = 'a'` nor `'A' <> 'a'` is reported;
 - an OR with an always-true branch, or an AND whose parts are all always
   true, at any parenthesis nesting.
 
@@ -65,14 +68,15 @@ These are not reported:
 The fixture in `internal/rulecatalog/always_true_filter_test.go` reports
 `WHERE true`, `1 = 1`, an OR with a parameterized condition on a SELECT,
 parenthesized OR groups, `NOT FALSE`, ANDs of true comparisons, boolean and
-string equalities, string inequality including `'A' <> 'a'`, decimal and integer equality, every
+string equalities, string inequality, decimal and integer equality, every
 numeric operator, and a SELECT inside an IN subquery. Its near misses are
 `WHERE true` and `WHERE 1 = 1 AND ...` on a SELECT, `1 = 1 AND ...` on a
 DELETE, `x = x`, false comparisons, string ordering, BETWEEN, WHERE CURRENT
 OF, parameter self-comparison, hexadecimal literals, an ON CONFLICT WHERE,
 non-wrapping parentheses, empty and trailing-OR conditions, mixed literal
 kinds, prefixed strings, an incomplete literal, nested ORs without a true
-branch, `'A' = 'a'`, and AND or OR inside CASE.
+branch, `'A' = 'a'` and `'A' <> 'a'`, and AND or OR inside CASE, including
+`CASE WHEN a OR true OR b THEN c END`.
 
 ## False-Positive Boundary
 
