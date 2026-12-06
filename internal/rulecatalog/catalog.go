@@ -66,6 +66,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewErrorTypeAssertionRule(),
 		rules.NewErrorsNewSprintfRule(),
 		rules.NewEscapedRegexpLiteralRule(),
+		rules.NewExecEnvReplacedRule(),
+		rules.NewExecOutputAfterRedirectRule(),
 		rules.NewExecPipeRunRule(),
 		rules.NewExecStartNotWaitedRule(),
 		rules.NewExecCmdReusedRule(),

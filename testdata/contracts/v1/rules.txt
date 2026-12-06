@@ -94,6 +94,8 @@ exact-suffix-as-cutset	default=warn	presets=nursery	tier=types	fixes=unsafe
 excessive-nesting	default=warn	presets=complexity	tier=syntax	fixes=none
 exec-cmd-reused	default=warn	presets=correctness	tier=control-flow	fixes=none
 exec-command-shell-string	default=warn	presets=suspicious	tier=types	fixes=none
+exec-env-replaced	default=warn	presets=restriction	tier=types	fixes=none
+exec-output-after-redirect	default=warn	presets=correctness	tier=types	fixes=none
 exec-pipe-run	default=warn	presets=correctness	tier=types	fixes=none
 exec-start-not-waited	default=warn	presets=restriction	tier=control-flow	fixes=none
 exit-after-defer	default=warn	presets=suspicious	tier=control-flow	fixes=none

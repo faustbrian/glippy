@@ -105,6 +105,8 @@ the documented compatibility policy.
 - [excessive-nesting](#excessive-nesting)
 - [exec-cmd-reused](#exec-cmd-reused)
 - [exec-command-shell-string](#exec-command-shell-string)
+- [exec-env-replaced](#exec-env-replaced)
+- [exec-output-after-redirect](#exec-output-after-redirect)
 - [exec-pipe-run](#exec-pipe-run)
 - [exec-start-not-waited](#exec-start-not-waited)
 - [exit-after-defer](#exit-after-defer)
@@ -6101,6 +6103,145 @@ exec.Command("git status")
 
 ```go
 exec.Command("git", "status")
+```
+
+## exec-env-replaced
+
+detects Cmd.Env set to a slice not built from the current environment
+
+A nil Cmd.Env runs the command with the current process's environment, but any other value replaces
+that environment entirely. Setting Env to a new list such as []string{"LANG=C"} drops PATH, HOME,
+TMPDIR, proxy settings and credentials, so programs the command starts in turn are not found and
+configuration silently disappears; the failure typically shows up in a container but not on a
+developer's machine. Building the slice from os.Environ() or Cmd.Environ(), for example with
+append(os.Environ(), "LANG=C"), keeps the inherited variables. This opt-in rule reports Env
+assignments and exec.Cmd literal Env fields whose value is a non-empty slice literal, or an append
+onto a slice literal, nil slice or make call. An empty slice literal is accepted as a deliberate
+empty environment; any other deliberate minimal environment needs a suppression with its reason.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`, `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a slice literal, or an append onto a slice literal, a nil slice or a make call, written
+  directly as the Env value counts; a slice built in a variable, a helper or another package is not
+  followed.
+- An append that spreads another slice with ... counts only when the spread slice is itself a
+  literal, a nil slice or a make call, because spreading os.Environ(), Cmd.Environ() or a helper's
+  result may copy the inherited environment.
+- A literal that copies selected variables, such as "PATH=" + os.Getenv("PATH"), is still reported,
+  because it drops every other variable; suppress it with its reason when the minimal environment is
+  deliberate.
+- Generated files and packages with type errors are excluded.
+
+### Example: Extend the current environment
+
+**Incorrect**
+
+```go
+command := exec.Command("make")
+command.Env = []string{"GOFLAGS=-mod=mod"}
+```
+
+**Correct**
+
+```go
+command := exec.Command("make")
+command.Env = append(os.Environ(), "GOFLAGS=-mod=mod")
+```
+
+## exec-output-after-redirect
+
+detects Cmd.Output or CombinedOutput after Stdout or Stderr was set
+
+Cmd.Output captures standard output itself and returns the error "exec: Stdout already set" without
+starting the command when Cmd.Stdout is not nil. Cmd.CombinedOutput does the same for Cmd.Stdout and
+also returns "exec: Stderr already set" when Cmd.Stderr is not nil. StdoutPipe and StderrPipe set
+those fields too. This rule reports Output after Stdout or StdoutPipe, and CombinedOutput after
+Stdout, Stderr or either pipe, on the same local Cmd variable when the redirect runs on every path
+to the call. Only values that are never nil count as a redirect: a nil assignment, or a value of
+interface type that may hold nil, does not.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The command must be a local variable or parameter of type *exec.Cmd or exec.Cmd; commands held in
+  fields, package variables or containers are not tracked.
+- A redirect counts only when it runs on every path to the call: one set inside an if, switch,
+  select or loop is forgotten after that statement, and one set in a loop body does not carry into
+  the next iteration.
+- A loop's condition and body are checked only for commands the loop never changes, since a later
+  iteration may run after a reset; a call that fails on the first iteration of such a loop is not
+  reported. A label that a goto names forgets every command, since a goto may reach it from before
+  or after.
+- A command is not tracked at all when the function names it other than as the receiver of a method
+  call or field selection or as an assignment or declaration target, such as passing it to a call,
+  copying it to an alias or using it as a range variable; when it is named inside a nested function
+  literal or, for a function literal, declared outside it; when the address of its Stdout or Stderr
+  field is taken; or when a *exec.Cmd variable is assigned anything but exec.Command,
+  exec.CommandContext or the address of an exec.Cmd literal, since it may then alias a command held
+  in a field.
+- A *exec.Cmd parameter is assumed not to alias any other command the function can reach, such as
+  another parameter, a receiver field or a package variable; a caller that passes such a command can
+  make a redirect changed through the other name invisible to the rule.
+- Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets
+  that redirect after the statement.
+- A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a
+  redirect.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use the bytes Output returns
+
+**Incorrect**
+
+```go
+command := exec.Command("git", "status")
+command.Stdout = os.Stdout
+output, err := command.Output()
+```
+
+**Correct**
+
+```go
+command := exec.Command("git", "status")
+output, err := command.Output()
 ```
 
 ## exec-pipe-run
