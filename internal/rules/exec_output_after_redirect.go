@@ -1,0 +1,413 @@
+package rules
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+)
+
+type execOutputAfterRedirectRule struct{}
+
+// NewExecOutputAfterRedirectRule constructs the rule that reports
+// Cmd.Output and Cmd.CombinedOutput on a command whose output is already
+// redirected.
+func NewExecOutputAfterRedirectRule() Rule {
+	return execOutputAfterRedirectRule{}
+}
+
+func (execOutputAfterRedirectRule) Metadata() Metadata {
+	return Metadata{
+		ID: "exec-output-after-redirect",
+		Summary: "detects Cmd.Output or CombinedOutput after Stdout or Stderr was set",
+		Documentation: "Cmd.Output captures standard output itself and returns the error \"exec: Stdout already set\" without starting the command when Cmd.Stdout is not nil. Cmd.CombinedOutput does the same for Cmd.Stdout and also returns \"exec: Stderr already set\" when Cmd.Stderr is not nil. StdoutPipe and StderrPipe set those fields too. This rule reports Output after Stdout or StdoutPipe, and CombinedOutput after Stdout, Stderr or either pipe, on the same local Cmd variable when the redirect runs on every path to the call. Only values that are never nil count as a redirect: a nil assignment, or a value of interface type that may hold nil, does not.",
+		DefaultSeverity: SeverityWarn,
+		Presets: []Preset{PresetCorrectness},
+		MinimumGoVersion: "1.25",
+		Requirement: RequireTypes,
+		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},
+		Categories: []Category{CategoryCorrectness},
+		KnownLimitations: []string{
+			"The command must be a local variable or parameter of type *exec.Cmd or exec.Cmd; commands held in fields, package variables or containers are not tracked.",
+			"A redirect counts only when it runs on every path to the call: one set inside an if, switch, select or loop is forgotten after that statement, and one set in a loop body does not carry into the next iteration.",
+			"Any other use of the command forgets its redirect: passing it or its address to a call, assigning it, capturing it in a function literal, or assigning or taking the address of its Stdout or Stderr field anywhere else.",
+			"A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a redirect.",
+			"Generated files and packages with type errors are excluded.",
+		},
+		Examples: []Example{
+			{
+				Title: "Use the bytes Output returns",
+				Incorrect: "command := exec.Command(\"git\", \"status\")\ncommand.Stdout = os.Stdout\noutput, err := command.Output()",
+				Correct: "command := exec.Command(\"git\", \"status\")\noutput, err := command.Output()",
+			},
+		},
+	}
+}
+
+// execRedirect records which output fields of a command are known to be set.
+type execRedirect uint8
+
+const (
+	execRedirectStdout execRedirect = 1 << iota
+	execRedirectStderr
+)
+
+type execRedirectState map[types.Object]execRedirect
+
+func (state execRedirectState) clone() execRedirectState {
+	result := make(execRedirectState, len(state))
+	for object, redirect := range state {
+		result[object] = redirect
+	}
+	return result
+}
+
+type execRedirectWalker struct {
+	ctx *TypesContext
+	findings []Finding
+	failure error
+}
+
+func (execOutputAfterRedirectRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+	if ctx == nil || ctx.Info() == nil {
+		return nil, fmt.Errorf("exec-output-after-redirect requires type information")
+	}
+	var body *ast.BlockStmt
+	switch function := node.(type) {
+	case *ast.FuncDecl:
+		body = function.Body
+	case *ast.FuncLit:
+		body = function.Body
+	default:
+		return nil, fmt.Errorf(
+			"exec-output-after-redirect requires a function declaration or literal",
+		)
+	}
+	walker := &execRedirectWalker{ctx: ctx, findings: make([]Finding, 0)}
+	if body != nil {
+		walker.statements(body.List, execRedirectState{})
+	}
+	if walker.failure != nil {
+		return nil, walker.failure
+	}
+	return walker.findings, nil
+}
+
+func (w *execRedirectWalker) statements(list []ast.Stmt, state execRedirectState) {
+	for _, statement := range list {
+		w.statement(statement, state)
+	}
+}
+
+// statement checks one statement against state and updates state with the
+// redirects that hold after it on every path.
+func (w *execRedirectWalker) statement(statement ast.Stmt, state execRedirectState) {
+	switch statement := statement.(type) {
+	case nil:
+		return
+	case *ast.BlockStmt:
+		w.statements(statement.List, state)
+		return
+	case *ast.LabeledStmt:
+		w.statement(statement.Stmt, state)
+		return
+	case *ast.IfStmt:
+		w.statement(statement.Init, state)
+		w.check(statement.Cond, state)
+		w.statements(statement.Body.List, state.clone())
+		w.statement(statement.Else, state.clone())
+	case *ast.ForStmt:
+		w.statement(statement.Init, state)
+		w.check(statement.Cond, state)
+		w.statements(statement.Body.List, state.clone())
+	case *ast.RangeStmt:
+		w.check(statement.X, state)
+		w.statements(statement.Body.List, state.clone())
+	case *ast.SwitchStmt:
+		w.statement(statement.Init, state)
+		w.check(statement.Tag, state)
+		w.clauses(statement.Body, state)
+	case *ast.TypeSwitchStmt:
+		w.statement(statement.Init, state)
+		w.check(statement.Assign, state)
+		w.clauses(statement.Body, state)
+	case *ast.SelectStmt:
+		w.clauses(statement.Body, state)
+	case *ast.GoStmt, *ast.DeferStmt:
+	// The call runs later, so it is not checked against the current
+	// state.
+	default:
+		w.check(statement, state)
+	}
+	w.forget(statement, state)
+	w.record(statement, state)
+}
+
+func (w *execRedirectWalker) clauses(body *ast.BlockStmt, state execRedirectState) {
+	for _, clause := range body.List {
+		switch clause := clause.(type) {
+		case *ast.CaseClause:
+			w.statements(clause.Body, state.clone())
+		case *ast.CommClause:
+			branch := state.clone()
+			w.statement(clause.Comm, branch)
+			w.statements(clause.Body, branch)
+		}
+	}
+}
+
+// check reports Output and CombinedOutput calls in node, outside function
+// literals, on commands whose output state already rejects them.
+func (w *execRedirectWalker) check(node ast.Node, state execRedirectState) {
+	if node == nil || len(state) == 0 {
+		return
+	}
+	info := w.ctx.Info()
+	ast.Inspect(
+		node,
+		func(current ast.Node) bool {
+			if _, nested := current.(*ast.FuncLit); nested || w.failure != nil {
+				return false
+			}
+			call, _ := current.(*ast.CallExpr)
+			if call == nil {
+				return true
+			}
+			object, method := execCmdMethod(info, call)
+			redirect := state[object]
+			var field string
+			switch {
+			case object == nil:
+				return true
+			case method == "Output" && redirect & execRedirectStdout != 0,
+				method == "CombinedOutput" && redirect & execRedirectStdout != 0:
+				field = "Stdout"
+			case method == "CombinedOutput" && redirect & execRedirectStderr != 0:
+				field = "Stderr"
+			default:
+				return true
+			}
+			range_, err := w.ctx.Range(call)
+			if err != nil {
+				w.failure = err
+				return false
+			}
+			w.findings = append(
+				w.findings,
+				Finding{
+					MessageKey: "output-after-redirect",
+					Message: fmt.Sprintf(
+						"Cmd.%s returns \"exec: %s already set\" because %s is already set on this command",
+						method,
+						field,
+						field,
+					),
+					Range: range_,
+					Help: fmt.Sprintf(
+						"remove the %s redirect and use the bytes Cmd.%s returns, or keep the redirect and call Run",
+						field,
+						method,
+					),
+				},
+			)
+			return true
+		},
+	)
+}
+
+// forget drops the state of every tracked command that statement may change
+// in a way record does not model, and the field bits it assigns.
+func (w *execRedirectWalker) forget(statement ast.Stmt, state execRedirectState) {
+	for object := range state {
+		replaced, fields := execCommandChanges(w.ctx.Info(), statement, object)
+		if replaced {
+			delete(state, object)
+			continue
+		}
+		state[object] &^= fields
+	}
+}
+
+// record adds the redirects that statement makes on every path through it.
+func (w *execRedirectWalker) record(statement ast.Stmt, state execRedirectState) {
+	info := w.ctx.Info()
+	switch statement := statement.(type) {
+	case *ast.AssignStmt:
+		w.recordCalls(statement, state)
+		if len(statement.Lhs) != len(statement.Rhs) ||
+			statement.Tok != token.ASSIGN && statement.Tok != token.DEFINE {
+			return
+		}
+		for index, target := range statement.Lhs {
+			value := statement.Rhs[index]
+			if object := execCommandVariable(info, target); object != nil {
+				if redirect := execLiteralRedirect(info, value); redirect != 0 {
+					state[object] = redirect
+				}
+				continue
+			}
+			selector, _ := ast.Unparen(target).(*ast.SelectorExpr)
+			if selector == nil {
+				continue
+			}
+			object := execCommandVariable(info, selector.X)
+			redirect := execRedirectField(selector.Sel.Name)
+			if object != nil && redirect != 0 && execRedirectValue(info, value) {
+				state[object] |= redirect
+			}
+		}
+	case *ast.DeclStmt:
+		// A declaration statement always holds a GenDecl.
+		for _, spec := range statement.Decl.(*ast.GenDecl).Specs {
+			value, _ := spec.(*ast.ValueSpec)
+			if value == nil || len(value.Names) != len(value.Values) {
+				continue
+			}
+			for index, name := range value.Names {
+				object := execCommandVariable(info, name)
+				redirect := execLiteralRedirect(info, value.Values[index])
+				if object != nil && redirect != 0 {
+					state[object] = redirect
+				}
+			}
+		}
+	case *ast.ExprStmt:
+		w.recordCalls(statement, state)
+	}
+}
+
+// recordCalls records the StdoutPipe and StderrPipe calls in statement.
+func (w *execRedirectWalker) recordCalls(statement ast.Stmt, state execRedirectState) {
+	info := w.ctx.Info()
+	for _, call := range directStatementCalls(statement) {
+		object, method := execCmdMethod(info, call)
+		if !execCommandObject(object) {
+			continue
+		}
+		switch method {
+		case "StdoutPipe":
+			state[object] |= execRedirectStdout
+		case "StderrPipe":
+			state[object] |= execRedirectStderr
+		}
+	}
+}
+
+func execRedirectField(name string) execRedirect {
+	switch name {
+	case "Stdout":
+		return execRedirectStdout
+	case "Stderr":
+		return execRedirectStderr
+	}
+	return 0
+}
+
+// execCommandVariable returns the local variable or parameter that
+// expression names when it holds an exec.Cmd or *exec.Cmd.
+func execCommandVariable(info *types.Info, expression ast.Expr) types.Object {
+	object := directObject(info, expression)
+	if !execCommandObject(object) {
+		return nil
+	}
+	return object
+}
+
+// execCommandObject reports whether object is a local variable or parameter
+// of type exec.Cmd or *exec.Cmd.
+func execCommandObject(object types.Object) bool {
+	variable, _ := object.(*types.Var)
+	return variable != nil &&
+		!variable.IsField() &&
+		variable.Pkg() != nil &&
+		variable.Parent() != variable.Pkg().Scope() &&
+		execCommandType(variable.Type())
+}
+
+func execCommandType(type_ types.Type) bool {
+	if pointer, ok := types.Unalias(type_).(*types.Pointer); ok {
+		type_ = pointer.Elem()
+	}
+	named, _ := types.Unalias(type_).(*types.Named)
+	return named != nil &&
+		named.Obj().Pkg() != nil &&
+		named.Obj().Pkg().Path() == "os/exec" &&
+		named.Obj().Name() == "Cmd"
+}
+
+// execRedirectValue reports whether value, assigned to an io.Writer field,
+// is never nil: it has a concrete type, so the interface it becomes always
+// holds a type.
+func execRedirectValue(info *types.Info, value ast.Expr) bool {
+	type_ := info.TypeOf(value)
+	if basic, ok := type_.(*types.Basic); ok && basic.Kind() == types.UntypedNil {
+		return false
+	}
+	return !types.IsInterface(type_)
+}
+
+// execLiteralRedirect returns the redirects set by an exec.Cmd composite
+// literal, or by the address of one.
+func execLiteralRedirect(info *types.Info, value ast.Expr) execRedirect {
+	value = ast.Unparen(value)
+	if unary, ok := value.(*ast.UnaryExpr); ok && unary.Op == token.AND {
+		value = ast.Unparen(unary.X)
+	}
+	literal, _ := value.(*ast.CompositeLit)
+	if literal == nil || !execCommandType(info.TypeOf(literal)) {
+		return 0
+	}
+	var redirect execRedirect
+	// exec.Cmd has unexported fields, so a literal outside os/exec is
+	// always keyed.
+	for _, element := range literal.Elts {
+		pair := element.(*ast.KeyValueExpr)
+		key := pair.Key.(*ast.Ident)
+		if execRedirectValue(info, pair.Value) {
+			redirect |= execRedirectField(key.Name)
+		}
+	}
+	return redirect
+}
+
+// execCommandChanges reports how node may change object in ways the walker
+// does not follow. replaced is true for any use other than a method call or
+// a field selection, since the command may then be replaced or changed
+// elsewhere. fields holds the Stdout and Stderr fields that node assigns or
+// takes the address of.
+func execCommandChanges(
+	info *types.Info,
+	node ast.Node,
+	object types.Object,
+) (replaced bool, fields execRedirect) {
+	ast.PreorderStack(
+		node,
+		nil,
+		func(current ast.Node, stack []ast.Node) bool {
+			identifier, _ := current.(*ast.Ident)
+			if replaced || identifier == nil || info.ObjectOf(identifier) != object {
+				return !replaced
+			}
+			selector, _ := stack[len(stack) - 1].(*ast.SelectorExpr)
+			if selector == nil || selector.X != identifier {
+				replaced = true
+				return false
+			}
+			field := execRedirectField(selector.Sel.Name)
+			switch grandparent := stack[len(stack) - 2].(type) {
+			case *ast.AssignStmt:
+				for _, target := range grandparent.Lhs {
+					if ast.Unparen(target) == selector {
+						fields |= field
+					}
+				}
+			case *ast.UnaryExpr:
+				if grandparent.Op == token.AND {
+					fields |= field
+				}
+			}
+			return false
+		},
+	)
+	return replaced, fields
+}
