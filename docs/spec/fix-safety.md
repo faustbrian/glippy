@@ -134,8 +134,9 @@ Import coordination MUST NOT remove blank imports, dot imports, cgo imports,
 pre-existing unused imports, two imports that bind the same name, or one
 import from multiple specifications sharing a physical line. An import's name
 is known when the import writes it, typed analysis recorded the imported
-package's name, or the path resolves to a standard library package inside
-GOROOT, whose package clause gives the name. The shape of a path proves
+package's name, or the path is in the standard library table generated from
+`go list std`, which gives the name its package clause declares. A path the
+table lacks, such as one a newer toolchain adds, is not known. The shape of a path proves
 nothing: a module such as `app` has dotless import paths of its own, and
 `math/rand/v2` declares package `rand`.
 Otherwise the coordinator assumes the path's last element and MUST NOT

@@ -2,9 +2,9 @@ package fix
 
 import (
 	"bytes"
+	_ "embed"
 	"fmt"
 	"go/ast"
-	"go/build"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
@@ -295,7 +294,8 @@ func rawImportBinding(
 // importNames holds the names of the packages a file imports, recorded by
 // the typed package. An unnamed import without a recorded name is taken to
 // bind the last element of its path, which is certain only for a standard
-// library package, whose name is read from GOROOT.
+// library package, whose name comes from the generated standard library
+// table.
 type importNames struct {
 	recorded map[string]string
 }
@@ -306,41 +306,58 @@ func newImportNames(recorded map[string]string) importNames {
 }
 
 // name returns the name an unnamed import of path binds, and whether it is
-// certain: recorded by the typed package, or read from the standard library
-// package the path resolves to inside GOROOT.
+// certain: recorded by the typed package, or listed in the standard library
+// table.
 func (n importNames) name(path string) (string, bool) {
 	if name, found := n.recorded[path]; found {
 		return name, true
 	}
-	if name, found := standardLibraryName(path); found {
+	if name, found := standardLibraryNames[path]; found {
 		return name, true
 	}
 	return pathpkg.Base(path), false
 }
 
-// standardLibraryNames caches, per import path, the package name of a
-// standard library path, or an empty string for any other path.
-var standardLibraryNames sync.Map
+//go:generate sh standard_library_names.sh
 
-// standardLibraryName returns the package name of path when it resolves to
-// a standard library package inside GOROOT. The shape of a path proves
-// nothing: a module such as app can have dotless import paths of its own,
-// and math/rand/v2 declares package rand.
-func standardLibraryName(path string) (string, bool) {
-	if cached, found := standardLibraryNames.Load(path); found {
-		name := cached.(string)
-		return name, name != ""
+// standardLibraryNameList is the generated standard library table: one
+// import path and its package name per line.
+//
+//go:embed standard_library_names.txt
+var standardLibraryNameList string
+
+// standardLibraryNames maps each standard library import path to the name
+// its package clause declares, so math/rand/v2 binds rand. The shape of a
+// path proves nothing: a module such as app can have dotless import paths
+// of its own. A path missing from the table, for example one added by a
+// newer toolchain, is uncertain, which keeps its import.
+var standardLibraryNames = mustParseStandardLibraryNames(standardLibraryNameList)
+
+// mustParseStandardLibraryNames parses the embedded table and panics when
+// it is malformed, since that is a build defect.
+func mustParseStandardLibraryNames(list string) map[string]string {
+	names, err := parseStandardLibraryNames(list)
+	if err != nil {
+		panic(err)
 	}
-	name := ""
-	located, err := build.Default.Import(path, "", build.FindOnly)
-	if err == nil && located.Goroot {
-		imported, err := build.Default.ImportDir(located.Dir, 0)
-		if err == nil && imported.Goroot && imported.Name != "" {
-			name = imported.Name
+	return names
+}
+
+// parseStandardLibraryNames reads lines of an import path and a package
+// name separated by one space.
+func parseStandardLibraryNames(list string) (map[string]string, error) {
+	names := make(map[string]string)
+	for _, line := range strings.Split(strings.TrimSpace(list), "\n") {
+		path, name, found := strings.Cut(line, " ")
+		if !found || path == "" || name == "" || strings.Contains(name, " ") {
+			return nil, fmt.Errorf("malformed standard library name line %q", line)
 		}
+		if _, duplicate := names[path]; duplicate {
+			return nil, fmt.Errorf("standard library path %s is listed twice", path)
+		}
+		names[path] = name
 	}
-	standardLibraryNames.Store(path, name)
-	return name, name != ""
+	return names, nil
 }
 
 func validateImportRequirement(requirement rules.ImportRequirement) error {

@@ -1437,9 +1437,9 @@ func coordinateRemoval(
 func TestCoordinatePrunesImportsWithRecordedPackageNames(t *testing.T) {
 	t.Parallel()
 
-	// math/rand/v2 resolves inside GOROOT, whose package clause names it
-	// rand, so it is pruned without recorded names too; the other paths
-	// need them.
+	// math/rand/v2 is in the standard library table, which names it rand,
+	// so it is pruned without recorded names too; the other paths need
+	// them.
 	tests := []struct {
 		path string
 		use string
@@ -1641,8 +1641,8 @@ func TestCoordinatePrunesAStandardLibraryImportBesideAnUnresolvedQualifier(t *te
 	t.Parallel()
 
 	// A package-less file: prefix is declared in another file and stays
-	// unresolved, and fmt and strings resolve inside GOROOT, so both names
-	// are certain without type information.
+	// unresolved, and fmt and strings are in the standard library table,
+	// so both names are certain without type information.
 	input := `package sample
 
 import (
