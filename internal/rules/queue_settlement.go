@@ -36,6 +36,7 @@ func (unconditionalMessageAckRule) Metadata() Metadata {
 			"A deferred call is reported when it settles directly or when the function literal it calls settles in its own body; any settlement, including a deferred Nack, is reported, because it runs on every path.",
 			"A run function is the argument of a WithRunFunc option from a go-queue package. A function literal argument is checked in its own body, and a function or method of the current package that the argument names is checked one hop deep; settlements in nested function literals and further calls are not followed.",
 			"The rule is opt-in because a run function may settle on purpose, for example to dead-letter a malformed delivery before the queue retries it.",
+			"Test files are not checked, because tests settle deliveries by hand to drive a backend.",
 			"No fix is offered.",
 		},
 		Examples: []Example{
@@ -48,72 +49,78 @@ func (unconditionalMessageAckRule) Metadata() Metadata {
 	}
 }
 
-func (rule unconditionalMessageAckRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	if ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("unconditional-message-ack requires type information")
+func (rule unconditionalMessageAckRule) RunTypes(
+	ctx *TypesContext,
+	node ast.Node,
+) ([]Finding, error) {
+	deferStatement, isDefer := node.(*ast.DeferStmt)
+	call, isCall := node.(*ast.CallExpr)
+	if ctx == nil || ctx.Info() == nil || !isDefer && !isCall {
+		return nil, fmt.Errorf(
+			"unconditional-message-ack requires a defer statement or call and type information",
+		)
+	}
+	if strings.HasSuffix(ctx.File().Path(), "_test.go") {
+		return nil, nil
 	}
 	info := ctx.Info()
-	switch node := node.(type) {
-	case *ast.DeferStmt:
-		settlement := deferredSettlement(info, node.Call)
+	if isDefer {
+		settlement := deferredSettlement(info, deferStatement.Call)
 		if settlement == nil {
 			return nil, nil
 		}
 		return settlementFinding(
 			ctx,
-			node,
+			deferStatement,
 			fmt.Sprintf(
 				"this deferred %s settles the go-queue delivery on every path, including failures",
 				settlementName(info, settlement),
 			),
 			"settle after the outcome is known: Ack on success, Nack or NackFailure on failure",
 		)
-	case *ast.CallExpr:
-		if !isGoQueueRunFuncOption(info, node) || len(node.Args) != 1 {
-			return nil, nil
-		}
-		argument := ast.Unparen(node.Args[0])
-		if literal, ok := argument.(*ast.FuncLit); ok {
-			// A deferred settlement is the defer statement's finding.
-			settlement := firstUndeferredSettlement(info, literal.Body)
-			if settlement == nil {
-				return nil, nil
-			}
-			return settlementFinding(
-				ctx,
-				settlement,
-				fmt.Sprintf(
-					"this run function calls %s, but the queue settles the delivery from its result",
-					settlementName(info, settlement),
-				),
-				"return the outcome and let the queue settle the delivery",
-			)
-		}
-		function, ok := referencedObject(info, argument).(*types.Func)
-		if !ok {
-			return nil, nil
-		}
-		declaration := packageFunctionDeclaration(ctx, function.Origin())
-		if declaration == nil || declaration.Body == nil {
-			return nil, nil
-		}
-		settlement := firstSettlement(info, declaration.Body)
+	}
+	if !isGoQueueRunFuncOption(info, call) || len(call.Args) != 1 {
+		return nil, nil
+	}
+	argument := ast.Unparen(call.Args[0])
+	if literal, ok := argument.(*ast.FuncLit); ok {
+		// A deferred settlement is the defer statement's finding.
+		settlement := firstUndeferredSettlement(info, literal.Body)
 		if settlement == nil {
 			return nil, nil
 		}
 		return settlementFinding(
 			ctx,
-			argument,
+			settlement,
 			fmt.Sprintf(
-				"%s calls %s, but the queue settles the delivery from its result",
-				declaration.Name.Name,
+				"this run function calls %s, but the queue settles the delivery from its result",
 				settlementName(info, settlement),
 			),
 			"return the outcome and let the queue settle the delivery",
 		)
-	default:
-		return nil, fmt.Errorf("unconditional-message-ack requires a defer statement or call")
 	}
+	function, ok := referencedObject(info, argument).(*types.Func)
+	if !ok {
+		return nil, nil
+	}
+	declaration := packageFunctionDeclaration(ctx, function.Origin())
+	if declaration == nil || declaration.Body == nil {
+		return nil, nil
+	}
+	settlement := firstSettlement(info, declaration.Body)
+	if settlement == nil {
+		return nil, nil
+	}
+	return settlementFinding(
+		ctx,
+		argument,
+		fmt.Sprintf(
+			"%s calls %s, but the queue settles the delivery from its result",
+			declaration.Name.Name,
+			settlementName(info, settlement),
+		),
+		"return the outcome and let the queue settle the delivery",
+	)
 }
 
 type ackBeforeEffectsRule struct{}
@@ -140,6 +147,7 @@ func (ackBeforeEffectsRule) Metadata() Metadata {
 			"The later call must be in a statement after the acknowledging one in the same block; calls after the end of an enclosing block, in other functions, or in function literals are not followed.",
 			"A later call counts when its last result is an error, except errors.New, errors.Join, fmt.Errorf and further settlement calls. Whether the call has an effect the delivery stands for is not checked, so a fallible call that only reads or logs is reported too; that is why the rule is opt-in.",
 			"Calls in the acknowledging statement itself, such as the error branch of if err := message.Ack(); err != nil, are not later calls.",
+			"Test files are not checked, because tests settle deliveries by hand and then inspect the backend.",
 			"No fix is offered.",
 		},
 		Examples: []Example{
@@ -156,6 +164,9 @@ func (ackBeforeEffectsRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 	block, ok := node.(*ast.BlockStmt)
 	if !ok || ctx == nil || ctx.Info() == nil {
 		return nil, fmt.Errorf("ack-before-effects requires a block and type information")
+	}
+	if strings.HasSuffix(ctx.File().Path(), "_test.go") {
+		return nil, nil
 	}
 	info := ctx.Info()
 	for index, statement := range block.List {
@@ -187,7 +198,9 @@ func settlementFinding(ctx *TypesContext, node ast.Node, message, help string) (
 	if err != nil {
 		return nil, err
 	}
-	return []Finding{{MessageKey: "queue-settlement", Message: message, Range: range_, Help: help}}, nil
+	return []Finding{
+		{MessageKey: "queue-settlement", Message: message, Range: range_, Help: help},
+	}, nil
 }
 
 // settlementMethod returns the go-queue Ack, Nack or NackFailure method a
@@ -233,7 +246,9 @@ func deferredSettlement(info *types.Info, call *ast.CallExpr) *ast.CallExpr {
 func firstSettlement(info *types.Info, node ast.Node) *ast.CallExpr {
 	return firstCall(
 		node,
-		func(call *ast.CallExpr) bool { return settlementMethod(info, call) != nil },
+		func(call *ast.CallExpr) bool {
+			return settlementMethod(info, call) != nil
+		},
 	)
 }
 
@@ -278,7 +293,9 @@ func firstFallibleCall(info *types.Info, statement ast.Stmt) *ast.CallExpr {
 			signature, ok := info.TypeOf(call.Fun).(*types.Signature)
 			if !ok ||
 				signature.Results().Len() == 0 ||
-				!isErrorType(signature.Results().At(signature.Results().Len() - 1).Type()) ||
+				!isErrorType(
+					signature.Results().At(signature.Results().Len() - 1).Type(),
+				) ||
 				settlementMethod(info, call) != nil {
 				return false
 			}

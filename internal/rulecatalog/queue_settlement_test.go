@@ -1,10 +1,13 @@
 package rulecatalog_test
 
 import (
+	"context"
 	"go/ast"
 	"path/filepath"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -54,6 +57,7 @@ func options(c consumer, run func(context.Context, core.TaskMessage) error) []va
 		valkeystream.WithRunFunc(c.run),
 		valkeystream.WithRunFunc(quiet),
 		valkeystream.WithRunFunc(run),
+		valkeystream.WithRunFunc(valkeystream.Noop),
 		valkeystream.WithRunFunc(func(ctx context.Context, task core.TaskMessage) error {
 			go func() { _ = task.(*job.Message).Ack() }()
 			return nil
@@ -103,6 +107,20 @@ func ordered(ctx context.Context, message *job.Message, acknowledger core.Acknow
 	_ = message.Nack()
 	return db.Save(ctx)
 }
+
+func persist(context.Context) error { return nil }
+
+func saver() func(context.Context) error { return persist }
+
+func named(ctx context.Context, message *job.Message) error {
+	_ = message.Ack()
+	return persist(ctx)
+}
+
+func produced(ctx context.Context, message *job.Message) error {
+	_ = message.Ack()
+	return saver()(ctx)
+}
 `
 
 func queueSettlementModule(t *testing.T) string {
@@ -113,7 +131,11 @@ func queueSettlementModule(t *testing.T) string {
 		filepath.Join(root, "go.mod"),
 		"module example.com/settlement\n\ngo 1.25.0\n\nrequire github.com/faustbrian/go-queue/v2 v2.0.0\n\nreplace github.com/faustbrian/go-queue/v2 => ./goqueue\n",
 	)
-	writeFixture(t, filepath.Join(root, "goqueue", "go.mod"), "module github.com/faustbrian/go-queue/v2\n\ngo 1.25.0\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "goqueue", "go.mod"),
+		"module github.com/faustbrian/go-queue/v2\n\ngo 1.25.0\n",
+	)
 	writeFixture(
 		t,
 		filepath.Join(root, "goqueue", "core", "core.go"),
@@ -165,9 +187,29 @@ import (
 type Option func()
 
 func WithRunFunc(run func(context.Context, core.TaskMessage) error) Option { return nil }
+
+func Noop(context.Context, core.TaskMessage) error { return nil }
 `,
 	)
 	writeFixture(t, filepath.Join(root, "sample.go"), queueSettlementInput)
+	writeFixture(
+		t,
+		filepath.Join(root, "sample_test.go"),
+		`package sample
+
+import (
+	"context"
+
+	"github.com/faustbrian/go-queue/v2/job"
+)
+
+func drive(ctx context.Context, message *job.Message, db store) error {
+	defer message.Ack()
+	_ = message.Ack()
+	return db.Save(ctx)
+}
+`,
+	)
 	return root
 }
 
@@ -175,14 +217,43 @@ func TestQueueSettlementRulesReportEarlyAndUnconditionalSettlement(t *testing.T)
 	t.Parallel()
 
 	root := queueSettlementModule(t)
-	result := runRulesInDirectory(t, root, "unconditional-message-ack", "ack-before-effects")
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"unconditional-message-ack": rules.SeverityWarn,
+				"ack-before-effects": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testFile := false
 	var diagnostics []rules.Diagnostic
 	for _, file := range result.Files {
+		testFile = testFile || filepath.Base(file.Path) == "sample_test.go"
 		if filepath.Base(file.Path) == "sample.go" {
 			diagnostics = file.Diagnostics
 		} else if len(file.Diagnostics) != 0 {
 			t.Fatalf("%s diagnostics = %#v", file.Path, file.Diagnostics)
 		}
+	}
+	if !testFile {
+		t.Fatal("the test file was not analyzed")
 	}
 	want := []struct {
 		rule, text, message string
@@ -227,6 +298,16 @@ func TestQueueSettlementRulesReportEarlyAndUnconditionalSettlement(t *testing.T)
 			"message.Ack()",
 			"the go-queue delivery is acknowledged before Save, which can fail",
 		},
+		{
+			"ack-before-effects",
+			"message.Ack()",
+			"the go-queue delivery is acknowledged before persist, which can fail",
+		},
+		{
+			"ack-before-effects",
+			"message.Ack()",
+			"the go-queue delivery is acknowledged before a later call, which can fail",
+		},
 	}
 	assertSettlementDiagnostics(t, diagnostics, want)
 }
@@ -234,7 +315,9 @@ func TestQueueSettlementRulesReportEarlyAndUnconditionalSettlement(t *testing.T)
 func assertSettlementDiagnostics(
 	t *testing.T,
 	diagnostics []rules.Diagnostic,
-	want []struct{ rule, text, message string },
+	want []struct {
+		rule, text, message string
+	},
 ) {
 	t.Helper()
 	if len(diagnostics) != len(want) {
@@ -259,7 +342,7 @@ func TestQueueSettlementRulesRejectUnexpectedInput(t *testing.T) {
 			rules.NewUnconditionalMessageAckRule(),
 			rules.NewAckBeforeEffectsRule(),
 		} {
-		if _, err := rule.(rules.TypesRule).RunTypes(nil, &ast.BlockStmt{}); err == nil {
+		if _, err := rule.(rules.TypesRule).RunTypes(nil, &ast.DeferStmt{}); err == nil {
 			t.Fatalf("%s accepted a missing context", rule.Metadata().ID)
 		}
 	}
