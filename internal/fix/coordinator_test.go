@@ -2126,3 +2126,56 @@ func TestCoordinateRejectsAFixThatImportsAGuessedPathBesideARequiredName(t *test
 		t.Fatalf("Coordinate() fix-written guessed collision = %#v", result)
 	}
 }
+
+func TestCoordinateAddsARequiredImportBesideAGuessedImportThatCannotBindIt(t *testing.T) {
+	t.Parallel()
+
+	// The file uses its guessed import as yaml and never uses errors, so
+	// that import cannot bind errors.
+	input := "package sample\n\nimport \"gopkg.in/yaml.v3\"\n\nfunc run() { _ = yaml.Marshal; _ = 0 }\n"
+	result := coordinateRequiredImport(
+		t,
+		input,
+		"errors.New(\"x\")",
+		rules.ImportRequirement{Path: "errors", Name: "errors"},
+		fixOptions(),
+	)
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportAdd, Path: "errors", Name: "errors"},
+	}
+	if len(result.Applied) != 1 ||
+		!reflect.DeepEqual(result.ImportChanges, want) ||
+		!bytes.Contains(result.Bytes, []byte(`"errors"`)) ||
+		!bytes.Contains(result.Bytes, []byte(`"gopkg.in/yaml.v3"`)) {
+		t.Fatalf(
+			"Coordinate() beside an unrelated guessed import = %#v, bytes %q",
+			result,
+			result.Bytes,
+		)
+	}
+}
+
+func TestCoordinateLeavesAGuessedImportCollisionToTypedValidation(t *testing.T) {
+	t.Parallel()
+
+	// Typed analysis recorded no name for go-errors; validation of the
+	// fixed file decides whether errors is bound twice.
+	input := "package sample\n\nimport \"github.com/x/go-errors\"\n\nfunc run() { _ = errors.Wrap; _ = 0 }\n"
+	result := coordinateRequiredImport(
+		t,
+		input,
+		"errors.New(\"x\")",
+		rules.ImportRequirement{Path: "errors", Name: "errors"},
+		typedFixOptions(map[string]string{}),
+	)
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportAdd, Path: "errors", Name: "errors"},
+	}
+	if len(result.Applied) != 1 || !reflect.DeepEqual(result.ImportChanges, want) {
+		t.Fatalf(
+			"Coordinate() typed guessed collision = %#v, bytes %q",
+			result,
+			result.Bytes,
+		)
+	}
+}
