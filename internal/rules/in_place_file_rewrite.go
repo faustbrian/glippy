@@ -1,0 +1,196 @@
+package rules
+
+import (
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/types"
+	"os"
+	"strings"
+)
+
+type inPlaceFileRewriteRule struct{}
+
+// NewInPlaceFileRewriteRule constructs the opt-in rule for truncating
+// rewrites of a file the same package reads.
+func NewInPlaceFileRewriteRule() Rule {
+	return inPlaceFileRewriteRule{}
+}
+
+func (inPlaceFileRewriteRule) Metadata() Metadata {
+	return Metadata{
+		ID: "in-place-file-rewrite",
+		Summary: "detects a truncating rewrite of a file that the same package also reads",
+		Documentation: "os.WriteFile, os.Create and os.OpenFile with os.O_TRUNC truncate the file before writing it. A process that dies, or a disk that fills, between the truncation and the last write leaves a state or configuration file empty or half written, and the next read fails or loads the wrong data. Writing a temporary file in the same directory, syncing it and renaming it over the original replaces the file atomically. The rule reports such a truncating write when the package also reads the same path with os.ReadFile, os.Open or os.OpenFile: the same constant text, or the same variable, constant or struct field.",
+		DefaultSeverity: SeverityWarn,
+		Presets: []Preset{PresetRestriction},
+		MinimumGoVersion: "1.25",
+		Requirement: RequireTypes,
+		NodeInterests: []NodeKind{NodeFile},
+		Categories: []Category{CategoryCorrectness, CategorySafety},
+		KnownLimitations: []string{
+			"A path matches only when both calls pass the same constant text or the same variable, constant or struct field directly; a path built by filepath.Join or passed through another function is not matched.",
+			"Reads and writes through os.Root, io/fs or helpers are not seen; a write through a temp-file-and-rename helper such as renameio is not reported, because it does not call these functions on the original path.",
+			"A rewrite that first renames the original away as a backup is still reported.",
+			"Test files are not checked, because tests rewrite scratch files on purpose.",
+			"No fix is offered, because the temporary file, its permissions and the sync policy are program decisions.",
+		},
+		Examples: []Example{
+			{
+				Title: "Replace the file atomically",
+				Incorrect: "return os.WriteFile(statePath, data, 0o600)",
+				Correct: "temp, err := os.CreateTemp(filepath.Dir(statePath), \".state-*\")\nif err != nil {\n\treturn err\n}\nif _, err := temp.Write(data); err != nil {\n\ttemp.Close()\n\treturn err\n}\nif err := temp.Sync(); err != nil {\n\ttemp.Close()\n\treturn err\n}\nif err := temp.Close(); err != nil {\n\treturn err\n}\nreturn os.Rename(temp.Name(), statePath)",
+			},
+		},
+	}
+}
+
+// filePathKey identifies a path argument: a constant text or the variable,
+// constant or field it names.
+type filePathKey struct {
+	text string
+	object types.Object
+}
+
+func (inPlaceFileRewriteRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+	if ctx == nil || ctx.Info() == nil {
+		return nil, fmt.Errorf("in-place-file-rewrite requires type information")
+	}
+	file, _ := node.(*ast.File)
+	if file == nil {
+		return nil, fmt.Errorf("in-place-file-rewrite requires a file")
+	}
+	if strings.HasSuffix(ctx.File().Path(), "_test.go") {
+		return nil, nil
+	}
+	info := ctx.Info()
+	read := packageReadPaths(ctx)
+	findings := make([]Finding, 0)
+	var failure error
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			call, _ := node.(*ast.CallExpr)
+			if call == nil || failure != nil {
+				return failure == nil
+			}
+			name, truncating := truncatingFileWrite(info, call)
+			if !truncating {
+				return true
+			}
+			key, known := pathKey(info, call.Args[0])
+			if !known || !read[key] {
+				return true
+			}
+			range_, err := ctx.Range(call)
+			if err != nil {
+				failure = err
+				return false
+			}
+			findings = append(
+				findings,
+				Finding{
+					MessageKey: "in-place-file-rewrite",
+					Message: fmt.Sprintf(
+						"%s truncates %s, which this package also reads, so a crash during the write leaves it empty or half written",
+						name,
+						types.ExprString(call.Args[0]),
+					),
+					Range: range_,
+					Help: "write a temporary file in the same directory, sync it and rename it over the original",
+				},
+			)
+			return true
+		},
+	)
+	if failure != nil {
+		return nil, failure
+	}
+	return findings, nil
+}
+
+// packageReadPaths returns the paths the package reads with os.ReadFile,
+// os.Open or os.OpenFile.
+func packageReadPaths(ctx *TypesContext) map[filePathKey]bool {
+	build := func() any {
+		files := []*ast.File{ctx.Syntax()}
+		if syntax := ctx.PackageSyntax(); syntax != nil && syntax.Len() > 0 {
+			files = make([]*ast.File, 0, syntax.Len())
+			for index := range syntax.Len() {
+				files = append(files, syntax.At(index))
+			}
+		}
+		info := ctx.Info()
+		read := make(map[filePathKey]bool)
+		for _, file := range files {
+			ast.Inspect(
+				file,
+				func(node ast.Node) bool {
+					call, _ := node.(*ast.CallExpr)
+					if call == nil || len(call.Args) == 0 {
+						return true
+					}
+					object := restrictionCallObject(info, call)
+					if !exactPackageFunction(object, "os", "ReadFile") &&
+						!exactPackageFunction(object, "os", "Open") &&
+						!exactPackageFunction(object, "os", "OpenFile") {
+						return true
+					}
+					if key, known := pathKey(info, call.Args[0]); known {
+						read[key] = true
+					}
+					return true
+				},
+			)
+		}
+		return read
+	}
+	if syntax := ctx.PackageSyntax(); syntax != nil {
+		return syntax.memoized("in-place-file-rewrite-reads", build).(map[filePathKey]bool)
+	}
+	return ctx.memoized("in-place-file-rewrite-reads", build).(map[filePathKey]bool)
+}
+
+// truncatingFileWrite returns the name of call when it truncates the file
+// at its first argument: os.WriteFile, os.Create, or os.OpenFile with a
+// constant flag that includes os.O_TRUNC.
+func truncatingFileWrite(info *types.Info, call *ast.CallExpr) (string, bool) {
+	object := restrictionCallObject(info, call)
+	switch {
+	case exactPackageFunction(object, "os", "WriteFile"):
+		return "os.WriteFile", true
+	case exactPackageFunction(object, "os", "Create"):
+		return "os.Create", true
+	case exactPackageFunction(object, "os", "OpenFile") && len(call.Args) == 3:
+		value := info.Types[call.Args[1]].Value
+		if value == nil || value.Kind() != constant.Int {
+			return "", false
+		}
+		flag, exact := constant.Int64Val(value)
+		return "os.OpenFile", exact && flag & int64(os.O_TRUNC) != 0
+	}
+	return "", false
+}
+
+// pathKey identifies path when it is a constant text or names a variable,
+// constant or struct field directly.
+func pathKey(info *types.Info, path ast.Expr) (filePathKey, bool) {
+	path = ast.Unparen(path)
+	if value := info.Types[path].Value; value != nil && value.Kind() == constant.String {
+		return filePathKey{text: constant.StringVal(value)}, true
+	}
+	var identifier *ast.Ident
+	switch path := path.(type) {
+	case *ast.Ident:
+		identifier = path
+	case *ast.SelectorExpr:
+		identifier = path.Sel
+	default:
+		return filePathKey{}, false
+	}
+	switch object := info.Uses[identifier].(type) {
+	case *types.Var:
+		return filePathKey{object: object}, true
+	}
+	return filePathKey{}, false
+}

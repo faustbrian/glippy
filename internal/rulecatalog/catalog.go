@@ -239,6 +239,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewSharedAppendBaseRule(),
 		rules.NewCopyIntoEmptySliceRule(),
 		rules.NewLostMapValueUpdateRule(),
+		rules.NewUncheckedFileCloseRule(),
+		rules.NewInPlaceFileRewriteRule(),
 		rules.NewJSONNumberPrecisionLossRule(),
 		rules.NewPromotedJSONMarshalerRule(),
 		rules.NewIneffectiveArrayOmitemptyRule(),
