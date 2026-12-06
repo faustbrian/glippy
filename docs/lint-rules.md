@@ -9697,10 +9697,12 @@ None.
 - A time.LoadLocation call in a package-level variable initializer runs at startup and counts as
   reached; a call inside a function counts when the innermost function or closure around it is
   reached; a function value such as loader := time.LoadLocation counts only when time.LoadLocation
-  itself is reached through a dynamic call. A call reached only through reflection or go:linkname is
-  not seen.
+  itself is reached through a call other than a direct time.LoadLocation call, such as a dynamic
+  call or a call of the local alias. A call reached only through reflection or go:linkname is not
+  seen.
 - A call whose name is not a constant is reported even when the name is always UTC or Local at run
-  time.
+  time, and so is a call through a function value, such as load("UTC") after load :=
+  time.LoadLocation.
 - Only time.LoadLocation is checked: time.Local, which the runtime loads from the TZ environment
   variable and /etc/localtime, falls back to UTC silently and is out of scope.
 - As in rapid type analysis generally, a function value that is created but never called counts as

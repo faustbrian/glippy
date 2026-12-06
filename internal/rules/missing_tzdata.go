@@ -36,8 +36,8 @@ func (missingTZDataRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"A -tags timetzdata passed only to go build cannot be seen; list the tag in the analysis targets so the load includes it, or import time/tzdata in the main package.",
 			"An image that ships a zoneinfo database, such as distroless or an Alpine image with the tzdata package, or one that sets ZONEINFO, does not need the embedded copy; the rule cannot see the image, which is why it is opt-in.",
-			"A time.LoadLocation call in a package-level variable initializer runs at startup and counts as reached; a call inside a function counts when the innermost function or closure around it is reached; a function value such as loader := time.LoadLocation counts only when time.LoadLocation itself is reached through a dynamic call. A call reached only through reflection or go:linkname is not seen.",
-			"A call whose name is not a constant is reported even when the name is always UTC or Local at run time.",
+			"A time.LoadLocation call in a package-level variable initializer runs at startup and counts as reached; a call inside a function counts when the innermost function or closure around it is reached; a function value such as loader := time.LoadLocation counts only when time.LoadLocation itself is reached through a call other than a direct time.LoadLocation call, such as a dynamic call or a call of the local alias. A call reached only through reflection or go:linkname is not seen.",
+			"A call whose name is not a constant is reported even when the name is always UTC or Local at run time, and so is a call through a function value, such as load(\"UTC\") after load := time.LoadLocation.",
 			"Only time.LoadLocation is checked: time.Local, which the runtime loads from the TZ environment variable and /etc/localtime, falls back to UTC silently and is out of scope.",
 			"As in rapid type analysis generally, a function value that is created but never called counts as reached when the program makes any dynamic call with the same signature, or when the program imports reflect.Value.Call, as any program using fmt does.",
 			"The whole program, including the standard library, is loaded from source, and each main package whose imports have a candidate call inside a function is converted to SSA on its own, which costs seconds per program on a large application.",
@@ -172,18 +172,25 @@ func analyzeTZDataPrograms(views []PackageDependency) (map[string]string, error)
 			continue
 		}
 		var candidates []tzdataCandidate
+		directSites := make(map[token.Pos]bool)
 		for _, package_ := range closure {
 			if dependency, found := byTypes[package_]; found {
 				candidates = append(
 					candidates,
-					loadLocationCandidates(dependency)...,
+					loadLocationCandidates(dependency, directSites)...,
 				)
 			}
 		}
 		if len(candidates) == 0 {
 			continue
 		}
-		reached, found := firstReachedCandidate(fileSet, byTypes, view, candidates)
+		reached, found := firstReachedCandidate(
+			fileSet,
+			byTypes,
+			view,
+			candidates,
+			directSites,
+		)
 		if !found {
 			continue
 		}
@@ -215,8 +222,13 @@ func importClosure(root *types.Package) []*types.Package {
 
 // loadLocationCandidates returns the uses of time.LoadLocation in a package,
 // except calls with a constant UTC, Local or empty name, which need no
-// database.
-func loadLocationCandidates(view PackageDependency) []tzdataCandidate {
+// database. It adds the positions SSA gives every direct call of
+// time.LoadLocation, exempt or not, to directSites: the Lparen of the call,
+// and the go or defer keyword of a statement that makes it.
+func loadLocationCandidates(
+	view PackageDependency,
+	directSites map[token.Pos]bool,
+) []tzdataCandidate {
 	info := view.Info()
 	var candidates []tzdataCandidate
 	for _, file := range viewSyntax(view) {
@@ -234,6 +246,13 @@ func loadLocationCandidates(view PackageDependency) []tzdataCandidate {
 						return true
 					}
 					callees[identifier] = true
+					directSites[typed.Lparen] = true
+					switch statement := stack[len(stack) - 1].(type) {
+					case *ast.GoStmt:
+						directSites[statement.Go] = true
+					case *ast.DeferStmt:
+						directSites[statement.Defer] = true
+					}
 					value := info.Types[typed.Args[0]].Value
 					if value != nil &&
 						value.Kind() == constant.String &&
@@ -296,12 +315,15 @@ func isLoadLocation(object types.Object) bool {
 // startup. A call inside a function is reached when rapid type analysis
 // from the package's init and main functions reaches the innermost
 // function around it. A function value is reached when the analysis
-// reaches time.LoadLocation through a dynamic call or reflection.
+// reaches time.LoadLocation through any call that is not one of the direct
+// calls in directSites: a dynamic call, reflection, or a call through a
+// local alias that SSA has turned into a static call.
 func firstReachedCandidate(
 	fileSet *token.FileSet,
 	byTypes map[*types.Package]PackageDependency,
 	view PackageDependency,
 	candidates []tzdataCandidate,
+	directSites map[token.Pos]bool,
 ) (tzdataCandidate, bool) {
 	for _, candidate := range candidates {
 		if candidate.call && candidate.enclosing == nil {
@@ -323,7 +345,7 @@ func firstReachedCandidate(
 	}
 	analysis := rta.Analyze(roots, true)
 	reachedSyntax := make(map[ast.Node]bool, len(analysis.Reachable))
-	dynamicallyCalled := false
+	calledAsValue := false
 	for function := range analysis.Reachable {
 		if syntax := function.Syntax(); syntax != nil {
 			reachedSyntax[syntax] = true
@@ -333,17 +355,18 @@ func firstReachedCandidate(
 			function.Name() != "LoadLocation" {
 			continue
 		}
-		// A direct call is judged at its own call site; a function value
-		// matters only when a dynamic call, or reflection, can reach it.
+		// A direct call is judged at its own call site. Any other call
+		// reaches a function value: SSA lifts load := time.LoadLocation, so
+		// load(name) becomes a static call at a site that is not direct.
 		for _, edge := range analysis.CallGraph.Nodes[function].In {
-			if edge.Site == nil || edge.Site.Common().StaticCallee() == nil {
-				dynamicallyCalled = true
+			if edge.Site == nil || !directSites[edge.Site.Pos()] {
+				calledAsValue = true
 			}
 		}
 	}
 	for _, candidate := range candidates {
 		if candidate.call && reachedSyntax[candidate.enclosing] ||
-			!candidate.call && dynamicallyCalled {
+			!candidate.call && calledAsValue {
 			return candidate, true
 		}
 	}

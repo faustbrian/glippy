@@ -157,6 +157,41 @@ func main() {
 
 func main() {}
 `,
+		"cmd/alias/main.go": `package main
+
+import "time"
+
+func main() { //@ diag local alias
+	load := time.LoadLocation
+	_, _ = load("Europe/Helsinki")
+}
+`,
+		"cmd/aliasvar/main.go": `package main
+
+import "time"
+
+func main() { //@ diag local var alias
+	var load = time.LoadLocation
+	_, _ = load("Europe/Riga")
+}
+`,
+		"cmd/deferred/main.go": `package main
+
+import (
+	"time"
+
+	"example.com/annotated/lib"
+	"example.com/annotated/values"
+)
+
+// The direct calls below are exempt; values.Load is never called, so no
+// call reaches time.LoadLocation as a value.
+func main() {
+	_, _ = lib.Fixed(), values.Load
+	defer time.LoadLocation("UTC")
+	go time.LoadLocation("Local")
+}
+`,
 		"cmd/nomain/nomain.go": `package main
 
 import "example.com/annotated/zones"

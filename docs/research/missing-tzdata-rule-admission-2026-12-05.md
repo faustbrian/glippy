@@ -35,8 +35,13 @@ program can load the zones it asks for.
   `main` functions reaches the innermost function or closure around it,
   the analysis `unreachable-from-main` and `golang.org/x/tools/cmd/deadcode`
   use. A function value, such as `var load = time.LoadLocation`, counts
-  only when the analysis reaches `time.LoadLocation` through a dynamic call
-  or reflection, because a direct call is judged at its own site.
+  only when the analysis reaches `time.LoadLocation` through a call that is
+  not a direct `time.LoadLocation` call, because a direct call is judged at
+  its own site. The rule records the SSA position of every direct call,
+  exempt or not, and any other call into `time.LoadLocation` reaches the
+  function values: a dynamic call, reflection, or a call of a local alias
+  such as `load := time.LoadLocation`, which SSA lifts into a static call.
+  A call through an alias is therefore reported even with the name `UTC`.
 
 Each main package is converted to SSA on its own, from the package and its
 imports. Rapid type analysis treats every function whose address is taken
@@ -51,12 +56,13 @@ Not reported: programs importing `time/tzdata` directly or transitively,
 programs loaded with the `timetzdata` build tag, programs whose only uses
 load `UTC`, `Local` or the empty name, calls in functions or closures the
 program never reaches even when the function around the closure is
-reached, a `time.LoadLocation` function value that no dynamic call or
-reflection reaches, a closure created in an initializer but never called
+reached, a `time.LoadLocation` function value that no call other than a
+direct one reaches, exempt direct calls made by `go` or `defer`, a closure created in an initializer but never called
 when nothing calls that signature dynamically, test files and test
 packages, and packages named `main` without a `main` function. The fixtures in
 `internal/rulecatalog/missing_tzdata_test.go` pin each case, including a
-`time.LoadLocation` function value that is reached.
+`time.LoadLocation` function value that is reached and local aliases of
+`time.LoadLocation` that `main` calls.
 
 ## False-Positive Boundary
 
