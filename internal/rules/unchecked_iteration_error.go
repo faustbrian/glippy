@@ -6,10 +6,10 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
-	"strings"
 
 	"golang.org/x/tools/go/cfg"
-	"golang.org/x/tools/go/types/typeutil"
+
+	"github.com/faustbrian/glippy/internal/sqlscan"
 )
 
 type iterationErrorSpec struct {
@@ -34,6 +34,7 @@ type iterationErrorSpec struct {
 type iterationErrorCandidate struct {
 	call *ast.CallExpr
 	receiver types.Object
+	head *cfg.Block
 	done *cfg.Block
 	breaks bool
 }
@@ -120,6 +121,7 @@ func iterationErrorCandidates(
 			iterationErrorCandidate{
 				call: call,
 				receiver: receiver,
+				head: block,
 				done: done,
 				breaks: loopBreaksWithoutClose(info, body, loop, receiver),
 			},
@@ -158,7 +160,7 @@ func iterationErrorPathReturnsUnchecked(
 	info := ctx.Info()
 	closeFirst := spec.requireCloseBeforeError &&
 		candidate.breaks &&
-		returningQueryResult(info, ctx.Body(), candidate.receiver, candidate.call.Pos())
+		returningQueryResult(info, ctx.Graph(), candidate.head, candidate.receiver)
 	work := []iterationErrorPathState{{block: candidate.done}}
 	seen := make(map[iterationErrorPathState]bool)
 	for len(work) > 0 {
@@ -232,12 +234,10 @@ func iterationReceiverHandedOff(
 						directObject(info, result) == receiver
 				}
 			case *ast.CallExpr:
-				if formattingCall(info, current) {
-					return true
-				}
-				for _, argument := range current.Args {
+				for index, argument := range current.Args {
 					handedOff = handedOff ||
-						directObject(info, argument) == receiver
+						directObject(info, argument) == receiver &&
+							!FormattingBorrow(info, current, index)
 				}
 			}
 			return !handedOff
@@ -245,15 +245,6 @@ func iterationReceiverHandedOff(
 	)
 	return handedOff
 }
-
-// formattingCall reports whether call is a function or method of fmt, log
-// or log/slog, which only format their arguments and never take ownership.
-func formattingCall(info *types.Info, call *ast.CallExpr) bool {
-	callee := typeutil.Callee(info, call)
-	return callee != nil && callee.Pkg() != nil && formattingPackages[callee.Pkg().Path()]
-}
-
-var formattingPackages = map[string]bool{"fmt": true, "log": true, "log/slog": true}
 
 // nodeClosesIterationObject reports whether node calls Close directly on
 // the receiver. A deferred Close runs only at return, after any error
@@ -277,65 +268,136 @@ func nodeClosesIterationObject(info *types.Info, node ast.Node, receiver types.O
 	return closed
 }
 
-// returningQueryResult reports whether the last acquisition of object in
-// source order before the loop at position is a call whose query argument
-// is a constant containing a RETURNING clause. Source order stands in for
-// reaching definitions; DEVELOP-6648 tracks the difference.
+// returningQueryResult reports whether any acquisition of object that
+// reaches the loop head on the control-flow graph is a call whose constant
+// query has a RETURNING clause.
 func returningQueryResult(
 	info *types.Info,
-	body *ast.BlockStmt,
+	graph *cfg.CFG,
+	head *cfg.Block,
 	object types.Object,
-	position token.Pos,
 ) bool {
-	var reaching *ast.CallExpr
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			statement, _ := node.(ast.Stmt)
-			acquisition, found := localCallAcquisitionAtStatement(statement)
-			if found &&
-				acquisition.identifiers[0] != nil &&
-				info.ObjectOf(acquisition.identifiers[0]) == object &&
-				acquisition.call.Pos() < position &&
-				(reaching == nil || reaching.Pos() < acquisition.call.Pos()) {
-				reaching = acquisition.call
-			}
-			return true
+	return slices.ContainsFunc(
+		reachingAcquisitions(info, graph, head, object),
+		func(call *ast.CallExpr) bool {
+			return callQueryHasReturning(info, call)
 		},
 	)
-	return reaching != nil && callQueryHasReturning(info, reaching)
 }
 
-// callQueryHasReturning reports whether the query argument of call, the
-// string parameter directly before a final variadic parameter, is a
-// constant whose words include RETURNING. The word match does not skip
-// comments or string literals; DEVELOP-6646 moves it onto internal/sqlscan.
+// reachingAcquisitions returns the calls whose results are assigned to
+// object by the assignments that reach head: walking each path backward
+// from head, the last node that assigns object ends that path, and it
+// contributes its call when it assigns object from a single call. An
+// assignment nested in a function literal is not followed.
+func reachingAcquisitions(
+	info *types.Info,
+	graph *cfg.CFG,
+	head *cfg.Block,
+	object types.Object,
+) []*ast.CallExpr {
+	predecessors := make(map[*cfg.Block][]*cfg.Block)
+	for _, block := range graph.Blocks {
+		for _, successor := range block.Succs {
+			predecessors[successor] = append(predecessors[successor], block)
+		}
+	}
+	calls := make([]*ast.CallExpr, 0)
+	seen := make(map[*cfg.Block]bool)
+	work := slices.Clone(predecessors[head])
+	for len(work) > 0 {
+		block := work[len(work) - 1]
+		work = work[:len(work) - 1]
+		if seen[block] || !block.Live {
+			continue
+		}
+		seen[block] = true
+		assigned := false
+		for index := len(block.Nodes) - 1; index >= 0 && !assigned; index-- {
+			node := block.Nodes[index]
+			if !nodeAssignsObject(info, node, object) {
+				continue
+			}
+			assigned = true
+			acquisition, found := localCallAcquisitionAtNode(node)
+			if found &&
+				acquisition.identifiers[0] != nil &&
+				info.ObjectOf(acquisition.identifiers[0]) == object {
+				calls = append(calls, acquisition.call)
+			}
+		}
+		if !assigned {
+			work = append(work, predecessors[block]...)
+		}
+	}
+	return calls
+}
+
+// nodeAssignsObject reports whether node is an assignment or variable
+// specification whose left side names object directly.
+func nodeAssignsObject(info *types.Info, node ast.Node, object types.Object) bool {
+	switch node := node.(type) {
+	case *ast.AssignStmt:
+		return slices.ContainsFunc(
+			node.Lhs,
+			func(expression ast.Expr) bool {
+				identifier, _ := ast.Unparen(expression).(*ast.Ident)
+				return identifier != nil && info.ObjectOf(identifier) == object
+			},
+		)
+	case *ast.ValueSpec:
+		return slices.ContainsFunc(
+			node.Names,
+			func(identifier *ast.Ident) bool {
+				return info.ObjectOf(identifier) == object
+			},
+		)
+	}
+	return false
+}
+
+// callQueryHasReturning reports whether the constant query of call has a
+// RETURNING clause at any query level, read from the scanned statement so
+// comments, string literals and dollar-quoted bodies never match. The query
+// is the argument of a recognized database call, or otherwise the
+// string-typed parameter directly before a final variadic parameter, as in a local
+// query(ctx, sql, args...) helper.
 func callQueryHasReturning(info *types.Info, call *ast.CallExpr) bool {
+	text, ok := callQueryText(info, call)
+	if !ok {
+		return false
+	}
+	returning := false
+	for _, statement := range sqlscan.Scan(text).Statements {
+		statement.Query.Walk(
+			func(query *sqlscan.Query) {
+				returning = returning ||
+					query.Clause(sqlscan.ClauseReturning) != nil
+			},
+		)
+	}
+	return returning
+}
+
+// callQueryText returns the constant query text of a recognized database
+// call, or of a call whose string-typed parameter directly precedes a
+// final variadic parameter.
+func callQueryText(info *types.Info, call *ast.CallExpr) (string, bool) {
+	if source, ok := callQuerySource(info, call); ok {
+		return source.Text, true
+	}
 	signature, _ := types.Unalias(info.TypeOf(call.Fun)).(*types.Signature)
 	if signature == nil ||
 		!signature.Variadic() ||
 		signature.Params().Len() < 2 ||
 		len(call.Args) < signature.Params().Len() - 1 {
-		return false
+		return "", false
 	}
 	query := signature.Params().Len() - 2
-	text, constant := constantStringValue(info, call.Args[query])
-	if !constant ||
-		!types.Identical(signature.Params().At(query).Type(), types.Typ[types.String]) {
-		return false
+	if !stringType(signature.Params().At(query).Type()) {
+		return "", false
 	}
-	for _, word := range
-		strings.FieldsFunc(
-			strings.ToLower(text),
-			func(character rune) bool {
-				return character != '_' && (character < 'a' || character > 'z')
-			},
-		) {
-		if word == "returning" {
-			return true
-		}
-	}
-	return false
+	return constantStringValue(info, call.Args[query])
 }
 
 // loopBreaksWithoutClose reports whether body contains a break that leaves

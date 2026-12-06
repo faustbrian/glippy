@@ -150,14 +150,26 @@ func wrapperQueryArgument(info *types.Info, call *ast.CallExpr) (int, string, bo
 		return 0, "", false
 	}
 	function := selection.Obj().(*types.Func)
-	if function.Pkg() != nil && nonPostgresQueryPackages[function.Pkg().Path()] {
+	index, ok := wrapperQueryIndex(function)
+	if !ok {
 		return 0, "", false
+	}
+	return index, wrapperName(function), true
+}
+
+// wrapperQueryIndex returns the index of the SQL parameter of a method
+// shaped like a pgx or database/sql query method, as wrapperQueryArgument
+// describes.
+func wrapperQueryIndex(function *types.Func) (int, bool) {
+	if function.Pkg() != nil && nonPostgresQueryPackages[function.Pkg().Path()] {
+		return 0, false
 	}
 	signature := function.Signature()
 	parameters := signature.Params()
-	if !signature.Variadic() ||
+	if signature.Recv() == nil ||
+		!signature.Variadic() ||
 		!emptyInterfaceSlice(parameters.At(parameters.Len() - 1).Type()) {
-		return 0, "", false
+		return 0, false
 	}
 	index := -1
 	switch name := function.Name(); {
@@ -169,9 +181,9 @@ func wrapperQueryArgument(info *types.Info, call *ast.CallExpr) (int, string, bo
 		index = 0
 	}
 	if index < 0 || !stringType(parameters.At(index).Type()) {
-		return 0, "", false
+		return 0, false
 	}
-	return index, wrapperName(function), true
+	return index, true
 }
 
 // nonPostgresQueryPackages declare query methods shaped like pgx's for
