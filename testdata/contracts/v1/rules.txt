@@ -185,6 +185,7 @@ messaging/outbox-only	default=warn	presets=policy	tier=types	fixes=none
 mismatched-bit-width	default=warn	presets=suspicious	tier=types	fixes=none
 missing-enum-map-key	default=warn	presets=restriction	tier=types	fixes=none
 missing-enum-switch-case	default=warn	presets=restriction	tier=types	fixes=none
+missing-root-cas	default=warn	presets=restriction	tier=types	fixes=none
 missing-sum-type-case	default=warn	presets=restriction	tier=types	fixes=none
 missing-tzdata	default=warn	presets=restriction	tier=types	fixes=none
 mixed-atomic-access	default=warn	presets=suspicious	tier=types	fixes=none
