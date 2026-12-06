@@ -7,6 +7,15 @@
 // transaction isolation or cleanup through arbitrary wrappers. The analyzer owns
 // no transaction and runs no target code. Returned descriptors and exported Rule
 // metadata must not be mutated concurrently with execution.
+//
+// Glippy diverges from go-analysis v1.4.0 here: a deferred function literal
+// that takes no arguments establishes ownership when a top-level statement of
+// its body evaluates the rollback call on the transaction unconditionally
+// before any return, goto, or panic. The call may be a bare statement, an
+// assignment's value, an if statement's init or condition, a call argument,
+// or the left operand of && or ||. A rollback only under if, switch, select,
+// a loop, a nested function literal, or the right operand of && or || does
+// not count.
 package transactionrollback
 
 import (
@@ -242,18 +251,153 @@ func isRollbackDefer(
 	if !ok {
 		return false
 	}
-	selector, ok := deferred.Call.Fun.(*ast.SelectorExpr)
+	if isRollbackCall(pass, deferred.Call, transactionObject, transaction) {
+		return true
+	}
+	literal, ok := unparen(deferred.Call.Fun).(*ast.FuncLit)
+	if !ok || len(deferred.Call.Args) != 0 {
+		return false
+	}
+	return closureRollsBack(pass, literal.Body, transactionObject, transaction)
+}
+
+// closureRollsBack reports whether a deferred function literal calls the
+// rollback method on every path: a top-level statement must evaluate the call
+// unconditionally before any statement that can leave the literal.
+func closureRollsBack(
+	pass *analysis.Pass,
+	body *ast.BlockStmt,
+	transactionObject types.Object,
+	transaction Transaction,
+) bool {
+	for _, statement := range body.List {
+		if statementRollsBack(pass, statement, transactionObject, transaction) {
+			return true
+		}
+		if canLeave(statement) {
+			return false
+		}
+	}
+	return false
+}
+
+// statementRollsBack reports whether executing statement always evaluates the
+// rollback call, counting only parts that run before any branch is chosen.
+func statementRollsBack(
+	pass *analysis.Pass,
+	statement ast.Stmt,
+	transactionObject types.Object,
+	transaction Transaction,
+) bool {
+	rollsBack := func(expression ast.Expr) bool {
+		return expressionRollsBack(pass, expression, transactionObject, transaction)
+	}
+	switch statement := statement.(type) {
+	case *ast.ExprStmt:
+		return rollsBack(statement.X)
+	case *ast.AssignStmt:
+		for _, value := range statement.Rhs {
+			if rollsBack(value) {
+				return true
+			}
+		}
+		return false
+	case *ast.IfStmt:
+		if statement.Init != nil &&
+			statementRollsBack(pass, statement.Init, transactionObject, transaction) {
+			return true
+		}
+		return rollsBack(statement.Cond)
+	default:
+		return false
+	}
+}
+
+// expressionRollsBack reports whether evaluating expression always evaluates
+// the rollback call. Call arguments always run; the right operand of && and ||
+// does not, and nested function literals are not called here.
+func expressionRollsBack(
+	pass *analysis.Pass,
+	expression ast.Expr,
+	transactionObject types.Object,
+	transaction Transaction,
+) bool {
+	rollsBack := func(expression ast.Expr) bool {
+		return expressionRollsBack(pass, expression, transactionObject, transaction)
+	}
+	switch expression := unparen(expression).(type) {
+	case *ast.CallExpr:
+		if isRollbackCall(pass, expression, transactionObject, transaction) {
+			return true
+		}
+		for _, argument := range expression.Args {
+			if rollsBack(argument) {
+				return true
+			}
+		}
+		return false
+	case *ast.UnaryExpr:
+		return rollsBack(expression.X)
+	case *ast.BinaryExpr:
+		if rollsBack(expression.X) {
+			return true
+		}
+		if expression.Op == token.LAND || expression.Op == token.LOR {
+			return false
+		}
+		return rollsBack(expression.Y)
+	default:
+		return false
+	}
+}
+
+func isRollbackCall(
+	pass *analysis.Pass,
+	call *ast.CallExpr,
+	transactionObject types.Object,
+	transaction Transaction,
+) bool {
+	selector, ok := unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return false
 	}
 	if selector.Sel.Name != transaction.RollbackMethod {
 		return false
 	}
-	receiver, ok := selector.X.(*ast.Ident)
+	receiver, ok := unparen(selector.X).(*ast.Ident)
 	if !ok {
 		return false
 	}
 	return pass.TypesInfo.Uses[receiver] == transactionObject
+}
+
+// canLeave reports whether statement may stop the literal before the next
+// top-level statement runs: a return, a goto, or a call to panic outside any
+// nested function literal.
+func canLeave(statement ast.Stmt) bool {
+	leaves := false
+	ast.Inspect(
+		statement,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ReturnStmt:
+				leaves = true
+			case *ast.BranchStmt:
+				if node.Tok == token.GOTO {
+					leaves = true
+				}
+			case *ast.CallExpr:
+				if identifier, ok := unparen(node.Fun).(*ast.Ident);
+					ok && identifier.Name == "panic" {
+					leaves = true
+				}
+			}
+			return !leaves
+		},
+	)
+	return leaves
 }
 
 func isTerminatingErrorGuard(

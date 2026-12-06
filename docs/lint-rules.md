@@ -11158,8 +11158,10 @@ performing work.
 
 After a call to a constructor listed in transactions, the zero-based result must have its
 rollback-method deferred immediately, either right after the call or after one err != nil (or nil !=
-err) guard whose last statement is return, break, continue, or goto. Returning the transaction at
-once transfers ownership to the caller.
+err) guard whose last statement is return, break, continue, or goto. A deferred function literal
+with no arguments counts when one of its top-level statements calls rollback-method on the
+transaction unconditionally before any return, goto, or panic, as in defer func() { _ =
+tx.Rollback(ctx) }(). Returning the transaction at once transfers ownership to the caller.
 
 golangci-lint sqlclosecheck remains authoritative for database/sql rows, statements, and named
 statements; Glippy's pgx-rows-not-closed covers pgx query results. Glippy's
@@ -11190,8 +11192,9 @@ None.
 
 ### Known limitations
 
-- The contract is structural: conditional defers, helper defers, work before the defer, and rollback
-  inside a deferred function literal are reported.
+- The contract is structural: conditional defers, helper defers, work before the defer, and a
+  deferred function literal that rolls back only on some paths, such as under if, switch, a loop, or
+  after an early return, are reported.
 - It does not prove that the rollback runs or succeeds.
 - Only assignment statements directly inside a {} block are checked; calls in case bodies, init
   statements, var declarations, bare calls, field or index targets, function values, and an
