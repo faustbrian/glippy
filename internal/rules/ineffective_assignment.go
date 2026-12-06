@@ -55,6 +55,7 @@ func (ineffectiveAssignmentRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 	findings := make([]Finding, 0)
 	var runErr error
 	inspectOwnedFunction(
+		ctx.Function(),
 		ctx.Syntax(),
 		func(node ast.Node) {
 			if runErr != nil {

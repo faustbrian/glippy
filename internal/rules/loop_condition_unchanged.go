@@ -30,7 +30,6 @@ func (loopConditionUnchangedRule) Metadata() Metadata {
 			"Only a for loop with an init assigning one variable, a binary condition whose left operand is that variable, and an increment or decrement as its post statement is checked, as in Staticcheck.",
 			"The variable must keep its initial value everywhere the condition reads it, which SSA proves; a variable whose address is taken or that a closure captures is not reported.",
 			"Only the tested variable is proven unchanged; the other side of the condition may change, as in Staticcheck.",
-			"Loops in the body of a range-over-func loop are not checked, because the body becomes a synthetic function that SSA rules do not visit; see DEVELOP-6552.",
 		},
 		Examples: []Example{
 			{
@@ -51,6 +50,7 @@ func (loopConditionUnchangedRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 	findings := make([]Finding, 0)
 	var failure error
 	inspectOwnedFunction(
+		ctx.Function(),
 		ctx.Syntax(),
 		func(node ast.Node) {
 			loop, ok := node.(*ast.ForStmt)

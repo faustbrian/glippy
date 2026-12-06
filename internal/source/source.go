@@ -248,6 +248,51 @@ func CaptureParsedBytes(path string, input []byte) (*File, error) {
 	}, nil
 }
 
+// LoadModuleFile retains a go.mod file, which has no Go syntax, for
+// diagnostics and suppressions. comments lists the physical ranges of its //
+// comments in ascending order, as a go.mod parser found them; the Glippy
+// suppression directives among them are kept. The file can be analyzed but
+// never formatted.
+func LoadModuleFile(path string, input []byte, comments []Range) (*File, error) {
+	if err := ValidateSize(int64(len(input))); err != nil {
+		return nil, err
+	}
+	physical := bytes.Clone(input)
+	directives := make([]Directive, 0)
+	previousEnd := 0
+	for _, comment := range comments {
+		if comment.Start < previousEnd ||
+			comment.End < comment.Start ||
+			comment.End > len(physical) ||
+			!bytes.HasPrefix(physical[comment.Start:comment.End], []byte("//")) {
+			return nil, fmt.Errorf(
+				"go.mod comment range %d:%d is not an ordered // comment",
+				comment.Start,
+				comment.End,
+			)
+		}
+		previousEnd = comment.End
+		raw := string(physical[comment.Start:comment.End])
+		kind, found := directiveKind(raw)
+		if found &&
+			(kind == DirectiveGlippySuppression ||
+				kind == DirectiveLegacyGoxSuppression) {
+			directives = append(
+				directives,
+				Directive{Kind: kind, Range: comment, Raw: raw},
+			)
+		}
+	}
+	return &File{
+		path: filepath.Clean(path),
+		bytes: physical,
+		digest: sha256.Sum256(physical),
+		directives: directives,
+		metadata: inspectMetadata(physical, nil),
+		lineStarts: physicalLineStarts(physical),
+	}, nil
+}
+
 // Path returns the normalized physical source identity supplied to Load.
 func (f *File) Path() string {
 	return f.path
