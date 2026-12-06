@@ -1,6 +1,7 @@
 package fix
 
 import (
+	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -73,6 +74,10 @@ func TestParseStandardLibraryNames(t *testing.T) {
 			" strings",
 			"strings ",
 			"strings strings extra",
+			"strings strings\r\nfmt fmt",
+			"strings\r strings",
+			"strings 1strings",
+			"/strings strings",
 			"strings strings\nstrings strings",
 		} {
 		if _, err := parseStandardLibraryNames(list); err == nil {
@@ -93,4 +98,37 @@ func TestMustParseStandardLibraryNamesPanicsOnAMalformedTable(t *testing.T) {
 	}()
 	mustParseStandardLibraryNames("strings")
 	t.Fatal("mustParseStandardLibraryNames() returned")
+}
+
+// TestStandardLibraryNamesMatchTheHostToolchain fails when the generated
+// table is stale for the toolchain running the tests: regenerate it with go
+// generate ./internal/fix.
+func TestStandardLibraryNamesMatchTheHostToolchain(t *testing.T) {
+	t.Parallel()
+
+	goCommand, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("go command unavailable")
+	}
+	output, err := exec.
+		Command(goCommand, "list", "-e", "-f", "{{.ImportPath}} {{.Name}}", "std").
+		Output()
+	if err != nil {
+		t.Fatalf("go list std: %v", err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+		path, name, _ := strings.Cut(line, " ")
+		if strings.HasPrefix(path, "vendor/") {
+			continue
+		}
+		if got, found := standardLibraryNames[path]; !found || got != name {
+			t.Errorf(
+				"standardLibraryNames[%q] = %q, %v, want %q",
+				path,
+				got,
+				found,
+				name,
+			)
+		}
+	}
 }

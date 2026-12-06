@@ -3,6 +3,7 @@ package fix_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -1402,6 +1403,39 @@ func typedFixOptions(names map[string]string) fixengine.Options {
 	return options
 }
 
+// coordinateRejection asserts that, without type information, removing use
+// rejects the fix because an import whose name is assumed may now be unused.
+func coordinateRejection(t *testing.T, input string, use string, path string) {
+	t.Helper()
+	file := loadSource(t, input)
+	result, err := fixengine.Coordinate(
+		file,
+		[]fixengine.Selection{
+			selection(
+				file,
+				"remove-use",
+				"rewrite",
+				rules.FixSafe,
+				edit(input, use, "4"),
+			),
+		},
+		fixOptions(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Applied) != 0 ||
+		len(result.Rejected) != 1 ||
+		result.Rejected[0].Reason != fixengine.RejectionValidation ||
+		!strings.Contains(
+			result.Rejected[0].Message,
+			fmt.Sprintf("cannot prove whether import %q is still used", path),
+		) ||
+		string(result.Bytes) != input {
+		t.Fatalf("Coordinate() result = %#v", result)
+	}
+}
+
 // coordinateRemoval applies one fix that replaces use with "4" and returns
 // the import changes and the fixed bytes.
 func coordinateRemoval(
@@ -1439,7 +1473,7 @@ func TestCoordinatePrunesImportsWithRecordedPackageNames(t *testing.T) {
 
 	// math/rand/v2 is in the standard library table, which names it rand,
 	// so it is pruned without recorded names too; the other paths need
-	// them.
+	// them, and without them the fix is rejected.
 	tests := []struct {
 		path string
 		use string
@@ -1474,20 +1508,14 @@ func TestCoordinatePrunesImportsWithRecordedPackageNames(t *testing.T) {
 				typed.Bytes,
 			)
 		}
-		untyped := coordinateRemoval(t, input, test.use, fixOptions())
-		if test.standard {
-			if !reflect.DeepEqual(untyped.ImportChanges, want) {
-				t.Errorf(
-					"untyped Coordinate(%s) = %#v, bytes %q",
-					test.path,
-					untyped.ImportChanges,
-					untyped.Bytes,
-				)
-			}
+		if !test.standard {
+			// Without types the removed qualifier may be the import's real
+			// name, so the fix is rejected rather than leave it unused.
+			coordinateRejection(t, input, test.use, test.path)
 			continue
 		}
-		if len(untyped.ImportChanges) != 0 ||
-			!bytes.Contains(untyped.Bytes, []byte(test.path)) {
+		untyped := coordinateRemoval(t, input, test.use, fixOptions())
+		if !reflect.DeepEqual(untyped.ImportChanges, want) {
 			t.Errorf(
 				"untyped Coordinate(%s) = %#v, bytes %q",
 				test.path,
@@ -1498,7 +1526,29 @@ func TestCoordinatePrunesImportsWithRecordedPackageNames(t *testing.T) {
 	}
 }
 
-func TestCoordinateKeepsAnImportWhoseUnrecordedNameCollides(t *testing.T) {
+func TestCoordinateLeavesAnUnprovenTypedImportToValidation(t *testing.T) {
+	t.Parallel()
+
+	// Typed analysis recorded no name for gin, and prefix stays unresolved,
+	// so gin is kept; typed validation of the fixed file decides whether it
+	// is still used.
+	input := `package sample
+
+import "github.com/gin-gonic/gin"
+
+func setup() any {
+	_ = prefix.Value
+	return gin.Default()
+}
+`
+	result := coordinateRemoval(t, input, "gin.Default()", typedFixOptions(map[string]string{}))
+	if len(result.ImportChanges) != 0 ||
+		!bytes.Contains(result.Bytes, []byte("gin-gonic/gin")) {
+		t.Fatalf("Coordinate() = %#v, bytes %q", result.ImportChanges, result.Bytes)
+	}
+}
+
+func TestCoordinateResolvesAnImportWhoseUnrecordedNameCollides(t *testing.T) {
 	t.Parallel()
 
 	input := `package sample
@@ -1514,13 +1564,10 @@ func setup() any {
 }
 `
 	// ginprometheus stays unresolved against the assumed names, and it could
-	// be the real name of either import, so gin is kept.
-	result := coordinateRemoval(t, input, "gin.Default()", fixOptions())
-	if len(result.ImportChanges) != 0 ||
-		!bytes.Contains(result.Bytes, []byte("gin-gonic/gin")) ||
-		!bytes.Contains(result.Bytes, []byte("go-gin-prometheus")) {
-		t.Fatalf("Coordinate() = %#v, bytes %q", result.ImportChanges, result.Bytes)
-	}
+	// be the real name of either import, so gin cannot be pruned; without
+	// type information nothing proves it is still used, so the fix is
+	// rejected.
+	coordinateRejection(t, input, "gin.Default()", "github.com/gin-gonic/gin")
 	typed := coordinateRemoval(
 		t,
 		input,
@@ -1585,15 +1632,17 @@ func roll() int {
 	}
 }
 
-func TestCoordinateKeepsAnAssumedImportWhenAQualifierMayBeItsRealName(t *testing.T) {
+func TestCoordinateRejectsAnAssumedImportWhenAQualifierMayBeItsRealName(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]struct {
 		input string
 		use string
+		path string
 	}{
 		"another assumed import's name": {
 			use: "v5.Offset",
+			path: "github.com/go-git/go-git/v5",
 			input: `package sample
 
 import (
@@ -1608,6 +1657,7 @@ func open() any {
 		},
 		"a predeclared name": {
 			use: "v2.Offset",
+			path: "example.com/max/v2",
 			input: `package sample
 
 import "example.com/max/v2"
@@ -1624,14 +1674,7 @@ func largest() int {
 			func(t *testing.T) {
 				t.Parallel()
 
-				result := coordinateRemoval(t, test.input, test.use, fixOptions())
-				if len(result.ImportChanges) != 0 {
-					t.Fatalf(
-						"Coordinate() = %#v, bytes %q",
-						result.ImportChanges,
-						result.Bytes,
-					)
-				}
+				coordinateRejection(t, test.input, test.use, test.path)
 			},
 		)
 	}
@@ -1665,7 +1708,7 @@ func value(text string) string {
 	}
 }
 
-func TestCoordinateKeepsADotlessImportOfTheFilesOwnModule(t *testing.T) {
+func TestCoordinateRejectsPruningADotlessImportOfTheFilesOwnModule(t *testing.T) {
 	t.Parallel()
 
 	// Module app has dotless import paths of its own: app/models declares
@@ -1684,10 +1727,7 @@ func other() any {
 	return model.Load()
 }
 `
-	result := coordinateRemoval(t, input, "models.Count", fixOptions())
-	if len(result.ImportChanges) != 0 || !bytes.Contains(result.Bytes, []byte(`"app/models"`)) {
-		t.Fatalf("Coordinate() = %#v, bytes %q", result.ImportChanges, result.Bytes)
-	}
+	coordinateRejection(t, input, "models.Count", "app/models")
 }
 
 func TestCoordinateKeepsAnUnrecordedImportBesideALocalOfItsName(t *testing.T) {

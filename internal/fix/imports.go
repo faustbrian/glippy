@@ -15,6 +15,7 @@ import (
 
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
+	"golang.org/x/mod/module"
 )
 
 type importIdentity struct {
@@ -305,6 +306,12 @@ func newImportNames(recorded map[string]string) importNames {
 	return importNames{recorded: recorded}
 }
 
+// typed reports whether the names come from typed analysis, which also
+// validates the fixed file.
+func (n importNames) typed() bool {
+	return n.recorded != nil
+}
+
 // name returns the name an unnamed import of path binds, and whether it is
 // certain: recorded by the typed package, or listed in the standard library
 // table.
@@ -318,7 +325,7 @@ func (n importNames) name(path string) (string, bool) {
 	return pathpkg.Base(path), false
 }
 
-//go:generate sh standard_library_names.sh
+//go:generate bash standard_library_names.sh
 
 // standardLibraryNameList is the generated standard library table: one
 // import path and its package name per line.
@@ -344,12 +351,14 @@ func mustParseStandardLibraryNames(list string) map[string]string {
 }
 
 // parseStandardLibraryNames reads lines of an import path and a package
-// name separated by one space.
+// name separated by one space. The path must be a valid import path and the
+// name an identifier, which also rejects a carriage return left by a
+// checkout that converted line endings.
 func parseStandardLibraryNames(list string) (map[string]string, error) {
 	names := make(map[string]string)
 	for _, line := range strings.Split(strings.TrimSpace(list), "\n") {
 		path, name, found := strings.Cut(line, " ")
-		if !found || path == "" || name == "" || strings.Contains(name, " ") {
+		if !found || module.CheckImportPath(path) != nil || !token.IsIdentifier(name) {
 			return nil, fmt.Errorf("malformed standard library name line %q", line)
 		}
 		if _, duplicate := names[path]; duplicate {
@@ -543,6 +552,13 @@ func sortImportChanges(changes []ImportChange) {
 	)
 }
 
+// pruneNewlyUnusedImports removes the imports the fix made unused. An import
+// whose name is certain is removed once the fix removed its last use. An
+// import whose name is assumed is removed only when every selector
+// qualifier left in the fixed file resolves, neither to a predeclared name
+// nor to another assumed import; otherwise it is kept, and without type
+// information, which would validate the kept import, the fix is rejected
+// when the import may have become unused.
 func pruneNewlyUnusedImports(
 	original *source.File,
 	edited *source.File,
@@ -552,7 +568,7 @@ func pruneNewlyUnusedImports(
 	if original == nil || edited == nil {
 		return nil, nil, fmt.Errorf("import coordination requires source versions")
 	}
-	originalUses, err := importUses(original, names)
+	originalUses, originalUnresolved, err := importUses(original, names)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -605,9 +621,21 @@ func pruneNewlyUnusedImports(
 						required[identity] ||
 						!originalUses[identity] ||
 						editedUses[identity] ||
-						bound[identity.name] > 1 ||
-						!certainBinding(specification, names) &&
-							unresolved {
+						bound[identity.name] > 1 {
+						continue
+					}
+					if !certainBinding(specification, names) && unresolved {
+						// The fix removed every use under the assumed
+						// name. Typed validation decides whether the kept
+						// import is still used; without types nothing
+						// would, so the fix is rejected instead of writing
+						// a file that may not compile.
+						if !names.typed() {
+							return fmt.Errorf(
+								"cannot prove whether import %q is still used",
+								identity.path,
+							)
+						}
 						continue
 					}
 					unused[index] = identity
@@ -649,7 +677,19 @@ func pruneNewlyUnusedImports(
 					}
 				}
 			}
-			return nil
+			pruned := make(map[importIdentity]bool)
+			for _, edit := range edits {
+				for _, identity := range edit.identities {
+					pruned[identity] = true
+				}
+			}
+			return provableWithoutTypes(
+				syntax,
+				required,
+				pruned,
+				names,
+				originalUnresolved,
+			)
 		},
 	)
 	if err != nil {
@@ -702,10 +742,17 @@ func removableImportDeclarationRange(
 	return fullPhysicalLines(fileSet, input, start, end)
 }
 
-func importUses(file *source.File, names importNames) (map[importIdentity]bool, error) {
+// importUses reports which imports the original file uses by name and,
+// without type information, the qualifiers that stay unresolved against
+// the assumed import names.
+func importUses(
+	file *source.File,
+	names importNames,
+) (map[importIdentity]bool, map[string]bool, error) {
 	result := make(map[importIdentity]bool)
-	err := file.ReadSyntax(
-		func(syntax *ast.File) error {
+	var unresolved map[string]bool
+	err := file.ReadSyntaxView(
+		func(fileSet *token.FileSet, syntax *ast.File) error {
 			uses := selectorNames(syntax)
 			for _, specification := range syntax.Imports {
 				identity, eligible := importSpecIdentity(specification, names)
@@ -713,13 +760,16 @@ func importUses(file *source.File, names importNames) (map[importIdentity]bool, 
 					result[identity] = true
 				}
 			}
+			if !names.typed() {
+				unresolved = unresolvedQualifiers(fileSet, syntax, names)
+			}
 			return nil
 		},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("read original imports: %w", err)
+		return nil, nil, fmt.Errorf("read original imports: %w", err)
 	}
-	return result, nil
+	return result, unresolved, nil
 }
 
 // selectorNames maps each name that qualifies a selector to those qualifying
@@ -837,6 +887,91 @@ func editedImportUses(
 		}
 	}
 	return result, unresolved
+}
+
+// provableWithoutTypes returns an error when the edited file, checked
+// without type information, keeps an import whose name is assumed while a
+// qualifier that may have been its real name lost its last use: the import
+// may now be unused, and nothing would catch that before the file is
+// written. A lost qualifier that names a pruned import is that import's
+// use, since two imports cannot bind one name. originalUnresolved holds the
+// original file's qualifiers that stayed unresolved against the assumed
+// names, and is nil with types.
+func provableWithoutTypes(
+	syntax *ast.File,
+	required map[importIdentity]bool,
+	pruned map[importIdentity]bool,
+	names importNames,
+	originalUnresolved map[string]bool,
+) error {
+	if names.typed() {
+		return nil
+	}
+	uncertain := ""
+	prunedNames := make(map[string]bool, len(pruned))
+	for identity := range pruned {
+		prunedNames[identity.name] = true
+	}
+	for _, specification := range syntax.Imports {
+		identity, eligible := importSpecIdentity(specification, names)
+		if eligible &&
+			uncertain == "" &&
+			!required[identity] &&
+			!pruned[identity] &&
+			!certainBinding(specification, names) {
+			uncertain = identity.path
+		}
+	}
+	if uncertain == "" {
+		return nil
+	}
+	selectors := selectorNames(syntax)
+	for qualifier := range originalUnresolved {
+		if len(selectors[qualifier]) == 0 && !prunedNames[qualifier] {
+			return fmt.Errorf("cannot prove whether import %q is still used", uncertain)
+		}
+	}
+	return nil
+}
+
+// unresolvedQualifiers type-checks syntax alone against stand-in packages
+// and returns the selector qualifiers that stay unresolved, resolve to a
+// predeclared name, or resolve to an import whose name is assumed: any of
+// them may be the real name of an import whose name is assumed.
+func unresolvedQualifiers(
+	fileSet *token.FileSet,
+	syntax *ast.File,
+	names importNames,
+) map[string]bool {
+	info := &types.Info{
+		Defs: make(map[*ast.Ident]types.Object),
+		Uses: make(map[*ast.Ident]types.Object),
+		Implicits: make(map[ast.Node]types.Object),
+	}
+	configuration := types.Config{
+		Importer: standInImporter{names: names},
+		Error: func(error) {},
+		FakeImportC: true,
+	}
+	_, _ = configuration.Check(syntax.Name.Name, fileSet, []*ast.File{syntax}, info)
+	// A named import is always certain, so an assumed one is implicit.
+	assumed := make(map[types.Object]bool)
+	for _, specification := range syntax.Imports {
+		if object := info.Implicits[specification];
+			object != nil && !certainBinding(specification, names) {
+			assumed[object] = true
+		}
+	}
+	result := make(map[string]bool)
+	for name, qualifiers := range selectorNames(syntax) {
+		for _, qualifier := range qualifiers {
+			object := info.Uses[qualifier]
+			if object == nil || object.Parent() == types.Universe || assumed[object] {
+				result[name] = true
+			}
+		}
+	}
+	return result
 }
 
 // certainBinding reports whether the name an import binds is certain:

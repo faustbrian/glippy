@@ -265,3 +265,46 @@ func TestLSPFixPrunesAStandardImportBesideAnUnresolvedQualifier(t *testing.T) {
 		}
 	}
 }
+
+func TestRunLintFixRejectsASyntaxOnlyFixThatMayLeaveAnUnusedImport(t *testing.T) {
+	t.Parallel()
+
+	root := writeVersionedImportModule(t)
+	path := filepath.Join(root, "sample.go")
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	exitCode := runLintFix(
+		context.Background(),
+		lintInvocation{
+			fix: true,
+			paths: []string{filepath.Join(root, "...")},
+			reporter: glippyreport.Text,
+		},
+		&stdout,
+		&stderr,
+		newCLIFixRegistry(t, rules.FixSafe),
+	)
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Without types nothing shows that dice is the import's name, so the
+	// fix that removes dice.Roll() is rejected instead of leaving an unused
+	// import behind.
+	if exitCode == ExitSuccess ||
+		string(got) != versionedImportFixture ||
+		!bytes.Contains(
+			stdout.Bytes(),
+			[]byte(
+				`cannot prove whether import "example.com/versioned/go-dice" is still used`,
+			),
+		) {
+		t.Fatalf(
+			"runLintFix() = exit %d, stdout %q, stderr %q, source %q",
+			exitCode,
+			stdout.String(),
+			stderr.String(),
+			got,
+		)
+	}
+}
