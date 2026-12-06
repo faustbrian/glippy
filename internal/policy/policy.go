@@ -42,6 +42,7 @@ type Policy struct {
 	BackendClients []BackendClientPolicy `toml:"backend-clients" json:"backend_clients,omitempty"`
 	MutableGlobals []MutableGlobalPolicy `toml:"mutable-globals" json:"mutable_globals,omitempty"`
 	InterfaceProviderPackages []string `toml:"interface-provider-packages" json:"interface_provider_packages,omitempty"`
+	ClassifiedAdapterPackages []string `toml:"classified-adapter-packages" json:"classified_adapter_packages,omitempty"`
 	IdempotentConsumerPackages []string `toml:"idempotent-consumer-packages" json:"idempotent_consumer_packages,omitempty"`
 	IdempotentMutationPackages []string `toml:"idempotent-mutation-packages" json:"idempotent_mutation_packages,omitempty"`
 	OutboxRelayPackages []string `toml:"outbox-relay-packages" json:"outbox_relay_packages,omitempty"`
