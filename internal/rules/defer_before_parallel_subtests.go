@@ -29,7 +29,8 @@ func (deferBeforeParallelSubtestsRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only _test.go files are checked. A parallel subtest is a function literal passed directly to Run on the function's own *testing.T or *testing.B parameter whose body calls Parallel on its own parameter outside nested function literals; subtests run inside a group Run are not counted, because the group waits for them.",
-			"A defer is reported only when it uses a local variable or parameter, other than a testing value, that such a subtest also uses, outside the arguments of a logging call, or when it calls a function that one multi-result call declared together with such a variable, such as cancel next to the ctx the subtests use; error variables do not link. Defers that touch nothing the subtests use, such as an unrelated cleanup, or that only log a shared value with fmt, log, log/slog, or t.Log, are correct and not reported.",
+			"A defer is reported only when it uses a local variable or parameter, other than a testing value, that such a subtest also uses, outside the arguments of a logging call, or when it calls a function that one multi-result call declared together with such a variable, such as cancel next to the ctx the subtests use; error variables do not link. Defers that touch nothing the subtests use, such as an unrelated cleanup, or that only log a shared value with fmt's Print and Fprint functions, log, log/slog, or t.Log, are correct and not reported.",
+			"A value released through another value from the same call is missed when the deferred function is not itself that value, as in r, w := io.Pipe() with defer w.Close() while the subtests read r.",
 			"Deferred calls on values from package sync, such as mu.Unlock, are not reported, because releasing a lock before the subtests start is harmless.",
 			"Helpers that run subtests, and subtests passed as named functions, are not followed.",
 			"No fix is offered: t.Cleanup evaluates the call's arguments when the cleanup runs, not at the defer statement, and runs cleanups in a different order relative to the function's other defers.",
@@ -309,7 +310,7 @@ func declarationSiblings(info *types.Info, body *ast.BlockStmt) map[types.Object
 }
 
 // loggingCall reports whether a call only reads its arguments to print or
-// log them: an fmt print or Errorf function, a log or log/slog function or
+// log them: an fmt Print or Fprint function, a log or log/slog function or
 // logger method, or a testing Log or Logf method.
 func loggingCall(info *types.Info, call *ast.CallExpr) bool {
 	function, _ := restrictionCallObject(info, call).(*types.Func)
@@ -319,10 +320,7 @@ func loggingCall(info *types.Info, call *ast.CallExpr) bool {
 	name := function.Name()
 	switch function.Pkg().Path() {
 	case "fmt":
-		return strings.HasPrefix(name, "Print") ||
-			strings.HasPrefix(name, "Fprint") ||
-			strings.HasPrefix(name, "Sprint") ||
-			name == "Errorf"
+		return strings.HasPrefix(name, "Print") || strings.HasPrefix(name, "Fprint")
 	case "log", "log/slog":
 		return true
 	case "testing":

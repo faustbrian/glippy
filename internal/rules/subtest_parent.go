@@ -39,7 +39,7 @@ func (subtestStopsParentRule) Metadata() Metadata {
 			"Only _test.go files are checked, and only function literals passed directly as the second argument of testing.T.Run or testing.B.Run; a named function or a function value is not followed.",
 			"The parent is a local variable or parameter of type *testing.T, *testing.B, or testing.TB declared outside the literal; a testing value reached through a struct field, such as a suite's s.t, is not reported.",
 			"Calls inside a function literal started by a go statement are left to goroutine-test-termination, which reports them for any test value.",
-			"Helpers that receive the parent and call FailNow are not followed, except testify's require package functions with the parent as their first argument, and methods of *require.Assertions values declared outside the subtest, which always do.",
+			"Helpers that receive the parent and call FailNow are not followed, except testify's require package functions with the parent as their first argument, and methods of *require.Assertions values declared outside the subtest and not assigned inside it, which always do.",
 			"Function literals passed to the parent's Cleanup run on the parent's goroutine at its end and are not walked.",
 			"No fix is offered, because the subtest's own parameter may be blank or named differently.",
 		},
@@ -214,7 +214,12 @@ func parentUsesIn(info *types.Info, literal *ast.FuncLit, own types.Object) []su
 						}
 					} else if assertions := outside(selector.X);
 						assertions != nil &&
-							requireAssertions(assertions.Type()) {
+							requireAssertions(assertions.Type()) &&
+							!assignedIn(
+								info,
+								literal.Body,
+								assertions,
+							) {
 						uses = append(
 							uses,
 							subtestParentUse{
@@ -309,6 +314,27 @@ func parentArgumentUse(
 		node: argument,
 		what: "passes the parent test " + parent.Name() + " to a call",
 	}
+}
+
+// assignedIn reports whether a body assigns the variable, as a subtest that
+// rebuilds outer require assertions for itself does.
+func assignedIn(info *types.Info, body *ast.BlockStmt, variable *types.Var) bool {
+	assigned := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if statement, ok := node.(*ast.AssignStmt); ok {
+				for _, target := range statement.Lhs {
+					if identifier, ok := target.(*ast.Ident);
+						ok && info.Uses[identifier] == variable {
+						assigned = true
+					}
+				}
+			}
+			return !assigned
+		},
+	)
+	return assigned
 }
 
 const testifyRequirePath = "github.com/stretchr/testify/require"

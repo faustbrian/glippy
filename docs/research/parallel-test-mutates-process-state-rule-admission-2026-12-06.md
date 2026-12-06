@@ -39,7 +39,8 @@ assumed to return. Source order alone is not enough: in `if tc.env == ""
 { t.Parallel(); check(t); return }` followed by `os.Setenv("APP_MODE",
 tc.env)`, the change only runs in the branch that stays sequential, so
 it is not reported, while `if c { t.Parallel() }` followed by the same
-call is. Each position is reported once.
+call is. Each position is reported once. Range assignments inside
+function literals in the reached statements are reported too.
 
 - `parallel-test-mutates-process-state` reports direct calls of
   `os.Setenv`, `os.Unsetenv`, `os.Clearenv`, `os.Chdir`,

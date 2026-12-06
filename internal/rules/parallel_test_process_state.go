@@ -273,6 +273,10 @@ func stateMutations(info *types.Info, node ast.Node) []parallelMutation {
 				}
 			}
 		}
+	case *ast.RangeStmt:
+		if typed.Tok == token.ASSIGN {
+			return packageVariableTargets(info, []ast.Expr{typed.Key, typed.Value})
+		}
 	case *ast.AssignStmt:
 		if typed.Tok == token.DEFINE {
 			return nil
@@ -296,6 +300,9 @@ func stateMutations(info *types.Info, node ast.Node) []parallelMutation {
 func packageVariableTargets(info *types.Info, targets []ast.Expr) []parallelMutation {
 	var mutations []parallelMutation
 	for _, target := range targets {
+		if target == nil {
+			continue
+		}
 		if variable := packageVariableRoot(info, target); variable != nil {
 			mutations = append(
 				mutations,

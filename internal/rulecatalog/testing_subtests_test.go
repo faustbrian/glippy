@@ -113,6 +113,14 @@ func TestRequire(t *testing.T) {
 		_ = pointer.Len()
 	})
 }
+
+func TestRebuilt(t *testing.T) {
+	var r *require.Assertions
+	t.Run("x", func(st *testing.T) {
+		r = require.New(st)
+		r.NoError(nil)
+	})
+}
 `
 
 func TestSubtestStopsParentReportsParentTermination(t *testing.T) {
@@ -250,6 +258,15 @@ func TestVarSpec(t *testing.T) {
 	})
 }
 
+func TestFormattedPath(t *testing.T) {
+	dir := t.TempDir()
+	defer os.RemoveAll(fmt.Sprintf("%s/out", dir))
+	t.Run("x", func(t *testing.T) {
+		t.Parallel()
+		_ = dir
+	})
+}
+
 func TestErrorDoesNotLink(t *testing.T) {
 	f, err := os.Open("x")
 	g, err := os.Open("y")
@@ -343,10 +360,11 @@ func TestDeferBeforeParallelSubtestsReportsSharedState(t *testing.T) {
 		"22:func() { srv.Close() }()",
 		"24:os.RemoveAll(dir)",
 		"62:stop()",
-		"122:db.Close()",
+		"71:os.RemoveAll(fmt.Sprintf(\"%s/out\", dir))",
+		"131:db.Close()",
 	}
 	assertTestFileRanges(t, deferParallelInput, result, "defer-before-parallel-subtests", want)
-	messages := []string{"db", "ctx", "srv", "dir", "ctx", "db"}
+	messages := []string{"db", "ctx", "srv", "dir", "ctx", "dir", "db"}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message !=
 			"deferred call runs before the parallel subtests that use " +
@@ -446,6 +464,10 @@ func checkBranchFalls(t *testing.T, f *os.File) {
 	for key := range counts {
 		_ = key
 	}
+	func() {
+		for mode = range counts {
+		}
+	}()
 }
 
 func BenchmarkState(b *testing.B) {
@@ -506,6 +528,7 @@ func TestParallelTestAssignsPackageVariableReportsWrites(t *testing.T) {
 		"36:http.DefaultClient",
 		"78:mode",
 		"80:mode",
+		"86:mode",
 	}
 	assertTestFileRanges(
 		t,

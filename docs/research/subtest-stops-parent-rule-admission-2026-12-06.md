@@ -64,8 +64,9 @@ goroutine rules already report them.
   argument, the TestingT position, of a package function of
   `github.com/stretchr/testify/require`, all of which call FailNow on
   failure; and a method call on a `*require.Assertions` variable
-  declared outside the subtest, such as `r := require.New(t)` before
-  `Run`, which calls FailNow on the test it was built for.
+  declared outside the subtest and not assigned inside it, such as `r :=
+  require.New(t)` before `Run`, which calls FailNow on the test it was
+  built for.
 - `subtest-uses-parent-test` reports every other method call on the
   parent except the read-only Name, Failed, Skipped, Deadline and
   Context, and the parent passed as any other argument. Helper, TempDir,
@@ -83,13 +84,14 @@ is allowed. The Cleanup call itself is reported by
 Not reported: calls on the subtest's own parameter, including one that
 shadows the parent's name; the read-only methods; the parent in a later
 argument of a require function, which `subtest-uses-parent-test` reports
-instead; require assertions built inside the subtest; calls inside the
-parent's Cleanup literals; a literal bound to a variable before it is
-passed to `Run`; a `Run` method of another type; a package-level testing
-variable; a testing value reached through a field, such as a suite's
-`s.t`; storing the parent in a variable; field reads such as `b.N`; and
-calls in a `go` statement's literal. The fixtures in
-`internal/rulecatalog/testing_subtests_test.go` pin each case.
+instead; require assertions built inside the subtest, or assigned there
+to an outer variable; calls inside the parent's Cleanup literals; a
+literal bound to a variable before it is passed to `Run`; a `Run` method
+of another type; a package-level testing variable; a testing value
+reached through a field, such as a suite's `s.t`; storing the parent in
+a variable; field reads such as `b.N`; and calls in a `go` statement's
+literal. The fixtures in `internal/rulecatalog/testing_subtests_test.go`
+pin each case.
 
 ## False-Positive Boundary
 

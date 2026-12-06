@@ -3732,8 +3732,10 @@ None.
   that such a subtest also uses, outside the arguments of a logging call, or when it calls a
   function that one multi-result call declared together with such a variable, such as cancel next to
   the ctx the subtests use; error variables do not link. Defers that touch nothing the subtests use,
-  such as an unrelated cleanup, or that only log a shared value with fmt, log, log/slog, or t.Log,
-  are correct and not reported.
+  such as an unrelated cleanup, or that only log a shared value with fmt's Print and Fprint
+  functions, log, log/slog, or t.Log, are correct and not reported.
+- A value released through another value from the same call is missed when the deferred function is
+  not itself that value, as in r, w := io.Pipe() with defer w.Close() while the subtests read r.
 - Deferred calls on values from package sync, such as mu.Unlock, are not reported, because releasing
   a lock before the subtests start is harmless.
 - Helpers that run subtests, and subtests passed as named functions, are not followed.
@@ -18438,7 +18440,7 @@ None.
   which reports them for any test value.
 - Helpers that receive the parent and call FailNow are not followed, except testify's require
   package functions with the parent as their first argument, and methods of *require.Assertions
-  values declared outside the subtest, which always do.
+  values declared outside the subtest and not assigned inside it, which always do.
 - Function literals passed to the parent's Cleanup run on the parent's goroutine at its end and are
   not walked.
 - No fix is offered, because the subtest's own parameter may be blank or named differently.

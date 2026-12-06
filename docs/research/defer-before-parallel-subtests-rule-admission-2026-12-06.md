@@ -51,9 +51,18 @@ multi-result call, as `ctx, cancel := context.WithCancel(...)` declares
 separate values, as in `name, db := "users", open(t)`, are unrelated and
 do not link, and neither do error variables. Deferred methods of package
 `sync` values, such as `mu.Unlock`, are skipped, and so are uses inside
-the arguments of a logging call: an `fmt` print or `Errorf` function, a
-`log` or `log/slog` function or logger method, or a testing `Log` or
+the arguments of a logging call: an `fmt` `Print` or `Fprint` function,
+a `log` or `log/slog` function or logger method, or a testing `Log` or
 `Logf` method, which only read the value.
+
+A value released through a different value from the same call is missed
+when the deferred function is not itself that value, as in `r, w :=
+io.Pipe()` with `defer w.Close()` while the subtests read `r`. Linking
+every value of a multi-result call would also link unrelated results, so
+this stays a known limitation. A shared value formatted into the
+deferred call's argument, as in `defer
+os.RemoveAll(fmt.Sprintf("%s/out", dir))`, is still reported; only
+`Print` and `Fprint` calls count as logging.
 
 ## Near Misses
 
