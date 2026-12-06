@@ -49,11 +49,14 @@ which ticks at a fixed period. The wait's duration is its first
   that set the timer; a receive from a call such as `time.After` or
   `ctx.Done()` is judged by the call.
 - `sync` calls such as `WaitGroup.Wait` are not waits between attempts.
-- A duration that calls anything other than a conversion or `math.Pow`,
-  such as a `Retry-After` parser, directly or through locals, is treated as
-  proper backoff.
-- Nothing in a `select` with a `default` clause waits.
-- A `for attempt := range limit` loop is not checked.
+- A duration that calls anything other than a conversion, the `min` or
+  `max` builtin, or `math.Pow`, `math.Min` or `math.Max`, such as a
+  `Retry-After` parser, directly or through locals, is treated as proper
+  backoff. A capped `min(delay*2, maxDelay)` still grows.
+- A receive or call in the cases of a `select` with a `default` clause does
+  not wait; a wait in a clause body, such as `default: time.Sleep(d)`, does.
+- A `for attempt := range limit` loop is checked like a counted loop; it is
+  the usual tight retry form. Its key changes on every iteration.
 - One loop can be reported by this rule and by `unbounded-retry`; they check
   different properties.
 - A wait inside a function literal, such as a goroutine, is not on the
@@ -81,7 +84,8 @@ which ticks at a fixed period. The wait's duration is its first
 Positives: an attempt loop that never waits; an attempt loop whose only wait
 is a sleep inside a goroutine, with a `WaitGroup.Wait`, `time.Now` and an
 indexed call on the failure path; a receive from a `time.Ticker`; a receive from `time.Tick`; a `select` with a `default`
-clause; a
+clause; `for range 3` without a wait; `for attempt := range 5` with
+`1<<attempt`; `min(delay*2, maxDelay)`; `math.Min` of `math.Pow`; a
 `time.Sleep` of a local assigned a constant and a `select` on `ctx.Done()`
 and `time.After` of a named constant; a sleep helper whose delay doubles each
 attempt; `time.Duration(1<<attempt) * time.Millisecond`; and
@@ -91,7 +95,7 @@ Near misses: doubling with `rand.N` jitter; a delay passed through a
 `jitter` function; a backoff helper's `Wait(ctx)`; a delay indexed from a
 schedule; a delay computed by `Next()`; a parameter delay scaled by a
 parameter; a constant sleep next to a parameter sleep; a delay incremented
-by one; a delay computed by a `retryAfter` call; a receive from a signal
+by one; a delay computed by a `retryAfter` call or by `math.Floor`; a receive from a signal
 channel; and a worker loop.
 
 ## Fix
