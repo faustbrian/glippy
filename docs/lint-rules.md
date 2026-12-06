@@ -13057,10 +13057,15 @@ None.
 ### Known limitations
 
 - Transactions are pgx.Tx, *sql.Tx and *sqlx.Tx values; a *pgxpool.Tx is not tracked, since
-  pgxpool.Pool.Begin returns pgx.Tx. One is tracked when it comes from a call whose name starts with
-  Begin and that returns the transaction and an error, followed directly by a returning err != nil
-  guard, or when it is a named parameter of the function or function literal; pgx.BeginFunc
-  callbacks are covered through their transaction parameter.
+  pgxpool.Pool.Begin returns pgx.Tx. One is tracked when it comes from a call that
+  sql-transaction-not-completed also recognizes, followed directly by a returning err != nil guard:
+  a function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx,
+  error); database/sql DB.Begin, DB.BeginTx and Conn.BeginTx; or sqlx Beginx and BeginTxx on DB and
+  Conn. Wrappers returning (*sql.Tx, error) or (*sqlx.Tx, error) are not followed. Commit or
+  Rollback through an embedded field, such as tx.Tx.Commit() on an *sqlx.Tx, completes the
+  transaction; a helper that receives tx.Tx is not followed. The transaction lifecycle rules leave
+  sqlx transactions alone. A named transaction parameter of the function or function literal is
+  tracked too, which covers pgx.BeginFunc callbacks.
 - Network calls are net/http Get, Head, Post and PostForm; http.Client Do, Get, Head, Post and
   PostForm, matched on the method's declared receiver so an embedded *http.Client counts; any method
   named Do or RoundTrip with the signature func(*http.Request) (*http.Response, error), which covers
@@ -19205,9 +19210,9 @@ None.
 ### Known limitations
 
 - The contract recognizes calls to a function or method whose name starts with begin, in any letter
-  case, and that returns (pgx.Tx, error), and database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx
-  calls, in assignments or one-spec initialized local var declarations followed immediately by an
-  err != nil guard whose body returns; declarations containing multiple specifications and parallel
+  case, and that returns (pgx.Tx, error), database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx calls,
+  in assignments or one-spec initialized local var declarations followed immediately by an err !=
+  nil guard whose body returns; declarations containing multiple specifications and parallel
   multi-expression declarations remain conservative.
 - A statically resolved helper in a selected local-source module that provably borrows the
   transaction leaves the obligation open; guaranteed Commit, Rollback, or transfer must cover every
@@ -19224,6 +19229,10 @@ None.
 - database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx,
   including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are
   not followed.
+- Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for
+  network-call-in-transaction, are left alone on purpose: they are completed and handed on through
+  the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does
+  not follow.
 - Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
   method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
   obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
@@ -19302,6 +19311,10 @@ None.
 
 ### Known limitations
 
+- Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for
+  network-call-in-transaction, are left alone on purpose: they are completed and handed on through
+  the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does
+  not follow.
 - The initial contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx
   assignments followed immediately by a returning acquisition-error guard.
 - A finding requires every reaching path to have completed the transaction; conditional completion,
@@ -19540,6 +19553,10 @@ None.
 
 ### Known limitations
 
+- Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for
+  network-call-in-transaction, are left alone on purpose: they are completed and handed on through
+  the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does
+  not follow.
 - The pool is matched by the identifier or field-selector path used to begin the transaction, such
   as pool or s.pool; a copy of the pool in another variable, a pool passed to a helper, and wrappers
   around the pool are not followed.
