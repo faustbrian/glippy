@@ -68,7 +68,7 @@ _glippy_completion() {
 	command="${COMP_WORDS[1]}"
 
 	if (( COMP_CWORD == 1 )); then
-		COMPREPLY=( $(compgen -W "fmt lint check lsp init config rules explain version completion help -h --help" -- "$current") )
+		COMPREPLY=( $(compgen -W "fmt lint check lsp init config rules explain wire version completion help -h --help" -- "$current") )
 		return
 	fi
 	if [[ "$command" == "config" && COMP_CWORD -eq 2 ]]; then
@@ -146,6 +146,10 @@ _glippy_completion() {
 		rules)
 			COMPREPLY=( $(compgen -W "--preset --preset= --fixable --tier --tier=" -- "$current") )
 			;;
+		wire)
+			COMPREPLY=( $(compgen -W "--config --config=" -- "$current") )
+			COMPREPLY+=( $(compgen -d -- "$current") )
+			;;
 		explain)
 			COMPREPLY=( $(compgen -W "--json ` +
 		strings.Join(ruleIDs, " ") +
@@ -155,7 +159,7 @@ _glippy_completion() {
 			COMPREPLY=( $(compgen -W "bash zsh fish" -- "$current") )
 			;;
 		help)
-			COMPREPLY=( $(compgen -W "fmt lint check lsp init config rules explain version completion help" -- "$current") )
+			COMPREPLY=( $(compgen -W "fmt lint check lsp init config rules explain wire version completion help" -- "$current") )
 			;;
 	esac
 	COMPREPLY+=( $(compgen -W "-h --help" -- "$current") )
@@ -174,7 +178,7 @@ _glippy() {
 	typeset -A opt_args
 	_arguments -C \
 		'{-h,--help}[show help]' \
-		'1:command:(fmt lint check lsp init config rules explain version completion help)' \
+		'1:command:(fmt lint check lsp init config rules explain wire version completion help)' \
 		'*::argument:->arguments'
 
 	case "$line[1]" in
@@ -289,6 +293,11 @@ _glippy() {
 				'--fixable[show only rules with fixes]' \
 				'--tier=[filter by exact analysis tier]:tier:(lexical syntax types cfg ssa)'
 			;;
+		wire)
+			_arguments \
+				'--config=[configuration file]:configuration file:_files' \
+				'1:directory:_files -/'
+			;;
 		explain)
 			_arguments \
 				'--json[render versioned JSON]' \
@@ -300,7 +309,7 @@ _glippy() {
 			_arguments '1:shell:(bash zsh fish)'
 			;;
 		help)
-			_arguments '1:command:(fmt lint check lsp init config rules explain version completion help)'
+			_arguments '1:command:(fmt lint check lsp init config rules explain wire version completion help)'
 			;;
 	esac
 }
@@ -323,6 +332,7 @@ complete -c glippy -n '__fish_use_subcommand' -a init -d 'Create a Glippy config
 complete -c glippy -n '__fish_use_subcommand' -a config -d 'Inspect Glippy configuration'
 complete -c glippy -n '__fish_use_subcommand' -a rules -d 'List lint rules'
 complete -c glippy -n '__fish_use_subcommand' -a explain -d 'Explain a lint rule'
+complete -c glippy -n '__fish_use_subcommand' -a wire -d 'Print the wire contract of struct types'
 complete -c glippy -n '__fish_use_subcommand' -a version -d 'Print the Glippy version'
 complete -c glippy -n '__fish_use_subcommand' -a completion -d 'Generate shell completions'
 complete -c glippy -n '__fish_use_subcommand' -a help -d 'Show command help'
@@ -378,6 +388,8 @@ complete -c glippy -n '__fish_seen_subcommand_from rules' -l preset -r -a 'corre
 complete -c glippy -n '__fish_seen_subcommand_from rules' -l fixable -d 'Show only rules with fixes'
 complete -c glippy -n '__fish_seen_subcommand_from rules' -l tier -r -a 'lexical syntax types cfg ssa' -d 'Filter by exact analysis tier'
 complete -c glippy -n '__fish_seen_subcommand_from explain' -l json -d 'Render versioned JSON'
+complete -c glippy -n '__fish_seen_subcommand_from wire' -l config -r -F -d 'Use a configuration file'
+complete -c glippy -n '__fish_seen_subcommand_from wire' -a '(__fish_complete_directories)'
 
 `,
 	)
@@ -390,7 +402,7 @@ complete -c glippy -n '__fish_seen_subcommand_from explain' -l json -d 'Render v
 	}
 	output.WriteString(
 		`complete -c glippy -n '__fish_seen_subcommand_from completion' -a 'bash zsh fish'
-complete -c glippy -n '__fish_seen_subcommand_from help' -a 'fmt lint check lsp init config rules explain version completion help'
+complete -c glippy -n '__fish_seen_subcommand_from help' -a 'fmt lint check lsp init config rules explain wire version completion help'
 `,
 	)
 	return output.String()
