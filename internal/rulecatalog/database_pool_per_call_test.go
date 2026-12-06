@@ -103,7 +103,9 @@ func TestDatabasePoolPerRequestReportsLoopsAndHandlers(t *testing.T) {
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net/http"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -198,6 +200,78 @@ func header(ctx context.Context) {
 func writerOnly(w http.ResponseWriter) {
 	_, _ = pgxpool.New(context.Background(), "dsn")
 }
+
+func connect(ctx context.Context, dsn string) (*sql.DB, error) {
+	for attempt := 0; attempt < 5; attempt++ {
+		db, err := sql.Open("pgx", "retried")
+		if err != nil { return nil, err }
+		if err := db.PingContext(ctx); err != nil { _ = db.Close(); continue }
+		return db, nil
+	}
+	return nil, nil
+}
+
+func keepFirst(ctx context.Context) *sql.DB {
+	var db *sql.DB
+	for attempt := 0; attempt < 5; attempt++ {
+		opened, _ := sql.Open("pgx", "kept")
+		if err := opened.PingContext(ctx); err != nil { _ = opened.Close(); continue }
+		db = opened
+		break
+	}
+	return db
+}
+
+type picker struct{}
+
+func (picker) Next() string { return "" }
+
+func varying(ctx context.Context, ids []int, p picker, fixed []byte, dsns []string) {
+	for range ids {
+		next, _ := pgxpool.New(ctx, p.Next())
+		next.Close()
+		formatted, _ := pgxpool.New(ctx, fmt.Sprint("dsn"))
+		formatted.Close()
+		converted, _ := pgxpool.New(ctx, string(fixed))
+		converted.Close()
+		last, _ := pgxpool.New(ctx, dsns[len(dsns) - 1])
+		last.Close()
+		background, _ := pgxpool.New(context.Background(), "background")
+		background.Close()
+		pair, other := sql.OpenDB(nil), 1
+		_, _ = pair, other
+		use(sql.OpenDB(nil))
+	}
+}
+
+func use(*sql.DB) {}
+
+var (
+	once sync.Once
+	global *pgxpool.Pool
+	globalDB *sql.DB
+)
+
+type server struct{ pool *pgxpool.Pool }
+
+func (s *server) lazy(w http.ResponseWriter, r *http.Request) {
+	once.Do(func() { global, _ = pgxpool.New(context.Background(), "once") })
+	get := sync.OnceValue(func() *sql.DB { db, _ := sql.Open("pgx", "value"); return db })
+	_ = get
+	if s.pool == nil { s.pool, _ = pgxpool.New(r.Context(), "field") }
+	if globalDB == nil { globalDB, _ = sql.Open("pgx", "global") }
+	var group sync.WaitGroup
+	group.Go(func() { _, _ = sql.Open("pgx", "group") })
+	apply := func(f func()) { f() }
+	apply(func() { _, _ = sql.Open("pgx", "applied") })
+	pools := make([]*sql.DB, 1)
+	pools[0], _ = sql.Open("pgx", "indexed")
+	sql.OpenDB(nil)
+	work := func() {
+		for i := 0; i < 3; i++ { db, _ := sql.Open("pgx", "work"); db.Close() }
+	}
+	work()
+}
 `
 	root := poolConstructorModule(t, map[string]string{"sample/sample.go": input})
 	result := runPoolConstructorRule(t, root, "database-pool-per-request", "./sample/...")
@@ -212,9 +286,18 @@ func writerOnly(w http.ResponseWriter) {
 			`sql.Open("pgx", "nested")`,
 			`pgxpool.New(r.Context(), "inner")`,
 			`pgxpool.New(ctx, "statement")`,
+			`pgxpool.New(ctx, "declared")`,
 			`pgxpool.New(ctx, "dsn")`,
 			`sql.Open("pgx", "discarded")`,
 			`pgxpool.NewWithConfig(r.Context(), config)`,
+			`pgxpool.New(ctx, string(fixed))`,
+			`pgxpool.New(ctx, dsns[len(dsns) - 1])`,
+			`pgxpool.New(context.Background(), "background")`,
+			`sql.Open("pgx", "group")`,
+			`sql.Open("pgx", "applied")`,
+			`sql.Open("pgx", "indexed")`,
+			`sql.OpenDB(nil)`,
+			`sql.Open("pgx", "work")`,
 		},
 	)
 }
@@ -396,5 +479,121 @@ func main() {
 	if message := result.Files[0].Diagnostics[1].Message;
 		!strings.Contains(message, "connection is opened") {
 		t.Fatalf("pgx.Connect message = %q", message)
+	}
+}
+
+func TestDatabasePoolPerCallFollowsEscapesAndConstructors(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"database/sql"
+
+	pgxv4 "github.com/jackc/pgx/v4"
+	stdlibv4 "github.com/jackc/pgx/v4/stdlib"
+	"github.com/jmoiron/sqlx"
+)
+
+type Repo struct{ db *sql.DB }
+
+func newRepo(db *sql.DB) *Repo { return &Repo{db: db} }
+
+func NewRepo(dsn string) (*Repo, error) {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil { return nil, err }
+	if err := db.Ping(); err != nil { _ = db.Close(); return nil, err }
+	return newRepo(db), nil
+}
+
+type registry struct{ pools []*sql.DB }
+
+func (r *registry) add(dsn string) {
+	db, _ := sql.Open("pgx", dsn)
+	if db == nil { db.Close() }
+	r.pools = append(r.pools, db)
+}
+
+func wrap(dsn string) (*sqlx.DB, error) {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil { _ = db.Close(); return nil, err }
+	return sqlx.NewDb(db, "pgx"), nil
+}
+
+var shared *sql.DB
+
+func publish(dsn string) {
+	db, _ := sql.Open("pgx", dsn)
+	if db == nil { db.Close() }
+	shared = db
+}
+
+func countWith(ctx context.Context, db *sql.DB) (int, error) { return 0, nil }
+
+func checkPool(db *sql.DB) error { return nil }
+
+func record(*sql.DB) {}
+
+func openRepo(db *sql.DB) (*Repo, error) { return newRepo(db), nil }
+
+func reopened(dsn string) (*Repo, error) {
+	db, _ := sql.Open("pgx", dsn)
+	defer db.Close()
+	return openRepo(db)
+}
+
+func borrow(ctx context.Context, dsn string) (int, error) {
+	db, err := sql.Open("pgx", "borrowed")
+	if err != nil { return 0, err }
+	defer db.Close()
+	record(db)
+	if err := checkPool(db); err != nil { return 0, err }
+	return countWith(ctx, db)
+}
+
+func constructors(ctx context.Context, dsn string, config pgxv4.ConnConfig) {
+	must := sqlx.MustOpen("pgx", dsn)
+	defer must.Close()
+	contextual, _ := sqlx.ConnectContext(ctx, "pgx", dsn)
+	defer contextual.Close()
+	v4 := stdlibv4.OpenDB(config)
+	defer v4.Close()
+}
+`
+	root := poolUsageModule(t, map[string]string{"sample/sample.go": input})
+	result := runPoolConstructorRule(t, root, "database-pool-per-call", "./sample/...")
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"database-pool-per-call",
+		"pool-per-call",
+		[]string{
+			`sql.Open("pgx", "borrowed")`,
+			`sqlx.MustOpen("pgx", dsn)`,
+			`sqlx.ConnectContext(ctx, "pgx", dsn)`,
+			`stdlibv4.OpenDB(config)`,
+		},
+	)
+}
+
+func TestDatabasePoolRulesRejectIncompleteContexts(t *testing.T) {
+	t.Parallel()
+
+	for _, rule := range
+		[]rules.Rule{
+			rules.NewDatabasePoolPerRequestRule(),
+			rules.NewDatabasePoolPerCallRule(),
+		} {
+		findings, err := rule.(rules.ControlFlowRule).RunControlFlow(nil)
+		if err == nil || findings != nil {
+			t.Fatalf(
+				"%s RunControlFlow(nil) = %#v, %v",
+				rule.Metadata().ID,
+				findings,
+				err,
+			)
+		}
 	}
 }

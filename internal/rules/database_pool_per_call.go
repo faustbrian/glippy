@@ -91,17 +91,29 @@ func (databasePoolPerRequestRule) RunControlFlow(ctx *ControlFlowContext) ([]Fin
 		func(node ast.Node, stack []ast.Node) bool {
 			if literal, nested := node.(*ast.FuncLit); nested {
 				// A literal inside a handler runs per request too, unless it
-				// is a handler itself and reports on its own.
-				return handler && !httpHandlerFunction(info, literal)
+				// is a handler itself and reports on its own, or runs once
+				// per process through sync.Once.
+				return handler &&
+					!httpHandlerFunction(info, literal) &&
+					!onceLiteral(info, literal, stack)
 			}
 			call, _ := node.(*ast.CallExpr)
 			if call == nil {
 				return true
 			}
 			constructor, found := databaseConstructorCall(info, call)
-			if found &&
-				constructor.pool &&
-				(handler || perIterationPool(info, call, stack)) {
+			if !found || !constructor.pool {
+				return true
+			}
+			local, inLiteral := literalLocalStack(stack)
+			switch {
+			case perIterationPool(info, call, local):
+				// A loop inside a nested literal reports from the literal's
+				// own control-flow context.
+				if !inLiteral {
+					calls = append(calls, call)
+				}
+			case handler && !storedOutsideFunction(info, stack[len(stack) - 1]):
 				calls = append(calls, call)
 			}
 			return true
@@ -198,9 +210,9 @@ func poolFindings(
 }
 
 // perIterationPool reports whether call opens a pool inside a loop body
-// whose result is a variable declared in that body and closed or
-// discarded there, with arguments that do not depend on anything the loop
-// declares or assigns, so every iteration opens the same pool again.
+// whose result is a variable declared in that body, closed or discarded
+// there and kept nowhere else, with arguments that do not change between
+// iterations, so every iteration opens the same pool again.
 func perIterationPool(info *types.Info, call *ast.CallExpr, stack []ast.Node) bool {
 	loop, body := innermostLoopBody(stack)
 	if body == nil {
@@ -208,19 +220,23 @@ func perIterationPool(info *types.Info, call *ast.CallExpr, stack []ast.Node) bo
 	}
 	changing := loopVaryingObjects(info, loop, body)
 	for _, argument := range call.Args {
-		if expressionUsesAny(info, argument, changing) {
+		if argumentVaries(info, argument, changing) {
 			return false
 		}
 	}
-	parent := stack[len(stack) - 1]
-	if _, discarded := parent.(*ast.ExprStmt); discarded {
+	var target *ast.Ident
+	switch parent := stack[len(stack) - 1].(type) {
+	case *ast.ExprStmt:
 		return true
+	case *ast.AssignStmt:
+		if len(parent.Rhs) == 1 {
+			target, _ = parent.Lhs[0].(*ast.Ident)
+		}
+	case *ast.ValueSpec:
+		if len(parent.Values) == 1 {
+			target = parent.Names[0]
+		}
 	}
-	assignment, _ := parent.(*ast.AssignStmt)
-	if assignment == nil || len(assignment.Rhs) != 1 {
-		return false
-	}
-	target, _ := assignment.Lhs[0].(*ast.Ident)
 	if target == nil {
 		return false
 	}
@@ -228,7 +244,100 @@ func perIterationPool(info *types.Info, call *ast.CallExpr, stack []ast.Node) bo
 		return true
 	}
 	object := info.ObjectOf(target)
-	return declaredIn(object, body) && bodyClosesObject(info, body, object)
+	return declaredIn(object, body) &&
+		bodyClosesObject(info, body, object) &&
+		!poolEscapes(info, body, object)
+}
+
+// literalLocalStack trims stack to the nodes inside the innermost function
+// literal, so loop checks stop at the literal boundary. It also reports
+// whether the node is inside a nested literal at all.
+func literalLocalStack(stack []ast.Node) ([]ast.Node, bool) {
+	for index := len(stack) - 1; index >= 0; index-- {
+		if _, literal := stack[index].(*ast.FuncLit); literal {
+			return stack[index + 1:], true
+		}
+	}
+	return stack, false
+}
+
+// argumentVaries reports whether a constructor argument can differ between
+// loop iterations: it reads a variable the loop changes, or contains a call
+// that is not a conversion or len or cap. Context arguments never vary the
+// pool, so they are ignored.
+func argumentVaries(info *types.Info, argument ast.Expr, changing map[types.Object]bool) bool {
+	if namedReceiver(info.TypeOf(argument), "context", "Context") {
+		return false
+	}
+	if expressionUsesAny(info, argument, changing) {
+		return true
+	}
+	varies := false
+	ast.Inspect(
+		argument,
+		func(node ast.Node) bool {
+			call, _ := node.(*ast.CallExpr)
+			varies = varies || call != nil && !pureCall(info, call)
+			return !varies
+		},
+	)
+	return varies
+}
+
+// pureCall reports whether call is a type conversion or the len or cap
+// builtin, whose result depends only on its operands.
+func pureCall(info *types.Info, call *ast.CallExpr) bool {
+	if info.Types[call.Fun].IsType() {
+		return true
+	}
+	identifier, _ := ast.Unparen(call.Fun).(*ast.Ident)
+	builtin, _ := info.Uses[identifier].(*types.Builtin)
+	return builtin != nil && (builtin.Name() == "len" || builtin.Name() == "cap")
+}
+
+// onceLiteral reports whether literal is passed to sync.Once.Do or to
+// sync.OnceFunc, OnceValue or OnceValues, so it runs once per process.
+func onceLiteral(info *types.Info, literal *ast.FuncLit, stack []ast.Node) bool {
+	call, _ := stack[len(stack) - 1].(*ast.CallExpr)
+	if call == nil || call.Fun == literal {
+		return false
+	}
+	var name *ast.Ident
+	switch callee := ast.Unparen(call.Fun).(type) {
+	case *ast.SelectorExpr:
+		name = callee.Sel
+	case *ast.Ident:
+		name = callee
+	}
+	function, _ := info.Uses[name].(*types.Func)
+	if function == nil || function.Pkg() == nil || function.Pkg().Path() != "sync" {
+		return false
+	}
+	switch function.Name() {
+	case "Do", "OnceFunc", "OnceValue", "OnceValues":
+		return true
+	}
+	return false
+}
+
+// storedOutsideFunction reports whether parent assigns a constructor result
+// to a field or a package-level variable, the lazy initialization of a
+// pool that lives for the whole process.
+func storedOutsideFunction(info *types.Info, parent ast.Node) bool {
+	assignment, _ := parent.(*ast.AssignStmt)
+	if assignment == nil || len(assignment.Rhs) != 1 {
+		return false
+	}
+	switch target := ast.Unparen(assignment.Lhs[0]).(type) {
+	case *ast.SelectorExpr:
+		return true
+	case *ast.Ident:
+		object := info.ObjectOf(target)
+		return object != nil &&
+			object.Pkg() != nil &&
+			object.Parent() == object.Pkg().Scope()
+	}
+	return false
 }
 
 // innermostLoopBody returns the innermost for or range statement in stack
@@ -300,14 +409,16 @@ func declaredIn(object types.Object, node ast.Node) bool {
 	return object != nil && node.Pos() <= object.Pos() && object.Pos() < node.End()
 }
 
-// poolEscapes reports whether object leaves the function: returned, stored
-// into a field, map, slice, composite literal or channel, or captured by a
-// function literal that is returned or stored. A named result is not
+// poolEscapes reports whether object leaves scope: returned, stored into
+// a field, map, slice, composite literal, channel or variable declared
+// outside scope, passed as an argument to a call whose result can hold it
+// (append, sqlx.NewDb or a constructor such as newRepo(db)), or captured
+// by a function literal that is returned or stored. A named result is not
 // declared in the body, so the caller never reaches this check for one.
-func poolEscapes(info *types.Info, body *ast.BlockStmt, object types.Object) bool {
+func poolEscapes(info *types.Info, scope *ast.BlockStmt, object types.Object) bool {
 	escapes := false
 	ast.PreorderStack(
-		body,
+		scope,
 		nil,
 		func(node ast.Node, stack []ast.Node) bool {
 			switch node := node.(type) {
@@ -321,13 +432,15 @@ func poolEscapes(info *types.Info, body *ast.BlockStmt, object types.Object) boo
 				escapes = escapes || expressionUsesObject(info, node, object)
 			case *ast.AssignStmt:
 				for index, target := range node.Lhs {
-					if _, local := target.(*ast.Ident);
-						local || index >= len(node.Rhs) {
+					if index >= len(node.Rhs) ||
+						directObject(info, node.Rhs[index]) != object {
 						continue
 					}
 					escapes = escapes ||
-						directObject(info, node.Rhs[index]) == object
+						assignmentLeavesScope(info, scope, target)
 				}
+			case *ast.CallExpr:
+				escapes = escapes || argumentEscapes(info, node, object)
 			case *ast.FuncLit:
 				escapes = escapes ||
 					expressionUsesObject(info, node.Body, object) &&
@@ -337,6 +450,46 @@ func poolEscapes(info *types.Info, body *ast.BlockStmt, object types.Object) boo
 		},
 	)
 	return escapes
+}
+
+// assignmentLeavesScope reports whether assigning to target keeps the value
+// beyond scope: any target other than a variable declared inside scope or
+// the blank identifier.
+func assignmentLeavesScope(info *types.Info, scope *ast.BlockStmt, target ast.Expr) bool {
+	identifier, local := ast.Unparen(target).(*ast.Ident)
+	if !local {
+		return true
+	}
+	return identifier.Name != "_" && !declaredIn(info.ObjectOf(identifier), scope)
+}
+
+// argumentEscapes reports whether call takes object as an argument and
+// returns a value that can hold it, such as append, sqlx.NewDb or a
+// repository constructor. A call whose results are only basic values or
+// errors, such as countWith(ctx, pool), only borrows the pool.
+func argumentEscapes(info *types.Info, call *ast.CallExpr, object types.Object) bool {
+	for _, argument := range call.Args {
+		if directObject(info, argument) == object {
+			return resultCanHold(info.TypeOf(call))
+		}
+	}
+	return false
+}
+
+func resultCanHold(type_ types.Type) bool {
+	if tuple, ok := type_.(*types.Tuple); ok {
+		for index := range tuple.Len() {
+			if resultCanHold(tuple.At(index).Type()) {
+				return true
+			}
+		}
+		return false
+	}
+	if types.Identical(type_, types.Universe.Lookup("error").Type()) {
+		return false
+	}
+	_, basic := type_.Underlying().(*types.Basic)
+	return !basic
 }
 
 // storedOrReturned reports whether the node under stack is returned or
