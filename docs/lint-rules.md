@@ -10899,12 +10899,13 @@ None.
 - int, uint and uintptr are 32 bits wide on some targets and 64 on others, so a conversion from them
   is checked as from a 64-bit type and a conversion to them from a fixed-width type as to a 32-bit
   type: int64 to int is reported, int32 to int is not, and int to uint is checked only for sign.
-- Only comparisons of the converted value itself with a constant count as bounds checks, where the
-  same field read again counts as the same value unless a store to that field of any struct of its
-  type, or to a whole struct of its type, can run between the check and the conversion; a comparison
-  with a variable, a check of another value it was computed from, or a check through a helper
-  function is not seen, and such a conversion is reported. A field read through a pointer is assumed
-  not to change through a call or another goroutine between the check and the conversion.
+- Only comparisons of the converted value itself, or of a widening conversion of it such as
+  uint64(x), with a constant count as bounds checks, where the same field read again counts as the
+  same value unless a store to that field of any struct of its type, or to a whole struct of its
+  type, can run between the check and the conversion; a comparison with a variable, a check of
+  another value it was computed from, or a check through a helper function is not seen, and such a
+  conversion is reported. A field read through a pointer is assumed not to change through a call or
+  another goroutine between the check and the conversion.
 - Ranges are followed through constants, widening conversions, len, cap, masks with &, remainders by
   a constant, right shifts of unsigned values by a constant, additions of a constant that stay
   within the type, min and max, strconv.ParseInt and ParseUint, and values merged at a branch; any

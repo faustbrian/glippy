@@ -1,6 +1,7 @@
 package rulecatalog_test
 
 import (
+	"go/ast"
 	"reflect"
 	"testing"
 
@@ -12,6 +13,8 @@ func TestManualHalfRoundingReportsConversionsOfHalfOffsets(t *testing.T) {
 	t.Parallel()
 
 	input := `package sample
+
+import "math"
 
 type Cents int64
 
@@ -51,6 +54,27 @@ func wrongBranch(amount float64) int {
 	return 0
 }
 
+func others(amount float64, f func(float64) float64) (int, int, int) {
+	if f(amount) >= 0 {
+		return int(f(amount) + 0.5), 0, 0 //@ diag a call is not the same value twice
+	}
+	high := int(math.Max(amount, 0) + 0.5) //@ diag math.Max is not in the non-negative list
+	floor := int(math.Floor(amount) + 0.5) //@ diag math.Floor can be negative
+	return high, floor, 0
+}
+
+type reading struct{ value float64 }
+
+func more(r reading, n int, ok bool) (int, int, int) {
+	if ok {
+		return int(r.value + 0.5), 0, 0 //@ diag a boolean condition checks no sign
+	}
+	if int(r.value+0.5) > 0 { //@ diag the conversion in the condition is not guarded by it
+		return 0, int(float64(n) + 0.5), 0 //@ diag a signed integer can be negative
+	}
+	return 0, 0, 0
+}
+
 func unsigned(count uint) int {
 	return int(float64(count) - 0.5) //@ diag subtraction from a non-negative value
 }
@@ -63,12 +87,12 @@ func unsigned(count uint) int {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("manual-half-rounding lines = %v, want %v (%v)", got, want, messages)
 	}
-	if message := messages["sample.go:16"];
+	if message := messages["sample.go:18"];
 		message !=
 			"converting amount - 0.5 to int truncates toward zero, so this rounds positive values the wrong way | int(amount - 0.5)" {
 		t.Fatalf("manual-half-rounding minus message = %q", message)
 	}
-	if message := messages["sample.go:8"];
+	if message := messages["sample.go:10"];
 		message !=
 			"converting amount * 100 + 0.5 to int64 truncates toward zero, so this rounds negative values the wrong way | int64(amount*100 + 0.5)" {
 		t.Fatalf("manual-half-rounding message = %q", message)
@@ -133,6 +157,29 @@ func joined(amount float64, enabled bool) int {
 	return 0
 }
 
+func shapes(amount float64, scale float64) (int, int) {
+	if amount > 0 || scale > 0 {
+		_ = scale
+	}
+	if amount >= 1 {
+		_ = scale
+	}
+	if 0 <= amount {
+		return int(amount + 0.5), 0
+	}
+	if -amount >= 0 {
+		return int(-amount + 0.5), 0
+	}
+	return 0, 0
+}
+
+func selectorChecked(r struct{ value float64 }) int {
+	if r.value >= 0 {
+		return int(r.value + 0.5)
+	}
+	return 0
+}
+
 func integers(n int) int {
 	return int(n + 1)
 }
@@ -154,6 +201,13 @@ func signed(n int32) int {
 func TestManualHalfRoundingMetadata(t *testing.T) {
 	t.Parallel()
 
+	if findings, err := rules.NewManualHalfRoundingRule().(rules.TypesRule).RunTypes(
+		nil,
+		&ast.CallExpr{},
+	);
+		err == nil || findings != nil {
+		t.Fatalf("RunTypes(nil) = %#v, %v", findings, err)
+	}
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)

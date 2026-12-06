@@ -164,6 +164,60 @@ func otherPointer(p, q *pair) int32 {
 	return int32(p.n) //@ diag q may point to the same struct
 }
 
+func wrappedChain(n int64) int16 {
+	y := int32(n) //@ diag int64 to int32
+	return int16(y) //@ diag the inner conversion already wrapped
+}
+
+func dynamicRemainder(n, m uint64) uint8 {
+	return uint8(n % m) //@ diag the divisor is not a constant
+}
+
+func dynamicShift(u uint64, s uint) uint8 {
+	return uint8(u >> s) //@ diag the shift is not a constant
+}
+
+func called(next func() int64) int8 {
+	return int8(next()) //@ diag a call result has its type's range
+}
+
+func atoi(text string) int8 {
+	value, _ := strconv.Atoi(text)
+	return int8(value) //@ diag Atoi has no bit size
+}
+
+func variableSize(text string, bits int) int8 {
+	value, _ := strconv.ParseInt(text, 10, bits)
+	return int8(value) //@ diag the bit size is not a constant
+}
+
+func variableOffset(n, m int64) int8 {
+	return int8(n&0x7 + m) //@ diag the offset is not a constant
+}
+
+func copied(a, b []byte) int8 {
+	return int8(copy(a, b)) //@ diag copy returns a full int
+}
+
+func pair64() (int64, error) { return 1, nil }
+
+func otherTuple() int8 {
+	value, _ := pair64()
+	return int8(value) //@ diag only strconv parses are bounded
+}
+
+func oddSize(text string) int8 {
+	value, _ := strconv.ParseInt(text, 10, 65)
+	return int8(value) //@ diag a bit size past 64 bounds nothing
+}
+
+func pointerStore() int8 {
+	var n int64
+	p := &n
+	*p = 1
+	return int8(*p) //@ diag a load through a plain pointer is not followed
+}
+
 func closure(n int64) func() int32 {
 	return func() int32 {
 		return int32(n) //@ diag inside a function literal
@@ -474,6 +528,40 @@ func widenedCheck(value uint, small int32) (int64, uint8) {
 	return int64(value), uint8(small)
 }
 
+func chains(small int8, b byte) (int8, uint8) {
+	x := int32(small)
+	return int8(x), uint8(int16(b))
+}
+
+func moreCounters() {
+	for i := 0; i <= 100; i++ {
+		_ = int8(i)
+	}
+	for i := 10; i >= 1; i-- {
+		_ = uint8(i)
+	}
+	for i := 0; i < 50; i = 1 + i {
+		_ = int8(i)
+	}
+}
+
+func leadingOffset(n uint8) uint16 {
+	return uint16(1 + int16(n))
+}
+
+func single(n int64) int8 {
+	return int8(min(n&0x3f))
+}
+
+type point struct{ x int64 }
+
+func structValue(p point) int16 {
+	if p.x < 0 || p.x > 100 {
+		return 0
+	}
+	return int16(p.x)
+}
+
 func floats(f float64) (int32, float32) {
 	return int32(f), float32(f)
 }
@@ -495,6 +583,10 @@ func typeParameter[T ~int64](value T) int64 {
 func TestNarrowingIntegerConversionMetadata(t *testing.T) {
 	t.Parallel()
 
+	if findings, err := rules.NewNarrowingIntegerConversionRule().(rules.SSARule).RunSSA(nil);
+		err == nil || findings != nil {
+		t.Fatalf("RunSSA(nil) = %#v, %v", findings, err)
+	}
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)

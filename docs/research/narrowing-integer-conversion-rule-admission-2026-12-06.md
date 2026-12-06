@@ -55,7 +55,9 @@ in 32 bits. Between two of them the width is the same on every target. The value
   other step or guard has its type's full range; and
 - every comparison of `x` with a constant that holds on all paths to the
   conversion: the branch of an `if` whose block dominates it, including
-  conjuncts and disjuncts and early returns. A field read again counts as
+  conjuncts and disjuncts and early returns. A check on a widening
+  conversion of `x`, as `uint64(x) <= math.MaxInt64` for a `uint`, bounds
+  `x` too. A field read again counts as
   the same value, unless a store to that field of any struct of its type,
   or to a whole struct of its type, can run after the check and before the
   conversion.
@@ -74,7 +76,8 @@ Each has a fixture: widening conversions; conversions among `int`, `uint`,
 `uintptr` and a named `int`, and from `int32` to `int`; constants that fit;
 an early return outside both limits; a guarded block with both limits, also
 with the constant on the left; a non-negative check before a conversion to
-unsigned; `==` and the else branch of `!=`; `len`, `cap` and a bounded
+unsigned; checks on `uint64(x)` and `int64(x)`; `==` and the else branch
+of `!=`; `len`, `cap` and a bounded
 remainder of `len`; masks, unsigned remainders and shifts; a clamp with
 `min` and `max`; `ParseInt` and `ParseUint` with 8, 31 and 32 bit sizes;
 values merged from two constants; loop counters bounded by a constant,
