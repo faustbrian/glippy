@@ -10891,9 +10891,11 @@ None.
 
 - int, uint and uintptr are treated as 64 bits wide, so int64 to int is not reported and int to
   int32 is; on a 32-bit target a conversion from int64 to int can still wrap.
-- Only comparisons of the converted value itself with a constant count as bounds checks; a
-  comparison with a variable, a check of another value it was computed from, or a check through a
-  helper function is not seen, and such a conversion is reported.
+- Only comparisons of the converted value itself with a constant count as bounds checks, where the
+  same field read again counts as the same value unless the function stores to it; a comparison with
+  a variable, a check of another value it was computed from, or a check through a helper function is
+  not seen, and such a conversion is reported. A field read through a pointer is assumed not to
+  change between the check and the conversion except by a store in the same function.
 - Ranges are followed through constants, widening conversions, len, cap, masks with &, remainders by
   a constant, right shifts of unsigned values by a constant, additions of a constant that stay
   within the type, min and max, strconv.ParseInt and ParseUint, and values merged at a branch; any
