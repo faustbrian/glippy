@@ -76,8 +76,7 @@ tests:
 - 29 are in the track app's carrier normalizers (a2b, bring, dpd and posti),
   where small decode helpers format a validation error with `%v` and the
   caller then wraps the package's `ErrInvalidResponse` around that text.
-  The detail is only ever shown, never matched, so the loss is harmless
-  today, but `%w` would cost nothing;
+  The detail is only ever shown, never matched, so the loss is harmless;
 - 5 are go-search's conformance harness and 1 is glippy's configuration
   error text, which print the cause for a person to read;
 - 7 are test helpers in go-search, go-filesystem and go-http-signature.
