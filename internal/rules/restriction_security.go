@@ -117,14 +117,25 @@ func (sqlStringBuildingRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	if query == nil {
 		return nil, nil
 	}
-	builder := sqlFragmentBuilder{
-		info: info,
-		body: enclosingFunctionBody(ctx.Syntax(), call),
-		call: call,
+	body := enclosingFunctionBody(ctx.Syntax(), call)
+	var holes []ast.Expr
+	if body == nil {
+		holes = sqlFragmentBuilder{
+			info: info,
+			call: call,
+		}.buildingHoles(query, map[ast.Expr]bool{})
+	} else {
+		byCall := ctx.memoized(
+			fmt.Sprintf("sql-string-building:%d", body.Pos()),
+			func() any {
+				return sqlBuildingHolesByCall(info, body)
+			},
+		).(map[*ast.CallExpr][]ast.Expr)
+		holes = byCall[call]
 	}
 	wrapperQuery := wrapperQueryParameter(info, ctx.Syntax(), call)
 	findings := make([]Finding, 0)
-	for _, hole := range builder.buildingHoles(query) {
+	for _, hole := range holes {
 		if identifier, ok := ast.Unparen(hole).(*ast.Ident);
 			ok && wrapperQuery != nil && info.Uses[identifier] == wrapperQuery {
 			continue
@@ -146,53 +157,43 @@ func (sqlStringBuildingRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	return findings, nil
 }
 
-// buildingHoles returns the non-constant, unsafe operands of query, each
-// once, leaving out those an earlier query call in the same function
-// already reaches.
-func (b sqlFragmentBuilder) buildingHoles(query ast.Expr) []ast.Expr {
-	holes := make([]ast.Expr, 0)
-	seen := map[ast.Expr]bool{}
-	for _, fragment := range b.fragments(query, 0, nil) {
-		if fragment.hole == nil ||
-			b.safeHole(fragment) ||
-			seen[fragment.hole] ||
-			b.builtEarlier(fragment.hole) {
-			continue
-		}
-		seen[fragment.hole] = true
-		holes = append(holes, fragment.hole)
-	}
-	return holes
-}
-
-// builtEarlier reports whether a hole outside the current call is an
-// unsafe operand of an earlier query call in the same function.
-func (b sqlFragmentBuilder) builtEarlier(hole ast.Expr) bool {
-	if b.body == nil || b.call.Pos() <= hole.Pos() && hole.End() <= b.call.End() {
-		return false
-	}
-	found := false
+// sqlBuildingHolesByCall walks the query calls of one function body in
+// source order and returns, per call, its non-constant, unsafe operands,
+// each reported only at the first call that reaches it.
+func sqlBuildingHolesByCall(info *types.Info, body *ast.BlockStmt) map[*ast.CallExpr][]ast.Expr {
+	byCall := map[*ast.CallExpr][]ast.Expr{}
+	reported := map[ast.Expr]bool{}
 	ast.Inspect(
-		b.body,
+		body,
 		func(node ast.Node) bool {
 			call, ok := node.(*ast.CallExpr)
-			if found || !ok || call.Pos() >= b.call.Pos() {
-				return !found && (node == nil || node.Pos() < b.call.Pos())
+			if !ok {
+				return true
 			}
-			query := sqlQueryArgument(b.info, call)
+			query := sqlQueryArgument(info, call)
 			if query == nil {
 				return true
 			}
-			earlier := sqlFragmentBuilder{info: b.info, body: b.body, call: call}
-			for _, fragment := range earlier.fragments(query, 0, nil) {
-				if fragment.hole == hole && !earlier.safeHole(fragment) {
-					found = true
-				}
-			}
-			return !found
+			builder := sqlFragmentBuilder{info: info, body: body, call: call}
+			byCall[call] = builder.buildingHoles(query, reported)
+			return true
 		},
 	)
-	return found
+	return byCall
+}
+
+// buildingHoles returns the non-constant, unsafe operands of query that are
+// not yet in reported, which they then join.
+func (b sqlFragmentBuilder) buildingHoles(query ast.Expr, reported map[ast.Expr]bool) []ast.Expr {
+	holes := make([]ast.Expr, 0)
+	for _, fragment := range b.fragments(query, 0, nil) {
+		if fragment.hole == nil || b.safeHole(fragment) || reported[fragment.hole] {
+			continue
+		}
+		reported[fragment.hole] = true
+		holes = append(holes, fragment.hole)
+	}
+	return holes
 }
 
 // wrapperQueryParameter returns the SQL parameter of the method declaration
