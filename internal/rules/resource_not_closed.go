@@ -39,7 +39,7 @@ func (resourceNotClosedRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only direct resource == nil and resource != nil conditions discharge the nil branch; compound nilness, aliases, and indirect comparisons remain conservative.",
 			"Acquisitions recognize one call returning into an assignment or a one-spec initialized local var declaration; declarations containing multiple specifications and parallel multi-expression declarations remain conservative.",
-			"Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized and are excluded from this generic closer rule.",
+			"Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized, and pgx.BatchResults belongs to pgx-batch-not-closed; both are excluded from this generic closer rule.",
 			"An exact selected-module Close() error method whose complete body only returns a field reached directly from its receiver is treated as a no-op closer. Returning nil or another expression, mutation, calls, additional statements, unavailable source, and package-variant disagreement retain the resource obligation.",
 			"A direct function-literal constructor argument, or the final stable direct same-block assignment to a local argument, that captures the assigned resource conservatively transfers ownership because callback retention and execution are unknown; intervening mutation, call exposure, address escape, and conditional or nested assignments do not prove transfer.",
 			"A statically resolved helper in a selected local-source module that provably borrows the resource leaves the obligation open; guaranteed closure or transfer must cover every normally returning helper path.",
@@ -47,6 +47,7 @@ func (resourceNotClosedRule) Metadata() Metadata {
 			"Cleanup-managed results require one stable direct local result, or bounded exact static delegation from one, plus an exact Cleanup call on *testing.T, testing.TB, *testing.B, or *testing.F with a function-literal callback and direct, parameter-effect, or receiver-effect proven Close on every normally returning callback path. Recursive or dynamic delegation, copied testing values, named interfaces embedding testing.TB, conditional registration or closure, asynchronous or nested closure, reassignment, aliases, and non-testing cleanup APIs remain conservative.",
 			"Receiver effects require a direct method selection; a promoted method does not prove an effect for the outer receiver value.",
 			"Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules retain the conservative ownership-transfer behavior when no summary is available.",
+			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
 			"Pipes returned by os/exec.Cmd are owned by Cmd.Start and Cmd.Wait under the standard-library contract and are not treated as caller-owned closers.",
 			"Cleanup and ownership transfer must cover every normally returning path after a conventional acquisition guard when one is present.",
 			"Only call results whose static type has Close() error are considered resources; zero-result Close methods are too broad for the initial ownership contract.",
@@ -196,6 +197,11 @@ func localCloserCandidates(
 							returnsAlias,
 						) ||
 						!conventionalCloser(resultType) ||
+						namedReceiver(
+							resultType,
+							pgxPackagePath,
+							"BatchResults",
+						) ||
 						noOpCloser != nil && noOpCloser(resultType) {
 						continue
 					}

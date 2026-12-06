@@ -571,29 +571,6 @@ func digestCallName(info *types.Info, call *ast.CallExpr) string {
 	return ""
 }
 
-// enclosingFunctionBody returns the body of the innermost function
-// declaration or literal in the file that contains the statement.
-func enclosingFunctionBody(file *ast.File, statement ast.Node) *ast.BlockStmt {
-	var body *ast.BlockStmt
-	ast.Inspect(
-		file,
-		func(child ast.Node) bool {
-			if child == nil ||
-				child.Pos() > statement.Pos() ||
-				child.End() < statement.End() {
-				return false
-			}
-			switch child := child.(type) {
-			case *ast.FuncDecl:
-				body = child.Body
-			case *ast.FuncLit:
-				body = child.Body
-			}
-			return true
-		},
-	)
-	return body
-}
 
 // mentions reports whether an expression refers to the sink by its full
 // path.

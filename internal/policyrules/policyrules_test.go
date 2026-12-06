@@ -60,6 +60,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"money/no-float-amount",
 		"observability/dynamic-label-name",
 		"observability/high-cardinality-label",
+		"resilience/idempotent-consumer",
 		"resilience/idempotent-mutation",
 		"safety/no-mutable-global",
 		"security/no-unsafe",
@@ -139,6 +140,10 @@ import (
 type Token string
 
 func publish(producer *kafka.Producer) error { return producer.Publish(context.Background(), "event") }
+
+func consume(consumer *kafka.Consumer) error {
+	return consumer.Run(context.Background(), func(context.Context, string) error { return nil })
+}
 
 type Client interface{ Call() }
 
@@ -249,7 +254,10 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 			"service.go": policyFixture,
 			"kafka/go.mod": "module github.com/faustbrian/go-kafka/v2\n\ngo 1.26.0\n",
 			"kafka/kafka.go": "package kafka\n\nimport \"context\"\n\ntype Producer struct{}\n\n" +
-				"func (*Producer) Publish(context.Context, string) error { return nil }\n",
+				"func (*Producer) Publish(context.Context, string) error { return nil }\n\n" +
+				"type HandlerFunc func(context.Context, string) error\n\n" +
+				"type Consumer struct{}\n\n" +
+				"func (*Consumer) Run(context.Context, HandlerFunc) error { return nil }\n",
 		} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o700); err != nil {
 			t.Fatal(err)
@@ -310,6 +318,7 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 		return policy.Policy{
 			TypedIdentifierPackages: []string{"example.com/..."},
 			IdempotentMutationPackages: []string{"example.com/service"},
+			IdempotentConsumerPackages: []string{"example.com/service"},
 			GoroutineFanout: []policy.GoroutineFanoutPolicy{
 				{Package: "example.com/service", MaxStatic: 4},
 			},
@@ -585,6 +594,15 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"lifecycle/unbounded-goroutine-fanout"},
 			},
 			{
+				name: "idempotent-consumer-packages",
+				exempt: func(p *policy.Policy) {
+					p.IdempotentConsumerPackages = []string{
+						"example.com/other/...",
+					}
+				},
+				exempted: []string{"resilience/idempotent-consumer"},
+			},
+			{
 				name: "idempotent-mutation-packages",
 				exempt: func(p *policy.Policy) {
 					p.IdempotentMutationPackages = []string{
@@ -819,6 +837,10 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 						{Package: "a", MaxStatic: 2000},
 					},
 				},
+			},
+			{
+				"resilience/idempotent-consumer",
+				policy.Policy{IdempotentConsumerPackages: []string{"a/*"}},
 			},
 			{
 				"resilience/idempotent-mutation",

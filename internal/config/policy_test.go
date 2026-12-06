@@ -142,6 +142,9 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 			{Package: "example.com/service/internal/..."},
 		},
 		InterfaceProviderPackages: []string{"example.com/service/internal/providers/..."},
+		IdempotentConsumerPackages: []string{
+			"example.com/service/internal/adapter/queue/...",
+		},
 		IdempotentMutationPackages: []string{
 			"example.com/service/internal/adapter/jsonrpc/...",
 		},

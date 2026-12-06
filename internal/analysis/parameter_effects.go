@@ -290,12 +290,13 @@ func (a *parameterEffectAnalysis) summarizeParameter(
 		seen[current] = true
 		pathTerminated := false
 		for _, node := range current.block.Nodes[current.offset:] {
-			effect, guaranteed, ambiguous := a.parameterNodeEffect(
+			effect, guaranteed, partial, ambiguous := a.parameterNodeEffect(
 				info,
 				node,
 				parameter,
 				receiver,
 			)
+			kinds |= partial
 			if ambiguous {
 				known = false
 				pathTerminated = true
@@ -345,13 +346,14 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 	node ast.Node,
 	parameter types.Object,
 	receiver bool,
-) (rules.ParameterEffectKind, rules.ParameterEffectKind, bool) {
+) (rules.ParameterEffectKind, rules.ParameterEffectKind, rules.ParameterEffectKind, bool) {
 	if asynchronous, ok := node.(*ast.GoStmt);
 		ok && expressionUsesObjectForEffects(info, asynchronous.Call, parameter) {
-		return rules.ParameterEffectTransfer, rules.ParameterEffectTransfer, false
+		return rules.ParameterEffectTransfer, rules.ParameterEffectTransfer, 0, false
 	}
 	var effect rules.ParameterEffectKind
 	var guaranteed rules.ParameterEffectKind
+	var partial rules.ParameterEffectKind
 	ambiguous := false
 	ast.PreorderStack(
 		node,
@@ -380,6 +382,13 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					parameter,
 				);
 					completion != 0 {
+					if completion == rules.ParameterEffectRelease &&
+						hasCloseMethod(parameter.Type()) {
+						// A value that also has Close may still be closed
+						// after Release, so Release does not end the path.
+						partial |= completion
+						return false
+					}
 					effect = completion
 					guaranteed = effect
 					return false
@@ -408,6 +417,10 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					if summary.Always {
 						effect |= summary.Kinds
 						guaranteed |= summary.GuaranteedKinds
+					} else {
+						// A callee that ends the value on only some paths
+						// contributes its kinds without ending this path.
+						partial |= summary.Kinds
 					}
 				}
 				for index, argument := range current.Args {
@@ -416,6 +429,9 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					}
 					if receiverObject == parameter &&
 						receiverArgument == index {
+						continue
+					}
+					if rules.FormattingBorrow(info, current, index) {
 						continue
 					}
 					if callee == nil {
@@ -440,6 +456,10 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					if summary.Always {
 						effect |= summary.Kinds
 						guaranteed |= summary.GuaranteedKinds
+					} else {
+						// A callee that ends the value on only some paths
+						// contributes its kinds without ending this path.
+						partial |= summary.Kinds
 					}
 				}
 			case *ast.ReturnStmt:
@@ -530,7 +550,7 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 			return true
 		},
 	)
-	return effect, guaranteed, ambiguous
+	return effect, guaranteed, partial, ambiguous
 }
 
 func staticCallReceiverObject(info *types.Info, call *ast.CallExpr) types.Object {
@@ -583,6 +603,19 @@ func directParameterCompletion(
 		if len(call.Args) == 0 {
 			return rules.ParameterEffectClose
 		}
+	case "Next":
+		// pgx closes rows itself once Next returns false, so a helper
+		// that iterates pgx.Rows takes over the obligation to finish them.
+		if len(call.Args) == 0 &&
+			function.Pkg() != nil &&
+			function.Pkg().Path() == "github.com/jackc/pgx/v5" &&
+			types.TypeString(parameter.Type(), nil) == "github.com/jackc/pgx/v5.Rows" {
+			return rules.ParameterEffectTransfer
+		}
+	case "Release", "Hijack":
+		if len(call.Args) == 0 && releasesPooledConnection(function) {
+			return rules.ParameterEffectRelease
+		}
 	case "Commit", "Rollback":
 		if function.Pkg() != nil &&
 			rules.CompletesTransaction(function.Pkg().Path(), len(call.Args)) {
@@ -590,6 +623,36 @@ func directParameterCompletion(
 		}
 	}
 	return 0
+}
+
+// releasesPooledConnection reports whether a zero-argument Release or Hijack
+// method returns a pgxpool connection to its pool or takes it over. Release
+// must have the signature func() and Hijack func() *pgx.Conn; a method
+// declared on an interface counts too, because applications often hold an
+// acquired *pgxpool.Conn behind a narrower local interface. The effect is
+// its own kind, which only the pgx connection rule accepts.
+func releasesPooledConnection(function *types.Func) bool {
+	signature := function.Signature()
+	shape := signature.Params().Len() == 0 &&
+		(function.Name() == "Release" && signature.Results().Len() == 0 ||
+			function.Name() == "Hijack" &&
+				signature.Results().Len() == 1 &&
+				pgxConnPointer(signature.Results().At(0).Type()))
+	return shape &&
+		(function.Pkg() != nil &&
+			function.Pkg().Path() == "github.com/jackc/pgx/v5/pgxpool" ||
+			types.IsInterface(signature.Recv().Type()))
+}
+
+// hasCloseMethod reports whether type_ has a Close method in its method set.
+func hasCloseMethod(type_ types.Type) bool {
+	object, _, _ := types.LookupFieldOrMethod(type_, true, nil, "Close")
+	_, method := object.(*types.Func)
+	return method
+}
+
+func pgxConnPointer(type_ types.Type) bool {
+	return types.TypeString(type_, nil) == "*github.com/jackc/pgx/v5.Conn"
 }
 
 func directEffectObject(info *types.Info, expression ast.Expr) types.Object {
