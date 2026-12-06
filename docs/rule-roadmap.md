@@ -656,6 +656,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6615 | `json-number-precision-loss` | nursery | admitted, see [record](research/json-number-precision-loss-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `promoted-json-marshaler` | suspicious | admitted, see [record](research/promoted-json-marshaler-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `ineffective-array-omitempty` | suspicious | admitted, see [record](research/ineffective-array-omitempty-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `unscoped-delete-update` | suspicious | admitted, see [record](research/unscoped-delete-update-rule-admission-2026-12-05.md) |
+| DEVELOP-6629 | `always-true-filter` | suspicious | admitted, see [record](research/always-true-filter-rule-admission-2026-12-05.md) |
 | DEVELOP-6606 | `unwrapped-error-format` | restriction | admitted, see [record](research/unwrapped-error-format-rule-admission-2026-12-05.md) |
 | DEVELOP-6606 | `unwrapped-error-cause` | restriction | admitted, see [record](research/unwrapped-error-cause-rule-admission-2026-12-05.md) |
 | DEVELOP-6606 | `dropped-context-cancellation` | restriction | admitted, see [record](research/dropped-context-cancellation-rule-admission-2026-12-05.md) |
