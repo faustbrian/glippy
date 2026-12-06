@@ -1,11 +1,56 @@
 package rulecatalog_test
 
 import (
+	"context"
+	"path/filepath"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
 )
+
+// runExecRule runs one rule over input as a Go goVersion module.
+func runExecRule(t *testing.T, ruleID, goVersion, input string) analysis.PackageResult {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/execlifecycle\n\ngo " + goVersion + ".0\n",
+	)
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
+			SourceGoVersion: "go" + goVersion,
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.LoadDiagnostics) != 0 || len(result.SourceProblems) != 0 {
+		t.Fatalf(
+			"%s package load = %#v, %#v",
+			ruleID,
+			result.LoadDiagnostics,
+			result.SourceProblems,
+		)
+	}
+	return result
+}
 
 func TestExecStartNotWaitedReportsUnwaitedStarts(t *testing.T) {
 	t.Parallel()
@@ -181,6 +226,30 @@ func copied() error {
 	return nil
 }
 
+func startAll(commands []*exec.Cmd) error {
+	for _, command := range commands {
+		if err := command.Start(); err != nil {
+			return err
+		}
+	}
+	for _, command := range commands {
+		if err := command.Wait(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func startAssigned(commands []*exec.Cmd) error {
+	var command *exec.Cmd
+	for _, command = range commands {
+		if err := command.Start(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func built(build func() *exec.Cmd) error {
 	command := build()
 	return command.Start()
@@ -287,6 +356,27 @@ func envChanged() error {
 	return nil
 }
 
+func freshVar(names []string) error {
+	for _, name := range names {
+		var command = exec.Command(name)
+		if err := command.Run(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func zeroVar(paths []string) error {
+	for _, path := range paths {
+		var command exec.Cmd
+		command.Path = path
+		if err := command.Run(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func fresh() error {
 	for attempt := 0; attempt < 3; attempt++ {
 		command := exec.Command("deploy")
@@ -382,7 +472,7 @@ func packageVariable() error {
 	return shared.Run()
 }
 `
-	result := runOnePedanticRule(t, "exec-cmd-reused", input)
+	result := runExecRule(t, "exec-cmd-reused", "1.26", input)
 	assertRuleRanges(
 		t,
 		input,
@@ -421,5 +511,27 @@ func TestExecCmdLifecycleMetadataAndNilContext(t *testing.T) {
 		if _, found := registry.Lookup(id); !found {
 			t.Fatalf("registry is missing %s", id)
 		}
+	}
+}
+
+func TestExecCmdReusedNeedsGo126(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "os/exec"
+
+func retry() error {
+	command := exec.Command("deploy")
+	_ = command.Run()
+	return command.Run()
+}
+`
+	if result := runExecRule(t, "exec-cmd-reused", "1.26", input);
+		len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 1 {
+		t.Fatalf("exec-cmd-reused on Go 1.26 = %#v", result)
+	}
+	if version := rules.NewExecCmdReusedRule().Metadata().MinimumGoVersion; version != "1.26" {
+		t.Fatalf("exec-cmd-reused minimum Go version = %q", version)
 	}
 }

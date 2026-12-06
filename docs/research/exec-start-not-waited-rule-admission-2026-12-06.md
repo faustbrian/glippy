@@ -33,33 +33,35 @@ followed `Start` to `Wait`.
 
 Candidates are `Start` calls on a variable declared in the function and
 assigned there only from `exec.Command`, `exec.CommandContext` or an
-`exec.Cmd` literal. The function is skipped when the `Cmd` is used in
-any other way than calling its methods, reading its fields, reading
-through `cmd.Process`, comparing it or `cmd.Process` with nil, or
-assigning it: returning it, storing it, passing it or `cmd.Process` to
-a call, sending it, taking a method value such as `cmd.Wait`, or using
-it in a function literal all hand it to a new owner. A deferred `Wait`,
-`Process.Wait` or `Process.Release` anywhere in the function also
-skips it. From the `Start` call the rule walks the shared control-flow
-graph and reports when a normally returning path reaches none of
-`cmd.Wait()`, `cmd.Process.Wait()` or `cmd.Process.Release()`, or when
-the variable is reassigned first. A `go cmd.Wait()` counts as waiting.
-Paths on which `Start` failed are dropped: an `err != nil` or
+`exec.Cmd` literal. A range key or value is never a candidate, because
+it holds an existing element. The function is skipped when the `Cmd` is
+used in any other way than calling its methods, reading its fields,
+reading through `cmd.Process`, comparing it or `cmd.Process` with nil,
+or assigning it: returning it, storing it, passing it or `cmd.Process`
+to a call, sending it, taking a method value such as `cmd.Wait`, or
+using it in a function literal all hand it to a new owner. A deferred
+`Wait`, `Process.Wait` or `Process.Release` anywhere in the function
+also skips it. From the `Start` call the rule walks the shared
+control-flow graph and reports when a normally returning path reaches
+none of `cmd.Wait()`, `cmd.Process.Wait()` or `cmd.Process.Release()`,
+or when the variable is reassigned first. A `go cmd.Wait()` counts as
+waiting. Paths on which `Start` failed are dropped: an `err != nil` or
 `err == nil` comparison of its unchanged error, or a comparison of the
-`Start` call itself with nil. Paths that end in `panic` or another
-call that does not return are not returning paths. `main.main` is
-excluded, because the process exits when it returns.
+`Start` call itself with nil. Paths that end in `panic` or another call
+that does not return are not returning paths. `main.main` is excluded,
+because the process exits when it returns.
 
 ## Fixture
 
 `internal/rulecatalog/exec_cmd_lifecycle_test.go` reports an early
 return after `Start`, `return cmd.Start()` with a `var`-declared `Cmd`,
-a discarded `Start` on an `exec.Cmd` literal, a path that returns
-before `Wait`, a reassignment before `Wait`, and an error that is
-reassigned before its check. Near misses cover `Start` followed by
-`Wait`, a deferred `Wait` after and before `Start`, `Process.Wait`
-after a direct `Start() != nil` check, `Process.Release`, `go
-cmd.Wait()`, a returned `Cmd`, a `Cmd` appended to a slice, captured
+a discarded `Start` on an `exec.Cmd` literal, a path that returns before
+`Wait`, a reassignment before `Wait`, and an error that is reassigned
+before its check. Near misses cover `Start` followed by `Wait`, range
+variables started in one loop and waited in another, a range variable
+assigned with `=`, a deferred `Wait` after and before `Start`,
+`Process.Wait` after a direct `Start() != nil` check, `Process.Release`,
+`go cmd.Wait()`, a returned `Cmd`, a `Cmd` appended to a slice, captured
 by a goroutine, assigned to a package variable, or whose `Process` or
 `Wait` method value is handed on, a parameter, a `Cmd` built by a
 helper, copied from another variable or from an indexed builder, a
@@ -83,7 +85,7 @@ enabled, on an otherwise empty preset set, covered all 10 modules
 under `~/Developer/mono/apps` at `ae64a43e27` and all 93
 `~/Developer/golib` `go-*` modules. Every module loaded. 28 of their
 files import `os/exec` and call a `Start` method. The rule reported
-no findings.
+no findings, before and after the review fixes.
 
 ## Preset
 

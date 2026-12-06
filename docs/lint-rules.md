@@ -5978,16 +5978,17 @@ func run() { if !ready { return }; processValid() }
 
 detects an os/exec Cmd started twice
 
-An exec.Cmd runs once. Cmd.Start returns "exec: already started" when it was called before on the
-same Cmd, even when the first call failed to create a process, and Run, Output and CombinedOutput
-all call Start. A retry loop or a second Run on the same Cmd therefore never runs the command again.
-This rule reports a Run, Start, Output or CombinedOutput call on a local Cmd variable that a path
-reaches after an earlier one of these calls on the same variable, with no assignment to the variable
-in between.
+An exec.Cmd runs once. From Go 1.26, Cmd.Start returns "exec: already started" when it was called
+before on the same Cmd, even when the first call failed to create a process, and Run, Output and
+CombinedOutput all call Start; a second Output or CombinedOutput fails earlier, with "exec: Stdout
+already set", because the first one set Stdout. A retry loop or a second Run on the same Cmd
+therefore never runs the command again. This rule reports a Run, Start, Output or CombinedOutput
+call on a local Cmd variable that a path reaches after an earlier one of these calls on the same
+variable, with no assignment to the variable in between.
 
 - Default severity: `warn`
 - Presets: `correctness`
-- Minimum Go: `1.25`
+- Minimum Go: `1.26`
 - Analysis tier: control flow
 - Node interests: none
 - Dependency syntax: not required
@@ -6012,7 +6013,9 @@ None.
 - A variable whose address is taken or that a function literal assigns is skipped, because it may be
   replaced where the path does not show it.
 - Each iteration of a range loop over Cmd values gets a new Cmd, so the range key and value
-  variables reset the path.
+  variables reset the path, as does a var declaration of the variable.
+- Before Go 1.26, Start allowed a retry after a call that created no process, so the rule applies
+  only to Go 1.26 and later.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Create a new Cmd for each attempt
@@ -6174,8 +6177,8 @@ None.
 ### Known limitations
 
 - Only a Cmd declared in the function and assigned only from exec.Command, exec.CommandContext or an
-  exec.Cmd literal is followed; one received as a parameter, built by a helper or held in a field or
-  container is not.
+  exec.Cmd literal is followed; one received as a parameter, built by a helper, taken from a range
+  loop or held in a field or container is not.
 - Any use of the Cmd other than calling its methods, reading its fields, reading through
   cmd.Process, or comparing it with nil counts as a hand-off, so the whole function is skipped.
 - A path on which Start failed is recognized only through an err != nil or err == nil comparison of
