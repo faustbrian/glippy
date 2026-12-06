@@ -126,7 +126,11 @@ The rule is designed so that a report is a real leak. Its remaining
 imprecision runs the other way: rows stored in a struct field, captured
 by a closure, or passed to a helper outside the selected modules
 transfer ownership conservatively and are not followed, so leaks through
-them are false negatives.
+them are false negatives. A helper that calls `Next` on its
+`pgx.Rows` parameter is treated as the owner even when it reads only
+some rows, such as `if !rows.Next() { ... }` followed by `rows.Scan`
+and a return, or a return inside the `Next` loop. The leak then sits in
+the helper, and the caller is not reported.
 
 ## Hit Run
 

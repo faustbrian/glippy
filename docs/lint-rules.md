@@ -11382,6 +11382,9 @@ None.
   parameter takes ownership, because pgx closes the rows once Next returns false; one that provably
   borrows the rows without iterating them leaves the obligation open; helpers outside those modules,
   dynamic calls, and function literals that capture the rows transfer ownership conservatively.
+- A helper that calls Next on its pgx.Rows parameter is treated as the owner even when it reads only
+  some rows, for example one Next check followed by Scan and a return, or a return inside the Next
+  loop; the leak is then in the helper and its caller is not reported.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Close rows before an early return
