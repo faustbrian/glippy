@@ -87,6 +87,11 @@ func (nilContextRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, err
 	if !includeTests && strings.HasSuffix(filepath.Base(ctx.File().Path()), "_test.go") {
 		return nil, nil
 	}
+	if ctx.Info().Types[call.Fun].IsType() {
+		// A conversion such as (func(context.Context))(nil) passes no
+		// argument to a context parameter.
+		return nil, nil
+	}
 	signature, _ := types.Unalias(ctx.Info().TypeOf(call.Fun)).(*types.Signature)
 	if signature == nil || signature.Params() == nil {
 		return nil, nil

@@ -2016,7 +2016,11 @@ func runLintFix(
 			stdout,
 			stderr,
 			exitCode,
-			glippyreport.IntegrationInput{Files: integrationInputs, Registry: registry},
+			glippyreport.IntegrationInput{
+				Files: integrationInputs,
+				Registry: registry,
+				Fixes: rejectedLintFixInputs(executions),
+			},
 		)
 	}
 	output, err := renderLintFixText(invocation.reporter, inputs)
@@ -2043,6 +2047,25 @@ func runLintFix(
 		}
 	}
 	return exitCode
+}
+
+// rejectedLintFixInputs binds each execution's rejected fixes to the original
+// source version their ranges refer to.
+func rejectedLintFixInputs(executions []lintFixExecution) []glippyreport.LintFixTextInput {
+	inputs := make([]glippyreport.LintFixTextInput, 0)
+	for _, execution := range executions {
+		if len(execution.outcome.Rejected) == 0 {
+			continue
+		}
+		inputs = append(
+			inputs,
+			glippyreport.LintFixTextInput{
+				File: execution.file,
+				Outcome: execution.outcome,
+			},
+		)
+	}
+	return inputs
 }
 
 func hasLintFixPreviewChanges(executions []lintFixExecution) bool {
@@ -2888,7 +2911,11 @@ func reportLintFixFailure(
 			stdout,
 			stderr,
 			exitCode,
-			glippyreport.IntegrationInput{Files: inputs, Errors: integrationError(err)},
+			glippyreport.IntegrationInput{
+				Files: inputs,
+				Errors: integrationError(err),
+				Fixes: rejectedLintFixInputs(executions),
+			},
 		)
 	}
 	paths, possibly := completedLintFixPaths(executions)
