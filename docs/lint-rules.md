@@ -13116,8 +13116,9 @@ None.
   index counts as a check, whether or not it guards the index.
 - A check of the input counts only as the condition of an if statement, combined with && or || only
   where the combination still decides it, when the index is in the branch where the check holds or
-  after an if whose other branch always returns, breaks, continues, panics or exits; a check stored
-  in a variable first, other than the ok result of Cut, is not seen.
+  after an if whose other branch always returns, breaks, continues, panics or exits, or as the only
+  expression of a case in a switch without a tag, when the index is in that case and no fallthrough
+  reaches it; a check stored in a variable first, other than the ok result of Cut, is not seen.
 - An emptiness check of the input never counts for Split or SplitAfter with k of at least 2, because
   a non-empty input can lack the separator.
 - For a regexp FindSubmatch or FindStringSubmatch result, a successful match is taken to give every

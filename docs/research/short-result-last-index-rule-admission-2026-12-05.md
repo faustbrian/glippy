@@ -50,13 +50,16 @@ check holds, with no assignment to the input between the check and the
 split. A check counts as the condition of an `if` statement, combined with
 `&&` or `||` only where the combination still decides it, when the index
 sits in the branch where the check holds, or after the `if` when its other
-branch always returns, breaks, continues, panics or exits. Which check
-counts depends on the producer and on `k`:
+branch always returns, breaks, continues, panics or exits. It also counts
+as the only expression of a `case` in a `switch` without a tag, when the
+index sits in that case and no `fallthrough` from the case before reaches
+it. Which check counts depends on the producer and on `k`:
 
 - `Split` or `SplitAfter` with `k` of 2: `Contains`, `ContainsRune`,
   `HasPrefix`, `HasSuffix`, the `ok` result of `Cut`, or an `Index`,
   `IndexByte`, `IndexRune`, `LastIndex` or `LastIndexByte` result compared
-  to be found, each with the same separator text, so `","` and `','` match;
+  to be found, each with the same separator text, so `","` and `','` match,
+  while a byte stands for one byte, so `0xC3` does not match `"Ã"`;
 - `Split` or `SplitAfter` with any `k` of at least 2: `Count` of the same
   separator compared to be at least `k-1`;
 - `Fields` with `k` of 1: `TrimSpace` of the input compared to differ from
@@ -82,13 +85,19 @@ least 2, a `Split` inside the branch where `Cut` succeeded, a `Fields`
 result after a `TrimSpace` check, a `SplitList` result after a length
 check, a `FindStringSubmatch` result after `MatchString`, and a `Fields`
 result assigned in one branch only, which `unchecked-last-index` reports
-instead.
+instead, a `Split` in a tagless `switch` case on `Contains`, alone, joined
+with `&&`, after an empty case, or holding the index itself, and a `Split`
+of `"Ã"` after `ContainsRune` of `'Ã'`.
 
 These are positives: a `Split` after `Contains` of another separator, a
 `Split` in the branch where `Contains` failed, a `Split` indexed at 3 after
 only `Contains`, a `Split` indexed at 2 after a non-empty check, a
-`FindStringSubmatch` after `MatchString` on another regexp, and a `Split`
-whose input is checked and then reassigned.
+`FindStringSubmatch` after `MatchString` on another regexp, a `Split`
+whose input is checked and then reassigned, a `Split` in a case that lists
+another expression too, one reached by `fallthrough`, one in the `default`
+case after the `Contains` case, one in a switch whose tag is the check or
+which compares the check with a tag, and a `Split` of `"Ã"` after
+`IndexByte` of the byte `0xC3`.
 
 ## False-Positive Boundary
 
