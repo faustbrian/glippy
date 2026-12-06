@@ -119,6 +119,20 @@ type sqlFragmentBuilder struct {
 	enclosing []sqlEnclosingBody
 }
 
+// declaringBody returns the function body, the query's own or an
+// enclosing one, innermost first, that declares variable, or nil.
+func (b sqlFragmentBuilder) declaringBody(variable *types.Var) *ast.BlockStmt {
+	if containsPosition(b.body, variable.Pos()) {
+		return b.body
+	}
+	for _, outer := range b.enclosing {
+		if containsPosition(outer.body, variable.Pos()) {
+			return outer.body
+		}
+	}
+	return nil
+}
+
 // sqlEnclosingBody is a function body around the query's own body, with
 // the function literal in it that contains the query call.
 type sqlEnclosingBody struct {
@@ -526,7 +540,11 @@ func (b sqlFragmentBuilder) placeholderList(expression ast.Expr) bool {
 		return false
 	}
 	variable, _ := b.info.Uses[identifier].(*types.Var)
-	if variable == nil || variable.Pos() < b.body.Pos() || variable.Pos() > b.body.End() {
+	if variable == nil {
+		return false
+	}
+	body := b.declaringBody(variable)
+	if body == nil {
 		return false
 	}
 	safe := func(element ast.Expr) bool {
@@ -540,7 +558,7 @@ func (b sqlFragmentBuilder) placeholderList(expression ast.Expr) bool {
 	elements := 0
 	all := true
 	ast.Inspect(
-		b.body,
+		body,
 		func(node ast.Node) bool {
 			assignment, ok := node.(*ast.AssignStmt)
 			if !ok || !all {

@@ -643,3 +643,96 @@ func ranged(ctx context.Context, conn *pgx.Conn, queries []string, run func(func
 		[]string{"p.Name", "p.City", "p.Role"},
 	)
 }
+
+func TestSQLValueInterpolationReadsCapturedPlaceholderLists(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type group struct{}
+
+func (group) Go(run func() error) { _ = run() }
+
+func batch(ctx context.Context, conn *pgx.Conn, g group, ids []any) {
+	ph := make([]string, 0, len(ids))
+	for i := range ids {
+		ph = append(ph, "$"+strconv.Itoa(i+1))
+	}
+	q := "SELECT id FROM t WHERE id IN (" + strings.Join(ph, ",") + ")"
+	g.Go(func() error {
+		_, err := conn.Exec(ctx, q, ids...)
+		return err
+	})
+}
+
+func parameter(ctx context.Context, conn *pgx.Conn, g group, names []string) {
+	g.Go(func() error {
+		_, err := conn.Exec(ctx, "SELECT id FROM t WHERE name IN ("+strings.Join(names, ",")+")")
+		return err
+	})
+}
+
+func untyped(ctx context.Context, conn *pgx.Conn) {
+	_, _ = conn.Exec(ctx, "SELECT id FROM t WHERE name IN ("+strings.Join(nil, ",")+")")
+}
+`
+	result := runSQLValueInterpolation(t, map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-value-interpolation",
+		"sql-value-interpolation",
+		[]string{"strings.Join(names, \",\")", "strings.Join(nil, \",\")"},
+	)
+}
+
+func TestSQLValueInterpolationFollowsNestedAndDeferredLiterals(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type person struct{ Name, City string }
+
+func nestedDeclaration(ctx context.Context, conn *pgx.Conn, p person, run func(func() error)) {
+	run(func() error {
+		q := "SELECT id FROM t WHERE name = '" + p.Name + "'"
+		run(func() error {
+			_, err := conn.Exec(ctx, q)
+			return err
+		})
+		return nil
+	})
+}
+
+func deferred(ctx context.Context, conn *pgx.Conn, p person) {
+	q := "SELECT id FROM t WHERE city = '" + p.City + "'"
+	defer func() {
+		_, _ = conn.Exec(ctx, q)
+	}()
+}
+`
+	result := runSQLValueInterpolation(t, map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-value-interpolation",
+		"sql-value-interpolation",
+		[]string{"p.Name", "p.City"},
+	)
+}
