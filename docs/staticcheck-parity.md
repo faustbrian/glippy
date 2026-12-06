@@ -34,14 +34,19 @@ A finding that the two tools report on different lines shows up on both
 sides. The harness only lists differences; the notes in the table above
 say which differences are intended, and DEVELOP-6525 records the results.
 
-To compare every mono application and every golib module, one module at a
-time, pass the two checkouts to the compare-all script. It builds both
-tools, keeps going when a module fails to load, and writes one report per
-module and a totals line to summary.txt in the output directory:
+To compare every mono module and every golib module, one module at a
+time, run the make target with the two checkouts. It builds both tools,
+keeps going when a module fails to load, and writes one report per module
+and a totals line to summary.txt in the output directory:
 
 ```sh
-tools/staticcheckparity/compare-all.sh ~/Developer/mono ~/Developer/golib /tmp/parity
+make staticcheck-parity MONO_ROOT=~/Developer/mono GOLIB_ROOT=~/Developer/golib PARITY_OUT=/tmp/parity
 ```
+
+CI runs only the harness's unit tests, with fake tools. The full
+comparison needs private mono and golib checkouts that CI does not have,
+and it takes about half an hour, so it is a manual run whose result is
+recorded on DEVELOP-6525.
 
 ## Migrating staticcheck.conf
 
@@ -107,10 +112,10 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA1005 | Invalid first argument to exec.Command | `exec-command-shell-string` | covered |  |
 | SA1006 | Printf with dynamic first argument and no further arguments | `printf-arguments` | covered |  |
 | SA1007 | Invalid URL in net/url.Parse | `invalid-url` | covered |  |
-| SA1008 | Non-canonical key in http.Header map | `http-canonical-header-key` | covered | Also reports a noncanonical constant key written into an http.Header, which Staticcheck checks only when it is read. |
+| SA1008 | Non-canonical key in http.Header map | `http-canonical-header-key` | covered |  |
 | SA1010 | (*regexp.Regexp).FindAll called with n == 0, which will always return zero results | `zero-regexp-match-limit` | covered |  |
 | SA1011 | Various methods in the 'strings' package expect valid UTF-8, but invalid input is provided | `invalid-utf8-cutset` | covered |  |
-| SA1012 | A nil context.Context is being passed to a function, consider using context.TODO instead | `nil-context` | covered | Also reports nil passed to a context parameter of a function value, such as a struct field or a parameter, and to a context parameter other than the first, which Staticcheck skips. Skips a private same-package callee whose source accepts a nil context, which Staticcheck reports. |
+| SA1012 | A nil context.Context is being passed to a function, consider using context.TODO instead | `nil-context` | covered | Also reports nil passed to a context parameter of a function value, such as a struct field or a parameter, and to a context parameter other than the first, which Staticcheck skips. Known gap: it skips a private same-package callee whose source checks for a nil context, which Staticcheck reports. The context package says never to pass nil even where a function permits it; the skip keeps deliberate invalid-input tests of such helpers quiet. |
 | SA1013 | io.Seeker.Seek is being called with the whence constant as the first argument, but it should be the second | `swapped-seek-arguments` | covered |  |
 | SA1014 | Non-pointer value passed to Unmarshal or Decode | `invalid-unmarshal-target` | covered |  |
 | SA1015 | Using time.Tick in a way that will leak. Consider using time.NewTicker, and only use time.Tick in tests, commands and endless functions |  | out of scope | Since Go 1.23 an unstopped ticker is collected, and Staticcheck skips go1.23 and later; Glippy supports only newer toolchains. |
@@ -141,7 +146,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4003 | Comparing unsigned values against negative values is pointless | `impossible-comparison` | partial | Reports 31 of Staticcheck's 37 test cases. Intended: x >= max and x <= min can be true, so they are not reported as constant results, and int and uint stay unbounded because math.MaxInt64 and math.MaxUint64 bound them only on 64-bit targets. |
 | SA4004 | The loop exits unconditionally after one iteration | `single-iteration-loop` | partial | Reports all of Staticcheck's test cases. Intended: a type parameter is read as every term its constraint names, which can only widen its type set, so a loop over some intersecting constraints is left out rather than reported unsoundly. |
 | SA4005 | Field assignment that will never be observed. Did you mean to use a pointer receiver? | `ineffective-value-receiver-assignment` | covered |  |
-| SA4006 | A value assigned to a variable is never read before being overwritten. Forgotten error check or dead code? | `ineffective-assignment`, `overwritten-error` | covered | Also reports values Staticcheck leaves out, such as an initial pointer value replaced in a loop before any read, and an error overwritten before it is checked. |
+| SA4006 | A value assigned to a variable is never read before being overwritten. Forgotten error check or dead code? | `ineffective-assignment`, `overwritten-error` | covered | Also reports an initial pointer value, such as current := &state{}, that a loop replaces before any read; Staticcheck v0.8.2 does not report it, as a minimal module reproduces. |
 | SA4008 | The variable in the loop condition never changes, are you incrementing the wrong variable? | `loop-condition-unchanged` | covered |  |
 | SA4009 | A function argument is overwritten before its first use | `overwritten-parameter` | covered |  |
 | SA4010 | The result of append will never be observed anywhere | `ignored-append-result`, `ineffective-assignment` | partial | Intended: ineffective-assignment reports the last append result that is never read, also where Staticcheck treats it as observable through a shared backing array, because the stored value itself is dead. An append whose result only feeds another unread append, as in s = append(s, 1); s = append(s, 1), is reported once, on the last one. |

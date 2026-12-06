@@ -18,9 +18,14 @@ Staticcheck SA1008 is the external rule authority. The audit inspected its
 current source and fixtures at
 [`d69e7ee19e2d79b721aa696626cea310c807dd3e`](https://github.com/dominikh/go-tools/commit/d69e7ee19e2d79b721aa696626cea310c807dd3e).
 SA1008 checks constant-key reads and deliberately skips assignment left-hand
-sides. Glippy covers both reads and writes because the standard library map
-contract applies to both, while keeping the rule opt-in because some programs
-deliberately use `http.Header` as a raw case-preserving map.
+sides. Glippy does the same. The net/http documentation for `Header` says
+that a key which must keep a noncanonical spelling is stored by assigning
+to the map directly, so a write is the documented way to opt out of
+canonicalization, not a defect. Glippy first reported writes too; the
+DEVELOP-6525 parity run over mono and golib found only deliberate
+noncanonical writes in tests, and the rule was narrowed to reads on
+2026-12-06. The rule stays opt-in because some programs read
+`http.Header` as a raw case-preserving map.
 
 Reviewed public changes demonstrate both ordinary repairs and the intentional
 exception boundary:
@@ -59,7 +64,8 @@ requires developer review.
 ## Admission Evidence
 
 The focused test first failed because the registry did not know the rule. The
-implemented fixtures cover literal reads, literal writes, constant identifiers,
+implemented fixtures cover literal reads, reads on the right of an assignment,
+literal and parenthesized writes as near misses, constant identifiers,
 request fields, canonical keys, dynamic keys, ordinary maps, invalid names,
 exact ranges, no-fix behavior, metadata, suppressions, generated files,
 type-error exclusion, source versions, CLI JSON output, and baseline generation.

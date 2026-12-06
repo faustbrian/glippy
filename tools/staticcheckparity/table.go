@@ -285,18 +285,23 @@ A finding that the two tools report on different lines shows up on both
 sides. The harness only lists differences; the notes in the table above
 say which differences are intended, and DEVELOP-6525 records the results.
 
-To compare every mono application and every golib module, one module at a
-time, pass the two checkouts to the compare-all script. It builds both
-tools, keeps going when a module fails to load, and writes one report per
-module and a totals line to summary.txt in the output directory:
+To compare every mono module and every golib module, one module at a
+time, run the make target with the two checkouts. It builds both tools,
+keeps going when a module fails to load, and writes one report per module
+and a totals line to summary.txt in the output directory:
 
 ` +
 	"```sh" +
 	`
-tools/staticcheckparity/compare-all.sh ~/Developer/mono ~/Developer/golib /tmp/parity
+make staticcheck-parity MONO_ROOT=~/Developer/mono GOLIB_ROOT=~/Developer/golib PARITY_OUT=/tmp/parity
 ` +
 	"```" +
 	`
+
+CI runs only the harness's unit tests, with fake tools. The full
+comparison needs private mono and golib checkouts that CI does not have,
+and it takes about half an hour, so it is a manual run whose result is
+recorded on DEVELOP-6525.
 
 ## Migrating staticcheck.conf
 
