@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/source"
 	"golang.org/x/mod/module"
 	"golang.org/x/tools/go/cfg"
@@ -361,6 +362,7 @@ type PackageContext struct {
 	options OptionSet
 	tests PackageTests
 	contextID *packageContextID
+	wireTypes []contracts.WireType
 }
 
 // packageProgram is the whole-load view shared by every package callback of
@@ -730,6 +732,25 @@ func (c *PackageContext) WithProgram(
 	copied := *c
 	copied.program = &packageProgram{packages: slices.Clone(packages), values: values}
 	return &copied
+}
+
+// WithWireTypes returns a copy of the context that carries the configured
+// wire-contract types.
+func (c *PackageContext) WithWireTypes(wireTypes []contracts.WireType) *PackageContext {
+	if c == nil {
+		return nil
+	}
+	copied := *c
+	copied.wireTypes = slices.Clone(wireTypes)
+	return &copied
+}
+
+// WireTypes returns the configured wire-contract types in symbol order.
+func (c *PackageContext) WireTypes() []contracts.WireType {
+	if c == nil {
+		return nil
+	}
+	return slices.Clone(c.wireTypes)
 }
 
 // ProgramPackages returns read-only, non-target views of every package in the

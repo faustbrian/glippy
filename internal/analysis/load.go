@@ -110,6 +110,9 @@ type PackageLoadResult struct {
 	Diagnostics []PackageDiagnostic
 	Sources PackageSourceSet
 	effectFacts *nativeEffectFacts
+	// wireTypes are the configured wire-contract types that package rules
+	// compare with the loaded source.
+	wireTypes []contracts.WireType
 }
 
 // PackageConfigurationError reports a Go module or workspace configuration
@@ -381,6 +384,7 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 		Diagnostics: diagnostics,
 		Sources: sources,
 		effectFacts: effects,
+		wireTypes: options.Contracts.WireTypes(),
 	}, nil
 }
 

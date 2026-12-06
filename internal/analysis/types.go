@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 	"golang.org/x/tools/go/packages"
@@ -101,6 +102,7 @@ func runTypes(
 		loaded.Sources,
 		packageRules,
 		loaded.Tests,
+		loaded.wireTypes,
 	)
 	if err != nil {
 		return nil, nil, err
@@ -332,6 +334,7 @@ func runNativePackageRules(
 	sources PackageSourceSet,
 	activeRules []activePackageRule,
 	testsLoaded bool,
+	wireTypes []contracts.WireType,
 ) ([]rules.Diagnostic, []packageAbstention, error) {
 	testFiles := loadedTestFilesByDirectory(packages_)
 	owners := make(map[string]string, len(ownedFiles))
@@ -430,6 +433,7 @@ func runNativePackageRules(
 			if programValues != nil {
 				ruleContext = ruleContext.WithProgram(programViews, programValues)
 			}
+			ruleContext = ruleContext.WithWireTypes(wireTypes)
 			if variant := testVariants[pkg.PkgPath];
 				pkg.ForTest == "" && variant != nil {
 				view, found := testVariantViews[variant]
