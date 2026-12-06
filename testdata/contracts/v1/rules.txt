@@ -205,6 +205,8 @@ overwritten-parameter	default=warn	presets=suspicious	tier=ssa	fixes=none
 panicking-sync-once	default=warn	presets=restriction	tier=types	fixes=none
 parse-without-location	default=warn	presets=restriction	tier=types	fixes=none
 partially-typed-const-group	default=warn	presets=suspicious	tier=types	fixes=suggestion
+path-traversal	default=warn	presets=suspicious	tier=types	fixes=none
+path-traversal-flow	default=warn	presets=restriction	tier=types	fixes=none
 permissive-file-mode	default=warn	presets=restriction	tier=types	fixes=none
 pgtype-null-unchecked	default=warn	presets=restriction	tier=control-flow	fixes=none
 pgx-conn-not-released	default=warn	presets=correctness	tier=control-flow	fixes=none

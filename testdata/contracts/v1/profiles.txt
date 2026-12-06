@@ -346,6 +346,7 @@ rule oversized-shift: warn (profile strict)
 rule overwritten-error: warn (profile strict)
 rule overwritten-parameter: warn (profile strict)
 rule partially-typed-const-group: warn (profile strict)
+rule path-traversal: warn (profile strict)
 rule pgx-conn-not-released: warn (profile strict)
 rule pgx-listen-on-pool: warn (profile strict)
 rule pgx-rows-not-closed: warn (profile strict)
@@ -431,8 +432,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/213
-type errors: enabled rules eligible=5/213
+generated files: readable; writes refused; enabled rules eligible=0/214
+type errors: enabled rules eligible=5/214
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -608,6 +609,7 @@ rule oversized-shift: warn (profile pedantic)
 rule overwritten-error: warn (profile pedantic)
 rule overwritten-parameter: warn (profile pedantic)
 rule partially-typed-const-group: warn (profile pedantic)
+rule path-traversal: warn (profile pedantic)
 rule pgx-conn-not-released: warn (profile pedantic)
 rule pgx-listen-on-pool: warn (profile pedantic)
 rule pgx-rows-not-closed: warn (profile pedantic)
@@ -708,8 +710,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/241
-type errors: enabled rules eligible=5/241
+generated files: readable; writes refused; enabled rules eligible=0/242
+type errors: enabled rules eligible=5/242
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

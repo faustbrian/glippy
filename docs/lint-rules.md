@@ -216,6 +216,8 @@ the documented compatibility policy.
 - [panicking-sync-once](#panicking-sync-once)
 - [parse-without-location](#parse-without-location)
 - [partially-typed-const-group](#partially-typed-const-group)
+- [path-traversal](#path-traversal)
+- [path-traversal-flow](#path-traversal-flow)
 - [permissive-file-mode](#permissive-file-mode)
 - [pgtype-null-unchecked](#pgtype-null-unchecked)
 - [pgx-conn-not-released](#pgx-conn-not-released)
@@ -12570,6 +12572,206 @@ const (
 	Red Color = 1
 	Green Color = 2
 )
+```
+
+## path-traversal
+
+detects file paths built from request input or archive entry names without a containment check
+
+A path taken from an HTTP request, or the name of a zip or tar entry, can contain .. elements or be
+absolute, so joining it to a base directory can still name any file on the machine: the request
+reads or deletes files outside the base, and an archive writes outside its extraction directory (zip
+slip). filepath.Join and filepath.Clean do not prevent this. Check the name with filepath.IsLocal,
+filepath.Localize, or fs.ValidPath, check the joined and cleaned path against the base with
+strings.HasPrefix, keep only filepath.Base of it, or open it through an os.Root, which confines
+every path to one directory. gosec reports these as G304 and G305. This rule follows only variables
+assigned once in the function, so it needs no flow reasoning; path-traversal-flow covers variables
+assigned more than once.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Values are followed through assignments, range statements, concatenation, conversions, selectors,
+  methods called on them, and the string functions of fmt, strings, path, path/filepath, and
+  net/url, within one function declaration; values stored in struct fields or returned from other
+  functions are not. A local variable is followed only when the function assigns it exactly once,
+  counting its declaration; a variable assigned two or more times, such as name =
+  strings.TrimSpace(name) or a fallback set in an if, is not followed, so such paths are left to
+  path-traversal-flow. Numeric and boolean values carry no taint, nor do range keys over a slice,
+  array, string, or integer.
+- Request input is read only from the *http.Request parameters of the function or of function
+  literals inside it; a request passed through a struct, a helper, or a context value is not
+  followed, nor are router parameters such as gorilla mux.Vars or chi.URLParam. Body and Method are
+  not treated as path input.
+- A check counts when it sits in a condition, or its result is assigned to a variable a condition
+  reads: filepath.IsLocal, filepath.Localize, fs.ValidPath, filepath.Base or path.Base of a variable
+  compared with == or != to the same variable, strings.Contains with a constant containing ..,
+  strings.HasPrefix of a filepath.Rel result with a constant prefix starting with "..", and
+  strings.HasPrefix of a Join, Clean, Abs, or EvalSymlinks result with a prefix that carries no
+  request input and does not start with "..". filepath.Rel alone does not count, since it succeeds
+  for paths outside the base, and neither does strings.HasPrefix of an uncleaned name. It covers the
+  checked variable and the variables it was built from everywhere in the function, whether or not
+  the check guards the file call. filepath.IsAbs alone does not count; for a tar Linkname it counts
+  together with a check on a variable built from it.
+- filepath.Base and path.Base end the chain, and so does path.Clean or filepath.Clean of a
+  concatenation whose leading constant is exactly / when the result, possibly through FromSlash or
+  ToSlash, or through a local assigned only that result, is joined onto an untainted base, the
+  http.Dir idiom; Clean("/srv/files/"+name), a bare Clean("/"+name), and a leading \, which is not a
+  separator on Unix, are reported. multipart.FileHeader.Filename and (*multipart.Part).FileName are
+  already base names and are not tracked. Base and the multipart names can still be ".." or ".",
+  which names the base directory's parent or the base itself; the rule accepts that, so a caller
+  that must not touch the parent still has to reject those names.
+- The file calls are os.Open, OpenFile, Create, ReadFile, WriteFile, ReadDir, Remove, RemoveAll,
+  Mkdir, MkdirAll, Rename, Symlink, Link, Chmod, Chown, Lchown, Chtimes, and Truncate, io/ioutil
+  ReadFile, WriteFile, and ReadDir, and the name argument of net/http ServeFile. ServeFile rejects
+  .. in the request's URL path itself, so a name joined onto a constant or untainted base from the
+  URL path or PathValue is not reported there, while ServeFile(w, r, r.URL.Path) is. os.Root methods
+  are not reported, and an untrusted root passed to os.DirFS or http.Dir is not seen.
+- Test files and function literals outside a function declaration are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Confine the name to the base directory
+
+**Incorrect**
+
+```go
+data, err := os.ReadFile(filepath.Join(base, r.URL.Query().Get("file")))
+```
+
+**Correct**
+
+```go
+root, err := os.OpenRoot(base)
+if err != nil {
+	return err
+}
+defer root.Close()
+file, err := root.Open(r.URL.Query().Get("file"))
+```
+
+## path-traversal-flow
+
+detects file paths built from request input or archive entry names through variables assigned more than once
+
+A path taken from an HTTP request, or the name of a zip or tar entry, can contain .. elements or be
+absolute, so joining it to a base directory can still name any file on the machine: the request
+reads or deletes files outside the base, and an archive writes outside its extraction directory (zip
+slip). filepath.Join and filepath.Clean do not prevent this. Check the name with filepath.IsLocal,
+filepath.Localize, or fs.ValidPath, check the joined and cleaned path against the base with
+strings.HasPrefix, keep only filepath.Base of it, or open it through an os.Root, which confines
+every path to one directory. gosec reports these as G304 and G305. This opt-in rule follows
+variables assigned more than once in source order and reports only the file paths that
+path-traversal skips because such a variable carries the input, so enabling both reports each path
+once.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Values are followed through assignments, range statements, concatenation, conversions, selectors,
+  methods called on them, and the string functions of fmt, strings, path, path/filepath, and
+  net/url, within one function declaration; values stored in struct fields or returned from other
+  functions are not. An assignment takes effect at the end of its statement, so name =
+  strings.TrimSpace(name) keeps the taint. At a use, the last assignment whose block encloses the
+  use counts, together with every later assignment in a nested block, unless that block ends in a
+  return or panic of the same function, or in a break or continue whose loop or switch holds the
+  use. Loops are not followed back to their start.
+- The flow model reads source order, not control flow. An if/else or a switch whose every branch
+  assigns a safe value still carries the earlier input, so the allowlist idiom is reported. An
+  assignment in a case clause that ends in return is treated as reaching code after the switch,
+  unlike the same code in an if block. A path that only some branches join onto a base is judged by
+  its last assignment, so ServeFile of a request path joined in one branch only is not reported.
+- Request input is read only from the *http.Request parameters of the function or of function
+  literals inside it; a request passed through a struct, a helper, or a context value is not
+  followed, nor are router parameters such as gorilla mux.Vars or chi.URLParam. Body and Method are
+  not treated as path input.
+- A check counts when it sits in a condition, or its result is assigned to a variable a condition
+  reads: filepath.IsLocal, filepath.Localize, fs.ValidPath, filepath.Base or path.Base of a variable
+  compared with == or != to the same variable, strings.Contains with a constant containing ..,
+  strings.HasPrefix of a filepath.Rel result with a constant prefix starting with "..", and
+  strings.HasPrefix of a Join, Clean, Abs, or EvalSymlinks result with a prefix that carries no
+  request input and does not start with "..". filepath.Rel alone does not count, since it succeeds
+  for paths outside the base, and neither does strings.HasPrefix of an uncleaned name. It covers the
+  checked variable and the variables it was built from everywhere in the function, whether or not
+  the check guards the file call. filepath.IsAbs alone does not count; for a tar Linkname it counts
+  together with a check on a variable built from it.
+- filepath.Base and path.Base end the chain, and so does path.Clean or filepath.Clean of a
+  concatenation whose leading constant is exactly / when the result, possibly through FromSlash or
+  ToSlash, or through a local assigned only that result, is joined onto an untainted base, the
+  http.Dir idiom; Clean("/srv/files/"+name), a bare Clean("/"+name), and a leading \, which is not a
+  separator on Unix, are reported. multipart.FileHeader.Filename and (*multipart.Part).FileName are
+  already base names and are not tracked. Base and the multipart names can still be ".." or ".",
+  which names the base directory's parent or the base itself; the rule accepts that, so a caller
+  that must not touch the parent still has to reject those names.
+- The file calls are os.Open, OpenFile, Create, ReadFile, WriteFile, ReadDir, Remove, RemoveAll,
+  Mkdir, MkdirAll, Rename, Symlink, Link, Chmod, Chown, Lchown, Chtimes, and Truncate, io/ioutil
+  ReadFile, WriteFile, and ReadDir, and the name argument of net/http ServeFile. ServeFile rejects
+  .. in the request's URL path itself, so a name joined onto a constant or untainted base from the
+  URL path or PathValue is not reported there, while ServeFile(w, r, r.URL.Path) is. os.Root methods
+  are not reported, and an untrusted root passed to os.DirFS or http.Dir is not seen.
+- Test files and function literals outside a function declaration are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Reject the name before any branch reuses it
+
+**Incorrect**
+
+```go
+name := "index.html"
+if r.FormValue("f") != "" {
+	name = r.FormValue("f")
+}
+data, err := os.ReadFile(filepath.Join(base, name))
+```
+
+**Correct**
+
+```go
+name := "index.html"
+if r.FormValue("f") != "" {
+	name = r.FormValue("f")
+}
+if !filepath.IsLocal(name) {
+	return errBadName
+}
+data, err := os.ReadFile(filepath.Join(base, name))
 ```
 
 ## permissive-file-mode
