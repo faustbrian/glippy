@@ -19,7 +19,7 @@ func run() {
 	first()
 	second() //lint:ignore sa4000,S1004 trailing waiver
 	third()
-	//lint:ignore SA9999,ST1003 no Glippy rule
+	//lint:ignore SA9999,QF1001 no Glippy rule
 	fourth()
 	//lint:ignore SA4013
 	fifth()

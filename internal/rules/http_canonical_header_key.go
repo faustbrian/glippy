@@ -6,6 +6,9 @@ import (
 	"go/constant"
 	"go/types"
 	"net/http"
+	"slices"
+
+	"golang.org/x/tools/go/ast/astutil"
 )
 
 type httpCanonicalHeaderKeyRule struct{}
@@ -20,7 +23,7 @@ func (httpCanonicalHeaderKeyRule) Metadata() Metadata {
 	return Metadata{
 		ID: "http-canonical-header-key",
 		Summary: "detects noncanonical keys used in direct http.Header access",
-		Documentation: "The methods on http.Header canonicalize header names, but direct map access does not. Reading or writing a constant noncanonical key can therefore miss an existing value or create a second entry whose spelling disagrees with values managed through Header.Get, Set, Add, or Del.",
+		Documentation: "The methods on http.Header canonicalize header names, but direct map access does not. Reading a constant noncanonical key can therefore miss a value stored through Header.Set or Add. Writing one is how net/http documents storing a key without canonicalization, so writes are not reported.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -29,6 +32,7 @@ func (httpCanonicalHeaderKeyRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only compile-time string keys used through direct indexing of the standard library http.Header type are checked.",
+			"An index on the left side of an assignment is a write, which net/http documents for keys that must keep a noncanonical spelling, and is not reported.",
 			"Dynamic keys and values deliberately stored with noncanonical spelling require application-specific ownership knowledge and are not inferred.",
 			"No fix is offered because changing a direct map key can change behavior when the map intentionally contains noncanonical entries.",
 		},
@@ -52,7 +56,7 @@ func (httpCanonicalHeaderKeyRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 			"http-canonical-header-key requires complete type information",
 		)
 	}
-	if !isHTTPHeader(ctx.Info().TypeOf(index.X)) {
+	if !isHTTPHeader(ctx.Info().TypeOf(index.X)) || headerWrite(ctx.Syntax(), index) {
 		return nil, nil
 	}
 	value := ctx.Info().Types[index.Index].Value
@@ -89,4 +93,25 @@ func isHTTPHeader(type_ types.Type) bool {
 		named.Obj().Pkg() != nil &&
 		named.Obj().Pkg().Path() == "net/http" &&
 		named.Obj().Name() == "Header"
+}
+
+// headerWrite reports whether index is an assignment destination, such as
+// header["etag"] = values.
+func headerWrite(file *ast.File, index *ast.IndexExpr) bool {
+	path, _ := astutil.PathEnclosingInterval(file, index.Pos(), index.End())
+	enclosing := slices.IndexFunc(
+		path[1:],
+		func(node ast.Node) bool {
+			_, paren := node.(*ast.ParenExpr)
+			return !paren
+		},
+	)
+	assignment, ok := path[enclosing + 1].(*ast.AssignStmt)
+	return ok &&
+		slices.ContainsFunc(
+			assignment.Lhs,
+			func(destination ast.Expr) bool {
+				return ast.Unparen(destination) == index
+			},
+		)
 }

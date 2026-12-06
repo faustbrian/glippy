@@ -41,8 +41,10 @@ value in that bound gives the same result. The bounded expressions are:
 - a remainder by a positive constant `n`, between `-(n-1)` and `n-1`, or
   between zero and `n-1` for an unsigned operand.
 
-A remainder by one has the single value zero, so `x % 1 == 0` is always
-true. Comparisons the operand's own type decides are left to
+A remainder by one has the single value zero, so `x % one == 0` is always
+true for a named constant `one` equal to 1. Since 2026-12-06 a remainder by
+the literal `1` is left to `modulo-by-one`, which reports the remainder
+itself, so a comparison such as `x % 1 == 0` is reported once. Comparisons the operand's own type decides are left to
 `impossible-comparison`, so the two rules never report the same comparison.
 Constants whose defining syntax depends on the target architecture, such as
 `math.MaxInt` or `bits.UintSize`, are not reported, because they can go
@@ -52,7 +54,8 @@ syntax, such as imported constants, are treated conservatively, as
 
 The rule is the Glippy counterpart of Staticcheck's SA4024, which reports a
 builtin's result compared with a value it cannot have, such as
-`len(x) < 0`, and SA4028, which reports `x % 1`, always zero.
+`len(x) < 0`. Staticcheck's SA4028, which reports `x % 1`, is covered by
+`modulo-by-one`.
 
 ## Near Misses
 
