@@ -13620,11 +13620,13 @@ type Invoice struct { Amount money.Money }
 detects time layouts that write the month 01 after an hour where the minutes 04 belong
 
 In a Go time layout, 01 is the month and 04 is the minutes. A layout such as "15:01:05" or "3:01
-PM", copied from a strftime or PHP pattern where m or mm means minutes, formats the month in the
-minutes' place, so 14:30 in December prints as 14:12, and parses a minute value as a month. The rule
-reports a constant layout passed to Time.Format, Time.AppendFormat, time.Parse or
-time.ParseInLocation in which an hour token, 15, 03 or 3, is followed by :01. time-layout covers the
-transposed date 2006-02-01.
+PM", copied from a pattern such as HH:mm:ss in Java, ICU, .NET or moment, where mm means minutes,
+formats the month in the minutes' place, so 14:30 in December prints as 14:12, and parses a minute
+value as a month. The rule reports a constant layout passed to Time.Format, Time.AppendFormat,
+time.Parse or time.ParseInLocation in which an hour token, 15, 03 or 3, is followed by the
+zero-padded month 01 directly or after one :, . or h, as in "15:01", "15.01", "15h01" or "150105".
+The layout is read with Go's own tokenization, so "200615:01" is the year, the hour and the month.
+time-layout covers the transposed date 2006-02-01.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -13648,11 +13650,13 @@ None.
 
 ### Known limitations
 
-- Only a constant layout, a literal or a named constant, passed directly is checked; a layout built
-  at run time, passed through a variable that is not constant, or given to a method expression such
-  as time.Time.Format(at, layout) is not.
-- An hour token counts only when no digit comes right before it, so a layout such as "13:01", which
-  Go reads as month 1, hour 3 and month 01, is not reported.
+- Only a constant layout passed directly, as a literal, a named constant or a constant expression,
+  is checked, also through a method expression such as time.Time.Format(at, layout); a layout built
+  at run time, or a call through a method value or function value such as f := at.Format or parse :=
+  time.Parse, is not.
+- Only :, . and h between the hour and the month, or nothing, are taken as a time separator; an hour
+  followed by a space, / or - and then 01 may start a date, as in "15 01/02/2006", and is not
+  reported.
 - No fix is offered, because the layout may also be wrong elsewhere; replace 01 after the hour with
   04.
 
