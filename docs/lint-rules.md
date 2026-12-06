@@ -292,6 +292,7 @@ the documented compatibility policy.
 - [typed-nil-error-return](#typed-nil-error-return)
 - [unbounded-body-read](#unbounded-body-read)
 - [unbuffered-signal-channel](#unbuffered-signal-channel)
+- [uncancellable-loop](#uncancellable-loop)
 - [uncatchable-signal](#uncatchable-signal)
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
 - [unchecked-rows-error](#unchecked-rows-error)
@@ -17149,6 +17150,89 @@ signal.Notify(signals, os.Interrupt)
 ```go
 signals := make(chan os.Signal, 1)
 signal.Notify(signals, os.Interrupt)
+```
+
+## uncancellable-loop
+
+detects endless blocking loops without an exit that ignore the function's context
+
+A function that takes a context.Context promises to stop when the context is canceled. An endless
+for loop that repeats a blocking operation, receiving from a channel, sending, selecting or
+sleeping, has no way out and never looks at any context keeps running after cancellation, holds its
+goroutine and resources until the process exits, and makes shutdown wait for a timeout. Leave the
+loop when ctx.Done() is closed, in a select or by checking ctx.Err() on each iteration, or pass the
+context to the blocking call.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): report loops in files whose base name ends
+  in _test.go
+
+### Known limitations
+
+- Only loops with no way out are checked: a return, goto, break that leaves this loop, continue of
+  an enclosing loop, or call to panic, os.Exit, log.Fatal*, log.Panic* (functions or *log.Logger
+  methods), runtime.Goexit or a testing Fatal, Fatalf, FailNow, Skip, Skipf or SkipNow method
+  anywhere in the body, outside nested function literals, excludes the loop, since the exit may
+  observe cancellation through a quit channel or helper the rule doesn't follow.
+- Only for loops without a condition, in functions with a context.Context parameter, are checked;
+  range loops, such as ranging over a channel until it is closed, and loops with a condition are
+  not. A loop nested in a reported loop is not reported again.
+- A loop counts as context-aware when it uses any value of type context.Context, including passing
+  one to a call that may ignore it, a variable or field assigned from a context's Done method, or a
+  call to a local function variable whose literal uses a context. A function literal inside the loop
+  counts only when the loop calls it directly, and a call the loop starts with a go statement
+  doesn't count.
+- A loop that receives with the comma-ok form, as in v, ok := <-ch or var v, ok = <-ch, notices when
+  the channel closes, like a range over it, and is not reported.
+- A loop counts as blocking when its body, outside nested function literals, receives from or sends
+  on a channel outside a select with a default case, has a select without a default case, or calls
+  time.Sleep. Statements in a list that ends in a terminating statement run once and don't count.
+  Other blocking calls, such as network reads, are not recognized.
+- Test files are excluded by default; include-tests enables the same check for tests.
+- No fix is offered because the right cancellation check is a program decision.
+
+### Example: Stop the loop on cancellation
+
+**Incorrect**
+
+```go
+func poll(ctx context.Context, jobs <-chan Job) {
+	for {
+		handle(<-jobs)
+	}
+}
+```
+
+**Correct**
+
+```go
+func poll(ctx context.Context, jobs <-chan Job) {
+	for {
+		select {
+		case job := <-jobs:
+			handle(job)
+		case <-ctx.Done():
+			return
+		}
+	}
+}
 ```
 
 ## uncatchable-signal
