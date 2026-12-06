@@ -4,10 +4,10 @@
 
 Admit `misaligned-atomic-field` to the default `correctness` preset at
 warning severity. It is Glippy's port of Staticcheck's SA1027, which the
-parity table had marked out of scope on the grounds that mono and golib
-build only for 64-bit targets. Glippy's `--target` accepts any GOOS and
-GOARCH, including 32-bit ones, so the check is reachable and belongs in
-Glippy.
+parity table had marked out of scope on the grounds that our applications
+and golib build only for 64-bit targets. Glippy's `--target` accepts any
+GOOS and GOARCH, including 32-bit ones, so the check is reachable and
+belongs in Glippy.
 
 ## Defect And Sources
 
@@ -104,16 +104,15 @@ variables, and addresses passed through other expressions.
 
 ## Hit Run
 
-A read-only run with `--target=linux/386` over the Go modules under
-`~/Developer/mono/apps` and the local `~/Developer/golib` `go-*` modules
-on 2026-12-06 reported nothing. It covered the 10 Go modules under
-`~/Developer/mono/apps` at `ae64a43e27` and 253 local `~/Developer/golib`
-module directories, including nested modules. Twenty of them have packages
-that do not type-check for `linux/386`, mostly because they assign
-constants such as `math.MaxInt64` or `1 << 32` to `int` or `uint`; those
-packages are skipped as ill-typed, which is expected for code that only
-targets 64-bit platforms. A probe module with an `int32` field before an
-`int64` field passed to `atomic.AddInt64` reports through the command line
+A read-only run with `--target=linux/386` on 2026-12-06 over the 10
+application modules of the private application monorepo and 253 local
+golib module directories, including nested modules, reported nothing.
+Twenty of those module directories have packages that do not type-check
+for `linux/386`, mostly because they assign constants such as
+`math.MaxInt64` or `1 << 32` to `int` or `uint`; those packages are
+skipped as ill-typed, which is expected for code that only targets 64-bit
+platforms. A probe module with an `int32` field before an `int64` field
+passed to `atomic.AddInt64` reports through the command line
 with `--target=linux/386` and not without it. After the offset was changed
 to count the whole field path, the run was repeated with
 `--target=linux/386` on go-queue and go-telemetry, the only modules in

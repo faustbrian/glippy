@@ -47,12 +47,11 @@ is a simplification.
 
 ## Hit Run
 
-A read-only run over the Go modules under `~/Developer/mono/apps` and the
-local `~/Developer/golib` `go-*` modules on 2026-12-06 reported nothing. It covered the 10 Go modules under
-`~/Developer/mono/apps` at `ae64a43e27` and 253 local `~/Developer/golib`
-module directories, including nested modules. Eight golib module
-directories had packages that failed to load from their local checkouts,
-such as go-passkey and some go-identity submodules on stale branches;
+A read-only run on 2026-12-06 over the 10 application modules of the
+private application monorepo and 253 local golib module directories,
+including nested modules, reported nothing. Eight golib module directories
+had packages that failed to load from their local checkouts, such as
+go-passkey and some go-identity submodules on stale branches;
 their other packages were analysed. The rule is preventive.
 
 ## Preset
