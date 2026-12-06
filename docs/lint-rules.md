@@ -13625,8 +13625,8 @@ formats the month in the minutes' place, so 14:30 in December prints as 14:12, a
 value as a month. The rule reports a constant layout passed to Time.Format, Time.AppendFormat,
 time.Parse or time.ParseInLocation in which an hour token, 15, 03 or 3, is followed by the
 zero-padded month 01 directly or after one :, . or h, as in "15:01", "15.01", "15h01" or "150105".
-The layout is read with Go's own tokenization, so "200615:01" is the year, the hour and the month.
-time-layout covers the transposed date 2006-02-01.
+The layout is read with the time package's digit tokens, so "200615:01" is the year, the hour and
+the month. time-layout covers the transposed date 2006-02-01.
 
 - Default severity: `warn`
 - Presets: `suspicious`

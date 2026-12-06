@@ -30,7 +30,7 @@ constant expression, passed to `Time.Format`, `Time.AppendFormat`,
 such as `time.Time.Format(at, layout)` or `(*time.Time).Format(&at,
 layout)`, in which an hour token, `15`, `03` or `3`, is followed by the
 zero-padded month `01` directly or after one `:`, `.` or `h`. The layout
-is read with the tokenization of the `time` package's layout parser, so
+is read with the `time` package's digit tokens, so
 `"200615:01"` is the year, the hour and the month, and `"13:01"` is month
 1, hour 3 and month 01. Other separators are not taken as a time
 separator, because an hour followed by a space, `/` or `-` and then `01`
