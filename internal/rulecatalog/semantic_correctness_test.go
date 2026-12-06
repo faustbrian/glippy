@@ -538,6 +538,11 @@ again:
 	reset()
 	valued["key"] = struct{}{}
 
+	made := make(map[string]int)
+	func() {
+		made["key"] = 1
+	}()
+
 	var assignedByClosure map[string]int
 	for _, key := range keys {
 		func() {

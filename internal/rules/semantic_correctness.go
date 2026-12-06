@@ -127,7 +127,7 @@ func (nilMapWriteRule) Metadata() Metadata {
 	metadata := semanticMetadata(
 		"nil-map-write",
 		"detects writes to maps proven to remain nil",
-		"A declared map has a nil value until it is initialized. Assigning an entry through that nil map panics at runtime. This rule follows local declarations and assignments through straight-line code, if branches and the bodies of loops, switches and selects, and reports only writes whose map is still proven nil.",
+		"A declared map has a nil value until it is initialized. Assigning an entry through that nil map panics at runtime. This rule follows local declarations and assignments through straight-line code, if branches, the bodies of loops, switches and selects, and function literals, which start from their own state, and reports only writes whose map is still proven nil.",
 		PresetCorrectness,
 		NodeFile,
 		"var entries map[string]int\nentries[\"key\"] = 1",

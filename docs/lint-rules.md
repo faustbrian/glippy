@@ -14445,8 +14445,8 @@ detects writes to maps proven to remain nil
 
 A declared map has a nil value until it is initialized. Assigning an entry through that nil map
 panics at runtime. This rule follows local declarations and assignments through straight-line code,
-if branches and the bodies of loops, switches and selects, and reports only writes whose map is
-still proven nil.
+if branches, the bodies of loops, switches and selects, and function literals, which start from
+their own state, and reports only writes whose map is still proven nil.
 
 - Default severity: `warn`
 - Presets: `correctness`
