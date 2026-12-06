@@ -451,7 +451,7 @@ func (retriedRequestBodyReusedRule) Metadata() Metadata {
 		[]string{
 			"Only (*http.Client).Do and RoundTrip of http.RoundTripper or *http.Transport called inside a for or range loop are checked, for a local request variable. A request derived with WithContext or Clone, assigned or passed inline, counts as the request it came from; both copies share its Body.",
 			"The request must be created by http.NewRequest or http.NewRequestWithContext with a body other than nil or http.NoBody; a request built by a helper or passed as a parameter is not followed.",
-			"Each enclosing loop is checked from the innermost outwards, and a send is reported when one of them neither creates the request nor resets its body. A loop resets the body when, anywhere inside it, before or after the send, it rebuilds the sent request, or a request it derives from inside that loop, or assigns its Body, from a body built inside the loop: a GetBody call, or a call such as bytes.NewReader(payload) none of whose arguments is a reader from outside the loop. Rebuilding the request around a reader created outside the loop is reported, since that reader is drained after the first send.",
+			"Each enclosing loop is checked from the innermost outwards, and a send is reported when one of them neither creates the request nor resets its body. A loop resets the body when, anywhere inside it, before or after the send, it rebuilds the sent request, or a request it derives from inside that loop, or assigns its Body, from a body built inside the loop: a GetBody call, or a call such as bytes.NewReader(payload) none of whose arguments is a reader from outside the loop. Rebuilding the request around a reader created outside the loop is reported, since that reader is drained after the first send, unless the loop rewinds that reader with Seek and it has no Close method, so the transport does not close it.",
 			"Whether the loop actually repeats the send, for example because it returns after the first success, is not checked.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
@@ -711,6 +711,7 @@ func reusedRequestBody(
 		if withinNode(loop, createdAt) {
 			reset = freshRequestBody(info, body, bodyArgument, loop)
 		}
+		reset = reset || rewoundInLoop(info, bodyArgument, loop)
 		eligible := len(objects)
 		for link, at := range derivedAt {
 			if !withinNode(loop, at) {
@@ -819,6 +820,9 @@ func freshRequestBody(
 		if object == nil {
 			return false
 		}
+		if rewoundInLoop(info, current, loop) {
+			return true
+		}
 		value, at := lastAssignmentBefore(info, body, object, current.Pos())
 		return value != nil &&
 			withinNode(loop, at) &&
@@ -831,6 +835,39 @@ func freshRequestBody(
 			object.Name() == "NoBody"
 	}
 	return false
+}
+
+// rewoundInLoop reports whether a body variable that has no Close method,
+// so the transport does not close it, is rewound with Seek inside loop,
+// which makes it readable again for the next send.
+func rewoundInLoop(info *types.Info, expression ast.Expr, loop ast.Node) bool {
+	identifier, ok := ast.Unparen(expression).(*ast.Ident)
+	if !ok || info.Uses[identifier] == nil {
+		return false
+	}
+	object := info.Uses[identifier]
+	if closer, _, _ := types.LookupFieldOrMethod(object.Type(), true, nil, "Close");
+		closer != nil {
+		return false
+	}
+	rewound := false
+	ast.Inspect(
+		loop,
+		func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok || rewound {
+				return !rewound
+			}
+			selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+			if !ok || selector.Sel.Name != "Seek" {
+				return true
+			}
+			base, ok := ast.Unparen(selector.X).(*ast.Ident)
+			rewound = ok && info.Uses[base] == object
+			return !rewound
+		},
+	)
+	return rewound
 }
 
 // isReader reports whether a value of type_ has a Read method.
@@ -940,8 +977,8 @@ func (debugEndpointExposedRule) Metadata() Metadata {
 		"Importing net/http/pprof or expvar registers debug handlers on http.DefaultServeMux. When the same package serves that mux, with a nil handler or http.DefaultServeMux, on an address that is not a loopback address, anyone who can reach the port can read CPU and heap profiles, goroutine stacks, command lines, and memory statistics, and can make the process spend CPU on profiling. Serve the default mux only on localhost, as the net/http/pprof documentation shows, or register the debug handlers on a separate mux behind authentication.",
 		[]NodeKind{NodeCallExpr, NodeCompositeLit},
 		[]string{
-			"http.ListenAndServe, ListenAndServeTLS, Serve, and ServeTLS with a nil handler or http.DefaultServeMux, and an http.Server literal whose Handler is nil or http.DefaultServeMux, or omitted and not set later in the file through the local holding the literal, are checked, in a package that imports net/http/pprof or expvar in any file.",
-			"An address counts as loopback when its host is localhost or a loopback IP and is a constant: a constant address, a concatenation whose leading constant is such a host and a colon, as in \"localhost:\"+port, fmt.Sprintf with a constant format starting so, net.JoinHostPort with such a constant host, or a local assigned exactly once from one of these. An empty host such as :6060 listens on every interface and is reported, and so is a host read at run time. Serve and ServeTLS count as loopback only for a listener assigned exactly once from net.Listen with such an address; any other listener is reported.",
+			"http.ListenAndServe, ListenAndServeTLS, Serve, and ServeTLS with a nil handler or http.DefaultServeMux, and an http.Server literal whose Handler is nil or http.DefaultServeMux, or omitted and not set later in the file through the variable or field chain holding the literal, are checked; a server whose only serving calls are Serve or ServeTLS on a loopback listener is not reported, since its Addr is unused,, in a package that imports net/http/pprof or expvar in any file.",
+			"An address counts as loopback when its host is localhost or a loopback IP and is a constant: a constant address, a concatenation whose leading constant operands spell such a host and a colon, as in \"localhost:\"+port or debugHost+\":\"+port, fmt.Sprintf with a constant format starting so, net.JoinHostPort with such a constant host or a local assigned it once, or a local assigned exactly once from one of these. An empty host such as :6060 listens on every interface and is reported, and so is a host read at run time. Serve and ServeTLS count as loopback only for a listener assigned exactly once from net.Listen with such an address; any other listener is reported.",
 			"The default mux served from another package than the one that imports the debug package is not seen.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
@@ -1023,9 +1060,11 @@ func (debugEndpointExposedRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 				}
 			}
 		}
-		if (handler == nil && !handlerAssignedLater(info, file, current) ||
+		holder := serverHolder(info, file, current)
+		if (handler == nil && !handlerAssignedLater(info, file, current, holder) ||
 			handler != nil && servesDefaultMux(info, handler)) &&
-			(address == nil || !loopbackAddress(info, file, address, 0)) {
+			(address == nil || !loopbackAddress(info, file, address, 0)) &&
+			!servedOnlyOnLoopback(info, file, current, holder) {
 			at = current
 		}
 	default:
@@ -1080,7 +1119,15 @@ func loopbackAddress(info *types.Info, file *ast.File, address ast.Expr, depth i
 		value := singleLocalAssignment(info, file, info.Uses[current])
 		return value != nil && depth < 4 && loopbackAddress(info, file, value, depth + 1)
 	case *ast.BinaryExpr:
-		return loopbackHostPrefix(info, concatenationOperands(current)[0], "")
+		var leading strings.Builder
+		for _, operand := range concatenationOperands(current) {
+			value := info.Types[ast.Unparen(operand)].Value
+			if value == nil {
+				break
+			}
+			leading.WriteString(constant.StringVal(value))
+		}
+		return loopbackHostPrefix(leading.String(), "")
 	case *ast.CallExpr:
 		function, _ := typeutil.Callee(info, current).(*types.Func)
 		if function == nil || function.Pkg() == nil || len(current.Args) == 0 {
@@ -1088,26 +1135,27 @@ func loopbackAddress(info *types.Info, file *ast.File, address ast.Expr, depth i
 		}
 		switch function.Pkg().Path() + "." + function.Name() {
 		case "fmt.Sprintf":
-			return loopbackHostPrefix(info, current.Args[0], "%")
-		case "net.JoinHostPort":
 			value := info.Types[ast.Unparen(current.Args[0])].Value
-			return value != nil &&
-				value.Kind() == constant.String &&
-				loopbackHost(constant.StringVal(value))
+			return value != nil && loopbackHostPrefix(constant.StringVal(value), "%")
+		case "net.JoinHostPort":
+			host := ast.Unparen(current.Args[0])
+			if identifier, ok := host.(*ast.Ident);
+				ok && info.Types[host].Value == nil {
+				host = ast.Unparen(
+					singleLocalAssignment(info, file, info.Uses[identifier]),
+				)
+			}
+			value := info.Types[host].Value
+			return value != nil && loopbackHost(constant.StringVal(value))
 		}
 	}
 	return false
 }
 
-// loopbackHostPrefix reports whether expression is a constant string whose
-// text, up to the first occurrence of stop when stop is not empty, is a
-// loopback host followed by a colon, such as "localhost:" or "[::1]:".
-func loopbackHostPrefix(info *types.Info, expression ast.Expr, stop string) bool {
-	value := info.Types[ast.Unparen(expression)].Value
-	if value == nil || value.Kind() != constant.String {
-		return false
-	}
-	text := constant.StringVal(value)
+// loopbackHostPrefix reports whether text, up to the first occurrence of
+// stop when stop is not empty, is a loopback host followed by a colon, such
+// as "localhost:" or "[::1]:".
+func loopbackHostPrefix(text string, stop string) bool {
 	if stop != "" {
 		text, _, _ = strings.Cut(text, stop)
 	}
@@ -1200,11 +1248,10 @@ func singleLocalAssignment(info *types.Info, file *ast.File, object types.Object
 	return value
 }
 
-// handlerAssignedLater reports whether an http.Server literal without a
-// Handler is assigned, directly or by address, to a local whose Handler
-// field the file later sets to something other than the default mux.
-func handlerAssignedLater(info *types.Info, file *ast.File, literal *ast.CompositeLit) bool {
-	var server types.Object
+// serverHolder returns the key of the local variable or field chain that
+// an http.Server literal, or its address, is assigned to, or "".
+func serverHolder(info *types.Info, file *ast.File, literal *ast.CompositeLit) string {
+	holder := ""
 	ast.Inspect(
 		file,
 		func(node ast.Node) bool {
@@ -1213,26 +1260,51 @@ func handlerAssignedLater(info *types.Info, file *ast.File, literal *ast.Composi
 				for index, value := range current.Rhs {
 					if index < len(current.Lhs) &&
 						holdsLiteral(value, literal) {
-						if identifier, ok := ast.Unparen(
-							current.Lhs[index],
-						).(*ast.Ident);
-							ok {
-							server = info.ObjectOf(identifier)
-						}
+						holder = holderKey(info, current.Lhs[index])
 					}
 				}
 			case *ast.ValueSpec:
 				for index, value := range current.Values {
 					if index < len(current.Names) &&
 						holdsLiteral(value, literal) {
-						server = info.ObjectOf(current.Names[index])
+						holder = holderKey(info, current.Names[index])
 					}
 				}
 			}
-			return server == nil
+			return holder == ""
 		},
 	)
-	if server == nil {
+	return holder
+}
+
+// holderKey names a variable, or a field chain rooted at one, by object
+// identity, or returns "" for any other expression.
+func holderKey(info *types.Info, expression ast.Expr) string {
+	switch current := ast.Unparen(expression).(type) {
+	case *ast.Ident:
+		if object := info.ObjectOf(current); object != nil {
+			return fmt.Sprintf("%p", object)
+		}
+	case *ast.SelectorExpr:
+		selection := info.Selections[current]
+		if base := holderKey(info, current.X);
+			base != "" && selection != nil && selection.Kind() == types.FieldVal {
+			return base + "." + current.Sel.Name
+		}
+	}
+	return ""
+}
+
+// handlerAssignedLater reports whether the holder of an http.Server literal
+// without a Handler later gets a Handler other than the default mux, as in
+// server.Handler = router or s.server.Handler = router.
+func handlerAssignedLater(
+	info *types.Info,
+	file *ast.File,
+	literal *ast.CompositeLit,
+	holder string,
+) bool {
+	if holder == "" {
 		return false
 	}
 	assigned := false
@@ -1245,14 +1317,10 @@ func handlerAssignedLater(info *types.Info, file *ast.File, literal *ast.Composi
 			}
 			for index, target := range assignment.Lhs {
 				selector, ok := ast.Unparen(target).(*ast.SelectorExpr)
-				if !ok ||
-					selector.Sel.Name != "Handler" ||
-					len(assignment.Rhs) != len(assignment.Lhs) {
-					continue
-				}
-				base, ok := ast.Unparen(selector.X).(*ast.Ident)
 				if ok &&
-					info.Uses[base] == server &&
+					selector.Sel.Name == "Handler" &&
+					len(assignment.Rhs) == len(assignment.Lhs) &&
+					holderKey(info, selector.X) == holder &&
 					!servesDefaultMux(info, assignment.Rhs[index]) {
 					assigned = true
 				}
@@ -1261,6 +1329,45 @@ func handlerAssignedLater(info *types.Info, file *ast.File, literal *ast.Composi
 		},
 	)
 	return assigned
+}
+
+// servedOnlyOnLoopback reports whether every serving method called on an
+// http.Server literal, directly or through its holder, is Serve or ServeTLS
+// on a loopback listener, so the server's Addr is never used.
+func servedOnlyOnLoopback(
+	info *types.Info,
+	file *ast.File,
+	literal *ast.CompositeLit,
+	holder string,
+) bool {
+	served, loopback := 0, 0
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+			if !ok ||
+				!holdsLiteral(selector.X, literal) &&
+					(holder == "" || holderKey(info, selector.X) != holder) {
+				return true
+			}
+			switch selector.Sel.Name {
+			case "ListenAndServe", "ListenAndServeTLS":
+				served++
+			case "Serve", "ServeTLS":
+				served++
+				if len(call.Args) > 0 &&
+					loopbackListener(info, file, call.Args[0]) {
+					loopback++
+				}
+			}
+			return true
+		},
+	)
+	return served > 0 && served == loopback
 }
 
 // holdsLiteral reports whether value is literal or &literal.

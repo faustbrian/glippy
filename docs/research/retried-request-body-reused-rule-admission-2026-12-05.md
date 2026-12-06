@@ -40,7 +40,10 @@ a new `Body`, from a body built inside the loop: a `GetBody` call, `nil`,
 `http.NoBody`, or a call such as `bytes.NewReader(payload)` none of whose
 arguments is a reader from outside the loop. A `Body` reset on a request
 that the sent request was derived from before the loop does not count,
-because the derived copy keeps the drained body.
+because the derived copy keeps the drained body. A reader without a
+`Close` method that the loop rewinds with `Seek` also counts as reset,
+since the transport wraps it without closing it; a file rewound the same
+way is still reported, because the first send closes it.
 
 The finding is on the send call.
 
