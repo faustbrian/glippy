@@ -385,6 +385,12 @@ func sendOnParameter[C ~chan any](c C) { c <- sentOnParameter{value: 1} }
 
 func SendOnParameter() { sendOnParameter(make(chan any, 1)) }
 
+type sentOnMixed struct{ value int }
+
+func sendOnMixed[C interface{ chan any | chan<- any }](c C) { c <- sentOnMixed{value: 1} }
+
+func SendOnMixed() { sendOnMixed(make(chan any, 1)) }
+
 type takesAny interface{ ~func(any) }
 
 type takesAnyAgain interface{ takesAny }
