@@ -189,6 +189,7 @@ the documented compatibility policy.
 - [manual-append-loop](#manual-append-loop)
 - [manual-bit-length](#manual-bit-length)
 - [manual-copy-loop](#manual-copy-loop)
+- [manual-half-rounding](#manual-half-rounding)
 - [manual-hypot](#manual-hypot)
 - [manual-min-max](#manual-min-max)
 - [manual-slide-loop](#manual-slide-loop)
@@ -211,6 +212,7 @@ the documented compatibility policy.
 - [mutex-as-queue](#mutex-as-queue)
 - [naked-return-in-long-function](#naked-return-in-long-function)
 - [nan-comparison](#nan-comparison)
+- [narrowing-integer-conversion](#narrowing-integer-conversion)
 - [needless-blank-identifier](#needless-blank-identifier)
 - [negative-modulo-index](#negative-modulo-index)
 - [negative-search-bound](#negative-search-bound)
@@ -11082,6 +11084,74 @@ for i := range a {
 box.array = a
 ```
 
+## manual-half-rounding
+
+detects rounding written as an integer conversion of x + 0.5, which is wrong for negative values
+
+Converting a float to an integer truncates toward zero. Rounding written as int(x + 0.5) therefore
+rounds half up only for non-negative x: for negative x it rounds -2.7 to -2 and -2.5 to -2, and
+int(x - 0.5) has the mirror problem for positive x from 0.5 up. In percentage, weight and amount
+calculations, negative values such as refunds, credits and corrections then come out one unit off.
+The rule reports an integer conversion of a float expression plus 0.5 unless the expression is known
+to be non-negative, and of a float expression minus 0.5 unless it is known to be non-positive; an
+enclosing if that checks the expression's sign against zero, as in the idiom that adds 0.5 for x >=
+0 and subtracts it otherwise, counts as known. Use math.Round, which rounds half away from zero for
+every sign, or an explicit rounding mode on a decimal type.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An operand of x + 0.5 counts as non-negative when it is a non-negative constant, a conversion of
+  an unsigned integer, len or cap, or a call to math.Abs, math.Sqrt, math.Exp or math.Hypot; the
+  operand of either form counts as having the right sign when an enclosing if compares it with zero,
+  in its body or, for the whole condition, its else branch. A value that an early return or the
+  program's domain keeps non-negative, such as a weight or a duration, is reported and needs a
+  reasoned suppression.
+- A sign check counts only for an operand built from names, selectors, constants and arithmetic that
+  refer to the same variables and fields in the check and the sum, when the branch doesn't assign,
+  increment or range into any of them, nothing in the file takes the address of one, and the
+  conversion isn't inside a function literal; a change to a field through another pointer or another
+  goroutine is not seen.
+- Only a constant 0.5, written as a literal or a named constant, directly in the sum is recognized;
+  a variable holding 0.5 is not.
+- math.Floor(x + 0.5) is not reported: it rounds half toward positive infinity for every sign, which
+  is a consistent rounding mode.
+- No fix is offered because math.Round rounds half away from zero, which differs from x + 0.5 at
+  exact negative halves, and the right mode is a program decision.
+
+### Example: Round with math.Round
+
+**Incorrect**
+
+```go
+cents := int64(amount*100 + 0.5)
+```
+
+**Correct**
+
+```go
+cents := int64(math.Round(amount * 100))
+```
+
 ## manual-hypot
 
 detects square roots of two squares that math.Hypot computes without overflow
@@ -12487,6 +12557,91 @@ value == math.NaN()
 
 ```go
 math.IsNaN(value)
+```
+
+## narrowing-integer-conversion
+
+detects integer conversions that can wrap because nothing proves the value fits
+
+Converting an integer to a type that cannot hold every value of its type, such as int64 to int32 or
+int to uint16, keeps only the low bits: a value that doesn't fit wraps silently, and a negative
+value converted to an unsigned type becomes a large positive one. For amounts in minor units,
+quantities and identifiers that come from input, the result is a wrong number with no error. The
+rule reports such a conversion unless the value is known to fit: a constant that fits, a value from
+a narrower type, len or cap, a mask, remainder or right shift that bounds it, min or max with
+constant bounds, strconv.ParseInt or ParseUint with a bit size that fits, including 0 or
+strconv.IntSize for a conversion to int or uint, or a comparison with a constant on every path to
+the conversion, such as an early return when the value is out of range. int, uint and uintptr are
+taken as 32 bits wide when converting to them from a fixed-width type, because they are on some
+targets. This is the gosec G115 check.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- int, uint and uintptr are 32 bits wide on some targets and 64 on others, so a conversion from them
+  is checked as from a 64-bit type and a conversion to them from a fixed-width type as to a 32-bit
+  type: int64 to int is reported, int32 to int is not, and int to uint is checked only for sign.
+- Only comparisons of the converted value itself, or of a conversion of it that widens on every
+  target such as uint64(x), with a constant count as bounds checks, where the same field read again
+  counts as the same value unless a store to that field of any struct of its type, or to a whole
+  struct of its type, can run between the check and the conversion; a comparison with a variable, a
+  check of another value it was computed from, or a check through a helper function is not seen, and
+  such a conversion is reported. A field read through a pointer is assumed not to change through a
+  call or another goroutine between the check and the conversion.
+- Ranges are followed through constants, widening conversions, len, cap, masks with &, remainders by
+  a constant, right shifts of unsigned values by a constant, additions of a constant that stay
+  within the type, min and max, strconv.ParseInt and ParseUint, and values merged at a branch; any
+  other arithmetic has its type's full range. A loop counter that steps by one keeps its start as a
+  bound when its step can't wrap: a comparison of the counter with another value of its type
+  dominates the step, or a comparison of the stepped value dominates the way back to the loop and
+  the start isn't already at the type's limit, and not both kinds at once. A value stepped by one
+  under a dominating comparison of the counter is assumed not to pass the limit; other counters have
+  their type's full range.
+- Conversions written to wrap on purpose, as in hashing or checksums, are reported and need a
+  reasoned suppression or a mask that states the intended width.
+- Conversions to and from floating-point types, and conversions of type parameters, are not checked.
+- Package-level variable initializers are not checked.
+- No fix is offered because whether to reject, clamp or widen an out-of-range value is a program
+  decision.
+
+### Example: Check the range before converting
+
+**Incorrect**
+
+```go
+func quantity(n int64) int32 {
+	return int32(n)
+}
+```
+
+**Correct**
+
+```go
+func quantity(n int64) (int32, error) {
+	if n < math.MinInt32 || n > math.MaxInt32 {
+		return 0, fmt.Errorf("quantity %d out of range", n)
+	}
+	return int32(n), nil
+}
 ```
 
 ## needless-blank-identifier
