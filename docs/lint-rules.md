@@ -123,6 +123,7 @@ the documented compatibility policy.
 - [fixed-aead-nonce-local](#fixed-aead-nonce-local)
 - [for-true-loop](#for-true-loop)
 - [forwarded-for-trusted](#forwarded-for-trusted)
+- [fresh-error-comparison](#fresh-error-comparison)
 - [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
 - [grow-only-package-state](#grow-only-package-state)
@@ -7359,6 +7360,67 @@ parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
 ip := strings.TrimSpace(parts[len(parts)-1])
 if !allowed[ip] {
 	return errForbidden
+}
+```
+
+## fresh-error-comparison
+
+detects == and != against an error created by fmt.Errorf, errors.New or errors.Join just before
+
+fmt.Errorf and errors.New return a new error value on every call, and errors.Join returns a new one
+whenever any of its errors is not nil. Comparing such a value with == or != therefore never matches
+another error: err == fmt.Errorf("lookup: %w", ErrNotFound) is always false, even when err wraps
+ErrNotFound, and fmt.Errorf(...) != nil is always true. The comparison was meant to be errors.Is
+against the sentinel, or the check is dead. The rule reports a comparison, or a switch case, whose
+operand is such a call, or a local variable declared from one and used only in comparisons.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- errors.Join counts only when one of its arguments is itself a call to fmt.Errorf or errors.New,
+  because errors.Join of nil errors returns nil.
+- A local variable counts only when it is declared from the call by := or var, within one top-level
+  function including its function literals, and is used nowhere but in == and != comparisons and
+  switch tags and cases: a variable passed to a call, stored, returned, captured or assigned may
+  come back as the same value, as in a test that injects an error and checks that it is returned
+  unchanged. A variable compared with itself is not reported.
+- No fix is offered, because whether errors.Is against a sentinel or removing the check is right
+  depends on the intent.
+
+### Example: Match the wrapped sentinel
+
+**Incorrect**
+
+```go
+if err == fmt.Errorf("lookup: %w", ErrNotFound) {
+	return nil
+}
+```
+
+**Correct**
+
+```go
+if errors.Is(err, ErrNotFound) {
+	return nil
 }
 ```
 
