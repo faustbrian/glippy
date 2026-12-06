@@ -12,6 +12,8 @@ path overrides: configured=0 matched=none path=.
 rule append-no-values: warn (profile default)
 rule atomic-update-assignment: warn (profile default)
 rule bad-bit-mask: warn (profile default)
+rule changed-wire-tag: warn (profile default)
+  option packages=[]
 rule channel-used-after-close: warn (profile default)
 rule context-cancel-leak: warn (profile default)
 rule contradictory-condition: warn (profile default)
@@ -79,8 +81,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/68
-type errors: enabled rules eligible=5/68
+generated files: readable; writes refused; enabled rules eligible=0/69
+type errors: enabled rules eligible=5/69
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -105,6 +107,8 @@ rule almost-swapped: warn (profile recommended)
 rule append-no-values: warn (profile recommended)
 rule atomic-update-assignment: warn (profile recommended)
 rule bad-bit-mask: warn (profile recommended)
+rule changed-wire-tag: warn (profile recommended)
+  option packages=[]
 rule channel-used-after-close: warn (profile recommended)
 rule context-cancel-leak: warn (profile recommended)
 rule contradictory-condition: warn (profile recommended)
@@ -190,8 +194,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/87
-type errors: enabled rules eligible=5/87
+generated files: readable; writes refused; enabled rules eligible=0/88
+type errors: enabled rules eligible=5/88
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -223,6 +227,8 @@ rule benchmark-n-assignment: warn (profile strict)
 rule busy-select-loop: warn (profile strict)
 rule byte-rune-index-mix: warn (profile strict)
 rule case-folded-literal-mismatch: warn (profile strict)
+rule changed-wire-tag: warn (profile strict)
+  option packages=[]
 rule channel-used-after-close: warn (profile strict)
 rule compare-for-equal: warn (profile strict)
 rule constant-negative-zero: warn (profile strict)
@@ -472,8 +478,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/246
-type errors: enabled rules eligible=5/246
+generated files: readable; writes refused; enabled rules eligible=5/247
+type errors: enabled rules eligible=5/247
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -506,6 +512,8 @@ rule buffer-string-conversion: warn (profile pedantic)
 rule busy-select-loop: warn (profile pedantic)
 rule byte-rune-index-mix: warn (profile pedantic)
 rule case-folded-literal-mismatch: warn (profile pedantic)
+rule changed-wire-tag: warn (profile pedantic)
+  option packages=[]
 rule channel-used-after-close: warn (profile pedantic)
 rule commented-out-code: warn (profile pedantic)
 rule compare-for-equal: warn (profile pedantic)
@@ -782,8 +790,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/274
-type errors: enabled rules eligible=5/274
+generated files: readable; writes refused; enabled rules eligible=5/275
+type errors: enabled rules eligible=5/275
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

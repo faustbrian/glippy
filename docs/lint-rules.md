@@ -33,6 +33,7 @@ the documented compatibility policy.
 - [busy-select-loop](#busy-select-loop)
 - [byte-rune-index-mix](#byte-rune-index-mix)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
+- [changed-wire-tag](#changed-wire-tag)
 - [channel-used-after-close](#channel-used-after-close)
 - [check-then-insert-race](#check-then-insert-race)
 - [commented-out-code](#commented-out-code)
@@ -1813,6 +1814,79 @@ switch strings.ToLower(method) { case "GET": return read() }
 
 ```go
 switch strings.ToLower(method) { case "get": return read() }
+```
+
+## changed-wire-tag
+
+detects encoded struct fields that differ from the committed wire contract
+
+Renaming json:"order_id" to json:"orderId", dropping omitempty, changing a field's type or removing
+a tagged field breaks every client and stored document that still uses the old shape, and nothing
+fails to compile. A wire contract records the encoded shape of the types a project marks with
+//glippy:wire or lists in the packages option: for each exported field and each json, xml, yaml,
+toml, db, bson or msgpack tag, the encoded name, the tag options and the field's type. glippy wire
+prints it, and the project selects the file in analysis.contract-files. This rule compares the
+loaded types with that contract and reports a removed type or field, a renamed field, changed
+options and a changed type. A tagged field the contract does not record, and a marked type it does
+not list, are reported as a stale contract, so every change to the encoded shape shows up as a
+reviewed change to the contract file. Regenerating the contract is how a deliberate break is
+accepted.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `packages` (`strings`; optional, default `[]`): exact import paths or trailing /... trees whose
+  exported struct types with an encoding tag belong in the wire contract, in addition to types
+  marked //glippy:wire
+
+### Known limitations
+
+- The rule does nothing until a contract file selected in analysis.contract-files records wire
+  types, or a type is marked //glippy:wire or matched by the packages option.
+- Only exported fields with a json, xml, yaml, toml, db, bson or msgpack tag other than "-" are
+  recorded. Untagged exported fields, which encoding/json writes under the field name, and fields
+  promoted from an embedded struct are not, and nor are custom marshalers.
+- A field's type is compared as types.TypeString writes it with package paths, so moving a named
+  type to another package counts as a change even when its encoding is the same.
+- A contract type is compared only when its package is loaded and type-checks; a type the contract
+  lists in a package outside the load is not checked.
+- Generic types and types declared inside functions are not recorded.
+- No fix is offered: whether to restore the old shape or accept the break by regenerating the
+  contract is a decision.
+
+### Example: Keep the recorded encoded name
+
+**Incorrect**
+
+```go
+//glippy:wire
+type Order struct {
+	ID string `json:"orderId"` // the contract records "order_id"
+}
+```
+
+**Correct**
+
+```go
+//glippy:wire
+type Order struct {
+	ID string `json:"order_id"`
+}
 ```
 
 ## channel-used-after-close

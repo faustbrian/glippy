@@ -23,6 +23,7 @@ func TestRunDisplaysTopLevelHelp(t *testing.T) {
 		"  config      Validate or show configuration\n" +
 		"  rules       List compiled lint rules\n" +
 		"  explain     Explain one lint rule\n" +
+		"  wire        Print the wire contract of struct types\n" +
 		"  version     Print version information\n" +
 		"  completion  Generate shell completion\n" +
 		"  help        Show command help\n\n" +
@@ -102,6 +103,7 @@ func TestRunDisplaysCommandHelp(t *testing.T) {
 		"config": "config <check|show> [--config=<path>] [path]",
 		"rules": "rules [--preset=<preset>] [--fixable] [--tier=lexical|syntax|types|cfg|ssa]",
 		"explain": "explain <rule> [--json]",
+		"wire": "wire [--config=<path>] [directory]",
 		"version": "version",
 		"completion": "completion <bash|zsh|fish>",
 		"help": "help [command]",
