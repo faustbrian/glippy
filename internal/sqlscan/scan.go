@@ -324,6 +324,8 @@ type Window struct {
 	// PartitionBy and OrderBy hold the items of those parts, or nil.
 	PartitionBy []Range
 	OrderBy []Range
+	// Framed reports a ROWS, RANGE or GROUPS frame clause.
+	Framed bool
 }
 
 // Scan tokenizes source and recovers its statements, query levels, clauses,
