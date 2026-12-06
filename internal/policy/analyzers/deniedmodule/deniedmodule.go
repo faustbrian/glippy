@@ -8,15 +8,20 @@ import (
 	"go/ast"
 	"strings"
 
+	"golang.org/x/mod/modfile"
 	modulepath "golang.org/x/mod/module"
 	"golang.org/x/tools/go/analysis"
 
 	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/policy/importgraph"
+	"github.com/faustbrian/glippy/internal/policy/modulefile"
 	shared "github.com/faustbrian/glippy/internal/policy/upstream/analysis"
 )
 
-const ruleID = "architecture/module-dependency-deny"
+const (
+	ruleID = "architecture/module-dependency-deny"
+	requireDenyRuleID = "architecture/module-require-deny"
+)
 
 // maxEntries bounds the configured denied modules.
 const maxEntries = 1024
@@ -30,6 +35,18 @@ var Rule = shared.Rule{
 	Rationale: "Importing a package from a denied module brings back code the project decided not to depend on.",
 	Remediation: "Replace the import with the alternative the reason names.",
 	IntroducedVersion: "1.2.0",
+}
+
+// RequireDenyRule is the stable metadata for go.mod requirements of denied
+// modules.
+var RequireDenyRule = shared.Rule{
+	ID: requireDenyRuleID,
+	Category: shared.CategoryArchitecture,
+	Severity: shared.SeverityError,
+	DefaultStatus: shared.StatusAdvisory,
+	Rationale: "A go.mod requirement of a denied module keeps the module one import away from returning to the build.",
+	Remediation: "Remove the requirement and run go mod tidy, or replace the code that needs the module.",
+	IntroducedVersion: "1.5.0",
 }
 
 type deniedModule struct {
@@ -68,8 +85,8 @@ func majorVersion(element string) bool {
 	)
 }
 
-// New validates the denied-modules policy and constructs an analyzer.
-func New(entries []policy.DeniedModulePolicy) (*analysis.Analyzer, error) {
+// compile validates the denied-modules policy.
+func compile(entries []policy.DeniedModulePolicy) ([]deniedModule, error) {
 	if len(entries) > maxEntries {
 		return nil, fmt.Errorf("denied-modules accepts at most %d entries", maxEntries)
 	}
@@ -80,6 +97,68 @@ func New(entries []policy.DeniedModulePolicy) (*analysis.Analyzer, error) {
 			return nil, fmt.Errorf("denied-modules entry %d: %w", index, err)
 		}
 		denied = append(denied, module)
+	}
+	return denied, nil
+}
+
+// NewRequireCheck validates the denied-modules policy as New does and
+// constructs a check that reports each direct go.mod requirement of a module
+// that belongs to a denied module. An indirect requirement is left to the
+// transitive import check, because only removing the dependency that needs it
+// removes it.
+func NewRequireCheck(entries []policy.DeniedModulePolicy) (modulefile.Check, error) {
+	denied, err := compile(entries)
+	if err != nil {
+		return nil, err
+	}
+	return func(file *modfile.File) ([]modulefile.Finding, error) {
+		var findings []modulefile.Finding
+		for _, requirement := range file.Require {
+			if requirement.Indirect {
+				continue
+			}
+			required := requirement.Mod.Path
+			// Denied modules never overlap, so the requirement belongs to at
+			// most one.
+			for _, module := range denied {
+				if !module.contains(required) {
+					continue
+				}
+				message := fmt.Sprintf(
+					"%s: go.mod requires denied module %s: %s",
+					requireDenyRuleID,
+					required,
+					module.reason,
+				)
+				if required != module.path {
+					message = fmt.Sprintf(
+						"%s: go.mod requires %s, which belongs to denied module %s: %s",
+						requireDenyRuleID,
+						required,
+						module.path,
+						module.reason,
+					)
+				}
+				findings = append(
+					findings,
+					modulefile.Finding{
+						Start: requirement.Syntax.Start.Byte,
+						End: requirement.Syntax.End.Byte,
+						Key: required,
+						Message: message,
+					},
+				)
+			}
+		}
+		return findings, nil
+	}, nil
+}
+
+// New validates the denied-modules policy and constructs an analyzer.
+func New(entries []policy.DeniedModulePolicy) (*analysis.Analyzer, error) {
+	denied, err := compile(entries)
+	if err != nil {
+		return nil, err
 	}
 	graph := importgraph.New()
 	return &analysis.Analyzer{

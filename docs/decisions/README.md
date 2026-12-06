@@ -17,7 +17,7 @@ deferred status is an explicit gate, not silent approval.
 | Semantic equivalence | Equivalence specification |
 | Invalid-source formatting | Source model specification; diagnostic-only |
 | Rule API and `go/analysis` | ADR 0006 and lint specification; native package-wide types rules plus syntax, typed DAG, package-fact, and object-fact adapters implemented |
-| Analysis requirement tiers | ADR 0005; ADR 0017 owns cross-package semantic effect facts |
+| Analysis requirement tiers | ADR 0005; ADR 0017 owns cross-package semantic effect facts; ADR 0025 makes range-over-func loop bodies SSA callbacks |
 | CI analysis target matrices | ADR 0020; typed lint, combined check, baselines, reporters, and cache identity implement the bounded matrix contract |
 | Target matrix merge for dead-code rules | ADR 0024; rules that report an absence keep a finding only when every target that compiled its file reports it, and unmatched reachability roots only when no target resolves them |
 | Project semantic contracts | ADR 0021; strict static contract files seed exact versioned effects without executable plugins |

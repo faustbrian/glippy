@@ -4,10 +4,12 @@ import (
 	goanalysis "golang.org/x/tools/go/analysis"
 
 	"github.com/faustbrian/glippy/internal/policy"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/classifiedadaptererror"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/deniedmodule"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/forbiddentype"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/idempotentconsumer"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
+	"github.com/faustbrian/glippy/internal/policy/modulefile"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/backenderror"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/blockingcontext"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/cleanupownership"
@@ -254,13 +256,69 @@ var definitions = []definition{
 			"A transitive finding is reported at every import that reaches the module, so one " +
 				"dependency imported from many files is reported in each.",
 			"A transitive entry adds one metadata load of the package graph to each run.",
-			"A go.mod requirement that no package imports, and must-require lists, are not " +
-				"covered, because diagnostics anchor in Go source; such a requirement does not " +
-				"enter the build.",
+			"A go.mod requirement that no package imports is not reported; " +
+				"architecture/module-require-deny reports it at its go.mod line.",
 			"A nested module under a denied module path, other than a major version, counts as " +
 				"part of the denied module.",
 			"Imports keep their original path under a go.mod replace directive, so denying the " +
 				"replacement module matches nothing.",
+		},
+		native: true,
+	},
+	{
+		rule: modulefile.RequireRule,
+		moduleFile: func(configured policy.Policy) (modulefile.Check, error) {
+			return modulefile.NewRequire(configured.RequiredModules)
+		},
+		policyKeys: []string{"required-modules"},
+		owner: "platform-architecture",
+		overlaps: "architecture/module-require-deny denies go.mod requirements; this rule " +
+			"requires them.",
+		documentation: "Each required-modules entry names a module path and the reason the " +
+			"report quotes. The go.mod file of every main module that owns an analyzed " +
+			"package must require each listed module, directly or indirectly, unless it is " +
+			"that module. A missing requirement is reported at the go.mod module line, and a " +
+			"//glippy:ignore directive on the line above suppresses it. With --new-from, it " +
+			"is reported whenever go.mod changed, since the change that drops a requirement " +
+			"never touches the module line. Duplicate modules are rejected.",
+		example: rules.Example{
+			Title: "Require the shared telemetry module",
+			Incorrect: "module example.com/service // required-modules: example.com/telemetry\n\n" +
+				"require example.com/money v1.2.0",
+			Correct: "module example.com/service\n\nrequire (\n\texample.com/money v1.2.0\n" +
+				"\texample.com/telemetry v1.4.0\n)",
+		},
+		limitations: []string{
+			"A requirement satisfies the rule whatever its version, and whether or not code imports the module.",
+			"A replace or exclude directive does not change whether a module is required.",
+		},
+		native: true,
+	},
+	{
+		rule: deniedmodule.RequireDenyRule,
+		moduleFile: func(configured policy.Policy) (modulefile.Check, error) {
+			return deniedmodule.NewRequireCheck(configured.DeniedModules)
+		},
+		policyKeys: []string{"denied-modules"},
+		owner: "platform-architecture",
+		overlaps: "architecture/module-dependency-deny reports the imports of a denied module; " +
+			"this rule reports its go.mod requirements, including one no package imports.",
+		documentation: "The rule reads the denied-modules entries of " +
+			"architecture/module-dependency-deny but is enabled separately. Each direct " +
+			"requirement, in the go.mod file of a main module that owns an analyzed package, " +
+			"of a module that belongs to a denied module is reported at its require line, " +
+			"whether or not code imports it. A //glippy:ignore directive on the line above " +
+			"suppresses it.",
+		example: rules.Example{
+			Title: "Drop the requirement of a denied module",
+			Incorrect: "module example.com/service // denied-modules: github.com/pkg/errors\n\n" +
+				"require github.com/pkg/errors v0.9.1",
+			Correct: "module example.com/service\n\ngo 1.25",
+		},
+		limitations: []string{
+			"Requirements marked // indirect are not reported; with transitive = true, " +
+				"architecture/module-dependency-deny reports the imports that bring the module in.",
+			"A replace directive does not change which module a requirement names.",
 		},
 		native: true,
 	},
@@ -886,6 +944,64 @@ var definitions = []definition{
 				"expressions drop it.",
 			"Values held in interfaces, struct fields, and channels are not tracked.",
 		},
+	},
+	{
+		rule: classifiedadaptererror.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return classifiedadaptererror.New(configured.ClassifiedAdapterPackages)
+		},
+		policyKeys: []string{"classified-adapter-packages"},
+		owner: "platform-runtime",
+		overlaps: "api/backend-error-boundary requires configured backend errors to be mapped to " +
+			"a package-owned error; this rule requires every error leaving an adapter to carry a " +
+			"go-retry outcome class. wrapcheck and unwrapped-error-format own wrapping syntax.",
+		documentation: "Inactive until classified-adapter-packages lists governed packages or /... " +
+			"trees. There every non-nil error returned from an exported function other than a New " +
+			"constructor, or an exported method of an exported type, must carry a class from the go-retry outcome package, so " +
+			"callers can tell an ambiguous outcome from a rejection without per-adapter " +
+			"sentinels. A returned error is classified when it is a call to an outcome package " +
+			"function such as outcome.Classify or outcome.RateLimitedAfter; a call to a function " +
+			"of the same package whose every error return is classified, decided by a fixed point " +
+			"over the package; fmt.Errorf with a constant format " +
+			"whose every %w operand is classified; errors.Join of classified errors; or a local " +
+			"variable or named result whose every assignment is classified. outcome.ClassOf reads " +
+			"an unclassified error as Unknown, which callers keep retryable, so an unclassified " +
+			"error is never treated as permanent; the rule asks for the explicit decision. Mark a " +
+			"deliberate exception with //analysis:classified and a reason on its own line directly " +
+			"above the return; a marker without a reason is reported wherever it stands in a " +
+			"governed package.",
+		example: rules.Example{
+			Title: "Classify the carrier failure where the adapter knows what happened",
+			Incorrect: "return fmt.Errorf(\"book shipment: status %d\", response.StatusCode)",
+			Correct: "return outcome.Classify(\n" +
+				"\tfmt.Errorf(\"book shipment: status %d\", response.StatusCode),\n" +
+				"\toutcome.FromHTTPStatus(response.StatusCode),\n" +
+				")",
+		},
+		limitations: []string{
+			"Constructors, exported functions named New or New followed by an upper-case letter " +
+				"that take no context.Context, are not boundaries: their errors are configuration " +
+				"failures raised before any call to the external party. A constructor with a " +
+				"context is checked.",
+			"Only exported methods of exported types are boundaries. A method of an unexported " +
+				"type reached through an exported interface, such as a client returned as an " +
+				"interface by its constructor, is not checked.",
+			"An error stored in a struct field and returned later, as in return c.lastErr, is " +
+				"reported even when every assignment to the field is classified, because fields " +
+				"are not followed.",
+			"Calls through interfaces, function values and closures are not followed, so their " +
+				"errors need outcome.Classify or the marker.",
+			"Only fmt.Errorf formats that are constant and use neither explicit argument indexes " +
+				"nor * widths are interpreted; other wrapping counts as unclassified.",
+			"A variable is judged by all its assignments in the function, wherever they are, " +
+				"not by the path that reaches the return. A variable whose address is taken, such " +
+				"as an errors.As target, a type switch variable, and a variable of a concrete " +
+				"type, whose nil is a typed nil, are unclassified.",
+			"Policy rules use no analysis facts, so a call into another package, even a governed " +
+				"one, is unclassified unless the callee belongs to the go-retry outcome package. " +
+				"Classify where the error crosses into the package that returns it.",
+		},
+		native: true,
 	},
 	{
 		rule: idempotentconsumer.Rule,

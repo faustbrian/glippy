@@ -30,6 +30,7 @@ func (typedNilErrorReturnRule) Metadata() Metadata {
 			"Only explicit one-to-one return operands are considered; bare returns and tuple-returning calls are excluded.",
 			"Values are reported only when SSA proves every incoming value nil; values that may be nil are conservatively excluded.",
 			"Generated files and packages with type errors are excluded.",
+			"Variables captured by a function literal or a range-over-func loop body are not followed, so a typed nil declared outside the literal or loop and returned inside it is not reported.",
 		},
 		Examples: []Example{
 			{
@@ -57,7 +58,7 @@ func (typedNilErrorReturnRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 	if !ok {
 		return nil, fmt.Errorf("typed-nil-error-return resolved a non-interface error type")
 	}
-	results := ctx.Function().Signature.Results()
+	results := sourceFunction(ctx.Function()).Signature.Results()
 	if results == nil || results.Len() == 0 {
 		return nil, nil
 	}
@@ -65,6 +66,7 @@ func (typedNilErrorReturnRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 	findings := make([]Finding, 0)
 	var runErr error
 	inspectOwnedFunction(
+		ctx.Function(),
 		ctx.Syntax(),
 		func(node ast.Node) {
 			if runErr != nil {
@@ -153,4 +155,17 @@ func definitelyNilSSAValue(value ssa.Value, seen map[ssa.Value]struct{}) bool {
 	default:
 		return false
 	}
+}
+
+// sourceFunction returns the function whose results a return statement in
+// function's body sets: function itself, or for a range-over-func yield
+// function, the innermost enclosing function that is not one.
+func sourceFunction(function *ssa.Function) *ssa.Function {
+	for function.Parent() != nil {
+		if _, yield := function.Syntax().(*ast.RangeStmt); !yield {
+			return function
+		}
+		function = function.Parent()
+	}
+	return function
 }
