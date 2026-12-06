@@ -24,14 +24,15 @@ expiry-cutoff = "2026-08-13"
 ```
 
 Each entry identifies an exact rule ID and message key, a slash-separated
-project-relative path, a lowercase SHA-256 fingerprint of the diagnostic's
-exact source span, and an occurrence count. A diagnostic reported at a
-position, with an empty span, as policy analyzers report them, is
-fingerprinted by its enclosing top-level declaration, such as
-`func (*Store).Reconcile`, and its full message instead, so findings of one
-rule in different declarations of a file stay separate entries and moving the
-code keeps them. The document never stores source snippets. Entries may carry
-a reason and a `YYYY-MM-DD` expiry date.
+project-relative path, a lowercase SHA-256 fingerprint, and an occurrence
+count. The fingerprint covers the diagnostic's enclosing top-level
+declaration, such as `func (*Store).Reconcile`, its full message, and its
+exact source span. Findings of one rule in different declarations of a file
+are therefore separate entries, including findings reported at a position
+with no span, as policy analyzers report them, and findings whose span text
+repeats. Moving code, or editing another declaration, keeps the entries. The
+document never stores source snippets. Entries may carry a reason and a
+`YYYY-MM-DD` expiry date.
 
 Glippy applies ordinary source suppressions before the baseline. Matching
 diagnostics are counted as baselined, are omitted from visible diagnostics,
@@ -52,7 +53,20 @@ hiding diagnostics and produce an expired baseline finding. Advancing the
 cutoff is an explicit repository policy change.
 
 The JSON schema is strict and versioned independently as
-`schema_version: 1`. Unknown fields, unknown rules, duplicate entries,
+`schema_version: 2`. Unknown fields, unknown rules, duplicate entries,
 non-portable paths, invalid dates, invalid fingerprints, and non-positive
 counts fail. Canonical encoding sorts entries by path, rule, message key, and
 fingerprint and ends with one newline.
+
+## Schema version 1
+
+Glippy 1.4 generated `schema_version: 1` documents, whose fingerprint covers
+only the exact source span. Every finding of one rule with the same span text
+in a file, and every finding reported at a position with no span, shares one
+entry there, so a new finding can take the place of a fixed one without
+failing the check. Glippy still reads and applies version 1 documents with
+their original fingerprints, so upgrading does not change a result, but
+version 1 is deprecated and will be removed no earlier than the next major
+release. To migrate, run `glippy lint --generate-baseline=<path>` with the
+same configuration and commit the version 2 document. Generation does not
+carry over `reason` or `expires_on`; add them to the new entries again.

@@ -22,14 +22,21 @@ import (
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-// SchemaVersion is the only accepted baseline document version.
-const SchemaVersion = 1
+// SchemaVersion is the baseline document version Glippy generates. Its
+// fingerprint covers a finding's enclosing top-level declaration, full message
+// and exact source span.
+const SchemaVersion = 2
 
-const fingerprintDomain = "glippy-baseline-source-v1\x00"
+// LegacySchemaVersion is the deprecated version that Glippy 1.4 generated. Its
+// fingerprint covers only the exact source span, so findings with the same
+// span text, or with no span, anywhere in one file share an entry. Glippy still
+// applies such documents unchanged; regenerating one produces SchemaVersion.
+const LegacySchemaVersion = 1
 
-// declarationFingerprintDomain separates fingerprints of findings without a
-// source span, which name their enclosing declaration and full message.
-const declarationFingerprintDomain = "glippy-baseline-declaration-v1\x00"
+const (
+	legacyFingerprintDomain = "glippy-baseline-source-v1\x00"
+	fingerprintDomain = "glippy-baseline-source-v2\x00"
+)
 
 // Document is one portable, deterministic lint baseline.
 type Document struct {
@@ -156,8 +163,15 @@ func Generate(root string, inputs []InputFile) (Document, error) {
 		if err != nil {
 			return Document{}, err
 		}
+		declarations := newDeclarationIndex(input.File)
 		for _, diagnostic := range input.Diagnostics {
-			key, err := diagnosticKey(portable, input.File, diagnostic)
+			key, err := diagnosticKey(
+				SchemaVersion,
+				portable,
+				input.File,
+				declarations,
+				diagnostic,
+			)
 			if err != nil {
 				return Document{}, err
 			}
@@ -222,8 +236,15 @@ func Apply(
 			Diagnostics: make([]rules.Diagnostic, 0, len(input.Diagnostics)),
 			Baselined: make([]rules.Diagnostic, 0),
 		}
+		declarations := newDeclarationIndex(input.File)
 		for _, diagnostic := range input.Diagnostics {
-			key, err := diagnosticKey(portable, input.File, diagnostic)
+			key, err := diagnosticKey(
+				document.SchemaVersion,
+				portable,
+				input.File,
+				declarations,
+				diagnostic,
+			)
 			if err != nil {
 				return ApplyResult{}, err
 			}
@@ -276,7 +297,8 @@ func ValidPath(value string) bool {
 }
 
 func validateDocument(document Document, known map[string]struct{}) error {
-	if document.SchemaVersion != SchemaVersion {
+	if document.SchemaVersion != SchemaVersion &&
+		document.SchemaVersion != LegacySchemaVersion {
 		return fmt.Errorf("unsupported baseline schema version %d", document.SchemaVersion)
 	}
 	if document.Entries == nil {
@@ -370,8 +392,10 @@ func portablePath(root string, file *source.File) (string, error) {
 }
 
 func diagnosticKey(
+	version int,
 	portable string,
 	file *source.File,
+	declarations declarationIndex,
 	diagnostic rules.Diagnostic,
 ) (entryKey, error) {
 	if diagnostic.RuleID == "" || diagnostic.MessageKey == "" {
@@ -391,15 +415,18 @@ func diagnosticKey(
 		)
 	}
 	hash := sha256.New()
-	if span == "" {
-		// A finding reported at a position has no source text to identify
-		// it, so its enclosing declaration and full message do.
-		_, _ = hash.Write([]byte(declarationFingerprintDomain))
-		_, _ = hash.Write([]byte(enclosingDeclaration(file, diagnostic.Range.Start)))
+	if version == LegacySchemaVersion {
+		_, _ = hash.Write([]byte(legacyFingerprintDomain))
+		_, _ = hash.Write([]byte(span))
+	} else {
+		// The declaration and message separate findings whose span text
+		// repeats in a file, or which are reported at a position and have
+		// no span, as policy analyzers report them.
+		_, _ = hash.Write([]byte(fingerprintDomain))
+		_, _ = hash.Write([]byte(declarations.name(diagnostic.Range.Start)))
 		_, _ = hash.Write([]byte{0})
 		_, _ = hash.Write([]byte(diagnostic.Message))
-	} else {
-		_, _ = hash.Write([]byte(fingerprintDomain))
+		_, _ = hash.Write([]byte{0})
 		_, _ = hash.Write([]byte(span))
 	}
 	return entryKey{
@@ -410,27 +437,48 @@ func diagnosticKey(
 	}, nil
 }
 
-// enclosingDeclaration names the top-level declaration that contains offset,
-// such as "func (*Store).Reconcile" or "type Store". A position outside every
-// declaration belongs to the file itself, and so does every position of a
-// file that does not parse, because such a file has no declarations.
-func enclosingDeclaration(file *source.File, offset int) string {
-	name := "file"
+// declarationIndex holds the byte ranges and names of a file's top-level
+// declarations, read once per file.
+type declarationIndex []declarationSpan
+
+type declarationSpan struct {
+	start, end int
+	name string
+}
+
+// newDeclarationIndex reads a file's top-level declarations. A file that does
+// not parse has no declarations, so all of its findings belong to the file.
+func newDeclarationIndex(file *source.File) declarationIndex {
+	var index declarationIndex
 	_ = file.ReadSyntaxView(
 		func(fileSet *token.FileSet, syntax *ast.File) error {
 			tokenFile := fileSet.File(syntax.Pos())
 			for _, declaration := range syntax.Decls {
-				start := tokenFile.Offset(declaration.Pos())
-				end := tokenFile.Offset(declaration.End())
-				if offset >= start && offset < end {
-					name = declarationName(declaration)
-					return nil
-				}
+				index = append(
+					index,
+					declarationSpan{
+						start: tokenFile.Offset(declaration.Pos()),
+						end: tokenFile.Offset(declaration.End()),
+						name: declarationName(declaration),
+					},
+				)
 			}
 			return nil
 		},
 	)
-	return name
+	return index
+}
+
+// name identifies the top-level declaration that contains offset, such as
+// "func (*Store).Reconcile" or "type Store". A position outside every
+// declaration belongs to the file itself.
+func (index declarationIndex) name(offset int) string {
+	for _, declaration := range index {
+		if offset >= declaration.start && offset < declaration.end {
+			return declaration.name
+		}
+	}
+	return "file"
 }
 
 // declarationName identifies a declaration of a file that parsed, which holds

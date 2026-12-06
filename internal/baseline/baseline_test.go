@@ -28,7 +28,7 @@ func TestParseRejectsUnknownOrNoncanonicalBaselineData(t *testing.T) {
 		},
 		{
 			name: "version",
-			input: `{"schema_version":2,"entries":[]}`,
+			input: `{"schema_version":3,"entries":[]}`,
 			want: "unsupported baseline schema version",
 		},
 		{
@@ -642,23 +642,30 @@ func TestGenerateGivesZeroWidthFindingsInUnparsedFilesTheFileScope(t *testing.T)
 	}
 }
 
-func TestGenerateKeepsRangedFingerprints(t *testing.T) {
+func TestGenerateSeparatesRepeatedSpansByDeclaration(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	file := loadBaselineFile(t, filepath.Join(root, "file.go"))
+	const input = "package sample\n\n" +
+		"func first() { target() }\n\n" +
+		"func second() { target() }\n"
+	file := loadBaselineFileWithSource(t, filepath.Join(root, "file.go"), input)
+	at := func(offset int) rules.Diagnostic {
+		return baselineDiagnostic(
+			file,
+			"call-rule",
+			"call",
+			source.Range{Start: offset, End: offset + len("target()")},
+		)
+	}
 	document, err := baseline.Generate(
 		root,
 		[]baseline.InputFile{
 			{
 				File: file,
 				Diagnostics: []rules.Diagnostic{
-					baselineDiagnostic(
-						file,
-						"call-rule",
-						"call",
-						source.Range{Start: 26, End: 34},
-					),
+					at(strings.Index(input, "target()")),
+					at(strings.LastIndex(input, "target()")),
 				},
 			},
 		},
@@ -666,9 +673,49 @@ func TestGenerateKeepsRangedFingerprints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// SHA-256 of "glippy-baseline-source-v1\x00target()", the v1.4.0 value.
-	const want = "7016433ce83d8f902a42313a0e3e3beb1971c1e56b7f9ff521273074c128a8f1"
-	if document.Entries[0].SourceFingerprint != want {
-		t.Fatalf("fingerprint = %s", document.Entries[0].SourceFingerprint)
+	if document.SchemaVersion != 2 || len(document.Entries) != 2 {
+		t.Fatalf("Generate() = %#v", document)
+	}
+}
+
+func TestApplyKeepsLegacySpanFingerprints(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	file := loadBaselineFile(t, filepath.Join(root, "file.go"))
+	diagnostic := baselineDiagnostic(
+		file,
+		"call-rule",
+		"call",
+		source.Range{Start: 26, End: 34},
+	)
+	// SHA-256 of "glippy-baseline-source-v1\x00target()", as Glippy 1.4
+	// generated it.
+	document, err := baseline.Parse(
+		".glippy-baseline.json",
+		[]byte(
+			baselineJSON(
+				"call-rule",
+				"file.go",
+				"7016433ce83d8f902a42313a0e3e3beb1971c1e56b7f9ff521273074c128a8f1",
+				1,
+			),
+		),
+		baseline.ParseOptions{KnownRules: []string{"call-rule"}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := baseline.Apply(
+		root,
+		document,
+		[]baseline.InputFile{{File: file, Diagnostics: []rules.Diagnostic{diagnostic}}},
+		baseline.ApplyOptions{ReportStale: true},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files[0].Baselined) != 1 || len(result.Problems) != 0 {
+		t.Fatalf("Apply() = %#v", result)
 	}
 }
