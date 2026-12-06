@@ -522,9 +522,9 @@ func TestGenerateSeparatesZeroWidthFindingsByDeclaration(t *testing.T) {
 	t.Parallel()
 
 	const input = "package sample\n\n" +
-		"type Store struct{}\n\n" +
-		"func (s *Store) Reconcile() { target(); target() }\n\n" +
-		"func inTransaction() { target() }\n"
+		"type Cache struct{}\n\n" +
+		"func (c *Cache) Load() { target(); target() }\n\n" +
+		"func refresh() { target() }\n"
 	reconcile := strings.Index(input, "target()")
 	reconcileAgain := strings.Index(input, "target() }")
 	transaction := strings.LastIndex(input, "target()")
@@ -538,10 +538,10 @@ func TestGenerateSeparatesZeroWidthFindingsByDeclaration(t *testing.T) {
 	}
 
 	// Moving the code or editing another declaration keeps the fingerprints.
-	const moved = "package sample\n\n// Store keeps rows.\n" +
-		"type Store struct{ rows int }\n\n\n" +
-		"func (s *Store) Reconcile() { target(); target() }\n\n" +
-		"func inTransaction() { target() }\n"
+	const moved = "package sample\n\n// Cache keeps rows.\n" +
+		"type Cache struct{ rows int }\n\n\n" +
+		"func (c *Cache) Load() { target(); target() }\n\n" +
+		"func refresh() { target() }\n"
 	again := zeroWidthEntries(
 		t,
 		moved,

@@ -26,7 +26,7 @@ expiry-cutoff = "2026-08-13"
 Each entry identifies an exact rule ID and message key, a slash-separated
 project-relative path, a lowercase SHA-256 fingerprint, and an occurrence
 count. The fingerprint covers the diagnostic's enclosing top-level
-declaration, such as `func (*Store).Reconcile`, its full message, and its
+declaration, such as `func (*Cache).Load`, its full message, and its
 exact source span. Findings of one rule in different declarations of a file
 are therefore separate entries, including findings reported at a position
 with no span, as policy analyzers report them, and findings whose span text

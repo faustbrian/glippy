@@ -470,7 +470,7 @@ func newDeclarationIndex(file *source.File) declarationIndex {
 }
 
 // name identifies the top-level declaration that contains offset, such as
-// "func (*Store).Reconcile" or "type Store". A position outside every
+// "func (*Cache).Load" or "type Cache". A position outside every
 // declaration belongs to the file itself.
 func (index declarationIndex) name(offset int) string {
 	for _, declaration := range index {
