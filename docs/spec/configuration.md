@@ -364,6 +364,9 @@ rules are still selected by exact ID in `lint.rules`.
 | `outbox-relay-packages` | `outbox_relay_packages` | package list |
 | `typed-identifier-packages` | `typed_identifier_packages` | package list |
 | `typed-identifier-allowed-packages` | `typed_identifier_allowed_packages` | package list |
+| `constructor-only-types` | none (native) | type list, each `import/path.Name` |
+| `constructor-only-packages` | none (native) | package list |
+| `constructor-only-allowed-packages` | none (native) | package list |
 | `backend-error-boundaries` | `backend_error_boundaries` | package list |
 | `[[packages]]` | `packages` | `pattern`, `layer`, `context`, `allow-imports`, `deny-imports`, `blocking-functions` |
 | `[[layers]]`, `[[contexts]]` | `layers`, `contexts` | `name`, `may-import` |

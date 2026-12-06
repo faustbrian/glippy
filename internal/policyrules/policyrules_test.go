@@ -45,6 +45,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"context/blocking-api-context",
 		"context/no-background",
 		"context/no-stored-context",
+		"domain/constructor-only",
 		"domain/typed-identifier",
 		"http/client-timeout",
 		"http/no-default-client",
@@ -210,6 +211,8 @@ func fan() {
 
 func charge(value float64) { _, _ = money.Parse(strconv.FormatFloat(value, 'f', 2, 64)) }
 
+func unbuilt() money.Amount { return money.Amount{} }
+
 func Label(value string) {}
 
 func LabelName(name string) {}
@@ -257,7 +260,8 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				"replace github.com/faustbrian/go-kafka/v2 => ./kafka\n\n" +
 				"replace github.com/faustbrian/go-money/v3 => ./money\n",
 			"money/go.mod": "module github.com/faustbrian/go-money/v3\n\ngo 1.26.0\n",
-			"money/money.go": "package money\n\nfunc Parse(string) (int, error) { return 0, nil }\n",
+			"money/money.go": "package money\n\nfunc Parse(string) (int, error) { return 0, nil }\n\n" +
+				"type Amount struct{ cents int64 }\n",
 			"service.go": policyFixture,
 			"kafka/go.mod": "module github.com/faustbrian/go-kafka/v2\n\ngo 1.26.0\n",
 			"kafka/kafka.go": "package kafka\n\nimport \"context\"\n\ntype Producer struct{}\n\n" +
@@ -327,6 +331,7 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 			IdempotentMutationPackages: []string{"example.com/service"},
 			IdempotentConsumerPackages: []string{"example.com/service"},
 			ClassifiedAdapterPackages: []string{"example.com/service"},
+			ConstructorOnlyTypes: []string{"github.com/faustbrian/go-money/v3.Amount"},
 			GoroutineFanout: []policy.GoroutineFanoutPolicy{
 				{Package: "example.com/service", MaxStatic: 4},
 			},
@@ -620,6 +625,15 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"resilience/classified-adapter-error"},
 			},
 			{
+				name: "constructor-only-allowed-packages",
+				exempt: func(p *policy.Policy) {
+					p.ConstructorOnlyAllowedPackages = []string{
+						"example.com/service",
+					}
+				},
+				exempted: []string{"domain/constructor-only"},
+			},
+			{
 				name: "idempotent-mutation-packages",
 				exempt: func(p *policy.Policy) {
 					p.IdempotentMutationPackages = []string{
@@ -866,6 +880,10 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 			{
 				"resilience/classified-adapter-error",
 				policy.Policy{ClassifiedAdapterPackages: []string{"a/*"}},
+			},
+			{
+				"domain/constructor-only",
+				policy.Policy{ConstructorOnlyTypes: []string{"Amount"}},
 			},
 			{
 				"domain/typed-identifier",

@@ -81,6 +81,7 @@ the documented compatibility policy.
 - [discarded-error](#discarded-error)
 - [discarded-pure-result](#discarded-pure-result)
 - [distinct-on-without-order-by](#distinct-on-without-order-by)
+- [domain/constructor-only](#domainconstructor-only)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [double-negation](#double-negation)
 - [dropped-context-cancellation](#dropped-context-cancellation)
@@ -4800,6 +4801,87 @@ rows, err := pool.Query(ctx, "SELECT DISTINCT ON (customer_id) customer_id, id F
 
 ```go
 rows, err := pool.Query(ctx, "SELECT DISTINCT ON (customer_id) customer_id, id FROM orders ORDER BY customer_id, created_at DESC, id DESC")
+```
+
+## domain/constructor-only
+
+A domain value built without its constructor skips the invariants the constructor enforces, such as a valid currency or a non-empty identifier.
+
+A domain value built without its constructor skips the invariants the constructor enforces, such as
+a valid currency or a non-empty identifier. Build the value with a constructor of its package, or
+mark a reviewed site with //analysis:constructor-bypass and a reason.
+
+Inactive until constructor-only-types lists governed types as import/path.Name or
+constructor-only-packages lists packages or /... trees, each meaning every exported non-interface
+named type the package declares. constructor-only-allowed-packages exempts packages or trees that
+may build the values directly, such as generated code and wire mappers. A listed type must be
+exported and appear once and outside every listed package, and overlapping package entries in either
+list are invalid. Outside the type's own package the rule reports a composite literal of a governed
+type, including &T{}, a literal whose type is elided inside another literal, and an instantiation of
+a generic type; a conversion T(x) from any other type, including another governed type; a var
+declaration of a governed type without an initializer, other than the blank identifier; new(T); and
+an untyped constant that becomes a governed value in a declaration, an assignment, a composite
+literal, a call argument, a return or a send. An empty literal or a zero constant returned beside a
+non-nil error or the constant false is not reported, because callers discard it. Calls, including
+constructors, method calls, type assertions, struct fields of a governed type, comparisons and
+switch cases with constants, and arithmetic are not reported. An alias names the type it aliases.
+Mark a reviewed site with //analysis:constructor-bypass and a reason on its own line directly above
+it; a marker without a reason is reported.
+
+domain/typed-identifier asks for named identifier types; this rule keeps values of governed named
+types from being built without their constructor.
+
+Configured by [lint.policy] `constructor-only-types`, `constructor-only-packages` and
+`constructor-only-allowed-packages`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Zero values that arrive without a literal or declaration are not reported: make([]T, n), a missed
+  map lookup, a named result, an array or struct that contains a governed value, and a type
+  parameter instantiated with a governed type, as in var t T inside a generic function.
+- A value of an unnamed type assigned where a governed type with the same underlying type is
+  expected, such as a []byte passed to a governed byte-slice parameter, is not reported; only
+  untyped constants are followed.
+- Values built through reflection, unsafe, encoding/json or database scanning are not reported.
+- An empty literal or zero constant is treated as discarded whenever the return statement's last
+  result is a non-nil error or false, so a caller that reads it anyway is not caught.
+- A constant group that repeats a governed type, as in const ( A Kind = iota; B ), is reported once,
+  at its first value.
+- Test files and external test packages are never analyzed, like every policy rule.
+- Diagnostics offer no fixes.
+
+### Example: Build the value with its constructor
+
+**Incorrect**
+
+```go
+total := money.Amount{}
+```
+
+**Correct**
+
+```go
+total, err := money.ParseAmount("0.00")
 ```
 
 ## domain/typed-identifier

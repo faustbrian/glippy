@@ -48,6 +48,10 @@ type Policy struct {
 	OutboxRelayPackages []string `toml:"outbox-relay-packages" json:"outbox_relay_packages,omitempty"`
 	TypedIdentifierPackages []string `toml:"typed-identifier-packages" json:"typed_identifier_packages,omitempty"`
 	TypedIdentifierAllowedPackages []string `toml:"typed-identifier-allowed-packages" json:"typed_identifier_allowed_packages,omitempty"`
+	// ConstructorOnlyTypes lists governed types as import/path.Name.
+	ConstructorOnlyTypes []string `toml:"constructor-only-types" json:"constructor_only_types,omitempty"`
+	ConstructorOnlyPackages []string `toml:"constructor-only-packages" json:"constructor_only_packages,omitempty"`
+	ConstructorOnlyAllowedPackages []string `toml:"constructor-only-allowed-packages" json:"constructor_only_allowed_packages,omitempty"`
 	InterfaceNames []InterfaceNamePolicy `toml:"interface-names" json:"interface_names,omitempty"`
 	MetricLabelTypes []NamedTypePolicy `toml:"metric-label-types" json:"metric_label_types,omitempty"`
 	MetricLabelSinks []MetricLabelSinkPolicy `toml:"metric-label-sinks" json:"metric_label_sinks,omitempty"`

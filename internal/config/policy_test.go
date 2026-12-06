@@ -156,6 +156,11 @@ func TestParseDecodesEveryLintPolicyKey(t *testing.T) {
 		TypedIdentifierAllowedPackages: []string{
 			"example.com/service/internal/domain/wire",
 		},
+		ConstructorOnlyTypes: []string{"example.com/money.Amount"},
+		ConstructorOnlyPackages: []string{"example.com/service/internal/domain/..."},
+		ConstructorOnlyAllowedPackages: []string{
+			"example.com/service/internal/adapter/wire/...",
+		},
 		InterfaceNames: []policy.InterfaceNamePolicy{
 			{
 				Package: "example.com/service/internal/ports/...",

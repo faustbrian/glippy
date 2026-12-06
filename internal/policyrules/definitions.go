@@ -5,6 +5,7 @@ import (
 
 	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/classifiedadaptererror"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/constructoronly"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/deniedmodule"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/forbiddentype"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/idempotentconsumer"
@@ -444,6 +445,67 @@ var definitions = []definition{
 				"embedded fields, function literals, and declared function types are not reported.",
 			"Struct tags do not exempt a field; move a DTO to an allowed package or mark it.",
 		},
+	},
+	{
+		rule: constructoronly.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return constructoronly.New(
+				constructoronly.Options{
+					Types: configured.ConstructorOnlyTypes,
+					Packages: configured.ConstructorOnlyPackages,
+					AllowedPackages: configured.ConstructorOnlyAllowedPackages,
+				},
+			)
+		},
+		policyKeys: []string{
+			"constructor-only-types",
+			"constructor-only-packages",
+			"constructor-only-allowed-packages",
+		},
+		owner: "platform-architecture",
+		overlaps: "domain/typed-identifier asks for named identifier types; this rule keeps " +
+			"values of governed named types from being built without their constructor.",
+		documentation: "Inactive until constructor-only-types lists governed types as " +
+			"import/path.Name or constructor-only-packages lists packages or /... trees, each " +
+			"meaning every exported non-interface named type the package declares. " +
+			"constructor-only-allowed-packages exempts packages or trees that may build the " +
+			"values directly, such as generated code and wire mappers. A listed type must be " +
+			"exported and appear once and outside every listed package, and overlapping " +
+			"package entries in either list are invalid. Outside the type's own package the " +
+			"rule reports a composite literal of a governed type, including &T{}, a literal " +
+			"whose type is elided inside another literal, and an instantiation of a generic " +
+			"type; a conversion T(x) from any other type, including another governed type; a " +
+			"var declaration of a governed type without an initializer, other than the blank " +
+			"identifier; new(T); and an untyped constant that becomes a governed value in a " +
+			"declaration, an assignment, a composite literal, a call argument, a return or a " +
+			"send. An empty literal or a zero constant returned beside a non-nil error or the " +
+			"constant false is not reported, because callers discard it. Calls, including constructors, method calls, type assertions, struct fields " +
+			"of a governed type, comparisons and switch cases with constants, and arithmetic " +
+			"are not reported. An alias names the type it aliases. Mark a reviewed site with " +
+			"//analysis:constructor-bypass and a reason on its own line directly above it; a " +
+			"marker without a reason is reported.",
+		example: rules.Example{
+			Title: "Build the value with its constructor",
+			Incorrect: "total := money.Amount{}",
+			Correct: "total, err := money.ParseAmount(\"0.00\")",
+		},
+		limitations: []string{
+			"Zero values that arrive without a literal or declaration are not reported: " +
+				"make([]T, n), a missed map lookup, a named result, an array or struct that " +
+				"contains a governed value, and a type parameter instantiated with a governed " +
+				"type, as in var t T inside a generic function.",
+			"A value of an unnamed type assigned where a governed type with the same " +
+				"underlying type is expected, such as a []byte passed to a governed byte-slice " +
+				"parameter, is not reported; only untyped constants are followed.",
+			"Values built through reflection, unsafe, encoding/json or database scanning are " +
+				"not reported.",
+			"An empty literal or zero constant is treated as discarded whenever the return " +
+				"statement's last result is a non-nil error or false, so a caller that reads it " +
+				"anyway is not caught.",
+			"A constant group that repeats a governed type, as in const ( A Kind = iota; B ), " +
+				"is reported once, at its first value.",
+		},
+		native: true,
 	},
 	{
 		rule: httpclienttimeout.Rule,
