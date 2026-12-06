@@ -91,8 +91,8 @@ directly and 588 through wrappers and interfaces. The first version saw
 only the direct ones. By how the SQL is built, 418 are concatenations or
 `fmt.Sprintf` calls, more than the 373 that the earlier text search
 found, 307 are variables built earlier, and 128 are other expressions such
-as helper calls. Every query call the earlier text search counted is now
-recognized.
+as helper calls. The earlier text search and this count use different
+methods, so the two numbers are not matched site by site.
 
 A read-only run over the 10 application modules in the monorepo and the 256
 golib modules, nested modules included, reported five findings before the
