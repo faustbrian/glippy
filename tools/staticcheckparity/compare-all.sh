@@ -1,13 +1,12 @@
 #!/bin/sh
 # Runs the Staticcheck parity comparison over every module of the private
-# application monorepo and every golib go-* module, one module at a time, so a module that fails to
-# load is reported and the run continues.
+# application monorepo and every golib go-* module, one module at a time,
+# so a module that fails to load is reported and the run continues.
 #
 #	tools/staticcheckparity/compare-all.sh APP_ROOT GOLIB_ROOT [OUT_DIR]
 #
 # APP_ROOT is a checkout of the application monorepo; every module it
-# tracks in Git is compared.
-# GOLIB_ROOT holds the go-* repositories; every go.mod at any depth below a
+# tracks in Git is compared. GOLIB_ROOT holds the go-* repositories; every go.mod at any depth below a
 # go-* directory is compared, except under testdata, vendor and dot
 # directories. Both checkouts are only read. OUT_DIR, a new temporary
 # directory by default, receives one report per module and summary.txt,
@@ -24,7 +23,7 @@ if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
 	printf 'usage: %s APP_ROOT GOLIB_ROOT [OUT_DIR]\n' "$0" >&2
 	exit 64
 fi
-if ! apps=$(CDPATH='' cd "$1" 2>/dev/null && pwd) ||
+if ! app_root=$(CDPATH='' cd "$1" 2>/dev/null && pwd) ||
 	! golib=$(CDPATH='' cd "$2" 2>/dev/null && pwd); then
 	printf 'staticcheckparity: %s or %s is not a directory\n' "$1" "$2" >&2
 	exit 64
@@ -39,15 +38,15 @@ mkdir -p "$bin"
 
 modules="$out/modules.txt"
 tracked="$out/app-modules.txt"
-if ! git -C "$apps" ls-files -- 'go.mod' '*/go.mod' > "$tracked"; then
+if ! git -C "$app_root" ls-files -- 'go.mod' '*/go.mod' > "$tracked"; then
 	printf 'staticcheckparity: cannot list the modules git tracks in %s\n' \
-		"$apps" >&2
+		"$app_root" >&2
 	exit 64
 fi
 {
 	grep -v -e '/testdata/' -e '^testdata/' -e '/vendor/' "$tracked" |
 		while IFS= read -r module; do
-			dirname "$apps/$module"
+			dirname "$app_root/$module"
 		done
 	find "$golib"/go-* -name go.mod 2>/dev/null -not -path '*/testdata/*' \
 		-not -path '*/vendor/*' -not -path '*/.*' |
@@ -57,7 +56,7 @@ fi
 } | sort > "$modules"
 if [ ! -s "$modules" ]; then
 	printf 'staticcheckparity: no modules found under %s or %s\n' \
-		"$apps" "$golib" >&2
+		"$app_root" "$golib" >&2
 	exit 1
 fi
 
