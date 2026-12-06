@@ -42,7 +42,12 @@ For a text that contains `*`, it looks at how the result is read:
   `RowToAddrOfStructByPos`, `RowTo`, or `RowToAddrOf`, with or without
   explicit type arguments. Only reads after the assignment and before the
   next assignment to the same variable count, so a variable reused for a
-  second query does not join the two queries.
+  second query does not join the two queries. When the variable is assigned
+  more than once, a read also counts only inside the block, case clause, or
+  select clause that holds the assignment, so a query assigned in one branch
+  is not joined to a read after that branch. A read the assignment reaches
+  only through a loop back edge, or through a closure defined earlier, is
+  not followed.
 
 It then reports the first `*` or `name.*` item of the outermost query's
 SELECT or RETURNING lists, unwrapping a parenthesized shell with
@@ -58,7 +63,12 @@ These are not reported:
 - `*` inside a call such as `count(*)`;
 - a bare `*` when every FROM item is a common table expression, a derived
   table, or a function call such as `unnest` or `generate_series`, whose
-  columns the query itself fixes, and `t.*` when `t` names such an item;
+  columns the query itself fixes, and `t.*` or `(t).*` when `t` names such
+  an item. FROM items split at commas and JOIN at the FROM clause's own
+  token depth, so commas inside brackets such as `ARRAY[a, b]` do not split.
+  The items of a parenthesized join are read one by one, items after `ROWS
+  FROM (...)` are still read, and a CTE name matches only an unqualified
+  table name, so `public.users` is a table even beside a CTE named users;
 - non-constant SQL and incomplete scripts;
 - sqlc query constants, which never contain `*`, and call sites inside
   generated files.
@@ -72,14 +82,19 @@ a `var` declaration, `AppendRows` with explicit type arguments and
 `RowToAddrOf`, `ForEachRow`, `RETURNING *`, a parenthesized shell, a wrapper's
 row type, a query inside a function literal, a second query assigned to a
 reused rows variable, `u.*` over a table joined to a CTE, `*` over a table
-joined to a LATERAL subquery, a parenthesized join, `ONLY`, and a table
-listed after a function call. Its near misses are an
+joined to a LATERAL subquery, a parenthesized join, `u.*` inside a
+parenthesized join, `ONLY`, a table listed after a function call or after
+`ROWS FROM (...)`, a schema-qualified table that shares a CTE's name, and
+`(u).*`. Its near misses are an
 explicit column list, `RowToStructByName`, a custom row function, rows
 passed to another function or not read, `count(*)`, `*` over a CTE, a
 derived table, `unnest`, `generate_series` with a column alias list and
 `ROWS FROM ... WITH ORDINALITY`, `t.*` over a LATERAL function, a joined
 CTE, and a quoted derived alias, a CTE inside a parenthesized shell, a
-reused rows variable whose first query is not read by position, a non-constant table name, an unterminated literal, a result
+reused rows variable whose first query is not read by position, a query
+assigned in a branch that returns its rows while a loop after the branch
+scans the first query, a parenthesized join of CTEs, a bracketed ARRAY with
+a comma in a join condition, `(s).*` over a derived table, a non-constant table name, an unterminated literal, a result
 used without Scan or discarded, two-value assignments and declarations, a
 field assignment, a package-level row, a result returned from the function,
 Exec, and an sqlc file whose constant is expanded and whose generated call

@@ -111,6 +111,10 @@ func positives(ctx context.Context, db *sql.DB, conn *pgx.Conn, pool *pgxpool.Po
 	_ = conn.QueryRow(ctx, "SELECT * FROM (users u JOIN teams t ON true)").Scan(&a)
 	_ = conn.QueryRow(ctx, "SELECT * FROM ONLY users").Scan(&a)
 	_ = conn.QueryRow(ctx, "SELECT * FROM unnest($1::int[]) n, users").Scan(&a)
+	_ = conn.QueryRow(ctx, "SELECT * FROM ROWS FROM (unnest($1::int[])) r, users").Scan(&a)
+	_ = conn.QueryRow(ctx, "SELECT u.* FROM (users u JOIN teams t ON true)").Scan(&a)
+	_ = conn.QueryRow(ctx, "WITH users AS (SELECT 1 AS id) SELECT * FROM public.users").Scan(&a)
+	_ = conn.QueryRow(ctx, "SELECT (u).* FROM users u").Scan(&a)
 	func() {
 		inner, _ := db.Query("SELECT * FROM inner_table")
 		_ = inner.Scan(&a)
@@ -142,6 +146,9 @@ func nearMisses(ctx context.Context, db *sql.DB, conn *pgx.Conn, table string, e
 	_ = conn.QueryRow(ctx, "WITH active AS (SELECT id FROM a) SELECT x.* FROM users u JOIN active x ON x.id = u.id").Scan(&a)
 	_ = conn.QueryRow(ctx, "SELECT \"S\".* FROM users u, (SELECT 1 AS one) \"S\"").Scan(&a)
 	_ = conn.QueryRow(ctx, "(WITH x AS (SELECT a FROM t) SELECT * FROM x) LIMIT 1").Scan(&a)
+	_ = conn.QueryRow(ctx, "WITH x AS (SELECT 1 AS id), y AS (SELECT 1 AS id) SELECT * FROM (x JOIN y ON true)").Scan(&a)
+	_ = conn.QueryRow(ctx, "WITH x AS (SELECT 1 AS id, '{}'::text[] AS tags) SELECT * FROM x JOIN x AS z ON z.tags @> ARRAY[x.id, users]").Scan(&a)
+	_ = conn.QueryRow(ctx, "SELECT (s).* FROM (SELECT 1 AS one) s").Scan(&a)
 	listed, _ := db.QueryContext(ctx, "SELECT * FROM users")
 	_ = listed.Close()
 	listed, _ = db.QueryContext(ctx, "SELECT id, name FROM teams")
@@ -168,6 +175,19 @@ func nearMisses(ctx context.Context, db *sql.DB, conn *pgx.Conn, table string, e
 }
 
 func consume(pgx.Rows) {}
+
+func branched(ctx context.Context, db *sql.DB, special bool) *sql.Rows {
+	var id int
+	rows, _ := db.QueryContext(ctx, "SELECT id FROM t")
+	if special {
+		rows, _ = db.QueryContext(ctx, "SELECT * FROM users")
+		return rows
+	}
+	for rows.Next() {
+		_ = rows.Scan(&id)
+	}
+	return nil
+}
 `,
 		},
 	)
@@ -188,6 +208,10 @@ func consume(pgx.Rows) {}
 		`sample.go "SELECT * FROM (users u JOIN teams t ON true)": SELECT * is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
 		`sample.go "SELECT * FROM ONLY users": SELECT * is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
 		`sample.go "SELECT * FROM unnest($1::int[]) n, users": SELECT * is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
+		`sample.go "SELECT * FROM ROWS FROM (unnest($1::int[])) r, users": SELECT * is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
+		`sample.go "SELECT u.* FROM (users u JOIN teams t ON true)": SELECT u.* is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
+		`sample.go "WITH users AS (SELECT 1 AS id) SELECT * FROM public.users": SELECT * is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
+		`sample.go "SELECT (u).* FROM users u": SELECT (u).* is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
 		`sample.go "SELECT * FROM inner_table": SELECT * is read by position with Scan, so a column added, dropped, or reordered by a migration breaks or swaps the scanned values`,
 	}
 	if !reflect.DeepEqual(got, want) {
