@@ -704,6 +704,8 @@ var definitions = []definition{
 			"The contract is structural: conditional defers, helper defers, work before the defer, " +
 				"and a deferred function literal that rolls back only on some paths, such as " +
 				"under if, switch, a loop, or after an early return, are reported.",
+			"In a deferred function literal, a rollback in a switch statement's init or in a " +
+				"var declaration does not count, so such a literal is reported.",
 			"It does not prove that the rollback runs or succeeds.",
 			"Only assignment statements directly inside a {} block are checked; calls in case bodies, " +
 				"init statements, var declarations, bare calls, field or index targets, function " +

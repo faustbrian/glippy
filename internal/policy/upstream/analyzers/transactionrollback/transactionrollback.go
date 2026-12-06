@@ -15,7 +15,8 @@
 // assignment's value, an if statement's init or condition, a call argument,
 // or the left operand of && or ||. A rollback only under if, switch, select,
 // a loop, a nested function literal, or the right operand of && or || does
-// not count.
+// not count, and neither does one in a switch statement's init or a var
+// declaration.
 package transactionrollback
 
 import (
