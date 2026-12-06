@@ -47,10 +47,11 @@ loop in unreachable code; range loops; and infinite loops.
 
 On Staticcheck's SA4008 fixture the rule reports exactly Staticcheck's
 positives. Loops inside function literals are checked in their own
-function. Loops in the body of a range-over-func loop are not checked yet,
-while Staticcheck checks them; DEVELOP-6552 tracks that for all SSA rules,
-and a fixture pins the gap. A loop whose body always returns, which
-Staticcheck documents as running at most once, is reported, with a fixture.
+function. Since 2026-12-06 (DEVELOP-6552), loops in the body of a
+range-over-func loop are checked in the loop's yield function, as
+Staticcheck checks them, and the overIterator fixture is a positive. A
+loop whose body always returns, which Staticcheck documents as running at
+most once, is reported, with a fixture.
 
 ## False-Positive Boundary
 

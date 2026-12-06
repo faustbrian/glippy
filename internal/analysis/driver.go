@@ -51,6 +51,13 @@ type Result struct {
 	Path string
 	Digest source.Digest
 	PackageID string
+	// ModuleFile marks the result for a main module's go.mod file, which has
+	// no Go syntax to format or fix and belongs to no package.
+	ModuleFile bool
+	// WholeFileRules lists the rules whose findings here concern the file as
+	// a whole, such as a missing go.mod requirement, so any change to the
+	// file can produce them.
+	WholeFileRules []string
 	Targets []string
 	Requirement rules.Requirement
 	Selection []rules.Selection
