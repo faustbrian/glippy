@@ -163,23 +163,27 @@ func tlsClientEntry(function *ssa.Function, node *callgraph.Node) bool {
 
 // calledFromProgram reports whether a function has a caller outside
 // crypto/tls, net/http and net/http's internal packages; net/http/httputil
-// counts as program code.
+// counts as program code. A synthetic wrapper without a package, such as a
+// bound method value, a pointer or promotion wrapper, or a method
+// expression thunk, is judged by its own callers.
 func calledFromProgram(node *callgraph.Node) bool {
+	return calledFromProgramVia(node, make(map[*callgraph.Node]bool))
+}
+
+func calledFromProgramVia(node *callgraph.Node, visited map[*callgraph.Node]bool) bool {
+	if visited[node] {
+		return false
+	}
+	visited[node] = true
 	for _, edge := range node.In {
 		caller := edge.Caller.Func
-		var path string
-		switch {
-		case caller.Pkg != nil:
-			path = caller.Pkg.Pkg.Path()
-		case strings.HasPrefix(caller.Synthetic, "bound method wrapper"):
-			// A bound method value, such as dial := dialer.DialContext,
-			// stands for the program that created it.
-			return true
-		default:
-			// Other wrappers, such as the pointer-receiver wrapper of a
-			// value method, belong to the method's package.
-			path = caller.Object().Pkg().Path()
+		if caller.Pkg == nil {
+			if calledFromProgramVia(edge.Caller, visited) {
+				return true
+			}
+			continue
 		}
+		path := caller.Pkg.Pkg.Path()
 		if path != "crypto/tls" &&
 			path != "net/http" &&
 			!strings.HasPrefix(path, "net/http/internal/") {

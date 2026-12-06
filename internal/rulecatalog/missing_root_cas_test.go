@@ -176,6 +176,52 @@ func main() { //@ diag
 	_, _ = http.DefaultTransport.RoundTrip(request)
 }
 `,
+		"dialing/dialing.go": `package dialing
+
+import (
+	"context"
+	"net"
+)
+
+type ContextDialer interface {
+	DialContext(ctx context.Context, network, address string) (net.Conn, error)
+}
+
+func Connect(dialer ContextDialer) error {
+	conn, err := dialer.DialContext(context.Background(), "tcp", "example.com:443")
+	if err == nil {
+		_ = conn.Close()
+	}
+	return err
+}
+`,
+		"cmd/promoted/main.go": `package main
+
+import (
+	"crypto/tls"
+
+	"example.com/annotated/dialing"
+)
+
+type dialer struct{ *tls.Dialer }
+
+func main() { _ = dialing.Connect(dialer{&tls.Dialer{}}) } //@ diag
+`,
+		"cmd/thunk/main.go": `package main
+
+import (
+	"context"
+	"crypto/tls"
+)
+
+func main() { //@ diag
+	dial := (*tls.Dialer).DialContext
+	conn, err := dial(&tls.Dialer{}, context.Background(), "tcp", "example.com:443")
+	if err == nil {
+		_ = conn.Close()
+	}
+}
+`,
 		"cmd/embedded/main.go": `package main
 
 import (

@@ -38,7 +38,9 @@ program can verify the servers it connects to.
   crypto/tls's `Client`, `Dial`, `DialWithDialer`, `QUICClient`,
   `(*Dialer).Dial` or `(*Dialer).DialContext` from code outside crypto/tls
   and net/http. A call from a synthetic wrapper, such as a
-  bound method value, counts as program code.
+  synthetic wrapper without a package, such as a bound method value, a
+pointer or promotion wrapper, or a method expression thunk, is judged by
+its own callers.
 
 net/http's HTTP/2 transport dials crypto/tls through its own configuration,
 and rapid type analysis reaches that in any program that serves HTTP, so a
@@ -57,7 +59,9 @@ without a `main` function, test files, and programs with type errors. The
 fixtures in `internal/rulecatalog/missing_root_cas_test.go` pin each case.
 Positives: a net/http client request through a library, a direct
 `tls.Dial`, `(*tls.Dialer).DialContext` called through a bound method
-value, `(*tls.Dialer).Dial`, `tls.QUICClient`, an
+value, `(*tls.Dialer).Dial`, `tls.QUICClient`, a struct embedding `*tls.Dialer`
+passed to a library as a context dialer, a `(*tls.Dialer).DialContext`
+method expression, an
 `httputil.NewSingleHostReverseProxy` to an https URL, and
 `http.DefaultTransport.RoundTrip`.
 
@@ -68,7 +72,10 @@ with `ca-certificates`, and images that set `SSL_CERT_FILE` or
 `SSL_CERT_DIR` verify servers without the bundle. A program that sets
 `tls.Config.RootCAs` on every connection, such as a client of an internal
 service with a private CA, or one that only connects with verification
-disabled, does not use the system roots and is still reported. A function
+disabled, does not use the system roots and is still reported. A gateway
+on a scratch image that only proxies to plain-http services through
+`httputil.ReverseProxy` is reported too, because the target scheme is
+decided at run time. A function
 value that is created but never called counts as reached once the program
 imports `reflect.Value.Call`, as in rapid type analysis generally. These
 are why the rule is opt-in.
