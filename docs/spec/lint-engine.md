@@ -353,9 +353,9 @@ transactions, one final fresh package analysis MUST replace every per-file
 reporting result so diagnostics enabled by a later write remain visible.
 
 The syntax-only fix driver MUST select no more than one safe named fix from each
-visible diagnostic. A diagnostic with multiple safe alternatives is an invalid
-rule contract, not permission to choose by registration or edit order; the
-driver applies none of them and reports each as an `ambiguous` rejection. The
+visible diagnostic. A finding with multiple safe alternatives is an invalid
+rule contract, not permission to choose by registration or edit order; finding
+validation MUST reject it as a rule failure, like an undeclared fix. The
 driver MUST complete configuration, source, generated-file, and symlink
 prevalidation before replacement begins. For each source version it MUST run the
 shared coordinator, formatter, and syntax driver again before atomic
