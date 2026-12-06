@@ -18,7 +18,7 @@ func (uncheckedTypeAssertionRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unchecked-type-assertion",
 		Summary: "detects single-result type assertions on elements of map[string]any and []any",
-		Documentation: "doc[\"total\"].(float64) panics when the element holds another type or is missing. Elements of a map or slice whose element type is any usually come from decoded JSON, YAML or another outside source, so their types are whatever the input says, and a malformed request crashes the handler instead of being rejected. The comma-ok form, total, ok := doc[\"total\"].(float64), or a type switch, lets the code reject the input. The rule reports a type assertion with one result whose operand is an index into a map, slice or array with an empty-interface element type. This is golangci-lint's forcetypeassert, limited to values whose type comes from data.",
+		Documentation: "doc[\"total\"].(float64) panics when the element holds another type or is missing. Elements of a map or slice whose element type is any usually come from decoded JSON, YAML or another outside source, so their types are whatever the input says, and a malformed request crashes the handler instead of being rejected. The comma-ok form, total, ok := doc[\"total\"].(float64), or a type switch, lets the code reject the input. The rule reports a type assertion with one result whose operand is an index into a map, slice, array or pointer to an array with an empty-interface element type. This is golangci-lint's forcetypeassert, limited to values whose type comes from data.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -28,6 +28,7 @@ func (uncheckedTypeAssertionRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only a direct index into a map, slice or array of an empty interface is checked; an element first stored in a variable, a field of type any, or a parameter of an interface type is not.",
 			"An assertion that schema validation has already made safe is still reported.",
+			"A container whose type is a type parameter, such as M with M ~map[string]any, is skipped.",
 		},
 		Examples: []Example{
 			{
@@ -118,9 +119,10 @@ func dynamicElementContainer(info *types.Info, expression ast.Expr) types.Type {
 	if !ok {
 		return nil
 	}
-	// Type-checked code can index only maps, slices, arrays and pointers to
-	// arrays, and can assert only on interface values.
 	container := info.TypeOf(index.X)
+	if container == nil {
+		return nil
+	}
 	var element types.Type
 	switch underlying := container.Underlying().(type) {
 	case *types.Map:
@@ -130,11 +132,18 @@ func dynamicElementContainer(info *types.Info, expression ast.Expr) types.Type {
 	case *types.Array:
 		element = underlying.Elem()
 	case *types.Pointer:
-		element = underlying.Elem().Underlying().(*types.Array).Elem()
+		array, isArray := underlying.Elem().Underlying().(*types.Array)
+		if !isArray {
+			return nil
+		}
+		element = array.Elem()
 	default:
+		// A type parameter's underlying type is its constraint interface, so
+		// a generic container is skipped.
 		return nil
 	}
-	if !element.Underlying().(*types.Interface).Empty() {
+	empty, isInterface := element.Underlying().(*types.Interface)
+	if !isInterface || !empty.Empty() {
 		return nil
 	}
 	return container

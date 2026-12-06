@@ -71,6 +71,11 @@ func get[T any](values map[string]T, key string) T { return values[key] }
 func generic[M ~map[string]any](values M) string { return values["k"].(string) }
 
 func run(doc map[string]any, typed map[string]fmt.Stringer, value any, values []any, pointer *[]any) {
+	var reassigned string
+	reassigned, ok := doc["reassigned"].(string)
+	reassigned, ok = doc["again"].(string)
+	parenthesized, ok := (doc["paren"].(string))
+	_, _ = reassigned, parenthesized
 	total, ok := doc["total"].(float64)
 	var name, found = doc["name"].(string)
 	_, _, _, _ = total, ok, name, found

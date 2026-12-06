@@ -15,8 +15,9 @@ says, so a malformed request crashes the handler instead of being rejected.
 
 ## Existing Coverage
 
-This is golangci-lint's forcetypeassert, which four monorepo applications
-run (strict-rules survey, DEVELOP-6416, rank 13). The survey found it too
+This is golangci-lint's forcetypeassert, which four applications in the
+private application monorepo run (strict-rules survey, DEVELOP-6416, rank
+13). The survey found it too
 noisy unless limited to untrusted data. Glippy's `failed-type-assertion-value`
 reports reading the zero value after a failed comma-ok assertion,
 `impossible-type-assertion` an assertion that can never hold, and
@@ -27,14 +28,16 @@ reports reading the zero value after a failed comma-ok assertion,
 The rule reports a type assertion with one result, outside a type switch,
 whose operand is a direct index into a map, slice, array or pointer to an
 array whose element type is an empty interface, such as `map[string]any` or
-`[]any`, including named types with that underlying type. Such containers
+`[]any`, including named types with that underlying type. A container whose
+type is a type parameter is skipped. Such containers
 are how Go represents decoded JSON, YAML and other untyped documents, which
 is the boundary of "untrusted data" this rule draws. An assertion used as
-`v, ok := x.(T)` or `var v, ok = x.(T)` is checked and not reported.
+`v, ok := x.(T)`, `v, ok = x.(T)` or `var v, ok = x.(T)`, also in
+parentheses, is checked and not reported.
 
 ## Near Misses
 
-Each has a fixture: the comma-ok forms, a type switch, a map with a
+Each has a fixture: the comma-ok forms with `:=`, `=` and parentheses, a type switch, a map with a
 non-empty interface element, an assertion on a plain `any` variable or on an
 element first stored in a variable, a call result, and a generic map type
 parameter.
@@ -65,11 +68,10 @@ the other type.
 
 A read-only run over the private application monorepo and the reusable
 `go-*` modules reported 365 production and 2116 test assertions. The 90
-monorepo ones are in track, which asserts on canonical snapshots and on
-event payloads after a JSON schema validation, and in ship's PostNord
-adapter, which edits a document it built a few lines earlier. golib's are
-almost all go-identity's HTTP wire decoders, which validate the document
-first. None was found reachable with an unvalidated type, so no defect is
+in the private application monorepo assert on canonical snapshots, on event
+payloads after a JSON schema validation, and on a carrier request document
+built a few lines earlier. golib's are almost all go-identity's HTTP wire
+decoders, which validate the document first. None was found reachable with an unvalidated type, so no defect is
 filed. go-identity's packages with load errors were skipped, as in earlier
 runs.
 
