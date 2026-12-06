@@ -249,6 +249,16 @@ failed:
 	return err
 }
 
+func parenthesized(r io.Reader) error {
+	buf := make([]byte, 8)
+	n, err := (r.Read)(buf)
+	if err != nil {
+		return err
+	}
+	_ = buf[:n]
+	return nil
+}
+
 func switched(r io.Reader, w io.Writer, mode int) error {
 	buf := make([]byte, 1024)
 	var n int
@@ -282,6 +292,7 @@ func switched(r io.Reader, w io.Writer, mode int) error {
 			"if err != nil && err != io.ErrUnexpectedEOF {\n\t\treturn err\n\t}",
 			"if err != io.EOF {\n\t\treturn err\n\t}",
 			"if err != nil {\n\t\tgoto failed\n\t}",
+			"if err != nil {\n\t\treturn err\n\t}",
 			"if err != nil {\n\t\t\treturn err\n\t\t}",
 		},
 	)
@@ -549,8 +560,10 @@ func TestBufioReaderInLoopReportsInvariantReaders(t *testing.T) {
 
 import (
 	"bufio"
+	"fmt"
 	"net"
 	"os"
+	"time"
 )
 
 type session struct{ conn net.Conn }
@@ -585,6 +598,15 @@ func pointed(conn *net.Conn) {
 	}
 }
 
+func echo(conn net.Conn, reply func(string) []byte) {
+	for {
+		line, _ := bufio.NewReader(conn).ReadString('\n')
+		_ = conn.SetReadDeadline(time.Time{})
+		_, _ = conn.Write(reply(line))
+		_, _ = fmt.Fprintf(conn, "%s", line)
+	}
+}
+
 func lazyInside(conn net.Conn) {
 	for range 3 {
 		var fresh *bufio.Reader
@@ -615,6 +637,7 @@ func nested(conn net.Conn) func() {
 			"bufio.NewScanner(conn)",
 			"bufio.NewReaderSize(s.conn, 64)",
 			"bufio.NewReader(*conn)",
+			"bufio.NewReader(conn)",
 			"bufio.NewReader(conn)",
 			"bufio.NewReader(conn)",
 		},
@@ -669,10 +692,10 @@ func reset(text *strings.Reader, lines []string) {
 	}
 }
 
-func passedOn(conn net.Conn, refresh func(net.Conn)) {
+func passedOn(conn *net.Conn, refresh func(*net.Conn)) {
 	for range 3 {
 		refresh(conn)
-		_ = bufio.NewReader(conn)
+		_ = bufio.NewReader(*conn)
 	}
 }
 
@@ -782,7 +805,7 @@ func TestIOReaderRuleMetadata(t *testing.T) {
 		[]struct {
 			id string
 			limitations int
-		}{{"partial-read", 4}, {"read-error-before-data", 6}, {"bufio-reader-in-loop", 6}} {
+		}{{"partial-read", 4}, {"read-error-before-data", 6}, {"bufio-reader-in-loop", 7}} {
 		metadata, found := registry.Metadata(test.id)
 		if !found ||
 			!reflect.DeepEqual(

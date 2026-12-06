@@ -96,7 +96,8 @@ func (rule ioReaderRule) Metadata() Metadata {
 		metadata.Summary = "detects a bufio reader or scanner created on every iteration over the same reader"
 		metadata.Documentation = "bufio.NewReader and bufio.NewScanner read ahead from the underlying reader into their own buffer. Creating a new one on every iteration of a loop over the same reader throws the buffered bytes away with the old one, so the next iteration starts after data that was read but never returned: lines and messages go missing depending on how the bytes arrived. Create the bufio reader or scanner once, before the loop."
 		metadata.KnownLimitations = []string{
-			"bufio.NewReader, NewReaderSize and NewScanner are reported inside the body of a for or range loop when the reader argument is a variable or field chain that the loop neither declares, assigns, takes the address of, calls a method on, nor passes to another call, or a package-level variable such as os.Stdin. A method call or a call argument rooted at the reader, such as a reconnecting c.dial(), file.Seek or strings.Reader.Reset, counts as a possible change even when it changes nothing. A reader built by a call in the argument, such as strings.NewReader(line), is fresh on every iteration and not reported.",
+			"bufio.NewReader, NewReaderSize and NewScanner are reported inside the body of a for or range loop when the reader argument is a variable or field chain that the loop does not change, or a package-level variable such as os.Stdin. The loop changes it by declaring, assigning or taking the address of its root, by a Seek or Reset call on it, by a pointer-receiver method of a struct that holds the reader as a field, such as a reconnecting c.dial(), or by passing a pointer rooted at it to a call. Other calls, such as conn.Write, SetReadDeadline or fmt.Fprintf(conn, ...), are not changes. A reader built by a call in the argument, such as strings.NewReader(line), is fresh on every iteration and not reported.",
+			"A package-level reader such as os.Stdin is taken as unchanged without looking at the loop, so os.Stdin.Seek before bufio.NewScanner(os.Stdin) is still reported. NewReaderSize of a *bufio.Reader is skipped for any size, although a size larger than the reader's buffer wraps it and can lose data.",
 			"NewReader and NewReaderSize of an argument whose static type is *bufio.Reader are not reported, because they return a large enough reader unchanged; nor is a constructor assigned under if x == nil { x = ... } to a variable declared outside the loop, which runs once.",
 			"A loop that runs once, or that leaves right after the first read, is still reported.",
 			"Only function declarations and the function literals inside them are checked; a loop inside a function literal is checked against that literal.",
@@ -363,7 +364,7 @@ func readErrorsBeforeData(info *types.Info, body *ast.BlockStmt) []ast.Node {
 // whether it returns data together with an error, so only a Read through
 // an interface can meet any reader.
 func dynamicReader(info *types.Info, call *ast.CallExpr) bool {
-	receiver := info.TypeOf(call.Fun.(*ast.SelectorExpr).X)
+	receiver := info.TypeOf(ast.Unparen(call.Fun).(*ast.SelectorExpr).X)
 	if _, parameter := types.Unalias(receiver).(*types.TypeParam); parameter {
 		return true
 	}
@@ -676,6 +677,9 @@ func alreadyBuffered(info *types.Info, function *types.Func, argument ast.Expr) 
 // of which can replace or move the underlying reader.
 func loopInvariantReader(info *types.Info, constructor *ast.CallExpr, loop ast.Node) bool {
 	root := chainRoot(constructor.Args[0])
+	// A field reached through the root, such as c.conn, can be replaced by
+	// a method of the struct.
+	_, field := ast.Unparen(constructor.Args[0]).(*ast.SelectorExpr)
 	if root == nil {
 		return false
 	}
@@ -713,15 +717,16 @@ func loopInvariantReader(info *types.Info, constructor *ast.CallExpr, loop ast.N
 					return true
 				}
 				if selector, ok := ast.Unparen(current.Fun).(*ast.SelectorExpr);
-					ok {
-					if base := chainRoot(selector.X);
-						base != nil && info.Uses[base] == object {
-						assigned = true
-					}
+					ok && changingMethod(info, selector, object, field) {
+					assigned = true
 				}
 				for _, argument := range current.Args {
+					// A pointer rooted at the reader lets the callee
+					// replace it; a value only lets it read or write.
 					if base := chainRoot(argument);
-						base != nil && info.Uses[base] == object {
+						base != nil &&
+							info.Uses[base] == object &&
+							isPointer(info.TypeOf(argument)) {
 						assigned = true
 					}
 				}
@@ -730,6 +735,35 @@ func loopInvariantReader(info *types.Info, constructor *ast.CallExpr, loop ast.N
 		},
 	)
 	return !assigned
+}
+
+// changingMethod reports whether a call of selector, whose receiver is
+// rooted at object, may change the reader: Seek or Reset on any receiver,
+// which moves or replaces what it reads, or a pointer-receiver method when
+// the reader is a field reached through a struct root, which may assign
+// that field, as a reconnecting dial does. Other methods, such as
+// conn.Write or SetReadDeadline, leave the reader in place.
+func changingMethod(
+	info *types.Info,
+	selector *ast.SelectorExpr,
+	object types.Object,
+	field bool,
+) bool {
+	base := chainRoot(selector.X)
+	if base == nil || info.Uses[base] != object {
+		return false
+	}
+	if selector.Sel.Name == "Seek" || selector.Sel.Name == "Reset" {
+		return true
+	}
+	method, ok := info.Uses[selector.Sel].(*types.Func)
+	return ok && field && isPointer(method.Signature().Recv().Type())
+}
+
+// isPointer reports whether value is a pointer type.
+func isPointer(value types.Type) bool {
+	_, ok := types.Unalias(value).(*types.Pointer)
+	return ok
 }
 
 // chainRoot returns the identifier a variable or field chain starts from,

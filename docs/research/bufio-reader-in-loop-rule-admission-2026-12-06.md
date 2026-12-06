@@ -25,17 +25,19 @@ Outside test files, within one function declaration and the function
 literals inside it, the rule reports `bufio.NewReader`, `NewReaderSize`
 and `NewScanner` inside the body of a `for` or `range` loop when the
 reader argument is a variable or field chain, possibly dereferenced, that
-the loop neither declares, assigns, takes the address of, calls a method
-on, nor passes to another call, or a package-level variable such as
-`os.Stdin`. A method call or a call argument rooted at the reader, such as
-a reconnecting `c.dial()`, `file.Seek` or `strings.Reader.Reset`, counts
-as a possible change. A reader built by a call in the argument, such as
-`strings.NewReader(line)`, is fresh on every iteration and not reported.
-`NewReader` and `NewReaderSize` of an argument whose static type is
-`*bufio.Reader` are not reported, because they return a large enough
-reader unchanged, and neither is a constructor assigned under
-`if x == nil { x = ... }` to a variable declared outside the loop, which
-runs once.
+the loop does not change, or a package-level variable such as `os.Stdin`.
+The loop changes the reader by declaring, assigning or taking the address
+of its root, by a `Seek` or `Reset` call on it, by a pointer-receiver
+method of a struct that holds the reader as a field, such as a
+reconnecting `c.dial()`, or by passing a pointer rooted at it to a call.
+Other calls, such as `conn.Write`, `conn.SetReadDeadline` or
+`fmt.Fprintf(conn, ...)` in an echo loop, do not change it. A reader
+built by a call in the argument, such as `strings.NewReader(line)`, is
+fresh on every iteration and not reported. `NewReader` and
+`NewReaderSize` of an argument whose static type is `*bufio.Reader` are
+not reported, because they return a large enough reader unchanged, and
+neither is a constructor assigned under `if x == nil { x = ... }` to a
+variable declared outside the loop, which runs once.
 
 ## Near Misses
 
@@ -43,7 +45,8 @@ Each has a fixture: a file opened per iteration, a connection accepted per
 iteration, `strings.NewReader` of each line, a reader reassigned in the
 loop, a reader whose address is passed to a call in the loop, a reader
 reconnected by a pointer-receiver `dial`, rewound by `Seek`, reset by
-`strings.Reader.Reset` or passed to a refresh function, a `*bufio.Reader`
+`strings.Reader.Reset` or passed as a pointer to a refresh function, a
+`*bufio.Reader`
 argument, a lazy initialization of a variable declared outside the loop,
 a reader created once before the loop, a reader
 created in a goroutine literal from its parameter, and `bufio.NewWriter`
@@ -51,14 +54,20 @@ in a loop.
 
 Positives: `bufio.NewReader(os.Stdin)` in an endless loop, a scanner over
 a parameter in a counted loop, `NewReaderSize` over a struct field, a
-reader over a dereferenced pointer, a nil-guarded initialization of a
+reader over a dereferenced pointer, an echo loop that writes replies,
+sets deadlines and formats to the same connection, a nil-guarded
+initialization of a
 variable declared inside the loop, and a loop inside a returned function
 literal.
 
 ## False-Positive Boundary
 
 A loop that runs once, or that leaves right after the first read, is
-still reported.
+still reported. A package-level reader such as `os.Stdin` is taken as
+unchanged without looking at the loop, so `os.Stdin.Seek` before
+`bufio.NewScanner(os.Stdin)` is still reported. `NewReaderSize` of a
+`*bufio.Reader` is skipped for any size, although a size larger than the
+reader's buffer wraps it and can lose data, which the rule then misses.
 
 ## Frequency And Dogfood
 

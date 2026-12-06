@@ -1683,12 +1683,17 @@ None.
 ### Known limitations
 
 - bufio.NewReader, NewReaderSize and NewScanner are reported inside the body of a for or range loop
-  when the reader argument is a variable or field chain that the loop neither declares, assigns,
-  takes the address of, calls a method on, nor passes to another call, or a package-level variable
-  such as os.Stdin. A method call or a call argument rooted at the reader, such as a reconnecting
-  c.dial(), file.Seek or strings.Reader.Reset, counts as a possible change even when it changes
-  nothing. A reader built by a call in the argument, such as strings.NewReader(line), is fresh on
+  when the reader argument is a variable or field chain that the loop does not change, or a
+  package-level variable such as os.Stdin. The loop changes it by declaring, assigning or taking the
+  address of its root, by a Seek or Reset call on it, by a pointer-receiver method of a struct that
+  holds the reader as a field, such as a reconnecting c.dial(), or by passing a pointer rooted at it
+  to a call. Other calls, such as conn.Write, SetReadDeadline or fmt.Fprintf(conn, ...), are not
+  changes. A reader built by a call in the argument, such as strings.NewReader(line), is fresh on
   every iteration and not reported.
+- A package-level reader such as os.Stdin is taken as unchanged without looking at the loop, so
+  os.Stdin.Seek before bufio.NewScanner(os.Stdin) is still reported. NewReaderSize of a
+  *bufio.Reader is skipped for any size, although a size larger than the reader's buffer wraps it
+  and can lose data.
 - NewReader and NewReaderSize of an argument whose static type is *bufio.Reader are not reported,
   because they return a large enough reader unchanged; nor is a constructor assigned under if x ==
   nil { x = ... } to a variable declared outside the loop, which runs once.

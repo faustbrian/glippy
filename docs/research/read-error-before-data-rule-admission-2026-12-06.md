@@ -52,8 +52,8 @@ error replaced before the check, and real-failure checks written with
 Positives: `err == io.EOF` with a return in a loop, `err != nil` with a
 panic, an `errors.Is(err, io.EOF)` return after a real-failure check, a
 check that excludes another sentinel such as `io.ErrUnexpectedEOF`, a
-bare `err != io.EOF`, a `goto` on a type parameter reader, and a read in
-a switch case.
+bare `err != io.EOF`, a `goto` on a type parameter reader, a
+parenthesized method value `(r.Read)(buf)`, and a read in a switch case.
 
 ## False-Positive Boundary
 
