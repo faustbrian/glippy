@@ -69,7 +69,7 @@ func (swallowedErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding,
 	var findings []Finding
 	reported := make(map[*ast.ReturnStmt]bool)
 	var runErr error
-	inspectOwnedFunction(
+	walkOwnedBody(
 		body,
 		func(node ast.Node) {
 			statement, ok := node.(*ast.IfStmt)
@@ -194,7 +194,7 @@ func isNilLiteral(info *types.Info, expression ast.Expr) bool {
 // enclosing function, leaving out those of nested function literals.
 func ownedReturns(block *ast.BlockStmt) []*ast.ReturnStmt {
 	var returns []*ast.ReturnStmt
-	inspectOwnedFunction(
+	walkOwnedBody(
 		block,
 		func(node ast.Node) {
 			if returned, ok := node.(*ast.ReturnStmt); ok {
@@ -248,4 +248,21 @@ func assignsObject(info *types.Info, root ast.Node, object types.Object) bool {
 		},
 	)
 	return found
+}
+
+// walkOwnedBody visits every node under root except those of nested function
+// literals, which return from themselves.
+func walkOwnedBody(root ast.Node, visit func(ast.Node)) {
+	ast.Inspect(
+		root,
+		func(node ast.Node) bool {
+			if _, nested := node.(*ast.FuncLit); nested {
+				return false
+			}
+			if node != nil {
+				visit(node)
+			}
+			return node != nil
+		},
+	)
 }

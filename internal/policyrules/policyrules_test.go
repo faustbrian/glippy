@@ -41,6 +41,8 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"architecture/forbidden-type-in-package",
 		"architecture/import-boundary",
 		"architecture/module-dependency-deny",
+		"architecture/module-require",
+		"architecture/module-require-deny",
 		"architecture/package-layout",
 		"context/blocking-api-context",
 		"context/no-background",
@@ -402,6 +404,12 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 					RequiredFiles: []string{"{package}_layout.go"},
 				},
 			},
+			RequiredModules: []policy.RequiredModulePolicy{
+				{
+					Module: "github.com/faustbrian/go-telemetry",
+					Reason: "shared observability",
+				},
+			},
 			ForbiddenTypes: []policy.ForbiddenTypePolicy{
 				{
 					Packages: []string{"example.com/*"},
@@ -656,7 +664,17 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempt: func(p *policy.Policy) {
 					p.DeniedModules[0].Module = "github.com/faustbrian/go-money/v4"
 				},
-				exempted: []string{"architecture/module-dependency-deny"},
+				exempted: []string{
+					"architecture/module-dependency-deny",
+					"architecture/module-require-deny",
+				},
+			},
+			{
+				name: "required-modules module",
+				exempt: func(p *policy.Policy) {
+					p.RequiredModules[0].Module = "github.com/faustbrian/go-kafka/v2"
+				},
+				exempted: []string{"architecture/module-require"},
 			},
 			{
 				name: "package-layouts required-files",
@@ -757,6 +775,14 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 				policy.Policy{
 					PackageLayouts: []policy.PackageLayoutPolicy{
 						{Pattern: "a"},
+					},
+				},
+			},
+			{
+				"architecture/module-require",
+				policy.Policy{
+					RequiredModules: []policy.RequiredModulePolicy{
+						{Module: "a"},
 					},
 				},
 			},

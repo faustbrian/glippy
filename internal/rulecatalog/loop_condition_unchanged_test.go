@@ -123,6 +123,7 @@ func dead(limit int) {
 		{"func more", "f < 10"},
 		{"start :=", "h < 10"},
 		{"func once", "i < len(values)"},
+		{"func overIterator", "j < 10"},
 	}
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
 		t.Fatalf("loop-condition-unchanged result = %#v", result)

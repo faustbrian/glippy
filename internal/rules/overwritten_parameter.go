@@ -48,6 +48,11 @@ func (overwrittenParameterRule) Metadata() Metadata {
 func (overwrittenParameterRule) RequiresSSADebug() {}
 
 func (overwrittenParameterRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
+	// The parameters of a range-over-func yield function are synthetic; the
+	// loop's key and value are variables of the enclosing function.
+	if _, yield := ctx.Syntax().(*ast.RangeStmt); yield {
+		return nil, nil
+	}
 	parameters, body := functionParametersAndBody(ctx.Syntax())
 	if ctx.Function() == nil || ctx.Info() == nil || body == nil {
 		return nil, fmt.Errorf(

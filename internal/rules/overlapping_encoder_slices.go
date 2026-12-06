@@ -51,7 +51,7 @@ func (overlappingEncoderSlicesRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 	if ctx == nil || ctx.Function() == nil || ctx.Syntax() == nil {
 		return nil, fmt.Errorf("overlapping-encoder-slices requires a complete SSA context")
 	}
-	calls := encoderSyntaxCalls(ctx.Syntax())
+	calls := encoderSyntaxCalls(ctx.Function(), ctx.Syntax())
 	findings := make([]Finding, 0)
 	for _, block := range ctx.Function().Blocks {
 		for _, instruction := range block.Instrs {
@@ -178,9 +178,10 @@ func encoderSourceExpressionDefinitelyNonNil(info *types.Info, expression ast.Ex
 	return ok && info.ObjectOf(function) == types.Universe.Lookup("make")
 }
 
-func encoderSyntaxCalls(root ast.Node) map[token.Pos]*ast.CallExpr {
+func encoderSyntaxCalls(function *ssa.Function, root ast.Node) map[token.Pos]*ast.CallExpr {
 	result := make(map[token.Pos]*ast.CallExpr)
 	inspectOwnedFunction(
+		function,
 		root,
 		func(node ast.Node) {
 			call, ok := node.(*ast.CallExpr)

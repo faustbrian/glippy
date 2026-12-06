@@ -174,6 +174,13 @@ func RunPackages(
 	if err != nil {
 		return result, err
 	}
+	nativeTypesSelection, moduleFileSelection := partitionModuleFileRules(
+		registry,
+		nativeTypesSelection,
+	)
+	// The fact analyzers release the package load before the go.mod files
+	// are checked, so the main modules are recorded now.
+	moduleFilePaths := mainModuleFiles(files)
 	ordinaryPackageAnalyzers, factPackageAnalyzers, err := partitionFactPackageAnalyzers(
 		registry,
 		packageAnalyzerSelection,
@@ -332,6 +339,18 @@ func RunPackages(
 		return result, fmt.Errorf(
 			"package diagnostics reference an unselected package source",
 		)
+	}
+	if err := appendModuleFileResults(
+		ctx,
+		&result,
+		registry,
+		options,
+		moduleFileSelection,
+		moduleFilePaths,
+		loadOptions.Overlay,
+	);
+		err != nil {
+		return result, err
 	}
 	if err := captureProfilePhase(ctx, ProfilePhaseResult); err != nil {
 		return result, err
