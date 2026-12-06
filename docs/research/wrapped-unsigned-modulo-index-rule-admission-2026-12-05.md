@@ -54,8 +54,10 @@ counter is better kept signed, so a report there is still worth a change.
 
 ## Frequency And Dogfood
 
-A read-only run over the 12 application monorepo modules, the 139 golib
-modules and Glippy found no reports, so the rule is preventive.
+The latest read-only run, on 2026-12-06, covered every module in the
+monorepo and golib at any depth, 268 modules including Glippy, and found no
+reports, as did an earlier run over the 12 application monorepo modules,
+the 139 top-level golib modules and Glippy, so the rule is preventive.
 `go-identity/oauth`, `go-identity/reference` and `go-passkey` did not load
 in that checkout because of in-progress cross-module changes.
 
