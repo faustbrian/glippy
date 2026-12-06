@@ -48,8 +48,11 @@ It is not reported when:
 - the tiebreaker is a call of `random()`, which asks for an arbitrary order;
 - the ORDER BY names every GROUP BY item, or every item of a SELECT
   DISTINCT without ON, so each output row has its own ORDER BY values;
-- the group is an EXISTS operand, has FOR ... SKIP LOCKED, or returns one
+- the group is an EXISTS operand, its LIMIT, FETCH, or OFFSET sits on a
+  SELECT level that itself carries FOR ... SKIP LOCKED, or it returns one
   row, with the exemptions of unordered-paging.
+
+Like unordered-paging, it reports one query position once.
 
 The message is `ORDER BY ends in <term>, which may not be unique, so rows
 that tie can move between pages`.

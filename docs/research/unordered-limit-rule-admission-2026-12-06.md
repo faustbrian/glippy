@@ -36,9 +36,12 @@ branches of set operations.
 A group limits its rows when one of its levels has LIMIT other than `ALL`,
 `NULL`, or `0`, or has FETCH. It is reported when it limits, has no OFFSET
 other than 0, and has no ORDER BY on any of its levels, with the same
-exemptions as unordered-paging: an EXISTS operand, FOR ... SKIP LOCKED, a
-SELECT of literals only, and a SELECT that returns one row because it has
-no FROM or only aggregates without GROUP BY.
+exemptions as unordered-paging: an EXISTS operand, a LIMIT or FETCH on a
+SELECT level that itself carries FOR ... SKIP LOCKED, a SELECT whose FROM
+is one subquery with its own ORDER BY, a SELECT of literals only, and a
+SELECT that returns one row because it has no FROM or only aggregates
+without GROUP BY. Like unordered-paging, it reports one query position
+once.
 
 A limit of one row, `LIMIT 1`, `FETCH FIRST ROW ONLY`, or `FETCH FIRST 1
 ROWS ONLY`, gets the message `LIMIT of one row without ORDER BY picks an

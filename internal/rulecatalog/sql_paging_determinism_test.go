@@ -85,6 +85,9 @@ func TestUnorderedPagingReportsOffsetWithoutOrder(t *testing.T) {
 				"SELECT * FROM t OFFSET 5 ROWS FETCH FIRST 5 ROWS ONLY",
 				"SELECT id FROM t WHERE x IN (SELECT y FROM u OFFSET 1)",
 				"SELECT count(*) FROM t GROUP BY a OFFSET 1",
+				"(SELECT id FROM jobs FOR UPDATE SKIP LOCKED) OFFSET 1",
+				"SELECT id FROM (SELECT id FROM t ORDER BY id) s JOIN u ON true OFFSET 10",
+				"SELECT (SELECT a FROM u OFFSET 1), (SELECT b FROM v OFFSET 2) FROM t",
 				"SELECT id FROM users ORDER BY id LIMIT $1 OFFSET $2",
 				"(SELECT id FROM users ORDER BY id) LIMIT 5 OFFSET 5",
 				"((SELECT id FROM t ORDER BY id) OFFSET 5) LIMIT 10",
@@ -97,6 +100,8 @@ func TestUnorderedPagingReportsOffsetWithoutOrder(t *testing.T) {
 				"SELECT count(*), max(id) FROM t OFFSET 1",
 				"SELECT now() OFFSET 1",
 				"SELECT id FROM jobs OFFSET 1 FOR UPDATE SKIP LOCKED",
+				"SELECT id FROM (SELECT id FROM t ORDER BY id) s OFFSET 10",
+				"SELECT id FROM (SELECT id FROM t ORDER BY id) AS s LIMIT 5 OFFSET 10",
 				"SELECT id FROM t OFFSET 5 WHERE x = 'open",
 				"DELETE FROM t WHERE id = 1",
 			),
@@ -113,6 +118,9 @@ func TestUnorderedPagingReportsOffsetWithoutOrder(t *testing.T) {
 		`sample.go "SELECT * FROM t OFFSET 5 ROWS FETCH FIRST 5 ROWS ONLY": OFFSET without ORDER BY skips rows of an arbitrary order, so pages can repeat or miss rows`,
 		`sample.go "SELECT id FROM t WHERE x IN (SELECT y FROM u OFFSET 1)": OFFSET without ORDER BY skips rows of an arbitrary order, so pages can repeat or miss rows`,
 		`sample.go "SELECT count(*) FROM t GROUP BY a OFFSET 1": OFFSET without ORDER BY skips rows of an arbitrary order, so pages can repeat or miss rows`,
+		`sample.go "(SELECT id FROM jobs FOR UPDATE SKIP LOCKED) OFFSET 1": OFFSET without ORDER BY skips rows of an arbitrary order, so pages can repeat or miss rows`,
+		`sample.go "SELECT id FROM (SELECT id FROM t ORDER BY id) s JOIN u ON true OFFSET 10": OFFSET without ORDER BY skips rows of an arbitrary order, so pages can repeat or miss rows`,
+		`sample.go "SELECT (SELECT a FROM u OFFSET 1), (SELECT b FROM v OFFSET 2) FROM t": OFFSET without ORDER BY skips rows of an arbitrary order, so pages can repeat or miss rows`,
 	}
 	assertSQLFindings(t, "unordered-paging", got, want)
 	if !strings.HasSuffix(
@@ -147,6 +155,8 @@ func TestUnorderedLimitReportsLimitWithoutOrder(t *testing.T) {
 				"SELECT 'a', b FROM t LIMIT 1",
 				"SELECT 1 FROM t UNION ALL SELECT 2 FROM u LIMIT 1",
 				"SELECT FROM t LIMIT 1",
+				"(SELECT id FROM jobs FOR UPDATE SKIP LOCKED) LIMIT 10",
+				"SELECT (SELECT a FROM u LIMIT 1), (SELECT b FROM v LIMIT 1) FROM t LIMIT 5",
 				"SELECT id FROM t ORDER BY id LIMIT 1",
 				"(SELECT id FROM t ORDER BY id) LIMIT 1",
 				"(SELECT id FROM t) ORDER BY id LIMIT 1",
@@ -163,6 +173,7 @@ func TestUnorderedLimitReportsLimitWithoutOrder(t *testing.T) {
 				"SELECT id FROM jobs WHERE state = 'new' LIMIT 10 FOR UPDATE SKIP LOCKED",
 				"UPDATE jobs SET state = 'run' WHERE id = (SELECT id FROM jobs LIMIT 1 FOR UPDATE SKIP LOCKED)",
 				"SELECT a FROM t UNION SELECT b FROM u",
+				"SELECT id FROM (SELECT id FROM t ORDER BY id) AS s LIMIT 5",
 			),
 		},
 	)
@@ -181,6 +192,8 @@ func TestUnorderedLimitReportsLimitWithoutOrder(t *testing.T) {
 		`sample.go "SELECT 'a', b FROM t LIMIT 1": LIMIT of one row without ORDER BY picks an arbitrary row when more than one matches`,
 		`sample.go "SELECT 1 FROM t UNION ALL SELECT 2 FROM u LIMIT 1": LIMIT of one row without ORDER BY picks an arbitrary row when more than one matches`,
 		`sample.go "SELECT FROM t LIMIT 1": LIMIT of one row without ORDER BY picks an arbitrary row when more than one matches`,
+		`sample.go "(SELECT id FROM jobs FOR UPDATE SKIP LOCKED) LIMIT 10": LIMIT without ORDER BY returns an arbitrary subset of the rows`,
+		`sample.go "SELECT (SELECT a FROM u LIMIT 1), (SELECT b FROM v LIMIT 1) FROM t LIMIT 5": LIMIT without ORDER BY returns an arbitrary subset of the rows`,
 	}
 	assertSQLFindings(t, "unordered-limit", got, want)
 	if diagnostics[1].Help !=
@@ -212,6 +225,8 @@ func TestPagingOrderWithoutTiebreakerReportsNonUniqueLastTerm(t *testing.T) {
 				"SELECT DISTINCT ON (a) a, b FROM t ORDER BY a, b LIMIT 5",
 				"(SELECT id FROM t ORDER BY created_at) LIMIT 5",
 				"SELECT id FROM posts ORDER BY created_at OFFSET 10",
+				"(SELECT id FROM jobs ORDER BY created_at FOR UPDATE SKIP LOCKED) LIMIT 10",
+				"SELECT (SELECT a FROM u ORDER BY a LIMIT 1), (SELECT b FROM v ORDER BY b LIMIT 1) FROM t",
 				"SELECT id FROM posts ORDER BY created_at DESC, id DESC LIMIT 10",
 				"SELECT id FROM posts p ORDER BY p.id LIMIT 10",
 				"SELECT id FROM posts p ORDER BY \"id\" NULLS LAST LIMIT 10",
@@ -223,6 +238,7 @@ func TestPagingOrderWithoutTiebreakerReportsNonUniqueLastTerm(t *testing.T) {
 				"SELECT max(x) FROM t ORDER BY 1 LIMIT 1",
 				"SELECT id FROM t ORDER BY created_at",
 				"SELECT id FROM jobs ORDER BY created_at LIMIT 10 FOR UPDATE SKIP LOCKED",
+				"SELECT id FROM jobs ORDER BY created_at OFFSET 5 FOR UPDATE SKIP LOCKED",
 				"SELECT id FROM t LIMIT 5",
 				"SELECT EXISTS (SELECT 1 FROM t ORDER BY created_at LIMIT 1)",
 			),
@@ -242,6 +258,8 @@ func TestPagingOrderWithoutTiebreakerReportsNonUniqueLastTerm(t *testing.T) {
 		`sample.go "SELECT DISTINCT ON (a) a, b FROM t ORDER BY a, b LIMIT 5": ORDER BY ends in b, which may not be unique, so rows that tie can move between pages`,
 		`sample.go "(SELECT id FROM t ORDER BY created_at) LIMIT 5": ORDER BY ends in created_at, which may not be unique, so rows that tie can move between pages`,
 		`sample.go "SELECT id FROM posts ORDER BY created_at OFFSET 10": ORDER BY ends in created_at, which may not be unique, so rows that tie can move between pages`,
+		`sample.go "(SELECT id FROM jobs ORDER BY created_at FOR UPDATE SKIP LOCKED) LIMIT 10": ORDER BY ends in created_at, which may not be unique, so rows that tie can move between pages`,
+		`sample.go "SELECT (SELECT a FROM u ORDER BY a LIMIT 1), (SELECT b FROM v ORDER BY b LIMIT 1) FROM t": ORDER BY ends in a, which may not be unique, so rows that tie can move between pages`,
 	}
 	assertSQLFindings(t, "paging-order-without-tiebreaker", got, want)
 	if diagnostics[1].Help !=

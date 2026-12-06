@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"go/ast"
 	"slices"
 	"strings"
 
@@ -63,8 +64,12 @@ type sqlRowChain struct {
 	// Limit is the first LIMIT or FETCH clause that restricts the rows,
 	// ignoring LIMIT ALL, LIMIT NULL, and LIMIT 0.
 	Limit *sqlscan.Clause
+	// LimitLevel is the level that holds Limit.
+	LimitLevel *sqlscan.Query
 	// Offset is the first OFFSET clause other than OFFSET 0.
 	Offset *sqlscan.Clause
+	// OffsetLevel is the level that holds Offset.
+	OffsetLevel *sqlscan.Query
 	// Order is the ORDER BY clause of the chain, or nil.
 	Order *sqlscan.Clause
 }
@@ -91,17 +96,16 @@ func sqlRowChains(script *sqlscan.Script, statement *sqlscan.Statement) []sqlRow
 						clause.Kind == sqlscan.ClauseLimit &&
 						body != "ALL" &&
 						body != "NULL" &&
-						body != "0":
-						chain.Limit = clause
-					case chain.Limit == nil &&
-						clause.Kind == sqlscan.ClauseFetch:
-						chain.Limit = clause
+						body != "0",
+						chain.Limit == nil &&
+							clause.Kind == sqlscan.ClauseFetch:
+						chain.Limit, chain.LimitLevel = clause, level
 					case chain.Offset == nil &&
 						clause.Kind == sqlscan.ClauseOffset &&
 						body != "0" &&
 						body != "0 ROW" &&
 						body != "0 ROWS":
-						chain.Offset = clause
+						chain.Offset, chain.OffsetLevel = clause, level
 					}
 				}
 			}
@@ -114,20 +118,12 @@ func sqlRowChains(script *sqlscan.Script, statement *sqlscan.Statement) []sqlRow
 }
 
 // sqlArbitraryRowsHarmless reports a row set whose choice of rows does not
-// change the result: an EXISTS operand, a FOR ... SKIP LOCKED queue claim
-// that takes any unlocked rows, a SELECT of literals only, as in SELECT 1
-// FROM t WHERE ... LIMIT 1, and a SELECT that returns one row, because it
-// has no FROM or only aggregates without GROUP BY.
+// change the result: an EXISTS operand, a SELECT of literals only, as in
+// SELECT 1 FROM t WHERE ... LIMIT 1, and a SELECT that returns one row,
+// because it has no FROM or only aggregates without GROUP BY.
 func sqlArbitraryRowsHarmless(script *sqlscan.Script, chain sqlRowChain) bool {
 	if chain.Top.Open > 0 && script.Tokens[chain.Top.Open - 1].Is("EXISTS") {
 		return true
-	}
-	for _, level := range chain.Levels {
-		for _, clause := range level.Clauses {
-			if clause.Kind == sqlscan.ClauseLock && clause.Lock.SkipLocked {
-				return true
-			}
-		}
 	}
 	inner := chain.Levels[0]
 	if inner.Clause(sqlscan.ClauseSetOperation) != nil {
@@ -226,4 +222,36 @@ func sqlOneRowLimit(script *sqlscan.Script, clause *sqlscan.Clause) bool {
 		body = slices.Delete(body, 1, 2)
 	}
 	return len(body) >= 2 && (body[1] == "ROW" || body[1] == "ROWS")
+}
+
+// sqlSkipLocked reports a FOR ... SKIP LOCKED clause on the level itself: a
+// queue claim that takes any unlocked rows on purpose. A nil level has none.
+func sqlSkipLocked(level *sqlscan.Query) bool {
+	if level == nil {
+		return false
+	}
+	return slices.ContainsFunc(
+		level.Clauses,
+		func(clause *sqlscan.Clause) bool {
+			return clause.Kind == sqlscan.ClauseLock && clause.Lock.SkipLocked
+		},
+	)
+}
+
+// runSQLPagingRule runs a paging rule and reports one finding per query
+// position: several paged levels of one query text, such as the subqueries
+// of one sqlc constant, give one finding, the first.
+func runSQLPagingRule(
+	ctx *TypesContext,
+	node ast.Node,
+	key string,
+	check func(*sqlscan.Script, *sqlscan.Statement) []sqlQueryFinding,
+) ([]Finding, error) {
+	findings, err := runSQLContentRule(ctx, node, key, check)
+	return slices.CompactFunc(
+		findings,
+		func(left Finding, right Finding) bool {
+			return left.Range == right.Range
+		},
+	), err
 }

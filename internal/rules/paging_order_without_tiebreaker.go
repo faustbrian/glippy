@@ -22,7 +22,7 @@ func (pagingOrderWithoutTiebreakerRule) Metadata() Metadata {
 	return Metadata{
 		ID: "paging-order-without-tiebreaker",
 		Summary: "detects constant SQL paging whose ORDER BY does not end in a key column",
-		Documentation: "PostgreSQL returns rows that tie on every ORDER BY term in an unspecified order, and its LIMIT documentation warns that different LIMIT and OFFSET values then select inconsistent subsets of the rows. ORDER BY created_at LIMIT 50 OFFSET 50 can repeat or skip rows that share a timestamp across a page boundary. The rule reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with the same method shape, and in sqlc-generated query constants, and reports a SELECT with ORDER BY and LIMIT, OFFSET, or FETCH whose last ORDER BY term is not a column named in key-columns, by default id, written bare or qualified. A positional term such as ORDER BY 1 is read as the SELECT item it names. random() as the last term, an ORDER BY that covers every GROUP BY item or every SELECT DISTINCT item, an EXISTS operand, a FOR ... SKIP LOCKED queue claim, and a SELECT that returns one row are not reported. The rule cannot see which columns are unique, so it is in the opt-in restriction preset.",
+		Documentation: "PostgreSQL returns rows that tie on every ORDER BY term in an unspecified order, and its LIMIT documentation warns that different LIMIT and OFFSET values then select inconsistent subsets of the rows. ORDER BY created_at LIMIT 50 OFFSET 50 can repeat or skip rows that share a timestamp across a page boundary. The rule reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with the same method shape, and in sqlc-generated query constants, and reports a SELECT with ORDER BY and LIMIT, OFFSET, or FETCH whose last ORDER BY term is not a column named in key-columns, by default id, written bare or qualified. A positional term such as ORDER BY 1 is read as the SELECT item it names. random() as the last term, an ORDER BY that covers every GROUP BY item or every SELECT DISTINCT item, an EXISTS operand, paging on a SELECT level that itself carries FOR ... SKIP LOCKED, and a SELECT that returns one row are not reported. The rule cannot see which columns are unique, so it is in the opt-in restriction preset.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -44,6 +44,7 @@ func (pagingOrderWithoutTiebreakerRule) Metadata() Metadata {
 			"Uniqueness is judged by column name only: a unique column missing from key-columns is reported, and a key-columns name that is not unique in a joined table is trusted.",
 			"An output alias, such as ORDER BY user_key for u.id AS user_key, is not resolved and is reported.",
 			"A unique combination of several ORDER BY terms, such as a composite key, is not recognised unless its last column is in key-columns.",
+			"Several paged levels in one query text, such as the subqueries of one sqlc constant, give one finding, for the first of them.",
 			"Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are skipped.",
 		},
 		Examples: []Example{
@@ -71,7 +72,7 @@ func (pagingOrderWithoutTiebreakerRule) RunTypes(
 			"paging-order-without-tiebreaker key-columns has an empty entry",
 		)
 	}
-	return runSQLContentRule(
+	return runSQLPagingRule(
 		ctx,
 		node,
 		"paging-order-without-tiebreaker",
@@ -90,6 +91,8 @@ func pagingWithoutTiebreaker(
 	for _, chain := range sqlRowChains(script, statement) {
 		if chain.Order == nil ||
 			len(chain.Order.Items) == 0 ||
+			sqlSkipLocked(chain.LimitLevel) ||
+			sqlSkipLocked(chain.OffsetLevel) ||
 			sqlArbitraryRowsHarmless(script, chain) ||
 			sqlOrderCoversGroups(script, chain) {
 			continue

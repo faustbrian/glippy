@@ -24,9 +24,12 @@ ORDER BY.
 No glippy rule read query text before the
 [scanner](sql-scanner-2026-12-05.md). go vet, staticcheck, gocritic, and
 sqlc's built-in checks do not look at OFFSET. `offset-paging`, in the
-restriction preset, reports every OFFSET and advises keyset paging, ordered
-or not; this rule reports the narrower case that is wrong whichever paging
-style a project chooses. LIMIT or FETCH without OFFSET belongs to the
+restriction preset, reports every OFFSET, ordered or not, and advises keyset
+paging. The two rules report different defects: offset-paging the cost of
+reading and discarding every skipped row, which grows with the page number,
+and this rule pages whose rows PostgreSQL chooses in no defined order, which
+is wrong whichever paging style a project chooses. A query can get both
+findings. LIMIT or FETCH without OFFSET belongs to the
 restriction rule [unordered-limit](unordered-limit-rule-admission-2026-12-06.md),
 and a non-unique ORDER BY to
 [paging-order-without-tiebreaker](paging-order-without-tiebreaker-rule-admission-2026-12-06.md).
@@ -50,15 +53,27 @@ A paging group without ORDER BY is reported, except when the rows it skips
 cannot change the result:
 
 - an EXISTS operand, whose result depends only on whether a row remains;
-- a group with FOR ... SKIP LOCKED, a queue claim that takes any unlocked
-  rows on purpose;
+- an OFFSET on a SELECT level that itself carries FOR ... SKIP LOCKED, a
+  queue claim that takes any unlocked rows on purpose; SKIP LOCKED on
+  another level of the shell chain does not exempt the OFFSET;
+- a SELECT whose FROM is one parenthesized subquery with its own ORDER BY,
+  optionally aliased, as in `SELECT id FROM (SELECT id FROM t ORDER BY id)
+  s OFFSET 10`, the pattern unordered-aggregate also accepts. PostgreSQL
+  does not promise that the order survives the outer level, but its
+  [aggregate documentation](https://www.postgresql.org/docs/current/functions-aggregate.html)
+  says rows from a sorted subquery "will usually work", and the rule stays
+  silent where the author has stated an order;
 - a SELECT whose items are all single literals, such as `SELECT 1`, since
   every row is the same;
 - a SELECT without FROM, or whose items are each one aggregate call without
   OVER and with no GROUP BY, since it returns one row.
 
-The last three exemptions do not apply to a level with UNION, INTERSECT, or
+The last two exemptions do not apply to a level with UNION, INTERSECT, or
 EXCEPT, whose branches can differ.
+
+Several paged levels in one query text, such as the subqueries of one sqlc
+constant, share one position, and the rule reports that position once, for
+the first of them.
 
 The message is `OFFSET without ORDER BY skips rows of an arbitrary order,
 so pages can repeat or miss rows`. For an sqlc constant, the help names the

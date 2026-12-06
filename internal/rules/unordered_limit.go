@@ -18,7 +18,7 @@ func (unorderedLimitRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unordered-limit",
 		Summary: "detects constant SQL LIMIT or FETCH without ORDER BY",
-		Documentation: "LIMIT and FETCH keep the first rows of a result, and PostgreSQL documents that without ORDER BY you get an unpredictable subset of the rows. A subquery written as (SELECT id FROM t WHERE ... LIMIT 1) picks an arbitrary row whenever more than one matches, and a capped list returns different rows between runs. The rule reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with the same method shape, and in sqlc-generated query constants, and reports a SELECT at any level, including subqueries and common table expressions, that has LIMIT or FETCH, no OFFSET, and no ORDER BY of its own or of a parenthesized shell around or inside it. LIMIT ALL, LIMIT NULL, and LIMIT 0 restrict nothing. An EXISTS operand, a FOR ... SKIP LOCKED queue claim, a SELECT of literals only, and a SELECT that returns one row are not reported. A limit is often meant to take any matching rows, such as a batch of work or a lookup by a unique key, so the rule is in the opt-in restriction preset; OFFSET without ORDER BY is reported by unordered-paging.",
+		Documentation: "LIMIT and FETCH keep the first rows of a result, and PostgreSQL documents that without ORDER BY you get an unpredictable subset of the rows. A subquery written as (SELECT id FROM t WHERE ... LIMIT 1) picks an arbitrary row whenever more than one matches, and a capped list returns different rows between runs. The rule reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with the same method shape, and in sqlc-generated query constants, and reports a SELECT at any level, including subqueries and common table expressions, that has LIMIT or FETCH, no OFFSET, and no ORDER BY of its own or of a parenthesized shell around or inside it. LIMIT ALL, LIMIT NULL, and LIMIT 0 restrict nothing. An EXISTS operand, a SELECT whose FROM is one subquery with its own ORDER BY, a LIMIT or FETCH on a SELECT level that itself carries FOR ... SKIP LOCKED, a SELECT of literals only, and a SELECT that returns one row are not reported. A limit is often meant to take any matching rows, such as a batch of work or a lookup by a unique key, so the rule is in the opt-in restriction preset; OFFSET without ORDER BY is reported by unordered-paging.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -31,6 +31,7 @@ func (unorderedLimitRule) Metadata() Metadata {
 			"SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names and parameter shapes, and sqlc-generated query constants.",
 			"A filter on a unique key, which matches at most one row, is not recognised, so LIMIT 1 after it is still reported.",
 			"A batch that is meant to take any matching rows, such as DELETE ... WHERE id IN (SELECT id ... LIMIT 1000), is still reported; suppress the finding where that is the intent.",
+			"Several limited levels in one query text, such as the subqueries of one sqlc constant, give one finding, for the first of them.",
 			"Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are skipped.",
 		},
 		Examples: []Example{
@@ -44,7 +45,7 @@ func (unorderedLimitRule) Metadata() Metadata {
 }
 
 func (unorderedLimitRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	return runSQLContentRule(ctx, node, "unordered-limit", unorderedLimits)
+	return runSQLPagingRule(ctx, node, "unordered-limit", unorderedLimits)
 }
 
 func unorderedLimits(script *sqlscan.Script, statement *sqlscan.Statement) []sqlQueryFinding {
@@ -53,6 +54,8 @@ func unorderedLimits(script *sqlscan.Script, statement *sqlscan.Statement) []sql
 		if chain.Limit == nil ||
 			chain.Offset != nil ||
 			chain.Order != nil ||
+			orderedSubquerySource(script, chain.Levels[0]) ||
+			sqlSkipLocked(chain.LimitLevel) ||
 			sqlArbitraryRowsHarmless(script, chain) {
 			continue
 		}

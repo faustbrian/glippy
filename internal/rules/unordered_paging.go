@@ -18,7 +18,7 @@ func (unorderedPagingRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unordered-paging",
 		Summary: "detects constant SQL OFFSET without ORDER BY",
-		Documentation: "OFFSET skips the first rows of a result, and PostgreSQL documents that without ORDER BY those rows come in an unspecified order, so each page is drawn from a different ordering and pages repeat or skip rows as plans, parallel workers, and data change. The rule reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with the same method shape, and in sqlc-generated query constants, and reports a SELECT at any level whose OFFSET is not 0 when neither it nor a parenthesized shell around or inside it has ORDER BY. An EXISTS operand, a FOR ... SKIP LOCKED queue claim, a SELECT of literals only, and a SELECT that returns one row, without FROM or with only aggregates and no GROUP BY, are not reported, because the rows skipped make no difference to the result. LIMIT or FETCH without OFFSET belongs to the restriction rule unordered-limit.",
+		Documentation: "OFFSET skips the first rows of a result, and PostgreSQL documents that without ORDER BY those rows come in an unspecified order, so each page is drawn from a different ordering and pages repeat or skip rows as plans, parallel workers, and data change. The rule reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with the same method shape, and in sqlc-generated query constants, and reports a SELECT at any level whose OFFSET is not 0 when neither it nor a parenthesized shell around or inside it has ORDER BY. An EXISTS operand, a SELECT whose FROM is one subquery with its own ORDER BY, an OFFSET on a SELECT level that itself carries FOR ... SKIP LOCKED, a SELECT of literals only, and a SELECT that returns one row, without FROM or with only aggregates and no GROUP BY, are not reported, because the rows skipped make no difference to the result. LIMIT or FETCH without OFFSET belongs to the restriction rule unordered-limit. The restriction rule offset-paging reports a different defect: the cost of skipping rows with any OFFSET, ordered or not, where this rule reports rows chosen in no defined order.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -31,6 +31,7 @@ func (unorderedPagingRule) Metadata() Metadata {
 			"SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names and parameter shapes, and sqlc-generated query constants.",
 			"A query that can return at most one row for another reason, such as a filter on a unique key, is still reported when it has an OFFSET.",
 			"Whether ORDER BY breaks ties is not checked here; the restriction rule paging-order-without-tiebreaker reports an ORDER BY that does not end in a key column.",
+			"Several paged levels in one query text, such as the subqueries of one sqlc constant, give one finding, for the first of them.",
 			"Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are skipped.",
 		},
 		Examples: []Example{
@@ -44,7 +45,7 @@ func (unorderedPagingRule) Metadata() Metadata {
 }
 
 func (unorderedPagingRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	return runSQLContentRule(ctx, node, "unordered-paging", unorderedOffsets)
+	return runSQLPagingRule(ctx, node, "unordered-paging", unorderedOffsets)
 }
 
 func unorderedOffsets(script *sqlscan.Script, statement *sqlscan.Statement) []sqlQueryFinding {
@@ -52,6 +53,8 @@ func unorderedOffsets(script *sqlscan.Script, statement *sqlscan.Statement) []sq
 	for _, chain := range sqlRowChains(script, statement) {
 		if chain.Offset == nil ||
 			chain.Order != nil ||
+			orderedSubquerySource(script, chain.Levels[0]) ||
+			sqlSkipLocked(chain.OffsetLevel) ||
 			sqlArbitraryRowsHarmless(script, chain) {
 			continue
 		}

@@ -12539,9 +12539,9 @@ methods, to wrappers with the same method shape, and in sqlc-generated query con
 a SELECT with ORDER BY and LIMIT, OFFSET, or FETCH whose last ORDER BY term is not a column named in
 key-columns, by default id, written bare or qualified. A positional term such as ORDER BY 1 is read
 as the SELECT item it names. random() as the last term, an ORDER BY that covers every GROUP BY item
-or every SELECT DISTINCT item, an EXISTS operand, a FOR ... SKIP LOCKED queue claim, and a SELECT
-that returns one row are not reported. The rule cannot see which columns are unique, so it is in the
-opt-in restriction preset.
+or every SELECT DISTINCT item, an EXISTS operand, paging on a SELECT level that itself carries FOR
+... SKIP LOCKED, and a SELECT that returns one row are not reported. The rule cannot see which
+columns are unique, so it is in the opt-in restriction preset.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -12575,6 +12575,8 @@ None.
 - An output alias, such as ORDER BY user_key for u.id AS user_key, is not resolved and is reported.
 - A unique combination of several ORDER BY terms, such as a composite key, is not recognised unless
   its last column is in key-columns.
+- Several paged levels in one query text, such as the subqueries of one sqlc constant, give one
+  finding, for the first of them.
 - Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
   skipped.
 
@@ -18950,7 +18952,8 @@ between runs. The rule reads compile-time constant SQL passed to pgx v5 and data
 methods, to wrappers with the same method shape, and in sqlc-generated query constants, and reports
 a SELECT at any level, including subqueries and common table expressions, that has LIMIT or FETCH,
 no OFFSET, and no ORDER BY of its own or of a parenthesized shell around or inside it. LIMIT ALL,
-LIMIT NULL, and LIMIT 0 restrict nothing. An EXISTS operand, a FOR ... SKIP LOCKED queue claim, a
+LIMIT NULL, and LIMIT 0 restrict nothing. An EXISTS operand, a SELECT whose FROM is one subquery
+with its own ORDER BY, a LIMIT or FETCH on a SELECT level that itself carries FOR ... SKIP LOCKED, a
 SELECT of literals only, and a SELECT that returns one row are not reported. A limit is often meant
 to take any matching rows, such as a batch of work or a lookup by a unique key, so the rule is in
 the opt-in restriction preset; OFFSET without ORDER BY is reported by unordered-paging.
@@ -18984,6 +18987,8 @@ None.
   still reported.
 - A batch that is meant to take any matching rows, such as DELETE ... WHERE id IN (SELECT id ...
   LIMIT 1000), is still reported; suppress the finding where that is the intent.
+- Several limited levels in one query text, such as the subqueries of one sqlc constant, give one
+  finding, for the first of them.
 - Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
   skipped.
 
@@ -19010,10 +19015,13 @@ come in an unspecified order, so each page is drawn from a different ordering an
 skip rows as plans, parallel workers, and data change. The rule reads compile-time constant SQL
 passed to pgx v5 and database/sql query methods, to wrappers with the same method shape, and in
 sqlc-generated query constants, and reports a SELECT at any level whose OFFSET is not 0 when neither
-it nor a parenthesized shell around or inside it has ORDER BY. An EXISTS operand, a FOR ... SKIP
-LOCKED queue claim, a SELECT of literals only, and a SELECT that returns one row, without FROM or
-with only aggregates and no GROUP BY, are not reported, because the rows skipped make no difference
-to the result. LIMIT or FETCH without OFFSET belongs to the restriction rule unordered-limit.
+it nor a parenthesized shell around or inside it has ORDER BY. An EXISTS operand, a SELECT whose
+FROM is one subquery with its own ORDER BY, an OFFSET on a SELECT level that itself carries FOR ...
+SKIP LOCKED, a SELECT of literals only, and a SELECT that returns one row, without FROM or with only
+aggregates and no GROUP BY, are not reported, because the rows skipped make no difference to the
+result. LIMIT or FETCH without OFFSET belongs to the restriction rule unordered-limit. The
+restriction rule offset-paging reports a different defect: the cost of skipping rows with any
+OFFSET, ordered or not, where this rule reports rows chosen in no defined order.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -19044,6 +19052,8 @@ None.
   still reported when it has an OFFSET.
 - Whether ORDER BY breaks ties is not checked here; the restriction rule
   paging-order-without-tiebreaker reports an ORDER BY that does not end in a key column.
+- Several paged levels in one query text, such as the subqueries of one sqlc constant, give one
+  finding, for the first of them.
 - Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
   skipped.
 
