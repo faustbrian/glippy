@@ -322,6 +322,30 @@ func switchInCase(line string) bool {
 	return false
 }
 
+func switchLabeledFallthrough(line string, ok bool) string {
+	switch {
+	case ok:
+		goto next
+	next:
+		fallthrough
+	case strings.Contains(line, "="):
+		labeled := strings.Split(line, "=")
+		return labeled[len(labeled)-2]
+	}
+	return ""
+}
+
+func switchFallthroughEmpty(line string, ok bool) string {
+	switch {
+	case ok:
+		fallthrough;;
+	case strings.Contains(line, "="):
+		spaced := strings.Split(line, "=")
+		return spaced[len(spaced)-2]
+	}
+	return ""
+}
+
 func switchOtherCase(line string) string {
 	switch {
 	case strings.Contains(line, "="):
@@ -425,6 +449,8 @@ func TestShortResultLastIndexReportsShortResults(t *testing.T) {
 			"func switchEitherCase",
 			"either[len(either)-2]",
 			"fallen[len(fallen)-2]",
+			"labeled[len(labeled)-2]",
+			"spaced[len(spaced)-2]",
 			"rest[len(rest)-2]",
 			"tagged[len(tagged)-2]",
 			"matched[len(matched)-2]",

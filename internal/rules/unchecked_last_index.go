@@ -934,14 +934,30 @@ func taglessCaseRuns(
 		if other != clause || position == 0 {
 			continue
 		}
-		previous := block.List[position - 1].(*ast.CaseClause)
-		if len(previous.Body) == 0 {
-			return true
-		}
-		last, _ := previous.Body[len(previous.Body) - 1].(*ast.BranchStmt)
-		return last == nil || last.Tok != token.FALLTHROUGH
+		return !endsInFallthrough(block.List[position - 1].(*ast.CaseClause))
 	}
 	return true
+}
+
+// endsInFallthrough reports whether the last non-empty statement of clause,
+// unwrapped from any labels, is a fallthrough.
+func endsInFallthrough(clause *ast.CaseClause) bool {
+	for index := len(clause.Body) - 1; index >= 0; index-- {
+		statement := clause.Body[index]
+		if _, empty := statement.(*ast.EmptyStmt); empty {
+			continue
+		}
+		for {
+			labeled, ok := statement.(*ast.LabeledStmt)
+			if !ok {
+				break
+			}
+			statement = labeled.Stmt
+		}
+		branch, _ := statement.(*ast.BranchStmt)
+		return branch != nil && branch.Tok == token.FALLTHROUGH
+	}
+	return false
 }
 
 // within reports whether node contains index.

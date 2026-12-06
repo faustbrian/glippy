@@ -94,7 +94,8 @@ These are positives: a `Split` after `Contains` of another separator, a
 only `Contains`, a `Split` indexed at 2 after a non-empty check, a
 `FindStringSubmatch` after `MatchString` on another regexp, a `Split`
 whose input is checked and then reassigned, a `Split` in a case that lists
-another expression too, one reached by `fallthrough`, one in the `default`
+another expression too, one reached by `fallthrough`, also when the
+`fallthrough` is labeled or followed by an empty statement, one in the `default`
 case after the `Contains` case, one in a switch whose tag is the check or
 which compares the check with a tag, and a `Split` of `"Ã"` after
 `IndexByte` of the byte `0xC3`.
