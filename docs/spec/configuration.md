@@ -358,6 +358,7 @@ rules are still selected by exact ID in `lint.rules`.
 | `context-owners` | `context_owners` | package list |
 | `http-timeout-exceptions` | `http_timeout_exceptions` | package list |
 | `interface-provider-packages` | `interface_provider_packages` | package list |
+| `classified-adapter-packages` | `classified_adapter_packages` | package list |
 | `idempotent-consumer-packages` | `idempotent_consumer_packages` | package list |
 | `idempotent-mutation-packages` | `idempotent_mutation_packages` | package list |
 | `outbox-relay-packages` | `outbox_relay_packages` | package list |

@@ -62,6 +62,7 @@ func TestRulesKeepGoAnalysisIDsAndPolicyMetadata(t *testing.T) {
 		"money/no-float-amount",
 		"observability/dynamic-label-name",
 		"observability/high-cardinality-label",
+		"resilience/classified-adapter-error",
 		"resilience/idempotent-consumer",
 		"resilience/idempotent-mutation",
 		"safety/no-mutable-global",
@@ -152,6 +153,12 @@ type Client interface{ Call() }
 var clients = map[string]int{}
 
 func Load(id string) error { return nil }
+
+func Refuse() error { return &refusal{} }
+
+type refusal struct{}
+
+func (*refusal) Error() string { return "refused" }
 
 func Legacy() {}
 
@@ -321,6 +328,7 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 			TypedIdentifierPackages: []string{"example.com/..."},
 			IdempotentMutationPackages: []string{"example.com/service"},
 			IdempotentConsumerPackages: []string{"example.com/service"},
+			ClassifiedAdapterPackages: []string{"example.com/service"},
 			GoroutineFanout: []policy.GoroutineFanoutPolicy{
 				{Package: "example.com/service", MaxStatic: 4},
 			},
@@ -611,6 +619,15 @@ func TestPolicyKeysReachTheirAnalyzers(t *testing.T) {
 				exempted: []string{"resilience/idempotent-consumer"},
 			},
 			{
+				name: "classified-adapter-packages",
+				exempt: func(p *policy.Policy) {
+					p.ClassifiedAdapterPackages = []string{
+						"example.com/other/...",
+					}
+				},
+				exempted: []string{"resilience/classified-adapter-error"},
+			},
+			{
 				name: "idempotent-mutation-packages",
 				exempt: func(p *policy.Policy) {
 					p.IdempotentMutationPackages = []string{
@@ -871,6 +888,10 @@ func TestInvalidPolicyKeysAreConfigurationErrorsNamingTheRule(t *testing.T) {
 			{
 				"resilience/idempotent-mutation",
 				policy.Policy{IdempotentMutationPackages: []string{"a/*"}},
+			},
+			{
+				"resilience/classified-adapter-error",
+				policy.Policy{ClassifiedAdapterPackages: []string{"a/*"}},
 			},
 			{
 				"domain/typed-identifier",
