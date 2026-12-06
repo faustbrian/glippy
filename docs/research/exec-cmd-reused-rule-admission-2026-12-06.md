@@ -52,16 +52,17 @@ replaced where the path does not show it.
 ## Fixture
 
 `internal/rulecatalog/exec_cmd_lifecycle_test.go` reports a retry loop
-over one `Cmd`, `Start` followed by `Output` on a parameter, `Run` in
-the error branch of `CombinedOutput`, a second run after only its `Env`
-field changed, which is the shape the hit run found, and a second run
-inside a function literal. Near misses cover a new `Cmd` per loop
-iteration, declared with `:=`, with `var command = exec.Command(...)`
-and with a zero `var command exec.Cmd`, a reassignment between runs,
-`Start` and `Run` in exclusive branches, `Start` followed by `Wait`, a
-range loop over `Cmd` values, an address taken, a function literal that
-reassigns the variable, a pointer dereference assignment, a field and a
-package variable.
+over one `Cmd`, declared with `:=` and with `var`, `Start` followed by
+`Output` on a parameter, `Run` in the error branch of `CombinedOutput`,
+a second run after only its `Env` field changed, which is the shape the
+hit run found, and a second run inside a function literal. Near misses
+cover a new `Cmd` per loop iteration, declared with `:=`, with `var
+command = exec.Command(...)` and with a zero `var command exec.Cmd`, a
+reassignment between runs, `Start` and `Run` in exclusive branches,
+`Start` followed by `Wait`, a range loop over `Cmd` values, an address
+taken, a function literal that reassigns the variable, a pointer
+dereference assignment, a field and a package variable. A Go 1.25 module
+reports nothing, and the message text is asserted.
 
 ## False-Positive Boundary
 

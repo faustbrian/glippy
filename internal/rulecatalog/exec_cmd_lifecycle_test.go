@@ -13,6 +13,18 @@ import (
 // runExecRule runs one rule over input as a Go goVersion module.
 func runExecRule(t *testing.T, ruleID, goVersion, input string) analysis.PackageResult {
 	t.Helper()
+	return runExecRules(t, []string{ruleID}, goVersion, input)
+}
+
+// runExecRules runs the rules over input as a Go goVersion module, with
+// the module's go directive and the source Go version both set to
+// goVersion.
+func runExecRules(t *testing.T, ruleIDs []string, goVersion, input string) analysis.PackageResult {
+	t.Helper()
+	overrides := make(map[string]rules.Severity, len(ruleIDs))
+	for _, ruleID := range ruleIDs {
+		overrides[ruleID] = rules.SeverityWarn
+	}
 	root := t.TempDir()
 	writeFixture(
 		t,
@@ -29,7 +41,7 @@ func runExecRule(t *testing.T, ruleID, goVersion, input string) analysis.Package
 		registry,
 		analysis.RunOptions{
 			Presets: []rules.Preset{},
-			Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
+			Overrides: overrides,
 			SourceGoVersion: "go" + goVersion,
 		},
 		analysis.PackageLoadOptions{
@@ -43,8 +55,8 @@ func runExecRule(t *testing.T, ruleID, goVersion, input string) analysis.Package
 	}
 	if len(result.LoadDiagnostics) != 0 || len(result.SourceProblems) != 0 {
 		t.Fatalf(
-			"%s package load = %#v, %#v",
-			ruleID,
+			"%v package load = %#v, %#v",
+			ruleIDs,
 			result.LoadDiagnostics,
 			result.SourceProblems,
 		)
@@ -329,6 +341,16 @@ func retry() error {
 	return errors.New("failed")
 }
 
+func varRetry() error {
+	var declared = exec.Command("deploy")
+	for attempt := 0; attempt < 3; attempt++ {
+		if err := declared.Run(); err == nil {
+			return nil
+		}
+	}
+	return errors.New("failed")
+}
+
 func twice(command *exec.Cmd) ([]byte, error) {
 	if err := command.Start(); err != nil {
 		return nil, err
@@ -481,6 +503,7 @@ func packageVariable() error {
 		"cmd-reused",
 		[]string{
 			"command.Run()",
+			"declared.Run()",
 			"command.Output()",
 			"command.Run()",
 			"wrapper.CombinedOutput()",
@@ -527,9 +550,34 @@ func retry() error {
 	return command.Run()
 }
 `
-	if result := runExecRule(t, "exec-cmd-reused", "1.26", input);
-		len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 1 {
+	result := runExecRule(t, "exec-cmd-reused", "1.26", input)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 1 {
 		t.Fatalf("exec-cmd-reused on Go 1.26 = %#v", result)
+	}
+	diagnostic := result.Files[0].Diagnostics[0]
+	if diagnostic.Message !=
+		"Run on command \"command\" fails because the earlier Run on this path already used the Cmd" ||
+		diagnostic.Help != "create a new Cmd with exec.Command for each run" {
+		t.Fatalf(
+			"exec-cmd-reused message = %q, help = %q",
+			diagnostic.Message,
+			diagnostic.Help,
+		)
+	}
+	// exec-start-not-waited applies to Go 1.25, so the run has a rule to
+	// execute while exec-cmd-reused is filtered out by its version gate.
+	gated := runExecRules(
+		t,
+		[]string{"exec-cmd-reused", "exec-start-not-waited"},
+		"1.25",
+		input,
+	)
+	for _, file := range gated.Files {
+		for _, diagnostic := range file.Diagnostics {
+			if diagnostic.RuleID == "exec-cmd-reused" {
+				t.Fatalf("exec-cmd-reused on Go 1.25 = %#v", diagnostic)
+			}
+		}
 	}
 	if version := rules.NewExecCmdReusedRule().Metadata().MinimumGoVersion; version != "1.26" {
 		t.Fatalf("exec-cmd-reused minimum Go version = %q", version)
