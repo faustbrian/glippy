@@ -3,6 +3,7 @@ package rulecatalog_test
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -795,4 +796,135 @@ func runSemanticCorrectnessRules(
 		t.Fatal(err)
 	}
 	return result
+}
+
+func TestInfiniteRecursionReportsSelfCallBeforeAnyExit(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "os"
+
+type T struct{ n int }
+
+func logged(x int) bool {
+	println(x)
+	return logged(x + 1)
+	return true
+}
+
+func corrupted(p *int, n int) {
+	x := 0
+	corrupted(&x, n-1)
+	if x != n {
+		panic("stack is corrupted")
+	}
+}
+
+func assigned(x int) int {
+	if x > 0 {
+		println(x)
+	}
+	y := assigned(x)
+	return y
+}
+
+func (t T) Value() { t.Value() }
+
+func (t T) Fresh() {
+	x := T{}
+	x.Fresh()
+}
+
+func guarded(x int) bool {
+	println(x)
+	if x > 10 {
+		return true
+	}
+	return guarded(x + 1)
+}
+
+func jumped(x int) bool {
+	if x > 10 {
+		goto done
+	}
+	return jumped(x + 1)
+done:
+	return true
+}
+
+func looped(n int) {
+	for range n {
+		println(n)
+	}
+	looped(n)
+}
+
+func selected(c chan int) {
+	select {
+	case <-c:
+	}
+	selected(c)
+}
+
+func exits(code int) {
+	os.Exit(code)
+	exits(code)
+}
+
+func panics() {
+	if true {
+		panic("stop")
+	}
+	panics()
+}
+
+func nested(x int) {
+	if x < 10 {
+		nested(x + 1)
+	} else {
+		panic("bailout")
+	}
+}
+
+func literal() {
+	run := func() bool { return true }
+	run()
+	literal()
+}
+
+func goroutine() { go goroutine() }
+
+func pair() (int, int) {
+	a, b := 1, pair2()
+	return a, b
+}
+
+func pair2() int { return 0 }
+
+func (t T) Other() {
+	if t.n == 0 {
+		return
+	}
+	t.Value()
+}
+`
+	result := runSemanticCorrectnessRules(t, input, []string{"infinite-recursion"})
+	want := []string{
+		"logged(x + 1)",
+		"corrupted(&x, n-1)",
+		"assigned(x)",
+		"t.Value()",
+		"x.Fresh()",
+		"literal()",
+	}
+	got := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			got = append(got, input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("infinite recursion = %q, want %q", got, want)
+	}
 }

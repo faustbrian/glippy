@@ -138,6 +138,9 @@ func architectureSizedConstantExpression(
 			if _, visited := seen[constant]; visited {
 				return true
 			}
+			if fixedWidthMathConstant(constant) {
+				return true
+			}
 			initializer := constantInitializer(info, files, constant)
 			if initializer == nil {
 				found = true
@@ -838,10 +841,76 @@ func reverseOrderedComparison(operator token.Token) token.Token {
 	}
 }
 
+// fixedWidthMathConstant reports whether constant is one of package math's
+// sized integer limits, such as math.MaxUint8, whose value does not depend
+// on the target architecture. math.MaxInt, math.MinInt and math.MaxUint do.
+func fixedWidthMathConstant(constant *types.Const) bool {
+	if constant.Pkg() == nil || constant.Pkg().Path() != "math" {
+		return false
+	}
+	switch constant.Name() {
+	case "MaxInt8",
+		"MaxInt16",
+		"MaxInt32",
+		"MaxInt64",
+		"MinInt8",
+		"MinInt16",
+		"MinInt32",
+		"MinInt64",
+		"MaxUint8",
+		"MaxUint16",
+		"MaxUint32",
+		"MaxUint64":
+		return true
+	default:
+		return false
+	}
+}
+
+// integerTypeExtremes returns the smallest and largest value of an integer
+// type, with a nil maximum when it depends on the architecture. For a type
+// parameter it spans every term its constraint names, which can only widen
+// the range of its real type set, so a comparison constant over that range
+// is constant for every instantiation.
 func integerTypeExtremes(type_ types.Type) (constant.Value, constant.Value, bool) {
 	if type_ == nil {
 		return nil, nil, false
 	}
+	if parameter, ok := types.Unalias(type_).(*types.TypeParam); ok {
+		return typeParameterExtremes(parameter)
+	}
+	return basicIntegerExtremes(type_)
+}
+
+func typeParameterExtremes(parameter *types.TypeParam) (constant.Value, constant.Value, bool) {
+	// An ordered comparison type-checks only when the constraint names at
+	// least one term, so terms is never empty here.
+	terms := constraintTerms(parameter.Constraint().Underlying().(*types.Interface))
+	var minimum, maximum constant.Value
+	unbounded := false
+	for index, term := range terms {
+		termMinimum, termMaximum, found := basicIntegerExtremes(term)
+		if !found {
+			return nil, nil, false
+		}
+		if index == 0 || constant.Compare(termMinimum, token.LSS, minimum) {
+			minimum = termMinimum
+		}
+		if termMaximum == nil {
+			unbounded = true
+			continue
+		}
+		if maximum == nil || constant.Compare(termMaximum, token.GTR, maximum) {
+			maximum = termMaximum
+		}
+	}
+	if unbounded {
+		maximum = nil
+	}
+	return minimum, maximum, true
+}
+
+func basicIntegerExtremes(type_ types.Type) (constant.Value, constant.Value, bool) {
 	basic, ok := types.Unalias(type_).Underlying().(*types.Basic)
 	if !ok {
 		return nil, nil, false

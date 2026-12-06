@@ -134,7 +134,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA3001 | Assigning to b.N in benchmarks distorts the results | `benchmark-n-assignment` | covered |  |
 | SA4000 | Binary operator has identical expressions on both sides | `identical-operands` | partial | Skips operands that contain a function call other than a conversion or a pure builtin, or a channel receive, because two evaluations can differ, and also skips complex operands and type parameters whose embedded constraints each admit a float, which Staticcheck reports. |
 | SA4001 | &*x gets simplified to x, it does not copy x | `ineffective-copy` | covered |  |
-| SA4003 | Comparing unsigned values against negative values is pointless | `impossible-comparison` | partial | Reports 8 of Staticcheck's 37 test cases. |
+| SA4003 | Comparing unsigned values against negative values is pointless | `impossible-comparison` | partial | Reports 31 of Staticcheck's 37 test cases. Intended: x >= max and x <= min can be true, so they are not reported as constant results, and int and uint stay unbounded because math.MaxInt64 and math.MaxUint64 bound them only on 64-bit targets. |
 | SA4004 | The loop exits unconditionally after one iteration | `single-iteration-loop` | partial | A type parameter counts every type named in its constraint unions, so some intersecting constraints are not reported. |
 | SA4005 | Field assignment that will never be observed. Did you mean to use a pointer receiver? | `ineffective-value-receiver-assignment` | covered |  |
 | SA4006 | A value assigned to a variable is never read before being overwritten. Forgotten error check or dead code? | `ineffective-assignment`, `overwritten-error` | covered | Also reports values Staticcheck leaves out, such as an initial pointer value replaced in a loop before any read, and an error overwritten before it is checked. |
@@ -169,7 +169,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA5003 | Defers in infinite loops will never execute | `defer-in-infinite-loop` | covered |  |
 | SA5004 | 'for { select { ...' with an empty default branch spins | `busy-select-loop` | covered |  |
 | SA5005 | The finalizer references the finalized object, preventing garbage collection | `finalizer-captures-object` | covered |  |
-| SA5007 | Infinite recursive call | `infinite-recursion` | partial | Reports only a function whose single statement calls itself. |
+| SA5007 | Infinite recursive call | `infinite-recursion` | covered | Reports a self-call in a top-level statement that no earlier statement can skip; a self-call nested in a branch is not followed. |
 | SA5008 | Invalid struct tag | `invalid-struct-tag` | partial | The go vet structtag checks; Staticcheck's encoding option checks are not reported. |
 | SA5009 | Invalid Printf call | `printf-arguments` | covered |  |
 | SA5010 | Impossible type assertion | `impossible-type-assertion` | covered |  |
@@ -279,4 +279,4 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 ## Summary
 
-Of 161 checks, 106 are covered, 32 partially covered, 0 gaps and 23 out of scope.
+Of 161 checks, 107 are covered, 31 partially covered, 0 gaps and 23 out of scope.

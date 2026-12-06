@@ -207,7 +207,7 @@ var checks = []Check{
 		ID: "SA4003",
 		Status: Partial,
 		Rules: []string{"impossible-comparison"},
-		Note: "Reports 8 of Staticcheck's 37 test cases.",
+		Note: "Reports 31 of Staticcheck's 37 test cases. Intended: x >= max and x <= min can be true, so they are not reported as constant results, and int and uint stay unbounded because math.MaxInt64 and math.MaxUint64 bound them only on 64-bit targets.",
 	},
 	{
 		ID: "SA4004",
@@ -327,9 +327,9 @@ var checks = []Check{
 	{ID: "SA5005", Status: Covered, Rules: []string{"finalizer-captures-object"}},
 	{
 		ID: "SA5007",
-		Status: Partial,
+		Status: Covered,
 		Rules: []string{"infinite-recursion"},
-		Note: "Reports only a function whose single statement calls itself.",
+		Note: "Reports a self-call in a top-level statement that no earlier statement can skip; a self-call nested in a branch is not followed.",
 	},
 	{
 		ID: "SA5008",

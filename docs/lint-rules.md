@@ -9637,10 +9637,11 @@ strings.EqualFold(left, right)
 
 ## infinite-recursion
 
-detects functions whose only statement directly calls themselves
+detects functions that call themselves before any way out
 
-A function whose complete body directly returns or invokes the same function has no terminating
-path. Every invocation recurses until stack exhaustion without producing a result.
+A function that calls itself in a top-level statement, with no earlier statement that can return,
+branch, loop or stop the program, has no terminating path. Every invocation recurses until stack
+exhaustion without producing a result. Staticcheck reports the same defect as SA5007.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -9664,7 +9665,12 @@ None.
 
 ### Known limitations
 
-- The rule reports only the directly proven syntax and type pattern documented above.
+- Only a self-call in a top-level statement of a function declaration is reported, as a statement,
+  an assignment or a single return value. A self-call nested in a branch, or in a method called
+  through an interface, is not followed.
+- Any earlier return, branch statement, loop or select, or call to panic, os.Exit, runtime.Goexit, a
+  log Fatal or Panic function, or a testing method that stops the test, ends the search. A call to
+  another helper that always stops the program is assumed to return.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Preserve the intended behavior

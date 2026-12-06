@@ -1103,15 +1103,21 @@ func deferredCloseReceiverObject(info *types.Info, call *ast.CallExpr) types.Obj
 }
 
 func (infiniteRecursionRule) Metadata() Metadata {
-	return semanticMetadata(
+	metadata := semanticMetadata(
 		"infinite-recursion",
-		"detects functions whose only statement directly calls themselves",
-		"A function whose complete body directly returns or invokes the same function has no terminating path. Every invocation recurses until stack exhaustion without producing a result.",
+		"detects functions that call themselves before any way out",
+		"A function that calls itself in a top-level statement, with no earlier statement that can return, branch, loop or stop the program, has no terminating path. Every invocation recurses until stack exhaustion without producing a result. Staticcheck reports the same defect as SA5007.",
 		PresetCorrectness,
 		NodeFuncDecl,
 		"func recurse(value int) int { return recurse(value) }",
 		"func recurse(value int) int { if value == 0 { return 0 }; return recurse(value - 1) }",
 	)
+	metadata.KnownLimitations = []string{
+		"Only a self-call in a top-level statement of a function declaration is reported, as a statement, an assignment or a single return value. A self-call nested in a branch, or in a method called through an interface, is not followed.",
+		"Any earlier return, branch statement, loop or select, or call to panic, os.Exit, runtime.Goexit, a log Fatal or Panic function, or a testing method that stops the test, ends the search. A call to another helper that always stops the program is assumed to return.",
+		"Generated files and packages with type errors are excluded.",
+	}
+	return metadata
 }
 
 func (infiniteRecursionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
@@ -1121,11 +1127,11 @@ func (infiniteRecursionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 			"infinite-recursion requires a function and type information",
 		)
 	}
-	if function.Body == nil || len(function.Body.List) != 1 {
+	if function.Body == nil {
 		return nil, nil
 	}
-	call := soleRecursiveCall(function.Body.List[0])
-	if call == nil || calledFunctionObject(ctx.Info(), call) != ctx.Info().Defs[function.Name] {
+	call := unconditionalRecursiveCall(ctx.Info(), function)
+	if call == nil {
 		return nil, nil
 	}
 	range_, err := ctx.Range(call)
@@ -1142,6 +1148,52 @@ func (infiniteRecursionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	}, nil
 }
 
+// unconditionalRecursiveCall returns the first top-level statement of
+// function that calls function itself, when no earlier top-level statement
+// can leave the function or loop: none returns, branches, loops, selects or
+// calls panic, os.Exit or another known terminating function.
+func unconditionalRecursiveCall(info *types.Info, function *ast.FuncDecl) *ast.CallExpr {
+	self := info.Defs[function.Name]
+	for _, statement := range function.Body.List {
+		call := soleRecursiveCall(statement)
+		if call != nil && calledFunctionObject(info, call) == self {
+			return call
+		}
+		if statementMayLeave(info, statement) {
+			return nil
+		}
+	}
+	return nil
+}
+
+// statementMayLeave reports whether statement may end the function or stop
+// control from reaching the next statement, ignoring function literals.
+func statementMayLeave(info *types.Info, statement ast.Stmt) bool {
+	leaves := false
+	ast.Inspect(
+		statement,
+		func(node ast.Node) bool {
+			if leaves {
+				return false
+			}
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ReturnStmt,
+				*ast.BranchStmt,
+				*ast.ForStmt,
+				*ast.RangeStmt,
+				*ast.SelectStmt:
+				leaves = true
+			case *ast.CallExpr:
+				leaves = terminatingCall(info, node)
+			}
+			return !leaves
+		},
+	)
+	return leaves
+}
+
 func soleRecursiveCall(statement ast.Stmt) *ast.CallExpr {
 	switch statement := statement.(type) {
 	case *ast.ReturnStmt:
@@ -1152,6 +1204,12 @@ func soleRecursiveCall(statement ast.Stmt) *ast.CallExpr {
 		return call
 	case *ast.ExprStmt:
 		call, _ := ast.Unparen(statement.X).(*ast.CallExpr)
+		return call
+	case *ast.AssignStmt:
+		if len(statement.Rhs) != 1 {
+			return nil
+		}
+		call, _ := ast.Unparen(statement.Rhs[0]).(*ast.CallExpr)
 		return call
 	default:
 		return nil

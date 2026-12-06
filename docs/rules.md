@@ -39,7 +39,7 @@ Code that is almost certainly wrong. Every profile enables this group.
 | [`impossible-type-assertion`](lint-rules.md#impossible-type-assertion) | `default`, `recommended`, `strict`, `pedantic` | none | detects interface assertions that can never succeed |
 | [`ineffective-break`](lint-rules.md#ineffective-break) | `default`, `recommended`, `strict`, `pedantic` | suggestion | detects unlabeled breaks that cannot exit the surrounding loop |
 | [`ineffective-url-query-mutation`](lint-rules.md#ineffective-url-query-mutation) | `default`, `recommended`, `strict`, `pedantic` | none | detects mutations of temporary URL query values |
-| [`infinite-recursion`](lint-rules.md#infinite-recursion) | `default`, `recommended`, `strict`, `pedantic` | none | detects functions whose only statement directly calls themselves |
+| [`infinite-recursion`](lint-rules.md#infinite-recursion) | `default`, `recommended`, `strict`, `pedantic` | none | detects functions that call themselves before any way out |
 | [`invalid-binary-write`](lint-rules.md#invalid-binary-write) | `default`, `recommended`, `strict`, `pedantic` | none | detects values encoding/binary.Write cannot encode |
 | [`invalid-build-constraint`](lint-rules.md#invalid-build-constraint) | `default`, `recommended`, `strict`, `pedantic` | none | detects malformed, misplaced, or inconsistent build constraints |
 | [`invalid-directive`](lint-rules.md#invalid-directive) | `default`, `recommended`, `strict`, `pedantic` | none | detects invalid placement or use of Go toolchain directives |
