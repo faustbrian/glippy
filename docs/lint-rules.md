@@ -30,11 +30,15 @@ the documented compatibility policy.
 - [blank-error-discard](#blank-error-discard)
 - [blank-import-in-library](#blank-import-in-library)
 - [buffer-string-conversion](#buffer-string-conversion)
+- [bufio-reader-in-loop](#bufio-reader-in-loop)
 - [busy-select-loop](#busy-select-loop)
 - [byte-rune-index-mix](#byte-rune-index-mix)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
+- [changed-wire-tag](#changed-wire-tag)
+- [changed-wire-type](#changed-wire-type)
 - [channel-used-after-close](#channel-used-after-close)
 - [check-then-insert-race](#check-then-insert-race)
+- [client-ip-header](#client-ip-header)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
 - [constant-negative-zero](#constant-negative-zero)
@@ -118,9 +122,11 @@ the documented compatibility policy.
 - [fixed-aead-nonce](#fixed-aead-nonce)
 - [fixed-aead-nonce-local](#fixed-aead-nonce-local)
 - [for-true-loop](#for-true-loop)
+- [forwarded-for-trusted](#forwarded-for-trusted)
 - [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
 - [grow-only-package-state](#grow-only-package-state)
+- [host-header-url](#host-header-url)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-error-without-return](#http-error-without-return)
 - [http-response-before-error](#http-response-before-error)
@@ -257,6 +263,7 @@ the documented compatibility policy.
 - [parallel-test-assigns-package-variable](#parallel-test-assigns-package-variable)
 - [parallel-test-mutates-process-state](#parallel-test-mutates-process-state)
 - [parse-without-location](#parse-without-location)
+- [partial-read](#partial-read)
 - [partially-typed-const-group](#partially-typed-const-group)
 - [path-traversal](#path-traversal)
 - [path-traversal-flow](#path-traversal-flow)
@@ -277,6 +284,7 @@ the documented compatibility policy.
 - [promoted-json-marshaler](#promoted-json-marshaler)
 - [query-in-loop](#query-in-loop)
 - [read-before-finalize](#read-before-finalize)
+- [read-error-before-data](#read-error-before-data)
 - [redundant-assertion-nil-check](#redundant-assertion-nil-check)
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-canonical-header-key](#redundant-canonical-header-key)
@@ -409,6 +417,7 @@ the documented compatibility policy.
 - [weak-hmac](#weak-hmac)
 - [weak-signature-hash](#weak-signature-hash)
 - [window-without-order](#window-without-order)
+- [wire-contract-out-of-date](#wire-contract-out-of-date)
 - [world-writable-chmod](#world-writable-chmod)
 - [wrapped-unsigned-modulo-index](#wrapped-unsigned-modulo-index)
 - [write-only-state](#write-only-state)
@@ -1662,6 +1671,80 @@ text := string(buffer.Bytes())
 text := buffer.String()
 ```
 
+## bufio-reader-in-loop
+
+detects a bufio reader or scanner created on every iteration over the same reader
+
+bufio.NewReader and bufio.NewScanner read ahead from the underlying reader into their own buffer.
+Creating a new one on every iteration of a loop over the same reader throws the buffered bytes away
+with the old one, so the next iteration starts after data that was read but never returned: lines
+and messages go missing depending on how the bytes arrived. Create the bufio reader or scanner once,
+before the loop.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- bufio.NewReader, NewReaderSize and NewScanner are reported inside the body of a for or range loop
+  when the reader argument is a variable or field chain that the loop does not change, or a
+  package-level variable such as os.Stdin. The loop changes it by declaring, assigning or taking the
+  address of its root, by a Seek or Reset call on it, by a pointer-receiver method of a struct that
+  holds the reader as a field, such as a reconnecting c.dial(), or by passing a pointer rooted at it
+  to a call. Other calls, such as conn.Write, SetReadDeadline or fmt.Fprintf(conn, ...), are not
+  changes. A reader built by a call in the argument, such as strings.NewReader(line), is fresh on
+  every iteration and not reported.
+- A package-level reader such as os.Stdin is taken as unchanged without looking at the loop, so
+  os.Stdin.Seek before bufio.NewScanner(os.Stdin) is still reported. NewReaderSize of a
+  *bufio.Reader is skipped for any size, although a size larger than the reader's buffer wraps it
+  and can lose data.
+- NewReader and NewReaderSize of an argument whose static type is *bufio.Reader are not reported,
+  because they return a large enough reader unchanged; nor is a constructor assigned under if x ==
+  nil { x = ... } to a variable declared outside the loop, which runs once.
+- A loop that runs once, or that leaves right after the first read, is still reported.
+- Only function declarations and the function literals inside them are checked; a loop inside a
+  function literal is checked against that literal.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Create the reader once
+
+**Incorrect**
+
+```go
+for {
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	// ...
+}
+```
+
+**Correct**
+
+```go
+reader := bufio.NewReader(conn)
+for {
+	line, err := reader.ReadString('\n')
+	// ...
+}
+```
+
 ## busy-select-loop
 
 detects conditionless for-select loops with an empty default
@@ -1838,6 +1921,180 @@ switch strings.ToLower(method) { case "GET": return read() }
 switch strings.ToLower(method) { case "get": return read() }
 ```
 
+## changed-wire-tag
+
+detects removed wire types and removed or renamed json fields against the committed wire contract
+
+Renaming json:"order_id" to json:"orderId", dropping omitempty, or removing an encoded field or type
+breaks every client and stored document that still uses the old shape, and nothing fails to compile.
+A wire contract, printed by glippy wire and selected in analysis.contract-files, records for each
+struct type and each json, xml, yaml, toml, db, bson or msgpack key the encoded name, tag options
+and type of every field. This rule compares the loaded types with it and reports only exact breaks:
+a removed or no longer struct type, and a json field that was removed, is no longer encoded or
+encodes under another name. Entries are matched by encoded name first, so renaming only the Go field
+keeps the wire shape and is not reported. A type missing only because the build selection excludes
+its file is not reported. Regenerating the contract accepts a deliberate break. changed-wire-type
+reports changed types and options and changes under other keys, and wire-contract-out-of-date
+reports a stale contract.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rules do nothing until a contract file selected in analysis.contract-files records wire types,
+  and wire-contract-out-of-date also reports types marked //glippy:wire or matched by its packages
+  option.
+- Under json the recorded fields follow encoding/json: exported fields under their tag name, or
+  their Go name when the tag gives none or an invalid one, fields promoted from untagged embedded
+  structs by their path such as Base.ID, an embedded struct with a tag name as a named field even
+  when its type is unexported, and the shallowest or only tagged field of a name. Under xml, yaml,
+  toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
+  and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
+  Custom marshalers, and xml's attribute and nesting rules, are not modeled.
+- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
+  instantiations keep the encoded shape.
+- A type with another declaration in a file the build selection excludes is defined per target, so
+  its fields are not compared; the persistent result cache keys those excluded files by path, so
+  editing one alone does not invalidate a cached result.
+- A field's type is compared by name with package paths, after resolving an alias at the top level
+  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
+  is compared by name only, so a change inside that type, or moving it to another package, is not
+  seen or is reported as a type change.
+- A contract type is compared only when its package is loaded and type-checks; a type the contract
+  lists in a package outside the load is not checked, and a type declared only in a file the build
+  selection excludes is not reported as removed. glippy wire records the union of every analysis
+  target. Types in generated files are compared, but findings are reported only in the files the
+  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
+  is reported at the type's name.
+- Generic types and types declared inside functions are not recorded.
+- No fix is offered: whether to restore the old shape or accept the change by regenerating the
+  contract with glippy wire is a decision.
+
+### Example: Keep the recorded encoded name
+
+**Incorrect**
+
+```go
+//glippy:wire
+type Order struct {
+	ID string `json:"orderId"` // the contract records "order_id"
+}
+```
+
+**Correct**
+
+```go
+//glippy:wire
+type Order struct {
+	ID string `json:"order_id"`
+}
+```
+
+## changed-wire-type
+
+detects encoded struct fields whose type, tag options or non-json encoding differ from the committed wire contract
+
+Changing an encoded field from int32 to int64 or from one struct to another, dropping omitempty,
+adding json's string option, or renaming or removing a field under an xml, yaml, toml, db, bson or
+msgpack tag can change what clients and stored documents see. This rule compares each field the wire
+contract records, matched by encoded name, with the current code and reports a changed type, changed
+options, and a renamed or removed field under a key other than json. Options are compared after
+dropping those that have no effect: unknown json and xml options, omitempty on a struct that is not
+a pointer, and json's string on anything but a bool, number or string. Some of these changes keep
+the encoded form, such as an int widened within its range, and encoders other than encoding/json
+read tags in their own ways, so the rule is in the suspicious preset; changed-wire-tag reports
+removed and renamed json fields and removed types, and wire-contract-out-of-date reports a stale
+contract.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rules do nothing until a contract file selected in analysis.contract-files records wire types,
+  and wire-contract-out-of-date also reports types marked //glippy:wire or matched by its packages
+  option.
+- Under json the recorded fields follow encoding/json: exported fields under their tag name, or
+  their Go name when the tag gives none or an invalid one, fields promoted from untagged embedded
+  structs by their path such as Base.ID, an embedded struct with a tag name as a named field even
+  when its type is unexported, and the shallowest or only tagged field of a name. Under xml, yaml,
+  toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
+  and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
+  Custom marshalers, and xml's attribute and nesting rules, are not modeled.
+- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
+  instantiations keep the encoded shape.
+- A type with another declaration in a file the build selection excludes is defined per target, so
+  its fields are not compared; the persistent result cache keys those excluded files by path, so
+  editing one alone does not invalidate a cached result.
+- A field's type is compared by name with package paths, after resolving an alias at the top level
+  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
+  is compared by name only, so a change inside that type, or moving it to another package, is not
+  seen or is reported as a type change.
+- A contract type is compared only when its package is loaded and type-checks; a type the contract
+  lists in a package outside the load is not checked, and a type declared only in a file the build
+  selection excludes is not reported as removed. glippy wire records the union of every analysis
+  target. Types in generated files are compared, but findings are reported only in the files the
+  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
+  is reported at the type's name.
+- Generic types and types declared inside functions are not recorded.
+- No fix is offered: whether to restore the old shape or accept the change by regenerating the
+  contract with glippy wire is a decision.
+
+### Example: Keep the recorded type
+
+**Incorrect**
+
+```go
+//glippy:wire
+type Order struct {
+	Total int32 `json:"total"` // the contract records int64
+}
+```
+
+**Correct**
+
+```go
+//glippy:wire
+type Order struct {
+	Total int64 `json:"total"`
+}
+```
+
 ## channel-used-after-close
 
 detects sends and repeated closes on definitely closed local channels
@@ -1968,6 +2225,59 @@ if errors.Is(err, pgx.ErrNoRows) {
 
 ```go
 _, err := tx.Exec(ctx, "INSERT INTO bookings (key) VALUES ($1) ON CONFLICT (key) DO NOTHING", key)
+```
+
+## client-ip-header
+
+detects reads of request headers that carry a client address or host set by a proxy
+
+X-Forwarded-For, Forwarded, X-Real-IP, True-Client-IP, CF-Connecting-IP, X-Client-IP, and
+X-Forwarded-Host are only as trustworthy as the proxy in front of the service: without one that
+overwrites them, the client sets them. This opt-in rule reports every read so that a codebase can
+keep them in one reviewed helper that knows the proxy setup. forwarded-for-trusted reports
+X-Forwarded-For entries used to decide access or to key a limit.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `index-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Reads through Get, Values, or an index on the Header of a *http.Request, with a constant key
+  compared after canonicalization, are reported. A key read through a variable is not.
+- A helper that reads the header behind a trusted proxy is reported once and needs a suppression
+  naming the proxy.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Read client addresses in one reviewed helper
+
+**Incorrect**
+
+```go
+ip := r.Header.Get("X-Real-IP")
+```
+
+**Correct**
+
+```go
+ip := clientaddr.FromRequest(r) // trusts only the configured proxy
 ```
 
 ## commented-out-code
@@ -6975,6 +7285,83 @@ for {
 }
 ```
 
+## forwarded-for-trusted
+
+detects client-supplied X-Forwarded-For entries used to decide access or to key a limit
+
+Every proxy appends the address it saw to X-Forwarded-For and Forwarded, so the header's leftmost
+entries are whatever the client sent. Comparing them with an allow list, checking them against a
+network, or using them as a rate-limit or lockout key lets any client choose its address: it can
+pass an IP allow list, spread its requests over invented addresses, or lock out someone else's. Take
+the address from the entry your own proxy appended, counted from the right, or from RemoteAddr
+behind a trusted proxy that overwrites the header. The rule cannot tell every right-to-left walk
+over the header from a read of the leftmost entries, so it is opt-in.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The value is read from the Header of a *http.Request parameter with Get, Values, or an index for
+  X-Forwarded-For or Forwarded, and followed as in path-traversal-flow, also through net and
+  net/netip parsing. An element indexed as len(x) minus a constant, as in parts[len(parts)-1], is
+  the proxy's and is not followed.
+- Other right-to-left walks are followed as if they read the client's entries and are reported: an
+  index n-1 after n := len(x), len(x)-1-offset, slices.Backward, a loop counting an index down from
+  len(x)-1, and slicing at strings.LastIndex or LastIndexByte. This is why the rule is a restriction
+  rule; a reviewed trusted-proxy helper needs a suppression.
+- A header the code sets itself is still treated as client input: r.Header.Set("X-Forwarded-For",
+  trustedIP) followed by a Get and a comparison in the same function is reported, and a middleware
+  that overwrites the header cannot be linked to the handler that reads it.
+- A use is reported when the value, other than an error or another interface value such as the error
+  of a parse, is compared with == or != against a non-constant value or a constant that parses as an
+  IP address or CIDR prefix, or used as the tag of a switch with such a case; checked with a
+  Contains method or slices.Contains in a condition; or used as an index into a map that the
+  function does not create itself. Comparisons with nil, "", a zero value such as netip.Addr{}, or
+  placeholders such as "unknown" and "-" only test for a missing value and are not reported, nor are
+  logging and other uses. X-Real-IP and similar headers, which a configured proxy overwrites, are
+  left to client-ip-header.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use the address your proxy appended
+
+**Incorrect**
+
+```go
+ip := strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0]
+if !allowed[ip] {
+	return errForbidden
+}
+```
+
+**Correct**
+
+```go
+parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+ip := strings.TrimSpace(parts[len(parts)-1])
+if !allowed[ip] {
+	return errForbidden
+}
+```
+
 ## goroutine-test-termination
 
 detects FailNow, Fatal, and Skip calls in goroutines started by any function
@@ -7200,6 +7587,61 @@ var sessions = map[string]Session{}
 func login(id string, session Session) { sessions[id] = session }
 
 func logout(id string) { delete(sessions, id) }
+```
+
+## host-header-url
+
+detects absolute URLs built from the request's Host or X-Forwarded-Host header
+
+The Host header, and X-Forwarded-Host, are chosen by whoever sends the request. An absolute URL
+built from them and sent elsewhere, such as a password-reset or e-mail confirmation link, a webhook
+callback, or a canonical link, points at the attacker's host when the attacker requests it for a
+victim: host header injection. Build such URLs from a configured base URL. A redirect back to the
+same request is safe, because the victim's browser sent that Host itself.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A concatenation that starts with a constant http:// or https:// followed by r.Host, or a Get of
+  X-Forwarded-Host, of a *http.Request parameter, and fmt.Sprintf with a constant format starting
+  with http://%s, https://%s, or %s://%s and such a host argument, are reported, unless the URL is
+  the target argument of http.Redirect or http.RedirectHandler.
+- A host stored in a variable first, or an application behind a proxy that validates Host, is not
+  seen; such a code base can suppress with the reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Build links from a configured base URL
+
+**Incorrect**
+
+```go
+link := "https://" + r.Host + "/reset?token=" + token
+```
+
+**Correct**
+
+```go
+link := config.BaseURL + "/reset?token=" + token
 ```
 
 ## http-canonical-header-key
@@ -15545,6 +15987,69 @@ day, err := time.Parse("2006-01-02", input)
 day, err := time.ParseInLocation("2006-01-02", input, helsinki)
 ```
 
+## partial-read
+
+detects a Read whose byte count is dropped while its buffer is used afterwards
+
+io.Reader.Read may return fewer bytes than the buffer holds, even when more data is coming: a
+network connection or pipe returns what has arrived. Code that drops the byte count and then reads
+the buffer treats stale or zero bytes as data, which works on files and in tests and corrupts
+messages on a network. Use io.ReadFull when the whole buffer is needed, or use buf[:n].
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A read is reported when its byte count is discarded or assigned to the blank identifier, and the
+  buffer variable is used after the call in the same function. A buffer passed through a field, a
+  slice of another slice, or a helper is not followed.
+- A read is a call of a method named Read that takes one []byte and returns an int and an error, on
+  any type; the Read method of math/rand and math/rand/v2 generators and of crypto/rand.Reader,
+  which always fill the buffer, is not checked. Only function declarations and the function literals
+  inside them are checked, within one function.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Read the whole header
+
+**Incorrect**
+
+```go
+header := make([]byte, 8)
+if _, err := conn.Read(header); err != nil {
+	return err
+}
+size := binary.BigEndian.Uint64(header)
+```
+
+**Correct**
+
+```go
+header := make([]byte, 8)
+if _, err := io.ReadFull(conn, header); err != nil {
+	return err
+}
+size := binary.BigEndian.Uint64(header)
+```
+
 ## partially-typed-const-group
 
 detects constant groups in which only the first constant has an explicit type
@@ -16934,6 +17439,82 @@ if err := zw.Close(); err != nil {
 	return nil, err
 }
 return buf.Bytes(), nil
+```
+
+## read-error-before-data
+
+detects a Read whose error is acted on before the bytes it returned are used
+
+io.Reader.Read may return n > 0 bytes together with a non-nil error, such as io.EOF at the end of a
+stream. The io package says callers should always process the n > 0 bytes returned before
+considering the error. Code that returns or continues on the error first drops the last chunk of
+every stream whose reader returns data with io.EOF. The rule checks reads through an interface or a
+type parameter, which can meet any reader. Use buf[:n] before checking the error, or use io.ReadAll
+or io.ReadFull.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a Read whose receiver has an interface or type parameter as its static type is checked; a
+  concrete reader such as *os.File, *bytes.Buffer, *bytes.Reader, *strings.Reader or *net.TCPConn is
+  not, even where it can return data together with an error.
+- After n, err := r.Read(buf) or the = form, the statements that follow in the same list are scanned
+  until one uses n or the buffer, or assigns err again. The first if statement whose condition reads
+  err and neither n nor the buffer, and whose body uses neither and ends in a return, continue,
+  goto, or panic, is reported; a break is not, because code after the loop or switch can still use
+  the bytes. A condition that is an && chain holding both err != nil and err != io.EOF or
+  !errors.Is(err, io.EOF) is taken only on a real read failure, where giving up the bytes is a
+  decision, and is skipped; a bare err != io.EOF is still reported. A switch on the error, and an
+  error checked in another function, are not seen.
+- Many readers behind an interface never return data together with an error other than io.EOF; a
+  check of err != nil before the data is still reported, because the io contract allows it for any
+  reader.
+- A read is a call of a method named Read that takes one []byte and returns an int and an error, on
+  any type; the Read method of math/rand and math/rand/v2 generators and of crypto/rand.Reader,
+  which always fill the buffer, is not checked. Only function declarations and the function literals
+  inside them are checked, within one function.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use the bytes before the error
+
+**Incorrect**
+
+```go
+n, err := r.Read(buf)
+if err != nil {
+	return err
+}
+out.Write(buf[:n])
+```
+
+**Correct**
+
+```go
+n, err := r.Read(buf)
+out.Write(buf[:n])
+if err != nil {
+	return err
+}
 ```
 
 ## redundant-assertion-nil-check
@@ -25319,6 +25900,89 @@ rows, err := pool.Query(ctx, "SELECT id, row_number() OVER (PARTITION BY custome
 
 ```go
 rows, err := pool.Query(ctx, "SELECT id, row_number() OVER (PARTITION BY customer_id ORDER BY created_at, id) FROM orders")
+```
+
+## wire-contract-out-of-date
+
+detects encoded struct fields and types that the committed wire contract does not record
+
+A wire contract only protects the shape it records. This rule reports an encoded field of a recorded
+type that the contract does not list, a type marked //glippy:wire or matched by the packages option
+that it does not list, and a recorded type that is no longer marked or matched, so every change to
+an encoded shape shows up as a reviewed change to the contract file. Run glippy wire to regenerate
+it. Additions do not break clients, so the rule is in the opt-in restriction preset;
+changed-wire-tag and changed-wire-type report breaking differences.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `packages` (`strings`; optional, default `[]`): exact import paths or trailing /... trees whose
+  exported, non-generic struct types with at least one json, xml, yaml, toml, db, bson or msgpack
+  tag belong in the wire contract, in addition to types marked //glippy:wire; glippy wire reads the
+  same option
+
+### Known limitations
+
+- The rules do nothing until a contract file selected in analysis.contract-files records wire types,
+  and wire-contract-out-of-date also reports types marked //glippy:wire or matched by its packages
+  option.
+- Under json the recorded fields follow encoding/json: exported fields under their tag name, or
+  their Go name when the tag gives none or an invalid one, fields promoted from untagged embedded
+  structs by their path such as Base.ID, an embedded struct with a tag name as a named field even
+  when its type is unexported, and the shallowest or only tagged field of a name. Under xml, yaml,
+  toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
+  and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
+  Custom marshalers, and xml's attribute and nesting rules, are not modeled.
+- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
+  instantiations keep the encoded shape.
+- A type with another declaration in a file the build selection excludes is defined per target, so
+  its fields are not compared; the persistent result cache keys those excluded files by path, so
+  editing one alone does not invalidate a cached result.
+- A field's type is compared by name with package paths, after resolving an alias at the top level
+  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
+  is compared by name only, so a change inside that type, or moving it to another package, is not
+  seen or is reported as a type change.
+- A contract type is compared only when its package is loaded and type-checks; a type the contract
+  lists in a package outside the load is not checked, and a type declared only in a file the build
+  selection excludes is not reported as removed. glippy wire records the union of every analysis
+  target. Types in generated files are compared, but findings are reported only in the files the
+  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
+  is reported at the type's name.
+- Generic types and types declared inside functions are not recorded.
+- No fix is offered: whether to restore the old shape or accept the change by regenerating the
+  contract with glippy wire is a decision.
+
+### Example: Regenerate the contract after adding a field
+
+**Incorrect**
+
+```go
+//glippy:wire
+type Order struct {
+	ID   string `json:"id"`
+	Note string `json:"note"` // not in the contract yet
+}
+```
+
+**Correct**
+
+```go
+glippy wire > wire.toml
 ```
 
 ## world-writable-chmod

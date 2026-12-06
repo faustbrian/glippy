@@ -22,6 +22,9 @@ Usage:
 ## explain
 Usage:
   glippy explain <rule> [--json]
+## wire
+Usage:
+  glippy wire [--config=<path>] [directory]
 ## version
 Usage:
   glippy version

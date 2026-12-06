@@ -22,7 +22,7 @@ func TestRenderProducesDeterministicShellCompletions(t *testing.T) {
 			shell: completion.Bash,
 			markers: []string{
 				"complete -F _glippy_completion glippy",
-				"fmt lint check lsp init config rules explain version completion help -h --help",
+				"fmt lint check lsp init config rules explain wire version completion help -h --help",
 				"help)",
 				"--fix --fix-suggestions --fix-unsafe --diff",
 				"-A -W -D -F --allow --warn --deny --forbid",
@@ -47,7 +47,7 @@ func TestRenderProducesDeterministicShellCompletions(t *testing.T) {
 			shell: completion.Zsh,
 			markers: []string{
 				"#compdef glippy",
-				"fmt lint check lsp init config rules explain version completion help",
+				"fmt lint check lsp init config rules explain wire version completion help",
 				"{-h,--help}[show help]",
 				"help)",
 				"--stdin-filepath",

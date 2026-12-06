@@ -146,6 +146,53 @@ types MUST be assignment-compatible.
 NOT infer unstated effects from a configured symbol or combine separate
 declarations for the same symbol.
 
+## Wire Types
+
+A contract file MAY record the encoded shape of struct types:
+
+```toml
+version = 1
+
+[[wire-types]]
+symbol = "example.com/project/api.Order"
+fields = [
+  { field = "ID", key = "json", name = "order_id", type = "string" },
+  { field = "Note", key = "json", name = "note", options = ["omitempty"], type = "string" },
+  { field = "Total", key = "db", name = "total_cents", type = "int64" },
+]
+```
+
+`symbol` uses the function spelling `package/path.Type`. Each field names an
+exported Go field, one key from `json`, `xml`, `yaml`, `toml`, `db`, `bson`
+and `msgpack`, the encoded name, the tag options after the name, and the
+field's type as `types.TypeString` writes it with package paths. Field names,
+keys, encoded names and types are REQUIRED; options MAY be omitted. A field
+MUST NOT be declared twice under one key, an option MUST NOT repeat, and a
+symbol MUST NOT be declared twice across the snapshot. One snapshot is limited
+to 4,096 wire types and one wire type to 1,024 fields. Glippy sorts fields by
+field name and key and options by name. Wire types contribute to the canonical
+contract identity only when present, so existing function-only snapshots keep
+their identity.
+
+A field is the Go field name or, for a field `encoding/json` promotes from an
+untagged embedded struct, its dotted path such as `Base.ID`, whose last
+element is exported. `glippy wire` generates these declarations for types
+marked `//glippy:wire` and for types in the packages that the
+`wire-contract-out-of-date` rule's `packages` option matches. Three rules
+compare loaded struct types with the declarations whose package they analyze,
+matching each recorded entry first by key and encoded name and then by key and
+field: `changed-wire-tag` reports removed types and removed or renamed
+`json` fields, but not a type declared only in a file the build selection
+excludes; `changed-wire-type` reports changed field types, compared after
+resolving a top-level alias and writing `interface{}` as `any`, changed
+options, compared after dropping unknown `json` and `xml` options,
+`omitempty` on a non-pointer struct and `json`'s `string` where it has no
+effect, and renamed or removed fields under the other keys; and `wire-contract-out-of-date` reports encoded fields and selected types that
+the contract does not record and recorded types that are no longer selected.
+`glippy config show` lists each wire type and its field count. Wire types are
+not resolved against the type graph for effect analysis and MUST NOT affect
+function contracts.
+
 ## Analysis Semantics
 
 Contract parsing is part of strict configuration loading. Symbol and signature

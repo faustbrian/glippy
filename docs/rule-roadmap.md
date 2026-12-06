@@ -657,6 +657,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6617 | debug-endpoint-import | restriction | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
 | DEVELOP-6617 | debug-endpoint-exposed | suspicious | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
 | DEVELOP-6617 | open-redirect | suspicious | admitted, see [record](research/open-redirect-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | forwarded-for-trusted | suspicious | admitted, see [record](research/proxy-header-trust-rule-admission-2026-12-06.md) |
+| DEVELOP-6618 | client-ip-header | restriction | admitted, see [record](research/proxy-header-trust-rule-admission-2026-12-06.md) |
+| DEVELOP-6618 | host-header-url | restriction | admitted, see [record](research/proxy-header-trust-rule-admission-2026-12-06.md) |
 | DEVELOP-6618 | unescaped-like-pattern | suspicious | admitted, see [record](research/unescaped-like-pattern-rule-admission-2026-12-06.md) |
 | DEVELOP-6618 | csv-formula-injection | restriction | admitted, see [record](research/csv-formula-injection-rule-admission-2026-12-06.md) |
 | DEVELOP-6618 | request-csv-formula-injection | suspicious | admitted, see [record](research/csv-formula-injection-rule-admission-2026-12-06.md) |
@@ -705,6 +708,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6607 | `map-order-hash` | suspicious | admitted, see [record](research/map-order-output-rule-admission-2026-12-06.md) |
 | DEVELOP-6607 | `map-order-output` | restriction | admitted, see [record](research/map-order-output-rule-admission-2026-12-06.md) |
 | DEVELOP-6607 | changed struct tags | none | split into DEVELOP-6655, see [design](research/changed-struct-tag-rule-admission-2026-12-06.md) |
+| DEVELOP-6655 | `changed-wire-tag` | correctness | admitted, see [record](research/changed-wire-tag-rule-admission-2026-12-06.md) |
+| DEVELOP-6655 | `changed-wire-type` | suspicious | admitted, see [record](research/changed-wire-tag-rule-admission-2026-12-06.md) |
+| DEVELOP-6655 | `wire-contract-out-of-date` | restriction | admitted, see [record](research/changed-wire-tag-rule-admission-2026-12-06.md) |
 | DEVELOP-6624 | `unconditional-message-ack` | restriction | admitted, see [record](research/unconditional-message-ack-rule-admission-2026-12-06.md) |
 | DEVELOP-6624 | `ack-before-effects` | restriction | admitted, see [record](research/ack-before-effects-rule-admission-2026-12-06.md) |
 | DEVELOP-6624 | `unbounded-message-requeue` | none | rejected, see [record](research/unbounded-message-requeue-rule-admission-2026-12-06.md) |
@@ -720,6 +726,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6630 | `pgx-batch-result-count` | correctness | admitted, see [record](research/pgx-batch-result-count-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
+| DEVELOP-6626 | `partial-read` | suspicious | admitted, see [record](research/partial-read-rule-admission-2026-12-06.md) |
+| DEVELOP-6626 | `read-error-before-data` | suspicious | admitted, see [record](research/read-error-before-data-rule-admission-2026-12-06.md) |
+| DEVELOP-6626 | `bufio-reader-in-loop` | suspicious | admitted, see [record](research/bufio-reader-in-loop-rule-admission-2026-12-06.md) |
 | DEVELOP-6619 | `unchecked-file-close` | suspicious | admitted, see [record](research/unchecked-file-close-rule-admission-2026-12-06.md) |
 | DEVELOP-6619 | `in-place-file-rewrite` | restriction | admitted, see [record](research/in-place-file-rewrite-rule-admission-2026-12-06.md) |
 | DEVELOP-6627 | `missing-root-cas` | restriction | admitted, see [record](research/missing-root-cas-rule-admission-2026-12-06.md) |

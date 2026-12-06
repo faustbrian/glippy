@@ -150,6 +150,9 @@ func RunContext(
 		}
 		return runRules(ctx, arguments, stdout, stderr, registry)
 	}
+	if len(arguments) > 0 && arguments[0] == "wire" {
+		return runWire(ctx, arguments, stdout, stderr)
+	}
 	if len(arguments) > 0 && arguments[0] == "explain" {
 		registry, err := rulecatalog.NewRegistry()
 		if err != nil {
