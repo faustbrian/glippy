@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/types"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -196,35 +197,76 @@ func setsIdempotencyHeader(info *types.Info, body *ast.BlockStmt) bool {
 	return found
 }
 
-// freshIdempotencyHeader returns the first idempotency header set in the
-// loop body, outside function literals, to a value generated in the same
-// iteration.
+// freshIdempotencyHeader returns the first idempotency header that every
+// iteration of the loop sets to a value generated in that iteration. Only
+// statements that run on every iteration count: those directly in the loop
+// body or in plain blocks, not under an if, switch, select or inner loop,
+// and not in function literals. A local declared in the body counts as
+// generated only when an unconditional assignment generates it.
 func freshIdempotencyHeader(info *types.Info, body *ast.BlockStmt) ast.Node {
+	statements := unconditionalStatements(body.List)
 	declared := make(map[types.Object][]ast.Expr)
-	for object, values := range localAssignments(info, body) {
-		if object.Pos() >= body.Pos() && object.Pos() < body.End() {
-			declared[object] = values
+	for _, statement := range statements {
+		for object, values := range
+			localAssignments(info, &ast.BlockStmt{List: []ast.Stmt{statement}}) {
+			if object.Pos() >= body.Pos() && object.Pos() < body.End() {
+				declared[object] = append(declared[object], values...)
+			}
 		}
 	}
-	var found ast.Node
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			if _, isLiteral := node.(*ast.FuncLit); isLiteral || found != nil {
-				return false
-			}
-			header, value := idempotencyHeader(info, node)
-			if value != nil && generatedValue(info, value, declared, 3) {
-				found = header
-			}
-			return found == nil
-		},
-	)
-	return found
+	for _, statement := range statements {
+		var found ast.Node
+		ast.Inspect(
+			statement,
+			func(node ast.Node) bool {
+				if _, isLiteral := node.(*ast.FuncLit); isLiteral || found != nil {
+					return false
+				}
+				header, value := idempotencyHeader(info, node)
+				if value != nil && generatedValue(info, value, declared, 3) {
+					found = header
+				}
+				return found == nil
+			},
+		)
+		if found != nil {
+			return found
+		}
+	}
+	return nil
 }
 
-// idempotencyHeader returns a header Set or Add call, or a header key
-// assignment, whose constant name contains idempotency, with its value.
+// unconditionalStatements returns the simple statements of a list that run
+// whenever the list runs, entering plain and labeled blocks only.
+func unconditionalStatements(list []ast.Stmt) []ast.Stmt {
+	result := make([]ast.Stmt, 0, len(list))
+	for _, statement := range list {
+		for {
+			labeled, isLabeled := statement.(*ast.LabeledStmt)
+			if !isLabeled {
+				break
+			}
+			statement = labeled.Stmt
+		}
+		switch statement := statement.(type) {
+		case *ast.BlockStmt:
+			result = append(result, unconditionalStatements(statement.List)...)
+		case *ast.IfStmt,
+			*ast.SwitchStmt,
+			*ast.TypeSwitchStmt,
+			*ast.SelectStmt,
+			*ast.ForStmt,
+			*ast.RangeStmt:
+		default:
+			result = append(result, statement)
+		}
+	}
+	return result
+}
+
+// idempotencyHeader returns a header Set or Add call, a header key
+// assignment, or an http.Header literal entry, whose constant name names an
+// idempotency key, with its value.
 func idempotencyHeader(info *types.Info, node ast.Node) (ast.Node, ast.Expr) {
 	switch node := node.(type) {
 	case *ast.CallExpr:
@@ -247,6 +289,18 @@ func idempotencyHeader(info *types.Info, node ast.Node) (ast.Node, ast.Expr) {
 				return node, node.Rhs[index]
 			}
 		}
+	case *ast.CompositeLit:
+		if !httpHeader(info.TypeOf(node)) {
+			return nil, nil
+		}
+		for _, element := range node.Elts {
+			// An http.Header literal is a map literal, so every element is
+			// a key-value pair.
+			entry := element.(*ast.KeyValueExpr)
+			if idempotencyName(info, entry.Key) {
+				return entry, entry.Value
+			}
+		}
 	}
 	return nil, nil
 }
@@ -259,15 +313,19 @@ func httpHeader(type_ types.Type) bool {
 		named.Obj().Name() == "Header"
 }
 
+// idempotencyName reports a constant header name that contains both
+// idempotency and key, such as Idempotency-Key or X-Idempotency-Key.
 func idempotencyName(info *types.Info, name ast.Expr) bool {
 	value := info.Types[name].Value
-	return value != nil &&
-		value.Kind() == constant.String &&
-		strings.Contains(strings.ToLower(constant.StringVal(value)), "idempotency")
+	if value == nil || value.Kind() != constant.String {
+		return false
+	}
+	lower := strings.ToLower(constant.StringVal(value))
+	return strings.Contains(lower, "idempotency") && strings.Contains(lower, "key")
 }
 
 // generatedValue reports whether an expression calls a generator, directly
-// or through a local declared in the loop body.
+// or through a local declared in the loop body, outside function literals.
 func generatedValue(
 	info *types.Info,
 	expression ast.Expr,
@@ -282,6 +340,8 @@ func generatedValue(
 		expression,
 		func(node ast.Node) bool {
 			switch node := node.(type) {
+			case *ast.FuncLit:
+				return false
 			case *ast.CallExpr:
 				found = found || generatorCall(info, node)
 			case *ast.Ident:
@@ -296,23 +356,34 @@ func generatedValue(
 	return found
 }
 
-// generatorCall reports a call that produces a new unique or random value.
+// generatorConstructors names the package-level functions that create a new
+// unique value, by a word in the last element of their package path, such
+// as github.com/google/uuid or github.com/matoous/go-nanoid/v2.
+var generatorConstructors = map[string][]string{
+	"uuid": {"New", "NewString", "NewRandom", "NewUUID", "NewV1", "NewV4", "NewV6", "NewV7"},
+	"ulid": {"Make", "New", "MustNew"},
+	"nanoid": {"New", "Generate", "Must", "MustGenerate"},
+}
+
+// generatorCall reports a call that produces a new unique or random value:
+// a UUID, ULID or nanoid constructor, a package-level function of
+// crypto/rand, math/rand or math/rand/v2, time.Now, or a function or method
+// named New or Generate followed by uuid, ulid, nanoid or random. Methods of
+// an existing identifier, such as uuid.UUID.String, do not generate.
 func generatorCall(info *types.Info, call *ast.CallExpr) bool {
-	var name string
-	switch callee := ast.Unparen(call.Fun).(type) {
-	case *ast.Ident:
-		name = callee.Name
-	case *ast.SelectorExpr:
-		name = callee.Sel.Name
-	}
-	lower := strings.ToLower(name)
-	for _, word := range []string{"uuid", "ulid", "nanoid", "random"} {
-		if strings.Contains(lower, word) {
-			return true
-		}
-	}
 	function := staticCalleeFunc(info, call)
 	if function == nil || function.Pkg() == nil {
+		return false
+	}
+	lower := strings.ToLower(function.Name())
+	if strings.HasPrefix(lower, "new") || strings.HasPrefix(lower, "generate") {
+		for _, word := range []string{"uuid", "ulid", "nanoid", "random"} {
+			if strings.Contains(lower, word) {
+				return true
+			}
+		}
+	}
+	if function.Signature().Recv() != nil {
 		return false
 	}
 	path := function.Pkg().Path()
@@ -322,5 +393,29 @@ func generatorCall(info *types.Info, call *ast.CallExpr) bool {
 	case "time":
 		return function.Name() == "Now"
 	}
-	return strings.Contains(path, "uuid") || strings.Contains(path, "ulid")
+	element := path[strings.LastIndex(path, "/") + 1:]
+	if majorVersion(element) {
+		// A major-version suffix such as gofrs/uuid/v5.
+		trimmed := path[:strings.LastIndex(path, "/")]
+		element = trimmed[strings.LastIndex(trimmed, "/") + 1:]
+	}
+	for library, names := range generatorConstructors {
+		if strings.Contains(element, library) && slices.Contains(names, function.Name()) {
+			return true
+		}
+	}
+	return false
+}
+
+// majorVersion reports a module major-version path element such as v2.
+func majorVersion(element string) bool {
+	if len(element) < 2 || element[0] != 'v' {
+		return false
+	}
+	for _, digit := range element[1:] {
+		if digit < '0' || digit > '9' {
+			return false
+		}
+	}
+	return true
 }

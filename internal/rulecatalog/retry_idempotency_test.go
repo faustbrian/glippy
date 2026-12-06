@@ -1,6 +1,10 @@
 package rulecatalog_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+)
 
 const idempotencyPreamble = `package sample
 
@@ -64,6 +68,18 @@ func patched(client *http.Client, endpoint string) error {
 	return nil
 }
 
+func clientPost(client *http.Client, endpoint string, values url.Values) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		if _, err := client.Post(endpoint, "text/plain", nil); err == nil {
+			return nil
+		}
+		if _, err := client.PostForm(endpoint, values); err == nil {
+			return nil
+		}
+	}
+	return nil
+}
+
 func form(endpoint string, values url.Values) error {
 	for attempt := 0; attempt < 3; attempt++ {
 		if _, err := http.PostForm(endpoint, values); err == nil {
@@ -73,7 +89,28 @@ func form(endpoint string, values url.Values) error {
 	return nil
 }
 `
-	result := runRetryLoopRule(t, "non-idempotent-retry", input)
+	result := runRetryLoopFiles(
+		t,
+		"non-idempotent-retry",
+		map[string]string{
+			"sample.go": input,
+			"sample_test.go": `package sample
+
+import (
+	"net/http"
+	"testing"
+)
+
+func TestPost(t *testing.T) {
+	for {
+		if _, err := http.Post("https://example.com", "text/plain", nil); err == nil {
+			return
+		}
+	}
+}
+`,
+		},
+	)
 	assertRuleRanges(
 		t,
 		input,
@@ -83,6 +120,7 @@ func form(endpoint string, values url.Values) error {
 		[]string{
 			"client.Do(request)",
 			"client.Do(request)",
+			`client.Post(endpoint, "text/plain", nil)`,
 			"http.PostForm(endpoint, values)",
 		},
 	)
@@ -220,12 +258,90 @@ func posted() error {
 	)
 }
 
+// uuidStub stands in for github.com/google/uuid.
+const uuidStub = `package uuid
+
+type UUID [16]byte
+
+func New() UUID { return UUID{} }
+
+func NewString() string { return "" }
+
+func MustParse(string) UUID { return UUID{} }
+
+func (UUID) String() string { return "" }
+`
+
+const perAttemptPreamble = `package sample
+
+import (
+	"crypto/rand"
+	"net/http"
+	"strconv"
+	"time"
+
+	"example.com/retry/ulid/v2"
+	"example.com/retry/uuid"
+	"example.com/retry/v"
+	"example.com/retry/valid"
+)
+
+type ids struct{}
+
+func (ids) NewUUID() string { return "id" }
+
+func (ids) GetUUID() string { return "id" }
+
+type keyStore struct{}
+
+func (keyStore) GetOrCreate(_ string, create func() string) string { return create() }
+
+var _ = []any{rand.Text, strconv.Itoa, time.Now, uuid.New, ulid.Make, v.New, valid.New}
+`
+
+func runPerAttempt(t *testing.T, input string, test string) analysis.PackageResult {
+	t.Helper()
+	return runRetryLoopFiles(
+		t,
+		"idempotency-key-per-attempt",
+		map[string]string{
+			"sample.go": input,
+			"sample_test.go": test,
+			"uuid/uuid.go": uuidStub,
+			"ulid/v2/ulid.go": "package ulid\n\ntype ULID [16]byte\n\nfunc Make() ULID { return ULID{} }\n\nfunc (ULID) String() string { return \"\" }\n",
+			"v/v.go": "package v\n\nfunc New() string { return \"\" }\n",
+			"valid/valid.go": "package valid\n\nfunc New() string { return \"\" }\n",
+		},
+	)
+}
+
+const perAttemptTestFile = `package sample
+
+import (
+	"net/http"
+	"testing"
+
+	"example.com/retry/uuid"
+)
+
+func TestKeys(t *testing.T) {
+	var client *http.Client
+	request, _ := http.NewRequest(http.MethodPost, "https://example.com", nil)
+	for {
+		request.Header.Set("Idempotency-Key", uuid.NewString())
+		if _, err := client.Do(request); err == nil {
+			return
+		}
+	}
+}
+`
+
 func TestIdempotencyKeyPerAttemptReportsKeysGeneratedInTheLoop(t *testing.T) {
 	t.Parallel()
 
-	input := idempotencyPreamble +
+	input := perAttemptPreamble +
 		`
-func direct(ctx context.Context, client *http.Client, request *http.Request, generator ids) error {
+func direct(client *http.Client, request *http.Request, generator ids) error {
 	for attempt := 0; attempt < 3; attempt++ {
 		request.Header.Set("Idempotency-Key", generator.NewUUID())
 		if _, err := client.Do(request); err == nil {
@@ -238,7 +354,7 @@ func direct(ctx context.Context, client *http.Client, request *http.Request, gen
 func throughLocal(client *http.Client, request *http.Request) error {
 	for attempt := 0; attempt < 3; attempt++ {
 		key := rand.Text()
-		request.Header.Add(keyHeader, key)
+		request.Header.Add("X-Idempotency-Key", key)
 		if _, err := client.Do(request); err == nil {
 			return nil
 		}
@@ -248,8 +364,35 @@ func throughLocal(client *http.Client, request *http.Request) error {
 
 func clocked(client *http.Client, request *http.Request) error {
 	for attempt := 0; attempt < 3; attempt++ {
-		stamp := time.Now().UnixNano()
-		request.Header["Idempotency-Key"] = []string{strconv.FormatInt(stamp, 10)}
+		{
+			stamp := time.Now().UnixNano()
+			request.Header["Idempotency-Key"] = []string{strconv.FormatInt(stamp, 10)}
+		}
+		if _, err := client.Do(request); err == nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+func literal(client *http.Client, request *http.Request) error {
+	for attempt := 0; attempt < 3; attempt++ {
+	labeled:
+		request.Header = http.Header{"Content-Type": {"text/plain"}, "Idempotency-Key": {uuid.NewString()}}
+		_ = attempt
+		if false {
+			goto labeled
+		}
+		if _, err := client.Do(request); err == nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+func versioned(client *http.Client, request *http.Request) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		request.Header.Set("Idempotency-Key", ulid.Make().String())
 		if _, err := client.Do(request); err == nil {
 			return nil
 		}
@@ -257,7 +400,7 @@ func clocked(client *http.Client, request *http.Request) error {
 	return nil
 }
 `
-	result := runRetryLoopRule(t, "idempotency-key-per-attempt", input)
+	result := runPerAttempt(t, input, perAttemptTestFile)
 	assertRuleRanges(
 		t,
 		input,
@@ -266,8 +409,10 @@ func clocked(client *http.Client, request *http.Request) error {
 		"idempotency-key-per-attempt",
 		[]string{
 			`request.Header.Set("Idempotency-Key", generator.NewUUID())`,
-			`request.Header.Add(keyHeader, key)`,
+			`request.Header.Add("X-Idempotency-Key", key)`,
 			`request.Header["Idempotency-Key"] = []string{strconv.FormatInt(stamp, 10)}`,
+			`"Idempotency-Key": {uuid.NewString()}`,
+			`request.Header.Set("Idempotency-Key", ulid.Make().String())`,
 		},
 	)
 	if result.Files[0].Diagnostics[0].Message !=
@@ -282,11 +427,39 @@ func clocked(client *http.Client, request *http.Request) error {
 func TestIdempotencyKeyPerAttemptAcceptsKeysCreatedOnce(t *testing.T) {
 	t.Parallel()
 
-	input := idempotencyPreamble +
+	input := perAttemptPreamble +
 		`
-func before(client *http.Client, request *http.Request, generator ids) error {
-	key := generator.NewUUID()
+func before(client *http.Client, request *http.Request) error {
+	key := uuid.New()
 	for attempt := 0; attempt < 3; attempt++ {
+		request.Header.Set("Idempotency-Key", key.String())
+		request.Header.Set("Idempotency-Key", uuid.MustParse("x").String())
+		if _, err := client.Do(request); err == nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+func firstAttempt(client *http.Client, request *http.Request) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt == 0 {
+			request.Header.Set("Idempotency-Key", uuid.NewString())
+		}
+		if _, err := client.Do(request); err == nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+func lazy(client *http.Client, request *http.Request, stored *string) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		key := *stored
+		if key == "" {
+			key = uuid.NewString()
+			*stored = key
+		}
 		request.Header.Set("Idempotency-Key", key)
 		if _, err := client.Do(request); err == nil {
 			return nil
@@ -295,9 +468,22 @@ func before(client *http.Client, request *http.Request, generator ids) error {
 	return nil
 }
 
-func otherHeader(client *http.Client, request *http.Request, generator ids) error {
+func getOrCreate(client *http.Client, request *http.Request, keys keyStore) error {
 	for attempt := 0; attempt < 3; attempt++ {
-		request.Header.Set("X-Request-Id", generator.NewUUID())
+		request.Header.Set("Idempotency-Key", keys.GetOrCreate("op", func() string { return uuid.NewString() }))
+		if _, err := client.Do(request); err == nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+func lookedUp(client *http.Client, request *http.Request, generator ids) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		request.Header.Set("Idempotency-Key", generator.GetUUID())
+		request.Header.Set("Idempotency", uuid.NewString())
+		request.Header.Set("X-Request-Id", uuid.NewString())
+		request.Header.Set("Idempotency-Key", valid.New()+v.New())
 		request.Header.Set(http.CanonicalHeaderKey("Idempotency-Key"), "fixed")
 		if _, err := client.Do(request); err == nil {
 			return nil
@@ -306,26 +492,17 @@ func otherHeader(client *http.Client, request *http.Request, generator ids) erro
 	return nil
 }
 
-func literal(client *http.Client, request *http.Request, generator ids) error {
+func goroutine(client *http.Client, request *http.Request, body []byte) error {
 	for attempt := 0; attempt < 3; attempt++ {
 		go func() {
-			request.Header.Set("Idempotency-Key", generator.NewUUID())
+			request.Header.Set("Idempotency-Key", uuid.NewString())
 		}()
-		values := url.Values{}
-		values.Set("idempotency", generator.NewUUID())
-		if _, err := client.Do(request); err == nil {
-			return nil
-		}
-	}
-	return nil
-}
-
-func derivedKey(client *http.Client, request *http.Request, body []byte) error {
-	for attempt := 0; attempt < 3; attempt++ {
 		var key string
 		key = "fixed"
 		request.Header.Set("Idempotency-Key", key)
 		request.Header.Set("Idempotency-Key", strconv.Itoa(len(body)))
+		request.Header = http.Header{"Idempotency-Key": {"fixed"}}
+		_ = http.Header{}
 		if _, err := client.Do(request); err == nil {
 			return nil
 		}
@@ -333,9 +510,9 @@ func derivedKey(client *http.Client, request *http.Request, body []byte) error {
 	return nil
 }
 
-func notRetry(client *http.Client, request *http.Request, generator ids) {
+func notRetry(client *http.Client, request *http.Request) {
 	for {
-		request.Header.Set("Idempotency-Key", generator.NewUUID())
+		request.Header.Set("Idempotency-Key", uuid.NewString())
 		_, _ = client.Do(request)
 	}
 }
@@ -344,6 +521,6 @@ func notRetry(client *http.Client, request *http.Request, generator ids) {
 		t,
 		"idempotency-key-per-attempt",
 		input,
-		runRetryLoopRule(t, "idempotency-key-per-attempt", input),
+		runPerAttempt(t, input, perAttemptTestFile),
 	)
 }
