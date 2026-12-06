@@ -1,0 +1,92 @@
+# Error String Format Rule Admission, 2026-12-06
+
+## Convention
+
+Go Code Review Comments asks for error strings that are not capitalized,
+unless they begin with a proper noun or an acronym, and that do not end
+with punctuation, because callers print them after other context:
+
+```go
+return errors.New("Connection refused.")
+```
+
+`log.Printf("dial %s: %v", host, err)` then prints a capital letter and a
+period in the middle of a line. Staticcheck reports this as ST1005 and
+enables it by default. This record is part of DEVELOP-6525: the earlier
+parity work left ST1005 out of scope as noise, which the preset policy does
+not allow, and mono lost the check when mono#701 removed Staticcheck.
+
+## Existing Coverage
+
+No Glippy rule checks the text of error messages. `go vet` does not either.
+
+## Contract
+
+The rule reports a direct call to `errors.New` or `fmt.Errorf` whose first
+argument is a constant string, outside test files, when:
+
+- the message ends with `.`, `:`, `!` or a newline, reported as "error
+  strings should not end with punctuation or newlines"; or
+- the message has more than one word and its first word starts with an
+  upper-case letter, reported as "error strings should not be capitalized".
+  The word is accepted when it has another upper-case letter or a digit
+  after the first character (an initialism such as `URL` or a name such as
+  `P384`), when it contains `(` (a call such as `Foo() failed`), or when,
+  with trailing punctuation removed, it names a type, a function, or a
+  method of a named type declared in the package.
+
+A message with both problems gets both reports. Constant folding follows
+the type checker, so a named constant or a concatenation of literals is
+checked. This is Staticcheck v0.8.2's `stylecheck/st1005` logic.
+
+## Near Misses
+
+Staticcheck's `CheckErrorStrings` fixture is reproduced: initialisms,
+`SomeFunc is okay`, `T must not be nil` for a declared type, calls such as
+`Foo(bar) failed`, `P384 is a nice curve`, and `Write: this is broken`,
+`Read failed` for a declared function and method. Added for this rule: a
+single capitalized word, an empty message, a message ending in a tab, a
+message built at run time, a call through a function value, a
+`fmt.Sprintf` call, and a capitalized message in a test file.
+
+## Parity With Staticcheck
+
+On the fixture and on extra probes (a package-level initializer, a named
+constant, a concatenation, `fmt.Errorf` with `%w`, a function literal, a
+parenthesized `(errors.New)(...)`, a non-ASCII capital such as `Éclair`, a
+newline, `!` and `:` endings), Staticcheck v0.8.2 and the rule report the
+same calls. Glippy skips generated files and Staticcheck does not; the
+parity table records that difference.
+
+## False-Positive Boundary
+
+A message that starts with a proper noun, such as a product name, is
+correct and is reported, as in Staticcheck. That is why the rule is opt-in.
+
+## Preset
+
+`restriction`. The convention is widely followed, but a proper noun at the
+start of a message is legitimate and needs a suppression, so the rule
+cannot meet the bar for `style` in curated profiles. Projects migrating
+from Staticcheck, where ST1005 is on by default, enable it explicitly.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+Types tier on call expressions, for constant values and the callee. It
+skips generated files, test files and packages with type errors, supports
+Go 1.25 and later, and honours ordinary suppressions and
+`//lint:ignore ST1005`.
+
+## Fix
+
+None. Lower-casing a word can change a proper noun or an identifier, and
+the right wording is the author's choice.
+
+## Frequency And Dogfood
+
+FREQUENCY
+
+## Compatibility
+
+A new rule in the opt-in `restriction` preset. It changes no profile, so it
+ships in a minor release.
