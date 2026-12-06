@@ -567,7 +567,10 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA9004 | `partially-typed-const-group` | suspicious | admitted, see [record](research/partially-typed-const-group-rule-admission-2026-12-04.md) |
 | SA4008 | `loop-condition-unchanged` | suspicious | admitted, see [record](research/loop-condition-unchanged-rule-admission-2026-12-04.md) |
 | SA4032 | `impossible-platform-comparison` | suspicious | admitted, see [record](research/impossible-platform-comparison-rule-admission-2026-12-04.md) |
-| SA4024, SA4028 | `tautological-comparison` | suspicious | covered, see [record](research/tautological-comparison-rule-admission-2026-12-04.md) |
+| SA4024 | `tautological-comparison` | suspicious | covered, see [record](research/tautological-comparison-rule-admission-2026-12-04.md) |
+| SA4028 | `modulo-by-one` | suspicious | admitted, see [record](research/modulo-by-one-rule-admission-2026-12-06.md) |
+| SA1027 | `misaligned-atomic-field` | correctness | admitted, see [record](research/misaligned-atomic-field-rule-admission-2026-12-06.md) |
+| S1010 | `redundant-slice-length` | style | admitted, see [record](research/redundant-slice-length-rule-admission-2026-12-06.md) |
 | SA4009, SA4017 | overwritten argument, discarded pure result | correctness | waits for purity facts |
 | ST1008 | `error-not-last-result` | style | admitted, see [record](research/error-not-last-result-rule-admission-2026-12-04.md) |
 | ST1011 | `duration-unit-suffix` | style | admitted, see [record](research/duration-unit-suffix-rule-admission-2026-12-04.md) |
@@ -578,6 +581,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA3000 | none | not applicable | Go 1.15 made `os.Exit` in `TestMain` unnecessary, see [record](research/staticcheck-st1023-sa3000-coverage-2026-12-05.md) |
 | ST1015 | `default-case-position` | style | admitted, see [record](research/default-case-position-rule-admission-2026-12-05.md) |
 | ST1017 | `yoda-condition` | style | admitted, see [record](research/yoda-condition-rule-admission-2026-12-05.md) |
+| ST1005 | `error-string-format` | restriction | admitted, see [record](research/error-string-format-rule-admission-2026-12-06.md) |
+| ST1006 | `generic-receiver-name` | restriction | admitted, see [record](research/generic-receiver-name-rule-admission-2026-12-06.md) |
+| ST1012 | `error-variable-prefix` | restriction | admitted, see [record](research/error-variable-prefix-rule-admission-2026-12-06.md) |
 | SA5012 | `odd-pair-argument` | restriction | admitted, see [record](research/odd-pair-argument-rule-admission-2026-12-05.md) |
 | SA9005 | `marshal-without-exported-fields` | suspicious | admitted, see [record](research/marshal-without-exported-fields-rule-admission-2026-12-05.md) |
 | SA1015 | none | not applicable | Go 1.23 collects unstopped tickers, see [record](research/staticcheck-sa1015-time-tick-2026-12-05.md) |
@@ -593,6 +599,10 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA4026 | `constant-negative-zero` | suspicious | admitted, see [record](research/constant-negative-zero-rule-admission-2026-12-05.md) |
 | SA4019 | `duplicate-build-constraint` | suspicious | admitted, see [record](research/duplicate-build-constraint-rule-admission-2026-12-05.md) |
 | SA9009 | `invalid-directive`, key `ineffectual-directive` | correctness | covered, see [record](research/ineffectual-directive-admission-2026-12-05.md) |
+| ST1000 | `package-comment` | restriction | admitted, see [record](research/package-comment-rule-admission-2026-12-06.md) |
+| ST1019 | `duplicate-import` | restriction | admitted, see [record](research/duplicate-import-rule-admission-2026-12-06.md) |
+| ST1001 | `dot-import` | restriction | admitted, see [record](research/dot-import-rule-admission-2026-12-06.md) |
+| ST1003 | `identifier-naming` | restriction | admitted, see [record](research/identifier-naming-rule-admission-2026-12-06.md) |
 
 ## Scaling And Stability Queue
 
@@ -624,7 +634,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6611 | `leaked-guarded-state` | restriction | admitted, see [record](research/leaked-guarded-state-rule-admission-2026-12-05.md) |
 | DEVELOP-6611 | `lock-order-inversion` | suspicious | admitted, see [record](research/lock-order-inversion-rule-admission-2026-12-05.md) |
 | DEVELOP-6628 | `http-response-status-not-checked` | suspicious | admitted, see [record](research/http-response-status-not-checked-rule-admission-2026-12-05.md) |
-| DEVELOP-6628 | `http-response-body-not-drained` | none | rejected, see [record](research/http-response-body-not-drained-rule-admission-2026-12-05.md) |
+| DEVELOP-6628 | `http-response-body-not-drained` | restriction | admitted for go before 1.27, see [record](research/http-response-body-not-drained-rule-admission-2026-12-06.md) |
 | DEVELOP-6614 | `parse-without-location` | restriction | admitted, see [record](research/parse-without-location-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `date-format-in-server-zone` | restriction | admitted, see [record](research/date-format-in-server-zone-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `add-date-month-overflow` | restriction | admitted, see [record](research/add-date-month-overflow-rule-admission-2026-12-05.md) |
@@ -746,6 +756,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6625 | `parallel-test-assigns-package-variable` | restriction | admitted, see [record](research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
 | DEVELOP-6627 | `embed-drops-dotfiles` | restriction | admitted, see [record](research/embed-drops-dotfiles-rule-admission-2026-12-06.md) |
 | DEVELOP-6627 | `local-module-replace` | restriction | admitted, see [record](research/local-module-replace-rule-admission-2026-12-06.md) |
+| DEVELOP-6710 | `fresh-error-comparison` | correctness | admitted, see [record](research/fresh-error-comparison-rule-admission-2026-12-06.md) |
+| DEVELOP-6710 | `month-as-minutes-layout` | suspicious | admitted, see [record](research/month-as-minutes-layout-rule-admission-2026-12-06.md) |
 
 ## Admission Evidence
 

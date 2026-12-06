@@ -12,6 +12,8 @@ approximate-math-constant	default=warn	presets=style	tier=syntax	fixes=none
 architecture/forbidden-type-in-package	default=warn	presets=policy	tier=types	fixes=none
 architecture/import-boundary	default=warn	presets=policy	tier=types	fixes=none
 architecture/module-dependency-deny	default=warn	presets=policy	tier=types	fixes=none
+architecture/module-require	default=warn	presets=policy	tier=types	fixes=none
+architecture/module-require-deny	default=warn	presets=policy	tier=types	fixes=none
 architecture/package-layout	default=warn	presets=policy	tier=types	fixes=none
 atomic-update-assignment	default=warn	presets=correctness	tier=types	fixes=none
 bad-bit-mask	default=warn	presets=correctness	tier=types	fixes=none
@@ -71,11 +73,13 @@ discarded-error	default=warn	presets=suspicious	tier=types	fixes=none
 discarded-pure-result	default=warn	presets=suspicious	tier=control-flow	fixes=none
 distinct-on-without-order-by	default=warn	presets=suspicious	tier=types	fixes=none
 domain/typed-identifier	default=warn	presets=policy	tier=types	fixes=none
+dot-import	default=warn	presets=restriction	tier=syntax	fixes=none
 double-negation	default=warn	presets=suspicious	tier=syntax	fixes=suggestion
 dropped-context-cancellation	default=warn	presets=restriction	tier=types	fixes=none
 duplicate-build-constraint	default=warn	presets=suspicious	tier=syntax	fixes=none
 duplicate-condition	default=warn	presets=correctness	tier=syntax	fixes=none
 duplicate-cutset-character	default=warn	presets=suspicious	tier=types	fixes=none
+duplicate-import	default=warn	presets=restriction	tier=syntax	fixes=none
 duplicated-sentinel-error	default=warn	presets=pedantic	tier=types	fixes=none
 duration-times-duration	default=warn	presets=suspicious	tier=types	fixes=none
 duration-unit-suffix	default=warn	presets=style	tier=types	fixes=none
@@ -91,7 +95,9 @@ errgroup-parent-context	default=warn	presets=suspicious	tier=types	fixes=none
 errgroup-without-limit	default=warn	presets=restriction	tier=types	fixes=none
 error-message-match	default=warn	presets=pedantic	tier=types	fixes=none
 error-not-last-result	default=warn	presets=style	tier=types	fixes=none
+error-string-format	default=warn	presets=restriction	tier=types	fixes=none
 error-type-assertion	default=warn	presets=restriction	tier=types	fixes=none
+error-variable-prefix	default=warn	presets=restriction	tier=types	fixes=none
 errors-as-target	default=warn	presets=correctness	tier=types	fixes=none
 errors-is-arguments	default=warn	presets=suspicious	tier=types	fixes=none
 errors-new-sprintf	default=warn	presets=style	tier=types	fixes=safe
@@ -112,6 +118,8 @@ fixed-aead-nonce	default=warn	presets=suspicious	tier=types	fixes=none
 fixed-aead-nonce-local	default=warn	presets=restriction	tier=types	fixes=none
 for-true-loop	default=warn	presets=style	tier=types	fixes=safe
 forwarded-for-trusted	default=warn	presets=restriction	tier=types	fixes=none
+fresh-error-comparison	default=warn	presets=correctness	tier=types	fixes=none
+generic-receiver-name	default=warn	presets=restriction	tier=types	fixes=safe
 goroutine-test-termination	default=warn	presets=suspicious	tier=ssa	fixes=none
 goroutine-without-recover	default=warn	presets=restriction	tier=types	fixes=none
 grow-only-package-state	default=warn	presets=restriction	tier=types	fixes=none
@@ -120,6 +128,7 @@ http-canonical-header-key	default=warn	presets=suspicious	tier=types	fixes=none
 http-error-without-return	default=warn	presets=suspicious	tier=types	fixes=none
 http-response-before-error	default=warn	presets=correctness	tier=types	fixes=none
 http-response-body-not-closed	default=warn	presets=suspicious	tier=control-flow	fixes=none
+http-response-body-not-drained	default=warn	presets=restriction	tier=control-flow	fixes=none
 http-response-body-used-after-close	default=warn	presets=suspicious	tier=control-flow	fixes=none
 http-response-status-not-checked	default=warn	presets=suspicious	tier=control-flow	fixes=none
 http-server-timeout	default=warn	presets=suspicious	tier=types	fixes=none
@@ -129,6 +138,7 @@ http/no-default-client	default=warn	presets=policy	tier=types	fixes=none
 idempotency-key-per-attempt	default=warn	presets=suspicious	tier=types	fixes=none
 identical-branches	default=warn	presets=suspicious,pedantic	tier=syntax	fixes=none
 identical-operands	default=warn	presets=suspicious	tier=types	fixes=none
+identifier-naming	default=warn	presets=restriction	tier=syntax	fixes=none
 if-as-logical-operator	default=warn	presets=pedantic	tier=types	fixes=none
 if-return-condition	default=warn	presets=style	tier=types	fixes=safe
 ignored-append-result	default=warn	presets=suspicious	tier=types	fixes=none
@@ -205,6 +215,7 @@ marshal-without-exported-fields	default=warn	presets=suspicious	tier=types	fixes
 math-rand-token	default=warn	presets=suspicious	tier=types	fixes=none
 math-rand-use	default=warn	presets=restriction	tier=types	fixes=none
 messaging/outbox-only	default=warn	presets=policy	tier=types	fixes=none
+misaligned-atomic-field	default=warn	presets=correctness	tier=types	fixes=none
 mismatched-bit-width	default=warn	presets=suspicious	tier=types	fixes=none
 missing-enum-map-key	default=warn	presets=restriction	tier=types	fixes=none
 missing-enum-switch-case	default=warn	presets=restriction	tier=types	fixes=none
@@ -214,7 +225,9 @@ missing-tzdata	default=warn	presets=restriction	tier=types	fixes=none
 mixed-atomic-access	default=warn	presets=suspicious	tier=types	fixes=none
 mixed-receiver-type	default=warn	presets=pedantic	tier=types	fixes=none
 modernize	default=warn	presets=migration	tier=types	fixes=suggestion
+modulo-by-one	default=warn	presets=suspicious	tier=types	fixes=none
 money/no-float-amount	default=warn	presets=policy	tier=types	fixes=none
+month-as-minutes-layout	default=warn	presets=suspicious	tier=types	fixes=none
 must-use-result	default=warn	presets=correctness	tier=control-flow	fixes=none
 mutex-as-queue	default=warn	presets=nursery	tier=types	fixes=none
 naked-return-in-long-function	default=warn	presets=style	tier=syntax	fixes=none
@@ -247,6 +260,7 @@ overlapping-encoder-slices	default=warn	presets=correctness	tier=ssa	fixes=none
 oversized-shift	default=warn	presets=correctness	tier=types	fixes=none
 overwritten-error	default=warn	presets=suspicious	tier=ssa	fixes=none
 overwritten-parameter	default=warn	presets=suspicious	tier=ssa	fixes=none
+package-comment	default=warn	presets=restriction	tier=types	fixes=none
 paging-order-without-tiebreaker	default=warn	presets=restriction	tier=types	fixes=none
 panicking-sync-once	default=warn	presets=restriction	tier=types	fixes=none
 parallel-test-assigns-package-variable	default=warn	presets=restriction	tier=types	fixes=none
@@ -287,6 +301,7 @@ redundant-make-argument	default=warn	presets=style	tier=types	fixes=safe
 redundant-map-access-guard	default=warn	presets=style	tier=types	fixes=safe
 redundant-nil-check	default=warn	presets=pedantic	tier=types	fixes=safe
 redundant-range-guard	default=warn	presets=style	tier=types	fixes=safe
+redundant-slice-length	default=warn	presets=style	tier=types	fixes=safe
 redundant-type-assertion	default=warn	presets=style	tier=types	fixes=none
 redundant-type-declaration	default=warn	presets=pedantic	tier=types	fixes=safe
 regexp-compile-in-loop	default=warn	presets=performance	tier=types	fixes=none

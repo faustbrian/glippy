@@ -234,6 +234,7 @@ need their own waivers.
 | SA1024 | [`duplicate-cutset-character`](lint-rules.md#duplicate-cutset-character), [`exact-suffix-as-cutset`](lint-rules.md#exact-suffix-as-cutset) |
 | SA1025 | [`timer-reset-result`](lint-rules.md#timer-reset-result) |
 | SA1026 | [`unsupported-marshal`](lint-rules.md#unsupported-marshal) |
+| SA1027 | [`misaligned-atomic-field`](lint-rules.md#misaligned-atomic-field) |
 | SA1028 | [`non-slice-sort`](lint-rules.md#non-slice-sort) |
 | SA1029 | [`context-key`](lint-rules.md#context-key) |
 | SA1030 | [`invalid-strconv-argument`](lint-rules.md#invalid-strconv-argument) |
@@ -270,7 +271,7 @@ need their own waivers.
 | SA4025 | [`literal-division-truncates-to-zero`](lint-rules.md#literal-division-truncates-to-zero), [`integer-division-before-conversion`](lint-rules.md#integer-division-before-conversion) |
 | SA4026 | [`constant-negative-zero`](lint-rules.md#constant-negative-zero) |
 | SA4027 | [`ineffective-url-query-mutation`](lint-rules.md#ineffective-url-query-mutation) |
-| SA4028 | [`tautological-comparison`](lint-rules.md#tautological-comparison) |
+| SA4028 | [`modulo-by-one`](lint-rules.md#modulo-by-one) |
 | SA4029 | [`ineffective-sort-conversion`](lint-rules.md#ineffective-sort-conversion) |
 | SA4030 | [`invalid-random-bound`](lint-rules.md#invalid-random-bound) |
 | SA4031 | [`nilness`](lint-rules.md#nilness), [`nil-function-comparison`](lint-rules.md#nil-function-comparison) |
@@ -312,6 +313,7 @@ need their own waivers.
 | S1007 | [`escaped-regexp-literal`](lint-rules.md#escaped-regexp-literal) |
 | S1008 | [`if-return-condition`](lint-rules.md#if-return-condition) |
 | S1009 | [`redundant-nil-check`](lint-rules.md#redundant-nil-check) |
+| S1010 | [`redundant-slice-length`](lint-rules.md#redundant-slice-length) |
 | S1011 | [`manual-append-loop`](lint-rules.md#manual-append-loop) |
 | S1012 | [`time-since`](lint-rules.md#time-since) |
 | S1016 | [`struct-literal-conversion`](lint-rules.md#struct-literal-conversion) |
@@ -336,13 +338,20 @@ need their own waivers.
 | S1038 | [`print-of-sprintf`](lint-rules.md#print-of-sprintf) |
 | S1039 | [`unnecessary-format`](lint-rules.md#unnecessary-format) |
 | S1040 | [`redundant-type-assertion`](lint-rules.md#redundant-type-assertion) |
+| ST1005 | [`error-string-format`](lint-rules.md#error-string-format) |
+| ST1006 | [`generic-receiver-name`](lint-rules.md#generic-receiver-name) |
+| ST1000 | [`package-comment`](lint-rules.md#package-comment) |
+| ST1001 | [`dot-import`](lint-rules.md#dot-import) |
+| ST1003 | [`identifier-naming`](lint-rules.md#identifier-naming) |
 | ST1008 | [`error-not-last-result`](lint-rules.md#error-not-last-result) |
 | ST1011 | [`duration-unit-suffix`](lint-rules.md#duration-unit-suffix) |
+| ST1012 | [`error-variable-prefix`](lint-rules.md#error-variable-prefix) |
 | ST1013 | [`http-status-literal`](lint-rules.md#http-status-literal) |
 | ST1015 | [`default-case-position`](lint-rules.md#default-case-position) |
 | ST1016 | [`inconsistent-receiver-name`](lint-rules.md#inconsistent-receiver-name) |
 | ST1017 | [`yoda-condition`](lint-rules.md#yoda-condition) |
 | ST1018 | [`invisible-character-literal`](lint-rules.md#invisible-character-literal) |
+| ST1019 | [`duplicate-import`](lint-rules.md#duplicate-import) |
 | ST1020 | [`exported-api-documentation`](lint-rules.md#exported-api-documentation) |
 | ST1021 | [`exported-api-documentation`](lint-rules.md#exported-api-documentation) |
 | ST1022 | [`exported-api-documentation`](lint-rules.md#exported-api-documentation) |

@@ -66,9 +66,12 @@ every profile that includes this rule includes both.
   as `go s.run()` where `run` starts its own goroutine, can be reported by
   both rules, because the vet analyzer also reads nested goroutines of the
   function it follows.
-- Goroutines started in the body of a range-over-func loop are not checked.
-  The loop body becomes a synthetic SSA function, and Glippy's SSA dispatch
-  visits only function declarations and literals. Staticcheck reports them.
+- Goroutines started in the body of a range-over-func loop were not
+  checked until 2026-12-06. Since DEVELOP-6552 the SSA dispatch also runs
+  rules on the loop's synthetic yield function, so they are reported, as
+  Staticcheck reports them, and a range-over-func loop inside a test
+  function is left to testing-goroutine-call like any other goroutine
+  there.
 - Functions of other packages are not followed. Staticcheck has no bodies
   for them either, and following them would make results depend on which
   packages share a run.

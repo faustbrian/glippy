@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"go/types"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -29,6 +30,7 @@ func (ineffectiveAssignmentRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only assignments to direct identifiers are considered; fields, indexes, dereferences, range variables, standalone var declarations, and incoming parameter values are excluded.",
 			"Constant SSA values are excluded because the compiler and SSA builder can merge them independently of the source assignment.",
+			"A variable read through a len, cap or unsafe call that the compiler folds to a constant is skipped in every assignment in the function, because SSA cannot tell which assignment that read observes; a later dead assignment of the same variable is not reported.",
 			"Address-taken values may be represented through memory and are conservatively excluded when SSA cannot identify the assigned value precisely.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -52,9 +54,11 @@ func (ineffectiveAssignmentRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 	expressionValueSets := ineffectiveAssignmentExpressionValues(ctx.Function())
 	explicitUses := overwrittenErrorExplicitUses(ctx, expressionValues)
 	switchUses := overwrittenErrorSwitchUses(ctx, expressionValues)
+	constantSized := constantSizedObjects(ctx.Info(), ctx.Syntax())
 	findings := make([]Finding, 0)
 	var runErr error
 	inspectOwnedFunction(
+		ctx.Function(),
 		ctx.Syntax(),
 		func(node ast.Node) {
 			if runErr != nil {
@@ -69,6 +73,7 @@ func (ineffectiveAssignmentRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 					expressionValueSets,
 					explicitUses,
 					switchUses,
+					constantSized,
 					node,
 				)
 				findings = append(findings, assigned...)
@@ -99,13 +104,17 @@ func ineffectiveAssignmentFindings(
 	expressionValueSets map[ast.Expr][]ssa.Value,
 	explicitUses map[ssa.Value]struct{},
 	switchUses map[ssa.Value]struct{},
+	constantSized map[types.Object]bool,
 	assignment *ast.AssignStmt,
 ) ([]Finding, error) {
 	values := ineffectiveAssignedValues(expressionValues, assignment)
 	findings := make([]Finding, 0)
 	for index, destination := range assignment.Lhs {
 		identifier, ok := destination.(*ast.Ident)
-		if !ok || identifier.Name == "_" || index >= len(values) {
+		if !ok ||
+			identifier.Name == "_" ||
+			index >= len(values) ||
+			constantSized[ctx.Info().ObjectOf(identifier)] {
 			continue
 		}
 		value := values[index]
@@ -231,4 +240,44 @@ func ineffectiveAssignmentFinding(ctx *SSAContext, identifier *ast.Ident) (Findi
 		Range: range_,
 		Help: "use the assigned value or remove the ineffective destination while preserving right-hand-side effects",
 	}, nil
+}
+
+// constantSizedObjects returns the variables that body reads only through
+// a len, cap or unsafe call the compiler evaluates as a constant, such as
+// len(digest) for an array. SSA never loads such a variable, yet the
+// source reads it, so its assignment cannot be removed.
+func constantSizedObjects(info *types.Info, body ast.Node) map[types.Object]bool {
+	objects := make(map[types.Object]bool)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if call, ok := node.(*ast.CallExpr); ok {
+				if argument := constantSizeArgument(info, call); argument != nil {
+					objects[info.ObjectOf(argument)] = true
+				}
+			}
+			return true
+		},
+	)
+	return objects
+}
+
+// constantSizeArgument returns the variable passed to a one-argument
+// builtin call that the compiler evaluates as a constant, or nil.
+func constantSizeArgument(info *types.Info, call *ast.CallExpr) *ast.Ident {
+	if len(call.Args) != 1 || info.Types[call].Value == nil {
+		return nil
+	}
+	var callee *ast.Ident
+	switch function := ast.Unparen(call.Fun).(type) {
+	case *ast.Ident:
+		callee = function
+	case *ast.SelectorExpr:
+		callee = function.Sel
+	}
+	if _, builtin := info.Uses[callee].(*types.Builtin); !builtin {
+		return nil
+	}
+	argument, _ := ast.Unparen(call.Args[0]).(*ast.Ident)
+	return argument
 }

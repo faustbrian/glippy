@@ -527,6 +527,7 @@ func (w *levelWalker) window(open int) *Window {
 			frame = min(frame, position)
 		}
 	}
+	window.Framed = frame < closing
 	order := s.find(inner, depth, "ORDER", "BY")
 	if order >= 0 {
 		window.OrderBy = s.split(Range{Start: order + 2, End: frame}, depth)
