@@ -274,6 +274,7 @@ rule exec-pipe-run: warn (profile strict)
 rule exit-after-defer: warn (profile strict)
 rule failed-type-assertion-value: warn (profile strict)
 rule finalizer-captures-object: warn (profile strict)
+rule fixed-aead-nonce: warn (profile strict)
 rule for-true-loop: warn (profile strict)
 rule goroutine-test-termination: warn (profile strict)
 rule http-canonical-header-key: warn (profile strict)
@@ -285,6 +286,7 @@ rule http-response-status-not-checked: warn (profile strict)
 rule http-server-timeout: warn (profile strict)
 rule http-status-literal: warn (profile strict)
   option allowed-codes=["200", "400", "404", "500"]
+rule idempotency-key-per-attempt: warn (profile strict)
 rule identical-branches: warn (profile strict)
 rule identical-operands: warn (profile strict)
 rule if-return-condition: warn (profile strict)
@@ -429,6 +431,7 @@ rule time-duration-unit: warn (profile strict)
 rule time-layout: warn (profile strict)
 rule timer-channel-len: warn (profile strict)
 rule timer-reset-result: warn (profile strict)
+rule timing-unsafe-mac-compare: warn (profile strict)
 rule tls-insecure-skip-verify: warn (profile strict)
 rule too-many-lines: warn (profile strict)
   option maximum=100
@@ -470,8 +473,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/244
-type errors: enabled rules eligible=5/244
+generated files: readable; writes refused; enabled rules eligible=5/247
+type errors: enabled rules eligible=5/247
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -561,6 +564,7 @@ rule exec-pipe-run: warn (profile pedantic)
 rule exit-after-defer: warn (profile pedantic)
 rule failed-type-assertion-value: warn (profile pedantic)
 rule finalizer-captures-object: warn (profile pedantic)
+rule fixed-aead-nonce: warn (profile pedantic)
 rule for-true-loop: warn (profile pedantic)
 rule goroutine-test-termination: warn (profile pedantic)
 rule http-canonical-header-key: warn (profile pedantic)
@@ -572,6 +576,7 @@ rule http-response-status-not-checked: warn (profile pedantic)
 rule http-server-timeout: warn (profile pedantic)
 rule http-status-literal: warn (profile pedantic)
   option allowed-codes=["200", "400", "404", "500"]
+rule idempotency-key-per-attempt: warn (profile pedantic)
 rule identical-branches: warn (profile pedantic)
 rule identical-operands: warn (profile pedantic)
 rule if-as-logical-operator: warn (profile pedantic)
@@ -734,6 +739,7 @@ rule time-since: warn (profile pedantic)
 rule time-until: warn (profile pedantic)
 rule timer-channel-len: warn (profile pedantic)
 rule timer-reset-result: warn (profile pedantic)
+rule timing-unsafe-mac-compare: warn (profile pedantic)
 rule tls-insecure-skip-verify: warn (profile pedantic)
 rule too-many-lines: warn (profile pedantic)
   option maximum=100
@@ -778,8 +784,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/272
-type errors: enabled rules eligible=5/272
+generated files: readable; writes refused; enabled rules eligible=5/275
+type errors: enabled rules eligible=5/275
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
