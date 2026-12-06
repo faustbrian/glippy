@@ -598,6 +598,10 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
+| DEVELOP-6622 | `check-then-insert-race` | restriction | admitted, see [record](research/check-then-insert-race-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `byte-rune-index-mix` | suspicious | admitted, see [record](research/byte-rune-index-mix-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `unchecked-last-index` | restriction | admitted, see [record](research/unchecked-last-index-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `short-result-last-index` | suspicious | admitted, see [record](research/short-result-last-index-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `duration-times-duration` | suspicious | admitted, see [record](research/duration-times-duration-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `unix-time-unit-mismatch` | suspicious | admitted, see [record](research/unix-time-unit-mismatch-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `missing-tzdata` | restriction | admitted, see [record](research/missing-tzdata-rule-admission-2026-12-05.md) |
@@ -675,7 +679,13 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6606 | `unwrapped-error-cause` | restriction | admitted, see [record](research/unwrapped-error-cause-rule-admission-2026-12-05.md) |
 | DEVELOP-6606 | `dropped-context-cancellation` | restriction | admitted, see [record](research/dropped-context-cancellation-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](research/sentinel-error-comparison-rule-admission-2026-12-05.md) |
+| DEVELOP-6624 | `unconditional-message-ack` | restriction | admitted, see [record](research/unconditional-message-ack-rule-admission-2026-12-06.md) |
+| DEVELOP-6624 | `ack-before-effects` | restriction | admitted, see [record](research/ack-before-effects-rule-admission-2026-12-06.md) |
+| DEVELOP-6624 | `unbounded-message-requeue` | none | rejected, see [record](research/unbounded-message-requeue-rule-admission-2026-12-06.md) |
+| DEVELOP-6624 | `resilience/idempotent-consumer` | policy | admitted, see [record](research/idempotent-consumer-rule-admission-2026-12-06.md) |
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `pgx-batch-not-closed` | correctness | admitted, see [record](research/pgx-batch-not-closed-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `pgx-batch-result-count` | correctness | admitted, see [record](research/pgx-batch-result-count-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
 

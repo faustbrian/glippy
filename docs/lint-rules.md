@@ -10,6 +10,7 @@ the documented compatibility policy.
 ## Rules
 
 - [abandoned-unbuffered-send](#abandoned-unbuffered-send)
+- [ack-before-effects](#ack-before-effects)
 - [add-date-month-overflow](#add-date-month-overflow)
 - [almost-swapped](#almost-swapped)
 - [always-true-filter](#always-true-filter)
@@ -30,8 +31,10 @@ the documented compatibility policy.
 - [blank-import-in-library](#blank-import-in-library)
 - [buffer-string-conversion](#buffer-string-conversion)
 - [busy-select-loop](#busy-select-loop)
+- [byte-rune-index-mix](#byte-rune-index-mix)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [channel-used-after-close](#channel-used-after-close)
+- [check-then-insert-race](#check-then-insert-race)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
 - [constant-negative-zero](#constant-negative-zero)
@@ -232,6 +235,8 @@ the documented compatibility policy.
 - [path-traversal-flow](#path-traversal-flow)
 - [permissive-file-mode](#permissive-file-mode)
 - [pgtype-null-unchecked](#pgtype-null-unchecked)
+- [pgx-batch-not-closed](#pgx-batch-not-closed)
+- [pgx-batch-result-count](#pgx-batch-result-count)
 - [pgx-conn-not-released](#pgx-conn-not-released)
 - [pgx-listen-on-pool](#pgx-listen-on-pool)
 - [pgx-rows-not-closed](#pgx-rows-not-closed)
@@ -262,6 +267,7 @@ the documented compatibility policy.
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [request-context-in-goroutine](#request-context-in-goroutine)
 - [request-template-conversion](#request-template-conversion)
+- [resilience/idempotent-consumer](#resilienceidempotent-consumer)
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
@@ -275,6 +281,7 @@ the documented compatibility policy.
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
 - [shared-append-base](#shared-append-base)
+- [short-result-last-index](#short-result-last-index)
 - [shutdown-with-done-context](#shutdown-with-done-context)
 - [single-case-select](#single-case-select)
 - [single-iteration-loop](#single-iteration-loop)
@@ -324,10 +331,12 @@ the documented compatibility policy.
 - [uncancellable-loop](#uncancellable-loop)
 - [uncatchable-signal](#uncatchable-signal)
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
+- [unchecked-last-index](#unchecked-last-index)
 - [unchecked-rows-error](#unchecked-rows-error)
 - [unchecked-scanner-error](#unchecked-scanner-error)
 - [unchecked-split-index](#unchecked-split-index)
 - [unchecked-writer-error](#unchecked-writer-error)
+- [unconditional-message-ack](#unconditional-message-ack)
 - [undocumented-must-call](#undocumented-must-call)
 - [unescaped-url-segment](#unescaped-url-segment)
 - [unix-time-unit-mismatch](#unix-time-unit-mismatch)
@@ -434,6 +443,75 @@ case value := <-result:
 case <-ctx.Done():
 	return 0, ctx.Err()
 }
+```
+
+## ack-before-effects
+
+detects go-queue deliveries acknowledged before a later call that can fail
+
+An acknowledged delivery is gone from the queue. When a consumer acknowledges a go-queue delivery
+and only then commits a transaction, writes a row or calls another service, a failure or a crash
+between the two loses the work: the broker will not redeliver it. Acknowledge last, after every
+effect the delivery stands for has succeeded.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the Ack methods declared in go-queue's core and job packages count, as in
+  unconditional-message-ack.
+- The Ack may be made by a statement of the block itself, as an expression statement, an assigned or
+  returned value, or an if statement's init or condition, or in a nested statement list whose path
+  continues after the statement, as in if ok { _ = message.Ack() }. A nested list that ends in a
+  return, a branch statement or a call to panic, such as an early return, leaves first, so its Ack
+  is not followed by the outer block's later calls. The later call must be in a statement after the
+  acknowledging one in the same block; calls after the end of an enclosing block, in other
+  functions, or in function literals are not followed.
+- A later call counts when its last result is an error, except errors.New, errors.Join, fmt.Errorf
+  and further settlement calls. Whether the call has an effect the delivery stands for is not
+  checked, so a fallible call that only reads or logs is reported too; that is why the rule is
+  opt-in.
+- Calls in the acknowledging statement itself, such as the error branch of if err := message.Ack();
+  err != nil, are not later calls.
+- Test files are not checked, because tests settle deliveries by hand and then inspect the backend.
+- No fix is offered.
+
+### Example: Acknowledge after the effect
+
+**Incorrect**
+
+```go
+if err := message.Ack(); err != nil {
+	return err
+}
+return tx.Commit(ctx)
+```
+
+**Correct**
+
+```go
+if err := tx.Commit(ctx); err != nil {
+	return err
+}
+return message.Ack()
 ```
 
 ## add-date-month-overflow
@@ -1603,6 +1681,66 @@ for {
 }
 ```
 
+## byte-rune-index-mix
+
+detects byte offsets used to index a rune slice of the same string, and rune counts used to index the string
+
+strings.Index and len(s) count bytes, while []rune(s) and utf8.RuneCountInString(s) count
+characters. They agree only for ASCII, so []rune(s)[strings.Index(s, ":")] or
+s[:utf8.RuneCountInString(s)-1] gives the wrong character, or panics, as soon as the text holds ä,
+ö or å. The rule reports an index or slice bound on a rune slice converted from a string s whose
+value is a byte offset into s, a strings Index function on s or len(s), and an index or slice bound
+on s itself whose value is a rune count of s, utf8.RuneCountInString(s), len([]rune(s)) or the
+length of a rune slice converted from s. Offsets and counts may add or subtract a constant, and a
+byte offset may also add the byte length of a string. Local variables assigned once are followed.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Strings and rune slices are matched through plain variables within one top-level function; a value
+  passed through a field, a call or a second variable is not followed, and a variable written more
+  than once, through a range assignment or through its address is not followed.
+- A rune count is matched to its string only when the string variable is written at most once in the
+  function, so a count taken before the string is reassigned is not reported.
+- A string known to be ASCII, such as a validated identifier, is still reported; convert the offset
+  deliberately or suppress it with a reason.
+- No fix is offered, because whether to count bytes or characters is a program decision.
+
+### Example: Count characters on both sides
+
+**Incorrect**
+
+```go
+runes := []rune(name)
+initial := runes[:strings.Index(name, " ")]
+```
+
+**Correct**
+
+```go
+first, _, _ := strings.Cut(name, " ")
+initial := []rune(first)
+```
+
 ## case-folded-literal-mismatch
 
 detects constant strings compared with a case-folded value they can never equal
@@ -1714,6 +1852,78 @@ updates <- 1
 updates := make(chan int)
 updates <- 1
 close(updates)
+```
+
+## check-then-insert-race
+
+detects inserts that run only after a lookup on the same table found no row
+
+Looking for a row and inserting it when the lookup returns pgx.ErrNoRows or sql.ErrNoRows is a race:
+two concurrent requests, or a redelivered message, both see no row and both insert. The result is a
+duplicate booking or charge, or a unique-violation error the caller does not expect. This rule
+reports an INSERT INTO a table, without ON CONFLICT, that runs only when the error of an earlier
+SELECT from the same table in the same function is ErrNoRows: inside an if statement whose condition
+proves that error is ErrNoRows, or after an if statement that returns whenever it is not. Constant
+SQL text is read; functions that take an advisory lock, lock a table, lock a row of another table
+with FOR UPDATE or FOR NO KEY UPDATE, or run a serializable transaction are skipped. Use INSERT ...
+ON CONFLICT, or serialize the check and the insert.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Query text is read through querySources and internal/sqlscan, only from constant query arguments
+  of pgx, database/sql and wrapper calls, including named constants such as sqlc-generated queries;
+  queries built at run time are not checked.
+- The insert must sit in the body of an if statement whose condition proves, through errors.Is, ==
+  or an && operand, that the lookup's Scan error is pgx.ErrNoRows or sql.ErrNoRows, or after an if
+  statement in the same block that returns whenever that error is not ErrNoRows; the error must not
+  be reassigned in between. Switch cases, empty scans, inserts made by a helper and checks in
+  another function are not followed.
+- SELECT EXISTS and SELECT count(*) existence checks are out of scope, because they return a row
+  either way.
+- A function is skipped when it mentions pgx.Serializable or sql.LevelSerializable, runs a query
+  that calls a blocking pg_advisory function, names the SERIALIZABLE isolation level or starts a
+  statement with LOCK, or locks a row of another table with FOR UPDATE or FOR NO KEY UPDATE without
+  SKIP LOCKED. A pg_try_advisory function, a shared FOR SHARE or FOR KEY SHARE lock and SKIP LOCKED
+  do not serialize, even when a try-lock result is checked, and a lock or isolation level set by a
+  caller, including TxOptions passed to pgx.BeginTxFunc around a function literal, is not seen; such
+  functions report.
+- Generated files and packages with type errors are excluded.
+
+### Example: Let the database resolve the race
+
+**Incorrect**
+
+```go
+err := tx.QueryRow(ctx, "SELECT id FROM bookings WHERE key = $1", key).Scan(&id)
+if errors.Is(err, pgx.ErrNoRows) {
+	_, err = tx.Exec(ctx, "INSERT INTO bookings (key) VALUES ($1)", key)
+}
+```
+
+**Correct**
+
+```go
+_, err := tx.Exec(ctx, "INSERT INTO bookings (key) VALUES ($1) ON CONFLICT (key) DO NOTHING", key)
 ```
 
 ## commented-out-code
@@ -13749,6 +13959,135 @@ if row.Nickname.Valid {
 }
 ```
 
+## pgx-batch-not-closed
+
+detects pgx batch results left open on a returning path
+
+pgx v5 BatchResults hold their connection until Close runs. Until then the connection is busy, so
+the next query on it fails with conn busy, and on a pool the connection is never returned. This rule
+follows locally acquired pgx.BatchResults, from SendBatch on a connection, transaction or pool or
+from any call returning that type, through the shared control-flow graph and reports when a normally
+returning path reaches neither Close nor an ownership hand-off. A deferred Close covers every path.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Candidates are identifier-backed local assignments or one-spec initialized local var declarations
+  of a call whose result has the exact type pgx.BatchResults; results stored in fields or containers
+  transfer ownership and are not followed.
+- A statically resolved helper in a selected local-source module that provably borrows the results
+  leaves the obligation open; helpers outside those modules, dynamic calls, and function literals
+  that capture the results transfer ownership conservatively.
+- Generated files and packages with type errors are excluded.
+
+### Example: Close batch results
+
+**Incorrect**
+
+```go
+results := pool.SendBatch(ctx, batch)
+_, err := results.Exec()
+return err
+```
+
+**Correct**
+
+```go
+results := pool.SendBatch(ctx, batch)
+defer results.Close()
+_, err := results.Exec()
+return err
+```
+
+## pgx-batch-result-count
+
+detects pgx batches read a different number of times than they were queued
+
+pgx v5 returns one result per queued statement, in queue order. Reading fewer results than were
+queued leaves the errors of the remaining statements to Close, where they are often ignored; reading
+more returns an error that names no statement. Either way an error is attributed to the wrong
+statement or lost. This rule reports a pgx.Batch built in one function with a fixed number of Queue
+calls, sent with SendBatch, whose results are read with Exec, Query or QueryRow a different fixed
+number of times in the same function. Reading fewer results is reported only when no Close call on
+the results has its error used, since a checked Close returns the remaining statements' first error.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Counts are taken only when the batch is a local variable declared once as var b pgx.Batch, an
+  element-free pgx.Batch{} or &pgx.Batch{} literal, or new(pgx.Batch) and never reassigned, so a
+  batch built by a helper or from a QueuedQueries literal is skipped; every Queue call and every
+  result read is outside loops and function literals, no Queue result is used for a callback, and
+  neither the batch nor the results are passed elsewhere; any other shape is skipped.
+- A Queue call or result read inside an if or else branch or a switch or select case skips the
+  batch, because the number of times it runs is not fixed.
+- Reading fewer results than were queued is not reported when the error of a Close call on the
+  results is used, because Close reads the remaining results and returns their first error.
+- Generated files and packages with type errors are excluded.
+
+### Example: Read every queued result
+
+**Incorrect**
+
+```go
+batch.Queue(insertA)
+batch.Queue(insertB)
+results := tx.SendBatch(ctx, batch)
+defer results.Close()
+_, err := results.Exec()
+return err
+```
+
+**Correct**
+
+```go
+batch.Queue(insertA)
+batch.Queue(insertB)
+results := tx.SendBatch(ctx, batch)
+defer results.Close()
+if _, err := results.Exec(); err != nil { return err }
+_, err := results.Exec()
+return err
+```
+
 ## pgx-conn-not-released
 
 detects acquired pgxpool connections left unreleased
@@ -15588,6 +15927,82 @@ data := map[string]any{"Bio": template.HTML(r.FormValue("bio"))}
 data := map[string]any{"Bio": r.FormValue("bio")}
 ```
 
+## resilience/idempotent-consumer
+
+Queues deliver at least once; a consumer that does not check redelivered messages through go-idempotency applies their effects twice.
+
+Queues deliver at least once; a consumer that does not check redelivered messages through
+go-idempotency applies their effects twice. Run the handler through go-idempotency, or mark a
+naturally idempotent consumer with //analysis:idempotent and a reason.
+
+Inactive until idempotent-consumer-packages lists governed packages or /... trees. There every
+argument passed to a parameter of a queue consumer handler type is a registration: a go-queue run
+function (a func(context.Context, core.TaskMessage) error, such as a WithRunFunc argument), a
+go-rabbitmq-queues DeliveryHandler, or a go-kafka Handler, HandlerFunc, BatchHandler or
+BatchHandlerFunc. Queues deliver at least once, so every registered handler is presumed to have
+effects. A registration passes when its handler expression refers to a go-idempotency entry point,
+recognized as in resilience/idempotent-mutation, directly or one hop into a same-package function or
+method. A parameter forwarded to such a parameter, nil, and the arguments of a function that returns
+a consumer handler, such as a telemetry wrapper, are not registrations; the call that passes the
+handler or the wrapped result on is. Mark a naturally idempotent consumer, or one that deduplicates
+without go-idempotency, with //analysis:idempotent and a reason on its own line directly above the
+registering call; a marker without a reason is reported.
+
+resilience/idempotent-mutation owns HTTP and JSON-RPC registrations; this rule owns queue consumer
+handlers.
+
+Configured by [lint.policy] `idempotent-consumer-packages`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Handlers are recognized only by the parameter type they are passed to. A handler set as a struct
+  field, such as go-kafka kafkaservice.ConsumerOptions.Handler or go-queue
+  queueservice.HandlerOptions.Handler, is not a registration and is not checked.
+- A handler held in a local variable is judged by the value of its only assignment in the package,
+  as in h, err := wrap(w.handle); a variable assigned more than once, a package-level variable, or a
+  field is judged by the name alone.
+- Deduplication behind an application interface, in another package, more than one hop away, or
+  without go-idempotency is not recognized and needs the marker.
+- Calls with a spread variadic argument are not inspected.
+- Test files and external test packages are never analyzed, because go-analysis loads packages
+  without tests.
+- Diagnostics offer no fixes, as in go-analysis.
+
+### Example: Run the consumer through go-idempotency
+
+**Incorrect**
+
+```go
+valkeystream.WithRunFunc(worker.dispatch)
+```
+
+**Correct**
+
+```go
+// dispatch calls processor.Handle
+valkeystream.WithRunFunc(worker.dispatch)
+```
+
 ## resilience/idempotent-mutation
 
 Callers retry mutating requests after timeouts; without an idempotency key checked through go-idempotency a retry can apply the mutation twice.
@@ -15701,8 +16116,8 @@ None.
 - Acquisitions recognize one call returning into an assignment or a one-spec initialized local var
   declaration; declarations containing multiple specifications and parallel multi-expression
   declarations remain conservative.
-- Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized and are excluded
-  from this generic closer rule.
+- Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized, and
+  pgx.BatchResults belongs to pgx-batch-not-closed; both are excluded from this generic closer rule.
 - An exact selected-module Close() error method whose complete body only returns a field reached
   directly from its receiver is treated as a no-op closer. Returning nil or another expression,
   mutation, calls, additional statements, unavailable source, and package-variant disagreement
@@ -16465,6 +16880,87 @@ prefix = slices.Clip(prefix)
 left := append(prefix, "left")
 right := append(prefix, "right")
 use(left, right)
+```
+
+## short-result-last-index
+
+detects x[len(x)-k] on a Fields, Split, SplitList or regexp Find result that can be shorter than k
+
+Some standard library results are short on ordinary input: strings.Fields of a blank string and
+filepath.SplitList of an empty string are empty, strings.Split of a string without the separator has
+one element, and a regexp.Regexp Find method returns nil when nothing matches. words[len(words)-1]
+or parts[len(parts)-2] on such a result then panics on input that is merely blank, unseparated or
+unmatched. The rule reports an index x[len(x)-k] with a constant k of at least 1 on a local slice
+last set from strings or bytes Fields or FieldsFunc, from strings or bytes Split or SplitAfter when
+k is at least 2, from filepath.SplitList, or from a regexp.Regexp Find method returning a slice, in
+a statement whose block encloses the index with no loop, branch or function literal between them,
+unless the function compares len(x), a conversion of it, or x with nil between that assignment and
+the index, or, before the index and on the branch where the check holds, with no assignment to the
+input between the check and the split: for Split or SplitAfter with k of 2, the input is checked
+with strings or bytes Contains, ContainsRune, HasPrefix, HasSuffix, Cut or an Index-family search
+for the same separator text; for Split or SplitAfter with any k, strings or bytes Count of the same
+separator is compared to be at least k-1; for Fields with k of 1, TrimSpace of the input is compared
+to differ from ""; for SplitList with k of 1, the input or its length is compared to be non-empty;
+for a regexp Find method, MatchString or Match on the same regexp and input holds, and for a FindAll
+method only with k of 1; or the index is inside a range loop over x.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a plain local variable or parameter set in the same top-level function is followed; a result
+  passed through a field or another function is not.
+- Any comparison of len(x), a conversion of it, or of x with nil between the assignment and the
+  index counts as a check, whether or not it guards the index.
+- A check of the input counts only as the condition of an if statement, combined with && or || only
+  where the combination still decides it, when the index is in the branch where the check holds or
+  after an if whose other branch always returns, breaks, continues, panics or exits, or as the only
+  expression of a case in a switch without a tag, when the index is in that case and no fallthrough
+  reaches it; a check stored in a variable first, other than the ok result of Cut, is not seen.
+- An emptiness check of the input never counts for Split or SplitAfter with k of at least 2, because
+  a non-empty input can lack the separator.
+- For a regexp FindSubmatch or FindStringSubmatch result, a successful match is taken to give every
+  group the pattern has, without comparing k with the number of groups.
+- Input the program has validated elsewhere, such as a line already known to hold a word, is not
+  seen, so the index is reported; suppress it with a reason.
+- Slice bounds such as parts[:len(parts)-1] are not reported.
+- No fix is offered, because what a short result should do is a program decision.
+
+### Example: Check the number of fields
+
+**Incorrect**
+
+```go
+words := strings.Fields(line)
+last := words[len(words)-1]
+```
+
+**Correct**
+
+```go
+words := strings.Fields(line)
+if len(words) == 0 {
+	return ErrBlankLine
+}
+last := words[len(words)-1]
 ```
 
 ## shutdown-with-done-context
@@ -19408,6 +19904,74 @@ writer.Flush()
 return writer.Error()
 ```
 
+## unchecked-last-index
+
+detects x[len(x)-k] on a slice or string whose length nothing checks first
+
+items[len(items)-1] panics with index -1 when items is empty, as it is when a query, a carrier
+response or a filter returns nothing. The rule reports an index x[len(x)-k] with a constant k of at
+least 1 on a local slice or string unless the function, after x was last set and before the index,
+compares len(x), a conversion of it, or x with "" or nil, or, when x came from splitting or matching
+a variable, checks that input in the way short-result-last-index describes for its producer; the
+index is inside a range loop over x; or x was last set, in a statement whose block encloses the
+index with no loop, branch or function literal between them, to a value with at least k elements: an
+append of at least k values, a literal of at least k elements or bytes, or, for k of 1, a strings or
+bytes Split or SplitAfter result. An end index on a result that short-result-last-index reports is
+left to that rule.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a plain local variable or parameter is followed, within one top-level function, in source
+  order; a field such as s.items is not reported.
+- Any comparison of len(x), a conversion of it, or of x with "" or nil between the last assignment
+  to x and the index counts as a check, whether or not it guards the index; a check of a split or
+  matched input counts only as short-result-last-index describes, on the branch where it holds.
+- Slice bounds such as s[:len(s)-1] and x[len(x)-1:] are not reported, although they panic on an
+  empty value too.
+- Most reports in existing code index stacks, heaps and buffers that are non-empty by construction,
+  so the rule is in the opt-in restriction preset for code that wants every end index guarded
+  locally.
+- A length the caller guarantees, for example by documenting a non-empty argument, is not seen, so
+  the index is reported; suppress it with a reason.
+- No fix is offered, because what an empty input should do is a program decision.
+
+### Example: Check for an empty result
+
+**Incorrect**
+
+```go
+last := rows[len(rows)-1]
+```
+
+**Correct**
+
+```go
+if len(rows) == 0 {
+	return ErrNoRows
+}
+last := rows[len(rows)-1]
+```
+
 ## unchecked-rows-error
 
 detects database row iteration without a checked terminal error
@@ -19683,6 +20247,78 @@ defer writer.Close()
 
 ```go
 if err := writer.Close(); err != nil { return err }
+```
+
+## unconditional-message-ack
+
+detects go-queue deliveries settled by a deferred call or inside a run function the queue settles
+
+go-queue settles a delivery from its run function's result: Ack when it returns nil, and NackFailure
+or Nack, which retry or dead-letter it, when it returns an error. A run function registered with
+WithRunFunc that calls Ack, Nack or NackFailure itself settles first, and backends such as
+valkeystream settle a delivery only once, so a failure returned afterwards is acknowledged and lost.
+A consumer that takes deliveries with Worker.Request settles them itself, and a deferred Ack there
+runs on the failure paths too. Return the outcome from a run function and let the queue settle it;
+in a manual consumer, Ack only after the work succeeded and Nack or NackFailure otherwise.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `defer-stmt`, `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Settlement calls are the Ack, Nack and NackFailure methods declared in go-queue's core and job
+  packages, called through core.Acknowledger, core.FailureAcknowledger or *job.Message; wrappers and
+  other queue libraries are not recognized. go-rabbitmq-queues and go-kafka settle from the
+  handler's result and give the handler no settlement call.
+- A deferred call is reported when it settles directly, or when the function literal it calls
+  settles in a top-level statement of its body, as an expression statement, an assigned or returned
+  value, or an if statement's init or condition, before any statement that can return. A literal
+  that chooses Ack or NackFailure from the outcome, such as one that returns after NackFailure when
+  err is set and acknowledges otherwise, is not reported. Any unconditional settlement, including a
+  deferred Nack, is reported, because it runs on every path.
+- A run function is the argument of a WithRunFunc option from a go-queue package. A function literal
+  argument is checked in its own body, and a function or method of the current package that the
+  argument names is checked one hop deep; settlements in nested function literals and further calls
+  are not followed.
+- The rule is opt-in because a run function may settle on purpose, for example to dead-letter a
+  malformed delivery before the queue retries it.
+- Test files are not checked, because tests settle deliveries by hand to drive a backend.
+- No fix is offered.
+
+### Example: Let the queue settle from the result
+
+**Incorrect**
+
+```go
+valkeystream.WithRunFunc(func(ctx context.Context, task core.TaskMessage) error {
+	defer task.(*job.Message).Ack()
+	return handle(ctx, task)
+})
+```
+
+**Correct**
+
+```go
+valkeystream.WithRunFunc(func(ctx context.Context, task core.TaskMessage) error {
+	return handle(ctx, task)
+})
 ```
 
 ## undocumented-must-call
