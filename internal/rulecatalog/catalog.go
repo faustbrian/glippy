@@ -335,6 +335,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDatabaseCallWithoutContextVariantRule(),
 		rules.NewHTTPServerTimeoutRule(),
 		rules.NewErrgroupWithoutLimitRule(),
+		rules.NewLoopbackListenAddressRule(),
+		rules.NewRelativePathInServiceRule(),
 		rules.NewUnboundedRetryRule(),
 		rules.NewRetryWithoutBackoffRule(),
 		rules.NewNonIdempotentRetryRule(),
