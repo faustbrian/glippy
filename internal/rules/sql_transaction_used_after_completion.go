@@ -77,7 +77,7 @@ func (sqlTransactionUsedAfterCompletionRule) Metadata() Metadata {
 			"The contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx assignments and sqlx Beginx and BeginTxx assignments followed immediately by a returning acquisition-error guard, and sqlx DB.MustBegin and DB.MustBeginTx assignments.",
 			"On an sqlx transaction, the embedded *sql.Tx, tx.Tx, and the copy tx.Unsafe() returns are the same transaction. Every *sqlx.Tx method except BindNamed, DriverName, Rebind and Unsafe runs a statement, and so does a package-level sqlx function such as sqlx.Get that receives the transaction as its query interface.",
 			"A finding requires every reaching path to have completed the transaction; conditional completion, aliases, ownership transfer, reassignment, asynchronous use, and unknown helpers become conservative unknown state.",
-			"Deferred completion is not applied at registration time, and a CFG node containing multiple transaction calls becomes unknown instead of assuming nested evaluation order.",
+			"Deferred calls, including deferred helpers that complete the transaction, are not applied at registration time, and a CFG node containing multiple transaction calls becomes unknown instead of assuming nested evaluation order.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -284,6 +284,12 @@ func (b *sqlTransactionStateBuilder) transfer(flow sqlTransactionFlowState, node
 			state = sqlTransactionUnknown
 		}
 	}
+	if _, deferred := node.(*ast.DeferStmt); deferred {
+		// A deferred call, such as defer finish(tx), runs when the function
+		// returns, after every statement this analysis follows.
+		*flow.value = state
+		return true
+	}
 	effect := objectObligationEffect(
 		b.ctx.Info(),
 		node,
@@ -325,7 +331,7 @@ func (b *sqlTransactionStateBuilder) callEffects(node ast.Node) []sqlTransaction
 			continue
 		}
 		for index, argument := range call.Args {
-			if ownedValueObject(b.ctx.Info(), argument) != b.candidate.object {
+			if OwnedValueObject(b.ctx.Info(), argument) != b.candidate.object {
 				if expressionUsesObject(
 					b.ctx.Info(),
 					argument,
@@ -369,7 +375,7 @@ func sqlTransactionMethodName(info *types.Info, call *ast.CallExpr, object types
 		return ""
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil || ownedValueObject(info, selector.X) != object {
+	if selector == nil || OwnedValueObject(info, selector.X) != object {
 		return ""
 	}
 	if method := sqlxTransactionMethod(info, selector); method != "" {
@@ -397,7 +403,7 @@ func transactionAddressTaken(info *types.Info, node ast.Node, object types.Objec
 			unary, ok := current.(*ast.UnaryExpr)
 			if ok &&
 				unary.Op == token.AND &&
-				ownedValueObject(info, unary.X) == object {
+				OwnedValueObject(info, unary.X) == object {
 				found = true
 				return false
 			}
@@ -442,7 +448,7 @@ func helperGuaranteesTransactionCompletion(
 	object types.Object,
 ) bool {
 	for index, argument := range call.Args {
-		if ownedValueObject(ctx.Info(), argument) == object &&
+		if OwnedValueObject(ctx.Info(), argument) == object &&
 			ctx.ParameterEffect(call, index).GuaranteesAny(
 				ParameterEffectTransactionComplete,
 			) {

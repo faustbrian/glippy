@@ -14223,10 +14223,12 @@ None.
   sql-transaction-not-completed also recognizes, followed directly by a returning err != nil guard:
   a function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx,
   error); database/sql DB.Begin, DB.BeginTx and Conn.BeginTx; or sqlx Beginx and BeginTxx on DB and
-  Conn. Wrappers returning (*sql.Tx, error) or (*sqlx.Tx, error) are not followed. Commit or
-  Rollback through an embedded field, such as tx.Tx.Commit() on an *sqlx.Tx, completes the
-  transaction; a helper that receives tx.Tx is not followed. A named transaction parameter of the
-  function or function literal is tracked too, which covers pgx.BeginFunc callbacks.
+  Conn. Wrappers returning (*sql.Tx, error) or (*sqlx.Tx, error) are not followed. sqlx MustBegin
+  and MustBeginTx transactions are not tracked. On an *sqlx.Tx, the embedded tx.Tx and the copy
+  tx.Unsafe() are the same transaction: Commit or Rollback through either, such as tx.Tx.Commit(),
+  and a helper that receives tx.Tx and guarantees completion, complete it. A named transaction
+  parameter of the function or function literal is tracked too, which covers pgx.BeginFunc
+  callbacks.
 - Network calls are net/http Get, Head, Post and PostForm; http.Client Do, Get, Head, Post and
   PostForm, matched on the method's declared receiver so an embedded *http.Client counts; any method
   named Do or RoundTrip with the signature func(*http.Request) (*http.Response, error), which covers
@@ -20843,8 +20845,9 @@ None.
 - A finding requires every reaching path to have completed the transaction; conditional completion,
   aliases, ownership transfer, reassignment, asynchronous use, and unknown helpers become
   conservative unknown state.
-- Deferred completion is not applied at registration time, and a CFG node containing multiple
-  transaction calls becomes unknown instead of assuming nested evaluation order.
+- Deferred calls, including deferred helpers that complete the transaction, are not applied at
+  registration time, and a CFG node containing multiple transaction calls becomes unknown instead of
+  assuming nested evaluation order.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Do not execute after committing a transaction

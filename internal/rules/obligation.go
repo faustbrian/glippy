@@ -160,7 +160,7 @@ func objectObligationEffect(
 					}
 				}
 				for index, argument := range current.Args {
-					if ownedValueObject(info, argument) == object {
+					if OwnedValueObject(info, argument) == object {
 						if FormattingBorrow(info, current, index) ||
 							sqlxTransactionBorrow(
 								info,
@@ -218,19 +218,19 @@ func objectObligationEffect(
 				}
 			case *ast.ReturnStmt:
 				for _, expression := range current.Results {
-					if ownedValueObject(info, expression) == object {
+					if OwnedValueObject(info, expression) == object {
 						effect = obligationTransferred
 						return false
 					}
 				}
 			case *ast.SendStmt:
-				if ownedValueObject(info, current.Value) == object {
+				if OwnedValueObject(info, current.Value) == object {
 					effect = obligationTransferred
 					return false
 				}
 			case *ast.AssignStmt:
 				for index, expression := range current.Rhs {
-					if ownedValueObject(info, expression) != object &&
+					if OwnedValueObject(info, expression) != object &&
 						!methodValueUsesObject(info, expression, object) {
 						continue
 					}
@@ -363,7 +363,7 @@ func assignmentReplacesObject(
 		return false
 	}
 	if len(assignment.Rhs) == len(assignment.Lhs) &&
-		ownedValueObject(info, assignment.Rhs[target]) == object {
+		OwnedValueObject(info, assignment.Rhs[target]) == object {
 		return false
 	}
 	return !assignmentReturnsFinalObjectAlias(info, assignment, object, returnsAlias)
@@ -384,7 +384,7 @@ func assignmentReturnsObjectAlias(
 		returnsAlias == nil ||
 		argument < 0 ||
 		argument >= len(call.Args) ||
-		ownedValueObject(info, call.Args[argument]) != object {
+		OwnedValueObject(info, call.Args[argument]) != object {
 		return false
 	}
 	aliasesObject, aliasesOther := assignmentCallAliasTargets(

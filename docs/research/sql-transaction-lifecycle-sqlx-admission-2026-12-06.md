@@ -39,6 +39,18 @@ the next statement.
   resolves these views through `ownedValueObject`, which returns the
   plain identifier's object for every other expression, so rules that
   track other values are unchanged.
+- Helper summaries: the parameter effect summaries that
+  `internal/analysis` builds for project helpers resolve the same views,
+  so a helper that receives an `*sqlx.Tx` and completes it through
+  `tx.Tx.Commit()`, `tx.Unsafe().Rollback()` or `defer tx.Tx.Rollback()`
+  guarantees completion for its caller. The effect-fact schema version is
+  bumped to 21 so cached summaries are rebuilt.
+- Deferred helpers: `sql-transaction-used-after-completion` no longer
+  treats a deferred call, such as `defer finish(tx)`, as completing the
+  transaction where it is registered. It runs when the function returns,
+  after every statement the rule follows; before this change a statement
+  after `defer finish(tx)` was reported for `database/sql` transactions
+  too.
 - Borrowing: a package-level sqlx function that receives a `*sql.Tx` or
   `*sqlx.Tx` as an interface parameter, such as `sqlx.Get(tx, &v, q)`,
   `sqlx.Select` or `sqlx.NamedExec`, runs a statement on it and keeps
@@ -82,6 +94,15 @@ on the pool while a `Beginx` or `MustBegin` transaction is open; and as
 near misses, statements on the transaction and a pool statement after
 `tx.Tx.Commit()`. The existing network-call fixture now pins that the
 lifecycle rules track sqlx transactions too.
+`internal/rulecatalog/sqlx_transaction_helpers_test.go` adds helpers that
+complete an `*sqlx.Tx` through `tx.Tx.Commit()`, `tx.Unsafe().Rollback()`
+and `defer tx.Tx.Rollback()`, and a `database/sql` `defer finish(tx)`
+followed by a statement, none of which any transaction rule reports;
+`finish(tx.Tx)` and `tx.Unsafe().Commit()` followed by a network call,
+which `network-call-in-transaction` does not report; a `MustBegin` that
+ends an `if` block and is never completed, which is reported; and a
+lookalike package `example.com/networktransaction/fake/sqlx` with the
+same API, which no rule reports.
 
 ## Hit Run
 

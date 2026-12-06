@@ -122,7 +122,7 @@ func sqlTransactionCandidates(
 			if !ok {
 				return true
 			}
-			for index := 0; index + 1 < len(block.List); index++ {
+			for index := 0; index < len(block.List); index++ {
 				acquisition, found := localCallAcquisitionAtStatement(
 					block.List[index],
 				)
@@ -136,6 +136,9 @@ func sqlTransactionCandidates(
 				);
 					panicking {
 					result = append(result, candidate)
+					continue
+				}
+				if index + 1 == len(block.List) {
 					continue
 				}
 				identifier, object, errorObject, matched := sqlBeginAcquisition(
@@ -251,7 +254,7 @@ func sqlTransactionCompletionCall(info *types.Info, call *ast.CallExpr, object t
 		return false
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil || ownedValueObject(info, selector.X) != object {
+	if selector == nil || OwnedValueObject(info, selector.X) != object {
 		return false
 	}
 	function, _ := selectionObject(info.Selections[selector]).(*types.Func)

@@ -16,11 +16,11 @@ var sqlxTransactionHelperMethods = map[string]bool{
 	"Unsafe": true,
 }
 
-// ownedValueObject returns the object of the value an expression refers to
+// OwnedValueObject returns the object of the value an expression refers to
 // for ownership tracking. An identifier refers to its own object. The
 // embedded *sql.Tx of an *sqlx.Tx, tx.Tx, and the copy tx.Unsafe() returns
 // share one database transaction with tx, so they refer to tx's object.
-func ownedValueObject(info *types.Info, expression ast.Expr) types.Object {
+func OwnedValueObject(info *types.Info, expression ast.Expr) types.Object {
 	for {
 		switch current := ast.Unparen(expression).(type) {
 		case *ast.Ident:
