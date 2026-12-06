@@ -295,6 +295,16 @@ func streamed(aead cipher.AEAD, messages [][]byte, out sink) {
 	}
 }
 
+func assignedMessage(aead cipher.AEAD, messages [][]byte) [][]byte {
+	nonce := make([]byte, 12)
+	var message []byte
+	var out [][]byte
+	for _, message = range messages {
+		out = append(out, aead.Seal(nil, nonce, message, nil))
+	}
+	return out
+}
+
 func fallen(aead cipher.AEAD, messages [][]byte, mode int) [][]byte {
 	nonce := make([]byte, 12)
 	var out [][]byte
@@ -323,6 +333,7 @@ func fallen(aead cipher.AEAD, messages [][]byte, mode int) [][]byte {
 		{"nonce", "the AEAD is a field that outlives this call"},
 		{"nonce", "Seal runs in a loop over the same AEAD"},
 		{"make([]byte, 12)", "the AEAD is a field that outlives this call"},
+		{"nonce", "Seal runs in a loop over the same AEAD"},
 		{"nonce", "Seal runs in a loop over the same AEAD"},
 		{"nonce", "Seal runs in a loop over the same AEAD"},
 		{"nonce", "Seal runs in a loop over the same AEAD"},
@@ -659,6 +670,25 @@ func broadcast(key, message []byte, conns []writer) {
 	}
 }
 
+func broadcastLogged(key, message []byte, conns []writer, log func(int)) {
+	aead, _ := chacha20poly1305.New(key)
+	nonce := make([]byte, chacha20poly1305.NonceSize)
+	for _, c := range conns {
+		log(len(message))
+		_, _ = c.Write(aead.Seal(nil, nonce, (message), nil))
+	}
+}
+
+func eachKey(aeads []cipher.AEAD, message []byte) [][]byte {
+	var aead cipher.AEAD
+	nonce := make([]byte, 12)
+	var out [][]byte
+	for _, aead = range aeads {
+		out = append(out, aead.Seal(nil, nonce, message, nil))
+	}
+	return out
+}
+
 var sealOne = func(key, message []byte) []byte {
 	b := box{aead: mustGCM(key)}
 	return b.aead.Seal(nil, make([]byte, 12), message, nil)
@@ -777,8 +807,8 @@ func TestFixedAEADNonceLeavesSingleUseKeysToTheLocalRule(t *testing.T) {
 			}
 		}
 	}
-	if count != 32 {
-		t.Fatalf("fixed-aead-nonce-local findings = %d, want 32", count)
+	if count != 34 {
+		t.Fatalf("fixed-aead-nonce-local findings = %d, want 34", count)
 	}
 }
 

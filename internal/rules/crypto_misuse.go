@@ -542,8 +542,8 @@ func aeadReuse(ctx *TypesContext, body *ast.BlockStmt, seal *ast.CallExpr) strin
 	}
 	if loop == nil ||
 		leavesLoopAfter(path, loop) ||
-		unchangedInLoop(info, seal.Args[2], loop) &&
-			unchangedInLoop(info, seal.Args[3], loop) {
+		unchangedInLoop(info, seal.Args[2], loop, seal) &&
+			unchangedInLoop(info, seal.Args[3], loop, seal) {
 		return ""
 	}
 	root := chainRootIdentifier(receiver)
@@ -586,6 +586,15 @@ func changedInLoop(info *types.Info, object types.Object, loop ast.Node, skip *a
 						changed = true
 					}
 				}
+			case *ast.RangeStmt:
+				if current.Tok == token.ASSIGN {
+					for _, target := range
+						[]ast.Expr{current.Key, current.Value} {
+						if target != nil && rooted(target) {
+							changed = true
+						}
+					}
+				}
 			case *ast.IncDecStmt:
 				if index, ok := ast.Unparen(current.X).(*ast.IndexExpr);
 					ok && skip != nil {
@@ -596,6 +605,14 @@ func changedInLoop(info *types.Info, object types.Object, loop ast.Node, skip *a
 			case *ast.CallExpr:
 				if current == skip || info.Types[current.Fun].IsType() {
 					return true
+				}
+				if identifier, ok := ast.Unparen(current.Fun).(*ast.Ident); ok {
+					if builtin, ok := info.Uses[identifier].(*types.Builtin);
+						ok &&
+							(builtin.Name() == "len" ||
+								builtin.Name() == "cap") {
+						return true
+					}
 				}
 				if selector, ok := ast.Unparen(current.Fun).(*ast.SelectorExpr);
 					ok {
@@ -629,8 +646,8 @@ func changedInLoop(info *types.Info, object types.Object, loop ast.Node, skip *a
 // unchangedInLoop reports whether a Seal plaintext or additional-data
 // argument is the same on every iteration of loop: nil, a constant, or a
 // variable declared outside the loop that the loop does not assign, write
-// an element of, or pass to a call other than the Seal.
-func unchangedInLoop(info *types.Info, argument ast.Expr, loop ast.Node) bool {
+// an element of, or pass to a call other than the Seal, len, or cap.
+func unchangedInLoop(info *types.Info, argument ast.Expr, loop ast.Node, seal *ast.CallExpr) bool {
 	argument = ast.Unparen(argument)
 	if info.Types[argument].IsNil() || info.Types[argument].Value != nil {
 		return true
@@ -643,20 +660,6 @@ func unchangedInLoop(info *types.Info, argument ast.Expr, loop ast.Node) bool {
 	if !ok || nodeSpans(loop, variable) {
 		return false
 	}
-	var seal *ast.CallExpr
-	ast.Inspect(
-		loop,
-		func(node ast.Node) bool {
-			if call, ok := node.(*ast.CallExpr); ok && seal == nil {
-				for _, candidate := range call.Args {
-					if candidate == identifier {
-						seal = call
-					}
-				}
-			}
-			return seal == nil
-		},
-	)
 	return !changedInLoop(info, variable, loop, seal)
 }
 
