@@ -30,7 +30,9 @@ func (execOutputAfterRedirectRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"The command must be a local variable or parameter of type *exec.Cmd or exec.Cmd; commands held in fields, package variables or containers are not tracked.",
 			"A redirect counts only when it runs on every path to the call: one set inside an if, switch, select or loop is forgotten after that statement, and one set in a loop body does not carry into the next iteration.",
-			"Any other use of the command forgets its redirect: passing it or its address to a call, assigning it, capturing it in a function literal, or assigning or taking the address of its Stdout or Stderr field anywhere else.",
+			"A loop's condition and body are checked only for commands the loop never changes, since a later iteration may run after a reset; a call that fails on the first iteration of such a loop is not reported. A labeled statement likewise forgets every command the statements after it change, since a goto may jump back to it.",
+			"A command named anywhere in the function other than as the receiver of a method call or field selection or as an assignment or declaration target, such as one passed to a call, copied to an alias, used as a range variable or captured by a function literal, is not tracked at all, because the alias or call may change it.",
+			"Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets that redirect after the statement.",
 			"A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a redirect.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -64,6 +66,7 @@ func (state execRedirectState) clone() execRedirectState {
 
 type execRedirectWalker struct {
 	ctx *TypesContext
+	escaped map[types.Object]bool
 	findings []Finding
 	failure error
 }
@@ -83,10 +86,15 @@ func (execOutputAfterRedirectRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 			"exec-output-after-redirect requires a function declaration or literal",
 		)
 	}
-	walker := &execRedirectWalker{ctx: ctx, findings: make([]Finding, 0)}
-	if body != nil {
-		walker.statements(body.List, execRedirectState{})
+	if body == nil {
+		return []Finding{}, nil
 	}
+	walker := &execRedirectWalker{
+		ctx: ctx,
+		escaped: execEscapedCommands(ctx.Info(), body),
+		findings: make([]Finding, 0),
+	}
+	walker.statements(body.List, execRedirectState{})
 	if walker.failure != nil {
 		return nil, walker.failure
 	}
@@ -94,7 +102,14 @@ func (execOutputAfterRedirectRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 }
 
 func (w *execRedirectWalker) statements(list []ast.Stmt, state execRedirectState) {
-	for _, statement := range list {
+	for index, statement := range list {
+		if _, labeled := statement.(*ast.LabeledStmt); labeled {
+			// A goto can jump back to the label from any later statement,
+			// so forget what those statements may change.
+			for _, later := range list[index:] {
+				w.forget(later, state)
+			}
+		}
 		w.statement(statement, state)
 	}
 }
@@ -118,11 +133,17 @@ func (w *execRedirectWalker) statement(statement ast.Stmt, state execRedirectSta
 		w.statement(statement.Else, state.clone())
 	case *ast.ForStmt:
 		w.statement(statement.Init, state)
-		w.check(statement.Cond, state)
-		w.statements(statement.Body.List, state.clone())
+		// The condition and body also run after the back edge, so drop
+		// what any iteration may change before checking them.
+		entry := state.clone()
+		w.forget(statement, entry)
+		w.check(statement.Cond, entry)
+		w.statements(statement.Body.List, entry)
 	case *ast.RangeStmt:
 		w.check(statement.X, state)
-		w.statements(statement.Body.List, state.clone())
+		entry := state.clone()
+		w.forget(statement, entry)
+		w.statements(statement.Body.List, entry)
 	case *ast.SwitchStmt:
 		w.statement(statement.Init, state)
 		w.check(statement.Tag, state)
@@ -231,6 +252,13 @@ func (w *execRedirectWalker) forget(statement ast.Stmt, state execRedirectState)
 // record adds the redirects that statement makes on every path through it.
 func (w *execRedirectWalker) record(statement ast.Stmt, state execRedirectState) {
 	info := w.ctx.Info()
+	defer func() {
+		for object, escaped := range w.escaped {
+			if escaped {
+				delete(state, object)
+			}
+		}
+	}()
 	switch statement := statement.(type) {
 	case *ast.AssignStmt:
 		w.recordCalls(statement, state)
@@ -410,4 +438,50 @@ func execCommandChanges(
 		},
 	)
 	return replaced, fields
+}
+
+// execEscapedCommands returns the commands in body that an alias, a function
+// literal or a call could change behind the walker's back: every command
+// named anywhere except as the receiver of a method call or field selection,
+// as an assignment or declaration target, or inside a function literal.
+func execEscapedCommands(info *types.Info, body *ast.BlockStmt) map[types.Object]bool {
+	escaped := make(map[types.Object]bool)
+	ast.PreorderStack(
+		body,
+		nil,
+		func(current ast.Node, stack []ast.Node) bool {
+			identifier, _ := current.(*ast.Ident)
+			object := info.ObjectOf(identifier)
+			if identifier == nil || !execCommandObject(object) {
+				return true
+			}
+			literal := false
+			for _, ancestor := range stack {
+				_, isLiteral := ancestor.(*ast.FuncLit)
+				literal = literal || isLiteral
+			}
+			switch parent := stack[len(stack) - 1].(type) {
+			case *ast.SelectorExpr:
+				escaped[object] = escaped[object] ||
+					literal ||
+					parent.X != identifier
+			case *ast.AssignStmt:
+				target := false
+				for _, expression := range parent.Lhs {
+					target = target || expression == identifier
+				}
+				escaped[object] = escaped[object] || literal || !target
+			case *ast.ValueSpec:
+				target := false
+				for _, name := range parent.Names {
+					target = target || name == identifier
+				}
+				escaped[object] = escaped[object] || literal || !target
+			default:
+				escaped[object] = true
+			}
+			return true
+		},
+	)
+	return escaped
 }

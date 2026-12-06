@@ -30,6 +30,11 @@ Only the expression written directly as the `Env` value is inspected:
 - `append(base, values...)` with at least one appended argument is
   reported when `base` is itself reported, or is an empty slice literal, a
   conversion of nil such as `[]string(nil)`, or a `make` call;
+- an `append` that spreads another slice with `...` is reported only
+  when the spread slice is itself a literal, a nil slice or a `make`
+  call, because `append([]string(nil), os.Environ()...)`,
+  `append([]string{"LANG=C"}, cmd.Environ()...)` and a spread helper
+  result copy the inherited environment;
 - an empty slice literal is accepted as a deliberate empty environment;
 - `nil`, `os.Environ()`, `cmd.Environ()`, appends onto them, variables,
   helper calls and any other expression are not reported.
@@ -46,10 +51,14 @@ is how the defect is written, so only the empty slice is exempt.
 onto `[]string{}`, `[]string(nil)`, `make` and a literal, a literal that
 copies `PATH` by hand, an `exec.Cmd` literal's `Env`, a command reached
 through a struct field, and a parenthesized value in a multiple
-assignment. Near misses cover `os.Environ()`, appends onto `os.Environ()`
+assignment. Appends that spread `[]string{"A=1"}...` or `[]string{}...` onto a fresh
+base are reported. Near misses cover `os.Environ()`, appends onto
+`os.Environ()`
 and `cmd.Environ()`, nil, an empty literal, a bare `make`, an `append`
 with no values, variables, slices of variables, helper calls, a different
-struct's `Env` field, an anonymous struct, and an `exec.Cmd` literal with
+struct's `Env` field, an anonymous struct, appends that spread
+`os.Environ()...`, `command.Environ()...` or a helper's result onto a
+fresh base, and an `exec.Cmd` literal with
 `os.Environ()` or an empty slice. `internal/rules/exec_config_rules_test.go`
 covers context errors.
 

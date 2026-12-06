@@ -192,6 +192,70 @@ func discarded() ([]byte, error) {
 	return command.Output()
 }
 
+func retryLoop() ([]byte, error) {
+	command := exec.Command("git", "status")
+	command.Stdout = os.Stdout
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			return command.Output()
+		}
+		_ = command.Run()
+		command = exec.Command("git", "status")
+	}
+	return nil, nil
+}
+
+func rangeReset(names []string) ([]byte, error) {
+	command := exec.Command("git", "status")
+	command.Stdout = os.Stdout
+	for range names {
+		if output, err := command.Output(); err == nil {
+			return output, nil
+		}
+		command.Stdout = nil
+	}
+	return nil, nil
+}
+
+func conditionReset() bool {
+	command := exec.Command("git", "status")
+	command.Stdout = os.Stdout
+	for !done(command.Output()) {
+		command.Stdout = nil
+	}
+	return true
+}
+
+func done(output []byte, err error) bool { return err == nil && len(output) > 0 }
+
+func closureBefore() ([]byte, error) {
+	command := exec.Command("git", "status")
+	quiet := func() { command.Stdout = nil }
+	command.Stdout = os.Stdout
+	quiet()
+	return command.Output()
+}
+
+func aliasBefore() ([]byte, error) {
+	command := exec.Command("git", "status")
+	alias := command
+	command.Stdout = os.Stdout
+	alias.Stdout = nil
+	return command.Output()
+}
+
+func backward(first bool) ([]byte, error) {
+	command := exec.Command("git", "status")
+again:
+	if !first {
+		return command.Output()
+	}
+	command.Stdout = os.Stdout
+	command.Stdout = nil
+	first = false
+	goto again
+}
+
 func plain() ([]byte, error) {
 	command := exec.Command("git", "status")
 	return command.Output()

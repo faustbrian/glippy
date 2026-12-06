@@ -27,6 +27,7 @@ func (execEnvReplacedRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"Only a slice literal, or an append onto a slice literal, a nil slice or a make call, written directly as the Env value counts; a slice built in a variable, a helper or another package is not followed.",
+			"An append that spreads another slice with ... counts only when the spread slice is itself a literal, a nil slice or a make call, because spreading os.Environ(), Cmd.Environ() or a helper's result may copy the inherited environment.",
 			"A literal that copies selected variables, such as \"PATH=\" + os.Getenv(\"PATH\"), is still reported, because it drops every other variable; suppress it with its reason when the minimal environment is deliberate.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -116,6 +117,15 @@ func execFreshEnvironment(info *types.Info, value ast.Expr) bool {
 		builtin, _ := info.Uses[execCallIdentifier(value.Fun)].(*types.Builtin)
 		if builtin == nil || builtin.Name() != "append" || len(value.Args) < 2 {
 			return false
+		}
+		if value.Ellipsis.IsValid() {
+			// append(base, values...) copies values, which may be the
+			// inherited environment, so only a spread of a literal counts.
+			spread := value.Args[1]
+			if !execFreshEnvironment(info, spread) &&
+				!execEmptyEnvironment(info, spread) {
+				return false
+			}
 		}
 		return execFreshEnvironment(info, value.Args[0]) ||
 			execEmptyEnvironment(info, value.Args[0])

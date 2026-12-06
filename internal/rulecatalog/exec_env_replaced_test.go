@@ -53,6 +53,12 @@ func field(r runner) {
 	r.command.Env = []string{"TZ=UTC"}
 }
 
+func spreadLiteral() {
+	command := exec.Command("make")
+	command.Env = append([]string(nil), []string{"A=1"}...)
+	command.Env = append([]string{"B=1"}, []string{}...)
+}
+
 func value() {
 	var command exec.Cmd
 	command.Env, command.Dir = ([]string{"X=1"}), "/"
@@ -73,6 +79,8 @@ func value() {
 			`append([]string{"A=1"}, "B=2")`,
 			`[]string{"HOME=/tmp"}`,
 			`[]string{"TZ=UTC"}`,
+			`append([]string(nil), []string{"A=1"}...)`,
+			`append([]string{"B=1"}, []string{}...)`,
 			`([]string{"X=1"})`,
 		},
 	)
@@ -133,6 +141,12 @@ func other() {
 func notAppend() {
 	command := exec.Command("make")
 	command.Env = copyEnv([]string{}, "LANG=C")
+}
+
+func spread(command *exec.Cmd, n int) {
+	command.Env = append([]string(nil), os.Environ()...)
+	command.Env = append([]string{"LANG=C"}, command.Environ()...)
+	command.Env = append(make([]string, 0, n), copyEnv(nil)...)
 }
 
 func copyEnv(base []string, values ...string) []string { return append(base, values...) }

@@ -6061,6 +6061,9 @@ None.
 - Only a slice literal, or an append onto a slice literal, a nil slice or a make call, written
   directly as the Env value counts; a slice built in a variable, a helper or another package is not
   followed.
+- An append that spreads another slice with ... counts only when the spread slice is itself a
+  literal, a nil slice or a make call, because spreading os.Environ(), Cmd.Environ() or a helper's
+  result may copy the inherited environment.
 - A literal that copies selected variables, such as "PATH=" + os.Getenv("PATH"), is still reported,
   because it drops every other variable; suppress it with its reason when the minimal environment is
   deliberate.
@@ -6121,9 +6124,16 @@ None.
 - A redirect counts only when it runs on every path to the call: one set inside an if, switch,
   select or loop is forgotten after that statement, and one set in a loop body does not carry into
   the next iteration.
-- Any other use of the command forgets its redirect: passing it or its address to a call, assigning
-  it, capturing it in a function literal, or assigning or taking the address of its Stdout or Stderr
-  field anywhere else.
+- A loop's condition and body are checked only for commands the loop never changes, since a later
+  iteration may run after a reset; a call that fails on the first iteration of such a loop is not
+  reported. A labeled statement likewise forgets every command the statements after it change, since
+  a goto may jump back to it.
+- A command named anywhere in the function other than as the receiver of a method call or field
+  selection or as an assignment or declaration target, such as one passed to a call, copied to an
+  alias, used as a range variable or captured by a function literal, is not tracked at all, because
+  the alias or call may change it.
+- Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets
+  that redirect after the statement.
 - A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a
   redirect.
 - Generated files and packages with type errors are excluded.

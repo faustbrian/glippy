@@ -37,12 +37,23 @@ which of `Stdout` and `Stderr` are known to be set:
   or `Stderr` key, assigned or declared into the variable;
 - a `StdoutPipe` or `StderrPipe` call on the variable.
 
-State set before an `if`, `for`, `range`, `switch`, type switch or
-`select` flows into its bodies, and calls in those bodies are checked.
-State set inside a body is dropped after the statement. A redirect is
-forgotten when the field is assigned again, when its address is taken, or
-when the variable is used in any way other than a method call or a field
-selection: passed to a call, assigned, reassigned, or captured. `go` and
+State set before an `if`, `switch`, type switch or `select` flows into
+its bodies, and calls in those bodies are checked. A `for` or `range`
+loop's condition and body run again after the back edge, so they are
+checked only against commands the loop never changes; a loop that
+resets the redirect or replaces the command anywhere in its body is not
+checked for that command. A labeled statement forgets every command the
+statements after it change, since a backward `goto` may reach it. State
+set inside a body is dropped after the statement.
+
+Before walking, the rule drops every command that is named in the
+function other than as the receiver of a method call or field
+selection, or as an assignment or declaration target: one passed to a
+call, copied to an alias, used as a range variable or named inside a
+function literal. An alias or closure created before the redirect could
+otherwise clear `Stdout` without the walker seeing it. A redirect is
+forgotten when the field is assigned again or its address is taken, and
+a reassigned variable starts over. `go` and
 `defer` calls are not checked, since they run later.
 
 ## Fixture
@@ -61,7 +72,11 @@ helper that receives the command, a deferred closure that resets the
 field, an address taken of the field, commands in struct fields and
 package variables, a redirect after the call in a loop body, deferred and
 `go` calls, a returned closure, a different command, a literal with
-`Stdout: nil`, `StdinPipe`, and a custom type with the same method names.
+`Stdout: nil`, `StdinPipe`, a custom type with the same method names, a
+retry loop that replaces the command on its back edge, a range loop and
+a loop condition whose body resets `Stdout`, a closure and an alias
+created before the redirect that clear `Stdout`, and a backward `goto`
+past a reset.
 `internal/rules/exec_config_rules_test.go` covers context errors.
 
 ## False-Positive Boundary
