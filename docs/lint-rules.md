@@ -228,6 +228,7 @@ the documented compatibility policy.
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
+- [paging-order-without-tiebreaker](#paging-order-without-tiebreaker)
 - [panicking-sync-once](#panicking-sync-once)
 - [parse-without-location](#parse-without-location)
 - [partially-typed-const-group](#partially-typed-const-group)
@@ -348,6 +349,8 @@ the documented compatibility policy.
 - [unnecessary-format](#unnecessary-format)
 - [unnecessary-sprintf](#unnecessary-sprintf)
 - [unordered-aggregate](#unordered-aggregate)
+- [unordered-limit](#unordered-limit)
+- [unordered-paging](#unordered-paging)
 - [unordered-row-numbering](#unordered-row-numbering)
 - [unreachable-code](#unreachable-code)
 - [unreachable-from-main](#unreachable-from-main)
@@ -13439,6 +13442,74 @@ func scale(value int) int {
 }
 ```
 
+## paging-order-without-tiebreaker
+
+detects constant SQL paging whose ORDER BY does not end in a key column
+
+PostgreSQL returns rows that tie on every ORDER BY term in an unspecified order, and its LIMIT
+documentation warns that different LIMIT and OFFSET values then select inconsistent subsets of the
+rows. ORDER BY created_at LIMIT 50 OFFSET 50 can repeat or skip rows that share a timestamp across a
+page boundary. The rule reads compile-time constant SQL passed to pgx v5 and database/sql query
+methods, to wrappers with the same method shape, and in sqlc-generated query constants, and reports
+a SELECT with ORDER BY and LIMIT, OFFSET, or FETCH whose last ORDER BY term is not a column named in
+key-columns, by default id, written bare or qualified. A positional term such as ORDER BY 1 is read
+as the SELECT item it names, without its output name. random() as the last term, an ORDER BY that
+covers every DISTINCT ON expression, every GROUP BY item, or every SELECT DISTINCT item, FETCH ...
+WITH TIES without OFFSET, an EXISTS operand, a subquery its parent only counts, FOR ... SKIP LOCKED
+on any level of the shell chain, and a SELECT that returns one row are not reported. The rule cannot
+see which columns are unique, so it is in the opt-in restriction preset.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `key-columns` (`strings`; optional, default `["id"]`): column names that are unique in their
+  tables, compared with the last part of the last ORDER BY term as PostgreSQL folds it, so write
+  unquoted names in lower case
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names
+  and parameter shapes, and sqlc-generated query constants.
+- Uniqueness is judged by column name only: a unique column missing from key-columns is reported,
+  and a key-columns name that is not unique in a joined table is trusted.
+- An output alias, such as ORDER BY user_key for u.id AS user_key, is not resolved and is reported.
+- A unique combination of several ORDER BY terms, such as a composite key, is not recognised unless
+  its last column is in key-columns.
+- Several paged levels in one query text, such as the subqueries of one sqlc constant, give one
+  finding, for the first of them.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: End the paging order in a unique column
+
+**Incorrect**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id, title FROM posts ORDER BY created_at DESC LIMIT $1 OFFSET $2", size, start)
+```
+
+**Correct**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id, title FROM posts ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2", size, start)
+```
+
 ## panicking-sync-once
 
 detects sync.Once functions that can panic
@@ -21040,6 +21111,140 @@ row := pool.QueryRow(ctx, "SELECT array_agg(tag) FROM post_tags WHERE post_id = 
 
 ```go
 row := pool.QueryRow(ctx, "SELECT array_agg(tag ORDER BY tag) FROM post_tags WHERE post_id = $1", id)
+```
+
+## unordered-limit
+
+detects constant SQL LIMIT or FETCH without ORDER BY
+
+LIMIT and FETCH keep the first rows of a result, and PostgreSQL documents that without ORDER BY you
+get an unpredictable subset of the rows. A subquery written as (SELECT id FROM t WHERE ... LIMIT 1)
+picks an arbitrary row whenever more than one matches, and a capped list returns different rows
+between runs. The rule reads compile-time constant SQL passed to pgx v5 and database/sql query
+methods, to wrappers with the same method shape, and in sqlc-generated query constants, and reports
+a SELECT at any level, including subqueries and common table expressions, that has LIMIT or FETCH,
+no OFFSET, and no ORDER BY of its own or of a parenthesized shell around or inside it. LIMIT ALL,
+LIMIT NULL, and LIMIT 0 restrict nothing. An EXISTS operand, a subquery whose parent only counts its
+rows with count(*), FOR ... SKIP LOCKED on any level of the shell chain, a SELECT that reads one
+subquery with its own ORDER BY and does nothing that reorders it, a SELECT of literals only, and a
+SELECT that returns one row are not reported, reading SELECT items without their output names. A
+limit is often meant to take any matching rows, such as a batch of work or a lookup by a unique key,
+so the rule is in the opt-in restriction preset; OFFSET without ORDER BY is reported by
+unordered-paging.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names
+  and parameter shapes, and sqlc-generated query constants.
+- A filter on a unique key, which matches at most one row, is not recognised, so LIMIT 1 after it is
+  still reported.
+- A batch that is meant to take any matching rows, such as DELETE ... WHERE id IN (SELECT id ...
+  LIMIT 1000), is still reported; suppress the finding where that is the intent.
+- Several limited levels in one query text, such as the subqueries of one sqlc constant, give one
+  finding, for the first of them.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Say which row the subquery picks
+
+**Incorrect**
+
+```go
+_, err := pool.Exec(ctx, "UPDATE orders SET address_id = (SELECT id FROM addresses WHERE user_id = $1 LIMIT 1) WHERE id = $2", user, order)
+```
+
+**Correct**
+
+```go
+_, err := pool.Exec(ctx, "UPDATE orders SET address_id = (SELECT id FROM addresses WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1) WHERE id = $2", user, order)
+```
+
+## unordered-paging
+
+detects constant SQL OFFSET without ORDER BY
+
+OFFSET skips the first rows of a result, and PostgreSQL documents that without ORDER BY those rows
+come in an unspecified order, so each page is drawn from a different ordering and pages repeat or
+skip rows as plans, parallel workers, and data change. The rule reads compile-time constant SQL
+passed to pgx v5 and database/sql query methods, to wrappers with the same method shape, and in
+sqlc-generated query constants, and reports a SELECT at any level whose OFFSET is not 0 or NULL when
+neither it nor a parenthesized shell around or inside it has ORDER BY. An EXISTS operand, a subquery
+whose parent only counts its rows with count(*), FOR ... SKIP LOCKED on any level of the shell
+chain, a SELECT that reads one subquery with its own ORDER BY and has no set operation, GROUP BY,
+DISTINCT, aggregate, or window call, a SELECT of literals only, and a SELECT that returns one row,
+without FROM or with only aggregates and no GROUP BY, are not reported, reading SELECT items without
+their output names, because the rows skipped make no difference to the result. LIMIT or FETCH
+without OFFSET belongs to the restriction rule unordered-limit. The restriction rule offset-paging
+reports a different defect: the cost of skipping rows with any OFFSET, ordered or not, where this
+rule reports rows chosen in no defined order.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- SQL reaches the rule only through pgx v5 and database/sql query methods, methods with their names
+  and parameter shapes, and sqlc-generated query constants.
+- A query that can return at most one row for another reason, such as a filter on a unique key, is
+  still reported when it has an OFFSET.
+- Whether ORDER BY breaks ties is not checked here; the restriction rule
+  paging-order-without-tiebreaker reports an ORDER BY that does not end in a key column.
+- Several paged levels in one query text, such as the subqueries of one sqlc constant, give one
+  finding, for the first of them.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Order the rows before paging
+
+**Incorrect**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id, name FROM users LIMIT $1 OFFSET $2", size, start)
+```
+
+**Correct**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id, name FROM users ORDER BY name, id LIMIT $1 OFFSET $2", size, start)
 ```
 
 ## unordered-row-numbering

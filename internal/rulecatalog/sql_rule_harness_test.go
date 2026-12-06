@@ -21,6 +21,22 @@ func sqlRuleDiagnostics(
 	files map[string]string,
 ) ([]string, []rules.Diagnostic) {
 	t.Helper()
+	return sqlRuleDiagnosticsWithOptions(t, ruleID, files, nil)
+}
+
+// sqlRuleDiagnosticsWithOptions is sqlRuleDiagnostics with rule options;
+// nil options keep the rule's defaults.
+func sqlRuleDiagnosticsWithOptions(
+	t *testing.T,
+	ruleID string,
+	files map[string]string,
+	options map[string]rules.OptionValue,
+) ([]string, []rules.Diagnostic) {
+	t.Helper()
+	var ruleOptions map[string]rules.OptionSet
+	if options != nil {
+		ruleOptions = map[string]rules.OptionSet{ruleID: rules.NewOptionSet(options)}
+	}
 	root := queryInLoopModule(t, files)
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
@@ -32,6 +48,7 @@ func sqlRuleDiagnostics(
 		analysis.RunOptions{
 			Presets: []rules.Preset{},
 			Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
+			RuleOptions: ruleOptions,
 			SourceGoVersion: "go1.25",
 		},
 		analysis.PackageLoadOptions{
