@@ -233,6 +233,8 @@ the documented compatibility policy.
 - [path-traversal-flow](#path-traversal-flow)
 - [permissive-file-mode](#permissive-file-mode)
 - [pgtype-null-unchecked](#pgtype-null-unchecked)
+- [pgx-batch-not-closed](#pgx-batch-not-closed)
+- [pgx-batch-result-count](#pgx-batch-result-count)
 - [pgx-conn-not-released](#pgx-conn-not-released)
 - [pgx-listen-on-pool](#pgx-listen-on-pool)
 - [pgx-rows-not-closed](#pgx-rows-not-closed)
@@ -13813,6 +13815,135 @@ if row.Nickname.Valid {
 }
 ```
 
+## pgx-batch-not-closed
+
+detects pgx batch results left open on a returning path
+
+pgx v5 BatchResults hold their connection until Close runs. Until then the connection is busy, so
+the next query on it fails with conn busy, and on a pool the connection is never returned. This rule
+follows locally acquired pgx.BatchResults, from SendBatch on a connection, transaction or pool or
+from any call returning that type, through the shared control-flow graph and reports when a normally
+returning path reaches neither Close nor an ownership hand-off. A deferred Close covers every path.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Candidates are identifier-backed local assignments or one-spec initialized local var declarations
+  of a call whose result has the exact type pgx.BatchResults; results stored in fields or containers
+  transfer ownership and are not followed.
+- A statically resolved helper in a selected local-source module that provably borrows the results
+  leaves the obligation open; helpers outside those modules, dynamic calls, and function literals
+  that capture the results transfer ownership conservatively.
+- Generated files and packages with type errors are excluded.
+
+### Example: Close batch results
+
+**Incorrect**
+
+```go
+results := pool.SendBatch(ctx, batch)
+_, err := results.Exec()
+return err
+```
+
+**Correct**
+
+```go
+results := pool.SendBatch(ctx, batch)
+defer results.Close()
+_, err := results.Exec()
+return err
+```
+
+## pgx-batch-result-count
+
+detects pgx batches read a different number of times than they were queued
+
+pgx v5 returns one result per queued statement, in queue order. Reading fewer results than were
+queued leaves the errors of the remaining statements to Close, where they are often ignored; reading
+more returns an error that names no statement. Either way an error is attributed to the wrong
+statement or lost. This rule reports a pgx.Batch built in one function with a fixed number of Queue
+calls, sent with SendBatch, whose results are read with Exec, Query or QueryRow a different fixed
+number of times in the same function. Reading fewer results is reported only when no Close call on
+the results has its error used, since a checked Close returns the remaining statements' first error.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Counts are taken only when the batch is a local variable declared once as var b pgx.Batch, an
+  element-free pgx.Batch{} or &pgx.Batch{} literal, or new(pgx.Batch) and never reassigned, so a
+  batch built by a helper or from a QueuedQueries literal is skipped; every Queue call and every
+  result read is outside loops and function literals, no Queue result is used for a callback, and
+  neither the batch nor the results are passed elsewhere; any other shape is skipped.
+- A Queue call or result read inside an if or else branch or a switch or select case skips the
+  batch, because the number of times it runs is not fixed.
+- Reading fewer results than were queued is not reported when the error of a Close call on the
+  results is used, because Close reads the remaining results and returns their first error.
+- Generated files and packages with type errors are excluded.
+
+### Example: Read every queued result
+
+**Incorrect**
+
+```go
+batch.Queue(insertA)
+batch.Queue(insertB)
+results := tx.SendBatch(ctx, batch)
+defer results.Close()
+_, err := results.Exec()
+return err
+```
+
+**Correct**
+
+```go
+batch.Queue(insertA)
+batch.Queue(insertB)
+results := tx.SendBatch(ctx, batch)
+defer results.Close()
+if _, err := results.Exec(); err != nil { return err }
+_, err := results.Exec()
+return err
+```
+
 ## pgx-conn-not-released
 
 detects acquired pgxpool connections left unreleased
@@ -15765,8 +15896,8 @@ None.
 - Acquisitions recognize one call returning into an assignment or a one-spec initialized local var
   declaration; declarations containing multiple specifications and parallel multi-expression
   declarations remain conservative.
-- Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized and are excluded
-  from this generic closer rule.
+- Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized, and
+  pgx.BatchResults belongs to pgx-batch-not-closed; both are excluded from this generic closer rule.
 - An exact selected-module Close() error method whose complete body only returns a field reached
   directly from its receiver is treated as a no-op closer. Returning nil or another expression,
   mutation, calls, additional statements, unavailable source, and package-variant disagreement

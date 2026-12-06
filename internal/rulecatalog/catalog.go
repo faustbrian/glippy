@@ -289,6 +289,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDatabasePoolPerCallRule(),
 		rules.NewPGXRowsNotClosedRule(),
 		rules.NewPGXConnNotReleasedRule(),
+		rules.NewPGXBatchNotClosedRule(),
+		rules.NewPGXBatchResultCountRule(),
 		rules.NewStatementOutsideTransactionRule(),
 		rules.NewDatabasePoolCapUnsetRule(),
 		rules.NewSQLTransactionUsedAfterCompletionRule(),

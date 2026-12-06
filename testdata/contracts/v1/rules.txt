@@ -221,6 +221,8 @@ path-traversal	default=warn	presets=suspicious	tier=types	fixes=none
 path-traversal-flow	default=warn	presets=restriction	tier=types	fixes=none
 permissive-file-mode	default=warn	presets=restriction	tier=types	fixes=none
 pgtype-null-unchecked	default=warn	presets=restriction	tier=control-flow	fixes=none
+pgx-batch-not-closed	default=warn	presets=correctness	tier=control-flow	fixes=none
+pgx-batch-result-count	default=warn	presets=correctness	tier=control-flow	fixes=none
 pgx-conn-not-released	default=warn	presets=correctness	tier=control-flow	fixes=none
 pgx-listen-on-pool	default=warn	presets=correctness	tier=types	fixes=none
 pgx-rows-not-closed	default=warn	presets=correctness	tier=control-flow	fixes=none
