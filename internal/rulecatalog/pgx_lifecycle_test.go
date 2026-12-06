@@ -299,20 +299,37 @@ loop:
 }
 
 func branchAcquisitions(ctx context.Context, pool *pgxpool.Pool, insert bool) ([]int, error) {
-	var rows pgx.Rows
+	var branchRows pgx.Rows
 	var err error
 	if insert {
-		rows, err = pool.Query(ctx, "INSERT INTO t (v) VALUES (1) RETURNING id")
+		branchRows, err = pool.Query(ctx, "INSERT INTO t (v) VALUES (1) RETURNING id")
 	} else {
-		rows, err = pool.Query(ctx, "SELECT id FROM t")
+		branchRows, err = pool.Query(ctx, "SELECT id FROM t")
 	}
 	if err != nil { return nil, err }
-	defer rows.Close()
+	defer branchRows.Close()
 	var ids []int
-	for rows.Next() { break }
-	// DEVELOP-6648: the INSERT branch reaches this loop too, but only the
-	// last acquisition in source order is read, so this is not reported.
-	return ids, rows.Err()
+	for branchRows.Next() { break }
+	return ids, branchRows.Err()
+}
+
+func returningWords(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	var ids []int
+	commented, err := pool.Query(ctx, "SELECT id FROM t -- returning id\n/* RETURNING */")
+	if err != nil { return nil, err }
+	defer commented.Close()
+	for commented.Next() { break }
+	if err := commented.Err(); err != nil { return nil, err }
+	literal, err := pool.Query(ctx, "SELECT id FROM t WHERE note = 'returning id'")
+	if err != nil { return nil, err }
+	defer literal.Close()
+	for literal.Next() { break }
+	if err := literal.Err(); err != nil { return nil, err }
+	quoted, err := pool.Query(ctx, "SELECT $body$ RETURNING id $body$ FROM t")
+	if err != nil { return nil, err }
+	defer quoted.Close()
+	for quoted.Next() { break }
+	return ids, quoted.Err()
 }
 
 func reachingSelect(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
@@ -428,6 +445,7 @@ func unrelated(rows *lookalike) {
 			"ownedRows.Next()",
 			"wrappedRows.Next()",
 			"insertedRows.Next()",
+			"branchRows.Next()",
 			"loggedRows.Next()",
 		},
 	)
