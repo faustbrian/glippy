@@ -209,6 +209,7 @@ the documented compatibility policy.
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
+- [missing-root-cas](#missing-root-cas)
 - [missing-sum-type-case](#missing-sum-type-case)
 - [missing-tzdata](#missing-tzdata)
 - [mixed-atomic-access](#mixed-atomic-access)
@@ -12338,6 +12339,94 @@ default:
 switch direction {
 case North, South:
 case East, West:
+}
+```
+
+## missing-root-cas
+
+detects main programs that make TLS client connections without embedding root certificates
+
+A TLS client verifies the server against the system's root certificates unless its tls.Config names
+other roots. Images built FROM scratch, and other minimal images without a CA certificates package,
+have none, so every HTTPS call fails with x509: certificate signed by unknown authority although the
+program works on a developer machine. Importing golang.org/x/crypto/x509roots/fallback embeds a root
+bundle that is used when the system has none. The rule builds the whole program, runs rapid type
+analysis from each main package's init and main functions, and reports a main package whose program
+reaches a net/http client request or a crypto/tls client dial, when the package does not import
+golang.org/x/crypto/x509roots/fallback directly or through its dependencies.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An image that ships root certificates, such as distroless/static, an Alpine or Debian image with
+  ca-certificates, or one that sets SSL_CERT_FILE or SSL_CERT_DIR, does not need the embedded
+  bundle; the rule cannot see the image, which is why it is opt-in.
+- A program that sets tls.Config.RootCAs for every connection, such as a client that only talks to
+  an internal service with a private CA, does not use the system roots and is still reported, as is
+  one that only verifies with InsecureSkipVerify.
+- A program makes TLS client connections when rapid type analysis from the main package's init and
+  main functions reaches net/http's (*Client).do, which http.Client requests go through, or a
+  net/http RoundTrip method called from outside net/http, such as by httputil.ReverseProxy or
+  through http.DefaultTransport.RoundTrip, even when its only calls use http URLs, because the URL
+  scheme is decided at run time; or when it reaches crypto/tls's Client, Dial, DialWithDialer,
+  QUICClient, (*Dialer).Dial or (*Dialer).DialContext from code outside crypto/tls and net/http.
+  net/http's HTTP/2 transport dials crypto/tls itself in any program that serves HTTP, so a server
+  alone is not reported. As in rapid type analysis generally, a function value that is created but
+  never called counts as reached when the program imports reflect.Value.Call, as any program using
+  fmt does.
+- The whole program, including the standard library, is loaded from source, and each main package
+  that imports crypto/tls directly or through its dependencies is converted to SSA on its own, which
+  costs seconds per program on a large application.
+- Packages with type errors anywhere in the program disable the rule for the load.
+
+### Example: Embed the fallback root bundle in the program
+
+**Incorrect**
+
+```go
+package main
+
+import "net/http"
+
+func main() {
+	response, err := http.Get("https://api.example.com/rates")
+	...
+}
+```
+
+**Correct**
+
+```go
+package main
+
+import (
+	"net/http"
+
+	_ "golang.org/x/crypto/x509roots/fallback"
+)
+
+func main() {
+	response, err := http.Get("https://api.example.com/rates")
+	...
 }
 ```
 
