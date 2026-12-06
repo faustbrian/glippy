@@ -305,6 +305,7 @@ the documented compatibility policy.
 - [request-context-in-goroutine](#request-context-in-goroutine)
 - [request-csv-formula-injection](#request-csv-formula-injection)
 - [request-template-conversion](#request-template-conversion)
+- [resilience/classified-adapter-error](#resilienceclassified-adapter-error)
 - [resilience/idempotent-consumer](#resilienceidempotent-consumer)
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
 - [resource-not-closed](#resource-not-closed)
@@ -18703,6 +18704,94 @@ data := map[string]any{"Bio": template.HTML(r.FormValue("bio"))}
 
 ```go
 data := map[string]any{"Bio": r.FormValue("bio")}
+```
+
+## resilience/classified-adapter-error
+
+An adapter error without an outcome class leaves its caller to guess whether the external party acted, so retry, failure and reconciliation decisions drift between adapters.
+
+An adapter error without an outcome class leaves its caller to guess whether the external party
+acted, so retry, failure and reconciliation decisions drift between adapters. Return the error
+through outcome.Classify, or mark a deliberate exception with //analysis:classified and a reason.
+
+Inactive until classified-adapter-packages lists governed packages or /... trees. There every
+non-nil error returned from an exported function other than a New constructor, or an exported method
+of an exported type, must carry a class from the go-retry outcome package, so callers can tell an
+ambiguous outcome from a rejection without per-adapter sentinels. A returned error is classified
+when it is a call to an outcome package function such as outcome.Classify or
+outcome.RateLimitedAfter; a call to a function of the same package whose every error return is
+classified, decided by a fixed point over the package; fmt.Errorf with a constant format whose every
+%w operand is classified; errors.Join of classified errors; or a local variable or named result
+whose every assignment is classified. outcome.ClassOf reads an unclassified error as Unknown, which
+callers keep retryable, so an unclassified error is never treated as permanent; the rule asks for
+the explicit decision. Mark a deliberate exception with //analysis:classified and a reason on its
+own line directly above the return; a marker without a reason is reported wherever it stands in a
+governed package.
+
+api/backend-error-boundary requires configured backend errors to be mapped to a package-owned error;
+this rule requires every error leaving an adapter to carry a go-retry outcome class. wrapcheck and
+unwrapped-error-format own wrapping syntax.
+
+Configured by [lint.policy] `classified-adapter-packages`. Owner: platform-runtime.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Constructors, exported functions named New or New followed by an upper-case letter that take no
+  context.Context, are not boundaries: their errors are configuration failures raised before any
+  call to the external party. A constructor with a context is checked.
+- Only exported methods of exported types are boundaries. A method of an unexported type reached
+  through an exported interface, such as a client returned as an interface by its constructor, is
+  not checked.
+- An error stored in a struct field and returned later, as in return c.lastErr, is reported even
+  when every assignment to the field is classified, because fields are not followed.
+- Calls through interfaces, function values and closures are not followed, so their errors need
+  outcome.Classify or the marker.
+- Only fmt.Errorf formats that are constant and use neither explicit argument indexes nor * widths
+  are interpreted; other wrapping counts as unclassified.
+- A variable is judged by all its assignments in the function, wherever they are, not by the path
+  that reaches the return. A variable whose address is taken, such as an errors.As target, a type
+  switch variable, and a variable of a concrete type, whose nil is a typed nil, are unclassified.
+- Policy rules use no analysis facts, so a call into another package, even a governed one, is
+  unclassified unless the callee belongs to the go-retry outcome package. Classify where the error
+  crosses into the package that returns it.
+- Test files and external test packages are never analyzed, like every policy rule.
+- Diagnostics offer no fixes.
+
+### Example: Classify the carrier failure where the adapter knows what happened
+
+**Incorrect**
+
+```go
+return fmt.Errorf("book shipment: status %d", response.StatusCode)
+```
+
+**Correct**
+
+```go
+return outcome.Classify(
+	fmt.Errorf("book shipment: status %d", response.StatusCode),
+	outcome.FromHTTPStatus(response.StatusCode),
+)
 ```
 
 ## resilience/idempotent-consumer
