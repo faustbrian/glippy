@@ -67,7 +67,7 @@ func (databasePoolPerCallRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"The result must be assigned to a variable declared in the function that the same function closes, directly or with defer; a pool closed by a helper or a cleanup function is not followed.",
 			"A result that escapes is not reported: one that is returned or is a named result, stored into a field, map, slice, composite literal, channel or any other variable, passed to a goroutine, passed to a call that may keep it, or captured by a function literal that is returned or stored, since the caller then owns it.",
-			"A call keeps the pool unless its parameter summary proves a plain borrow, a later unconditional top-level Close with no return in between ends the pool anyway, or the function defers the pool's Close; calls through interfaces, function values and library functions without a summary, such as atomic.Pointer.Store or append, count as keeping it.",
+			"A call keeps the pool unless its parameter summary proves a plain borrow, a later unconditional top-level Close with no return, break, continue or goto in between ends the pool anyway, or the function defers the pool's Close; calls through interfaces, function values and library functions without a summary, such as atomic.Pointer.Store or append, count as keeping it.",
 			"main.main, init functions and test files are excluded; command handlers that open a pool once per invocation are reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -559,8 +559,8 @@ func argumentEscapes(
 }
 
 // closedAfter reports whether a top-level statement of scope after call
-// closes object, with no return statement between the call and that
-// Close outside nested function literals.
+// closes object, with no return, break, continue or goto outside nested
+// function literals between the call and that Close.
 func closedAfter(
 	info *types.Info,
 	scope *ast.BlockStmt,
@@ -571,7 +571,7 @@ func closedAfter(
 		if statement.Pos() < call.End() || !closingStatement(info, statement, object) {
 			continue
 		}
-		return !returnsBetween(scope, call.End(), statement.Pos())
+		return !exitsBetween(scope, call.End(), statement.Pos())
 	}
 	return false
 }
@@ -593,9 +593,10 @@ func closingStatement(info *types.Info, statement ast.Stmt, object types.Object)
 	return call != nil && closeCallUsesObject(info, call, object)
 }
 
-// returnsBetween reports whether scope has a return statement, outside
-// nested function literals, that starts between from and to.
-func returnsBetween(scope *ast.BlockStmt, from, to token.Pos) bool {
+// exitsBetween reports whether scope has a return, break, continue or
+// goto statement, outside nested function literals, that starts between
+// from and to, so the Close after it may never run.
+func exitsBetween(scope *ast.BlockStmt, from, to token.Pos) bool {
 	found := false
 	ast.Inspect(
 		scope,
@@ -603,9 +604,10 @@ func returnsBetween(scope *ast.BlockStmt, from, to token.Pos) bool {
 			if _, literal := node.(*ast.FuncLit); literal {
 				return false
 			}
-			statement, _ := node.(*ast.ReturnStmt)
-			found = found ||
-				statement != nil && from <= statement.Pos() && statement.Pos() < to
+			switch node.(type) {
+			case *ast.ReturnStmt, *ast.BranchStmt:
+				found = found || from <= node.Pos() && node.Pos() < to
+			}
 			return !found
 		},
 	)

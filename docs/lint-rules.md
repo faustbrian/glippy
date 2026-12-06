@@ -2844,9 +2844,9 @@ None.
   to a call that may keep it, or captured by a function literal that is returned or stored, since
   the caller then owns it.
 - A call keeps the pool unless its parameter summary proves a plain borrow, a later unconditional
-  top-level Close with no return in between ends the pool anyway, or the function defers the pool's
-  Close; calls through interfaces, function values and library functions without a summary, such as
-  atomic.Pointer.Store or append, count as keeping it.
+  top-level Close with no return, break, continue or goto in between ends the pool anyway, or the
+  function defers the pool's Close; calls through interfaces, function values and library functions
+  without a summary, such as atomic.Pointer.Store or append, count as keeping it.
 - main.main, init functions and test files are excluded; command handlers that open a pool once per
   invocation are reported.
 - Generated files and packages with type errors are excluded.

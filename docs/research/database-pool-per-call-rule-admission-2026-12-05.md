@@ -38,7 +38,8 @@ passed to a goroutine, passed as an argument to a call that may keep it,
 or captured by a function literal that is returned or stored. A call
 may keep the pool unless the callee's parameter summary, from glippy's
 effect facts, proves a plain borrow, as for `countWith(ctx, db)`, or an
-unconditional top-level `Close` with no return in between follows the
+unconditional top-level `Close` with no return, `break`,
+`continue` or `goto` in between follows the
 call. Interface methods, function values and library calls without a
 summary, such as `atomic.Pointer.Store`, `append` and `sqlx.NewDb`,
 therefore count as keeping it, as does a same-package constructor such

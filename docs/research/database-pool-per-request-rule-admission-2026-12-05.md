@@ -53,7 +53,8 @@ slice, composite literal or any other variable, passed to a goroutine,
 captured by a stored or returned literal, or passed to a call that may
 keep it. A call may keep it unless the callee's parameter summary,
 from glippy's effect facts, proves a plain borrow, a later unconditional
-top-level `Close` with no return in between ends the pool anyway, or
+top-level `Close` with no return, `break`,
+`continue` or `goto` in between ends the pool anyway, or
 the scope defers the pool's `Close`. Interface methods, function values
 and library calls without a summary, such as `atomic.Pointer.Store`,
 `append` or `registry.Register`, therefore count as keeping it.
@@ -94,7 +95,9 @@ success, a retry loop that closes a failed attempt and returns the
 pool, a retry loop that closes a failed attempt and keeps the pool in
 an outer variable, reconnect loops that keep the pool through
 `atomic.Pointer.Store`, a setter, an interface `Register` or a `go`
-statement, a DSN the loop reassigns, arguments that call
+statement, reconnect loops that `break` after keeping a repository
+built from the pool or after a successful `Register` and close the
+pool only on the path that falls through, a DSN the loop reassigns, arguments that call
 `picker.Next()` or `fmt.Sprint`, pools kept in a slice or an outer
 variable, a field target in a loop, lazy initialization through
 `once.Do`, `sync.OnceValue`, `sync.OnceValue[*sql.DB]`,

@@ -326,6 +326,35 @@ func (s *service) reconnectRegistry(ctx context.Context) {
 	}
 }
 
+type repo struct{ pool *pgxpool.Pool }
+
+func newRepo(pool *pgxpool.Pool) *repo { return &repo{pool: pool} }
+
+func (r *repo) ping(context.Context) error { return nil }
+
+type repoService struct {
+	repo *repo
+	registry registrar
+}
+
+func (s *repoService) reconnectRepo(ctx context.Context) {
+	for {
+		pool, err := pgxpool.New(ctx, "repo")
+		if err != nil { continue }
+		created := newRepo(pool)
+		if err := created.ping(ctx); err == nil { s.repo = created; break }
+		pool.Close()
+	}
+}
+
+func (s *repoService) reconnectRegistered(ctx context.Context) {
+	for {
+		pool, _ := pgxpool.New(ctx, "registered-break")
+		if err := s.registry.Register(pool); err == nil { break }
+		pool.Close()
+	}
+}
+
 func (s *service) reconnectServe(ctx context.Context) {
 	for {
 		served, _ := pgxpool.New(ctx, "served")
