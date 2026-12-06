@@ -40,6 +40,11 @@ func runAnnotatedRule(
 		}
 	}
 	result := runOneRulePackages(t, root, ruleID)
+	// A fixture that doesn't type-check is skipped by every rule, so its
+	// expectations would prove nothing.
+	if len(result.LoadDiagnostics) != 0 {
+		t.Fatalf("%s fixture does not load: %v", ruleID, result.LoadDiagnostics)
+	}
 	messages = make(map[string]string)
 	for _, file := range result.Files {
 		name := filepath.ToSlash(strings.TrimPrefix(file.Path, root + "/"))
