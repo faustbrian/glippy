@@ -26,6 +26,7 @@ rule exec-output-after-redirect: warn (profile default)
 rule exec-pipe-run: warn (profile default)
 rule failed-type-assertion-value: warn (profile default)
 rule finalizer-captures-object: warn (profile default)
+rule fresh-error-comparison: warn (profile default)
 rule http-response-before-error: warn (profile default)
 rule impossible-comparison: warn (profile default)
 rule impossible-interface-nil-comparison: warn (profile default)
@@ -82,8 +83,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/71
-type errors: enabled rules eligible=5/71
+generated files: readable; writes refused; enabled rules eligible=0/72
+type errors: enabled rules eligible=5/72
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -125,6 +126,7 @@ rule exec-output-after-redirect: warn (profile recommended)
 rule exec-pipe-run: warn (profile recommended)
 rule failed-type-assertion-value: warn (profile recommended)
 rule finalizer-captures-object: warn (profile recommended)
+rule fresh-error-comparison: warn (profile recommended)
 rule http-response-before-error: warn (profile recommended)
 rule http-response-body-not-closed: warn (profile recommended)
 rule identical-branches: warn (profile recommended)
@@ -196,8 +198,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/90
-type errors: enabled rules eligible=5/90
+generated files: readable; writes refused; enabled rules eligible=0/91
+type errors: enabled rules eligible=5/91
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -287,6 +289,7 @@ rule failed-type-assertion-value: warn (profile strict)
 rule finalizer-captures-object: warn (profile strict)
 rule fixed-aead-nonce: warn (profile strict)
 rule for-true-loop: warn (profile strict)
+rule fresh-error-comparison: warn (profile strict)
 rule goroutine-test-termination: warn (profile strict)
 rule http-canonical-header-key: warn (profile strict)
 rule http-error-without-return: warn (profile strict)
@@ -492,8 +495,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/260
-type errors: enabled rules eligible=5/260
+generated files: readable; writes refused; enabled rules eligible=5/261
+type errors: enabled rules eligible=5/261
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -590,6 +593,7 @@ rule failed-type-assertion-value: warn (profile pedantic)
 rule finalizer-captures-object: warn (profile pedantic)
 rule fixed-aead-nonce: warn (profile pedantic)
 rule for-true-loop: warn (profile pedantic)
+rule fresh-error-comparison: warn (profile pedantic)
 rule goroutine-test-termination: warn (profile pedantic)
 rule http-canonical-header-key: warn (profile pedantic)
 rule http-error-without-return: warn (profile pedantic)
@@ -816,8 +820,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/288
-type errors: enabled rules eligible=5/288
+generated files: readable; writes refused; enabled rules eligible=5/289
+type errors: enabled rules eligible=5/289
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
