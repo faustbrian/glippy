@@ -610,6 +610,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6604 | wall-clock reads in domain code | policy | rejected, covered by an `api/forbidden-call` recipe, see [record](research/wall-clock-in-domain-rule-admission-2026-12-05.md) |
 | DEVELOP-6622 | `unchecked-rows-error` (pgx v5 rows) | suspicious | admitted, see [record](research/unchecked-rows-error-pgx-rule-admission-2026-12-05.md) |
 | DEVELOP-6622 | `sql-transaction-not-completed` (pgx v5 transactions) | correctness | admitted, see [record](research/sql-transaction-not-completed-pgx-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `pgx-listen-on-pool` | correctness | admitted, see [record](research/pgx-listen-on-pool-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `pgtype-null-unchecked` | restriction | admitted, see [record](research/pgtype-null-unchecked-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `json-number-precision-loss` | nursery | admitted, see [record](research/json-number-precision-loss-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `promoted-json-marshaler` | suspicious | admitted, see [record](research/promoted-json-marshaler-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `ineffective-array-omitempty` | suspicious | admitted, see [record](research/ineffective-array-omitempty-rule-admission-2026-12-05.md) |
