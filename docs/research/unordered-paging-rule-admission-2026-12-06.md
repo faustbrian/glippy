@@ -103,7 +103,13 @@ No fix is offered: the order to page by is program knowledge.
 
 ## Frequency, Cost, And Dogfood
 
-HITS_PAGING
+The read-only hit run covered the ten Go modules in `~/Developer/mono/apps`
+and the 92 `~/Developer/golib` go-* module roots, test files included, with
+only the three paging rules enabled. go-passkey's test package did not
+type-check in the local checkout and was not analyzed.
+
+unordered-paging reported nothing. Every OFFSET in those modules sits
+under an ORDER BY.
 
 Each statement costs one walk over its query levels and their clauses.
 

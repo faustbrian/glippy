@@ -98,7 +98,19 @@ No fix is offered: the unique column to add is program knowledge.
 
 ## Frequency, Cost, And Dogfood
 
-HITS_TIE
+The read-only hit run covered the ten Go modules in `~/Developer/mono/apps`
+and the 92 `~/Developer/golib` go-* module roots, test files included, with
+only the three paging rules enabled. go-passkey's test package did not
+type-check in the local checkout and was not analyzed.
+
+paging-order-without-tiebreaker reported 52 queries: 42 in mono, 16 of
+them sqlc constants in ship and postal and one in a track test, and ten in
+golib's go-queue-control-plane and go-sequencer. The reviewed reports end
+in columns that are unique within the query's filter: ship's
+`attempt_number` under `UNIQUE (operation_id, attempt_number)`, a
+per-revision `sequence`, `public_id`, `idempotency_key`, and
+`source_locator_digest`. They are correct code, which is why the rule is
+opt-in and has key-columns; no report was confirmed as a defect.
 
 Each statement costs one walk over its query levels, and each checked
 group compares its ORDER BY with its GROUP BY or SELECT items once.
