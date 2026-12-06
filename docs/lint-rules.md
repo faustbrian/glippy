@@ -64,6 +64,7 @@ the documented compatibility policy.
 - [decompression-without-limit](#decompression-without-limit)
 - [default-case-position](#default-case-position)
 - [defer-before-error-check](#defer-before-error-check)
+- [defer-before-parallel-subtests](#defer-before-parallel-subtests)
 - [defer-in-infinite-loop](#defer-in-infinite-loop)
 - [defer-in-loop](#defer-in-loop)
 - [deferred-function-not-called](#deferred-function-not-called)
@@ -146,6 +147,7 @@ the documented compatibility policy.
 - [inefficient-string-comparison](#inefficient-string-comparison)
 - [infinite-recursion](#infinite-recursion)
 - [integer-division-before-conversion](#integer-division-before-conversion)
+- [interrupt-without-sigterm](#interrupt-without-sigterm)
 - [invalid-binary-write](#invalid-binary-write)
 - [invalid-build-constraint](#invalid-build-constraint)
 - [invalid-directive](#invalid-directive)
@@ -191,6 +193,7 @@ the documented compatibility policy.
 - [map-key-conversion-not-inlined](#map-key-conversion-not-inlined)
 - [marshal-without-exported-fields](#marshal-without-exported-fields)
 - [math-rand-token](#math-rand-token)
+- [math-rand-use](#math-rand-use)
 - [messaging/outbox-only](#messagingoutbox-only)
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
@@ -207,6 +210,7 @@ the documented compatibility policy.
 - [nan-comparison](#nan-comparison)
 - [needless-blank-identifier](#needless-blank-identifier)
 - [negative-modulo-index](#negative-modulo-index)
+- [negative-search-bound](#negative-search-bound)
 - [net-ip-bytes-equal](#net-ip-bytes-equal)
 - [network-call-in-transaction](#network-call-in-transaction)
 - [nil-context](#nil-context)
@@ -231,6 +235,8 @@ the documented compatibility policy.
 - [overwritten-parameter](#overwritten-parameter)
 - [paging-order-without-tiebreaker](#paging-order-without-tiebreaker)
 - [panicking-sync-once](#panicking-sync-once)
+- [parallel-test-assigns-package-variable](#parallel-test-assigns-package-variable)
+- [parallel-test-mutates-process-state](#parallel-test-mutates-process-state)
 - [parse-without-location](#parse-without-location)
 - [partially-typed-const-group](#partially-typed-const-group)
 - [path-traversal](#path-traversal)
@@ -281,6 +287,7 @@ the documented compatibility policy.
 - [select-star-by-position](#select-star-by-position)
 - [self-assignment](#self-assignment)
 - [sentinel-error-comparison](#sentinel-error-comparison)
+- [server-ignores-sigterm](#server-ignores-sigterm)
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
 - [shared-append-base](#shared-append-base)
@@ -295,6 +302,7 @@ the documented compatibility policy.
 - [sprintf-of-stringer](#sprintf-of-stringer)
 - [sql-multi-statement-arguments](#sql-multi-statement-arguments)
 - [sql-placeholder-mismatch](#sql-placeholder-mismatch)
+- [sql-string-building](#sql-string-building)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [sql-value-interpolation](#sql-value-interpolation)
@@ -306,6 +314,8 @@ the documented compatibility policy.
 - [string-rune-truncation](#string-rune-truncation)
 - [struct-literal-conversion](#struct-literal-conversion)
 - [subsumed-condition](#subsumed-condition)
+- [subtest-stops-parent](#subtest-stops-parent)
+- [subtest-uses-parent-test](#subtest-uses-parent-test)
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [swapped-seek-arguments](#swapped-seek-arguments)
@@ -336,6 +346,7 @@ the documented compatibility policy.
 - [uncancellable-loop](#uncancellable-loop)
 - [uncatchable-signal](#uncatchable-signal)
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
+- [unchecked-index-bound](#unchecked-index-bound)
 - [unchecked-last-index](#unchecked-last-index)
 - [unchecked-rows-error](#unchecked-rows-error)
 - [unchecked-scanner-error](#unchecked-scanner-error)
@@ -3692,6 +3703,86 @@ if err != nil { return err }
 resource, err := acquire()
 if err != nil { return err }
 defer resource.Close()
+```
+
+## defer-before-parallel-subtests
+
+detects a defer that releases state its parallel subtests still use
+
+A subtest that calls t.Parallel pauses until its parent's function returns, and only then runs.
+Deferred calls in the parent run when that function returns, so they run before the parallel
+subtests start: a deferred db.Close, cancel, srv.Close, or os.RemoveAll has already released what
+the subtests then use, and they fail or test nothing. t.Cleanup runs after every subtest, including
+parallel ones, has finished. The rule reports a defer whose call uses a local variable that a
+parallel subtest literal of the same function also uses, or that calls a function declared with such
+a variable by one multi-result call, as cancel is declared with ctx.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked. A parallel subtest is a function literal passed directly to Run
+  on the function's own *testing.T or *testing.B parameter whose body calls Parallel on its own
+  parameter outside nested function literals; subtests run inside a group Run are not counted,
+  because the group waits for them.
+- A defer is reported only when it uses a local variable or parameter, other than a testing value,
+  that such a subtest also uses, outside the arguments of a logging call, or when it calls a
+  function that one multi-result call declared together with such a variable, such as cancel next to
+  the ctx the subtests use; error variables do not link. Defers that touch nothing the subtests use,
+  such as an unrelated cleanup, or that only log a shared value with fmt's Print and Fprint
+  functions, log, log/slog, or t.Log, are correct and not reported.
+- A value released through another value from the same call is missed when the deferred function is
+  not itself that value, as in r, w := io.Pipe() with defer w.Close() while the subtests read r.
+- Deferred calls on values from package sync, such as mu.Unlock, are not reported, because releasing
+  a lock before the subtests start is harmless.
+- Helpers that run subtests, and subtests passed as named functions, are not followed.
+- No fix is offered: t.Cleanup evaluates the call's arguments when the cleanup runs, not at the
+  defer statement, and runs cleanups in a different order relative to the function's other defers.
+
+### Example: Release shared state in t.Cleanup
+
+**Incorrect**
+
+```go
+db := openDB(t)
+defer db.Close()
+for _, tc := range cases {
+	t.Run(tc.name, func(t *testing.T) {
+		t.Parallel()
+		check(t, db, tc)
+	})
+}
+```
+
+**Correct**
+
+```go
+db := openDB(t)
+t.Cleanup(func() { db.Close() })
+for _, tc := range cases {
+	t.Run(tc.name, func(t *testing.T) {
+		t.Parallel()
+		check(t, db, tc)
+	})
+}
 ```
 
 ## defer-in-infinite-loop
@@ -8450,6 +8541,65 @@ float64(total / count)
 float64(total) / float64(count)
 ```
 
+## interrupt-without-sigterm
+
+detects signal handling for an interrupt without SIGTERM
+
+Kubernetes, Docker, systemd and most process managers stop a process with SIGTERM and kill it after
+a grace period. A program that asks signal.Notify or signal.NotifyContext for os.Interrupt or
+syscall.SIGINT, but not syscall.SIGTERM, runs its graceful shutdown on Ctrl-C locally and never on a
+deploy: SIGTERM keeps its default action and ends the process at once, with requests and messages
+still in flight. Add syscall.SIGTERM to the signal list. The rule reports such a call in a package
+that starts no HTTP or gRPC server itself, which server-ignores-sigterm covers. A command-line tool
+that only needs to stop on Ctrl-C is correct without SIGTERM, so the rule is opt-in, for codebases
+whose processes run under a process manager.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A signal is recognized when it is os.Interrupt, os.Kill or a constant of type syscall.Signal,
+  which includes golang.org/x/sys/unix signals and named or converted constants, by its value. A
+  call with any other signal, such as one held in a variable, or with a list spread with ..., may
+  ask for SIGTERM, so no call in its package is reported.
+- A package that asks for SIGTERM in any other signal.Notify or signal.NotifyContext call is not
+  reported, since that call may run the shutdown.
+- Test files are not checked.
+
+### Example: Stop on SIGTERM too
+
+**Incorrect**
+
+```go
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+defer stop()
+```
+
+**Correct**
+
+```go
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+defer stop()
+```
+
 ## invalid-binary-write
 
 detects values encoding/binary.Write cannot encode
@@ -11105,6 +11255,58 @@ token[i] = letters[rand.Intn(len(letters))]
 token := rand.Text() // crypto/rand
 ```
 
+## math-rand-use
+
+detects calls into math/rand and math/rand/v2
+
+math/rand and math/rand/v2 produce predictable numbers. That is right for jitter, sampling, and
+shuffling, and wrong for anything that must be unguessable, and a call does not say which it serves.
+This restriction rule reports every call so that a codebase can require crypto/rand by default and
+review each math/rand use, as gosec does with G404. The suspicious rule math-rand-token reports the
+narrow case of characters picked for a token.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Calls of math/rand and math/rand/v2 package functions and of methods declared in those packages,
+  such as (*rand.Rand).IntN, are reported; a method value taken without a call is not.
+- Retry jitter, load spreading, and sampling are reported and need a suppression with the reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use crypto/rand
+
+**Incorrect**
+
+```go
+n := rand.IntN(len(codes))
+```
+
+**Correct**
+
+```go
+n, err := rand.Int(rand.Reader, big.NewInt(int64(len(codes)))) // crypto/rand
+```
+
 ## messaging/outbox-only
 
 Publishing to a broker outside the transactional outbox can emit events for state changes that roll back, or lose events for changes that commit.
@@ -12154,6 +12356,74 @@ bucket := buckets[hash%len(buckets)]
 
 ```go
 bucket := buckets[uint(hash)%uint(len(buckets))]
+```
+
+## negative-search-bound
+
+detects a strings or bytes search call used directly as a slice bound, which panics when nothing is found
+
+strings.Index and its relatives return -1 when nothing is found, and a slice bound of -1 panics, so
+s[:strings.Index(s, ":")] panics on input without the separator, as carrier responses and headers
+that lack it do. The rule reports a slice bound that is such a call itself, outside test files,
+unless an earlier strings or bytes Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix,
+HasSuffix, Count or Cut call on the same arguments, or an earlier comparison of the same search
+call, shows the search succeeds. An Index or LastIndex search for "" or nil never returns -1 and is
+not reported. A result stored in a variable first, a result plus a constant and test files, where a
+panic only fails the test, are left to the opt-in unchecked-index-bound. strings.Cut and bytes.Cut
+report whether the separator was found.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a call or a plain local variable assigned once from one, within one top-level function, in
+  source order, is followed.
+- Any comparison of the variable, or switch on it, earlier in the function counts as a check,
+  whether or not it tests for -1.
+- A Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix, HasSuffix, Count or Cut call, or
+  any comparison of the same search call, counts as a check when it comes earlier in the function
+  with arguments written the same way, naming the same constant text, such as "[" and '[', or
+  written string([]byte{c}) for the byte c of an IndexByte search, whether or not it guards the
+  slice.
+- An Index or LastIndex search for "" or nil is not reported, because it returns 0 or the input's
+  length.
+- A search for a separator the input format guarantees, such as an exponent in strconv.FormatFloat
+  output, is still reported; strings.Cut states that knowledge in the code.
+- No fix is offered, because what a missing separator should do is a program decision.
+
+### Example: Use strings.Cut
+
+**Incorrect**
+
+```go
+name := header[:strings.Index(header, ":")]
+```
+
+**Correct**
+
+```go
+name, _, found := strings.Cut(header, ":")
+if !found {
+	return ErrMalformedHeader
+}
 ```
 
 ## net-ip-bytes-equal
@@ -13643,6 +13913,138 @@ once.Do(func() {
 loadConfig := sync.OnceValues(func() (*template.Template, error) {
 	return template.ParseFiles(path)
 })
+```
+
+## parallel-test-assigns-package-variable
+
+detects a parallel test that assigns a package-level variable
+
+A package-level variable is shared by every test in the package. Assigning it after t.Parallel races
+with every other parallel test that reads it, and with the other cases of the same table when each
+subtest is parallel, so results depend on scheduling and go test -race reports a data race. Swap the
+dependency through a parameter or a field of the value under test, or keep the test sequential. The
+rule is opt-in because an assignment guarded by a mutex, or a variable only this test touches, is
+correct.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked, and only assignments, compound assignments, increments, and range
+  assignments that the control-flow graph can reach from a call of Parallel on the enclosing
+  function's own *testing.T parameter.
+- The target is reported when its root is a package-level variable of any package, through fields,
+  indexes, and dereferences, as in config.Timeout = d, cache[k] = v, or http.DefaultClient = c.
+  Locks and atomic operations are not recognized, so guarded writes are reported too.
+- Helpers called from the test are not followed.
+- No fix is offered.
+
+### Example: Inject the dependency instead of replacing a global
+
+**Incorrect**
+
+```go
+func TestFetch(t *testing.T) {
+	t.Parallel()
+	httpClient = fakeClient
+}
+```
+
+**Correct**
+
+```go
+func TestFetch(t *testing.T) {
+	t.Parallel()
+	fetcher := Fetcher{Client: fakeClient}
+}
+```
+
+## parallel-test-mutates-process-state
+
+detects a parallel test that changes the environment or working directory
+
+The environment and the working directory belong to the whole process. A test that calls t.Parallel
+runs at the same time as every other parallel test in the package, so os.Setenv, os.Unsetenv,
+os.Clearenv, or os.Chdir after t.Parallel changes what those tests read: a relative testdata path
+opens the wrong file, a configuration test sees another test's variable, and the failures depend on
+scheduling. The testing package treats this as an error itself: t.Setenv and t.Chdir panic in a test
+that has called t.Parallel. Set the state before t.Parallel with t.Setenv or t.Chdir, or pass it to
+the code under test instead of reading it from the process.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked. A call is reported when the control-flow graph of the enclosing
+  function can reach it from a call of Parallel on the function's own *testing.T parameter,
+  including inside function literals and sequential subtests in the reached statements, which run
+  while other parallel tests do. Every call is assumed to return. The Parallel call itself must be
+  outside nested function literals.
+- Only direct calls of os.Setenv, os.Unsetenv, os.Clearenv, os.Chdir, (*os.File).Chdir,
+  syscall.Setenv, syscall.Unsetenv, syscall.Clearenv, syscall.Chdir, and syscall.Fchdir are
+  reported; helpers called from the test are not followed, because a helper usually takes the
+  testing value and then uses t.Setenv or t.Chdir, which panic on their own, and following plain
+  helpers would need the whole call graph.
+- Calls that cannot run after t.Parallel, such as those in a branch that returns after calling it,
+  are not reported, nor are calls in a test that never calls t.Parallel, even when one of its
+  subtests does.
+- No fix is offered.
+
+### Example: Set the environment before going parallel, or not at all
+
+**Incorrect**
+
+```go
+func TestConfig(t *testing.T) {
+	t.Parallel()
+	os.Setenv("APP_MODE", "test")
+}
+```
+
+**Correct**
+
+```go
+func TestConfig(t *testing.T) {
+	cfg := load(map[string]string{"APP_MODE": "test"})
+	t.Parallel()
+	check(t, cfg)
+}
 ```
 
 ## parse-without-location
@@ -16916,6 +17318,68 @@ if errors.Is(err, ErrNotFound) {
 }
 ```
 
+## server-ignores-sigterm
+
+detects servers that handle an interrupt but not SIGTERM, so their graceful shutdown never runs on a deploy
+
+Kubernetes, Docker, systemd and most process managers stop a process with SIGTERM and kill it after
+a grace period. A program that asks signal.Notify or signal.NotifyContext for os.Interrupt or
+syscall.SIGINT, but not syscall.SIGTERM, runs its graceful shutdown on Ctrl-C locally and never on a
+deploy: SIGTERM keeps its default action and ends the process at once, with requests and messages
+still in flight. Add syscall.SIGTERM to the signal list. The rule reports such a call in a package
+that starts an HTTP or gRPC server: net/http's ListenAndServe, ListenAndServeTLS, Serve or ServeTLS,
+as a function or an http.Server method, or a grpc.Server's Serve. interrupt-without-sigterm reports
+the same call in other packages.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A server is recognized only by a reference in the same package, as a call or a method value such
+  as server.ListenAndServe; a server started in another package, such as a bootstrap or platform
+  library, makes the call an interrupt-without-sigterm report instead.
+- A signal is recognized when it is os.Interrupt, os.Kill or a constant of type syscall.Signal,
+  which includes golang.org/x/sys/unix signals and named or converted constants, by its value. A
+  call with any other signal, such as one held in a variable, or with a list spread with ..., may
+  ask for SIGTERM, so no call in its package is reported.
+- A package that asks for SIGTERM in any other signal.Notify or signal.NotifyContext call is not
+  reported, since that call may run the shutdown.
+- Test files are not checked.
+
+### Example: Stop on SIGTERM too
+
+**Incorrect**
+
+```go
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+defer stop()
+```
+
+**Correct**
+
+```go
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+defer stop()
+```
+
 ## shadowed-error
 
 detects shadowed errors that leave stale error state
@@ -17834,6 +18298,69 @@ pool.Exec(ctx, "UPDATE t SET a = $1, b = $2 WHERE id = $3", a, b)
 pool.Exec(ctx, "UPDATE t SET a = $1, b = $2 WHERE id = $3", a, b, id)
 ```
 
+## sql-string-building
+
+detects non-constant strings spliced into SQL text
+
+Building SQL with + or fmt.Sprintf from non-constant strings makes the statement depend on how those
+strings were checked. This restriction rule reports every such splice, identifiers included, so that
+a codebase can require constant SQL or a reviewed suppression for each dynamic table, schema, or
+column name, as gosec does with G201 and G202. The suspicious rule sql-value-interpolation reports
+the narrow case of a value spliced where a query parameter belongs.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The same queries and builders as sql-value-interpolation are recognized: database/sql, pgx v5,
+  pgxpool, pgx Batch.Queue, and any interface or concrete method shaped like their query methods,
+  followed through +, fmt.Sprintf, and local variables. A query that is entirely a parameter, a
+  field, or the result of a helper function is reported as one non-constant string, except when the
+  whole query is the SQL parameter of a method that is itself shaped like a query method and never
+  assigns that parameter, also as a range key or value, or takes its address; its callers are
+  checked instead.
+- Operands that are not strings, numeric verbs, strconv results, pgx Identifier.Sanitize results,
+  lib/pq QuoteLiteral and QuoteIdentifier results, strings.Repeat of a constant, and strings.Join
+  with a constant separator of a local slice of placeholder text are not reported.
+- An operand that one query reaches twice, or that an earlier query in the same function already
+  reaches, is reported once.
+- A schema or table name validated when a store is built is reported and needs a suppression with
+  the reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Keep the SQL constant
+
+**Incorrect**
+
+```go
+rows, err := conn.Query(ctx, "SELECT id FROM "+table)
+```
+
+**Correct**
+
+```go
+rows, err := conn.Query(ctx, "SELECT id FROM orders")
+```
+
 ## sql-transaction-not-completed
 
 detects database transactions left without commit or rollback
@@ -18535,6 +19062,142 @@ if value > 0 { use() } else if value > 10 { specialize() }
 
 ```go
 if value > 10 { specialize() } else if value > 0 { use() }
+```
+
+## subtest-stops-parent
+
+detects a subtest that calls FailNow, Fatal, or Skip on its parent test
+
+testing.T.Run and testing.B.Run run the function literal in a new goroutine, and FailNow, Fatal,
+Fatalf, SkipNow, Skip, and Skipf must be called from the goroutine running the test they belong to.
+When a subtest calls one of them on the enclosing test's value instead of its own parameter, the
+message is logged on the parent and runtime.Goexit ends the subtest's goroutine. The testing package
+then fails the subtest with "test executed panic(nil) or runtime.Goexit: subtest may have called
+FailNow on a parent test" and Run ends the parent too, so a Skip on the parent becomes a failure;
+when the subtest is parallel, the test binary panics instead. The require package of testify calls
+FailNow on the value it is given, so require functions given the parent, and require.New assertions
+built outside the subtest, fail the same way.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked, and only function literals passed directly as the second argument
+  of testing.T.Run or testing.B.Run; a named function or a function value is not followed.
+- The parent is a local variable or parameter of type *testing.T, *testing.B, or testing.TB declared
+  outside the literal; a testing value reached through a struct field, such as a suite's s.t, is not
+  reported.
+- Calls inside a function literal started by a go statement are left to goroutine-test-termination,
+  which reports them for any test value.
+- Helpers that receive the parent and call FailNow are not followed, except testify's require
+  package functions with the parent as their first argument, and methods of *require.Assertions
+  values declared outside the subtest and not assigned inside it, which always do.
+- Function literals passed to the parent's Cleanup run on the parent's goroutine at its end and are
+  not walked.
+- No fix is offered, because the subtest's own parameter may be blank or named differently.
+
+### Example: Stop the subtest, not its parent
+
+**Incorrect**
+
+```go
+t.Run(name, func(st *testing.T) {
+	if err != nil {
+		t.Fatal(err)
+	}
+})
+```
+
+**Correct**
+
+```go
+t.Run(name, func(st *testing.T) {
+	if err != nil {
+		st.Fatal(err)
+	}
+})
+```
+
+## subtest-uses-parent-test
+
+detects a subtest that reports, logs, or registers work on its parent test
+
+Inside a function literal passed to testing.T.Run or testing.B.Run, the subtest's own parameter is
+the value to report through. Error, Errorf, Fail, Log, Logf, Cleanup, Setenv, and similar calls on
+the enclosing test's value attribute the failure or output to the parent, run the cleanup only when
+the parent ends, or change the parent's timers, and passing the parent to an assertion helper does
+the same. A failure still fails the run, but go test -run Parent/sub reports it against the wrong
+test and the subtest passes. The rule is opt-in because some suites log or register cleanup on the
+parent on purpose.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked, and only function literals passed directly as the second argument
+  of testing.T.Run or testing.B.Run.
+- The read-only methods Name, Failed, Skipped, Deadline, and Context are not reported, nor are the
+  calls subtest-stops-parent reports. Helper, TempDir, ArtifactDir, and Output are reported: they
+  mark the parent's frames, tie a directory to the parent's lifetime, or write to the parent's
+  output.
+- Any call that takes the parent as an argument is reported, including a helper that only reads its
+  name; other uses, such as storing the parent in a variable, are not.
+- Uses inside a function literal started by a go statement or passed to the parent's Cleanup are not
+  reported.
+- No fix is offered.
+
+### Example: Report through the subtest
+
+**Incorrect**
+
+```go
+t.Run(name, func(st *testing.T) {
+	t.Errorf("got %v", got)
+})
+```
+
+**Correct**
+
+```go
+t.Run(name, func(st *testing.T) {
+	st.Errorf("got %v", got)
+})
 ```
 
 ## suspicious-range
@@ -20277,6 +20940,77 @@ return nil
 ```go
 writer.Flush()
 return writer.Error()
+```
+
+## unchecked-index-bound
+
+detects a strings or bytes search result used as a slice bound, directly, plus a constant, or through a variable, without a check for -1
+
+strings.Index and its relatives return -1 when nothing is found, so s[:i] panics and s[i+1:]
+silently returns the whole string when the separator is missing. The rule reports a slice bound that
+is such a call, or that call plus a constant, directly or through a local variable assigned once
+from it that the function neither compares nor switches on before the slice, unless an earlier
+strings or bytes Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix, HasSuffix, Count or
+Cut call on the same arguments, or an earlier comparison of the same search call, shows the search
+succeeds. An Index or LastIndex search for "" or nil never returns -1 and is not reported. Most
+reports in practice rely on the input format guaranteeing the separator, and s[strings.LastIndex(s,
+sep)+1:] is a common deliberate idiom for the part after the last separator or the whole string, so
+the rule is opt-in. A search call used directly as a bound outside a test file, which always panics
+when nothing is found, is left to negative-search-bound. strings.Cut and bytes.Cut report whether
+the separator was found.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a call or a plain local variable assigned once from one, within one top-level function, in
+  source order, is followed.
+- Any comparison of the variable, or switch on it, earlier in the function counts as a check,
+  whether or not it tests for -1.
+- A Contains, ContainsRune, ContainsAny, ContainsFunc, HasPrefix, HasSuffix, Count or Cut call, or
+  any comparison of the same search call, counts as a check when it comes earlier in the function
+  with arguments written the same way, naming the same constant text, such as "[" and '[', or
+  written string([]byte{c}) for the byte c of an IndexByte search, whether or not it guards the
+  slice.
+- An Index or LastIndex search for "" or nil is not reported, because it returns 0 or the input's
+  length.
+- A search for a separator the input format guarantees, such as an exponent in strconv.FormatFloat
+  output, is still reported; strings.Cut states that knowledge in the code.
+- No fix is offered, because what a missing separator should do is a program decision.
+
+### Example: Use strings.Cut
+
+**Incorrect**
+
+```go
+value := header[strings.Index(header, ":")+1:]
+```
+
+**Correct**
+
+```go
+_, value, found := strings.Cut(header, ":")
+if !found {
+	return ErrMalformedHeader
+}
 ```
 
 ## unchecked-last-index

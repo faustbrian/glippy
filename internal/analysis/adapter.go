@@ -398,6 +398,15 @@ func adaptAnalyzer(
 	plan := analyzerExecutionPlan(analyzer)
 	usesFacts, usesImportGraph := false, false
 	for _, step := range plan {
+		// Only the adapted analyzer's own result is recorded, so a
+		// prerequisite's directory reads would go untracked.
+		if step != analyzer && recordsDirectoryReads(step.ResultType) {
+			return nil, fmt.Errorf(
+				"adapt go/analysis %q: prerequisite %q reports directory reads, which only the adapted analyzer may",
+				analyzer.Name,
+				step.Name,
+			)
+		}
 		usesFacts = usesFacts || len(step.FactTypes) != 0
 		usesImportGraph = usesImportGraph || step.ResultType == importgraph.ResultType
 		if len(step.FactTypes) != 0 && !typed {
@@ -417,7 +426,10 @@ func adaptAnalyzer(
 		}
 	}
 	// A cached fact-bearing result skips the analyzer, so it could not
-	// report the directories its findings rest on.
+	// report the directories its findings rest on: the persistent package
+	// cache, which caches fact-bearing adapted analyzers but never ones
+	// without facts, does not store or revalidate directory reads. usesFacts covers every step, and only
+	// the adapted analyzer itself may report directory reads.
 	if usesFacts && recordsDirectoryReads(analyzer.ResultType) {
 		return nil, fmt.Errorf(
 			"adapt go/analysis %q: directory reads are not available to analyzers with facts",

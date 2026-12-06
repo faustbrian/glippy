@@ -152,3 +152,33 @@ func TestSQLValueInterpolationStaysLinearOverManyQueries(t *testing.T) {
 		want,
 	)
 }
+
+func TestSQLStringBuildingReportsEachHoleOnceThroughTheCache(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type store struct{ Schema string }
+
+func reused(ctx context.Context, conn *pgx.Conn, s store) {
+	query := "SELECT id FROM " + s.Schema + ".t WHERE a = " + s.Schema
+	_, _ = conn.Query(ctx, query)
+	_, _ = conn.Exec(ctx, query)
+}
+`
+	result := runCachedSQLRule(t, "sql-string-building", map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-string-building",
+		"sql-string-building",
+		[]string{"s.Schema", "s.Schema"},
+	)
+}
