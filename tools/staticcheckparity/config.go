@@ -23,9 +23,8 @@ type staticcheckConfig struct {
 }
 
 // defaultStaticcheckConfig is Staticcheck's default configuration as
-// cmd/staticcheck applies it: every check except the non-default ones.
-// Initialisms and dot_import_whitelist keep their defaults only as markers;
-// they configure ST1003 and ST1001, which Glippy leaves out of scope.
+// cmd/staticcheck applies it: every check except the non-default ones, and
+// the default lists of config.DefaultConfig.
 var defaultStaticcheckConfig = staticcheckConfig{
 	Checks: []string{
 		"all",
@@ -38,7 +37,65 @@ var defaultStaticcheckConfig = staticcheckConfig{
 		"-ST1022",
 		"-ST1023",
 	},
+	Initialisms: []string{
+		"ACL", "API", "ASCII", "CPU", "CSS", "DNS",
+		"EOF", "GUID", "HTML", "HTTP", "HTTPS", "ID",
+		"IP", "JSON", "QPS", "RAM", "RPC", "SLA",
+		"SMTP", "SQL", "SSH", "TCP", "TLS", "TTL",
+		"UDP", "UI", "GID", "UID", "UUID", "URI",
+		"URL", "UTF8", "VM", "XML", "XMPP", "XSRF",
+		"XSS", "SIP", "RTP", "AMQP", "DB", "TS",
+	},
+	DotImportWhitelist: []string{
+		"simd/archsimd",
+		"github.com/mmcloughlin/avo/build",
+		"github.com/mmcloughlin/avo/operand",
+		"github.com/mmcloughlin/avo/reg",
+	},
 	HTTPStatusCodeWhitelist: []string{"200", "400", "404", "500"},
+}
+
+// listOption maps one Staticcheck list setting to the Glippy rule option
+// that replaces it.
+type listOption struct {
+	key string
+	rule string
+	option string
+	values func(staticcheckConfig) []string
+	// normalize returns the entries Staticcheck can match, sorted and
+	// distinct, so two lists compare as sets.
+	normalize func([]string) []string
+}
+
+var listOptions = []listOption{
+	{
+		key: "dot_import_whitelist",
+		rule: "dot-import",
+		option: "allowed-imports",
+		values: func(config staticcheckConfig) []string { return config.DotImportWhitelist },
+		normalize: distinctSorted,
+	},
+	{
+		key: "http_status_code_whitelist",
+		rule: "http-status-literal",
+		option: "allowed-codes",
+		values: func(config staticcheckConfig) []string { return config.HTTPStatusCodeWhitelist },
+		normalize: statusCodes,
+	},
+	{
+		key: "initialisms",
+		rule: "identifier-naming",
+		option: "initialisms",
+		values: func(config staticcheckConfig) []string { return config.Initialisms },
+		normalize: distinctSorted,
+	},
+}
+
+// distinctSorted returns the sorted, distinct entries of a list.
+func distinctSorted(list []string) []string {
+	result := slices.Clone(list)
+	slices.Sort(result)
+	return slices.Compact(result)
 }
 
 // merge applies a child configuration over its parent, replacing each list
@@ -213,9 +270,12 @@ func migrateConfig(root string, mapping []Check) (Migration, error) {
 	if !slices.Contains(directories, ".") {
 		directories = append([]string{"."}, directories...)
 	}
-	// Rule options apply to the whole module, so every directory where
-	// http-status-literal is on must allow the root's codes.
-	rootCodes := statusCodes(effective(".").HTTPStatusCodeWhitelist)
+	// Rule options apply to the whole module, so every directory where a
+	// list option's rule is on must use the root's list.
+	rootLists := make(map[string][]string, len(listOptions))
+	for _, list := range listOptions {
+		rootLists[list.key] = list.normalize(list.values(effective(".")))
+	}
 	var overrides strings.Builder
 	var rootStates map[string]bool
 	enabledAnywhere := make(map[string]bool)
@@ -248,13 +308,17 @@ func migrateConfig(root string, mapping []Check) (Migration, error) {
 			continue
 		}
 		parent := effective(parentDirectory(directory))
-		if states["http-status-literal"] &&
-			!slices.Equal(statusCodes(config.HTTPStatusCodeWhitelist), rootCodes) {
-			migration.Unmigrated = append(
-				migration.Unmigrated,
-				label +
-					": http_status_code_whitelist differs from the module root's, and Glippy rule options apply to the whole module",
-			)
+		for _, list := range listOptions {
+			if states[list.rule] &&
+				!slices.Equal(list.normalize(list.values(config)), rootLists[list.key]) {
+				migration.Unmigrated = append(
+					migration.Unmigrated,
+					label +
+						": " +
+						list.key +
+						" differs from the module root's, and Glippy rule options apply to the whole module",
+				)
+			}
 		}
 		parentStates := ruleStates(enabledChecks(parent.Checks, ids), mapping)
 		var changed []string
@@ -286,9 +350,12 @@ func migrateConfig(root string, mapping []Check) (Migration, error) {
 	for _, rule := range sortedKeysOf(rootStates) {
 		fmt.Fprintf(&output, "%q = %s\n", rule, severity(rootStates[rule]))
 	}
-	if !slices.Equal(rootCodes, statusCodes(defaultStaticcheckConfig.HTTPStatusCodeWhitelist)) {
-		output.WriteString("\n[lint.rule-options.\"http-status-literal\"]\n")
-		fmt.Fprintf(&output, "allowed-codes = %s\n", tomlStrings(rootCodes))
+	for _, list := range listOptions {
+		root := rootLists[list.key]
+		if !slices.Equal(root, list.normalize(list.values(defaultStaticcheckConfig))) {
+			fmt.Fprintf(&output, "\n[lint.rule-options.%q]\n", list.rule)
+			fmt.Fprintf(&output, "%s = %s\n", list.option, tomlStrings(root))
+		}
 	}
 	for _, rule := range sortedKeysOf(parityOptions) {
 		if enabledAnywhere[rule] {
@@ -396,16 +463,7 @@ func readStaticcheckConfig(file, directory string) (staticcheckConfig, []string,
 	var notes []string
 	for _, key := range sortedKeysOf(keys) {
 		switch key {
-		case "checks", "http_status_code_whitelist":
-		case "initialisms", "dot_import_whitelist":
-			notes = append(
-				notes,
-				fmt.Sprintf(
-					"%s: %s configures a check Glippy leaves out of scope and has no effect",
-					label,
-					key,
-				),
-			)
+		case "checks", "dot_import_whitelist", "http_status_code_whitelist", "initialisms":
 		default:
 			notes = append(
 				notes,
