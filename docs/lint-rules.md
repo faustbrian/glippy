@@ -131,6 +131,7 @@ the documented compatibility policy.
 - [http-error-without-return](#http-error-without-return)
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
+- [http-response-body-not-drained](#http-response-body-not-drained)
 - [http-response-body-used-after-close](#http-response-body-used-after-close)
 - [http-response-status-not-checked](#http-response-status-not-checked)
 - [http-server-timeout](#http-server-timeout)
@@ -7878,6 +7879,82 @@ response, err := http.Get(url)
 if err != nil { return err }
 defer response.Body.Close()
 return use(response.Body)
+```
+
+## http-response-body-not-drained
+
+detects HTTP response bodies closed without being read
+
+Before Go 1.27, the HTTP/1 transport reuses a connection only when the previous response body was
+read to the end before it was closed. Closing a body that was never read, typically on an early
+return after a bad status, makes the transport discard the connection, so under load every such
+request opens a new TCP and TLS connection. Go 1.27 drains up to 256 KiB on Close itself, so the
+rule applies only to modules whose go version is before 1.27. The rule follows a response from a
+call that returns an *http.Response and an error, checked with a returning err != nil guard, and
+reports an explicit Body.Close, or a return that runs a deferred Body.Close, on a path where the
+body has not been read, drained or passed to another function.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Before Go: `1.27`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Any use of the Body other than Close counts as reading it, including a decoder that stops before
+  the end and a deferred call that drains it, whatever the order of the deferred calls; only a body
+  never touched before it is closed is reported.
+- Passing the response to another function counts as reading the body, because the function may
+  drain it.
+- Paths are joined, so a deferred Close registered on one path and an unread body on another can be
+  reported together at a return they share.
+- It is a restriction rule because closing an unread body is correct, only slower, and an error path
+  that runs rarely does not need the connection.
+- It runs only when the module's go version is known and before 1.27, because from Go 1.27 Close
+  drains small bodies itself; a module that builds with Go 1.27 or later but declares an older go
+  version is still reported.
+- HTTP/2 responses reset only their stream on Close and keep the connection, but the rule cannot
+  tell which protocol a response used. Responses from http.Head and Client.Head have no body and are
+  skipped; a 204 or 304 status, which has no body either, is not recognized.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Drain the body before returning
+
+**Incorrect**
+
+```go
+response, err := client.Do(request)
+if err != nil { return err }
+defer response.Body.Close()
+if response.StatusCode != http.StatusOK { return errStatus }
+```
+
+**Correct**
+
+```go
+response, err := client.Do(request)
+if err != nil { return err }
+defer response.Body.Close()
+if response.StatusCode != http.StatusOK {
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
+	return errStatus
+}
 ```
 
 ## http-response-body-used-after-close

@@ -325,6 +325,11 @@ func (r *Registry) ResolveOptions(options ResolveOptions) ([]Selection, error) {
 			version.Compare(sourceGoVersion, "go" + metadata.MinimumGoVersion) < 0 {
 			continue
 		}
+		if metadata.MaximumGoVersion != "" &&
+			(sourceGoVersion == "" ||
+				version.Compare(sourceGoVersion, "go" + metadata.MaximumGoVersion) >= 0) {
+			continue
+		}
 		configured := ruleOptions[id]
 		resolvedValues := make(map[string]OptionValue, len(metadata.Options))
 		for _, option := range metadata.Options {
@@ -540,6 +545,15 @@ func validateMetadata(metadata Metadata, packageWide bool) error {
 			"%s: invalid minimum Go version %q",
 			metadata.ID,
 			metadata.MinimumGoVersion,
+		)
+	}
+	if metadata.MaximumGoVersion != "" &&
+		(!goVersionPattern.MatchString(metadata.MaximumGoVersion) ||
+			version.Compare("go" + metadata.MaximumGoVersion, "go" + metadata.MinimumGoVersion) <= 0) {
+		return fmt.Errorf(
+			"%s: invalid maximum Go version %q",
+			metadata.ID,
+			metadata.MaximumGoVersion,
 		)
 	}
 	if metadata.Requirement > RequireSSA {
