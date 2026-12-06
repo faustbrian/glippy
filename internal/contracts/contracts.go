@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+	"github.com/pelletier/go-toml/v2/unstable"
 	"golang.org/x/mod/module"
 
 	"github.com/faustbrian/glippy/internal/tomlkeys"
@@ -632,20 +633,30 @@ func decodeError(path string, cause error) error {
 	return result
 }
 
+// functionLocations returns, in order, where each [[functions]] array table
+// header starts, taken from the TOML parser so that spaced and quoted forms
+// such as [[ functions ]] and [["functions"]] count too. An input the parser
+// rejects yields the headers before the error, which the decoder reports.
 func functionLocations(input []byte) []Source {
-	lines := bytes.Split(input, []byte{'\n'})
+	var parser unstable.Parser
+	parser.Reset(input)
 	result := make([]Source, 0)
-	for index, line := range lines {
-		trimmed := bytes.TrimSpace(line)
-		if !bytes.HasPrefix(trimmed, []byte("[[functions]]")) {
+	for parser.NextExpression() {
+		expression := parser.Expression()
+		if expression.Kind != unstable.ArrayTable {
 			continue
 		}
-		remainder := bytes.TrimSpace(trimmed[len("[[functions]]"):])
-		if len(remainder) != 0 && remainder[0] != '#' {
+		keys := expression.Key()
+		if !keys.Next() || string(keys.Node().Data) != "functions" {
 			continue
 		}
-		column := bytes.Index(line, []byte("[[functions]]")) + 1
-		result = append(result, Source{Line: index + 1, Column: column})
+		start := parser.Shape(keys.Node().Raw).Start
+		if keys.Next() {
+			continue
+		}
+		header := bytes.LastIndex(input[:start.Offset], []byte("[["))
+		lineStart := bytes.LastIndexByte(input[:start.Offset], '\n') + 1
+		result = append(result, Source{Line: start.Line, Column: header - lineStart + 1})
 	}
 	return result
 }

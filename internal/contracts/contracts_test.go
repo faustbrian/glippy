@@ -389,6 +389,68 @@ func TestParseFilesLocatesSemanticFunctionErrors(t *testing.T) {
 	}
 }
 
+func TestParseFilesLocatesSpacedAndQuotedFunctionHeaders(t *testing.T) {
+	t.Parallel()
+
+	valid := "symbol = \"example.com/p.F\"\nnoreturn = true\n"
+	invalid := "symbol = \"invalid symbol\"\nnoreturn = true\n"
+	for _, test := range
+		[]struct {
+			name string
+			input string
+			line, column int
+		}{
+			{
+				name: "spaced header",
+				input: "version = 1\n[[functions]]\n" +
+					valid +
+					"  [[ functions ]]\n" +
+					invalid,
+				line: 5,
+				column: 3,
+			},
+			{
+				name: "quoted header",
+				input: "version = 1\n[[ functions ]]\n" +
+					valid +
+					"[[\"functions\"]] # quoted\n" +
+					invalid,
+				line: 5,
+				column: 1,
+			},
+			{
+				name: "nested array table",
+				input: "version = 1\n[[functions]]\nsymbol = \"example.com/p.F\"\n[[functions.nil-error]]\nvalue = 0\nerror = 1\nwhen-error-nil = \"non-nil\"\n[[ functions ]]\n" +
+					invalid,
+				line: 8,
+				column: 1,
+			},
+			{
+				name: "first of three",
+				input: "version = 1\n[[\"functions\"]]\n" +
+					invalid +
+					"[[functions]]\n" +
+					valid,
+				line: 2,
+				column: 1,
+			},
+		} {
+		_, err := ParseFiles([]File{{Path: "contracts.toml", Bytes: []byte(test.input)}})
+		var diagnostic *Error
+		if !errors.As(err, &diagnostic) ||
+			diagnostic.Line != test.line ||
+			diagnostic.Column != test.column {
+			t.Fatalf(
+				"%s: ParseFiles() error = %#v, want %d:%d",
+				test.name,
+				diagnostic,
+				test.line,
+				test.column,
+			)
+		}
+	}
+}
+
 func TestResolveValidatesLoadedFunctionSignatures(t *testing.T) {
 	t.Parallel()
 
