@@ -240,6 +240,7 @@ rule debug-endpoint-exposed: warn (profile strict)
 rule decompressed-request-body-without-limit: warn (profile strict)
 rule default-case-position: warn (profile strict)
 rule defer-before-error-check: warn (profile strict)
+rule defer-before-parallel-subtests: warn (profile strict)
 rule defer-in-infinite-loop: warn (profile strict)
 rule defer-in-loop: warn (profile strict)
 rule deferred-function-not-called: warn (profile strict)
@@ -363,6 +364,7 @@ rule overlapping-encoder-slices: warn (profile strict)
 rule oversized-shift: warn (profile strict)
 rule overwritten-error: warn (profile strict)
 rule overwritten-parameter: warn (profile strict)
+rule parallel-test-mutates-process-state: warn (profile strict)
 rule partially-typed-const-group: warn (profile strict)
 rule path-traversal: warn (profile strict)
 rule pgx-batch-not-closed: warn (profile strict)
@@ -415,6 +417,7 @@ rule statement-outside-transaction: warn (profile strict)
 rule string-range-rune-conversion: warn (profile strict)
 rule struct-literal-conversion: warn (profile strict)
 rule subsumed-condition: warn (profile strict)
+rule subtest-stops-parent: warn (profile strict)
 rule suspicious-range: warn (profile strict)
 rule suspicious-string-conversion: warn (profile strict)
 rule swapped-seek-arguments: warn (profile strict)
@@ -467,8 +470,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/241
-type errors: enabled rules eligible=5/241
+generated files: readable; writes refused; enabled rules eligible=5/244
+type errors: enabled rules eligible=5/244
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -519,6 +522,7 @@ rule debug-endpoint-exposed: warn (profile pedantic)
 rule decompressed-request-body-without-limit: warn (profile pedantic)
 rule default-case-position: warn (profile pedantic)
 rule defer-before-error-check: warn (profile pedantic)
+rule defer-before-parallel-subtests: warn (profile pedantic)
 rule defer-in-infinite-loop: warn (profile pedantic)
 rule defer-in-loop: warn (profile pedantic)
 rule deferred-function-not-called: warn (profile pedantic)
@@ -653,6 +657,7 @@ rule overlapping-encoder-slices: warn (profile pedantic)
 rule oversized-shift: warn (profile pedantic)
 rule overwritten-error: warn (profile pedantic)
 rule overwritten-parameter: warn (profile pedantic)
+rule parallel-test-mutates-process-state: warn (profile pedantic)
 rule partially-typed-const-group: warn (profile pedantic)
 rule path-traversal: warn (profile pedantic)
 rule pgx-batch-not-closed: warn (profile pedantic)
@@ -713,6 +718,7 @@ rule statement-outside-transaction: warn (profile pedantic)
 rule string-range-rune-conversion: warn (profile pedantic)
 rule struct-literal-conversion: warn (profile pedantic)
 rule subsumed-condition: warn (profile pedantic)
+rule subtest-stops-parent: warn (profile pedantic)
 rule suspicious-range: warn (profile pedantic)
 rule suspicious-string-conversion: warn (profile pedantic)
 rule swapped-seek-arguments: warn (profile pedantic)
@@ -772,8 +778,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/269
-type errors: enabled rules eligible=5/269
+generated files: readable; writes refused; enabled rules eligible=5/272
+type errors: enabled rules eligible=5/272
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
