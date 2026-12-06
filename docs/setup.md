@@ -245,6 +245,16 @@ package = "syscall"
 symbol = "Getenv"
 replacement = "the configuration loaded at startup"
 
+[[lint.policy.forbidden-apis]]
+package = "syscall"
+symbol = "Environ"
+replacement = "the configuration loaded at startup"
+
+[[lint.policy.forbidden-apis]]
+package = "golang.org/x/sys/unix"
+symbol = "Getenv"
+replacement = "the configuration loaded at startup"
+
 [[lint.overrides]]
 paths = ["cmd/**", "internal/config/**"]
 
@@ -252,9 +262,9 @@ paths = ["cmd/**", "internal/config/**"]
 "api/forbidden-call" = "off"
 ```
 
-Test files are never checked. A package that passes the environment to a
-child process with `os.Environ()` is reported too; add its path to the
-exempt entry. A reference that passes a function without calling it, such
+Test files are never checked. A `main` package outside `cmd/`, and a
+package that passes the environment to a child process with `os.Environ()`,
+are reported too; add each one's path to the exempt entry. A reference that passes a function without calling it, such
 as `os.Expand(text, os.Getenv)` or `lookup := os.LookupEnv`, is not
 reported. As with the clock recipe, the overrides apply to every
 `forbidden-apis` entry; without them, list the configuration packages in

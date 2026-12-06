@@ -8197,9 +8197,10 @@ None.
 
 ### Known limitations
 
-- Only calls whose signals are all written as os.Interrupt, os.Kill, or syscall or
-  golang.org/x/sys/unix signal constants are checked; a signal list passed as a variable or spread
-  with ... is not.
+- A signal is recognized when it is os.Interrupt, os.Kill or a constant of type syscall.Signal,
+  which includes golang.org/x/sys/unix signals and named or converted constants, by its value. A
+  call with any other signal, such as one held in a variable, or with a list spread with ..., may
+  ask for SIGTERM, so no call in its package is reported.
 - A package that asks for SIGTERM in any other signal.Notify or signal.NotifyContext call is not
   reported, since that call may run the shutdown.
 - Test files are not checked.
@@ -16112,12 +16113,13 @@ None.
 
 ### Known limitations
 
-- A server is recognized only by a call in the same package; a server started in another package,
-  such as a bootstrap or platform library, makes the call an interrupt-without-sigterm report
-  instead.
-- Only calls whose signals are all written as os.Interrupt, os.Kill, or syscall or
-  golang.org/x/sys/unix signal constants are checked; a signal list passed as a variable or spread
-  with ... is not.
+- A server is recognized only by a reference in the same package, as a call or a method value such
+  as server.ListenAndServe; a server started in another package, such as a bootstrap or platform
+  library, makes the call an interrupt-without-sigterm report instead.
+- A signal is recognized when it is os.Interrupt, os.Kill or a constant of type syscall.Signal,
+  which includes golang.org/x/sys/unix signals and named or converted constants, by its value. A
+  call with any other signal, such as one held in a variable, or with a list spread with ..., may
+  ask for SIGTERM, so no call in its package is reported.
 - A package that asks for SIGTERM in any other signal.Notify or signal.NotifyContext call is not
   reported, since that call may run the shutdown.
 - Test files are not checked.

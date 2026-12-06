@@ -31,30 +31,42 @@ the signal list. `shutdown-with-done-context` checks the context a
 Both rules report a `signal.Notify` or `signal.NotifyContext` call in a
 production file whose signals include `os.Interrupt`, `syscall.SIGINT` or
 `unix.SIGINT` but not `syscall.SIGTERM` or `unix.SIGTERM`, when no other
-call in the package's production files asks for SIGTERM.
+call in the package's production files asks for SIGTERM or for signals the
+rule can't resolve.
 
 - `server-ignores-sigterm` reports the call when the package also starts an
   HTTP or gRPC server: `net/http`'s `ListenAndServe`, `ListenAndServeTLS`,
   `Serve` or `ServeTLS`, as a function or an `http.Server` method, or a
-  `grpc.Server`'s `Serve`. A server's process is the one a process manager
+  `grpc.Server`'s `Serve`, called or passed as a method value such as
+  `g.Go(server.ListenAndServe)`. A server's process is the one a process manager
   stops, so every report is a shutdown that never runs on a deploy.
 - `interrupt-without-sigterm` reports the call in every other package.
 
-The split keeps each call in exactly one rule. A call counts only when
-every signal is `os.Interrupt`, `os.Kill`, or a `syscall` or
-`golang.org/x/sys/unix` signal constant; a signal list in a variable or
-spread with `...` is unknown and not reported. A call with no signals asks
-for all of them.
+The split keeps each call in exactly one rule. A signal resolves when it is
+`os.Interrupt`, `os.Kill`, or a constant of type `syscall.Signal`, which
+`golang.org/x/sys/unix.Signal` aliases, identified by its value: 2 is
+SIGINT and 15 is SIGTERM, so a named constant such as
+`const sigterm = syscall.SIGTERM` and a conversion such as
+`syscall.Signal(15)` count. A signal held in a variable, a list spread with
+`...`, or a constant of another type doesn't resolve; such a call may ask
+for SIGTERM, so it is never reported and no other call in its package is
+either. A call with no signals asks for all of them.
 
 ## Near Misses
 
-Each has a fixture: a list with SIGTERM; a call with no signals; a spread
-list; a signal held in a variable; a call for SIGHUP only; a package that
-asks for SIGINT and SIGTERM in two separate calls; and a test file. The
-positives cover `NotifyContext` with `os.Interrupt` in a server package
-using an `http.Server` method, `Notify` with `syscall.SIGINT` and SIGHUP in
-a package calling `http.ListenAndServe`, a package with no server, and a
-list with `os.Kill` and SIGQUIT.
+Each has a fixture: `NotifyContext` and `Notify` lists with SIGTERM; a
+named SIGTERM constant and `syscall.Signal(15)`; `NotifyContext` with no
+signals; a spread list and a signal held in a variable, each next to an
+interrupt-only call in a server package; a call for SIGHUP only; a package
+that asks for SIGINT and SIGTERM in two separate calls; and a test file.
+The positives cover `NotifyContext` with `os.Interrupt` in a server package
+using `http.Server.ListenAndServe`, one using `http.Server.Serve`, and one
+passing `server.ListenAndServe` as a method value; `Notify` with
+`syscall.SIGINT` and SIGHUP in a package calling `http.ListenAndServe`; a
+package with no server; and a list with `os.Kill` and SIGQUIT. The
+`golang.org/x/sys/unix` constants and `grpc.Server.Serve` have no fixture,
+because the fixtures load no modules outside the standard library; they
+resolve through the same type and value checks.
 
 ## False-Positive Boundary
 
@@ -105,6 +117,10 @@ list, which also needs the `syscall` import.
 
 ## Compatibility
 
-These are new rules in the opt-in `suspicious` and `restriction` presets
-and do not change the default preset or any existing rule, so this is a
-minor change.
+These are new rules and change no existing rule. `interrupt-without-sigterm`
+is in the opt-in `restriction` preset. `server-ignores-sigterm` is in the
+`suspicious` preset, which the `strict` and `pedantic` profiles enable, so
+those profiles report it from this release; the `default` and
+`recommended` profiles don't change. A new rule in an existing opt-in
+profile is a minor change under the
+[compatibility policy](../compatibility-policy.md).

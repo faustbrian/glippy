@@ -31,14 +31,15 @@ trees such as `cmd/**`.
 
 The recipe forbids `os.Getenv`, `os.LookupEnv`, `os.Environ`,
 `os.ExpandEnv`, which reads the environment for every `$name` it expands,
-and `syscall.Getenv`. It then turns `api/forbidden-call` off for the
+`syscall.Getenv`, `syscall.Environ` and `golang.org/x/sys/unix.Getenv`. It then turns `api/forbidden-call` off for the
 entrypoints and the configuration package, `cmd/**` and
 `internal/config/**`. Each call elsewhere is reported as forbidden with
 "the configuration loaded at startup" as its replacement.
 
 ## Near Misses
 
-Calls in the exempt paths, calls in test files, and references that pass
+A `main` package outside `cmd/` is not exempt and needs its own path
+entry. Calls in the exempt paths, calls in test files, and references that pass
 an environment function without calling it, such as
 `os.Expand(text, os.Getenv)` or `lookup := os.LookupEnv`, are not
 reported.

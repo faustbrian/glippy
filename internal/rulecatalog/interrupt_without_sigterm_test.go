@@ -123,6 +123,127 @@ func main() {
 	}
 }
 `,
+		"named/main.go": `package main
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+)
+
+const sigterm = syscall.SIGTERM
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, sigterm)
+	defer stop()
+	other, cancel := signal.NotifyContext(ctx, os.Interrupt, syscall.Signal(15))
+	defer cancel()
+	go func() { _ = http.ListenAndServe(":8080", nil) }()
+	<-other.Done()
+}
+`,
+		"spread/main.go": `package main
+
+import (
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+)
+
+var shutdown = []os.Signal{syscall.SIGTERM}
+
+func main() {
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt)
+	terminations := make(chan os.Signal, 1)
+	signal.Notify(terminations, shutdown...)
+	go func() { _ = http.ListenAndServe(":8080", nil) }()
+	<-interrupts
+}
+`,
+		"variable/main.go": `package main
+
+import (
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+)
+
+func main() {
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt)
+	sig := syscall.SIGTERM
+	terminations := make(chan os.Signal, 1)
+	signal.Notify(terminations, sig)
+	go func() { _ = http.ListenAndServe(":8080", nil) }()
+	<-interrupts
+}
+`,
+		"notifyterm/main.go": `package main
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+)
+
+func main() {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	all, stop := signal.NotifyContext(context.Background())
+	defer stop()
+	go func() { _ = http.ListenAndServe(":8080", nil) }()
+	select {
+	case <-signals:
+	case <-all.Done():
+	}
+}
+`,
+		"serve/main.go": `package main
+
+import (
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+)
+
+func main() {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt) //@ server
+	listener, err := net.Listen("tcp", ":8080")
+	if err != nil {
+		return
+	}
+	server := &http.Server{}
+	go func() { _ = server.Serve(listener) }()
+	<-signals
+}
+`,
+		"methodvalue/main.go": `package main
+
+import (
+	"net/http"
+	"os"
+	"os/signal"
+)
+
+func run(start func() error) { go func() { _ = start() }() }
+
+func main() {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt) //@ server
+	server := &http.Server{Addr: ":8080"}
+	run(server.ListenAndServe)
+	<-signals
+}
+`,
 		"tested/main.go": `package main
 
 func main() {}
@@ -226,6 +347,9 @@ func runAnnotatedRuleMarked(
 		}
 	}
 	result := runOneRulePackages(t, root, ruleID)
+	if len(result.LoadDiagnostics) != 0 {
+		t.Fatalf("%s fixture does not load: %v", ruleID, result.LoadDiagnostics)
+	}
 	messages = make(map[string]string)
 	for _, file := range result.Files {
 		name := filepath.ToSlash(strings.TrimPrefix(file.Path, root + "/"))
