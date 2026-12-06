@@ -427,8 +427,8 @@ func adaptAnalyzer(
 	}
 	// A cached fact-bearing result skips the analyzer, so it could not
 	// report the directories its findings rest on: the persistent package
-	// cache, which only fact-bearing analyzers use, does not store or
-	// revalidate directory reads. usesFacts covers every step, and only
+	// cache, which caches fact-bearing adapted analyzers but never ones
+	// without facts, does not store or revalidate directory reads. usesFacts covers every step, and only
 	// the adapted analyzer itself may report directory reads.
 	if usesFacts && recordsDirectoryReads(analyzer.ResultType) {
 		return nil, fmt.Errorf(

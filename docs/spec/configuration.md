@@ -451,8 +451,9 @@ validates the prospective target outside the selected project before creation,
 then opens each resolved path component through pinned rooted handles so a
 later symlink change cannot redirect cache operations into the project.
 
-The persistent cache stores results of adapted analyzers that use facts and
-does not record the directories an analyzer lists. An adapted analyzer whose
+The persistent cache stores native rule results and the results of adapted
+analyzers that use facts; adapted analyzers without facts are never cached.
+It does not record the directories an analyzer lists. An adapted analyzer whose
 result depends on directory listings, such as package-layout, therefore MUST
 NOT use facts in any step, and only the adapted analyzer itself, not a
 prerequisite, MAY report directory reads; adaptation refuses both. Such an
