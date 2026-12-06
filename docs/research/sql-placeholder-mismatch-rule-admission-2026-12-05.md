@@ -38,7 +38,9 @@ excluded. Its text must be a constant, and it is read with the shared
 comments, string constants, quoted identifiers and dollar-quoted bodies
 are ignored; text the scanner reports as incomplete is skipped. pgx
 accepts the name of a prepared statement in place of SQL, so a pgx or
-wrapper call whose text is one bare word is skipped.
+wrapper call whose text is one bare word is skipped. A statement name
+that is not one bare word, such as `users.get`, scans as SQL and is
+still reported.
 
 Arguments are counted as pgx counts them. pgx consumes leading options
 per method: `QueryExecMode` and query rewriters for `Exec`, those plus
@@ -70,7 +72,8 @@ databases use `?`.
 A query that declares parameters itself, `PREPARE`, `CREATE FUNCTION`
 or `PROCEDURE`, or `EXPLAIN (GENERIC_PLAN)`, is not reported when no
 argument is passed: pgx then sends it over the simple protocol and the
-server reads the `$n` itself.
+server reads the `$n` itself. Only the first statement's keyword is
+read, so such a statement after another one is still reported.
 
 ## Fixture
 

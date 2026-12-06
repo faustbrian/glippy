@@ -15495,9 +15495,10 @@ None.
   for Batch.Queue. A call whose leading argument has an interface type, or is a query rewriter other
   than NamedArgs and StrictNamedArgs, is skipped because it may rewrite the arguments.
 - A pgx call whose text is one bare word is skipped, because pgx reads it as the name of a prepared
-  statement.
+  statement. A statement name that is not one bare word, such as users.get, is still reported.
 - A query that declares parameters, such as PREPARE, CREATE FUNCTION or EXPLAIN (GENERIC_PLAN), is
-  not reported when it is sent without arguments.
+  not reported when it is sent without arguments. Only the first statement's keyword is read, so
+  such a statement after another one is still reported.
 - Outside pgx a query with arguments but no $n placeholder is not reported, because database/sql
   drivers for other databases use ? placeholders, and database/sql calls passing sql.Named arguments
   are skipped. SQLite also accepts $n and counts distinct names, so a SQLite query that skips a
