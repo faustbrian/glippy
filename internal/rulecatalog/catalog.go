@@ -242,6 +242,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewSQLTransactionUsedAfterCompletionRule(),
 		rules.NewHTTPServerTimeoutRule(),
 		rules.NewErrgroupWithoutLimitRule(),
+		rules.NewUnboundedRetryRule(),
+		rules.NewRetryWithoutBackoffRule(),
 		rules.NewGrowOnlyPackageStateRule(),
 		rules.NewUnboundedBodyReadRule(),
 		rules.NewDecompressionWithoutLimitRule(),
