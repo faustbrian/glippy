@@ -22,7 +22,7 @@ func (uncancellableLoopRule) Metadata() Metadata {
 	return Metadata{
 		ID: "uncancellable-loop",
 		Summary: "detects endless blocking loops without an exit that ignore the function's context",
-		Documentation: "A function that takes a context.Context promises to stop when the context is canceled. An endless for loop that blocks on each iteration, receiving from a channel, sending, selecting or sleeping, has no way out and never looks at any context keeps running after cancellation, holds its goroutine and resources until the process exits, and makes shutdown wait for a timeout. Leave the loop when ctx.Done() is closed, in a select or by checking ctx.Err() on each iteration, or pass the context to the blocking call.",
+		Documentation: "A function that takes a context.Context promises to stop when the context is canceled. An endless for loop that repeats a blocking operation, receiving from a channel, sending, selecting or sleeping, has no way out and never looks at any context keeps running after cancellation, holds its goroutine and resources until the process exits, and makes shutdown wait for a timeout. Leave the loop when ctx.Done() is closed, in a select or by checking ctx.Err() on each iteration, or pass the context to the blocking call.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -38,7 +38,7 @@ func (uncancellableLoopRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"Only loops with no way out are checked: a return, goto, break that leaves the loop, or call to panic, os.Exit, log.Fatal or log.Panic anywhere in the body, outside nested function literals, excludes the loop, since the exit may observe cancellation through a quit channel or helper the rule doesn't follow.",
+			"Only loops with no way out are checked: a return, goto, break or continue whose target encloses this loop, or call to panic, os.Exit, log.Fatal, log.Panic, runtime.Goexit or a testing Fatal*, FailNow or Skip* method anywhere in the body, outside nested function literals, excludes the loop, since the exit may observe cancellation through a quit channel or helper the rule doesn't follow.",
 			"Only for loops without a condition, in functions with a context.Context parameter, are checked; range loops, such as ranging over a channel until it is closed, and loops with a condition are not. A loop nested in a reported loop is not reported again.",
 			"A loop counts as context-aware when it uses any value of type context.Context, including passing one to a call that may ignore it, a variable or field assigned from a context's Done method, or a call to a local function variable whose literal uses a context. A function literal inside the loop counts only when the loop calls it directly, and a call the loop starts with a go statement doesn't count.",
 			"A loop that receives with the comma-ok form, as in v, ok := <-ch or var v, ok = <-ch, notices when the channel closes, like a range over it, and is not reported.",
@@ -111,7 +111,7 @@ func (uncancellableLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 					findings,
 					Finding{
 						MessageKey: "uncancellable-loop",
-						Message: "this endless loop blocks on every iteration and has no way out, so it keeps running after the function's context is canceled",
+						Message: "this endless loop repeats a blocking operation and has no way out, so it keeps running after the function's context is canceled",
 						Range: range_,
 						Help: "leave the loop when ctx.Done() is closed, in a select or by checking ctx.Err() on each iteration",
 					},
@@ -277,9 +277,24 @@ func uncancellableObserves(info *types.Info, aware uncancellableAwareSet, node a
 }
 
 // uncancellableExits reports whether a loop body has a way out: a return,
-// a panic, a goto, an os.Exit or log.Fatal call, or a break that leaves this
-// loop, anywhere outside nested function literals.
+// a panic, a goto, a call that ends the goroutine, or a break or continue
+// whose target encloses this loop, anywhere outside nested function literals.
 func uncancellableExits(info *types.Info, body *ast.BlockStmt, label string) bool {
+	// A labeled break or continue leaves this loop unless its label is
+	// declared inside the body.
+	inner := make(map[string]bool)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.LabeledStmt:
+				inner[value.Label.Name] = true
+			}
+			return true
+		},
+	)
 	exits := false
 	var visit func(node ast.Node, breakable bool) bool
 	visit = func(node ast.Node, breakable bool) bool {
@@ -315,7 +330,11 @@ func uncancellableExits(info *types.Info, body *ast.BlockStmt, label string) boo
 				exits = true
 			case token.BREAK:
 				exits = value.Label == nil && breakable ||
-					value.Label != nil && value.Label.Name == label
+					value.Label != nil && !inner[value.Label.Name]
+			case token.CONTINUE:
+				exits = value.Label != nil &&
+					value.Label.Name != label &&
+					!inner[value.Label.Name]
 			}
 		case *ast.CallExpr:
 			var identifier *ast.Ident
@@ -330,12 +349,7 @@ func uncancellableExits(info *types.Info, body *ast.BlockStmt, label string) boo
 				case *types.Builtin:
 					exits = object.Name() == "panic"
 				case *types.Func:
-					if object.Pkg() != nil {
-						name := object.Pkg().Path() + "." + object.Name()
-						exits = name == "os.Exit" ||
-							strings.HasPrefix(name, "log.Fatal") ||
-							strings.HasPrefix(name, "log.Panic")
-					}
+					exits = uncancellableEndsGoroutine(object)
 				}
 			}
 		}
@@ -348,6 +362,33 @@ func uncancellableExits(info *types.Info, body *ast.BlockStmt, label string) boo
 		},
 	)
 	return exits
+}
+
+// uncancellableEndsGoroutine reports whether a call to the function ends the
+// goroutine or the process: os.Exit, log.Fatal*, log.Panic*, runtime.Goexit,
+// or a testing Fatal*, FailNow or Skip* method.
+func uncancellableEndsGoroutine(function *types.Func) bool {
+	if function.Pkg() == nil {
+		return false
+	}
+	path := function.Pkg().Path()
+	name := function.Name()
+	if function.Signature().Recv() != nil {
+		return path == "testing" && uncancellableTestingExits[name]
+	}
+	return path == "os" && name == "Exit" ||
+		path == "log" &&
+			(strings.HasPrefix(name, "Fatal") || strings.HasPrefix(name, "Panic")) ||
+		path == "runtime" && name == "Goexit"
+}
+
+var uncancellableTestingExits = map[string]bool{
+	"Fatal": true,
+	"Fatalf": true,
+	"FailNow": true,
+	"Skip": true,
+	"Skipf": true,
+	"SkipNow": true,
 }
 
 // uncancellableCloseAware reports whether a loop body receives with the

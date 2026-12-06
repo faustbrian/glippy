@@ -3,8 +3,8 @@
 ## Defect
 
 A function that takes a `context.Context` promises to stop when the context
-is canceled. An endless loop in it that blocks on every iteration and has
-no way out at all keeps running after cancellation:
+is canceled. An endless loop in it that repeats a blocking operation and
+has no way out at all keeps running after cancellation:
 
 ```go
 func poll(ctx context.Context, jobs <-chan Job) {
@@ -34,14 +34,17 @@ parameter, the rule reports the `for` keyword of a loop without a condition
 when all of these hold.
 
 **The loop has no way out.** Outside nested function literals, its body
-has no `return`, no `goto`, no `break` that leaves this loop (unlabeled
-outside an inner loop, switch or select, or labeled with this loop's
-label), and no call to `panic`, `os.Exit`, `log.Fatal*` or `log.Panic*`.
+has no `return`, no `goto`, no unlabeled `break` outside an inner loop,
+switch or select, no `break` or `continue` whose target encloses this loop
+(a label that is not declared inside the body, other than this loop's own
+label for `continue`), and no call to `panic`, `os.Exit`, `log.Fatal*`,
+`log.Panic*`, `runtime.Goexit` or a `testing` `Fatal*`, `FailNow` or
+`Skip*` method.
 A loop that leaves on a quit channel, on a helper's result or on a timeout
 may observe cancellation through code the rule doesn't follow, so any exit
 excludes it.
 
-**The body can block on every iteration.** Outside nested function
+**The body repeats a blocking operation.** Outside nested function
 literals, it does one of these:
 
 - receives from or sends on a channel outside a select with a default case;
@@ -140,8 +143,8 @@ loop whose send is followed by a return, and the second polls with
 narrowed contract excludes them.
 
 The rule is admitted without a reviewed real occurrence. The defect class
-is argued from the contract: a loop that blocks on every iteration, has no
-exit and looks at no context cannot stop when its function's context is
+is argued from the contract: a loop that repeats a blocking operation, has
+no exit and looks at no context cannot stop when its function's context is
 canceled.
 
 ## Compatibility

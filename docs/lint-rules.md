@@ -15221,11 +15221,11 @@ signal.Notify(signals, os.Interrupt)
 detects endless blocking loops without an exit that ignore the function's context
 
 A function that takes a context.Context promises to stop when the context is canceled. An endless
-for loop that blocks on each iteration, receiving from a channel, sending, selecting or sleeping,
-has no way out and never looks at any context keeps running after cancellation, holds its goroutine
-and resources until the process exits, and makes shutdown wait for a timeout. Leave the loop when
-ctx.Done() is closed, in a select or by checking ctx.Err() on each iteration, or pass the context to
-the blocking call.
+for loop that repeats a blocking operation, receiving from a channel, sending, selecting or
+sleeping, has no way out and never looks at any context keeps running after cancellation, holds its
+goroutine and resources until the process exits, and makes shutdown wait for a timeout. Leave the
+loop when ctx.Done() is closed, in a select or by checking ctx.Err() on each iteration, or pass the
+context to the blocking call.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -15250,10 +15250,10 @@ None.
 
 ### Known limitations
 
-- Only loops with no way out are checked: a return, goto, break that leaves the loop, or call to
-  panic, os.Exit, log.Fatal or log.Panic anywhere in the body, outside nested function literals,
-  excludes the loop, since the exit may observe cancellation through a quit channel or helper the
-  rule doesn't follow.
+- Only loops with no way out are checked: a return, goto, break or continue whose target encloses
+  this loop, or call to panic, os.Exit, log.Fatal, log.Panic, runtime.Goexit or a testing Fatal*,
+  FailNow or Skip* method anywhere in the body, outside nested function literals, excludes the loop,
+  since the exit may observe cancellation through a quit channel or helper the rule doesn't follow.
 - Only for loops without a condition, in functions with a context.Context parameter, are checked;
   range loops, such as ranging over a channel until it is closed, and loops with a condition are
   not. A loop nested in a reported loop is not reported again.

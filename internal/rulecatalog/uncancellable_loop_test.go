@@ -18,6 +18,7 @@ func TestUncancellableLoopReportsBlockingLoopsThatIgnoreContext(t *testing.T) {
 
 import (
 	"context"
+	"testing"
 	"time"
 )
 
@@ -83,6 +84,44 @@ func nested(ctx context.Context, jobs <-chan Job) {
 		}
 	}
 }
+
+func serve(context.Context, Job) {}
+
+func accept(ctx context.Context, conns <-chan Job) {
+	for { //@ diag a goroutine the loop starts doesn't observe the context for it
+		c := <-conns
+		go serve(ctx, c)
+	}
+}
+
+func innerLabel(ctx context.Context, jobs <-chan Job, more func() bool) {
+	for { //@ diag a break to a label inside the loop stays in it
+		<-jobs
+	inner:
+		for {
+			if !more() {
+				break inner
+			}
+		}
+	}
+}
+
+func ownContinue(ctx context.Context, jobs <-chan Job) {
+again:
+	for { //@ diag continuing this loop stays in it
+		<-jobs
+		continue again
+	}
+}
+
+func skipped(ctx context.Context, t *testing.T, jobs <-chan Job) {
+	for { //@ diag Skipped only reports and doesn't end the goroutine
+		<-jobs
+		if t.Skipped() {
+			handle(Job{})
+		}
+	}
+}
 `
 	got, want, messages := runAnnotatedRule(
 		t,
@@ -92,9 +131,9 @@ func nested(ctx context.Context, jobs <-chan Job) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("uncancellable-loop lines = %v, want %v (%v)", got, want, messages)
 	}
-	if message := messages["sample.go:13"];
+	if message := messages["sample.go:14"];
 		message !=
-			"this endless loop blocks on every iteration and has no way out, so it keeps running after the function's context is canceled | for" {
+			"this endless loop repeats a blocking operation and has no way out, so it keeps running after the function's context is canceled | for" {
 		t.Fatalf("uncancellable-loop message = %q", message)
 	}
 }
@@ -106,6 +145,8 @@ func TestUncancellableLoopIgnoresContextAwareAndNonBlockingLoops(t *testing.T) {
 
 import (
 	"context"
+	"runtime"
+	"testing"
 	"time"
 )
 
@@ -346,6 +387,68 @@ func spawned(ctx context.Context, jobs <-chan Job) {
 			<-jobs
 		}
 	}()
+}
+
+func breakOuter(ctx context.Context, msgs <-chan int) {
+outer:
+	for {
+		for {
+			m := <-msgs
+			if m == 0 {
+				break outer
+			}
+		}
+	}
+}
+
+func breakSwitch(ctx context.Context, msgs <-chan int, kind int) {
+sw:
+	switch kind {
+	case 1:
+		for {
+			if <-msgs == 0 {
+				break sw
+			}
+		}
+	}
+}
+
+func continueOuter(ctx context.Context, msgs <-chan int) {
+outer:
+	for {
+		if <-msgs < 0 {
+			return
+		}
+		for {
+			if <-msgs == 0 {
+				continue outer
+			}
+		}
+	}
+}
+
+func goexit(ctx context.Context, msgs <-chan int) {
+	for {
+		if <-msgs < 0 {
+			runtime.Goexit()
+		}
+	}
+}
+
+func fatal(ctx context.Context, t *testing.T, msgs <-chan int) {
+	for {
+		if <-msgs < 0 {
+			t.Fatal("bad")
+		}
+	}
+}
+
+func skip(ctx context.Context, tb testing.TB, msgs <-chan int) {
+	for {
+		if <-msgs < 0 {
+			tb.SkipNow()
+		}
+	}
 }
 `
 	got, _, messages := runAnnotatedRule(
