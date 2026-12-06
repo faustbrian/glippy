@@ -89,6 +89,7 @@ the documented compatibility policy.
 - [duplicate-build-constraint](#duplicate-build-constraint)
 - [duplicate-condition](#duplicate-condition)
 - [duplicate-cutset-character](#duplicate-cutset-character)
+- [duplicate-import](#duplicate-import)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [duration-times-duration](#duration-times-duration)
 - [duration-unit-suffix](#duration-unit-suffix)
@@ -261,6 +262,7 @@ the documented compatibility policy.
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
+- [package-comment](#package-comment)
 - [paging-order-without-tiebreaker](#paging-order-without-tiebreaker)
 - [panicking-sync-once](#panicking-sync-once)
 - [parallel-test-assigns-package-variable](#parallel-test-assigns-package-variable)
@@ -5318,6 +5320,66 @@ host := strings.TrimLeft(url, "http://")
 
 ```go
 host := strings.TrimPrefix(url, "http://")
+```
+
+## duplicate-import
+
+detects a package imported more than once in one file
+
+Go accepts the same import path more than once in a file as long as each import has a different
+name, but this is rarely meant. It usually comes from a refactor or a tool that added a second
+import, and a reader then has to work out that two names refer to one package. This restriction rule
+reports the first import of a path that a file imports again under another name. A blank import next
+to a named one is allowed, so a package used both for its side effects and for its API keeps the
+blank import that guards the side effects. Staticcheck reports the same convention as ST1019.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Import paths are compared after unquoting, so "fmt" and `fmt` count as the same package, where
+  Staticcheck compares the quoted text.
+- Blank imports are ignored, and unsafe is never reported because cgo-generated code imports it a
+  second time, as in Staticcheck.
+- Imports are compared per file, so the same package imported under different names in two files of
+  a package is not reported.
+- A deliberate second name, such as one kept during a staged rename, needs a reasoned suppression.
+- Generated files are excluded.
+- No fix is offered because removing an import means renaming its uses.
+
+### Example: Import each package once
+
+**Incorrect**
+
+```go
+import (
+	"fmt"
+	format "fmt"
+)
+```
+
+**Correct**
+
+```go
+import "fmt"
 ```
 
 ## duplicated-sentinel-error
@@ -15858,6 +15920,64 @@ func scale(value int) int {
 }
 ```
 
+## package-comment
+
+requires a package comment of the form "Package name ..."
+
+Go Code Review Comments asks every package other than main to have a package comment, and asks it to
+start with "Package" followed by the package name, so go doc and pkg.go.dev show a sentence that
+introduces the package. This restriction rule reports a non-test file whose package comment does not
+start that way, and, when no non-test file of a package has a package comment, every non-test file
+of the package. Staticcheck reports the same convention as ST1000, which it leaves off by default.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Package main and test files are not checked, and a package comment in a test file does not count,
+  as in Staticcheck.
+- Generated files are never reported, for either a missing or a malformed comment, though a package
+  comment in one still counts for the package; Staticcheck reports both in generated files.
+- The character after the package name must not be an ASCII letter or digit, so a malformed comment
+  that continues with a non-ASCII letter is not reported, as in Staticcheck.
+- Only the files built for the analysed target are seen, so a package comment kept in a file for
+  another platform does not count.
+- No fix is offered because the comment's wording has to come from the author.
+
+### Example: Start the package comment with the package name
+
+**Incorrect**
+
+```go
+// This package parses tracking codes.
+package tracking
+```
+
+**Correct**
+
+```go
+// Package tracking parses tracking codes.
+package tracking
+```
+
 ## paging-order-without-tiebreaker
 
 detects constant SQL paging whose ORDER BY does not end in a key column
@@ -25144,6 +25264,9 @@ None.
   package.
 - Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are
   not seen; list such entry points in roots.
+- Code with no SSA body, a cgo file or every file of a package whose cgo file initializes a package
+  variable, is read from its type information alone, so everything it names counts as reached and
+  used, even inside functions nothing reaches, along with every method of the named types it names.
 - The result holds for one GOOS, GOARCH, cgo, and build-tag selection, so code used only under
   another is reported unless analysis.targets lists it; a target matrix reports only what every
   target compiling the file reports, and a root is unmatched only when no target compiling its
