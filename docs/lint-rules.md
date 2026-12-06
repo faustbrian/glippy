@@ -109,6 +109,8 @@ the documented compatibility policy.
 - [exported-api-documentation](#exported-api-documentation)
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [finalizer-captures-object](#finalizer-captures-object)
+- [fixed-aead-nonce](#fixed-aead-nonce)
+- [fixed-aead-nonce-local](#fixed-aead-nonce-local)
 - [for-true-loop](#for-true-loop)
 - [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
@@ -334,6 +336,8 @@ the documented compatibility policy.
 - [time-until](#time-until)
 - [timer-channel-len](#timer-channel-len)
 - [timer-reset-result](#timer-reset-result)
+- [timing-unsafe-mac-compare](#timing-unsafe-mac-compare)
+- [timing-unsafe-secret-compare](#timing-unsafe-secret-compare)
 - [tls-insecure-skip-verify](#tls-insecure-skip-verify)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
@@ -6331,6 +6335,167 @@ runtime.SetFinalizer(value, func(*resource) { value.Close() })
 ```go
 value := &resource{}
 runtime.SetFinalizer(value, func(current *resource) { current.Close() })
+```
+
+## fixed-aead-nonce
+
+detects AEAD encryption that reuses a fixed nonce under one key
+
+An AEAD such as AES-GCM or ChaCha20-Poly1305 must never encrypt two messages under one key with the
+same nonce. Reusing a GCM nonce reveals the XOR of the two plaintexts and lets an attacker recover
+the authentication key and forge messages. This rule reports a fixed nonce (a literal, a zero nonce
+made with make and never filled, or an unchanging package-level variable) when the key provably
+seals more than one message with it: the AEAD is a field of a value from outside the function or a
+package-level variable, or the Seal runs, without leaving the loop after it, in a loop over an AEAD
+declared and assigned outside the loop. Fill a fresh nonce from crypto/rand for every Seal, or use a
+counter that never repeats under the key. A fixed nonce with an AEAD from a parameter, a call
+result, or a local value, which may hold a single-use key, is left to the opt-in
+fixed-aead-nonce-local.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the nonce argument of Seal on crypto/cipher.AEAD is checked. A nonce is fixed when it is a
+  composite literal of constants, a conversion of a constant, make, a package-level variable that no
+  function in the package passes to a call, calls a method on, copies into, writes or increments an
+  element of, reassigns, or reads into another assignment, or a local variable assigned only from
+  make or a composite literal that its function treats the same way. Seal and Open on an AEAD do not
+  count as filling it.
+- A nonce taken from a parameter or a field is not followed, and any assignment that reads the nonce
+  counts as filling it, so a fixed nonce copied or sliced into another variable is missed.
+- A one-shot wrapper struct received as a parameter or method receiver, whose AEAD field seals a
+  single message, is reported by fixed-aead-nonce through the field and needs a suppression; one
+  built in the function, including one used inside a closure there, goes to fixed-aead-nonce-local.
+- A Seal in a loop is reported by fixed-aead-nonce only when it sits in the loop body, not in a for
+  statement's init or a range expression, which run once, and only when its plaintext or additional
+  data can change between iterations: a Seal of nil, a constant, or a variable declared outside the
+  loop that the loop neither assigns, writes an element of, nor passes to another call produces the
+  same ciphertext each time and leaks nothing, so it goes to fixed-aead-nonce-local. A receiver that
+  the loop assigns, takes the address of, or calls a pointer method on counts as changed.
+- A Seal in a loop is not reported by fixed-aead-nonce when its statement list, or one enclosing it
+  inside the loop, ends in a return, a goto, a panic, or a break or labeled continue that leaves the
+  loop, since it then seals at most once per entry to the loop; such a Seal and every Seal that two
+  calls on one AEAD in a function make with fixed nonces go to fixed-aead-nonce-local, because
+  branches, early returns, and reassigned receivers decide whether both run.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Draw a fresh nonce for every message
+
+**Incorrect**
+
+```go
+nonce := make([]byte, s.aead.NonceSize())
+sealed := s.aead.Seal(nil, nonce, plaintext, nil)
+```
+
+**Correct**
+
+```go
+nonce := make([]byte, s.aead.NonceSize())
+if _, err := rand.Read(nonce); err != nil {
+	return nil, err
+}
+sealed := s.aead.Seal(nil, nonce, plaintext, nil)
+```
+
+## fixed-aead-nonce-local
+
+detects a fixed nonce used with an AEAD built in the same function
+
+An AEAD such as AES-GCM or ChaCha20-Poly1305 must never encrypt two messages under one key with the
+same nonce. When the AEAD is built in the same function and seals once with a fixed nonce, the code
+is safe only if its key is used for exactly one message, as with age's per-file keys or HPKE-style
+one-shot keys; reusing the key with that nonce reveals the XOR of the plaintexts and, for GCM, the
+authentication key. AES-GCM-SIV tolerates a repeated nonce but is not in the standard library. This
+restriction rule reports these cases, including an AEAD that seals twice with fixed nonces in one
+function, so a codebase can review each key's lifetime; the suspicious fixed-aead-nonce reports the
+cases where reuse is provable.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the nonce argument of Seal on crypto/cipher.AEAD is checked. A nonce is fixed when it is a
+  composite literal of constants, a conversion of a constant, make, a package-level variable that no
+  function in the package passes to a call, calls a method on, copies into, writes or increments an
+  element of, reassigns, or reads into another assignment, or a local variable assigned only from
+  make or a composite literal that its function treats the same way. Seal and Open on an AEAD do not
+  count as filling it.
+- A nonce taken from a parameter or a field is not followed, and any assignment that reads the nonce
+  counts as filling it, so a fixed nonce copied or sliced into another variable is missed.
+- A one-shot wrapper struct received as a parameter or method receiver, whose AEAD field seals a
+  single message, is reported by fixed-aead-nonce through the field and needs a suppression; one
+  built in the function, including one used inside a closure there, goes to fixed-aead-nonce-local.
+- A Seal in a loop is reported by fixed-aead-nonce only when it sits in the loop body, not in a for
+  statement's init or a range expression, which run once, and only when its plaintext or additional
+  data can change between iterations: a Seal of nil, a constant, or a variable declared outside the
+  loop that the loop neither assigns, writes an element of, nor passes to another call produces the
+  same ciphertext each time and leaks nothing, so it goes to fixed-aead-nonce-local. A receiver that
+  the loop assigns, takes the address of, or calls a pointer method on counts as changed.
+- A Seal in a loop is not reported by fixed-aead-nonce when its statement list, or one enclosing it
+  inside the loop, ends in a return, a goto, a panic, or a break or labeled continue that leaves the
+  loop, since it then seals at most once per entry to the loop; such a Seal and every Seal that two
+  calls on one AEAD in a function make with fixed nonces go to fixed-aead-nonce-local, because
+  branches, early returns, and reassigned receivers decide whether both run.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Draw a fresh nonce unless the key is single-use
+
+**Incorrect**
+
+```go
+aead, _ := chacha20poly1305.New(key)
+sealed := aead.Seal(nil, make([]byte, aead.NonceSize()), plaintext, nil)
+```
+
+**Correct**
+
+```go
+aead, _ := chacha20poly1305.New(fileKey)
+nonce := make([]byte, aead.NonceSize())
+if _, err := rand.Read(nonce); err != nil {
+	return nil, err
+}
+sealed := aead.Seal(nil, nonce, plaintext, nil)
 ```
 
 ## for-true-loop
@@ -20220,6 +20385,120 @@ if !timer.Reset(delay) {
 
 ```go
 timer.Reset(delay)
+```
+
+## timing-unsafe-mac-compare
+
+detects HMAC values compared with ==, bytes.Equal, or strings.EqualFold
+
+== and bytes.Equal stop at the first differing byte, so the time a comparison takes tells an
+attacker how many leading bytes of a guessed MAC were right. Repeating the guess byte by byte
+recovers a valid MAC for any message without the key. Compare MACs with hmac.Equal or
+subtle.ConstantTimeCompare, which take the same time whatever the input.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`, `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An operand counts as a MAC when it is the Sum of a hash created with crypto/hmac.New in the same
+  function, possibly through local variables, string or byte slice conversions, and hex, base64, or
+  base32 encoding.
+- A comparison with a constant or nil is not reported, nor one where both operands are HMAC sums, as
+  in double-HMAC verification, whose timing reveals nothing about the key.
+- Values from other functions, fields, and parameters are not followed; see the opt-in
+  timing-unsafe-secret-compare for a name-based check.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Compare MACs in constant time
+
+**Incorrect**
+
+```go
+if !bytes.Equal(mac.Sum(nil), received) {
+```
+
+**Correct**
+
+```go
+if !hmac.Equal(mac.Sum(nil), received) {
+```
+
+## timing-unsafe-secret-compare
+
+detects values named like secrets compared with ==, bytes.Equal, or strings.EqualFold
+
+Comparing a token, password, API key, signature, or MAC with == or bytes.Equal takes longer the more
+leading bytes match, which lets an attacker recover the expected value byte by byte. This
+restriction rule finds such comparisons by name: an operand whose variable, field, or method name
+contains token, secret, password, passwd, signature, hmac, mac, csrf, otp, or apikey, compared with
+another non-constant value. Names are a heuristic, so the rule is opt-in; the suspicious
+timing-unsafe-mac-compare reports HMAC sums without names. Compare secrets with
+subtle.ConstantTimeCompare or hmac.Equal.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`, `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Comparisons with a constant, such as token == "" or kind == "bearer", are presence or type checks
+  and are not reported, nor are normalization checks that compare a value with a transformation of
+  itself, such as strings.TrimSpace(token) == token or a decode and re-encode round trip through a
+  local variable.
+- Only operands of string or byte slice type are reported.
+- Name words are split at camel case, digits, and underscores, so tokenCount matches and
+  stockenization does not; a secret held under another name is not seen, and a non-secret named like
+  one, such as a lexer token or a macAddr network address, is reported.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Compare tokens in constant time
+
+**Incorrect**
+
+```go
+if presented == session.CSRFToken {
+```
+
+**Correct**
+
+```go
+if subtle.ConstantTimeCompare([]byte(presented), []byte(session.CSRFToken)) == 1 {
 ```
 
 ## tls-insecure-skip-verify
