@@ -23315,10 +23315,10 @@ None.
   generic code counts as reading every field.
 - Package variables declared in test files are not checked, because they are usually benchmark
   sinks.
-- A struct value converted to an interface in a call, assignment, return, send, or composite literal
-  counts as reading every field, because fmt, encoders, and other reflection may read them; fields
-  with struct tags and fields of structs converted to other struct types or through unsafe.Pointer
-  count as read too.
+- A struct value converted to an interface in a call, assignment, range statement, return, send, or
+  composite literal counts as reading every field, because fmt, encoders, and other reflection may
+  read them; fields with struct tags and fields of structs converted to other struct types or
+  through unsafe.Pointer count as read too.
 - Reads in files the current build tags exclude, or through reflection this rule cannot see, are not
   counted.
 - No fix is offered because removing the state may also remove the code that computes it.
