@@ -217,7 +217,7 @@ var _ = zones.Stockholm
 func TestMissingTZDataSkipsProgramsWithTypeErrors(t *testing.T) {
 	t.Parallel()
 
-	got, _, messages := runAnnotatedRule(
+	got, _, messages := runIllTypedAnnotatedRule(
 		t,
 		"missing-tzdata",
 		map[string]string{
