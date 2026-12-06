@@ -512,6 +512,11 @@ source-ordered directive MUST own it. Application MUST preserve diagnostic
 order and MUST report every valid `//glippy:` or `//gox:` directive that owns
 no diagnostic as unused.
 
+The same `//glippy:` and `//gox:` grammar MUST apply to go.mod findings, with
+comments located by the go.mod parser. A go.mod file has no package clause, so
+`ignore-file` MAY appear anywhere in it. Staticcheck directives do not apply
+to go.mod.
+
 Staticcheck's `//lint:ignore CHECKS reason` and
 `//lint:file-ignore CHECKS reason` MUST also be honoured for compatibility.
 Each check in the comma-separated, case-insensitive, glob-capable list MUST

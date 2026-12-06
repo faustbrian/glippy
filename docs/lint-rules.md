@@ -23,6 +23,8 @@ the documented compatibility policy.
 - [architecture/forbidden-type-in-package](#architectureforbidden-type-in-package)
 - [architecture/import-boundary](#architectureimport-boundary)
 - [architecture/module-dependency-deny](#architecturemodule-dependency-deny)
+- [architecture/module-require](#architecturemodule-require)
+- [architecture/module-require-deny](#architecturemodule-require-deny)
 - [architecture/package-layout](#architecturepackage-layout)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
@@ -1250,8 +1252,8 @@ None.
 - A transitive finding is reported at every import that reaches the module, so one dependency
   imported from many files is reported in each.
 - A transitive entry adds one metadata load of the package graph to each run.
-- A go.mod requirement that no package imports, and must-require lists, are not covered, because
-  diagnostics anchor in Go source; such a requirement does not enter the build.
+- A go.mod requirement that no package imports is not reported; architecture/module-require-deny
+  reports it at its go.mod line.
 - A nested module under a denied module path, other than a major version, counts as part of the
   denied module.
 - Imports keep their original path under a go.mod replace directive, so denying the replacement
@@ -1271,6 +1273,140 @@ import "github.com/pkg/errors" // denied: use the standard errors package
 
 ```go
 import "errors"
+```
+
+## architecture/module-require
+
+A module that does not require a module the project standardized on can drift away from the shared implementation.
+
+A module that does not require a module the project standardized on can drift away from the shared
+implementation. Require the module in go.mod and use it, or suppress the finding with the reason the
+module does without it.
+
+Each required-modules entry names a module path and the reason the report quotes. The go.mod file of
+every main module that owns an analyzed package must require each listed module, directly or
+indirectly, unless it is that module. A missing requirement is reported at the go.mod module line,
+and a //glippy:ignore directive on the line above suppresses it. With --new-from, it is reported
+whenever go.mod changed, since the change that drops a requirement never touches the module line.
+Duplicate modules are rejected.
+
+architecture/module-require-deny denies go.mod requirements; this rule requires them.
+
+Configured by [lint.policy] `required-modules`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A requirement satisfies the rule whatever its version, and whether or not code imports the module.
+- A replace or exclude directive does not change whether a module is required.
+- Only the go.mod file of a main module that owns an analyzed package is checked; go.work files are
+  not.
+- Editors do not show go.mod findings; glippy check and glippy lint report them.
+- Diagnostics offer no fixes.
+
+### Example: Require the shared telemetry module
+
+**Incorrect**
+
+```go
+module example.com/service // required-modules: example.com/telemetry
+
+require example.com/money v1.2.0
+```
+
+**Correct**
+
+```go
+module example.com/service
+
+require (
+	example.com/money v1.2.0
+	example.com/telemetry v1.4.0
+)
+```
+
+## architecture/module-require-deny
+
+A go.mod requirement of a denied module keeps the module one import away from returning to the build.
+
+A go.mod requirement of a denied module keeps the module one import away from returning to the
+build. Remove the requirement and run go mod tidy, or replace the code that needs the module.
+
+The rule reads the denied-modules entries of architecture/module-dependency-deny but is enabled
+separately. Each direct requirement, in the go.mod file of a main module that owns an analyzed
+package, of a module that belongs to a denied module is reported at its require line, whether or not
+code imports it. A //glippy:ignore directive on the line above suppresses it.
+
+architecture/module-dependency-deny reports the imports of a denied module; this rule reports its
+go.mod requirements, including one no package imports.
+
+Configured by [lint.policy] `denied-modules`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Requirements marked // indirect are not reported; with transitive = true,
+  architecture/module-dependency-deny reports the imports that bring the module in.
+- A replace directive does not change which module a requirement names.
+- Only the go.mod file of a main module that owns an analyzed package is checked; go.work files are
+  not.
+- Editors do not show go.mod findings; glippy check and glippy lint report them.
+- Diagnostics offer no fixes.
+
+### Example: Drop the requirement of a denied module
+
+**Incorrect**
+
+```go
+module example.com/service // denied-modules: github.com/pkg/errors
+
+require github.com/pkg/errors v0.9.1
+```
+
+**Correct**
+
+```go
+module example.com/service
+
+go 1.25
 ```
 
 ## architecture/package-layout
