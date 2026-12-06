@@ -53,6 +53,8 @@ rule overlapping-encoder-slices: warn (profile default)
 rule oversized-shift: warn (profile default)
 rule printf-arguments: warn (profile default)
 rule self-assignment: warn (profile default)
+rule sql-multi-statement-arguments: warn (profile default)
+rule sql-placeholder-mismatch: warn (profile default)
 rule sql-transaction-not-completed: warn (profile default)
 rule sql-transaction-used-after-completion: warn (profile default)
 rule standard-library-version: warn (profile default)
@@ -72,8 +74,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/61
-type errors: enabled rules eligible=5/61
+generated files: readable; writes refused; enabled rules eligible=0/63
+type errors: enabled rules eligible=5/63
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -150,6 +152,8 @@ rule overwritten-error: warn (profile recommended)
 rule printf-arguments: warn (profile recommended)
 rule self-assignment: warn (profile recommended)
 rule shadowed-error: warn (profile recommended)
+rule sql-multi-statement-arguments: warn (profile recommended)
+rule sql-placeholder-mismatch: warn (profile recommended)
 rule sql-transaction-not-completed: warn (profile recommended)
 rule sql-transaction-used-after-completion: warn (profile recommended)
 rule standard-library-version: warn (profile recommended)
@@ -176,8 +180,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/80
-type errors: enabled rules eligible=5/80
+generated files: readable; writes refused; enabled rules eligible=0/82
+type errors: enabled rules eligible=5/82
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -359,6 +363,8 @@ rule sort-wrapper-call: warn (profile strict)
 rule split-declaration-assignment: warn (profile strict)
 rule sprint-of-literal: warn (profile strict)
 rule sprintf-of-stringer: warn (profile strict)
+rule sql-multi-statement-arguments: warn (profile strict)
+rule sql-placeholder-mismatch: warn (profile strict)
 rule sql-transaction-not-completed: warn (profile strict)
 rule sql-transaction-used-after-completion: warn (profile strict)
 rule standard-library-version: warn (profile strict)
@@ -408,8 +414,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/197
-type errors: enabled rules eligible=5/197
+generated files: readable; writes refused; enabled rules eligible=0/199
+type errors: enabled rules eligible=5/199
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -611,6 +617,8 @@ rule sort-wrapper-call: warn (profile pedantic)
 rule split-declaration-assignment: warn (profile pedantic)
 rule sprint-of-literal: warn (profile pedantic)
 rule sprintf-of-stringer: warn (profile pedantic)
+rule sql-multi-statement-arguments: warn (profile pedantic)
+rule sql-placeholder-mismatch: warn (profile pedantic)
 rule sql-transaction-not-completed: warn (profile pedantic)
 rule sql-transaction-used-after-completion: warn (profile pedantic)
 rule standard-library-version: warn (profile pedantic)
@@ -668,8 +676,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/225
-type errors: enabled rules eligible=5/225
+generated files: readable; writes refused; enabled rules eligible=0/227
+type errors: enabled rules eligible=5/227
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
