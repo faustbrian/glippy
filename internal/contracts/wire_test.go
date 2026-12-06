@@ -64,7 +64,8 @@ func TestParseFilesRejectsInvalidWireTypes(t *testing.T) {
 
 	field := func(value string) string {
 		return "version = 1\n\n[[wire-types]]\nsymbol = \"example.com/api.Order\"\nfields = [" +
-			value + "]\n"
+			value +
+			"]\n"
 	}
 	tooMany := make([]string, MaxWireFields + 1)
 	for index := range tooMany {
@@ -105,12 +106,16 @@ func TestParseFilesRejectsInvalidWireTypes(t *testing.T) {
 			},
 			{
 				"duplicate field",
-				field(`{ field = "ID", key = "json", name = "id", type = "int" }, { field = "ID", key = "json", name = "x", type = "int" }`),
+				field(
+					`{ field = "ID", key = "json", name = "id", type = "int" }, { field = "ID", key = "json", name = "x", type = "int" }`,
+				),
 				"declares field ID under json twice",
 			},
 			{
 				"options",
-				field(`{ field = "ID", key = "json", name = "id", options = ["a", "a"], type = "int" }`),
+				field(
+					`{ field = "ID", key = "json", name = "id", options = ["a", "a"], type = "int" }`,
+				),
 				"repeats an option",
 			},
 			{
@@ -122,7 +127,12 @@ func TestParseFilesRejectsInvalidWireTypes(t *testing.T) {
 		} {
 		_, err := ParseFiles([]File{{Path: "wire.toml", Bytes: []byte(test.input)}})
 		if err == nil || !strings.Contains(err.Error(), test.message) {
-			t.Fatalf("%s: ParseFiles() error = %v, want %q", test.name, err, test.message)
+			t.Fatalf(
+				"%s: ParseFiles() error = %v, want %q",
+				test.name,
+				err,
+				test.message,
+			)
 		}
 	}
 	var many strings.Builder
@@ -161,9 +171,27 @@ func TestWireShapeRecordsTaggedExportedFields(t *testing.T) {
 	)
 	shape := WireShape(structure)
 	want := []WireField{
-		{Field: "Count", Key: "yaml", Name: "Count", Options: []string{"flow"}, Type: "int"},
-		{Field: "Name", Key: "json", Name: "name", Options: []string{"omitempty"}, Type: "string"},
-		{Field: "Name", Key: "db", Name: "name_column", Options: []string{}, Type: "string"},
+		{
+			Field: "Count",
+			Key: "yaml",
+			Name: "Count",
+			Options: []string{"flow"},
+			Type: "int",
+		},
+		{
+			Field: "Name",
+			Key: "json",
+			Name: "name",
+			Options: []string{"omitempty"},
+			Type: "string",
+		},
+		{
+			Field: "Name",
+			Key: "db",
+			Name: "name_column",
+			Options: []string{},
+			Type: "string",
+		},
 	}
 	if fmt.Sprint(shape) != fmt.Sprint(want) {
 		t.Fatalf("WireShape() = %#v", shape)

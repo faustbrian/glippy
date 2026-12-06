@@ -81,7 +81,12 @@ func runWire(ctx context.Context, arguments []string, stdout, stderr io.Writer) 
 	// working directory is gone.
 	directory, err := filepath.Abs(invocation.directory)
 	if err != nil {
-		return report(stderr, ExitFilesystemError, "glippy wire: resolve directory: %v\n", err)
+		return report(
+			stderr,
+			ExitFilesystemError,
+			"glippy wire: resolve directory: %v\n",
+			err,
+		)
 	}
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
@@ -154,7 +159,8 @@ func renderWireContract(result analysis.PackageLoadResult, packages []string) ([
 	// and test files are not read.
 	for _, pkg := range result.Packages {
 		for _, file := range pkg.Syntax {
-			for _, spec := range rules.WireTypeSpecs(pkg.TypesInfo, file, pkg.PkgPath, packages) {
+			for _, spec := range
+				rules.WireTypeSpecs(pkg.TypesInfo, file, pkg.PkgPath, packages) {
 				symbol := pkg.PkgPath + "." + spec.Name.Name
 				object := pkg.TypesInfo.Defs[spec.Name]
 				structure := object.Type().Underlying().(*types.Struct)
