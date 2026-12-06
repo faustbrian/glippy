@@ -1,0 +1,75 @@
+package analysis
+
+import (
+	"context"
+	"maps"
+	"reflect"
+	"sync"
+
+	"github.com/faustbrian/glippy/internal/cache"
+)
+
+// DirectoryReadsResult is implemented by the result of an adapted package
+// analyzer whose findings depend on directory listings outside the loaded
+// package sources. DirectoryReads returns every directory the analyzer
+// listed in the run, with a digest of what it read there, in a form the
+// analyzer itself defines and can recompute; a caller that keeps a result
+// across file system changes revalidates it with that analyzer's own
+// listing. [PackageResult.DirectoryReads] collects them by rule.
+type DirectoryReadsResult interface {
+	DirectoryReads() map[string]cache.Digest
+}
+
+var directoryReadsResultType = reflect.TypeFor[DirectoryReadsResult]()
+
+// recordsDirectoryReads reports whether an analyzer result type carries
+// directory reads.
+func recordsDirectoryReads(resultType reflect.Type) bool {
+	return resultType != nil && resultType.Implements(directoryReadsResultType)
+}
+
+type directoryReadsContextKey struct{}
+
+// directoryReadsRecorder collects the directory reads of one package run.
+type directoryReadsRecorder struct {
+	mu sync.Mutex
+	reads map[string]map[string]cache.Digest
+}
+
+func withDirectoryReads(ctx context.Context, recorder *directoryReadsRecorder) context.Context {
+	return context.WithValue(ctx, directoryReadsContextKey{}, recorder)
+}
+
+// recordDirectoryReads adds a final analyzer result's directory reads to the
+// run's recorder, when the result carries them and a run records them.
+func recordDirectoryReads(ctx context.Context, ruleID string, result any) {
+	carrier, carries := result.(DirectoryReadsResult)
+	if !carries {
+		return
+	}
+	recorder, _ := ctx.Value(directoryReadsContextKey{}).(*directoryReadsRecorder)
+	if recorder == nil {
+		return
+	}
+	reads := carrier.DirectoryReads()
+	recorder.mu.Lock()
+	defer recorder.mu.Unlock()
+	if recorder.reads == nil {
+		recorder.reads = make(map[string]map[string]cache.Digest)
+	}
+	if recorder.reads[ruleID] == nil {
+		recorder.reads[ruleID] = make(map[string]cache.Digest)
+	}
+	maps.Copy(recorder.reads[ruleID], reads)
+}
+
+// snapshot returns the reads recorded so far, by rule.
+func (r *directoryReadsRecorder) snapshot() map[string]map[string]cache.Digest {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	result := make(map[string]map[string]cache.Digest, len(r.reads))
+	for ruleID, reads := range r.reads {
+		result[ruleID] = maps.Clone(reads)
+	}
+	return result
+}

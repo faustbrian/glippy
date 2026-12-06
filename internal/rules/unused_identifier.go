@@ -7,6 +7,8 @@ import (
 	"go/types"
 	"sort"
 	"strings"
+
+	"github.com/faustbrian/glippy/internal/typeset"
 )
 
 type unusedIdentifierRule struct{}
@@ -1157,40 +1159,15 @@ func unusedDereference(type_ types.Type) types.Type {
 	return type_
 }
 
-// unusedCoreType returns a type's underlying type, or for a type parameter the
-// single underlying type shared by every term of its constraint.
+// unusedCoreType returns a type's underlying type, or for a type parameter
+// the core type of its constraint's type set, following embedded constraints,
+// unions and intersections as the type checker does.
 func unusedCoreType(type_ types.Type) types.Type {
 	if type_ == nil {
 		return nil
 	}
-	parameter, ok := types.Unalias(type_).(*types.TypeParam)
-	if !ok {
+	if _, ok := types.Unalias(type_).(*types.TypeParam); !ok {
 		return type_.Underlying()
 	}
-	interface_, ok := parameter.Constraint().Underlying().(*types.Interface)
-	if !ok {
-		return nil
-	}
-	var core types.Type
-	for embedded := range interface_.EmbeddedTypes() {
-		terms := []types.Type{embedded}
-		if union, isUnion := embedded.(*types.Union); isUnion {
-			terms = terms[:0]
-			for term := range union.Terms() {
-				terms = append(terms, term.Type())
-			}
-		}
-		for _, term := range terms {
-			underlying := term.Underlying()
-			if _, isInterface := underlying.(*types.Interface); isInterface {
-				continue
-			}
-			if core == nil {
-				core = underlying
-			} else if !types.Identical(core, underlying) {
-				return nil
-			}
-		}
-	}
-	return core
+	return typeset.CoreType(type_)
 }
