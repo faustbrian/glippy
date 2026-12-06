@@ -337,6 +337,7 @@ rule manual-slide-loop: warn (profile strict)
 rule manual-trim: warn (profile strict)
 rule map-key-conversion-not-inlined: warn (profile strict)
 rule marshal-without-exported-fields: warn (profile strict)
+rule math-rand-token: warn (profile strict)
 rule mismatched-bit-width: warn (profile strict)
 rule mixed-atomic-access: warn (profile strict)
 rule must-use-result: warn (profile strict)
@@ -407,6 +408,7 @@ rule sql-multi-statement-arguments: warn (profile strict)
 rule sql-placeholder-mismatch: warn (profile strict)
 rule sql-transaction-not-completed: warn (profile strict)
 rule sql-transaction-used-after-completion: warn (profile strict)
+rule sql-value-interpolation: warn (profile strict)
 rule standard-library-version: warn (profile strict)
 rule statement-outside-transaction: warn (profile strict)
 rule string-range-rune-conversion: warn (profile strict)
@@ -445,6 +447,7 @@ rule unchecked-scanner-error: warn (profile strict)
 rule unchecked-writer-error: warn (profile strict)
 rule unix-time-unit-mismatch: warn (profile strict)
 rule unlock-without-lock: warn (profile strict)
+rule unordered-paging: warn (profile strict)
 rule unreachable-code: warn (profile strict)
 rule unreachable-type-case: warn (profile strict)
 rule unsafe-host-port: warn (profile strict)
@@ -462,8 +465,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=4/236
-type errors: enabled rules eligible=5/236
+generated files: readable; writes refused; enabled rules eligible=5/239
+type errors: enabled rules eligible=5/239
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -620,6 +623,7 @@ rule manual-slide-loop: warn (profile pedantic)
 rule manual-trim: warn (profile pedantic)
 rule map-key-conversion-not-inlined: warn (profile pedantic)
 rule marshal-without-exported-fields: warn (profile pedantic)
+rule math-rand-token: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
 rule mixed-atomic-access: warn (profile pedantic)
 rule mixed-receiver-type: warn (profile pedantic)
@@ -699,6 +703,7 @@ rule sql-multi-statement-arguments: warn (profile pedantic)
 rule sql-placeholder-mismatch: warn (profile pedantic)
 rule sql-transaction-not-completed: warn (profile pedantic)
 rule sql-transaction-used-after-completion: warn (profile pedantic)
+rule sql-value-interpolation: warn (profile pedantic)
 rule standard-library-version: warn (profile pedantic)
 rule standard-method-signature: warn (profile pedantic)
 rule statement-outside-transaction: warn (profile pedantic)
@@ -745,6 +750,7 @@ rule unlock-without-lock: warn (profile pedantic)
 rule unnecessary-conversion: warn (profile pedantic)
 rule unnecessary-format: warn (profile pedantic)
 rule unnecessary-sprintf: warn (profile pedantic)
+rule unordered-paging: warn (profile pedantic)
 rule unreachable-code: warn (profile pedantic)
 rule unreachable-type-case: warn (profile pedantic)
 rule unsafe-host-port: warn (profile pedantic)
@@ -762,8 +768,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=4/264
-type errors: enabled rules eligible=5/264
+generated files: readable; writes refused; enabled rules eligible=5/267
+type errors: enabled rules eligible=5/267
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
