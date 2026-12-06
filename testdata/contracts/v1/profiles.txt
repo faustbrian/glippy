@@ -383,6 +383,7 @@ rule request-template-conversion: warn (profile strict)
 rule resource-not-closed: warn (profile strict)
 rule retried-request-body-reused: warn (profile strict)
 rule self-assignment: warn (profile strict)
+rule server-ignores-sigterm: warn (profile strict)
 rule shadowed-error: warn (profile strict)
 rule shared-append-base: warn (profile strict)
 rule shutdown-with-done-context: warn (profile strict)
@@ -450,8 +451,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=2/228
-type errors: enabled rules eligible=5/228
+generated files: readable; writes refused; enabled rules eligible=2/229
+type errors: enabled rules eligible=5/229
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -665,6 +666,7 @@ rule request-template-conversion: warn (profile pedantic)
 rule resource-not-closed: warn (profile pedantic)
 rule retried-request-body-reused: warn (profile pedantic)
 rule self-assignment: warn (profile pedantic)
+rule server-ignores-sigterm: warn (profile pedantic)
 rule shadowed-error: warn (profile pedantic)
 rule shadowed-predeclared: warn (profile pedantic)
 rule shared-append-base: warn (profile pedantic)
@@ -742,8 +744,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=2/256
-type errors: enabled rules eligible=5/256
+generated files: readable; writes refused; enabled rules eligible=2/257
+type errors: enabled rules eligible=5/257
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

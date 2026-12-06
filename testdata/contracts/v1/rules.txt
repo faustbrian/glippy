@@ -131,6 +131,7 @@ inefficient-io-string-write	default=warn	presets=performance	tier=types	fixes=no
 inefficient-string-comparison	default=warn	presets=pedantic	tier=types	fixes=none
 infinite-recursion	default=warn	presets=correctness	tier=types	fixes=none
 integer-division-before-conversion	default=warn	presets=suspicious	tier=types	fixes=none
+interrupt-without-sigterm	default=warn	presets=restriction	tier=types	fixes=none
 invalid-binary-write	default=warn	presets=correctness	tier=types	fixes=none
 invalid-build-constraint	default=warn	presets=correctness	tier=syntax	fixes=none
 invalid-directive	default=warn	presets=correctness	tier=syntax	fixes=none
@@ -257,6 +258,7 @@ security/no-unsafe	default=warn	presets=policy	tier=types	fixes=none
 security/sensitive-sink	default=warn	presets=policy	tier=types	fixes=none
 self-assignment	default=warn	presets=correctness	tier=types	fixes=suggestion
 sentinel-error-comparison	default=warn	presets=restriction	tier=types	fixes=unsafe
+server-ignores-sigterm	default=warn	presets=suspicious	tier=types	fixes=none
 shadowed-error	default=warn	presets=suspicious	tier=types	fixes=none
 shadowed-predeclared	default=warn	presets=pedantic	tier=types	fixes=none
 shared-append-base	default=warn	presets=suspicious	tier=types	fixes=none
