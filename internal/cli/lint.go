@@ -1731,6 +1731,7 @@ func runLintFix(
 			AllowSuggestion: invocation.fixSuggestions,
 			AllowUnsafe: invocation.fixUnsafe,
 			Format: execution.task.options.format,
+			PackageNames: execution.result.ImportNames,
 		}
 		options.Validate = func(formatted *source.File) error {
 			if changedScope != nil {
