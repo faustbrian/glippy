@@ -31,8 +31,8 @@ func (narrowingIntegerConversionRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"int, uint and uintptr are 32 bits wide on some targets and 64 on others, so a conversion from them is checked as from a 64-bit type and a conversion to them from a fixed-width type as to a 32-bit type: int64 to int is reported, int32 to int is not, and int to uint is checked only for sign.",
-			"Only comparisons of the converted value itself, or of a widening conversion of it such as uint64(x), with a constant count as bounds checks, where the same field read again counts as the same value unless a store to that field of any struct of its type, or to a whole struct of its type, can run between the check and the conversion; a comparison with a variable, a check of another value it was computed from, or a check through a helper function is not seen, and such a conversion is reported. A field read through a pointer is assumed not to change through a call or another goroutine between the check and the conversion.",
-			"Ranges are followed through constants, widening conversions, len, cap, masks with &, remainders by a constant, right shifts of unsigned values by a constant, additions of a constant that stay within the type, min and max, strconv.ParseInt and ParseUint, and values merged at a branch; any other arithmetic has its type's full range. A loop counter that grows by one under a guard keeping it below another value of its type, or shrinks by one under a guard keeping it above one, keeps its start as a bound; other counters have their type's full range.",
+			"Only comparisons of the converted value itself, or of a conversion of it that widens on every target such as uint64(x), with a constant count as bounds checks, where the same field read again counts as the same value unless a store to that field of any struct of its type, or to a whole struct of its type, can run between the check and the conversion; a comparison with a variable, a check of another value it was computed from, or a check through a helper function is not seen, and such a conversion is reported. A field read through a pointer is assumed not to change through a call or another goroutine between the check and the conversion.",
+			"Ranges are followed through constants, widening conversions, len, cap, masks with &, remainders by a constant, right shifts of unsigned values by a constant, additions of a constant that stay within the type, min and max, strconv.ParseInt and ParseUint, and values merged at a branch; any other arithmetic has its type's full range. A loop counter that steps by one keeps its start as a bound when its step can't wrap: a comparison of the counter with another value of its type dominates the step, or a comparison of the stepped value dominates the way back to the loop and the start isn't already at the type's limit. A value stepped by one under a dominating comparison of the counter is assumed not to pass the limit; other counters have their type's full range.",
 			"Conversions written to wrap on purpose, as in hashing or checksums, are reported and need a reasoned suppression or a mask that states the intended width.",
 			"Conversions to and from floating-point types, and conversions of type parameters, are not checked.",
 			"Package-level variable initializers are not checked.",
@@ -127,8 +127,11 @@ func platformParse(syntax ast.Node, info *types.Info, conversion *ssa.Convert) b
 	default:
 		return false
 	}
-	// Every ParseInt and ParseUint call has its three arguments in syntax.
-	expression := nodeAtPosition(syntax, call.Pos()).(*ast.CallExpr)
+	// A call can pass all three arguments as one multi-value call.
+	expression, _ := nodeAtPosition(syntax, call.Pos()).(*ast.CallExpr)
+	if expression == nil || len(expression.Args) != 3 {
+		return false
+	}
 	bitSize := ast.Unparen(expression.Args[2])
 	if literal, ok := bitSize.(*ast.BasicLit); ok {
 		return literal.Value == "0"
@@ -338,10 +341,15 @@ func reachableBlocks(
 	return seen
 }
 
-// pointedStruct returns the struct a pointer type points to, or nil. Store
-// addresses and field address bases are always pointers.
+// pointedStruct returns the struct a pointer type points to, or nil. In a
+// generic function a store address can be a type parameter, whose
+// underlying type is an interface.
 func pointedStruct(type_ types.Type) *types.Struct {
-	structure, _ := type_.Underlying().(*types.Pointer).Elem().Underlying().(*types.Struct)
+	pointer, ok := type_.Underlying().(*types.Pointer)
+	if !ok {
+		return nil
+	}
+	structure, _ := pointer.Elem().Underlying().(*types.Struct)
 	return structure
 }
 
@@ -437,40 +445,78 @@ func (a *integerRangeAnalyzer) phiRange(phi *ssa.Phi, full integerRange) integer
 		new(big.Int).Add(full.high, big.NewInt(1)),
 		new(big.Int).Sub(full.low, big.NewInt(1)),
 	}
-	growing, shrinking := false, false
+	steps := make(map[int]int)
 	for index, edge := range phi.Edges {
-		switch a.guardedStep(phi, index) {
-		case 1:
-			growing = true
-			continue
-		case -1:
-			shrinking = true
+		if step := unitStep(phi, edge); step != 0 {
+			steps[index] = step
 			continue
 		}
 		merged = merged.union(a.valueRange(edge, phi.Block().Preds[index]))
 	}
-	// A counter stepped both ways keeps neither bound.
-	if growing {
-		merged.high = full.high
+	// A step that can't be shown not to wrap leaves the phi unbounded.
+	result := merged
+	for index, step := range steps {
+		limit, guarded := a.stepLimit(phi, index, step, merged, full)
+		switch {
+		case !guarded:
+			return full
+		case step == 1:
+			result.high = bigMax(result.high, limit)
+		default:
+			result.low = bigMin(result.low, limit)
+		}
 	}
-	if shrinking {
-		merged.low = full.low
-	}
-	return merged
+	return result
 }
 
-// guardedStep returns 1 when the phi's edge adds one to the phi and a
-// comparison on every path back to the phi keeps the phi or the sum below
-// another value of its type, so the sum never passes the type's maximum;
-// -1 for the mirror case of subtracting one; and 0 otherwise.
-func (a *integerRangeAnalyzer) guardedStep(phi *ssa.Phi, index int) int {
-	step := unitStep(phi, phi.Edges[index])
-	if step == 0 {
-		return 0
-	}
-	full, _ := integerRangeOfType(phi.Type())
+// stepLimit returns the furthest value a loop step can carry back to the
+// phi, and whether the step is shown not to wrap: either a comparison of
+// the phi with another value of its type dominates the step, as in
+// for i := 0; i < n; i++, so the sum can't pass the type's limit; or a
+// comparison of the sum itself dominates the way back to the phi while the
+// phi's other values can't wrap on the first step, as in a range loop that
+// adds one and then checks the sum against the length.
+func (a *integerRangeAnalyzer) stepLimit(
+	phi *ssa.Phi,
+	index int,
+	step int,
+	others integerRange,
+	full integerRange,
+) (*big.Int, bool) {
 	edge := phi.Edges[index]
-	for current := phi.Block().Preds[index]; current != nil; current = current.Idom() {
+	if a.guardedBy(phi, edge.(*ssa.BinOp).Block(), step) {
+		if step == 1 {
+			return full.high, true
+		}
+		return full.low, true
+	}
+	if step == 1 && others.high.Cmp(full.high) >= 0 ||
+		step == -1 && others.low.Cmp(full.low) <= 0 {
+		return nil, false
+	}
+	return a.guardLimit(edge, phi.Block().Preds[index], step)
+}
+
+// guardedBy reports whether a comparison that keeps the subject below
+// another value of its type, or above one when the step is -1, holds on
+// every path to the block, so stepping the subject by one there can't
+// pass the type's limit.
+func (a *integerRangeAnalyzer) guardedBy(subject ssa.Value, block *ssa.BasicBlock, step int) bool {
+	_, found := a.guardLimit(subject, block, step)
+	return found
+}
+
+// guardLimit returns the furthest value the subject can hold where the
+// block runs, below the type's maximum for step 1 or above its minimum for
+// step -1, when a comparison on every path to the block establishes it.
+func (a *integerRangeAnalyzer) guardLimit(
+	subject ssa.Value,
+	block *ssa.BasicBlock,
+	step int,
+) (*big.Int, bool) {
+	full, _ := integerRangeOfType(subject.Type())
+	one := big.NewInt(1)
+	for current := block; current != nil; current = current.Idom() {
 		condition, holds, ok := entryCondition(current)
 		if !ok {
 			continue
@@ -479,28 +525,27 @@ func (a *integerRangeAnalyzer) guardedStep(phi *ssa.Phi, index int) int {
 		if !ok {
 			continue
 		}
-		for _, subject := range []ssa.Value{phi, edge} {
-			op, other, found := normalizedComparison(comparison, subject, holds)
-			if !found || !types.Identical(other.Type(), phi.Type()) {
-				continue
-			}
-			bound, constant_ := constantInteger(other)
-			switch {
-			case step == 1 && op == token.LSS,
-				step == 1 &&
-					op == token.LEQ &&
-					constant_ &&
-					bound.Cmp(full.high) < 0,
-				step == -1 && op == token.GTR,
-				step == -1 &&
-					op == token.GEQ &&
-					constant_ &&
-					bound.Cmp(full.low) > 0:
-				return step
-			}
+		op, other, found := normalizedComparison(comparison, subject, holds)
+		if !found || !types.Identical(other.Type(), subject.Type()) {
+			continue
+		}
+		bound, constant_ := constantInteger(other)
+		switch {
+		case step == 1 && op == token.LSS && constant_:
+			return new(big.Int).Sub(bound, one), true
+		case step == 1 && op == token.LSS:
+			return new(big.Int).Sub(full.high, one), true
+		case step == 1 && op == token.LEQ && constant_ && bound.Cmp(full.high) < 0:
+			return bound, true
+		case step == -1 && op == token.GTR && constant_:
+			return new(big.Int).Add(bound, one), true
+		case step == -1 && op == token.GTR:
+			return new(big.Int).Add(full.low, one), true
+		case step == -1 && op == token.GEQ && constant_ && bound.Cmp(full.low) > 0:
+			return bound, true
 		}
 	}
-	return 0
+	return nil, false
 }
 
 // unitStep returns 1 when the edge is the phi plus one, -1 when it is the
@@ -566,14 +611,13 @@ func (a *integerRangeAnalyzer) binaryRange(operation *ssa.BinOp, full integerRan
 		if full.contains(shifted) {
 			return shifted
 		}
-		// A guarded loop counter's own step never passes the type's limit,
-		// so it is clamped; any other sum past the limit wraps and has the
-		// type's full range.
+		// A step by one of a value that a dominating comparison keeps off
+		// the type's limit can't wrap, so it is clamped; any other sum past
+		// the limit wraps and has the type's full range.
 		if phi, ok := operand.(*ssa.Phi); ok {
-			for index, edge := range phi.Edges {
-				if edge == operation && a.guardedStep(phi, index) != 0 {
-					return full.intersect(shifted)
-				}
+			step := unitStep(phi, operation)
+			if step != 0 && a.guardedBy(phi, operation.Block(), step) {
+				return full.intersect(shifted)
 			}
 		}
 		return full
@@ -776,7 +820,7 @@ func (a *integerRangeAnalyzer) widenedValue(
 		return false
 	}
 	from, fromOK := integerRangeOfType(conversion.X.Type())
-	to, toOK := integerRangeOfType(conversion.Type())
+	to, toOK := conversionTargetRange(conversion.X.Type(), conversion.Type())
 	return fromOK &&
 		toOK &&
 		to.contains(from) &&

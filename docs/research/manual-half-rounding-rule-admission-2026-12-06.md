@@ -38,17 +38,25 @@ right: the body of `e >= 0` or `e > 0`, or the `else` of `e < 0` or
 `e <= 0`, for `+ 0.5`, and the mirror checks for `- 0.5`. This is the
 sign-split idiom, `if e >= 0 { int(e + 0.5) } else { int(e - 0.5) }`,
 which rounds half away from zero. The check must be the whole condition or
-a conjunct of `&&`, and `e` must be built from names, selectors, constants
-and arithmetic, written the same way in both places.
+a conjunct of `&&`, `e` must be built from names, selectors, constants
+and arithmetic that refer to the same variables and fields in both places,
+the branch must not assign, increment or take the address of any of them
+before the conversion, and the conversion must not be inside a function
+literal.
 
 ## Near Misses
 
 Each has a fixture: `math.Round`, `math.Floor(x + 0.5)`, the non-negative
 operands listed above, both branches of the sign-split idiom, a check
-joined with `&&`, a constant operand, offsets other than 0.5, a
+joined with `&&`, a check on a field and on a negation, a constant operand, offsets other than 0.5, a
 multiplication by 0.5, a conversion to a float type, and integer
 arithmetic. `math.Floor(x + 0.5)` is left alone because it rounds half
 toward positive infinity for every sign, which is a consistent mode.
+
+The positives also cover a sign check followed by an assignment, an
+increment, a field assignment, a whole-struct store through a pointer or
+an address taken before the conversion, a shadowing variable, a
+conversion inside a function literal, and a check on another expression.
 
 ## False-Positive Boundary
 

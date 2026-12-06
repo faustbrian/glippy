@@ -49,17 +49,19 @@ in 32 bits. Between two of them the width is the same on every target. The value
   0 or `strconv.IntSize` fits `int` for `ParseInt` and `uint` for
   `ParseUint` on every target; and the union of the values
   merged at a branch;
-- a loop counter that grows by one while a comparison on every path back
-  to the loop keeps it, or its next value, below another value of its type,
-  which keeps its start as a lower bound, and the mirror for a counter that
-  shrinks by one while a comparison keeps it above another value; the
-  guard means the step can't pass the type's limit. A counter with any
-  other step or guard has its type's full range; and
+- a loop counter that steps by one, which keeps its start as a bound when
+  the step can't wrap: a comparison of the counter with another value of
+  its type dominates the step, as in `for i := 0; i < n; i++`, or a
+  comparison of the stepped value dominates the way back to the loop while
+  the start is below the type's limit, as in a range loop that adds one and
+  checks the sum against the length. A value stepped by one where a
+  comparison of the counter dominates it is clamped to the type's limit.
+  A counter with any other step or guard has its type's full range; and
 - every comparison of `x` with a constant that holds on all paths to the
   conversion: the branch of an `if` whose block dominates it, including
-  conjuncts and disjuncts and early returns. A check on a widening
-  conversion of `x`, as `uint64(x) <= math.MaxInt64` for a `uint`, bounds
-  `x` too. A field read again counts as
+  conjuncts and disjuncts and early returns. A check on a conversion of
+  `x` that widens on every target, as `uint64(x) <= math.MaxInt64` for a
+  `uint`, bounds `x` too; `int(x)` for an `int64` doesn't. A field read again counts as
   the same value, unless a store to that field of any struct of its type,
   or to a whole struct of its type, can run after the check and before the
   conversion.
@@ -78,27 +80,31 @@ Each has a fixture: widening conversions; conversions among `int`, `uint`,
 `uintptr` and a named `int`, and from `int32` to `int`; constants that fit;
 an early return outside both limits; a guarded block with both limits, also
 with the constant on the left; a non-negative check before a conversion to
-unsigned; checks on `uint64(x)` and `int64(x)`; `==` and the else branch
-of `!=`; `len`, `cap` and a bounded
-remainder of `len`; masks, unsigned remainders and shifts; a clamp with
-`min` and `max`; `ParseInt` and `ParseUint` with 8, 31 and 32 bit sizes,
-and with 0 and `strconv.IntSize` converted to `int` and `uint`;
-values merged from two constants; loop counters bounded by a constant,
-ranging over a slice, and counting down; a constant offset that stays in
-range; a repeated field read through a value, including a range value the
-loop stores each iteration, and through a pointer; forty conditional
-increments of one counter, which must finish quickly; float conversions;
-and a type parameter.
+unsigned; checks on `uint64(x)` and `int64(x)`; `==` and the else branch of
+`!=`; `len`, `cap` and a bounded remainder of `len`; masks, unsigned
+remainders and shifts; a clamp with `min` and `max`; `ParseInt` and
+`ParseUint` with 8, 31 and 32 bit sizes, and with 0 and `strconv.IntSize`
+converted to `int` and `uint`; values merged from two constants; loop
+counters bounded by a constant, ranging over a slice, and counting down; a
+constant offset that stays in range; a repeated field read through a value,
+including a range value the loop stores each iteration, and through a
+pointer; forty conditional increments of one counter, which must finish
+quickly; a store through a type-parameter pointer in a generic function; a
+counter plus one inside the loop's guard; float conversions; and a type
+parameter.
 
 The positives cover a check of only one limit, a check of another value or
 against a variable, a check on only one path, a 64-bit parse, a loop
 bounded by a variable, wide masks, a one-sided `min`, signed shifts and
 remainders, offsets that wrap, `int64` to `int` and `uint64` to `uint`, a
 constant added to a merged value or to a loop counter that wraps, an
-unsigned countdown guarded by `i >= 0`, a loop step of `1 << 62`, a field
-stored to after its check directly, through a whole-struct store and
-through another pointer, `ParseUint` with bit size 0, and a conversion
-inside a function literal.
+unsigned countdown guarded by `i >= 0`, a loop step of `1 << 62`, a sum
+used before the loop's guard, a counter that may start at the limit, a
+counter shrinking toward a variable, a check on `int(x)` for an `int64`, a
+`ParseInt` whose arguments come from one multi-value call, a field stored
+to after its check directly, through a whole-struct store and through
+another pointer, `ParseUint` with bit size 0, and a conversion inside a
+function literal.
 
 ## False-Positive Boundary
 

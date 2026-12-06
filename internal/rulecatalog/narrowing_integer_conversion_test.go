@@ -282,6 +282,48 @@ func fieldOfCall(get func() callPoint) int8 {
 	return int8(get().x) //@ diag each call returns a new value
 }
 
+func sumBeforeGuard(n int8) {
+	for i := int8(0); ; {
+		t := i + 1
+		_ = uint8(t) //@ diag t wraps when i reaches 127 before the guard runs
+		if i >= n {
+			break
+		}
+		i = t
+	}
+}
+
+func startsAtLimit(start int8, n int8) {
+	for i := start; ; {
+		t := i + 1
+		if t >= n {
+			break
+		}
+		_ = uint8(t) //@ diag a start of 127 makes the first sum wrap
+		i = t
+	}
+}
+
+func parts() (string, int, int) { return "1", 10, 32 }
+
+func multiValue() int {
+	value, _ := strconv.ParseInt(parts())
+	return int(value) //@ diag the bit size is not visible in the call
+}
+
+func narrowedCheck(x int64) int32 {
+	if n := int(x); n >= 0 && n <= 1000 { //@ diag int64 to int
+		return int32(x) //@ diag int may be 32 bits wide, so the check on int(x) bounds nothing
+	}
+	return 0
+}
+
+func shrinkingToVariable(m int8) {
+	for i := int8(10); i > m; i-- {
+		_ = uint8(i) //@ diag m can be negative
+	}
+}
+
 func closure(n int64) func() int32 {
 	return func() int32 {
 		return int32(n) //@ diag inside a function literal
@@ -652,6 +694,16 @@ func flagged(flag bool) {
 
 func shiftCount(x int64, s int) int64 {
 	return x << s
+}
+
+func set[P interface{ *int }](p P) {
+	*p = 1
+}
+
+func nextIndex(n int8) {
+	for i := int8(0); i < n; i++ {
+		_ = uint8(i + 1)
+	}
 }
 
 func floats(f float64) (int32, float32) {

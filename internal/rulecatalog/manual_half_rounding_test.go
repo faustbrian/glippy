@@ -79,6 +79,73 @@ func indexed(amount float64, fs []func(float64) float64) int {
 	return int(fs[0](amount) + 0.5) //@ diag a call through an index is not a known non-negative function
 }
 
+func reassigned(amount float64, fee float64) int64 {
+	if amount >= 0 {
+		amount -= fee
+		return int64(amount + 0.5) //@ diag amount changed after the check
+	}
+	return 0
+}
+
+func shadowed(x float64) int {
+	if x >= 0 {
+		x := -1.5
+		return int(x + 0.5) //@ diag a new x shadows the checked one
+	}
+	return 0
+}
+
+func deferred(amount float64) func() int {
+	if amount >= 0 {
+		return func() int {
+			return int(amount + 0.5) //@ diag the literal may run after amount changes
+		}
+	}
+	return nil
+}
+
+func addressed(amount float64, scale func(*float64)) int {
+	if amount >= 0 {
+		scale(&amount)
+		return int(amount + 0.5) //@ diag the address escapes before the call
+	}
+	return 0
+}
+
+type holder struct{ value float64 }
+
+func changedShapes(r holder, items []float64, p *float64, amount float64) (int, int, int, int, int) {
+	if r.value >= 0 {
+		r.value = -1
+		return int(r.value + 0.5), 0, 0, 0, 0 //@ diag a field assignment changes the operand
+	}
+	if items[0] >= 0 {
+		items[0] = -1
+		return 0, int(items[0] + 0.5), 0, 0, 0 //@ diag an index is not a pure operand
+	}
+	if *p >= 0 {
+		*p = -1
+		return 0, 0, int(*p + 0.5), 0, 0 //@ diag a dereference is not a pure operand
+	}
+	if amount >= 0 {
+		_ = &holder{}
+		amount++
+		return 0, 0, 0, int(amount + 0.5), 0 //@ diag an increment changes the operand
+	}
+	if math.Abs(amount) >= 0 {
+		return 0, 0, 0, 0, int(amount + 0.5) //@ diag the check is on another expression
+	}
+	return 0, 0, 0, 0, 0
+}
+
+func throughPointer(p *holder) int {
+	if p.value >= 0 {
+		*p = holder{value: -1}
+		return int(p.value + 0.5) //@ diag the struct behind p is replaced
+	}
+	return 0
+}
+
 func unsigned(count uint) int {
 	return int(float64(count) - 0.5) //@ diag subtraction from a non-negative value
 }
