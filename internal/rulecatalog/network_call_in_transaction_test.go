@@ -529,18 +529,34 @@ func sqlHelper(ctx context.Context, db *sql.DB) error {
 	_, err = http.Get("https://example.com")
 	return err
 }
+
+func maybeCommit(ctx context.Context, tx pgx.Tx, ok bool) error {
+	if ok {
+		return tx.Commit(ctx)
+	}
+	return nil
+}
+
+func partial(ctx context.Context, pool *pgxpool.Pool, ok bool) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	if err := maybeCommit(ctx, tx, ok); err != nil {
+		return err
+	}
+	_, err = http.Get("https://example.com/partial")
+	return err
+}
 `
 	root := networkTransactionModule(t, input)
 	result := runNetworkCallInTransaction(t, root)
-	diagnostics := 0
-	for _, file := range result.Files {
-		for _, diagnostic := range file.Diagnostics {
-			if diagnostic.RuleID == "network-call-in-transaction" {
-				diagnostics++
-			}
-		}
-	}
-	if diagnostics != 0 {
-		t.Fatalf("network-call-in-transaction helper result = %#v", result.Files)
-	}
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"network-call-in-transaction",
+		"network-call-in-transaction",
+		[]string{`http.Get("https://example.com/partial")`},
+	)
 }

@@ -9897,10 +9897,11 @@ None.
 
 ### Known limitations
 
-- Transactions are pgx.Tx, *pgxpool.Tx, *sql.Tx and *sqlx.Tx values. One is tracked when it comes
-  from a call whose name starts with Begin and that returns the transaction and an error, followed
-  directly by a returning err != nil guard, or when it is a named parameter of the function or
-  function literal; pgx.BeginFunc callbacks are covered through their transaction parameter.
+- Transactions are pgx.Tx, *sql.Tx and *sqlx.Tx values; a *pgxpool.Tx is not tracked, since
+  pgxpool.Pool.Begin returns pgx.Tx. One is tracked when it comes from a call whose name starts with
+  Begin and that returns the transaction and an error, followed directly by a returning err != nil
+  guard, or when it is a named parameter of the function or function literal; pgx.BeginFunc
+  callbacks are covered through their transaction parameter.
 - Network calls are net/http Get, Head, Post and PostForm; http.Client Do, Get, Head, Post and
   PostForm, matched on the method's declared receiver so an embedded *http.Client counts; any method
   named Do or RoundTrip with the signature func(*http.Request) (*http.Response, error), which covers

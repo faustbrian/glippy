@@ -20,7 +20,7 @@ outside the transactional outbox, not calls inside a transaction.
 track database/sql transaction state through the control-flow graph; this rule
 reuses their acquisition-guard matching, the shared state-transition engine
 and their helper completion effects, and extends the transaction types to
-pgx, pgxpool and sqlx.
+pgx and sqlx.
 
 ## Contract
 
@@ -37,7 +37,9 @@ The rule `network-call-in-transaction` tracks a transaction in two ways:
   function runs. This covers `pgx.BeginFunc` and `BeginTxFunc` callbacks and
   `go-postgres` `RunTransaction` callbacks, which receive `pgx.Tx`.
 
-Transaction types are `pgx.Tx`, `*pgxpool.Tx`, `*sql.Tx` and `*sqlx.Tx`.
+Transaction types are `pgx.Tx`, `*sql.Tx` and `*sqlx.Tx`. A `*pgxpool.Tx` is
+not tracked: `pgxpool.Pool.Begin` returns `pgx.Tx`, so the concrete type is
+rare, and its Commit is not mapped as a completion for helpers.
 
 The rule reports a network call reached on any path where the transaction may
 still be open. The finding points at the transaction as related information.
