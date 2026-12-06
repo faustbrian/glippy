@@ -221,7 +221,9 @@ the documented compatibility policy.
 - [path-traversal](#path-traversal)
 - [path-traversal-flow](#path-traversal-flow)
 - [permissive-file-mode](#permissive-file-mode)
+- [pgtype-null-unchecked](#pgtype-null-unchecked)
 - [pgx-conn-not-released](#pgx-conn-not-released)
+- [pgx-listen-on-pool](#pgx-listen-on-pool)
 - [pgx-rows-not-closed](#pgx-rows-not-closed)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
@@ -12959,6 +12961,71 @@ err := os.WriteFile(path, data, 0o644)
 err := os.WriteFile(path, data, 0o600)
 ```
 
+## pgtype-null-unchecked
+
+detects pgtype value reads without a Valid check
+
+pgx v5 scans SQL NULL into a pgtype value such as pgtype.Text, pgtype.Int8 or pgtype.Timestamptz by
+setting Valid to false and leaving the value field at its zero value. Reading Text.String,
+Int8.Int64, Timestamptz.Time or a similar field without consulting Valid turns NULL into an empty
+string, zero or the zero time without a trace. This rule reports a read of any field other than
+Valid on a pgtype struct that has a Valid field, when the same value's Valid field is not referenced
+earlier in the function, the value was not passed whole to a call such as a validation helper
+earlier in the function, and the value was not built from a literal there.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Any reference to the value's Valid field earlier in the function, or any earlier call that
+  receives the whole value, counts as a check, whether or not it guards the read; this is a textual
+  approximation of dominance that prefers missed reads over noise.
+- Values are identified by identifier and field-selector paths such as row.Name; reads through
+  calls, index expressions or other dynamic paths are not followed, and a parenthesized path such as
+  (r).Name.String does not match a check of r.Name.Valid.
+- Function literals are checked on their own, so a Valid check outside a closure does not cover a
+  read inside it.
+- A column that the schema declares NOT NULL never scans as NULL, but the rule cannot see the
+  schema, so such reads report; that is why the rule is opt-in.
+- Writes, address-of operands such as &value.String passed to Scan, and values built from a
+  composite literal in the function are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Check Valid before reading the value
+
+**Incorrect**
+
+```go
+name := row.Nickname.String
+```
+
+**Correct**
+
+```go
+name := ""
+if row.Nickname.Valid {
+	name = row.Nickname.String
+}
+```
+
 ## pgx-conn-not-released
 
 detects acquired pgxpool connections left unreleased
@@ -13027,6 +13094,66 @@ if err != nil { return err }
 defer conn.Release()
 _, err = conn.Exec(ctx, query)
 return err
+```
+
+## pgx-listen-on-pool
+
+detects LISTEN and UNLISTEN sent through a connection pool
+
+Postgres delivers notifications to the session that ran LISTEN. A pool runs each Exec or Query on
+whichever connection is free and returns it right after, so the LISTEN subscribes a connection that
+nothing reads from, and that connection is later handed to unrelated work while still subscribed.
+WaitForNotification must run on the same connection, held for as long as notifications are wanted.
+This rule reports constant LISTEN and UNLISTEN statements passed to Exec, Query or QueryRow on a
+*pgxpool.Pool or *sql.DB. Use pgxpool.Pool.Acquire and the acquired connection's
+Conn().WaitForNotification, or a dedicated pgx.Conn.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant statements are read, and only calls whose method is declared on pgxpool.Pool or
+  database/sql.DB, including methods promoted through embedding; wrappers around a pool are not
+  followed.
+- LISTEN inside a pgxpool or database/sql transaction followed by a commit, LISTEN on an acquired
+  pgxpool.Conn that is then released, pgx v4's pgxpool, and LISTEN passed to Prepare are not
+  reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Listen on a held connection
+
+**Incorrect**
+
+```go
+_, err := pool.Exec(ctx, "LISTEN jobs")
+```
+
+**Correct**
+
+```go
+conn, err := pool.Acquire(ctx)
+if err != nil { return err }
+defer conn.Release()
+if _, err := conn.Exec(ctx, "LISTEN jobs"); err != nil { return err }
+notification, err := conn.Conn().WaitForNotification(ctx)
 ```
 
 ## pgx-rows-not-closed
