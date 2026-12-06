@@ -187,6 +187,7 @@ overlapping-encoder-slices	default=warn	presets=correctness	tier=ssa	fixes=none
 oversized-shift	default=warn	presets=correctness	tier=types	fixes=none
 overwritten-error	default=warn	presets=suspicious	tier=ssa	fixes=none
 overwritten-parameter	default=warn	presets=suspicious	tier=ssa	fixes=none
+paging-order-without-tiebreaker	default=warn	presets=restriction	tier=types	fixes=none
 partially-typed-const-group	default=warn	presets=suspicious	tier=types	fixes=suggestion
 permissive-file-mode	default=warn	presets=restriction	tier=types	fixes=none
 pointer-to-reference-type	default=warn	presets=pedantic	tier=types	fixes=none
@@ -278,6 +279,8 @@ unnecessary-conversion	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unnecessary-format	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unnecessary-sprintf	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unordered-aggregate	default=warn	presets=restriction	tier=types	fixes=none
+unordered-limit	default=warn	presets=restriction	tier=types	fixes=none
+unordered-paging	default=warn	presets=suspicious	tier=types	fixes=none
 unordered-row-numbering	default=warn	presets=restriction	tier=types	fixes=none
 unreachable-code	default=warn	presets=correctness	tier=control-flow	fixes=suggestion
 unreachable-from-main	default=warn	presets=restriction	tier=types	fixes=none
