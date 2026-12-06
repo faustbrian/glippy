@@ -19496,8 +19496,13 @@ None.
   the same function, in source order; strings.Builder, helper functions, and assignments in other
   functions are not followed. A Sprintf format with explicit argument indexes such as %[1]s or a *
   width is kept whole as one operand rather than split.
-- A value built into a variable that several queries in one function use is reported once, at the
-  first query that reports it, and an operand that one query reaches twice is reported once.
+- A variable that a function literal captures from an enclosing function is followed through that
+  function's assignments before the literal. When the variable is also assigned at or after the
+  start of the literal, inside it or later in the enclosing function, the literal may run after that
+  assignment, so the variable stays one operand and nothing in it is reported.
+- A value built into a variable that several queries in one function, or in function literals that
+  capture it, use is reported once, at the first query in source order that reports it, and an
+  operand that one query reaches twice is reported once.
 - Operands that are not strings, %d and other numeric verbs, strconv results, pgx
   Identifier.Sanitize results, lib/pq QuoteLiteral and QuoteIdentifier results, strings.Repeat of a
   constant, and strings.Join with a constant separator of a local slice whose every element is
