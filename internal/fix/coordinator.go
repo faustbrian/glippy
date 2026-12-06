@@ -46,6 +46,10 @@ type Options struct {
 	AllowUnsafe bool
 	Format glippyformat.Options
 	Validate func(*source.File) error
+	// PackageNames maps each import path of the file's package to the name
+	// of the package it imports, from the typed package. Without it, an
+	// unnamed import is pruned only when its binding is unambiguous.
+	PackageNames map[string]string
 }
 
 // Applied records one complete named fix included in the result.
@@ -164,7 +168,12 @@ func Coordinate(file *source.File, selections []Selection, options Options) (Res
 	}
 	requiredImports := acceptedImportRequirements(accepted)
 	var importChanges []ImportChange
-	edited, importChanges, err = coordinateImports(file, editedFile, requiredImports)
+	edited, importChanges, err = coordinateImports(
+		file,
+		editedFile,
+		requiredImports,
+		newImportNames(options.PackageNames),
+	)
 	if err != nil {
 		return rejectedTransaction(
 			input,
@@ -268,7 +277,12 @@ func prepareCandidate(
 		rejection := reject(base, reason, message)
 		return candidate{}, &rejection
 	}
-	if err := validateRequiredImportBindings(file, base.fix.RequiredImports); err != nil {
+	if err := validateRequiredImportBindings(
+		file,
+		base.fix.RequiredImports,
+		newImportNames(options.PackageNames),
+	);
+		err != nil {
 		rejection := reject(base, RejectionValidation, err.Error())
 		return candidate{}, &rejection
 	}
