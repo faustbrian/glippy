@@ -53,7 +53,7 @@ func (dangerousRemoveAllRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 	if ctx == nil || ctx.Function() == nil || ctx.Syntax() == nil {
 		return nil, fmt.Errorf("dangerous-remove-all requires a complete SSA context")
 	}
-	calls := dangerousRemoveAllSyntaxCalls(ctx.Syntax())
+	calls := dangerousRemoveAllSyntaxCalls(ctx.Function(), ctx.Syntax())
 	findings := make([]Finding, 0)
 	for _, block := range ctx.Function().Blocks {
 		for _, instruction := range block.Instrs {
@@ -119,9 +119,13 @@ func (dangerousRemoveAllRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 	return findings, nil
 }
 
-func dangerousRemoveAllSyntaxCalls(root ast.Node) map[token.Pos]*ast.CallExpr {
+func dangerousRemoveAllSyntaxCalls(
+	function *ssa.Function,
+	root ast.Node,
+) map[token.Pos]*ast.CallExpr {
 	result := make(map[token.Pos]*ast.CallExpr)
 	inspectOwnedFunction(
+		function,
 		root,
 		func(node ast.Node) {
 			call, ok := node.(*ast.CallExpr)

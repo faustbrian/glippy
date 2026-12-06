@@ -108,6 +108,7 @@ func (writerModifiesBufferRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only a method named Write whose signature is func([]byte) (int, error), with aliases allowed, is checked.",
 			"Only a direct element store into the parameter and an append to the parameter are reported; copies made through other slices, helpers, or a reassigned parameter are not followed.",
+			"Captured variables are not followed, so a change to the buffer inside a function literal or a range-over-func loop body in Write is not reported.",
 		},
 		Examples: []Example{
 			{

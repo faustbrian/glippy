@@ -40,6 +40,9 @@ type definition struct {
 	// native marks a rule written for Glippy rather than ported from
 	// go-analysis.
 	native bool
+	// moduleFile builds a check of main modules' go.mod files instead of an
+	// analyzer; such a rule sets no construct.
+	moduleFile analysis.ModuleFileCheckFactory
 	// compiledSyntax marks an analyzer that builds its own SSA program from
 	// the pass and so needs every compiled file, including cgo output.
 	compiledSyntax bool
@@ -59,24 +62,40 @@ var nativeLimitations = []string{
 	"Diagnostics offer no fixes.",
 }
 
+// moduleFileLimitations apply to every go.mod policy rule because they are
+// properties of the go.mod source.
+var moduleFileLimitations = []string{
+	"Only the go.mod file of a main module that owns an analyzed package is checked; go.work files are not.",
+	"Editors do not show go.mod findings; glippy check and glippy lint report them.",
+	"Diagnostics offer no fixes.",
+}
+
 // Rules returns every policy rule adapted for the Glippy registry.
 func Rules() ([]rules.Rule, error) {
 	adapted := make([]rules.Rule, 0, len(definitions))
 	for _, current := range definitions {
-		rule, err := analysis.AdaptPolicyAnalyzerFactory(
-			current.construct,
-			analysis.AnalyzerAdapterOptions{
-				Metadata: current.metadata(),
-				ReadOnlyAudited: true,
-				CompiledSyntax: current.compiledSyntax,
-			},
-		)
+		rule, err := current.adapt()
 		if err != nil {
 			return nil, fmt.Errorf("adapt policy rule %q: %w", current.rule.ID, err)
 		}
 		adapted = append(adapted, rule)
 	}
 	return adapted, nil
+}
+
+// adapt adapts the rule as a go.mod rule or a policy analyzer.
+func (d definition) adapt() (rules.Rule, error) {
+	if d.moduleFile != nil {
+		return analysis.AdaptModuleFileRule(d.moduleFile, d.metadata())
+	}
+	return analysis.AdaptPolicyAnalyzerFactory(
+		d.construct,
+		analysis.AnalyzerAdapterOptions{
+			Metadata: d.metadata(),
+			ReadOnlyAudited: true,
+			CompiledSyntax: d.compiledSyntax,
+		},
+	)
 }
 
 func (d definition) metadata() rules.Metadata {
@@ -111,6 +130,9 @@ func (d definition) metadata() rules.Metadata {
 }
 
 func (d definition) commonLimitations() []string {
+	if d.moduleFile != nil {
+		return moduleFileLimitations
+	}
 	if d.native {
 		return nativeLimitations
 	}
