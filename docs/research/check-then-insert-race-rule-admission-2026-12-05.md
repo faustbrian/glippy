@@ -103,13 +103,15 @@ are false negatives.
 
 ## Hit Run
 
-A read-only run with only this rule enabled covered every module under
-`~/Developer/mono/apps` at `ae64a43e27` and every `~/Developer/golib`
-`go-*` module, with six modules unloadable as in earlier runs. The
+A read-only run with only this rule enabled covered all 10 modules
+under `~/Developer/mono/apps` at `ae64a43e27` and all 92
+`~/Developer/golib` `go-*` modules, and every module loaded. The
 first version, which only recognized inserts inside the `ErrNoRows`
 branch, reported nothing; mono writes this pattern with an inverted
-guard instead, which the contract now covers. The final run reports one
-finding:
+guard instead, which the contract now covers. The final run, after the
+guard was tied to the lookup's own error, reports the same single
+finding: its guard returns unless that lookup's `err` is `ErrNoRows`,
+and `err` is only reassigned after the guard.
 
 | Location | Classification |
 | --- | --- |
