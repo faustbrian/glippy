@@ -89,12 +89,13 @@ on the caller's contract.
 
 A read-only run over the private application monorepo and the reusable
 `go-*` modules reported 47 production and 4 test findings. Of the 17 in
-the monorepo, two may lose a failure: a decryption helper that returns nil
-when decryption fails, the case the survey found, and an adapter that
-returns an empty result when its upstream query fails. Both are
-tracked in the monorepo. The rest convert parse failures into
-invalid-field results, report denied or unavailable outcomes, or end on a
-finished context. The golib findings follow the same deliberate patterns,
+the monorepo, two looked like lost failures: a decryption helper that
+returns nil when an inner value does not authenticate, the case the survey
+found, and an adapter that returns an empty result when its upstream query
+fails. Tracing both showed deliberate behavior that reproduces a legacy
+system and that their tests pin, so neither is a defect. The rest convert
+parse failures into invalid-field results, report denied or unavailable
+outcomes, or end on a finished context. The golib findings follow the same deliberate patterns,
 such as validators returning `false, nil` for unparsable input; one already
 carries `//nolint:nilerr`. go-identity and go-passkey failed to load in the
 local checkout, as in earlier runs.

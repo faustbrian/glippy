@@ -451,7 +451,7 @@ application monorepo and the reusable `go-*` modules.
 | ---: | --- | --- | --- |
 | 1 | `pooled-value-escape` | Memory and aliasing | 1, confirmed; admitted to suspicious, see [record](research/pooled-value-escape-rule-admission-2026-12-04.md) |
 | 2 | `ineffective-omitempty` | API misuse | 10, lower bound |
-| 3 | `swallowed-error` | Error handling | 17 prod measured in the private application monorepo, 2 likely real; admitted to restriction, see [record](research/swallowed-error-rule-admission-2026-12-06.md) |
+| 3 | `swallowed-error` | Error handling | 17 prod measured in the private application monorepo, none a defect; admitted to restriction, see [record](research/swallowed-error-rule-admission-2026-12-06.md) |
 | 4 | `read-before-finalize` | Resource lifetimes | 0; admitted to suspicious, see [record](research/read-before-finalize-rule-admission-2026-12-04.md) |
 | 5 | `mixed-atomic-access` | Concurrency | 0; admitted to suspicious, see [record](research/mixed-atomic-access-rule-admission-2026-12-04.md) |
 | 6 | `abandoned-unbuffered-send` | Concurrency | 0; admitted to suspicious, see [record](research/abandoned-unbuffered-send-rule-admission-2026-12-04.md) |
