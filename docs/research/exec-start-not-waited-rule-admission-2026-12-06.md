@@ -1,0 +1,106 @@
+# `exec-start-not-waited` Rule Admission, 2026-12-06
+
+## Decision
+
+Admit `exec-start-not-waited` to the opt-in `restriction` preset at
+warning severity. The control-flow rule reports a `Start` on an
+`exec.Cmd` built in the function when a normally returning path after a
+successful `Start` reaches neither `Cmd.Wait`, `Cmd.Process.Wait` nor
+`Cmd.Process.Release`, and the `Cmd` never leaves the function.
+Generated files and ill-typed packages are excluded, and no fix is
+offered.
+
+## Defect And Sources
+
+The documentation of `Cmd.Start` in `$GOROOT/src/os/exec/exec.go`
+(Go 1.27) says: "After a successful call to Start the Cmd.Wait method
+must be called in order to release associated system resources."
+`Cmd.Wait` documents that it "releases any resources associated with
+the Cmd". Until `Wait` (or `Process.Wait`) runs, an exited child stays
+a zombie in the process table, and the pipes and copying goroutines
+that `Start` created for non-file `Stdin`, `Stdout` and `Stderr` stay
+open. `os.Process.Release` documents that it "only needs to be called
+if Process.Wait is not", so a deliberate detach that calls `Release`
+is accepted.
+
+## Existing Coverage
+
+`exec-pipe-run` reports `Run` after `StdoutPipe` or `StderrPipe`, and
+`resource-not-closed` follows closers, which `exec.Cmd` is not. Nothing
+followed `Start` to `Wait`.
+
+## Contract
+
+Candidates are `Start` calls on a variable declared in the function and
+assigned there only from `exec.Command`, `exec.CommandContext` or an
+`exec.Cmd` literal. A range key or value is never a candidate, because
+it holds an existing element. The function is skipped when the `Cmd` is
+used in any other way than calling its methods, reading its fields,
+reading through `cmd.Process`, comparing it or `cmd.Process` with nil,
+or assigning it: returning it, storing it, passing it or `cmd.Process`
+to a call, sending it, taking a method value such as `cmd.Wait`, or
+using it in a function literal all hand it to a new owner. A deferred
+`Wait`, `Process.Wait` or `Process.Release` anywhere in the function
+also skips it. From the `Start` call the rule walks the shared
+control-flow graph and reports when a normally returning path reaches
+none of `cmd.Wait()`, `cmd.Process.Wait()` or `cmd.Process.Release()`,
+or when the variable is reassigned first. A `go cmd.Wait()` counts as
+waiting. Paths on which `Start` failed are dropped: an `err != nil` or
+`err == nil` comparison of its unchanged error, or a comparison of the
+`Start` call itself with nil. Paths that end in `panic` or another call
+that does not return are not returning paths. `main.main` is excluded,
+because the process exits when it returns.
+
+## Fixture
+
+`internal/rulecatalog/exec_cmd_lifecycle_test.go` reports an early
+return after `Start`, `return cmd.Start()` with a `var`-declared `Cmd`,
+a discarded `Start` on an `exec.Cmd` literal, a path that returns before
+`Wait`, a reassignment before `Wait`, and an error that is reassigned
+before its check. Near misses cover `Start` followed by `Wait`, range
+variables started in one loop and waited in another, a range variable
+assigned with `=`, a deferred `Wait` after and before `Start`,
+`Process.Wait` after a direct `Start() != nil` check, `Process.Release`,
+`go cmd.Wait()`, a returned `Cmd`, a `Cmd` appended to a slice, captured
+by a goroutine, assigned to a package variable, or whose `Process` or
+`Wait` method value is handed on, a parameter, a `Cmd` built by a
+helper, copied from another variable or from an indexed builder, a
+panicking path and `main.main`.
+
+## False-Positive Boundary
+
+Starting a helper program and deliberately leaving it running, such as
+opening a browser or spawning a detached daemon from a short-lived
+command, is legitimate. The child is reaped when the parent exits, and
+in a command that exits right away nothing leaks. The rule cannot tell
+that intent from a leak unless the code says so with
+`Process.Release`, so it would report such code. Every other report is
+a process that is never reaped while the function's caller keeps
+running.
+
+## Hit Run
+
+A read-only run with `exec-start-not-waited` and `exec-cmd-reused`
+enabled, on an otherwise empty preset set, covered all 10 modules
+under `~/Developer/mono/apps` at `ae64a43e27` and all 93
+`~/Developer/golib` `go-*` modules. Every module loaded. 28 of their
+files import `os/exec` and call a `Start` method. The rule reported
+no findings, before and after the review fixes.
+
+## Preset
+
+`restriction`. The corpus has no findings, but the deliberate detach
+above is a known legitimate use that the rule reports, so it does not
+meet the bar for a default-reachable preset. Projects whose long-lived
+services start helper processes can enable it, and a detach that is
+meant can call `Process.Release` to say so.
+
+## Compatibility
+
+A new rule in the opt-in `restriction` preset. It adds findings only
+for projects that enable that preset and ships in a minor release.
+
+## Cost
+
+One pass over the function body per `Start` candidate to check its
+construction and uses, and the shared obligation walk. No SSA.

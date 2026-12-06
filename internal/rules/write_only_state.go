@@ -33,7 +33,7 @@ func (writeOnlyStateRule) Metadata() Metadata {
 			"A write is an assignment, increment, compound assignment, or composite literal element whose target is the field or variable itself, or an element of an array value it holds; writing through a slice, map, or pointer reads the reference, and every other reference, such as taking its address, calling a method on it, or passing it to a function, counts as a read.",
 			"Comparing structs, switching on them, using them as map keys, or passing them as type arguments to generic code counts as reading every field.",
 			"Package variables declared in test files are not checked, because they are usually benchmark sinks.",
-			"A struct value converted to an interface in a call, assignment, return, send, or composite literal counts as reading every field, because fmt, encoders, and other reflection may read them; fields with struct tags and fields of structs converted to other struct types or through unsafe.Pointer count as read too.",
+			"A struct value converted to an interface in a call, assignment, range statement, return, send, or composite literal counts as reading every field, because fmt, encoders, and other reflection may read them; fields with struct tags and fields of structs converted to other struct types or through unsafe.Pointer count as read too.",
 			"Reads in files the current build tags exclude, or through reflection this rule cannot see, are not counted.",
 			"No fix is offered because removing the state may also remove the code that computes it.",
 		},
@@ -368,8 +368,19 @@ func (s *writeOnlyAnalysis) collectReads(file *ast.File) {
 						)
 					}
 				}
+			case *ast.RangeStmt:
+				// A range statement that assigns to existing interface
+				// variables converts each element it stores there.
+				if value.Tok == token.ASSIGN {
+					key, element := rangeElementTypes(s.info.TypeOf(value.X))
+					s.rangeTargetRead(value.Key, key)
+					s.rangeTargetRead(value.Value, element)
+				}
 			case *ast.SendStmt:
-				if channel, ok := s.info.TypeOf(value.Chan).Underlying().(*types.Chan);
+				// A channel of type-parameter type sends through its core type.
+				if channel, ok := unusedCoreType(
+					s.info.TypeOf(value.Chan),
+				).(*types.Chan);
 					ok {
 					s.interfaceRead(channel.Elem(), value.Value)
 				}
@@ -609,6 +620,43 @@ func (s *writeOnlyAnalysis) interfaceRead(target types.Type, value ast.Expr) {
 		return
 	}
 	s.readAllFields(s.info.TypeOf(value))
+}
+
+// rangeTargetRead marks the fields of a range element as read when the
+// range assigns it to an existing interface target.
+func (s *writeOnlyAnalysis) rangeTargetRead(target ast.Expr, element types.Type) {
+	if target != nil {
+		s.interfaceElementRead(s.info.TypeOf(target), element)
+	}
+}
+
+// rangeElementTypes returns the types a range statement over a value of
+// the given type yields for its key and value positions, through the core
+// type of a type parameter. A position that yields no value that could hold
+// a struct is nil. The rule runs only on well-typed packages, so a range
+// over a pointer is a range over an array pointer, and a range over a
+// function is over an iterator whose one parameter is a yield function.
+func rangeElementTypes(type_ types.Type) (types.Type, types.Type) {
+	switch value := unusedCoreType(type_).(type) {
+	case *types.Pointer:
+		return rangeElementTypes(value.Elem())
+	case *types.Slice:
+		return nil, value.Elem()
+	case *types.Array:
+		return nil, value.Elem()
+	case *types.Map:
+		return value.Key(), value.Elem()
+	case *types.Chan:
+		return value.Elem(), nil
+	case *types.Signature:
+		yield := unusedCoreType(value.Params().At(0).Type()).(*types.Signature)
+		var yielded [2]types.Type
+		for index := range yield.Params().Len() {
+			yielded[index] = yield.Params().At(index).Type()
+		}
+		return yielded[0], yielded[1]
+	}
+	return nil, nil
 }
 
 // interfaceElementRead marks the fields of one value of a multi-value call

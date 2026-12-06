@@ -107,6 +107,12 @@ func Declared() {
 	_, _ = a, b
 }
 
+type sentTyped struct{ sentTyped int }
+
+func sendTyped[C ~chan sentTyped](c C) { c <- sentTyped{sentTyped: 1} }
+
+func SendTyped() { sendTyped(make(chan sentTyped, 1)) }
+
 type typedCallee struct{ typedCallee int }
 
 func callTyped[F ~func(typedCallee)](f F) { f(typedCallee{typedCallee: 1}) }
@@ -124,6 +130,33 @@ func loadReceiverSpread() (sink, receiverSpread, bool) {
 }
 
 func ReceiverSpread() bool { return sink.take(loadReceiverSpread()) }
+
+type rangedConcrete struct{ rangedConcrete int }
+
+type rangedConcreteValue struct{ rangedConcreteValue int }
+
+type rangedAnyKey struct{ value int }
+
+func RangedMixed() any {
+	var key any
+	var element rangedConcreteValue
+	for key, element = range map[rangedAnyKey]rangedConcreteValue{
+		{value: 1}: {rangedConcreteValue: 2},
+	} {
+	}
+	_ = element
+	return key
+}
+
+func RangedConcrete() bool {
+	var item rangedConcrete
+	ok := false
+	for _, item = range []rangedConcrete{{rangedConcrete: 1}} {
+		ok = true
+	}
+	_ = item
+	return ok
+}
 `
 	got := writeOnlyStateMessages(t, map[string]string{"sample.go": input}, false)
 	want := []string{
@@ -131,9 +164,12 @@ func ReceiverSpread() bool { return sink.take(loadReceiverSpread()) }
 		"sample.go: field declared is assigned but never read",
 		"sample.go: field defined is assigned but never read",
 		"sample.go: field label is assigned but never read",
+		"sample.go: field rangedConcrete is assigned but never read",
+		"sample.go: field rangedConcreteValue is assigned but never read",
 		"sample.go: field receiverSpread is assigned but never read",
 		"sample.go: field retries is assigned but never read",
 		"sample.go: field returned is assigned but never read",
+		"sample.go: field sentTyped is assigned but never read",
 		"sample.go: field slots is assigned but never read",
 		"sample.go: field spread is assigned but never read",
 		"sample.go: field typedCallee is assigned but never read",
@@ -372,6 +408,18 @@ func applySpread[F ~func(any, bool)](f F) { f(loadThroughSpread()) }
 
 func ApplySpread() { applySpread(func(any, bool) {}) }
 
+type sentOnParameter struct{ value int }
+
+func sendOnParameter[C ~chan any](c C) { c <- sentOnParameter{value: 1} }
+
+func SendOnParameter() { sendOnParameter(make(chan any, 1)) }
+
+type sentOnMixed struct{ value int }
+
+func sendOnMixed[C interface{ chan any | chan<- any }](c C) { c <- sentOnMixed{value: 1} }
+
+func SendOnMixed() { sendOnMixed(make(chan any, 1)) }
+
 type takesAny interface{ ~func(any) }
 
 type takesAnyAgain interface{ takesAny }
@@ -413,6 +461,89 @@ func applyUnions[F interface {
 }
 
 func ApplyUnions() { applyUnions(func(any) {}) }
+
+type rangedAssign struct{ value int }
+
+func RangedAssign() any {
+	var item any
+	for _, item = range []rangedAssign{{value: 1}} {
+	}
+	return item
+}
+
+type rangedKey struct{ value int }
+
+type rangedElement struct{ value int }
+
+func RangedMap() (any, any) {
+	var key, element any
+	for key, element = range map[rangedKey]rangedElement{{value: 1}: {value: 2}} {
+	}
+	return key, element
+}
+
+type rangedArray struct{ value int }
+
+type rangedArrayPointer struct{ value int }
+
+func RangedArrays() (any, any) {
+	var item, pointed any
+	for _, item = range [1]rangedArray{{value: 1}} {
+	}
+	for _, pointed = range &[1]rangedArrayPointer{{value: 1}} {
+	}
+	return item, pointed
+}
+
+type rangedChannel struct{ value int }
+
+func RangedChannel() any {
+	ch := make(chan rangedChannel, 1)
+	ch <- rangedChannel{value: 1}
+	close(ch)
+	var item any
+	for item = range ch {
+	}
+	return item
+}
+
+type rangedParameter struct{ value int }
+
+func rangeParameter[S ~[]rangedParameter](values S) any {
+	var item any
+	for _, item = range values {
+	}
+	return item
+}
+
+func writeRangedParameter() {
+	var parameter rangedParameter
+	parameter.value = 1
+}
+
+type rangedYielded struct{ value int }
+
+type rangedYieldedKey struct{ value int }
+
+type rangedYieldedValue struct{ value int }
+
+func RangedFunctions() (any, any, any) {
+	var item, key, element any
+	for item = range func(yield func(rangedYielded) bool) { yield(rangedYielded{value: 1}) } {
+	}
+	for key, element = range func(yield func(rangedYieldedKey, rangedYieldedValue) bool) {
+		yield(rangedYieldedKey{value: 1}, rangedYieldedValue{value: 2})
+	} {
+	}
+	return item, key, element
+}
+
+func RangedString() (any, any) {
+	var index, character any
+	for index, character = range "go" {
+	}
+	return index, character
+}
 
 func Boxed() bool {
 	ch := make(chan boxed, 1)

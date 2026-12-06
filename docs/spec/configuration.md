@@ -357,6 +357,7 @@ rules are still selected by exact ID in `lint.rules`.
 | `context-owners` | `context_owners` | package list |
 | `http-timeout-exceptions` | `http_timeout_exceptions` | package list |
 | `interface-provider-packages` | `interface_provider_packages` | package list |
+| `idempotent-consumer-packages` | `idempotent_consumer_packages` | package list |
 | `idempotent-mutation-packages` | `idempotent_mutation_packages` | package list |
 | `outbox-relay-packages` | `outbox_relay_packages` | package list |
 | `typed-identifier-packages` | `typed_identifier_packages` | package list |
@@ -449,6 +450,15 @@ platform user-cache directory beneath `glippy/analysis`. The store resolves and
 validates the prospective target outside the selected project before creation,
 then opens each resolved path component through pinned rooted handles so a
 later symlink change cannot redirect cache operations into the project.
+
+The persistent cache stores native rule results and the results of adapted
+analyzers that use facts; adapted analyzers without facts are never cached.
+It does not record the directories an analyzer lists. An adapted analyzer whose
+result depends on directory listings, such as package-layout, therefore MUST
+NOT use facts in any step, and only the adapted analyzer itself, not a
+prerequisite, MAY report directory reads; adaptation refuses both. Such an
+analyzer runs on every invocation, and the editor revalidates its retained
+results by listing the recorded directories again.
 
 Nested configuration or inheritance MAY be introduced only after a concrete
 multi-root journey demonstrates that typed path overrides are insufficient.
