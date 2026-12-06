@@ -105,6 +105,34 @@ func field(r io.Reader, s *source) []byte {
 	return s.buf
 }
 
+type fieldReader struct{ Read func([]byte) (int, error) }
+
+func fieldRead(f fieldReader) []byte {
+	buf := make([]byte, 4)
+	_, _ = f.Read(buf)
+	return buf
+}
+
+type oneResult struct{}
+
+func (oneResult) Read(p []byte) int { return 0 }
+
+type textReader struct{}
+
+func (textReader) Read(p string) (int, error) { return 0, nil }
+
+type wideReader struct{}
+
+func (wideReader) Read(p []byte) (int64, error) { return 0, nil }
+
+func oddReads(a oneResult, b textReader, c wideReader) []byte {
+	buf := make([]byte, 4)
+	a.Read(buf)
+	_, _ = b.Read("x")
+	_, _ = c.Read(buf)
+	return buf
+}
+
 type notReader struct{}
 
 func (notReader) Read(p []byte) error { return nil }
@@ -135,6 +163,7 @@ func TestReadErrorBeforeDataReportsEarlyChecks(t *testing.T) {
 	input := `package sample
 
 import (
+	"errors"
 	"io"
 )
 
@@ -161,6 +190,31 @@ func once(r io.Reader, w io.Writer) error {
 		panic(err)
 	}
 	_, _ = w.Write(buf[:n])
+	return nil
+}
+
+func failureThenEnd(r io.Reader) (string, error) {
+	var prefix [64]byte
+	count, err := r.Read(prefix[:])
+	if err != nil && err != io.EOF {
+		return "", err
+	}
+	if errors.Is(err, io.EOF) {
+		return "", nil
+	}
+	return string(prefix[:count]), nil
+}
+
+func otherSentinel(r io.Reader) error {
+	buf := make([]byte, 8)
+	n, err := r.Read(buf)
+	if err != nil && err != io.ErrUnexpectedEOF {
+		return err
+	}
+	if err != nil && !errors.Is(err, io.ErrClosedPipe) {
+		return err
+	}
+	_ = buf[:n]
 	return nil
 }
 
@@ -193,6 +247,8 @@ func switched(r io.Reader, w io.Writer, mode int) error {
 		[]string{
 			"if err == io.EOF {\n\t\t\tbreak\n\t\t}",
 			"if err != nil {\n\t\tpanic(err)\n\t}",
+			"if errors.Is(err, io.EOF) {\n\t\treturn \"\", nil\n\t}",
+			"if err != nil && err != io.ErrUnexpectedEOF {\n\t\treturn err\n\t}",
 			"if err != nil {\n\t\t\treturn err\n\t\t}",
 		},
 	)
@@ -214,9 +270,28 @@ func TestReadErrorBeforeDataIgnoresDataFirst(t *testing.T) {
 			"sample.go": `package sample
 
 import (
+	"errors"
 	"io"
 	"log"
 )
+
+func realFailure(r io.Reader) (string, error) {
+	var prefix [64]byte
+	count, err := r.Read(prefix[:])
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	return string(prefix[:count]), nil
+}
+
+func realFailureCompared(r io.Reader) (string, error) {
+	var prefix [64]byte
+	count, err := r.Read(prefix[:])
+	if err != io.EOF && err != nil {
+		return "", err
+	}
+	return string(prefix[:count]), nil
+}
 
 func dataFirst(r io.Reader, w io.Writer) error {
 	buf := make([]byte, 1024)
@@ -286,6 +361,63 @@ func unrelated(r io.Reader, other error) error {
 	return err
 }
 
+func selectRead(r io.Reader, ready chan struct{}) error {
+	buf := make([]byte, 8)
+	select {
+	case <-ready:
+		n, err := r.Read(buf)
+		_ = buf[:n]
+		return err
+	}
+}
+
+func lookedUp(values map[string]int) int {
+	value, ok := values["x"]
+	if !ok {
+		return 0
+	}
+	return value
+}
+
+func trailing(r io.Reader) {
+	buf := make([]byte, 8)
+	n, err := r.Read(buf)
+	_, _ = n, err
+}
+
+func lastRead(r io.Reader) (n int, err error) {
+	buf := make([]byte, 8)
+	_ = buf
+	n, err = r.Read(buf)
+	return
+}
+
+func emptyBranch(r io.Reader) []byte {
+	buf := make([]byte, 8)
+	n, err := r.Read(buf)
+	if err != nil {
+	}
+	return buf[:n]
+}
+
+func waits(r io.Reader, done chan struct{}) []byte {
+	buf := make([]byte, 8)
+	n, err := r.Read(buf)
+	if err != nil {
+		<-done
+	}
+	return buf[:n]
+}
+
+func recorded(r io.Reader, failures *int) []byte {
+	buf := make([]byte, 8)
+	n, err := r.Read(buf)
+	if err != nil {
+		*failures++
+	}
+	return buf[:n]
+}
+
 func notRead(f func([]byte) (int, error)) error {
 	buf := make([]byte, 8)
 	n, err := f(buf)
@@ -346,6 +478,12 @@ func fields(s *session) {
 	}
 }
 
+func pointed(conn *net.Conn) {
+	for range 3 {
+		_, _ = bufio.NewReader(*conn).ReadByte()
+	}
+}
+
 func nested(conn net.Conn) func() {
 	return func() {
 		for {
@@ -365,6 +503,7 @@ func nested(conn net.Conn) func() {
 			"bufio.NewReader(os.Stdin)",
 			"bufio.NewScanner(conn)",
 			"bufio.NewReaderSize(s.conn, 64)",
+			"bufio.NewReader(*conn)",
 			"bufio.NewReader(conn)",
 		},
 	)

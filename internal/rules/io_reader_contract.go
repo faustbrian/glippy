@@ -76,7 +76,7 @@ func (rule ioReaderRule) Metadata() Metadata {
 		metadata.Documentation = "io.Reader.Read may return n > 0 bytes together with a non-nil error, such as io.EOF at the end of a stream. The io package says callers should always process the n > 0 bytes returned before considering the error. Code that returns, breaks, or continues on the error first drops the last chunk of every stream whose reader returns data with io.EOF. Use buf[:n] before checking the error, or use io.ReadAll or io.ReadFull."
 		metadata.KnownLimitations = append(
 			[]string{
-				"After n, err := r.Read(buf) or the = form, the statements that follow in the same list are scanned until one uses n or the buffer. The first if statement whose condition reads err and neither n nor the buffer, and whose body uses neither and ends in a return, break, continue, goto, or panic, is reported. A switch on the error, and an error checked in another function, are not seen.",
+				"After n, err := r.Read(buf) or the = form, the statements that follow in the same list are scanned until one uses n or the buffer. The first if statement whose condition reads err and neither n nor the buffer, and whose body uses neither and ends in a return, break, continue, goto, or panic, is reported. A condition joined by && with err != io.EOF or !errors.Is(err, io.EOF) is taken only on a real read failure, where giving up the bytes is a decision, and is skipped. A switch on the error, and an error checked in another function, are not seen.",
 				"Many readers never return data together with an error other than io.EOF; a check of err != nil before the data is still reported, because the io contract allows it for any reader.",
 				ioReaderReadLimitation,
 			},
@@ -369,6 +369,11 @@ func errorFirst(
 			}
 			continue
 		}
+		if excludesEndOfFile(info, conditional.Cond, failure) {
+			// Only a real read failure takes this branch; giving up the
+			// bytes that came with it is a decision, not a lost tail.
+			continue
+		}
 		if mentions(info, conditional.Cond, count) ||
 			mentions(info, conditional.Cond, buffer) ||
 			mentions(info, conditional.Body, count) ||
@@ -379,6 +384,50 @@ func errorFirst(
 		return conditional
 	}
 	return nil
+}
+
+// excludesEndOfFile reports whether condition is false whenever failure
+// is io.EOF: a && chain with an operand failure != io.EOF or
+// !errors.Is(failure, io.EOF).
+func excludesEndOfFile(info *types.Info, condition ast.Expr, failure types.Object) bool {
+	condition = ast.Unparen(condition)
+	if binary, ok := condition.(*ast.BinaryExpr); ok && binary.Op == token.LAND {
+		return excludesEndOfFile(info, binary.X, failure) ||
+			excludesEndOfFile(info, binary.Y, failure)
+	}
+	if binary, ok := condition.(*ast.BinaryExpr); ok && binary.Op == token.NEQ {
+		return namesObject(info, binary.X, failure) && endOfFile(info, binary.Y) ||
+			namesObject(info, binary.Y, failure) && endOfFile(info, binary.X)
+	}
+	negation, ok := condition.(*ast.UnaryExpr)
+	if !ok || negation.Op != token.NOT {
+		return false
+	}
+	call, ok := ast.Unparen(negation.X).(*ast.CallExpr)
+	return ok &&
+		len(call.Args) == 2 &&
+		exactPackageFunction(typeutil.Callee(info, call), "errors", "Is") &&
+		namesObject(info, call.Args[0], failure) &&
+		endOfFile(info, call.Args[1])
+}
+
+// namesObject reports whether expression is an identifier for object.
+func namesObject(info *types.Info, expression ast.Expr, object types.Object) bool {
+	identifier, ok := ast.Unparen(expression).(*ast.Ident)
+	return ok && info.Uses[identifier] == object
+}
+
+// endOfFile reports whether expression is io.EOF.
+func endOfFile(info *types.Info, expression ast.Expr) bool {
+	selector, ok := ast.Unparen(expression).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	variable, ok := info.Uses[selector.Sel].(*types.Var)
+	return ok &&
+		variable.Pkg() != nil &&
+		variable.Pkg().Path() == "io" &&
+		variable.Name() == "EOF"
 }
 
 // leavesBlock reports whether block ends in a return, break, continue,
@@ -479,16 +528,13 @@ func loopInvariantReader(info *types.Info, argument ast.Expr, loop ast.Node) boo
 		return false
 	}
 	object := info.Uses[root]
-	if object == nil {
-		return false
-	}
 	if _, isPackage := object.(*types.PkgName); isPackage {
 		return true
 	}
-	if _, isVariable := object.(*types.Var); !isVariable {
-		return false
-	}
-	if loop.Pos() <= object.Pos() && object.Pos() < loop.End() {
+	// A reader expression rooted at an identifier names a package or a
+	// variable, so only a variable declared inside the loop changes.
+	if variable, _ := object.(*types.Var);
+		variable == nil || loop.Pos() <= variable.Pos() && variable.Pos() < loop.End() {
 		return false
 	}
 	assigned := false

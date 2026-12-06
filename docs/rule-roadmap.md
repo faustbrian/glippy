@@ -678,6 +678,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
+| DEVELOP-6626 | `partial-read` | suspicious | admitted, see [record](research/partial-read-rule-admission-2026-12-06.md) |
+| DEVELOP-6626 | `read-error-before-data` | suspicious | admitted, see [record](research/read-error-before-data-rule-admission-2026-12-06.md) |
+| DEVELOP-6626 | `bufio-reader-in-loop` | suspicious | admitted, see [record](research/bufio-reader-in-loop-rule-admission-2026-12-06.md) |
 
 ## Admission Evidence
 
