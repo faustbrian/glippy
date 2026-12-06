@@ -217,6 +217,7 @@ rule atomic-update-assignment: warn (profile strict)
 rule bad-bit-mask: warn (profile strict)
 rule benchmark-n-assignment: warn (profile strict)
 rule busy-select-loop: warn (profile strict)
+rule byte-rune-index-mix: warn (profile strict)
 rule case-folded-literal-mismatch: warn (profile strict)
 rule channel-used-after-close: warn (profile strict)
 rule compare-for-equal: warn (profile strict)
@@ -387,6 +388,7 @@ rule select-star-by-position: warn (profile strict)
 rule self-assignment: warn (profile strict)
 rule shadowed-error: warn (profile strict)
 rule shared-append-base: warn (profile strict)
+rule short-result-last-index: warn (profile strict)
 rule shutdown-with-done-context: warn (profile strict)
 rule single-case-select: warn (profile strict)
 rule single-iteration-loop: warn (profile strict)
@@ -453,8 +455,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=4/231
-type errors: enabled rules eligible=5/231
+generated files: readable; writes refused; enabled rules eligible=4/233
+type errors: enabled rules eligible=5/233
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -485,6 +487,7 @@ rule bad-bit-mask: warn (profile pedantic)
 rule benchmark-n-assignment: warn (profile pedantic)
 rule buffer-string-conversion: warn (profile pedantic)
 rule busy-select-loop: warn (profile pedantic)
+rule byte-rune-index-mix: warn (profile pedantic)
 rule case-folded-literal-mismatch: warn (profile pedantic)
 rule channel-used-after-close: warn (profile pedantic)
 rule commented-out-code: warn (profile pedantic)
@@ -673,6 +676,7 @@ rule self-assignment: warn (profile pedantic)
 rule shadowed-error: warn (profile pedantic)
 rule shadowed-predeclared: warn (profile pedantic)
 rule shared-append-base: warn (profile pedantic)
+rule short-result-last-index: warn (profile pedantic)
 rule shutdown-with-done-context: warn (profile pedantic)
 rule single-case-select: warn (profile pedantic)
 rule single-iteration-loop: warn (profile pedantic)
@@ -748,8 +752,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=4/259
-type errors: enabled rules eligible=5/259
+generated files: readable; writes refused; enabled rules eligible=4/261
+type errors: enabled rules eligible=5/261
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
