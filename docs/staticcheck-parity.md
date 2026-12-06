@@ -248,11 +248,11 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | ST1000 | Incorrect or missing package comment | `package-comment` | partial | Generated files are never reported, for a missing or a malformed comment, though a package comment in one still counts for the package. |
 | ST1001 | Dot imports are discouraged | `dot-import` | covered |  |
 | ST1003 | Poorly chosen identifier | `identifier-naming` | covered |  |
-| ST1005 | Incorrectly formatted error string |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
-| ST1006 | Poorly chosen receiver name |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
+| ST1005 | Incorrectly formatted error string | `error-string-format` | covered | Glippy skips generated files, which Staticcheck checks, and reads only constant expressions, so a local variable holding a constant string, which Staticcheck follows, is not reported. |
+| ST1006 | Poorly chosen receiver name | `generic-receiver-name` | covered | Glippy also reports methods of generic types, which Staticcheck skips. |
 | ST1008 | A function's error value should be its last return value | `error-not-last-result` | covered |  |
 | ST1011 | Poorly chosen name for variable of type time.Duration | `duration-unit-suffix` | covered |  |
-| ST1012 | Poorly chosen name for error variable |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
+| ST1012 | Poorly chosen name for error variable | `error-variable-prefix` | covered | Glippy skips generated files, which Staticcheck checks. |
 | ST1013 | Should use constants for HTTP error codes, not magic numbers | `http-status-literal` | covered |  |
 | ST1015 | A switch's default case should be the first or last case | `default-case-position` | covered |  |
 | ST1016 | Use consistent method receiver names | `inconsistent-receiver-name` | covered | Reports each method whose receiver name differs from the type's most common one; Staticcheck reports one finding per type, often on another method, so the same type shows on both sides of a comparison. |
@@ -289,4 +289,4 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 ## Summary
 
-Of 161 checks, 109 are covered, 33 partially covered, 0 gaps and 19 out of scope.
+Of 161 checks, 112 are covered, 33 partially covered, 0 gaps and 16 out of scope.

@@ -106,7 +106,9 @@ the documented compatibility policy.
 - [errgroup-without-limit](#errgroup-without-limit)
 - [error-message-match](#error-message-match)
 - [error-not-last-result](#error-not-last-result)
+- [error-string-format](#error-string-format)
 - [error-type-assertion](#error-type-assertion)
+- [error-variable-prefix](#error-variable-prefix)
 - [errors-as-target](#errors-as-target)
 - [errors-is-arguments](#errors-is-arguments)
 - [errors-new-sprintf](#errors-new-sprintf)
@@ -128,6 +130,7 @@ the documented compatibility policy.
 - [for-true-loop](#for-true-loop)
 - [forwarded-for-trusted](#forwarded-for-trusted)
 - [fresh-error-comparison](#fresh-error-comparison)
+- [generic-receiver-name](#generic-receiver-name)
 - [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
 - [grow-only-package-state](#grow-only-package-state)
@@ -6327,6 +6330,68 @@ func load() (error, *Config)
 func load() (*Config, error)
 ```
 
+## error-string-format
+
+detects error strings that are capitalized or end with punctuation
+
+Go Code Review Comments asks for error strings that are not capitalized, unless they begin with a
+proper noun or acronym, and that do not end with punctuation, because they are usually printed after
+other context, as in log.Printf("reading %s: %v", name, err). This rule reports a constant message
+passed to errors.New or fmt.Errorf that ends with a period, colon, exclamation mark or newline, or
+whose first word starts with a capital letter. Staticcheck reports the same convention as ST1005, on
+by default; Glippy keeps it in the opt-in restriction preset because a capitalized proper noun is
+correct and needs a suppression.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct calls to errors.New and fmt.Errorf whose message is a constant expression are checked;
+  messages built at run time, calls through a function value, and a local variable holding a
+  constant string, which Staticcheck follows, are not.
+- As in Staticcheck, a capitalized first word is accepted when the message is a single word, when
+  the word has another capital letter or a digit (an initialism such as URL or a name such as P384),
+  when it contains a parenthesis (a call such as Foo() failed), or when, without trailing
+  punctuation, it names a type or function of the package or a method of a type the package
+  declares. Methods of imported types, reached through a variable, constant or alias, do not count.
+  Any other capitalized word, including a proper noun, is reported.
+- Test files are excluded, as in Staticcheck, because their errors are read by people rather than
+  wrapped by callers.
+- Generated files and packages with type errors are excluded; Staticcheck also checks generated
+  files.
+
+### Example: Start error strings in lower case without punctuation
+
+**Incorrect**
+
+```go
+return errors.New("Connection refused.")
+```
+
+**Correct**
+
+```go
+return errors.New("connection refused")
+```
+
 ## error-type-assertion
 
 detects type assertions and type switches on an error instead of errors.As
@@ -6387,6 +6452,60 @@ var notFound *NotFoundError
 if errors.As(err, &notFound) {
 	return notFound.ID
 }
+```
+
+## error-variable-prefix
+
+detects package-level error variables not named errFoo or ErrFoo
+
+A package-level error variable is a sentinel that callers compare with errors.Is, and Go code names
+sentinels errFoo, or ErrFoo when exported, so they are recognizable at the call site. This rule
+reports a package-level var initialized with errors.New or fmt.Errorf whose name lacks that prefix.
+Staticcheck reports the same convention as ST1012, on by default; Glippy keeps it in the opt-in
+restriction preset.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only package-level var declarations whose names and values pair up one to one are checked, and
+  only values that are unparenthesized direct calls to errors.New or fmt.Errorf, as in Staticcheck;
+  variables holding other errors, and local variables, are not.
+- The prefix is matched exactly, as in Staticcheck: errorFoo passes because it starts with err, and
+  the blank identifier is reported.
+- Generated files and packages with type errors are excluded; Staticcheck also checks generated
+  files.
+
+### Example: Prefix sentinel errors with Err
+
+**Incorrect**
+
+```go
+var NotFound = errors.New("not found")
+```
+
+**Correct**
+
+```go
+var ErrNotFound = errors.New("not found")
 ```
 
 ## errors-as-target
@@ -7683,6 +7802,57 @@ if err == fmt.Errorf("lookup: %w", ErrNotFound) {
 if errors.Is(err, ErrNotFound) {
 	return nil
 }
+```
+
+## generic-receiver-name
+
+detects method receivers named self, this or _
+
+Go Code Review Comments asks for a receiver name that reflects the type, often a one or two letter
+abbreviation such as c for Client, and not a generic name such as self or this from object-oriented
+languages. A receiver named _ says nothing a missing name would not; omit the name when the method
+does not use it. Staticcheck reports the same convention as ST1006, on by default; Glippy keeps it
+in the opt-in restriction preset.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `omit-blank-receiver` (`safe`): omit the blank receiver name
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the names self, this and _ are reported, as in Staticcheck; other generic names such as me
+  are not.
+- Methods of generic types are reported too; Staticcheck skips them.
+- Generated files and packages with type errors are excluded.
+
+### Example: Name the receiver after its type
+
+**Incorrect**
+
+```go
+func (self *Client) Close() error { return self.conn.Close() }
+```
+
+**Correct**
+
+```go
+func (c *Client) Close() error { return c.conn.Close() }
 ```
 
 ## goroutine-test-termination

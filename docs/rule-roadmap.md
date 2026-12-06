@@ -578,6 +578,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA3000 | none | not applicable | Go 1.15 made `os.Exit` in `TestMain` unnecessary, see [record](research/staticcheck-st1023-sa3000-coverage-2026-12-05.md) |
 | ST1015 | `default-case-position` | style | admitted, see [record](research/default-case-position-rule-admission-2026-12-05.md) |
 | ST1017 | `yoda-condition` | style | admitted, see [record](research/yoda-condition-rule-admission-2026-12-05.md) |
+| ST1005 | `error-string-format` | restriction | admitted, see [record](research/error-string-format-rule-admission-2026-12-06.md) |
+| ST1006 | `generic-receiver-name` | restriction | admitted, see [record](research/generic-receiver-name-rule-admission-2026-12-06.md) |
+| ST1012 | `error-variable-prefix` | restriction | admitted, see [record](research/error-variable-prefix-rule-admission-2026-12-06.md) |
 | SA5012 | `odd-pair-argument` | restriction | admitted, see [record](research/odd-pair-argument-rule-admission-2026-12-05.md) |
 | SA9005 | `marshal-without-exported-fields` | suspicious | admitted, see [record](research/marshal-without-exported-fields-rule-admission-2026-12-05.md) |
 | SA1015 | none | not applicable | Go 1.23 collects unstopped tickers, see [record](research/staticcheck-sa1015-time-tick-2026-12-05.md) |
