@@ -226,6 +226,7 @@ the documented compatibility policy.
 - [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
+- [request-template-conversion](#request-template-conversion)
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
@@ -3565,14 +3566,14 @@ var timeout = 30 * time.Second
 
 ## dynamic-regexp
 
-detects regexp.MustCompile on non-constant patterns and patterns taken from requests
+detects regular expressions compiled from patterns taken from requests
 
-regexp.MustCompile panics when the pattern does not parse, which is right for a constant pattern
-checked at startup and wrong for one built at run time, where a bad value takes down the goroutine
-or the process. Use regexp.Compile and handle the error. A pattern taken from an HTTP request is
-worse: the client chooses what is matched, and although Go's regexp runs in linear time, a large or
-deeply repeated pattern still costs memory and CPU to compile and run. Quote request text with
-regexp.QuoteMeta to match it literally.
+A regular expression compiled from an HTTP request lets the client choose what is compiled and
+matched. Go's regexp runs in linear time, so there is no catastrophic backtracking, but compiling is
+not free: regexp/syntax accepts compiled programs of up to about 128 MB (its maxSize), and a short
+pattern with nested counted repetition can expand close to that, so one request can make the process
+allocate that much memory and spend the CPU to build it, and MustCompile panics on a pattern that
+does not parse. Quote request text with regexp.QuoteMeta to match it literally.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -3596,32 +3597,28 @@ None.
 
 ### Known limitations
 
-- MustCompile and MustCompilePOSIX with a non-constant pattern are reported in function bodies;
-  package-level variables are initialized once at startup and are not reported, nor are patterns
-  concatenated only from constants and regexp.QuoteMeta results, which always parse.
-- Compile and CompilePOSIX are reported when the pattern derives from a *http.Request parameter of
-  the function or of a function literal inside it, followed as in path-traversal, unless it passes
-  through regexp.QuoteMeta.
-- The restriction rule undocumented-must-call also reports runtime Must calls that lack a Panic:
-  comment; both can report one call.
+- Compile, CompilePOSIX, MustCompile, and MustCompilePOSIX are reported when the pattern derives
+  from a *http.Request parameter of the function or of a function literal inside it, followed as in
+  path-traversal-flow, unless it passes through regexp.QuoteMeta or another function outside fmt,
+  strings, path, path/filepath, and net/url.
+- MustCompile with a non-constant pattern that does not come from a request, such as one built from
+  configuration, is not reported here; the restriction rule undocumented-must-call reports runtime
+  Must calls that lack a Panic: comment.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 
-### Example: Compile runtime patterns and handle the error
+### Example: Match request text literally
 
 **Incorrect**
 
 ```go
-pattern := regexp.MustCompile(settings.Filter)
+pattern, err := regexp.Compile(r.FormValue("q"))
 ```
 
 **Correct**
 
 ```go
-pattern, err := regexp.Compile(settings.Filter)
-if err != nil {
-	return fmt.Errorf("filter: %w", err)
-}
+pattern, err := regexp.Compile(regexp.QuoteMeta(r.FormValue("q")))
 ```
 
 ## elaborate-sleep
@@ -13016,6 +13013,65 @@ pattern := regexp.MustCompile(`^[a-z]+$`)
 for _, value := range values { pattern.MatchString(value) }
 ```
 
+## request-template-conversion
+
+detects request input converted to html/template's trusted content types
+
+html/template escapes every value for the context it is written into, except values of its HTML,
+HTMLAttr, JS, JSStr, CSS, URL, and Srcset types, which it inserts unchanged because the program
+vouches for them. Converting a string to one of these types switches the escaping off for that
+value, so any user-controlled part of it can inject script: cross-site scripting. Keep the value a
+plain string so the template escapes it, or build the trusted fragment only from constants and
+values escaped with template.HTMLEscapeString or its relatives.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Conversions to the html/template types HTML, HTMLAttr, JS, JSStr, CSS, URL, and Srcset are
+  reported when the operand derives from a *http.Request parameter of the function or of a function
+  literal inside it, followed as in path-traversal-flow. A value passed through
+  template.HTMLEscapeString, a sanitizer method such as bluemonday's Sanitize, or any function
+  outside fmt, strings, path, path/filepath, and net/url ends the chain, and so does a value stored
+  in a struct field or returned from another function.
+- A conversion whose operand already has the target type is not reported.
+- unsafe-template-conversion also reports these conversions; enabling both reports such a call
+  twice.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Let the template escape the request value
+
+**Incorrect**
+
+```go
+data := map[string]any{"Bio": template.HTML(r.FormValue("bio"))}
+```
+
+**Correct**
+
+```go
+data := map[string]any{"Bio": r.FormValue("bio")}
+```
+
 ## resilience/idempotent-mutation
 
 Callers retry mutating requests after timeouts; without an idempotency key checked through go-idempotency a retry can apply the mutation twice.
@@ -15280,16 +15336,17 @@ if err := <-result; err != nil { t.Fatal(err) }
 detects text/template output written to an HTTP response
 
 text/template never escapes its output. Rendering it into an http.ResponseWriter serves every value
-exactly as written, so a value containing markup or script becomes part of the page: cross-site
-scripting. html/template has the same API and escapes each value for its context; use it for
-anything a browser renders. text/template remains right for plain text, email bodies, and code
-generation that are not served as HTML.
+exactly as written, and without a Content-Type the server sniffs HTML from the output, so a value
+containing markup or script becomes part of the page: cross-site scripting. html/template has the
+same API and escapes each value for its context; use it for anything a browser renders.
+text/template remains right for plain text, email bodies, and code generation that are not served as
+HTML.
 
 - Default severity: `warn`
 - Presets: `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
-- Node interests: `call-expr`
+- Node interests: `func-decl`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -15310,8 +15367,10 @@ None.
 - Only Execute and ExecuteTemplate of text/template's *Template whose writer argument has the static
   type http.ResponseWriter are reported; a response written through a wrapper, a buffer, or an
   io.Writer variable is not.
-- A response whose Content-Type is set to text/plain or another non-HTML type is still reported and
-  needs a suppression.
+- A call is not reported when the same writer variable's Header().Set or Header().Add sets
+  Content-Type earlier in the function to a constant without html, such as text/plain or
+  application/json. A Content-Type set through a stored header map, a helper, or a non-constant
+  value is not seen.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 
@@ -17190,13 +17249,13 @@ detects non-constant values converted to html/template's trusted content types
 
 html/template escapes every value for the context it is written into, except values of its HTML,
 HTMLAttr, JS, JSStr, CSS, URL, and Srcset types, which it inserts unchanged because the program
-vouches for them. Converting a non-constant string to one of these types switches the escaping off
-for that value, so any user-controlled part of it can inject script: cross-site scripting. Keep the
-value a plain string so the template escapes it, or build the trusted fragment only from constants
-and values escaped with template.HTMLEscapeString or its relatives.
+vouches for them. Converting a string to one of these types switches the escaping off for that
+value, so any user-controlled part of it can inject script: cross-site scripting. Keep the value a
+plain string so the template escapes it, or build the trusted fragment only from constants and
+values escaped with template.HTMLEscapeString or its relatives.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `restriction`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `call-expr`
@@ -17219,7 +17278,9 @@ None.
 
 - Conversions to the html/template types HTML, HTMLAttr, JS, JSStr, CSS, URL, and Srcset whose
   operand is not a constant are reported, whatever the operand's source; a value already escaped,
-  such as the result of template.HTMLEscapeString, is still reported and needs a suppression.
+  such as the result of template.HTMLEscapeString or a sanitizer, is still reported and needs a
+  suppression. request-template-conversion is the default-reachable form for request input.
+- A conversion whose operand already has the target type is not reported.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 

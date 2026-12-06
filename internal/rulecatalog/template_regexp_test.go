@@ -1,6 +1,8 @@
 package rulecatalog_test
 
 import (
+	"go/ast"
+	"go/types"
 	"reflect"
 	"testing"
 
@@ -79,13 +81,14 @@ const banner = "<b>Welcome</b>"
 
 type HTML string
 
-func render(value string) []any {
+func render(value string, fragment template.HTML) []any {
 	return []any{
 		template.HTML(banner),
 		template.HTML("<br>"),
 		HTML(value),
 		text.HTMLEscapeString(value),
 		template.HTMLEscapeString(value),
+		template.HTML(fragment),
 	}
 }
 `,
@@ -95,6 +98,97 @@ func render(value string) []any {
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("unsafe-template-conversion near misses = %#v", file.Diagnostics)
+		}
+	}
+}
+
+func TestRequestTemplateConversionReportsRequestValues(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"fmt"
+	"html/template"
+	"net/http"
+	"strings"
+)
+
+func render(w http.ResponseWriter, r *http.Request) map[string]any {
+	name := strings.TrimSpace(r.FormValue("name"))
+	return map[string]any{
+		"bio":  template.HTML(r.FormValue("bio")),
+		"name": template.HTML(fmt.Sprintf("<b>%s</b>", name)),
+		"next": template.URL(r.URL.Query().Get("next")),
+	}
+}
+`
+	result := runSecurityRule(
+		t,
+		"request-template-conversion",
+		map[string]string{"sample.go": input},
+	)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"request-template-conversion",
+		"request-template-conversion",
+		[]string{
+			"template.HTML(r.FormValue(\"bio\"))",
+			"template.HTML(fmt.Sprintf(\"<b>%s</b>\", name))",
+			"template.URL(r.URL.Query().Get(\"next\"))",
+		},
+	)
+	if result.Files[0].Diagnostics[0].Message !=
+		"converting request input to template.HTML switches off html/template's escaping for it" {
+		t.Fatalf(
+			"request-template-conversion diagnostic = %#v",
+			result.Files[0].Diagnostics[0],
+		)
+	}
+}
+
+func TestRequestTemplateConversionIgnoresEscapedAndStoredValues(t *testing.T) {
+	t.Parallel()
+
+	result := runSecurityRule(
+		t,
+		"request-template-conversion",
+		map[string]string{
+			"sample.go": `package sample
+
+import (
+	"fmt"
+	"html/template"
+	"net/http"
+)
+
+type sanitizer struct{}
+
+func (sanitizer) Sanitize(value string) string { return value }
+
+type profile struct{ Bio string }
+
+func render(w http.ResponseWriter, r *http.Request, policy sanitizer, p profile, fragment template.HTML) []any {
+	return []any{
+		template.HTML(template.HTMLEscapeString(r.FormValue("bio"))),
+		template.HTML(policy.Sanitize(r.FormValue("bio"))),
+		template.HTML(fmt.Sprintf("<b>%s</b>", template.HTMLEscapeString(r.FormValue("name")))),
+		template.HTML(p.Bio),
+		template.HTML(fragment),
+		template.HTML("<br>"),
+	}
+}
+
+func static(value string) template.HTML { return template.HTML(value) }
+`,
+			"sample_test.go": "package sample\n\nimport (\n\t\"html/template\"\n\t\"net/http\"\n)\n\nfunc fixture(r *http.Request) template.HTML { return template.HTML(r.FormValue(\"x\")) }\n",
+		},
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("request-template-conversion near misses = %#v", file.Diagnostics)
 		}
 	}
 }
@@ -115,6 +209,19 @@ func serve(w http.ResponseWriter, r *http.Request) {
 	_ = page.Execute(w, r.FormValue("name"))
 	_ = page.ExecuteTemplate(w, "page", nil)
 }
+
+func htmlType(w http.ResponseWriter, other http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	other.Header().Set("Content-Type", "text/plain")
+	_ = page.Execute(w, nil)
+}
+
+func setLater(w http.ResponseWriter, kind string) {
+	w.Header().Set("Content-Type", kind)
+	w.Header().Set("X-Frame-Options", "DENY")
+	_ = page.Execute(w, nil)
+	w.Header().Set("Content-Type", "text/plain")
+}
 `
 	result := runSecurityRule(
 		t,
@@ -130,6 +237,8 @@ func serve(w http.ResponseWriter, r *http.Request) {
 		[]string{
 			"page.Execute(w, r.FormValue(\"name\"))",
 			"page.ExecuteTemplate(w, \"page\", nil)",
+			"page.Execute(w, nil)",
+			"page.Execute(w, nil)",
 		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
@@ -170,6 +279,16 @@ func serve(w http.ResponseWriter, out io.Writer) {
 	_ = page.Execute(out, nil)
 	_ = secure.Execute(w, nil)
 }
+
+func plain(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_ = page.Execute(w, nil)
+}
+
+func script(w http.ResponseWriter) {
+	w.Header().Add("content-type", "application/x-sh")
+	_ = page.ExecuteTemplate(w, "install", nil)
+}
 `,
 		},
 	)
@@ -180,7 +299,7 @@ func serve(w http.ResponseWriter, out io.Writer) {
 	}
 }
 
-func TestDynamicRegexpReportsRuntimeAndRequestPatterns(t *testing.T) {
+func TestDynamicRegexpReportsRequestPatterns(t *testing.T) {
 	t.Parallel()
 
 	input := `package sample
@@ -190,59 +309,39 @@ import (
 	"regexp"
 )
 
-type settings struct{ Filter string }
-
-func configured(s settings) *regexp.Regexp {
-	return regexp.MustCompile(s.Filter)
-}
-
-func posix(prefix string) *regexp.Regexp {
-	return regexp.MustCompilePOSIX("^" + prefix)
-}
-
 func search(w http.ResponseWriter, r *http.Request) {
 	pattern, err := regexp.Compile(r.URL.Query().Get("q"))
 	_, _ = pattern, err
+	_, _ = regexp.CompilePOSIX("^" + r.FormValue("p"))
+	_ = regexp.MustCompile(r.Header.Get("X-Filter"))
+	_ = regexp.MustCompilePOSIX(r.PathValue("f"))
 }
 `
 	result := runSecurityRule(t, "dynamic-regexp", map[string]string{"sample.go": input})
-	want := []struct {
-		key, text, message, help string
-	}{
-		{
-			"dynamic-must-compile",
-			"regexp.MustCompile(s.Filter)",
-			"regexp.MustCompile panics if the runtime pattern does not parse",
-			"use regexp.Compile and handle the error",
-		},
-		{
-			"dynamic-must-compile",
-			"regexp.MustCompilePOSIX(\"^\" + prefix)",
-			"regexp.MustCompilePOSIX panics if the runtime pattern does not parse",
-			"use regexp.Compile and handle the error",
-		},
-		{
-			"request-pattern",
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"dynamic-regexp",
+		"request-pattern",
+		[]string{
 			"regexp.Compile(r.URL.Query().Get(\"q\"))",
-			"the regular expression is taken from the request, so the client chooses what is compiled and matched",
-			"quote the request text with regexp.QuoteMeta to match it literally",
+			"regexp.CompilePOSIX(\"^\" + r.FormValue(\"p\"))",
+			"regexp.MustCompile(r.Header.Get(\"X-Filter\"))",
+			"regexp.MustCompilePOSIX(r.PathValue(\"f\"))",
 		},
-	}
-	diagnostics := result.Files[0].Diagnostics
-	if len(diagnostics) != len(want) {
-		t.Fatalf("dynamic-regexp diagnostics = %#v", diagnostics)
-	}
-	for index, diagnostic := range diagnostics {
-		if diagnostic.MessageKey != want[index].key ||
-			input[diagnostic.Range.Start:diagnostic.Range.End] != want[index].text ||
-			diagnostic.Message != want[index].message ||
-			diagnostic.Help != want[index].help {
-			t.Fatalf("dynamic-regexp diagnostic %d = %#v", index, diagnostic)
+	)
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message !=
+			"the regular expression is taken from the request, so the client chooses what is compiled and matched" ||
+			diagnostic.Help !=
+				"quote the request text with regexp.QuoteMeta to match it literally" {
+			t.Fatalf("dynamic-regexp diagnostic = %#v", diagnostic)
 		}
 	}
 }
 
-func TestDynamicRegexpIgnoresConstantAndQuotedPatterns(t *testing.T) {
+func TestDynamicRegexpIgnoresConstantConfiguredAndQuotedPatterns(t *testing.T) {
 	t.Parallel()
 
 	result := runSecurityRule(
@@ -254,22 +353,40 @@ func TestDynamicRegexpIgnoresConstantAndQuotedPatterns(t *testing.T) {
 import (
 	"net/http"
 	"regexp"
+	"strings"
 )
 
 const word = "[a-z]+"
 
+type settings struct{ Filter string }
+
+var keywords []string
+
 var configured = regexp.MustCompile(loadPattern())
 
 func loadPattern() string { return word }
+
+func init() {
+	_ = regexp.MustCompile(` +
+				"`\\b(`" +
+				` + strings.Join(keywords, "|") + ` +
+				"`)\\b`" +
+				`)
+}
+
+func fromSettings(s settings) *regexp.Regexp {
+	return regexp.MustCompile(s.Filter)
+}
 
 func search(r *http.Request, s string) {
 	_ = regexp.MustCompile("^" + word + "$")
 	_ = regexp.MustCompile("(?i)" + regexp.QuoteMeta(s) + "$")
 	_, _ = regexp.Compile("^" + regexp.QuoteMeta(r.FormValue("q")) + "$")
 	_, _ = regexp.Compile(s)
+	_ = regexp.QuoteMeta(r.FormValue("q"))
 }
 `,
-			"sample_test.go": "package sample\n\nimport \"regexp\"\n\nfunc compile(s string) *regexp.Regexp { return regexp.MustCompile(s) }\n",
+			"sample_test.go": "package sample\n\nimport (\n\t\"net/http\"\n\t\"regexp\"\n)\n\nfunc compile(r *http.Request) *regexp.Regexp { return regexp.MustCompile(r.FormValue(\"q\")) }\n",
 		},
 	)
 	for _, file := range result.Files {
@@ -292,16 +409,18 @@ func TestTemplateAndRegexpRuleMetadata(t *testing.T) {
 			interests []rules.NodeKind
 			limitations int
 		}{
-			{"unsafe-template-conversion", []rules.NodeKind{rules.NodeCallExpr}, 3},
-			{"text-template-response", []rules.NodeKind{rules.NodeCallExpr}, 4},
-			{"dynamic-regexp", []rules.NodeKind{rules.NodeFuncDecl}, 5},
+			{"unsafe-template-conversion", []rules.NodeKind{rules.NodeCallExpr}, 4},
+			{"request-template-conversion", []rules.NodeKind{rules.NodeFuncDecl}, 5},
+			{"text-template-response", []rules.NodeKind{rules.NodeFuncDecl}, 4},
+			{"dynamic-regexp", []rules.NodeKind{rules.NodeFuncDecl}, 4},
 		} {
 		metadata, found := registry.Metadata(test.id)
+		preset := rules.PresetSuspicious
+		if test.id == "unsafe-template-conversion" {
+			preset = rules.PresetRestriction
+		}
 		if !found ||
-			!reflect.DeepEqual(
-				metadata.Presets,
-				[]rules.Preset{rules.PresetSuspicious},
-			) ||
+			!reflect.DeepEqual(metadata.Presets, []rules.Preset{preset}) ||
 			!reflect.DeepEqual(metadata.NodeInterests, test.interests) ||
 			len(metadata.KnownLimitations) != test.limitations {
 			t.Fatalf("%s metadata = %#v, found = %v", test.id, metadata, found)
@@ -310,6 +429,7 @@ func TestTemplateAndRegexpRuleMetadata(t *testing.T) {
 	for _, rule := range
 		[]rules.Rule{
 			rules.NewUnsafeTemplateConversionRule(),
+			rules.NewRequestTemplateConversionRule(),
 			rules.NewTextTemplateResponseRule(),
 			rules.NewDynamicRegexpRule(),
 		} {
@@ -319,6 +439,35 @@ func TestTemplateAndRegexpRuleMetadata(t *testing.T) {
 		}
 		if _, err := typed.RunTypes(nil, nil); err == nil {
 			t.Fatalf("%s accepted a missing context", rule.Metadata().ID)
+		}
+	}
+}
+
+func TestTemplateConversionRulesRejectOtherNodes(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range
+		[]struct {
+			rule rules.Rule
+			node ast.Node
+		}{
+			{rules.NewUnsafeTemplateConversionRule(), &ast.FuncDecl{}},
+			{rules.NewRequestTemplateConversionRule(), &ast.CallExpr{}},
+		} {
+		typed := test.rule.(rules.TypesRule)
+		context := rules.NewTypesContext(
+			nil,
+			nil,
+			nil,
+			"",
+			nil,
+			&types.Info{},
+			false,
+			rules.OptionSet{},
+			nil,
+		)
+		if _, err := typed.RunTypes(context, test.node); err == nil {
+			t.Fatalf("%s accepted a %T", test.rule.Metadata().ID, test.node)
 		}
 	}
 }

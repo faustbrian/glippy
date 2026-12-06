@@ -159,6 +159,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewPathTraversalRule(),
 		rules.NewPathTraversalFlowRule(),
 		rules.NewUnsafeTemplateConversionRule(),
+		rules.NewRequestTemplateConversionRule(),
 		rules.NewTextTemplateResponseRule(),
 		rules.NewDynamicRegexpRule(),
 		rules.NewNonSliceSortRule(),

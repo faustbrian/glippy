@@ -351,6 +351,7 @@ rule redundant-map-access-guard: warn (profile strict)
 rule redundant-range-guard: warn (profile strict)
 rule redundant-type-assertion: warn (profile strict)
 rule regexp-compile-in-loop: warn (profile strict)
+rule request-template-conversion: warn (profile strict)
 rule resource-not-closed: warn (profile strict)
 rule self-assignment: warn (profile strict)
 rule shadowed-error: warn (profile strict)
@@ -400,7 +401,6 @@ rule unlock-without-lock: warn (profile strict)
 rule unreachable-code: warn (profile strict)
 rule unreachable-type-case: warn (profile strict)
 rule unsafe-host-port: warn (profile strict)
-rule unsafe-template-conversion: warn (profile strict)
 rule unsupported-marshal: warn (profile strict)
 rule unused-result: warn (profile strict)
 rule waitgroup-misuse: warn (profile strict)
@@ -412,8 +412,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/198
-type errors: enabled rules eligible=5/198
+generated files: readable; writes refused; enabled rules eligible=0/201
+type errors: enabled rules eligible=5/201
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -605,6 +605,7 @@ rule redundant-range-guard: warn (profile pedantic)
 rule redundant-type-assertion: warn (profile pedantic)
 rule redundant-type-declaration: warn (profile pedantic)
 rule regexp-compile-in-loop: warn (profile pedantic)
+rule request-template-conversion: warn (profile pedantic)
 rule resource-not-closed: warn (profile pedantic)
 rule self-assignment: warn (profile pedantic)
 rule shadowed-error: warn (profile pedantic)
@@ -664,7 +665,6 @@ rule unnecessary-sprintf: warn (profile pedantic)
 rule unreachable-code: warn (profile pedantic)
 rule unreachable-type-case: warn (profile pedantic)
 rule unsafe-host-port: warn (profile pedantic)
-rule unsafe-template-conversion: warn (profile pedantic)
 rule unsupported-marshal: warn (profile pedantic)
 rule unused-result: warn (profile pedantic)
 rule waitgroup-misuse: warn (profile pedantic)
@@ -676,8 +676,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/226
-type errors: enabled rules eligible=5/226
+generated files: readable; writes refused; enabled rules eligible=0/229
+type errors: enabled rules eligible=5/229
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
