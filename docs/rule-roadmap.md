@@ -639,6 +639,12 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6609 | math-rand-token | suspicious | admitted, see [record](research/math-rand-token-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | path-traversal | suspicious | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | path-traversal-flow | restriction | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | math-rand-use | restriction | admitted, see [record](research/math-rand-use-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | sql-string-building | restriction | admitted, see [record](research/sql-string-building-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | timing-unsafe-mac-compare | suspicious | admitted, see [record](research/timing-unsafe-compare-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | timing-unsafe-secret-compare | restriction | admitted, see [record](research/timing-unsafe-compare-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | fixed-aead-nonce | suspicious | admitted, see [record](research/fixed-aead-nonce-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | fixed-aead-nonce-local | restriction | admitted, see [record](research/fixed-aead-nonce-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-hash | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-hmac | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-signature-hash | suspicious | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
@@ -696,6 +702,10 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
 | DEVELOP-6605 | `unbounded-retry` | restriction | admitted, see [record](research/unbounded-retry-rule-admission-2026-12-06.md) |
 | DEVELOP-6605 | `retry-without-backoff` | restriction | admitted, see [record](research/retry-without-backoff-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | `non-idempotent-retry` | restriction | admitted, see [record](research/non-idempotent-retry-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | `idempotency-key-per-attempt` | suspicious | admitted, see [record](research/idempotency-key-per-attempt-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | `retry-on-client-error` | restriction | admitted, see [record](research/retry-on-client-error-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | retries of errors classified as permanent | restriction | deferred to DEVELOP-6367, see [record](research/retry-permanent-error-rule-admission-2026-12-06.md) |
 | DEVELOP-6630 | `pgx-batch-not-closed` | correctness | admitted, see [record](research/pgx-batch-not-closed-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `pgx-batch-result-count` | correctness | admitted, see [record](research/pgx-batch-result-count-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |

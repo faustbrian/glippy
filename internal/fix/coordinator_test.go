@@ -1832,3 +1832,350 @@ func keep() string {
 		)
 	}
 }
+
+// coordinateRequiredImport applies one fix that replaces 0 with use and
+// requires requirement, and returns the coordinated result.
+func coordinateRequiredImport(
+	t *testing.T,
+	input string,
+	use string,
+	requirement rules.ImportRequirement,
+	options fixengine.Options,
+) fixengine.Result {
+	t.Helper()
+	file := loadSource(t, input)
+	selected := selection(
+		file,
+		"use-required-import",
+		"replace-zero",
+		rules.FixSafe,
+		edit(input, "_ = 0", "_ = " + use),
+	)
+	selected.Diagnostic.Fixes[0].RequiredImports = []rules.ImportRequirement{requirement}
+	result, err := fixengine.Coordinate(file, []fixengine.Selection{selected}, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func TestCoordinateRejectsReusingAnImportWhoseNameIsGuessed(t *testing.T) {
+	t.Parallel()
+
+	// example.com/foo/v2 may declare package foo, so the import may not
+	// bind v2, and a second import named v2 may redeclare it.
+	input := "package sample\n\nimport \"example.com/foo/v2\"\n\nfunc run() { _ = foo.X; _ = 0 }\n"
+	result := coordinateRequiredImport(
+		t,
+		input,
+		"v2.Y",
+		rules.ImportRequirement{Path: "example.com/foo/v2", Name: "v2"},
+		fixOptions(),
+	)
+	if len(result.Applied) != 0 ||
+		len(result.Rejected) != 1 ||
+		result.Rejected[0].Reason != fixengine.RejectionValidation ||
+		!strings.Contains(result.Rejected[0].Message, "cannot tell which name it binds") ||
+		string(result.Bytes) != input {
+		t.Fatalf("Coordinate() guessed import = %#v, bytes %q", result, result.Bytes)
+	}
+	other := strings.Replace(
+		input,
+		"import \"example.com/foo/v2\"",
+		"import \"example.com/bar\"",
+		1,
+	)
+	other = strings.Replace(other, "foo.X", "bar.X", 1)
+	differentName := coordinateRequiredImport(
+		t,
+		other,
+		"baz.Y",
+		rules.ImportRequirement{Path: "example.com/bar", Name: "baz"},
+		fixOptions(),
+	)
+	if len(differentName.Applied) != 0 ||
+		len(differentName.Rejected) != 1 ||
+		!strings.Contains(differentName.Rejected[0].Message, "cannot tell which name") {
+		t.Fatalf("Coordinate() guessed import with another name = %#v", differentName)
+	}
+}
+
+func TestCoordinateNamesARequiredImportWhoseNameIsGuessed(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\nfunc run() { _ = 0 }\n"
+	result := coordinateRequiredImport(
+		t,
+		input,
+		"v2.Y",
+		rules.ImportRequirement{Path: "example.com/foo/v2", Name: "v2"},
+		fixOptions(),
+	)
+	if len(result.Applied) != 1 ||
+		!bytes.Contains(result.Bytes, []byte("import v2 \"example.com/foo/v2\"")) {
+		t.Fatalf("Coordinate() guessed addition = %#v, bytes %q", result, result.Bytes)
+	}
+}
+
+func TestCoordinateReusesARequiredImportWhoseNameIsCertain(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		input string
+		use string
+		requirement rules.ImportRequirement
+		options fixengine.Options
+	}{
+		{
+			name: "standard library table",
+			input: "package sample\n\nimport \"math/rand/v2\"\n\nfunc run() { _ = rand.N(2); _ = 0 }\n",
+			use: "rand.IntN(6)",
+			requirement: rules.ImportRequirement{Path: "math/rand/v2", Name: "rand"},
+			options: fixOptions(),
+		},
+		{
+			name: "typed name",
+			input: "package sample\n\nimport \"example.com/foo/v2\"\n\nfunc run() { _ = foo.X; _ = 0 }\n",
+			use: "foo.Y",
+			requirement: rules.ImportRequirement{
+				Path: "example.com/foo/v2",
+				Name: "foo",
+			},
+			options: typedFixOptions(map[string]string{"example.com/foo/v2": "foo"}),
+		},
+		{
+			name: "explicit name",
+			input: "package sample\n\nimport v2 \"example.com/foo/v2\"\n\nfunc run() { _ = v2.X; _ = 0 }\n",
+			use: "v2.Y",
+			requirement: rules.ImportRequirement{
+				Path: "example.com/foo/v2",
+				Name: "v2",
+			},
+			options: fixOptions(),
+		},
+	}
+	for _, test := range cases {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				result := coordinateRequiredImport(
+					t,
+					test.input,
+					test.use,
+					test.requirement,
+					test.options,
+				)
+				if len(result.Applied) != 1 ||
+					len(result.ImportChanges) != 0 ||
+					!bytes.Contains(result.Bytes, []byte(test.use)) {
+					t.Fatalf(
+						"Coordinate() = %#v, bytes %q",
+						result,
+						result.Bytes,
+					)
+				}
+			},
+		)
+	}
+}
+
+func TestCoordinateRejectsAFixThatImportsARequiredPathUnderAGuessedName(t *testing.T) {
+	t.Parallel()
+
+	// The fix writes the unnamed import itself, so only the edited file
+	// shows that the required path's name is guessed.
+	input := "package sample\n\nfunc run() { _ = 0 }\n"
+	file := loadSource(t, input)
+	selected := selection(
+		file,
+		"use-required-import",
+		"replace-zero",
+		rules.FixSafe,
+		edit(
+			input,
+			"package sample\n",
+			"package sample\n\nimport \"example.com/foo/v2\"\n",
+		),
+		edit(input, "_ = 0", "_ = v2.Y"),
+	)
+	selected.Diagnostic.Fixes[0].RequiredImports = []rules.ImportRequirement{
+		{Path: "example.com/foo/v2", Name: "v2"},
+	}
+	result, err := fixengine.Coordinate(file, []fixengine.Selection{selected}, fixOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Applied) != 0 ||
+		len(result.Rejected) != 1 ||
+		!strings.Contains(result.Rejected[0].Message, "cannot tell which name it binds") ||
+		string(result.Bytes) != input {
+		t.Fatalf("Coordinate() fix-written guessed import = %#v", result)
+	}
+}
+
+func TestCoordinateRejectsARequiredNameAGuessedImportMayBind(t *testing.T) {
+	t.Parallel()
+
+	// github.com/x/go-errors may declare package errors, so adding the
+	// standard library errors could bind errors twice.
+	input := "package sample\n\nimport \"github.com/x/go-errors\"\n\nfunc run() { _ = errors.Wrap; _ = 0 }\n"
+	requirement := rules.ImportRequirement{Path: "errors", Name: "errors"}
+	result := coordinateRequiredImport(t, input, "errors.New(\"x\")", requirement, fixOptions())
+	if len(result.Applied) != 0 ||
+		len(result.Rejected) != 1 ||
+		result.Rejected[0].Reason != fixengine.RejectionValidation ||
+		!strings.Contains(result.Rejected[0].Message, "github.com/x/go-errors") ||
+		string(result.Bytes) != input {
+		t.Fatalf("Coordinate() guessed collision = %#v, bytes %q", result, result.Bytes)
+	}
+}
+
+func TestCoordinateAddsARequiredImportBesideImportsWithCertainNames(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		input string
+		options fixengine.Options
+	}{
+		{
+			name: "typed name",
+			input: "package sample\n\nimport \"github.com/x/go-errors\"\n\nfunc run() { _ = goerrors.Wrap; _ = 0 }\n",
+			options: typedFixOptions(
+				map[string]string{"github.com/x/go-errors": "goerrors"},
+			),
+		},
+		{
+			name: "standard library table",
+			input: "package sample\n\nimport \"math/rand/v2\"\n\nfunc run() { _ = rand.N(2); _ = 0 }\n",
+			options: fixOptions(),
+		},
+		{
+			name: "explicit name",
+			input: "package sample\n\nimport goerrors \"github.com/x/go-errors\"\n\nfunc run() { _ = goerrors.Wrap; _ = 0 }\n",
+			options: fixOptions(),
+		},
+	}
+	for _, test := range cases {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				result := coordinateRequiredImport(
+					t,
+					test.input,
+					"errors.New(\"x\")",
+					rules.ImportRequirement{Path: "errors", Name: "errors"},
+					test.options,
+				)
+				want := []fixengine.ImportChange{
+					{
+						Action: fixengine.ImportAdd,
+						Path: "errors",
+						Name: "errors",
+					},
+				}
+				if len(result.Applied) != 1 ||
+					!reflect.DeepEqual(result.ImportChanges, want) ||
+					!bytes.Contains(result.Bytes, []byte(`"errors"`)) {
+					t.Fatalf(
+						"Coordinate() = %#v, bytes %q",
+						result,
+						result.Bytes,
+					)
+				}
+			},
+		)
+	}
+}
+
+func TestCoordinateRejectsAFixThatImportsAGuessedPathBesideARequiredName(t *testing.T) {
+	t.Parallel()
+
+	// The fix writes the guessed import itself, so only the edited file
+	// shows that it may bind the required name.
+	input := "package sample\n\nfunc run() { _ = 0 }\n"
+	file := loadSource(t, input)
+	selected := selection(
+		file,
+		"use-required-import",
+		"replace-zero",
+		rules.FixSafe,
+		edit(
+			input,
+			"package sample\n",
+			"package sample\n\nimport \"github.com/x/go-errors\"\n",
+		),
+		edit(input, "_ = 0", "_ = errors.New(\"x\")"),
+	)
+	selected.Diagnostic.Fixes[0].RequiredImports = []rules.ImportRequirement{
+		{Path: "errors", Name: "errors"},
+	}
+	result, err := fixengine.Coordinate(file, []fixengine.Selection{selected}, fixOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Applied) != 0 ||
+		len(result.Rejected) != 1 ||
+		!strings.Contains(result.Rejected[0].Message, "github.com/x/go-errors") ||
+		string(result.Bytes) != input {
+		t.Fatalf("Coordinate() fix-written guessed collision = %#v", result)
+	}
+}
+
+func TestCoordinateAddsARequiredImportBesideAGuessedImportThatCannotBindIt(t *testing.T) {
+	t.Parallel()
+
+	// The file uses its guessed import as yaml and never uses errors, so
+	// that import cannot bind errors.
+	input := "package sample\n\nimport \"gopkg.in/yaml.v3\"\n\nfunc run() { _ = yaml.Marshal; _ = 0 }\n"
+	result := coordinateRequiredImport(
+		t,
+		input,
+		"errors.New(\"x\")",
+		rules.ImportRequirement{Path: "errors", Name: "errors"},
+		fixOptions(),
+	)
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportAdd, Path: "errors", Name: "errors"},
+	}
+	if len(result.Applied) != 1 ||
+		!reflect.DeepEqual(result.ImportChanges, want) ||
+		!bytes.Contains(result.Bytes, []byte(`"errors"`)) ||
+		!bytes.Contains(result.Bytes, []byte(`"gopkg.in/yaml.v3"`)) {
+		t.Fatalf(
+			"Coordinate() beside an unrelated guessed import = %#v, bytes %q",
+			result,
+			result.Bytes,
+		)
+	}
+}
+
+func TestCoordinateLeavesAGuessedImportCollisionToTypedValidation(t *testing.T) {
+	t.Parallel()
+
+	// Typed analysis recorded no name for go-errors; validation of the
+	// fixed file decides whether errors is bound twice.
+	input := "package sample\n\nimport \"github.com/x/go-errors\"\n\nfunc run() { _ = errors.Wrap; _ = 0 }\n"
+	result := coordinateRequiredImport(
+		t,
+		input,
+		"errors.New(\"x\")",
+		rules.ImportRequirement{Path: "errors", Name: "errors"},
+		typedFixOptions(map[string]string{}),
+	)
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportAdd, Path: "errors", Name: "errors"},
+	}
+	if len(result.Applied) != 1 || !reflect.DeepEqual(result.ImportChanges, want) {
+		t.Fatalf(
+			"Coordinate() typed guessed collision = %#v, bytes %q",
+			result,
+			result.Bytes,
+		)
+	}
+}
