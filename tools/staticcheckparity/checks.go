@@ -283,7 +283,12 @@ var checks = []Check{
 		Note: "Reported for functions and where SSA proves the value non-nil.",
 	},
 	{ID: "SA4032", Status: Covered, Rules: []string{"impossible-platform-comparison"}},
-	{ID: "SA5000", Status: Covered, Rules: []string{"nil-map-write"}},
+	{
+		ID: "SA5000",
+		Status: Partial,
+		Rules: []string{"nil-map-write"},
+		Note: "Follows straight-line code, if branches, loop, switch and select bodies, and function literals, but not a copy of a nil map (n := m), a named result, or a map that a switch tag or case expression mentions.",
+	},
 	{
 		ID: "SA5001",
 		Status: Covered,

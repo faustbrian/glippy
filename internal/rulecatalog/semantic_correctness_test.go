@@ -487,6 +487,89 @@ func notReported(items []string, value any, ready chan map[string]int, other map
 	}
 }
 
+func TestNilMapWriteFollowsClosuresIncrementsAndHiddenAssignments(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+type Set map[string]struct{}
+
+func (s *Set) Reset() { *s = Set{} }
+
+func load() []string { return nil }
+
+func fill(target *map[string]int) { *target = make(map[string]int) }
+
+func reported(keys []string) {
+	func() {
+		var inClosure map[string]int
+		inClosure["key"] = 1
+	}()
+
+	var incremented map[string]int
+	incremented["key"]++
+}
+
+var packageClosure = func() {
+	var inPackageClosure map[string]int
+	inPackageClosure["key"] = 1
+}
+
+func notReported(keys []string) {
+	var retried map[string]int
+again:
+	for _, key := range keys {
+		retried[key] = 1
+	}
+	if retried == nil {
+		retried = make(map[string]int)
+		keys = load()
+		goto again
+	}
+
+	var set Set
+	for _, key := range keys {
+		set.Reset()
+		set[key] = struct{}{}
+	}
+
+	var valued Set
+	reset := valued.Reset
+	reset()
+	valued["key"] = struct{}{}
+
+	var assignedByClosure map[string]int
+	for _, key := range keys {
+		func() {
+			assignedByClosure = make(map[string]int)
+		}()
+		assignedByClosure[key] = 1
+	}
+
+	var addressed map[string]int
+	for _, key := range keys {
+		fill(&addressed)
+		addressed[key] = 1
+	}
+}
+`
+	result := runSemanticCorrectnessRules(t, input, []string{"nil-map-write"})
+	lines := make([]int, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			lines = append(
+				lines,
+				strings.Count(input[:diagnostic.Range.Start], "\n") + 1,
+			)
+		}
+	}
+	slices.Sort(lines)
+	want := []int{14, 18, 23}
+	if !slices.Equal(lines, want) {
+		t.Fatalf("nil-map-write lines = %v, want %v; result = %#v", lines, want, result)
+	}
+}
+
 func TestDeferredLockAllowsIntentionalUnlockAndDeferredRelock(t *testing.T) {
 	t.Parallel()
 

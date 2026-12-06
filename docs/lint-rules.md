@@ -14470,8 +14470,13 @@ None.
 
 ### Known limitations
 
-- The rule reports only the directly proven syntax and type pattern documented above.
 - Generated files and packages with type errors are excluded.
+- A copy of a nil map, such as n := m followed by n[key] = 1, is not followed, so a write through
+  the copy is not reported.
+- A named result is not treated as nil, so a write to it before any assignment is not reported.
+- A map that a switch tag or case expression mentions is not reported anywhere in that switch,
+  because a case such as m == nil decides which clause runs.
+- A function literal does not know that the maps it captures are nil.
 
 ### Example: Preserve the intended behavior
 
