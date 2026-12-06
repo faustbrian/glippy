@@ -103,10 +103,12 @@ the documented compatibility policy.
 - [escaped-regexp-literal](#escaped-regexp-literal)
 - [exact-suffix-as-cutset](#exact-suffix-as-cutset)
 - [excessive-nesting](#excessive-nesting)
+- [exec-cmd-reused](#exec-cmd-reused)
 - [exec-command-shell-string](#exec-command-shell-string)
 - [exec-env-replaced](#exec-env-replaced)
 - [exec-output-after-redirect](#exec-output-after-redirect)
 - [exec-pipe-run](#exec-pipe-run)
+- [exec-start-not-waited](#exec-start-not-waited)
 - [exit-after-defer](#exit-after-defer)
 - [exported-api-documentation](#exported-api-documentation)
 - [failed-type-assertion-value](#failed-type-assertion-value)
@@ -237,6 +239,7 @@ the documented compatibility policy.
 - [offset-paging](#offset-paging)
 - [once-cached-context-error](#once-cached-context-error)
 - [once-cached-error](#once-cached-error)
+- [open-redirect](#open-redirect)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
@@ -2287,6 +2290,8 @@ None.
   same cancellation variable; new alias bindings remain outside the tracked ownership identity.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules
   retain the conservative use-or-transfer behavior when no summary is available.
+- Passing the cancellation function to a fmt function, or as an any-typed argument of a log or
+  log/slog function or method, only formats it and neither calls nor transfers it.
 - The shared CFG propagates no-return behavior through selected local-source modules. Third-party
   helpers outside those modules remain conservatively returning unless they match an exact
   standard-library terminal API.
@@ -5985,6 +5990,71 @@ func run() { if ready { for next() { if valid() { work() } } } }
 func run() { if !ready { return }; processValid() }
 ```
 
+## exec-cmd-reused
+
+detects an os/exec Cmd started twice
+
+An exec.Cmd runs once. From Go 1.26, Cmd.Start returns "exec: already started" when it was called
+before on the same Cmd, even when the first call failed to create a process, and Run, Output and
+CombinedOutput all call Start; a second Output or CombinedOutput fails earlier, with "exec: Stdout
+already set", because the first one set Stdout. A retry loop or a second Run on the same Cmd
+therefore never runs the command again. This rule reports a Run, Start, Output or CombinedOutput
+call on a local Cmd variable that a path reaches after an earlier one of these calls on the same
+variable, with no assignment to the variable in between.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.26`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only local variables and parameters are followed; a Cmd in a field, a container or a package
+  variable is not.
+- A variable whose address is taken or that a function literal assigns is skipped, because it may be
+  replaced where the path does not show it.
+- Each iteration of a range loop over Cmd values gets a new Cmd, so the range key and value
+  variables reset the path, as does a var declaration of the variable.
+- Before Go 1.26, Start allowed a retry after a call that created no process, so the rule applies
+  only to Go 1.26 and later.
+- Generated files and packages with type errors are excluded.
+
+### Example: Create a new Cmd for each attempt
+
+**Incorrect**
+
+```go
+command := exec.Command("deploy")
+for attempt := 0; attempt < 3; attempt++ {
+	if err := command.Run(); err == nil { return nil }
+}
+return errFailed
+```
+
+**Correct**
+
+```go
+for attempt := 0; attempt < 3; attempt++ {
+	if err := exec.Command("deploy").Run(); err == nil { return nil }
+}
+return errFailed
+```
+
 ## exec-command-shell-string
 
 detects exec.Command program names that contain a whole command line
@@ -6224,6 +6294,74 @@ stdout, _ := command.StdoutPipe()
 _ = command.Start()
 _, _ = io.ReadAll(stdout)
 _ = command.Wait()
+```
+
+## exec-start-not-waited
+
+detects os/exec commands started but not waited for
+
+After a successful Cmd.Start, the os/exec documentation requires Cmd.Wait to release the command's
+resources. Until Wait runs, the exited child stays a zombie in the process table and the pipes and
+copying goroutines that Start created stay open. This rule follows an exec.Cmd created in the
+function with exec.Command, exec.CommandContext or an exec.Cmd literal, and reports its Start call
+when a normally returning path after a successful Start reaches neither Cmd.Wait, Cmd.Process.Wait
+nor Cmd.Process.Release. A Cmd that leaves the function, by being returned, stored, passed to a
+call, sent, captured by a function literal or having its Process handed on, belongs to its new owner
+and is not followed.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a Cmd declared in the function and assigned only from exec.Command, exec.CommandContext or an
+  exec.Cmd literal is followed; one received as a parameter, built by a helper, taken from a range
+  loop or held in a field or container is not.
+- Any use of the Cmd other than calling its methods, reading its fields, reading through
+  cmd.Process, or comparing it with nil counts as a hand-off, so the whole function is skipped.
+- A path on which Start failed is recognized only through an err != nil or err == nil comparison of
+  its unchanged error, or of the Start call itself.
+- main.main is excluded, because the process exits when it returns.
+- Generated files and packages with type errors are excluded.
+
+### Example: Wait for a started command
+
+**Incorrect**
+
+```go
+command := exec.Command("worker")
+if err := command.Start(); err != nil { return err }
+return notify(command.Process.Pid)
+```
+
+**Correct**
+
+```go
+command := exec.Command("worker")
+if err := command.Start(); err != nil { return err }
+if err := notify(command.Process.Pid); err != nil {
+	_ = command.Process.Kill()
+	_ = command.Wait()
+	return err
+}
+return command.Wait()
 ```
 
 ## exit-after-defer
@@ -7139,6 +7277,8 @@ None.
   path.
 - Dynamic calls, interface dispatch, recursion, response wrappers, middleware, and helpers outside
   selected modules retain the conservative transfer behavior when no summary is available.
+- Passing the response or its Body to a fmt function, or as an any-typed argument of a log or
+  log/slog function or method, only formats it and leaves the obligation open.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Close a successful HTTP response body
@@ -14186,6 +14326,91 @@ func Connect() (*Client, error) {
 }
 ```
 
+## open-redirect
+
+detects redirects to a URL taken from the request without a check
+
+http.Redirect to a URL read from the request, such as a next or return_to parameter, lets anyone
+build a link on this site that sends the visitor to a site of their choosing: an open redirect,
+which phishing pages use to borrow the site's name, and which can leak tokens in the URL to the
+other site. A path that starts with / is not enough: //evil.com and /\evil.com name another host,
+and http.Redirect cleans a path such as /a/../\evil.com into /\evil.com after any string check.
+Compare the target with an exact allow list, or parse it, check the parsed URL's host, and redirect
+to the parsed URL's String().
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The URL argument of net/http Redirect and RedirectHandler is checked. Request input is followed as
+  in path-traversal-flow: from the *http.Request parameters of the function or of function literals
+  inside it, within one function declaration, through reassignments in source order. The request's
+  Host is not request input here: a victim's browser sends the host it was already visiting, so
+  "https://"+r.Host followed by nothing, a constant starting with /, ?, or #, or the request's own
+  path, as in "https://"+r.Host+r.URL.RequestURI(), is not reported. Other input after the host,
+  such as @evil.com, is, and so is the request URL's Host, which is empty for most server requests
+  and makes https:// plus a path scheme-relative.
+- The target counts as checked when a variable it is built from is compared with == or != against a
+  non-empty constant or the value of a range over a slice, or with strings.EqualFold against a
+  non-empty constant, in a condition or in a variable a condition reads; or is the key of a map
+  index or the item of slices.Contains read in such a condition. In each of these the checked value
+  must be a plain variable, and a variable that only copies a parsed URL's Host or Hostname counts
+  toward that URL's host check instead, never toward the string it was parsed from. A target also
+  counts as checked when it is the tag of a switch whose case lists are all constants and not all
+  empty; or is tested with strings.HasPrefix against a constant absolute URL whose authority ends in
+  a slash, such as https://example.com/. A comparison with the empty string does not count. Other
+  string prefix checks do not count, since /\, a tab, or a path that cleans to one passes them.
+  Whether the condition rejects every other target is not verified.
+- A *url.URL counts as checked when its Host or Hostname is compared with a non-empty constant and
+  never with "", or is read in such a condition together with its Scheme, IsAbs, or Opaque, since an
+  opaque URL such as x:../\evil.com has no host and Host != "" && Host != "example.com" lets it
+  through; then only its String() and RequestURI() results, which escape a backslash, are safe
+  redirect targets. Fields such as Path, and the raw string the URL was parsed from, stay reported
+  after any check of the parsed URL. IsAbs, Scheme, and Opaque do not count without a Host check,
+  because //evil.com has no scheme.
+- The request path, r.URL.Path, and a constant prefix plus request input, such as "/orders/"+id, are
+  reported: a request for /%5Cevil.com has the path /\evil.com, and an id of ../\evil.com cleans to
+  it. The Referer header is reported too, because the page that links here sets it, so an attacker's
+  page gets sent back to itself through this site.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Redirect only to a parsed URL on this site
+
+**Incorrect**
+
+```go
+http.Redirect(w, r, r.FormValue("next"), http.StatusFound)
+```
+
+**Correct**
+
+```go
+target, err := url.Parse(r.FormValue("next"))
+if err != nil || target.Host != "" || target.Scheme != "" {
+	target = &url.URL{Path: "/"}
+}
+http.Redirect(w, r, target.String(), http.StatusFound)
+```
+
 ## overlapping-encoder-slices
 
 detects overlapping destination and source encoder buffers
@@ -15297,6 +15522,10 @@ None.
 - A statically resolved helper in a selected local-source module that provably borrows the
   connection leaves the obligation open; helpers outside those modules, dynamic calls, and function
   literals that capture the connection transfer ownership conservatively.
+- Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
+  method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
+  obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
+  and transfers ownership.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Release an acquired connection
@@ -15438,6 +15667,10 @@ None.
 - A helper that calls Next on its pgx.Rows parameter is treated as the owner even when it reads only
   some rows, for example one Next check followed by Scan and a return, or a return inside the Next
   loop; the leak is then in the helper and its caller is not reported.
+- Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
+  method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
+  obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
+  and transfers ownership.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Close rows before an early return
@@ -17303,6 +17536,10 @@ None.
   the outer receiver value.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules
   retain the conservative ownership-transfer behavior when no summary is available.
+- Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
+  method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
+  obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
+  and transfers ownership.
 - Pipes returned by os/exec.Cmd are owned by Cmd.Start and Cmd.Wait under the standard-library
   contract and are not treated as caller-owned closers.
 - Cleanup and ownership transfer must cover every normally returning path after a conventional
@@ -19128,6 +19365,10 @@ None.
 - database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx,
   including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are
   not followed.
+- Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
+  method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
+  obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
+  and transfers ownership.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Roll back an uncommitted pgx transaction
@@ -19447,6 +19688,9 @@ None.
   and database/sql Begin methods, followed by a returning error guard; only a Begin made directly on
   a *pgxpool.Pool or *sql.DB names the pool to watch.
 - Statements inside function literals, goroutines and deferred calls are not reported.
+- Passing the transaction to a fmt function, or as an any-typed argument of a log or log/slog
+  function or method, only formats it, so the transaction stays open and later pool statements are
+  still reported.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Run the statement inside the transaction
@@ -21947,14 +22191,15 @@ None.
   containers, or other variables are not tracked.
 - Returning the rows, or passing them to a call whose effect summary does not prove a borrow, hands
   them off after the loop, and the receiver of the hand-off is expected to check Err.
-- For pgx rows whose last acquisition in source order before the loop passes a constant query
-  argument containing RETURNING, when the loop can exit through a break that is not directly
-  preceded by rows.Close(), an Err check counts only after a direct rows.Close() on that path; pgx
-  stores the error of an abandoned stream in Close, so Err before Close can miss a failed write. A
-  SELECT page abandoned early keeps the earlier contract, because its unread rows carry no effect,
-  and so do database/sql rows. RETURNING is recognized by a word match on the constant query
-  argument that does not yet skip comments or string literals, so a non-constant query is not held
-  to Close first.
+- For pgx rows where any acquisition that reaches the loop on the control-flow graph has a constant
+  query with a RETURNING clause, where the query is the query argument of a recognized pgx or
+  database/sql call or wrapper, or otherwise the string parameter directly before a final variadic
+  parameter, when the loop can exit through a break that is not directly preceded by rows.Close(),
+  an Err check counts only after a direct rows.Close() on that path; pgx stores the error of an
+  abandoned stream in Close, so Err before Close can miss a failed write. A SELECT page abandoned
+  early keeps the earlier contract, because its unread rows carry no effect, and so do database/sql
+  rows. RETURNING is read from the scanned query, so the word in a comment, string literal or
+  dollar-quoted body does not count, and a non-constant query is not held to Close first.
 - A loop variable initialized from a borrowed parameter, as in for r := rows; r.Next(); {}, is
   treated as owned because the rule does not follow aliases; such a loop reports.
 - A direct assignment to the rows variable invalidates later checks against a replacement value;

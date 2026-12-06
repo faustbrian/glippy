@@ -92,10 +92,12 @@ errors-new-sprintf	default=warn	presets=style	tier=types	fixes=safe
 escaped-regexp-literal	default=warn	presets=style	tier=types	fixes=safe
 exact-suffix-as-cutset	default=warn	presets=nursery	tier=types	fixes=unsafe
 excessive-nesting	default=warn	presets=complexity	tier=syntax	fixes=none
+exec-cmd-reused	default=warn	presets=correctness	tier=control-flow	fixes=none
 exec-command-shell-string	default=warn	presets=suspicious	tier=types	fixes=none
 exec-env-replaced	default=warn	presets=restriction	tier=types	fixes=none
 exec-output-after-redirect	default=warn	presets=correctness	tier=types	fixes=none
 exec-pipe-run	default=warn	presets=correctness	tier=types	fixes=none
+exec-start-not-waited	default=warn	presets=restriction	tier=control-flow	fixes=none
 exit-after-defer	default=warn	presets=suspicious	tier=control-flow	fixes=none
 exported-api-documentation	default=warn	presets=restriction	tier=syntax	fixes=none
 failed-type-assertion-value	default=warn	presets=correctness	tier=ssa	fixes=none
@@ -226,6 +228,7 @@ odd-pair-argument	default=warn	presets=restriction	tier=types	fixes=none
 offset-paging	default=warn	presets=restriction	tier=types	fixes=none
 once-cached-context-error	default=warn	presets=suspicious	tier=types	fixes=none
 once-cached-error	default=warn	presets=restriction	tier=types	fixes=none
+open-redirect	default=warn	presets=suspicious	tier=types	fixes=none
 overlapping-encoder-slices	default=warn	presets=correctness	tier=ssa	fixes=none
 oversized-shift	default=warn	presets=correctness	tier=types	fixes=none
 overwritten-error	default=warn	presets=suspicious	tier=ssa	fixes=none

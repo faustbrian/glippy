@@ -656,6 +656,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6617 | retried-request-body-reused | suspicious | admitted, see [record](research/retried-request-body-reused-rule-admission-2026-12-05.md) |
 | DEVELOP-6617 | debug-endpoint-import | restriction | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
 | DEVELOP-6617 | debug-endpoint-exposed | suspicious | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | open-redirect | suspicious | admitted, see [record](research/open-redirect-rule-admission-2026-12-05.md) |
 | DEVELOP-6604 | `time-equality` | restriction | admitted, see [record](research/time-equality-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `time-key-or-struct-equality` | restriction | admitted, see [record](research/time-key-or-struct-equality-rule-admission-2026-12-05.md) |
 | DEVELOP-6601 | `grow-only-package-state` | restriction | admitted, see [record](research/grow-only-package-state-rule-admission-2026-12-05.md) |
@@ -714,6 +715,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
 | DEVELOP-6623 | `exec-output-after-redirect` | correctness | admitted, see [record](research/exec-output-after-redirect-rule-admission-2026-12-06.md) |
 | DEVELOP-6623 | `exec-env-replaced` | restriction | admitted, see [record](research/exec-env-replaced-rule-admission-2026-12-06.md) |
+| DEVELOP-6623 | `exec-start-not-waited` | restriction | admitted, see [record](research/exec-start-not-waited-rule-admission-2026-12-06.md) |
+| DEVELOP-6623 | `exec-cmd-reused` | correctness | admitted, see [record](research/exec-cmd-reused-rule-admission-2026-12-06.md) |
 | DEVELOP-6625 | `subtest-stops-parent` | suspicious | admitted, see [record](research/subtest-stops-parent-rule-admission-2026-12-06.md) |
 | DEVELOP-6625 | `subtest-uses-parent-test` | restriction | admitted, see [record](research/subtest-stops-parent-rule-admission-2026-12-06.md) |
 | DEVELOP-6625 | `defer-before-parallel-subtests` | suspicious | admitted, see [record](research/defer-before-parallel-subtests-rule-admission-2026-12-06.md) |
