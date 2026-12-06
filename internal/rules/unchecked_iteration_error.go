@@ -320,7 +320,7 @@ func reachingAcquisitions(
 	for len(work) > 0 {
 		block := work[len(work) - 1]
 		work = work[:len(work) - 1]
-		if seen[block] {
+		if seen[block] || !block.Live {
 			continue
 		}
 		seen[block] = true
@@ -368,17 +368,19 @@ func nodeAssignsObject(info *types.Info, node ast.Node, object types.Object) boo
 	return false
 }
 
-// callQueryHasReturning reports whether call is a recognized database call
-// whose constant query has a RETURNING clause at any query level, read from
-// the scanned statement so comments, string literals and dollar-quoted
-// bodies never match.
+// callQueryHasReturning reports whether the constant query of call has a
+// RETURNING clause at any query level, read from the scanned statement so
+// comments, string literals and dollar-quoted bodies never match. The query
+// is the argument of a recognized database call, or otherwise the string
+// parameter directly before a final variadic parameter, as in a local
+// query(ctx, sql, args...) helper.
 func callQueryHasReturning(info *types.Info, call *ast.CallExpr) bool {
-	source, ok := callQuerySource(info, call)
+	text, ok := callQueryText(info, call)
 	if !ok {
 		return false
 	}
 	returning := false
-	for _, statement := range sqlscan.Scan(source.Text).Statements {
+	for _, statement := range sqlscan.Scan(text).Statements {
 		statement.Query.Walk(
 			func(query *sqlscan.Query) {
 				returning = returning ||
@@ -387,6 +389,27 @@ func callQueryHasReturning(info *types.Info, call *ast.CallExpr) bool {
 		)
 	}
 	return returning
+}
+
+// callQueryText returns the constant query text of a recognized database
+// call, or of a call whose string parameter directly precedes a final
+// variadic parameter.
+func callQueryText(info *types.Info, call *ast.CallExpr) (string, bool) {
+	if source, ok := callQuerySource(info, call); ok {
+		return source.Text, true
+	}
+	signature, _ := types.Unalias(info.TypeOf(call.Fun)).(*types.Signature)
+	if signature == nil ||
+		!signature.Variadic() ||
+		signature.Params().Len() < 2 ||
+		len(call.Args) < signature.Params().Len() - 1 {
+		return "", false
+	}
+	query := signature.Params().Len() - 2
+	if !types.Identical(signature.Params().At(query).Type(), types.Typ[types.String]) {
+		return "", false
+	}
+	return constantStringValue(info, call.Args[query])
 }
 
 // loopBreaksWithoutClose reports whether body contains a break that leaves

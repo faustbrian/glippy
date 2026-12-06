@@ -313,6 +313,45 @@ func branchAcquisitions(ctx context.Context, pool *pgxpool.Pool, insert bool) ([
 	return ids, branchRows.Err()
 }
 
+type store struct{ pool *pgxpool.Pool }
+
+func (s *store) query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	return s.pool.Query(ctx, sql, args...)
+}
+
+func helperReturning(ctx context.Context, s *store) ([]int, error) {
+	helperRows, err := s.query(ctx, "INSERT INTO t (v) VALUES (1) RETURNING id")
+	if err != nil { return nil, err }
+	defer helperRows.Close()
+	var ids []int
+	for helperRows.Next() { break }
+	return ids, helperRows.Err()
+}
+
+type statement string
+
+func (s *store) queryStatement(ctx context.Context, sql statement, args ...any) (pgx.Rows, error) {
+	return s.pool.Query(ctx, string(sql), args...)
+}
+
+func namedQueryType(ctx context.Context, s *store) ([]int, error) {
+	namedRows, err := s.queryStatement(ctx, "INSERT INTO t (v) VALUES (1) RETURNING id")
+	if err != nil { return nil, err }
+	defer namedRows.Close()
+	var ids []int
+	for namedRows.Next() { break }
+	return ids, namedRows.Err()
+}
+
+func cteReturning(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
+	cteRows, err := pool.Query(ctx, "WITH d AS (DELETE FROM t RETURNING id) SELECT id FROM d")
+	if err != nil { return nil, err }
+	defer cteRows.Close()
+	var ids []int
+	for cteRows.Next() { break }
+	return ids, cteRows.Err()
+}
+
 func returningWords(ctx context.Context, pool *pgxpool.Pool) ([]int, error) {
 	var ids []int
 	commented, err := pool.Query(ctx, "SELECT id FROM t -- returning id\n/* RETURNING */")
@@ -446,6 +485,8 @@ func unrelated(rows *lookalike) {
 			"wrappedRows.Next()",
 			"insertedRows.Next()",
 			"branchRows.Next()",
+			"helperRows.Next()",
+			"cteRows.Next()",
 			"loggedRows.Next()",
 		},
 	)

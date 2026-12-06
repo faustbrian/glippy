@@ -47,7 +47,9 @@ promoted through a struct embedding `pgx.Rows`, and an
 `INSERT ... RETURNING` loop with a `break` and a deferred `Close`
 followed by `return ids, rows.Err()`, the same loop whose rows are
 acquired in both branches of an `if`/`else` with the `RETURNING` query
-in one of them, and a `database/sql` loop whose
+in one of them, the loop over rows from a local `query(ctx, sql,
+args...)` helper, a `WITH d AS (DELETE ... RETURNING id) SELECT` loop,
+and a `database/sql` loop whose
 rows are only logged afterwards. Near misses cover
 `return rows.Err()`, an `Err` check in a condition, `pgx.CollectRows`,
 borrowed pgx and `database/sql` rows parameters in a function and a
@@ -55,7 +57,8 @@ function literal, the `RETURNING` loop with `rows.Close()` before
 `Err` and a labeled break, a `RETURNING` loop whose breaks, including labeled breaks
 from a `switch` case and a `select` case, are each directly preceded by
 `rows.Close()`, `SELECT` loops that break before `Err` with `returning`
-in a comment, a string literal and a dollar-quoted body, a `SELECT` loop whose reaching
+in a comment, a string literal and a dollar-quoted body, a helper whose
+query parameter has a named string type, a `SELECT` loop whose reaching
 acquisition is not the later `RETURNING` query, inner breaks that leave only nested loops,
 a `SELECT` page and a non-constant query that break before `Err`, rows
 handed to a helper or returned after the loop, and a local type with
@@ -102,7 +105,10 @@ non-deferred `rows.Close()` on the same path. The help text reads
 `rows.Close(); return rows.Err()`.
 
 `RETURNING` is read from the query scanned by `internal/sqlscan`, at any
-query level, so `returning` in a comment, a string literal or a
+query level, including a data-modifying common table expression. The
+query is the argument of a recognized pgx or `database/sql` call or
+wrapper, or otherwise the `string` parameter directly before a final
+variadic parameter, as in a local `query(ctx, sql, args...)` helper, so `returning` in a comment, a string literal or a
 dollar-quoted body never matches. The acquisitions are the assignments
 of the rows variable that reach the loop head: each path is walked
 backward from the head to the last assignment of the variable, so rows
