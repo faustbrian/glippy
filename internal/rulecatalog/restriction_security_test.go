@@ -108,6 +108,26 @@ func queries(ctx context.Context, conn *pgx.Conn, s store, limit int) {
 	_, _ = conn.Query(ctx, fmt.Sprintf("SELECT id FROM t LIMIT %d", limit))
 	_, _ = conn.Exec(ctx, "DROP TABLE "+pgx.Identifier{"t"}.Sanitize())
 }
+
+type querier interface {
+	Exec(ctx context.Context, sql string, arguments ...any) (int64, error)
+}
+
+func wrapped(ctx context.Context, q querier, s store) {
+	_, _ = q.Exec(ctx, "DELETE FROM "+s.Schema+".jobs")
+}
+
+func reused(ctx context.Context, conn *pgx.Conn, s store) {
+	query := "SELECT id FROM " + s.Table + ".t"
+	_, _ = conn.Query(ctx, query)
+	_, _ = conn.Exec(ctx, query)
+}
+
+type prepared struct{ SQL string }
+
+func whole(ctx context.Context, conn *pgx.Conn, p prepared) {
+	_, _ = conn.Exec(ctx, p.SQL)
+}
 `
 	result := runSQLValueInterpolationRule(
 		t,
@@ -125,6 +145,9 @@ func queries(ctx context.Context, conn *pgx.Conn, s store, limit int) {
 			"s.Table",
 			"fmt.Sprintf(\"CREATE SCHEMA %[1]s; CREATE TABLE %[1]s.t ()\", s.Column)",
 			"s.Name",
+			"s.Schema",
+			"s.Table",
+			"p.SQL",
 		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
@@ -147,17 +170,34 @@ func TestSQLStringBuildingIgnoresConstantSQLAndTests(t *testing.T) {
 
 import (
 	"context"
+	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/lib/pq"
 )
 
 const table = "orders"
 
-func queries(ctx context.Context, conn *pgx.Conn, name string) {
+func queries(ctx context.Context, conn *pgx.Conn, name string, n int) {
 	_, _ = conn.Query(ctx, "SELECT id FROM "+table+" WHERE name = $1", name)
 	query := "SELECT id FROM t"
 	query += " WHERE name = $1"
 	_, _ = conn.Query(ctx, query, name)
+	_, _ = conn.Exec(ctx, "ALTER ROLE r PASSWORD "+pq.QuoteLiteral(name)+" IN SCHEMA "+pq.QuoteIdentifier(name))
+	_, _ = conn.Query(ctx, "SELECT id FROM t WHERE id IN ("+strings.Repeat("?,", n)+"?)")
+	placeholders := make([]string, 0, n)
+	for i := range n {
+		placeholders = append(placeholders, "$"+strconv.Itoa(i+1))
+	}
+	_, _ = conn.Query(ctx, "SELECT id FROM t WHERE id IN ("+strings.Join(placeholders, ",")+")")
+}
+
+type pool struct{ conn *pgx.Conn }
+
+func (p pool) Exec(ctx context.Context, sql string, arguments ...any) (int64, error) {
+	_, err := p.conn.Exec(ctx, sql, arguments...)
+	return 0, err
 }
 `,
 			"sample_test.go": "package sample\n\nimport (\n\t\"context\"\n\n\t\"github.com/jackc/pgx/v5\"\n)\n\nfunc drop(ctx context.Context, conn *pgx.Conn, table string) {\n\t_, _ = conn.Exec(ctx, \"DROP TABLE \"+table)\n}\n",

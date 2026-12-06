@@ -566,7 +566,7 @@ func TestSecurityRuleMetadata(t *testing.T) {
 			{
 				"sql-string-building",
 				[]rules.NodeKind{rules.NodeCallExpr},
-				5,
+				6,
 				rules.PresetRestriction,
 			},
 		} {

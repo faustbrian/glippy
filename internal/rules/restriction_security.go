@@ -85,8 +85,9 @@ func (sqlStringBuildingRule) Metadata() Metadata {
 		"Building SQL with + or fmt.Sprintf from non-constant strings makes the statement depend on how those strings were checked. This restriction rule reports every such splice, identifiers included, so that a codebase can require constant SQL or a reviewed suppression for each dynamic table, schema, or column name, as gosec does with G201 and G202. The suspicious rule sql-value-interpolation reports the narrow case of a value spliced where a query parameter belongs.",
 		[]NodeKind{NodeCallExpr},
 		[]string{
-			"The same queries and builders as sql-value-interpolation are recognized: database/sql, pgx v5, pgxpool, and pgx Batch.Queue, followed through +, fmt.Sprintf, and local variables. A query that is entirely a parameter, a field, or the result of a helper function is reported as one non-constant string.",
-			"Operands that are not strings, numeric verbs, strconv results, pgx Identifier.Sanitize results, and lib/pq QuoteLiteral and QuoteIdentifier results are not reported.",
+			"The same queries and builders as sql-value-interpolation are recognized: database/sql, pgx v5, pgxpool, pgx Batch.Queue, and any interface or concrete method shaped like their query methods, followed through +, fmt.Sprintf, and local variables. A query that is entirely a parameter, a field, or the result of a helper function is reported as one non-constant string, except the SQL parameter of a method that is itself shaped like a query method, whose callers are checked instead.",
+			"Operands that are not strings, numeric verbs, strconv results, pgx Identifier.Sanitize results, lib/pq QuoteLiteral and QuoteIdentifier results, strings.Repeat of a constant, and strings.Join with a constant separator of a local slice of placeholder text are not reported.",
+			"An operand that one query reaches twice, or that an earlier query in the same function already reaches, is reported once.",
 			"A schema or table name validated when a store is built is reported and needs a suppression with the reason.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
@@ -121,12 +122,14 @@ func (sqlStringBuildingRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		body: enclosingFunctionBody(ctx.Syntax(), call),
 		call: call,
 	}
+	wrapperQuery := wrapperQueryParameter(info, ctx.Syntax(), call)
 	findings := make([]Finding, 0)
-	for _, fragment := range builder.fragments(query, 0, nil) {
-		if fragment.hole == nil || builder.safeHole(fragment) {
+	for _, hole := range builder.buildingHoles(query) {
+		if identifier, ok := ast.Unparen(hole).(*ast.Ident);
+			ok && wrapperQuery != nil && info.Uses[identifier] == wrapperQuery {
 			continue
 		}
-		range_, err := ctx.Range(fragment.hole)
+		range_, err := ctx.Range(hole)
 		if err != nil {
 			return nil, err
 		}
@@ -141,4 +144,82 @@ func (sqlStringBuildingRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		)
 	}
 	return findings, nil
+}
+
+// buildingHoles returns the non-constant, unsafe operands of query, each
+// once, leaving out those an earlier query call in the same function
+// already reaches.
+func (b sqlFragmentBuilder) buildingHoles(query ast.Expr) []ast.Expr {
+	holes := make([]ast.Expr, 0)
+	seen := map[ast.Expr]bool{}
+	for _, fragment := range b.fragments(query, 0, nil) {
+		if fragment.hole == nil ||
+			b.safeHole(fragment) ||
+			seen[fragment.hole] ||
+			b.builtEarlier(fragment.hole) {
+			continue
+		}
+		seen[fragment.hole] = true
+		holes = append(holes, fragment.hole)
+	}
+	return holes
+}
+
+// builtEarlier reports whether a hole outside the current call is an
+// unsafe operand of an earlier query call in the same function.
+func (b sqlFragmentBuilder) builtEarlier(hole ast.Expr) bool {
+	if b.body == nil || b.call.Pos() <= hole.Pos() && hole.End() <= b.call.End() {
+		return false
+	}
+	found := false
+	ast.Inspect(
+		b.body,
+		func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if found || !ok || call.Pos() >= b.call.Pos() {
+				return !found && (node == nil || node.Pos() < b.call.Pos())
+			}
+			query := sqlQueryArgument(b.info, call)
+			if query == nil {
+				return true
+			}
+			earlier := sqlFragmentBuilder{info: b.info, body: b.body, call: call}
+			for _, fragment := range earlier.fragments(query, 0, nil) {
+				if fragment.hole == hole && !earlier.safeHole(fragment) {
+					found = true
+				}
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// wrapperQueryParameter returns the SQL parameter of the method declaration
+// enclosing call when that method is itself shaped like a query method, so
+// its callers are checked instead, or nil.
+func wrapperQueryParameter(info *types.Info, file *ast.File, call *ast.CallExpr) types.Object {
+	if file == nil {
+		return nil
+	}
+	for _, declaration := range file.Decls {
+		function, ok := declaration.(*ast.FuncDecl)
+		if !ok ||
+			function.Body == nil ||
+			function.Recv == nil ||
+			call.Pos() < function.Body.Pos() ||
+			call.End() > function.Body.End() {
+			continue
+		}
+		object, _ := info.Defs[function.Name].(*types.Func)
+		if object == nil {
+			return nil
+		}
+		index, ok := wrapperQueryIndex(object)
+		if !ok {
+			return nil
+		}
+		return object.Signature().Params().At(index)
+	}
+	return nil
 }
