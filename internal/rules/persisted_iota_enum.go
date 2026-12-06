@@ -167,7 +167,7 @@ func (f *iotaEnumFinder) check(file PackageFile, field *ast.Field) (PackageFindi
 			Finding: Finding{
 				MessageKey: "persisted-iota-enum",
 				Message: fmt.Sprintf(
-					"%s is encoded under its %s tag as a number, but %s numbers its constants with iota from %s, so inserting or reordering a constant changes values already stored",
+					"%s is encoded under its %s tag as a number, but %s numbers its constants with iota from %s, so inserting or reordering a constant changes values already stored or sent",
 					label,
 					key,
 					named.Obj().Name(),

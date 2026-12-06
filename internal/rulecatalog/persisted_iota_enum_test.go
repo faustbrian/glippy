@@ -181,7 +181,7 @@ func TestPersistedIotaEnumReportsEncodedIotaEnums(t *testing.T) {
 			want[index].type_ +
 			" numbers its constants with iota from " +
 			want[index].first +
-			", so inserting or reordering a constant changes values already stored"
+			", so inserting or reordering a constant changes values already stored or sent"
 		if diagnostic.RuleID != "persisted-iota-enum" ||
 			diagnostic.MessageKey != "persisted-iota-enum" ||
 			reported != want[index].field ||
