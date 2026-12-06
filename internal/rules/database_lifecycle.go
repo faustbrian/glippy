@@ -4,6 +4,8 @@ import (
 	"go/ast"
 	"go/types"
 	"strings"
+
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 const pgxPackagePath = "github.com/jackc/pgx/v5"
@@ -74,4 +76,81 @@ func sqlBeginMethod(name string, receiver types.Type, arguments int) bool {
 	connectionReceiver := namedReceiver(receiver, databaseSQLPackagePath, "Conn")
 	return name == "Begin" && databaseReceiver && arguments == 0 ||
 		name == "BeginTx" && (databaseReceiver || connectionReceiver) && arguments == 2
+}
+
+const pgxpoolPackagePath = "github.com/jackc/pgx/v5/pgxpool"
+
+// databaseCapKind says how the connection cap of a pool constructor is set.
+type databaseCapKind uint8
+
+const (
+	// databaseCapNone marks a constructor of one dedicated connection.
+	databaseCapNone databaseCapKind = iota
+	// databaseCapSetter marks a *sql.DB-like result capped with
+	// SetMaxOpenConns.
+	databaseCapSetter
+	// databaseCapConfig marks a constructor whose configuration argument
+	// carries MaxConns.
+	databaseCapConfig
+	// databaseCapConnectionString marks a constructor whose connection
+	// string carries pool_max_conns.
+	databaseCapConnectionString
+)
+
+// databaseConstructor describes a function that opens database
+// connections.
+type databaseConstructor struct {
+	// pool is true when the result is a connection pool rather than one
+	// dedicated connection.
+	pool bool
+	// wraps is true when the constructor wraps a pool the caller already
+	// opened, such as sqlx.NewDb, so it creates no connections itself.
+	wraps bool
+	capKind databaseCapKind
+	// configArgument is the index of the configuration or connection
+	// string argument for databaseCapConfig and databaseCapConnectionString.
+	configArgument int
+}
+
+// databaseConstructors lists the functions, keyed by package path and name,
+// that open database connections.
+var databaseConstructors = map[string]databaseConstructor{
+	databaseSQLPackagePath + ".Open": {pool: true, capKind: databaseCapSetter},
+	databaseSQLPackagePath + ".OpenDB": {pool: true, capKind: databaseCapSetter},
+	"github.com/jackc/pgx/v5/stdlib.OpenDB": {pool: true, capKind: databaseCapSetter},
+	"github.com/jmoiron/sqlx.Open": {pool: true, capKind: databaseCapSetter},
+	"github.com/jmoiron/sqlx.Connect": {pool: true, capKind: databaseCapSetter},
+	"github.com/jmoiron/sqlx.MustConnect": {pool: true, capKind: databaseCapSetter},
+	"github.com/jmoiron/sqlx.MustOpen": {pool: true, capKind: databaseCapSetter},
+	"github.com/jmoiron/sqlx.ConnectContext": {pool: true, capKind: databaseCapSetter},
+	"github.com/jmoiron/sqlx.NewDb": {pool: true, wraps: true, capKind: databaseCapSetter},
+	"github.com/jackc/pgx/v4/stdlib.OpenDB": {pool: true, capKind: databaseCapSetter},
+	pgxpoolPackagePath +
+		".New": {pool: true, capKind: databaseCapConnectionString, configArgument: 1},
+	pgxpoolPackagePath +
+		".NewWithConfig": {pool: true, capKind: databaseCapConfig, configArgument: 1},
+	"github.com/jackc/pgx/v4/pgxpool.Connect": {
+		pool: true,
+		capKind: databaseCapConnectionString,
+		configArgument: 1,
+	},
+	"github.com/jackc/pgx/v4/pgxpool.ConnectConfig": {
+		pool: true,
+		capKind: databaseCapConfig,
+		configArgument: 1,
+	},
+	pgxPackagePath + ".Connect": {},
+	pgxPackagePath + ".ConnectConfig": {},
+	"github.com/jackc/pgx/v4.Connect": {},
+	"github.com/jackc/pgx/v4.ConnectConfig": {},
+}
+
+// databaseConstructorCall returns the constructor a call invokes.
+func databaseConstructorCall(info *types.Info, call *ast.CallExpr) (databaseConstructor, bool) {
+	function, _ := typeutil.Callee(info, call).(*types.Func)
+	if function == nil || function.Pkg() == nil || function.Signature().Recv() != nil {
+		return databaseConstructor{}, false
+	}
+	constructor, found := databaseConstructors[function.Pkg().Path() + "." + function.Name()]
+	return constructor, found
 }
