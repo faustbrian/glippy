@@ -416,6 +416,14 @@ func adaptAnalyzer(
 			)
 		}
 	}
+	// A cached fact-bearing result skips the analyzer, so it could not
+	// report the directories its findings rest on.
+	if usesFacts && recordsDirectoryReads(analyzer.ResultType) {
+		return nil, fmt.Errorf(
+			"adapt go/analysis %q: directory reads are not available to analyzers with facts",
+			analyzer.Name,
+		)
+	}
 	// Fact-bearing results are cached by imported fact identity, which does
 	// not cover the import graph.
 	if usesFacts && usesImportGraph {
