@@ -376,6 +376,7 @@ rule time-duration-unit: warn (profile strict)
 rule time-layout: warn (profile strict)
 rule timer-channel-len: warn (profile strict)
 rule timer-reset-result: warn (profile strict)
+rule tls-insecure-skip-verify: warn (profile strict)
 rule too-many-lines: warn (profile strict)
   option maximum=100
   option include-tests=false
@@ -401,14 +402,15 @@ rule unsupported-marshal: warn (profile strict)
 rule unused-result: warn (profile strict)
 rule waitgroup-misuse: warn (profile strict)
 rule waitgroup-negative-counter: warn (profile strict)
+rule world-writable-chmod: warn (profile strict)
 rule writer-modifies-buffer: warn (profile strict)
 rule writer-not-finalized: warn (profile strict)
 rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/196
-type errors: enabled rules eligible=5/196
+generated files: readable; writes refused; enabled rules eligible=0/198
+type errors: enabled rules eligible=5/198
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -632,6 +634,7 @@ rule time-since: warn (profile pedantic)
 rule time-until: warn (profile pedantic)
 rule timer-channel-len: warn (profile pedantic)
 rule timer-reset-result: warn (profile pedantic)
+rule tls-insecure-skip-verify: warn (profile pedantic)
 rule too-many-lines: warn (profile pedantic)
   option maximum=100
   option include-tests=false
@@ -660,14 +663,15 @@ rule unsupported-marshal: warn (profile pedantic)
 rule unused-result: warn (profile pedantic)
 rule waitgroup-misuse: warn (profile pedantic)
 rule waitgroup-negative-counter: warn (profile pedantic)
+rule world-writable-chmod: warn (profile pedantic)
 rule writer-modifies-buffer: warn (profile pedantic)
 rule writer-not-finalized: warn (profile pedantic)
 rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/224
-type errors: enabled rules eligible=5/224
+generated files: readable; writes refused; enabled rules eligible=0/226
+type errors: enabled rules eligible=5/226
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
