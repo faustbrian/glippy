@@ -60,6 +60,7 @@ deprecated-ioutil	default=warn	presets=migration	tier=types	fixes=none
 direct-panic	default=warn	presets=restriction	tier=types	fixes=none
 discarded-error	default=warn	presets=suspicious	tier=types	fixes=none
 discarded-pure-result	default=warn	presets=suspicious	tier=control-flow	fixes=none
+distinct-on-without-order-by	default=warn	presets=suspicious	tier=types	fixes=none
 domain/typed-identifier	default=warn	presets=policy	tier=types	fixes=none
 double-negation	default=warn	presets=suspicious	tier=syntax	fixes=suggestion
 dropped-context-cancellation	default=warn	presets=restriction	tier=types	fixes=none
@@ -320,6 +321,8 @@ unlock-without-lock	default=warn	presets=correctness	tier=control-flow	fixes=non
 unnecessary-conversion	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unnecessary-format	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unnecessary-sprintf	default=warn	presets=pedantic	tier=types	fixes=suggestion
+unordered-aggregate	default=warn	presets=restriction	tier=types	fixes=none
+unordered-row-numbering	default=warn	presets=restriction	tier=types	fixes=none
 unreachable-code	default=warn	presets=correctness	tier=control-flow	fixes=suggestion
 unreachable-from-main	default=warn	presets=restriction	tier=types	fixes=none
 unreachable-type-case	default=warn	presets=suspicious	tier=types	fixes=none
@@ -337,6 +340,7 @@ waitgroup-negative-counter	default=warn	presets=correctness	tier=control-flow	fi
 weak-hash	default=warn	presets=restriction	tier=types	fixes=none
 weak-hmac	default=warn	presets=restriction	tier=types	fixes=none
 weak-signature-hash	default=warn	presets=suspicious	tier=types	fixes=none
+window-without-order	default=warn	presets=suspicious	tier=types	fixes=none
 world-writable-chmod	default=warn	presets=suspicious	tier=types	fixes=none
 write-only-state	default=warn	presets=restriction	tier=types	fixes=none
 writer-modifies-buffer	default=warn	presets=suspicious	tier=ssa	fixes=none
