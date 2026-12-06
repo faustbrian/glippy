@@ -4561,11 +4561,11 @@ same nonce. Reusing a GCM nonce reveals the XOR of the two plaintexts and lets a
 the authentication key and forge messages. This rule reports a fixed nonce (a literal, a zero nonce
 made with make and never filled, or an unchanging package-level variable) when the key provably
 seals more than one message with it: the AEAD is a field of a value from outside the function or a
-package-level variable, the same AEAD seals twice with fixed nonces in one statement list or in
-nested blocks, or the Seal runs in a loop over an AEAD declared and assigned outside the loop. Fill
-a fresh nonce from crypto/rand for every Seal, or use a counter that never repeats under the key. A
-fixed nonce with an AEAD from a parameter, a call result, or a local value, which may hold a
-single-use key, is left to the opt-in fixed-aead-nonce-local.
+package-level variable, or the Seal runs, without leaving the loop after it, in a loop over an AEAD
+declared and assigned outside the loop. Fill a fresh nonce from crypto/rand for every Seal, or use a
+counter that never repeats under the key. A fixed nonce with an AEAD from a parameter, a call
+result, or a local value, which may hold a single-use key, is left to the opt-in
+fixed-aead-nonce-local.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -4597,9 +4597,14 @@ None.
   count as filling it.
 - A nonce taken from a parameter or a field is not followed, and any assignment that reads the nonce
   counts as filling it, so a fixed nonce copied or sliced into another variable is missed.
-- A one-shot wrapper struct passed in from outside the function, whose AEAD field seals a single
-  message, is reported by fixed-aead-nonce through the field and needs a suppression; one built in
-  the function goes to fixed-aead-nonce-local.
+- A one-shot wrapper struct received as a parameter or method receiver, whose AEAD field seals a
+  single message, is reported by fixed-aead-nonce through the field and needs a suppression; one
+  built in the function, including one used inside a closure there, goes to fixed-aead-nonce-local.
+- A Seal in a loop is not reported by fixed-aead-nonce when its statement list, or one enclosing it
+  inside the loop, ends in a return, a goto, a panic, or a break or labeled continue that leaves the
+  loop, since it then seals at most once per entry to the loop; such a Seal and every Seal that two
+  calls on one AEAD in a function make with fixed nonces go to fixed-aead-nonce-local, because
+  branches, early returns, and reassigned receivers decide whether both run.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 
@@ -4631,8 +4636,9 @@ same nonce. When the AEAD is built in the same function and seals once with a fi
 is safe only if its key is used for exactly one message, as with age's per-file keys or HPKE-style
 one-shot keys; reusing the key with that nonce reveals the XOR of the plaintexts and, for GCM, the
 authentication key. AES-GCM-SIV tolerates a repeated nonce but is not in the standard library. This
-restriction rule reports these single-use cases so a codebase can review each key's lifetime; the
-suspicious fixed-aead-nonce reports the cases where reuse is provable.
+restriction rule reports these cases, including an AEAD that seals twice with fixed nonces in one
+function, so a codebase can review each key's lifetime; the suspicious fixed-aead-nonce reports the
+cases where reuse is provable.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -4664,9 +4670,14 @@ None.
   count as filling it.
 - A nonce taken from a parameter or a field is not followed, and any assignment that reads the nonce
   counts as filling it, so a fixed nonce copied or sliced into another variable is missed.
-- A one-shot wrapper struct passed in from outside the function, whose AEAD field seals a single
-  message, is reported by fixed-aead-nonce through the field and needs a suppression; one built in
-  the function goes to fixed-aead-nonce-local.
+- A one-shot wrapper struct received as a parameter or method receiver, whose AEAD field seals a
+  single message, is reported by fixed-aead-nonce through the field and needs a suppression; one
+  built in the function, including one used inside a closure there, goes to fixed-aead-nonce-local.
+- A Seal in a loop is not reported by fixed-aead-nonce when its statement list, or one enclosing it
+  inside the loop, ends in a return, a goto, a panic, or a break or labeled continue that leaves the
+  loop, since it then seals at most once per entry to the loop; such a Seal and every Seal that two
+  calls on one AEAD in a function make with fixed nonces go to fixed-aead-nonce-local, because
+  branches, early returns, and reassigned receivers decide whether both run.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 

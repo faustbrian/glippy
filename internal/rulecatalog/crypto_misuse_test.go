@@ -249,14 +249,55 @@ func looped(key []byte, messages [][]byte) [][]byte {
 	return sealed
 }
 
-func twoNonces(key, first, second []byte) ([]byte, []byte) {
-	block, _ := aes.NewCipher(key)
-	aead, _ := cipher.NewGCM(block)
-	n1 := make([]byte, aead.NonceSize())
-	n2 := make([]byte, aead.NonceSize())
-	one := aead.Seal(nil, n1, first, nil)
-	two := aead.Seal(nil, n2, second, nil)
-	return one, two
+type request struct{ aead cipher.AEAD }
+
+func (r *request) seal(plaintext []byte) []byte {
+	return r.aead.Seal(nil, make([]byte, 12), plaintext, nil)
+}
+
+func switchBreak(aead cipher.AEAD, messages [][]byte, mode int) [][]byte {
+	nonce := make([]byte, 12)
+	var out [][]byte
+	for _, message := range messages {
+		switch mode {
+		case 1:
+			out = append(out, aead.Seal(nil, nonce, message, nil))
+			break
+		}
+	}
+	return out
+}
+
+func continued(aead cipher.AEAD, messages [][]byte, done chan struct{}) [][]byte {
+	nonce := make([]byte, 12)
+	var out [][]byte
+	for _, message := range messages {
+		if len(message) == 0 {
+			out = append(out, aead.Seal(nil, nonce, message, nil))
+			continue
+		}
+		if len(message) == 1 {
+			out = append(out, aead.Seal(nil, nonce, message, nil))
+			<-done
+		}
+		out = append(out, aead.Seal(nil, nonce, message, nil))
+		println(len(out))
+	}
+	return out
+}
+
+func fallen(aead cipher.AEAD, messages [][]byte, mode int) [][]byte {
+	nonce := make([]byte, 12)
+	var out [][]byte
+	for _, message := range messages {
+		switch mode {
+		case 1:
+			out = append(out, aead.Seal(nil, nonce, message, nil))
+			fallthrough
+		default:
+		}
+	}
+	return out
 }
 `
 	result := runSecurityRule(t, "fixed-aead-nonce", aeadFixture(input))
@@ -272,8 +313,12 @@ func twoNonces(key, first, second []byte) ([]byte, []byte) {
 		{"packageNonce", "the AEAD is a field that outlives this call"},
 		{"nonce", "the AEAD is a field that outlives this call"},
 		{"nonce", "Seal runs in a loop over the same AEAD"},
-		{"n1", "the same AEAD seals again with a fixed nonce"},
-		{"n2", "the same AEAD seals again with a fixed nonce"},
+		{"make([]byte, 12)", "the AEAD is a field that outlives this call"},
+		{"nonce", "Seal runs in a loop over the same AEAD"},
+		{"nonce", "Seal runs in a loop over the same AEAD"},
+		{"nonce", "Seal runs in a loop over the same AEAD"},
+		{"nonce", "Seal runs in a loop over the same AEAD"},
+		{"nonce", "Seal runs in a loop over the same AEAD"},
 	}
 	var diagnostics []rules.Diagnostic
 	for _, file := range result.Files {
@@ -397,6 +442,23 @@ func variableLiteral(s sealer, value byte, plaintext []byte) []byte {
 func otherFileNonce(s sealer, plaintext []byte) []byte {
 	return s.aead.Seal(nil, fileNonce, plaintext, nil)
 }
+
+func aliasedVar(s sealer, plaintext []byte) []byte {
+	nonce := make([]byte, 12)
+	var view = nonce
+	_, _ = rand.Read(view)
+	return s.aead.Seal(nil, nonce, plaintext, nil)
+}
+
+type nonceBuf []byte
+
+func (n nonceBuf) fill() {}
+
+func methodOnNonce(s sealer, plaintext []byte) []byte {
+	nonce := make(nonceBuf, 12)
+	nonce.fill()
+	return s.aead.Seal(nil, nonce, plaintext, nil)
+}
 `
 
 const aeadOtherFile = `package sample
@@ -482,6 +544,111 @@ func singleUse(fileKey, plaintext []byte) ([]byte, error) {
 	nonce := make([]byte, chacha20poly1305.NonceSize)
 	return aead.Seal(nil, nonce, plaintext, nil), nil
 }
+
+func twoNonces(key, first, second []byte) ([]byte, []byte) {
+	aead := mustGCM(key)
+	n1 := make([]byte, aead.NonceSize())
+	n2 := make([]byte, aead.NonceSize())
+	one := aead.Seal(nil, n1, first, nil)
+	two := aead.Seal(nil, n2, second, nil)
+	return one, two
+}
+
+func switched(key, plaintext []byte, mode int) []byte {
+	aead, _ := chacha20poly1305.New(key)
+	nonce := make([]byte, chacha20poly1305.NonceSize)
+	switch mode {
+	case 1:
+		return aead.Seal(nil, nonce, plaintext, nil)
+	default:
+		return aead.Seal(nil, nonce, plaintext[:1], nil)
+	}
+}
+
+func localBoxClosure(key, plaintext []byte) []byte {
+	b := box{aead: mustGCM(key)}
+	seal := func() []byte { return b.aead.Seal(nil, make([]byte, 12), plaintext, nil) }
+	return seal()
+}
+
+func sealFor(key, fileKey []byte, ids []string, want string) []byte {
+	aead, _ := chacha20poly1305.New(key)
+	nonce := make([]byte, chacha20poly1305.NonceSize)
+	for _, id := range ids {
+		if id == want {
+			return aead.Seal(nil, nonce, fileKey, nil)
+		}
+	}
+	return nil
+}
+
+func sealBreak(key, fileKey []byte, ids []string) (out []byte) {
+	aead, _ := chacha20poly1305.New(key)
+	nonce := make([]byte, chacha20poly1305.NonceSize)
+	for range ids {
+		out = aead.Seal(nil, nonce, fileKey, nil)
+		break
+	}
+	return out
+}
+
+func sealPanic(key, fileKey []byte, ids []string) (out []byte) {
+	aead, _ := chacha20poly1305.New(key)
+	nonce := make([]byte, chacha20poly1305.NonceSize)
+	for range ids {
+		out = aead.Seal(nil, nonce, fileKey, nil)
+		panic(out)
+	}
+	return out
+}
+
+func sealGoto(key, fileKey []byte, ids []string) (out []byte) {
+	aead, _ := chacha20poly1305.New(key)
+	nonce := make([]byte, chacha20poly1305.NonceSize)
+	for range ids {
+		out = aead.Seal(nil, nonce, fileKey, nil)
+		goto done
+	}
+done:
+	return out
+}
+
+func sealLabeled(key, fileKey []byte, groups [][]string) (out []byte) {
+	aead, _ := chacha20poly1305.New(key)
+	nonce := make([]byte, chacha20poly1305.NonceSize)
+outer:
+	for range groups {
+		for range 2 {
+			out = aead.Seal(nil, nonce, fileKey, nil)
+			break outer
+		}
+	}
+	return out
+}
+
+func sealContinueOuter(key, fileKey []byte, groups [][]string) (out [][]byte) {
+	aead, _ := chacha20poly1305.New(key)
+	nonce := make([]byte, chacha20poly1305.NonceSize)
+outer:
+	for range groups {
+		for range 2 {
+			out = append(out, aead.Seal(nil, nonce, fileKey, nil))
+			continue outer
+		}
+	}
+	return out
+}
+
+func sealSelect(key, fileKey []byte, done chan struct{}) []byte {
+	aead, _ := chacha20poly1305.New(key)
+	nonce := make([]byte, chacha20poly1305.NonceSize)
+	for {
+		select {
+		case <-done:
+			return aead.Seal(nil, nonce, fileKey, nil)
+		}
+	}
+}
 `
 
 func TestFixedAEADNonceIgnoresFilledNonces(t *testing.T) {
@@ -526,8 +693,8 @@ func TestFixedAEADNonceLeavesSingleUseKeysToTheLocalRule(t *testing.T) {
 			}
 		}
 	}
-	if count != 10 {
-		t.Fatalf("fixed-aead-nonce-local findings = %d, want 10", count)
+	if count != 22 {
+		t.Fatalf("fixed-aead-nonce-local findings = %d, want 22", count)
 	}
 }
 
@@ -573,13 +740,13 @@ func TestCryptoMisuseMetadata(t *testing.T) {
 				"fixed-aead-nonce",
 				[]rules.NodeKind{rules.NodeCallExpr},
 				rules.PresetSuspicious,
-				5,
+				6,
 			},
 			{
 				"fixed-aead-nonce-local",
 				[]rules.NodeKind{rules.NodeCallExpr},
 				rules.PresetRestriction,
-				5,
+				6,
 			},
 		} {
 		metadata, found := registry.Metadata(test.id)

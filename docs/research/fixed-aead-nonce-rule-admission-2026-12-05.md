@@ -27,18 +27,28 @@ fixed nonce with an AEAD from a parameter or a helper reported these
 designs, so this record admits two rules with a narrow split:
 
 - `fixed-aead-nonce` (suspicious) reports a fixed nonce only when reuse is
-  provable: (a) the `Seal` receiver is a field of a value from outside the
-  function, or a package-level variable; (b) the same receiver seals twice
-  with fixed nonces, not necessarily the same one, in one statement list or
-  in a block that contains the other `Seal`; or (c) the `Seal` runs in a
-  loop and the receiver is declared and assigned only outside that loop.
-  The message names which of these applies.
+  provable: (a) the `Seal` receiver is a field of a value that is not local
+  to the enclosing function declaration, or a package-level variable; or
+  (c) the `Seal` runs in a loop, the receiver is declared and assigned only
+  outside that loop, and no statement list from the `Seal` up to the loop
+  body ends in a statement that leaves the loop: a `return`, a `goto`, a
+  `panic`, or a `break` or labeled `continue` that targets the loop or a
+  statement around it. The message names which of these applies.
 - `fixed-aead-nonce-local` (restriction) reports every other fixed nonce:
   an AEAD from a parameter, a call result, or a local value, which may hold
-  a single-use key, so a codebase can review each key's lifetime. Its
-  message says the nonce is safe only if the key encrypts exactly one
-  message. A one-shot wrapper struct passed in from outside is reported by
-  the suspicious rule through its field and needs a suppression.
+  a single-use key; a `Seal` in a loop that leaves the loop after it; and
+  one AEAD that seals twice with fixed nonces in one function, so a
+  codebase can review each key's lifetime. Its message says the nonce is
+  safe only if the key encrypts exactly one message. A one-shot wrapper
+  struct received as a parameter or method receiver is reported by the
+  suspicious rule through its field and needs a suppression.
+
+A third suspicious shape, (b), one receiver sealing twice with fixed
+nonces in one statement list or nested blocks, was dropped after three
+review rounds. Whether both `Seal` calls run depends on control flow the
+rule cannot see: switch cases, early returns, and a receiver reassigned
+between them each made it report a key that seals once. Those inputs are
+now `fixed-aead-nonce-local` findings and suspicious near misses.
 
 ## Contract
 
@@ -49,13 +59,17 @@ nonce is fixed when it is:
   constant such as `[]byte("fixed")`, or `make`;
 - a package-level variable that no function in the package passes to a
   call, calls a method on, copies into, writes or increments an element of,
-  reassigns, or reads in another assignment; or
+  reassigns, or reads in another assignment or `var` declaration; or
 - a local variable assigned only from `make` or such a literal, which its
   function treats the same way.
 
 `Seal` and `Open` on an AEAD do not count as filling a nonce. Any other
-assignment that reads the nonce counts as filling it, so a fixed nonce
-copied or sliced into another variable is missed.
+assignment or `var` declaration that reads the nonce, and any method called
+on it, counts as filling it, so a fixed nonce copied or sliced into another
+variable is missed.
+
+Locality for (a) is decided against the outermost function declaration, so
+a struct built in a function and used inside a closure there stays local.
 
 ## Near Misses
 
@@ -64,18 +78,25 @@ Each has a fixture. Filled nonces, for both rules: `rand.Read` and
 counter incremented with `nonce[i]++` in a loop; a package-level counter
 advanced under a mutex in another function; a package-level nonce filled in
 `init` in a second file; `copy`; a method call that receives the nonce; a
-nonce read into another variable that is then filled; a nonce parameter;
+method called on the nonce; a nonce read into another variable, by
+assignment or `var` declaration, that is then filled; a nonce parameter;
 and a literal with a non-constant element. Single-use shapes, which the
 suspicious rule leaves alone and `fixed-aead-nonce-local` reports: an AEAD
 parameter; a `wrap(aead, fileKey)` helper; age's multi-recipient loop, which
 builds a fresh AEAD inside the loop for each recipient; two keys sharing one
 zero nonce; exclusive `if`/`else` branches that each seal once;
-`mustGCM(key).Seal`; a local struct that holds the AEAD; and a single-use
-ChaCha20-Poly1305 key. Positives for the suspicious rule: a field of a
-parameter struct, by value and by pointer; a package-level AEAD; a
-package-level nonce; a nonce passed to `Open` and then `Seal`; a `Seal` in a
-loop over an AEAD built before it; and one AEAD sealing with two different
-zero nonces.
+`mustGCM(key).Seal`; a local struct that holds the AEAD, also when a
+closure in the function seals with it; a single-use ChaCha20-Poly1305 key;
+one AEAD sealing with two different zero nonces; one AEAD sealing in two
+switch cases; and a `Seal` in a loop over an outer AEAD that is followed by
+a `return`, inside an `if` or a `select` case, a `break`, a `panic`, a
+`goto`, a labeled `break` of an outer loop, or a labeled `continue` of an
+outer loop. Positives for the suspicious rule: a field of a parameter
+struct, by value and by pointer; a field of a method receiver; a
+package-level AEAD; a package-level nonce; a nonce passed to `Open` and then
+`Seal`; and a `Seal` in a loop over an AEAD built before it, including one
+whose statement list ends in a `continue`, a channel receive, a plain call,
+a `fallthrough`, or a `break` of a switch inside the loop.
 
 ## False-Positive Boundary
 

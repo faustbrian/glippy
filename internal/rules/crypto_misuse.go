@@ -5,10 +5,10 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"strconv"
 	"strings"
 	"unicode"
 
+	"golang.org/x/tools/go/ast/astutil"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -390,7 +390,8 @@ func (rule fixedAEADNonceRule) Metadata() Metadata {
 	shared := []string{
 		"Only the nonce argument of Seal on crypto/cipher.AEAD is checked. A nonce is fixed when it is a composite literal of constants, a conversion of a constant, make, a package-level variable that no function in the package passes to a call, calls a method on, copies into, writes or increments an element of, reassigns, or reads into another assignment, or a local variable assigned only from make or a composite literal that its function treats the same way. Seal and Open on an AEAD do not count as filling it.",
 		"A nonce taken from a parameter or a field is not followed, and any assignment that reads the nonce counts as filling it, so a fixed nonce copied or sliced into another variable is missed.",
-		"A one-shot wrapper struct passed in from outside the function, whose AEAD field seals a single message, is reported by fixed-aead-nonce through the field and needs a suppression; one built in the function goes to fixed-aead-nonce-local.",
+		"A one-shot wrapper struct received as a parameter or method receiver, whose AEAD field seals a single message, is reported by fixed-aead-nonce through the field and needs a suppression; one built in the function, including one used inside a closure there, goes to fixed-aead-nonce-local.",
+		"A Seal in a loop is not reported by fixed-aead-nonce when its statement list, or one enclosing it inside the loop, ends in a return, a goto, a panic, or a break or labeled continue that leaves the loop, since it then seals at most once per entry to the loop; such a Seal and every Seal that two calls on one AEAD in a function make with fixed nonces go to fixed-aead-nonce-local, because branches, early returns, and reassigned receivers decide whether both run.",
 		"Test files are not reported.",
 		"Generated files and packages with type errors are excluded.",
 	}
@@ -398,7 +399,7 @@ func (rule fixedAEADNonceRule) Metadata() Metadata {
 		metadata := securityMetadata(
 			"fixed-aead-nonce-local",
 			"detects a fixed nonce used with an AEAD built in the same function",
-			"An AEAD such as AES-GCM or ChaCha20-Poly1305 must never encrypt two messages under one key with the same nonce. When the AEAD is built in the same function and seals once with a fixed nonce, the code is safe only if its key is used for exactly one message, as with age's per-file keys or HPKE-style one-shot keys; reusing the key with that nonce reveals the XOR of the plaintexts and, for GCM, the authentication key. AES-GCM-SIV tolerates a repeated nonce but is not in the standard library. This restriction rule reports these single-use cases so a codebase can review each key's lifetime; the suspicious fixed-aead-nonce reports the cases where reuse is provable.",
+			"An AEAD such as AES-GCM or ChaCha20-Poly1305 must never encrypt two messages under one key with the same nonce. When the AEAD is built in the same function and seals once with a fixed nonce, the code is safe only if its key is used for exactly one message, as with age's per-file keys or HPKE-style one-shot keys; reusing the key with that nonce reveals the XOR of the plaintexts and, for GCM, the authentication key. AES-GCM-SIV tolerates a repeated nonce but is not in the standard library. This restriction rule reports these cases, including an AEAD that seals twice with fixed nonces in one function, so a codebase can review each key's lifetime; the suspicious fixed-aead-nonce reports the cases where reuse is provable.",
 			[]NodeKind{NodeCallExpr},
 			shared,
 			Example{
@@ -413,7 +414,7 @@ func (rule fixedAEADNonceRule) Metadata() Metadata {
 	return securityMetadata(
 		"fixed-aead-nonce",
 		"detects AEAD encryption that reuses a fixed nonce under one key",
-		"An AEAD such as AES-GCM or ChaCha20-Poly1305 must never encrypt two messages under one key with the same nonce. Reusing a GCM nonce reveals the XOR of the two plaintexts and lets an attacker recover the authentication key and forge messages. This rule reports a fixed nonce (a literal, a zero nonce made with make and never filled, or an unchanging package-level variable) when the key provably seals more than one message with it: the AEAD is a field of a value from outside the function or a package-level variable, the same AEAD seals twice with fixed nonces in one statement list or in nested blocks, or the Seal runs in a loop over an AEAD declared and assigned outside the loop. Fill a fresh nonce from crypto/rand for every Seal, or use a counter that never repeats under the key. A fixed nonce with an AEAD from a parameter, a call result, or a local value, which may hold a single-use key, is left to the opt-in fixed-aead-nonce-local.",
+		"An AEAD such as AES-GCM or ChaCha20-Poly1305 must never encrypt two messages under one key with the same nonce. Reusing a GCM nonce reveals the XOR of the two plaintexts and lets an attacker recover the authentication key and forge messages. This rule reports a fixed nonce (a literal, a zero nonce made with make and never filled, or an unchanging package-level variable) when the key provably seals more than one message with it: the AEAD is a field of a value from outside the function or a package-level variable, or the Seal runs, without leaving the loop after it, in a loop over an AEAD declared and assigned outside the loop. Fill a fresh nonce from crypto/rand for every Seal, or use a counter that never repeats under the key. A fixed nonce with an AEAD from a parameter, a call result, or a local value, which may hold a single-use key, is left to the opt-in fixed-aead-nonce-local.",
 		[]NodeKind{NodeCallExpr},
 		shared,
 		Example{
@@ -490,19 +491,19 @@ func isAEADMethod(info *types.Info, call *ast.CallExpr, name string) bool {
 
 // aeadReuse returns why the key provably seals more than one message with
 // a fixed nonce, or "" when it may seal only one: the receiver is a field
-// of a non-local value or a package-level variable; the same receiver
-// seals again with a fixed nonce in the same statement list or in a block
-// that contains this one; or the Seal runs in a loop over a receiver
-// declared and assigned only outside it.
+// of a value that is not local to the enclosing function declaration, or a
+// package-level variable; or the Seal runs, without leaving the loop after
+// it, in a loop over a receiver declared and assigned only outside it.
 func aeadReuse(ctx *TypesContext, body *ast.BlockStmt, seal *ast.CallExpr) string {
 	info := ctx.Info()
 	receiver := ast.Unparen(ast.Unparen(seal.Fun).(*ast.SelectorExpr).X)
+	declaration := enclosingDeclarationBody(ctx.Syntax(), seal)
 	local := func(identifier *ast.Ident) bool {
 		variable, ok := info.Uses[identifier].(*types.Var)
 		return ok &&
-			body != nil &&
-			variable.Pos() >= body.Pos() &&
-			variable.Pos() <= body.End()
+			declaration != nil &&
+			variable.Pos() >= declaration.Pos() &&
+			variable.Pos() <= declaration.End()
 	}
 	switch current := receiver.(type) {
 	case *ast.SelectorExpr:
@@ -521,51 +522,17 @@ func aeadReuse(ctx *TypesContext, body *ast.BlockStmt, seal *ast.CallExpr) strin
 	if body == nil {
 		return ""
 	}
-	key := aeadKey(info, receiver)
-	if key == "" {
-		return ""
-	}
-	own := innermostBlock(body, seal)
-	again := false
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			other, ok := node.(*ast.CallExpr)
-			if !ok ||
-				again ||
-				other == seal ||
-				!isAEADMethod(info, other, "Seal") ||
-				len(other.Args) != 4 {
-				return !again
-			}
-			if aeadKey(info, ast.Unparen(other.Fun).(*ast.SelectorExpr).X) != key ||
-				!fixedNonce(ctx, body, ast.Unparen(other.Args[1])) {
-				return true
-			}
-			block := innermostBlock(body, other)
-			if block == own || nodeSpans(own, other) || nodeSpans(block, seal) {
-				again = true
-			}
-			return !again
-		},
-	)
-	if again {
-		return "the same AEAD seals again with a fixed nonce"
-	}
+	path, _ := astutil.PathEnclosingInterval(ctx.Syntax(), seal.Pos(), seal.End())
 	var loop ast.Node
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			switch node.(type) {
-			case *ast.ForStmt, *ast.RangeStmt:
-				if node.Pos() <= seal.Pos() && seal.End() <= node.End() {
-					loop = node
-				}
+	for _, node := range path {
+		switch node.(type) {
+		case *ast.ForStmt, *ast.RangeStmt:
+			if loop == nil && nodeSpans(body, node) {
+				loop = node
 			}
-			return true
-		},
-	)
-	if loop == nil {
+		}
+	}
+	if loop == nil || leavesLoopAfter(path, loop) {
 		return ""
 	}
 	root := chainRootIdentifier(receiver)
@@ -599,6 +566,93 @@ func aeadReuse(ctx *TypesContext, body *ast.BlockStmt, seal *ast.CallExpr) strin
 	return "Seal runs in a loop over the same AEAD"
 }
 
+// enclosingDeclarationBody returns the body of the function declaration in
+// file that contains node, so a local of the declaration stays local inside
+// its function literals.
+func enclosingDeclarationBody(file *ast.File, node ast.Node) *ast.BlockStmt {
+	for _, declaration := range file.Decls {
+		function, ok := declaration.(*ast.FuncDecl)
+		if ok && function.Body != nil && nodeSpans(function.Body, node) {
+			return function.Body
+		}
+	}
+	return nil
+}
+
+// leavesLoopAfter reports whether a statement list on path, from the
+// innermost one holding the Seal up to the body of loop, ends in a
+// statement that leaves loop: a return, a goto, a panic call, or a break or
+// labeled continue whose target is loop or encloses it.
+func leavesLoopAfter(path []ast.Node, loop ast.Node) bool {
+	leaves := false
+	for index := 0; !leaves && path[index] != loop; index++ {
+		var list []ast.Stmt
+		switch current := path[index].(type) {
+		case *ast.BlockStmt:
+			list = current.List
+		case *ast.CaseClause:
+			list = current.Body
+		case *ast.CommClause:
+			list = current.Body
+		default:
+			continue
+		}
+		switch last := list[len(list) - 1].(type) {
+		case *ast.ReturnStmt:
+			leaves = true
+		case *ast.ExprStmt:
+			call, _ := last.X.(*ast.CallExpr)
+			leaves = call != nil && isPanicCall(call)
+		case *ast.BranchStmt:
+			leaves = branchLeaves(last, path[index + 1:], loop)
+		}
+	}
+	return leaves
+}
+
+// branchLeaves reports whether a branch statement whose enclosing nodes,
+// innermost first, are outer leaves loop. A list on the path to a Seal
+// always holds the Seal, so the branch's target is among outer.
+func branchLeaves(branch *ast.BranchStmt, outer []ast.Node, loop ast.Node) bool {
+	switch branch.Tok {
+	case token.GOTO:
+		return true
+	case token.FALLTHROUGH:
+		return false
+	}
+	var target ast.Node
+	for _, node := range outer {
+		if target != nil {
+			break
+		}
+		switch current := node.(type) {
+		case *ast.LabeledStmt:
+			if branch.Label != nil && current.Label.Name == branch.Label.Name {
+				target = current
+			}
+		case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+			if branch.Label == nil && branch.Tok == token.BREAK {
+				target = node
+			}
+		case *ast.ForStmt, *ast.RangeStmt:
+			if branch.Label == nil {
+				target = node
+			}
+		}
+	}
+	if labeled, ok := target.(*ast.LabeledStmt); ok {
+		return branch.Tok == token.BREAK && labeled.Stmt == loop ||
+			labeled.Stmt != loop && nodeSpans(labeled, loop)
+	}
+	return branch.Tok == token.BREAK && target == loop
+}
+
+// isPanicCall reports whether call calls panic.
+func isPanicCall(call *ast.CallExpr) bool {
+	identifier, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	return ok && identifier.Name == "panic"
+}
+
 // chainRootIdentifier returns the identifier a selector chain starts from.
 func chainRootIdentifier(expression ast.Expr) *ast.Ident {
 	for {
@@ -613,26 +667,6 @@ func chainRootIdentifier(expression ast.Expr) *ast.Ident {
 			return nil
 		}
 	}
-}
-
-// innermostBlock returns the innermost block in body that contains node.
-func innermostBlock(body *ast.BlockStmt, node ast.Node) *ast.BlockStmt {
-	block := body
-	ast.Inspect(
-		body,
-		func(candidate ast.Node) bool {
-			if candidate == nil ||
-				candidate.Pos() > node.Pos() ||
-				candidate.End() < node.End() {
-				return false
-			}
-			if current, ok := candidate.(*ast.BlockStmt); ok {
-				block = current
-			}
-			return true
-		},
-	)
-	return block
 }
 
 // nodeSpans reports whether outer spans the position of inner.
@@ -714,8 +748,9 @@ func constantElements(info *types.Info, literal *ast.CompositeLit) bool {
 }
 
 // nonceFilled reports whether root passes nonce to a call other than an
-// AEAD Seal or Open, copies into it, writes or increments one of its
-// elements, reassigns it, or slices it into another variable.
+// AEAD Seal or Open, calls a method on it, copies into it, writes or
+// increments one of its elements, reassigns it, or reads it into another
+// variable through an assignment or a var declaration.
 func nonceFilled(info *types.Info, root ast.Node, nonce *types.Var) bool {
 	refers := func(expression ast.Expr) bool {
 		found := false
@@ -763,6 +798,12 @@ func nonceFilled(info *types.Info, root ast.Node, nonce *types.Var) bool {
 				}
 			case *ast.IncDecStmt:
 				filled = refers(current.X)
+			case *ast.ValueSpec:
+				for _, value := range current.Values {
+					if refersOutsideAEAD(info, value, nonce) {
+						filled = true
+					}
+				}
 			case *ast.AssignStmt:
 				for _, target := range current.Lhs {
 					switch target := ast.Unparen(target).(type) {
@@ -912,38 +953,4 @@ func refersOutsideAEAD(info *types.Info, expression ast.Expr, nonce *types.Var) 
 		},
 	)
 	return found
-}
-
-// aeadKey names the variable or field chain an expression such as
-// aead, s.cipher, or (*aead) refers to, by object identity, or ""
-// when the expression is not such a chain.
-func aeadKey(info *types.Info, expression ast.Expr) string {
-	switch current := ast.Unparen(expression).(type) {
-	case *ast.Ident:
-		object := info.ObjectOf(current)
-		if object == nil {
-			return ""
-		}
-		return fmt.Sprintf("%p", object)
-	case *ast.StarExpr:
-		return aeadKey(info, current.X)
-	case *ast.UnaryExpr:
-		if current.Op == token.AND {
-			return aeadKey(info, current.X)
-		}
-	case *ast.SelectorExpr:
-		selection := info.Selections[current]
-		if selection == nil || selection.Kind() != types.FieldVal {
-			return ""
-		}
-		base := aeadKey(info, current.X)
-		if base == "" {
-			return ""
-		}
-		for _, index := range selection.Index() {
-			base += "." + strconv.Itoa(index)
-		}
-		return base
-	}
-	return ""
 }
