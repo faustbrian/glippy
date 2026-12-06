@@ -230,6 +230,7 @@ the documented compatibility policy.
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
+- [retry-on-client-error](#retry-on-client-error)
 - [retry-without-backoff](#retry-without-backoff)
 - [safety/no-mutable-global](#safetyno-mutable-global)
 - [security/no-unsafe](#securityno-unsafe)
@@ -5651,8 +5652,8 @@ detects idempotency keys generated again on every retry attempt
 An idempotency key lets the server recognize a retry of a request it already applied. A key
 generated inside the retry loop, from a UUID, a random source or the clock, is new on every attempt,
 so the server sees each retry as a new request and a timeout followed by a retry still applies it
-twice. The rule reports a header whose name contains Idempotency-Key, set inside a retry loop to a
-value generated in the same iteration.
+twice. The rule reports a header whose name contains both idempotency and key, such as
+Idempotency-Key, set inside a retry loop to a value generated in the same iteration.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -5685,13 +5686,17 @@ None.
   body from unchanged values is still a retry, but one stored in a local declared outside the loop
   counts as changing. One loop can be reported by several retry rules, since each checks a different
   property. Retries through helpers, recursion or goroutines are not followed.
-- A header is an http.Header Set or Add call, or an assignment to one of its keys, with a constant
-  name containing idempotency in any case. Keys passed to client libraries as arguments are not
-  checked.
-- A value is generated when it calls a function or method whose name contains uuid, ulid, nanoid or
-  random, anything in a package whose path contains uuid or ulid, crypto/rand, math/rand or
-  math/rand/v2, or time.Now, directly or through a local declared in the loop body. A local declared
-  before the loop and assigned in it is not followed.
+- A header is an http.Header Set or Add call, an assignment to one of its keys, or an http.Header
+  literal entry, with a constant name containing both idempotency and key in any case. Only headers
+  set on every iteration count: directly in the loop body or in plain blocks, not under an if,
+  switch, select or inner loop, and not in function literals. Keys passed to client libraries as
+  arguments are not checked.
+- A value is generated when it calls a UUID, ULID or nanoid constructor such as uuid.New,
+  uuid.NewString, ulid.Make or gonanoid.New, any package-level function of crypto/rand, math/rand or
+  math/rand/v2, time.Now, or a function or method whose name starts with New or Generate and
+  contains uuid, ulid, nanoid or random, directly or through a local declared in the loop body and
+  assigned unconditionally there. Methods of an existing identifier, such as uuid.UUID.String, and
+  calls inside function literals, such as a get-or-create callback, do not generate.
 - Test files, generated files and packages with type errors are excluded.
 
 ### Example: Create the key once, before the loop
@@ -10659,7 +10664,8 @@ POST and PATCH are not idempotent: when an attempt times out after the server ap
 it applies it again, such as a second booking or a second charge. The rule reports a retry loop
 whose retried call is http.Post, http.PostForm, the Client methods of the same names, or a call that
 takes a request built by http.NewRequest or http.NewRequestWithContext with the POST or PATCH
-method, when the function never sets a header whose name contains Idempotency-Key.
+method, when the function never sets a header whose name contains both idempotency and key, such as
+Idempotency-Key.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -10696,9 +10702,10 @@ None.
   assigned in the same function to a local passed to the retried call, or from a Post or PostForm
   call; requests built in helpers, by client libraries or with a variable method are not followed.
   PUT and DELETE are idempotent by HTTP semantics and are not reported.
-- Any Set or Add call on an http.Header, or assignment to one of its keys, with a constant name
-  containing idempotency in any case, anywhere in the function, counts as a key. A key set in a
-  helper is not seen.
+- Any Set or Add call on an http.Header, assignment to one of its keys, or http.Header literal
+  entry, with a constant name containing both idempotency and key in any case, anywhere in the
+  function, counts as a key. A key set in a helper, or under a name built at run time such as
+  http.CanonicalHeaderKey(name), is not seen.
 - A server that deduplicates by a business identifier in the body, such as an order or shipment
   reference, makes a keyless retry safe; that is why this is a restriction rule.
 - Test files, generated files and packages with type errors are excluded.
@@ -13295,6 +13302,86 @@ file, err := os.Open(path)
 if err != nil { return err }
 _, err = file.Read(buffer)
 file.Close()
+```
+
+## retry-on-client-error
+
+detects retry loops that retry 4xx responses
+
+A 4xx response other than 408, 425 or 429 says the request itself is wrong: a validation error, a
+missing resource or a conflict. Sending it again fails the same way, wastes the attempts and the
+server's capacity, and delays the real error. The rule follows a retry loop after an attempt that
+returned no error and a 400, 404, 409 or 422 status, and reports the retried call when that response
+reaches the next attempt, such as when the loop succeeds only on status < 400 and retries everything
+else, or continues on status >= 400.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A retry loop is a for statement without a range clause that assigns a call's error result to a
+  local, and either leaves the loop through return or break when that error is nil, or continues the
+  loop when it is not nil and ends in return or break; a for attempt := range limit loop is not
+  checked. Loops that keep working after a success, such as workers and consumers, are not retry
+  loops. A loop whose call reads a local that changes between iterations, such as the loop counter
+  or a parent directory, searches rather than retries and is not checked; a request built in the
+  body from unchanged values is still a retry, but one stored in a local declared outside the loop
+  counts as changing. One loop can be reported by several retry rules, since each checks a different
+  property. Retries through helpers, recursion or goroutines are not followed.
+- A status is the StatusCode field of an http.Response, an integer result of the retried call whose
+  name contains status or code, or a local declared in the loop body and assigned once from one of
+  them.
+- The loop body is followed from the attempt with the error nil and the status fixed. Conditions on
+  the status, the error and constants are evaluated; other conditions are followed both ways, except
+  one that passes the response, the status or the error to a call, such as a classification helper,
+  which stops the rule from reporting. Inner loops, type switches, goto, labeled branches other than
+  a continue of the retry loop, and reassigning the response, status or error also stop it.
+- Errors classified as permanent by a helper, rather than by status, are not checked; DEVELOP-6367
+  plans that classification.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Retry only transient statuses
+
+**Incorrect**
+
+```go
+for attempt := 0; attempt < 3; attempt++ {
+	response, err := client.Do(request)
+	if err == nil && response.StatusCode < 400 {
+		return response, nil
+	}
+	time.Sleep(backoff(attempt))
+}
+```
+
+**Correct**
+
+```go
+for attempt := 0; attempt < 3; attempt++ {
+	response, err := client.Do(request)
+	if err == nil && response.StatusCode < 500 && response.StatusCode != http.StatusTooManyRequests {
+		return response, nil
+	}
+	time.Sleep(backoff(attempt))
+}
 ```
 
 ## retry-without-backoff

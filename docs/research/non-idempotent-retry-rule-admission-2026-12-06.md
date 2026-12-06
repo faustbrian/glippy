@@ -26,9 +26,11 @@ and the function never sets an idempotency header. The method is POST for
 names, or the constant method of an `http.NewRequest` or
 `http.NewRequestWithContext` call assigned in the same function to a local
 that the retried call takes as an argument. An idempotency header is an
-`http.Header` `Set` or `Add` call, or an assignment to one of its keys, whose
-constant name contains idempotency in any case, such as `Idempotency-Key` or
-`X-Idempotency-Key`.
+`http.Header` `Set` or `Add` call, an assignment to one of its keys, or an
+`http.Header` literal entry, whose constant name contains both idempotency
+and key in any case, such as `Idempotency-Key` or `X-Idempotency-Key`. A
+name built at run time, such as `http.CanonicalHeaderKey(name)`, is not
+read.
 
 ## Decisions
 
@@ -61,7 +63,7 @@ constant name contains idempotency in any case, such as `Idempotency-Key` or
 
 Positives: a request built in the loop with `http.MethodPost` and a
 `Content-Type` header; a `"PATCH"` request built before the loop, retried
-with `continue`; and `http.PostForm`; plus `http.Post` in the near-miss
+with `continue`; `http.Client.Post`; and `http.PostForm`; plus `http.Post` in the near-miss
 fixture, which no key covers.
 
 Near misses: an `Idempotency-Key` set by `Set`; an `X-Idempotency-Key` named

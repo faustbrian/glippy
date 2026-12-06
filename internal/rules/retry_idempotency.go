@@ -34,7 +34,7 @@ func (nonIdempotentRetryRule) Metadata() Metadata {
 	return Metadata{
 		ID: nonIdempotentRetryID,
 		Summary: "detects retried POST and PATCH requests without an idempotency key",
-		Documentation: "POST and PATCH are not idempotent: when an attempt times out after the server applied it, retrying it applies it again, such as a second booking or a second charge. The rule reports a retry loop whose retried call is http.Post, http.PostForm, the Client methods of the same names, or a call that takes a request built by http.NewRequest or http.NewRequestWithContext with the POST or PATCH method, when the function never sets a header whose name contains Idempotency-Key.",
+		Documentation: "POST and PATCH are not idempotent: when an attempt times out after the server applied it, retrying it applies it again, such as a second booking or a second charge. The rule reports a retry loop whose retried call is http.Post, http.PostForm, the Client methods of the same names, or a call that takes a request built by http.NewRequest or http.NewRequestWithContext with the POST or PATCH method, when the function never sets a header whose name contains both idempotency and key, such as Idempotency-Key.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -44,7 +44,7 @@ func (nonIdempotentRetryRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			retryLoopShapeLimitation,
 			"The method is read only from a constant argument of http.NewRequest or http.NewRequestWithContext assigned in the same function to a local passed to the retried call, or from a Post or PostForm call; requests built in helpers, by client libraries or with a variable method are not followed. PUT and DELETE are idempotent by HTTP semantics and are not reported.",
-			"Any Set or Add call on an http.Header, or assignment to one of its keys, with a constant name containing idempotency in any case, anywhere in the function, counts as a key. A key set in a helper is not seen.",
+			"Any Set or Add call on an http.Header, assignment to one of its keys, or http.Header literal entry, with a constant name containing both idempotency and key in any case, anywhere in the function, counts as a key. A key set in a helper, or under a name built at run time such as http.CanonicalHeaderKey(name), is not seen.",
 			"A server that deduplicates by a business identifier in the body, such as an order or shipment reference, makes a keyless retry safe; that is why this is a restriction rule.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
@@ -62,7 +62,7 @@ func (idempotencyKeyPerAttemptRule) Metadata() Metadata {
 	return Metadata{
 		ID: idempotencyKeyPerAttemptID,
 		Summary: "detects idempotency keys generated again on every retry attempt",
-		Documentation: "An idempotency key lets the server recognize a retry of a request it already applied. A key generated inside the retry loop, from a UUID, a random source or the clock, is new on every attempt, so the server sees each retry as a new request and a timeout followed by a retry still applies it twice. The rule reports a header whose name contains Idempotency-Key, set inside a retry loop to a value generated in the same iteration.",
+		Documentation: "An idempotency key lets the server recognize a retry of a request it already applied. A key generated inside the retry loop, from a UUID, a random source or the clock, is new on every attempt, so the server sees each retry as a new request and a timeout followed by a retry still applies it twice. The rule reports a header whose name contains both idempotency and key, such as Idempotency-Key, set inside a retry loop to a value generated in the same iteration.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -71,8 +71,8 @@ func (idempotencyKeyPerAttemptRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			retryLoopShapeLimitation,
-			"A header is an http.Header Set or Add call, or an assignment to one of its keys, with a constant name containing idempotency in any case. Keys passed to client libraries as arguments are not checked.",
-			"A value is generated when it calls a function or method whose name contains uuid, ulid, nanoid or random, anything in a package whose path contains uuid or ulid, crypto/rand, math/rand or math/rand/v2, or time.Now, directly or through a local declared in the loop body. A local declared before the loop and assigned in it is not followed.",
+			"A header is an http.Header Set or Add call, an assignment to one of its keys, or an http.Header literal entry, with a constant name containing both idempotency and key in any case. Only headers set on every iteration count: directly in the loop body or in plain blocks, not under an if, switch, select or inner loop, and not in function literals. Keys passed to client libraries as arguments are not checked.",
+			"A value is generated when it calls a UUID, ULID or nanoid constructor such as uuid.New, uuid.NewString, ulid.Make or gonanoid.New, any package-level function of crypto/rand, math/rand or math/rand/v2, time.Now, or a function or method whose name starts with New or Generate and contains uuid, ulid, nanoid or random, directly or through a local declared in the loop body and assigned unconditionally there. Methods of an existing identifier, such as uuid.UUID.String, and calls inside function literals, such as a get-or-create callback, do not generate.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{

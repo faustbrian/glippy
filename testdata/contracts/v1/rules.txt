@@ -219,6 +219,7 @@ regexp-compile-in-loop	default=warn	presets=performance	tier=types	fixes=none
 resilience/idempotent-mutation	default=warn	presets=policy	tier=types	fixes=none
 resource-not-closed	default=warn	presets=suspicious	tier=control-flow	fixes=none
 resource-used-after-close	default=warn	presets=nursery	tier=control-flow	fixes=none
+retry-on-client-error	default=warn	presets=restriction	tier=types	fixes=none
 retry-without-backoff	default=warn	presets=restriction	tier=types	fixes=none
 safety/no-mutable-global	default=warn	presets=policy	tier=types	fixes=none
 security/no-unsafe	default=warn	presets=policy	tier=types	fixes=none

@@ -1,4 +1,4 @@
-# Retry Permanent Error Rule Deferral, 2026-12-06
+# Retry Permanent Error Classification Deferral, 2026-12-06
 
 ## Candidate
 
@@ -9,7 +9,10 @@ Retrying them wastes capacity and delays the real error.
 
 ## Decision
 
-Deferred until DEVELOP-6367 lands. The ticket allows this: the candidate
+The candidate has two shapes. The status-based shape, a retry of a 4xx
+response, is admitted now as `retry-on-client-error`; see its record. The
+classification shape, a retry of an error classified as permanent, is
+deferred until DEVELOP-6367 lands. The ticket allows this: that shape
 depends on a classification that does not exist yet.
 
 - Without DEVELOP-6367 there is no shared way to tell a permanent error from
@@ -20,10 +23,6 @@ depends on a classification that does not exist yet.
   or outcome unknown, read back through wrapping, is exactly what this rule
   needs: a retry loop whose failure path continues on an error classified as
   permanent.
-- The one shape that does not need the classification, a retry on any status
-  of 400 or more, did not occur in the corpus. The status-based retry loops
-  there, such as the UPS tracking client, retry only 429 and transport
-  errors.
 
 ## Evidence
 
@@ -32,7 +31,8 @@ reported over the 10 application modules in the monorepo and all 253 golib
 modules already stop on permanent errors: they return when
 `postgres.IsRetryable`, a deadlock or serialization check, a dataset race
 check, a storage conflict check, a status other than 429, or a reconnect
-check says the error is not transient. No retry of a 4xx or a validation error was found.
+check says the error is not transient. No retry of a validation error was
+found. The `retry-on-client-error` run found no retried 4xx in a retry loop.
 
 ## Revisit
 

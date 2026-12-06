@@ -19,14 +19,22 @@ the server side. Nothing checks where the key is created.
 ## Contract
 
 The rule `idempotency-key-per-attempt` uses the retry loop that
-`unbounded-retry` defines and reports an idempotency header set inside the
-loop body, outside function literals, to a generated value. An idempotency
-header is an `http.Header` `Set` or `Add` call, or an assignment to one of
-its keys, whose constant name contains idempotency in any case. A value is
-generated when it calls a function or method whose name contains uuid,
-ulid, nanoid or random, anything in a package whose path contains uuid or
-ulid, `crypto/rand`, `math/rand` or `math/rand/v2`, or `time.Now`, directly
-or through a local declared in the loop body.
+`unbounded-retry` defines and reports an idempotency header that every
+iteration sets to a generated value. An idempotency header is an
+`http.Header` `Set` or `Add` call, an assignment to one of its keys, or an
+`http.Header` literal entry, whose constant name contains both idempotency
+and key in any case. Only headers set directly in the loop body or in plain
+blocks count, not those under an `if`, `switch`, `select` or inner loop or
+in a function literal.
+
+A value is generated when it calls a UUID, ULID or nanoid constructor
+(`uuid.New`, `NewString`, `NewRandom`, `NewUUID`, `NewV1`, `NewV4`,
+`NewV6` or `NewV7`; `ulid.Make`, `New` or `MustNew`; nanoid `New`,
+`Generate`, `Must` or `MustGenerate`), any package-level function of
+`crypto/rand`, `math/rand` or `math/rand/v2`, `time.Now`, or a function or
+method whose name starts with New or Generate and contains uuid, ulid,
+nanoid or random. It may do so directly or through a local declared in the
+loop body and assigned unconditionally there.
 
 ## Decisions
 
@@ -34,8 +42,15 @@ or through a local declared in the loop body.
   differs between attempts by construction, so it cannot deduplicate a
   retry. That is why the rule joins `suspicious`.
 - A local declared before the loop and assigned inside it is not followed,
-  because a lazy `if key == "" { key = uuid.NewString() }` keeps the key
-  stable.
+  and neither is an assignment under a condition, because a lazy
+  `if key == "" { key = uuid.NewString() }` keeps the key stable.
+- A set under a condition, such as `if attempt == 0`, may run once, so it
+  is not judged.
+- Methods of an existing identifier, such as `uuid.UUID.String` or
+  `uuid.MustParse(stored).String()`, and accessors such as `GetUUID` do not
+  generate a key.
+- Calls inside function literals, such as a get-or-create callback that
+  runs only for a missing key, do not generate a key.
 - Keys passed to client libraries as arguments are not checked; the rule
   cannot tell which parameter is a key.
 - A header set inside a function literal is not attributed to the loop.
@@ -52,15 +67,20 @@ or through a local declared in the loop body.
 
 `internal/rulecatalog/retry_idempotency_test.go`.
 
-Positives: `Set("Idempotency-Key", generator.NewUUID())`; `Add` with a
-constant `X-Idempotency-Key` name and a local from `rand.Text()`; and an
-index assignment with a local from `time.Now().UnixNano()`.
+Positives: `Set("Idempotency-Key", generator.NewUUID())`; `Add` with an
+`X-Idempotency-Key` name and a local from `rand.Text()`; an index assignment
+in a plain block with a local from `time.Now().UnixNano()`; an
+`http.Header` literal entry from `uuid.NewString()` after a label; and
+`ulid.Make().String()` from a `/v2` module path.
 
-Near misses: a key created before the loop; a generated `X-Request-Id` and a
-non-constant header name; a header set in a goroutine literal and a
-`url.Values` key; a local declared in the loop and assigned a constant; a
-key from `strconv.Itoa(len(body))`; a loop that is not a retry; and a
-generated key in a `_test.go` file.
+Near misses: `key.String()` of a UUID created before the loop and
+`uuid.MustParse("x").String()`; a set under `if attempt == 0`; a lazy key
+created under `if key == ""`; a `GetOrCreate` callback; `GetUUID`, a header
+named only `Idempotency`, a generated `X-Request-Id`, a non-constant header
+name, and `New` from packages named `valid` and `v`; a header set in a
+goroutine literal; a local declared in the loop and assigned a constant; a
+key from `strconv.Itoa(len(body))`; a constant `http.Header` literal; a loop
+that is not a retry; and a generated key in a `_test.go` file.
 
 ## Fix
 
@@ -69,9 +89,10 @@ the caller stores per operation may be better, and the rule cannot tell.
 
 ## False-Positive Boundary
 
-None is known. A value from a helper whose name contains uuid or random but
-returns a stable value would be reported; no such helper exists in either
-corpus.
+A report is wrong when a function named like a generator, such as
+`NewUUID`, returns a stored value, or when a set that runs on every
+iteration is skipped by the server for retries in some other way. Neither
+occurs in either corpus.
 
 ## Frequency, Cost, And Dogfood
 
