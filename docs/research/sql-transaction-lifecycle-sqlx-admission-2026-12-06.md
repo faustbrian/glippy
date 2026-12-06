@@ -62,8 +62,11 @@ the next statement.
 `internal/rulecatalog/sqlx_transaction_lifecycle_test.go` covers, for
 `sql-transaction-not-completed`: transactions from `Beginx`, `BeginTxx`
 on a `Conn` and `MustBegin` that are never completed, and ones only
-borrowed by `sqlx.Get(tx, ...)` and `sqlx.Get(tx.Tx, ...)`; and as near
-misses, completion through `Commit`, `tx.Tx.Commit()`, a deferred
+borrowed by `sqlx.Get(tx, ...)` and `sqlx.Get(tx.Tx, ...)`, or passed
+as a variadic query argument the stub's effect summary shows is kept by
+nobody; and as near
+misses, completion through `Commit`, sending `tx.Tx` on a channel,
+`MustBegin` results assigned to `_` or a field or in unreachable code, `tx.Tx.Commit()`, a deferred
 `tx.Tx.Rollback()`, a helper receiving `tx.Tx`, `tx.Unsafe().Commit()`,
 `tx = tx.Unsafe()` followed by `Commit`, an `Unsafe` alias, returning
 or storing `tx.Tx`, a method value `tx.Tx.Commit`, `MustBeginTx` with a
@@ -82,7 +85,12 @@ lifecycle rules track sqlx transactions too.
 
 ## Hit Run
 
-HIT_RUN_RESULTS
+The three rules ran read-only over every module in `~/Developer/mono`
+(`apps` and `tools`, without `apps/ship` and `apps/rate`, which are being
+reworked) and `~/Developer/golib`, with the binary from `origin/main` and
+with this change. Both runs produced identical findings, 263 modules
+each. No module in either corpus imports `github.com/jmoiron/sqlx`, so
+the change adds no findings there; the fixtures carry the evidence.
 
 ## Preset
 

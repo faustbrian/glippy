@@ -175,6 +175,35 @@ func mustBeginCommitted(ctx context.Context, db *sqlx.DB) error {
 	return tx.Commit()
 }
 
+func embeddedSent(db *sqlx.DB, transactions chan<- *sql.Tx) error {
+	tx, err := db.Beginx()
+	if err != nil {
+		return err
+	}
+	transactions <- tx.Tx
+	return nil
+}
+
+func passedAsQueryArgument(db *sqlx.DB) error {
+	tx, err := db.Beginx()
+	if err != nil {
+		return err
+	}
+	return sqlx.Get(nil, nil, "select ?", 1, tx)
+}
+
+func mustBeginUntracked(db *sqlx.DB, holder *struct{ tx *sqlx.Tx }) error {
+	_ = db.MustBegin()
+	holder.tx = db.MustBegin()
+	return nil
+}
+
+func mustBeginUnreachable(db *sqlx.DB) error {
+	return nil
+	tx := db.MustBegin()
+	return tx.Get(nil, "select 1")
+}
+
 func mustBeginInLoop(db *sqlx.DB, rows []string) error {
 	for _, row := range rows {
 		tx := db.MustBegin()
@@ -197,6 +226,9 @@ func mustBeginInLoop(db *sqlx.DB, rows []string) error {
 		"mustBeginNeverCompleted",
 		"borrowedByPackageFunction",
 		"embeddedBorrowedByPackageFunction",
+		// A variadic query argument is not the query interface; the stub
+		// sqlx module's effect summary shows Get keeps nothing.
+		"passedAsQueryArgument",
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("sql-transaction-not-completed functions = %v, want %v", got, want)
