@@ -18,6 +18,16 @@ func (sender) sendCode() (statusCode int, attempts int, err error) { return 200,
 
 func retryableStatus(int) bool { return true }
 
+func (sender) run() (exitCode int, err error) { return 0, nil }
+
+func shouldRetry(*http.Response) bool { return false }
+
+var retryableStatuses = map[int]bool{503: true}
+
+type decoder struct{}
+
+func (decoder) Decode(any) error { return nil }
+
 var _ = []any{context.Background, time.Sleep}
 `
 
@@ -153,7 +163,7 @@ func conflict(client *http.Client, request *http.Request) error {
 	)
 	want := map[int]string{
 		0: "client.Do is retried after a 400 response, which fails the same way again",
-		7: "client.Do is retried after a 409 response, which fails the same way again",
+		7: "client.Do is retried after a 422 response, which fails the same way again",
 	}
 	for index, message := range want {
 		if result.Files[0].Diagnostics[index].Message != message {
@@ -269,6 +279,74 @@ func rangedStatus(client *http.Client, request *http.Request) error {
 	for range 3 {
 		response, err := client.Do(request)
 		if err == nil && response.StatusCode < 400 {
+			return nil
+		}
+	}
+	return nil
+}
+
+func transientNil(client *http.Client, request *http.Request) (*http.Response, error) {
+	for attempt := 0; attempt < 3; attempt++ {
+		response, err := client.Do(request)
+		if err != nil {
+			continue
+		}
+		if response == nil {
+			continue
+		}
+		if response.StatusCode >= 500 || response.StatusCode == http.StatusTooManyRequests {
+			continue
+		}
+		return response, nil
+	}
+	return nil, nil
+}
+
+func lookupTable(client *http.Client, request *http.Request) (*http.Response, error) {
+	for attempt := 0; attempt < 3; attempt++ {
+		response, err := client.Do(request)
+		if err != nil {
+			continue
+		}
+		if retryableStatuses[response.StatusCode] {
+			continue
+		}
+		return response, nil
+	}
+	return nil, nil
+}
+
+func helperDecision(client *http.Client, request *http.Request) (*http.Response, error) {
+	for attempt := 0; attempt < 3; attempt++ {
+		response, err := client.Do(request)
+		if err != nil {
+			continue
+		}
+		retry := shouldRetry(response)
+		if !retry {
+			return response, nil
+		}
+	}
+	return nil, nil
+}
+
+func earlierCheck(client *http.Client, request *http.Request, body decoder) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		response, _ := client.Do(request)
+		if response.StatusCode >= 400 && response.StatusCode < 500 {
+			return nil
+		}
+		if err := body.Decode(response); err == nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+func exitCodes(c sender) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		exitCode, err := c.run()
+		if err == nil && exitCode == 0 {
 			return nil
 		}
 	}
@@ -393,15 +471,15 @@ func switched(c sender, limit int, name string) error {
 		if err == nil && status < 400 {
 			return nil
 		}
-		if name == "x" || status%100 == 7 {
+		if name == "x" {
 			_ = name
 		}
-		switch status {
-		case limit:
+		switch {
+		case limit > 3:
 			return err
-		case limit + 1:
+		case attempt > limit:
 			return err
-		case 400, 404, 409, 422:
+		case status >= 400:
 			return err
 		}
 	}
@@ -417,12 +495,25 @@ func defaulted(c sender, limit int) error {
 		if err != nil {
 			continue
 		} else if false || status >= 400 {
-			switch status {
-			case limit:
+			switch {
+			case limit > 3:
 				return err
 			default:
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+func remainder(c sender) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		status, err := c.send()
+		if err == nil && status < 400 {
+			return nil
+		}
+		if status%100 == 7 {
+			_ = status
 		}
 	}
 	return nil

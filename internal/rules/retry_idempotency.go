@@ -3,6 +3,7 @@ package rules
 import (
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"net/http"
 	"slices"
@@ -328,8 +329,15 @@ func idempotencyName(info *types.Info, name ast.Expr) bool {
 	return strings.Contains(lower, "idempotency") && strings.Contains(lower, "key")
 }
 
-// generatedValue reports whether an expression calls a generator, directly
-// or through a local declared in the loop body, outside function literals.
+// generatedValue reports whether an expression is a generated value passed
+// on unchanged in meaning: a generator call, a method called on a generated
+// value such as uuid.New().String(), a conversion, a concatenation, a
+// composite literal holding one, a formatting or encoding call from fmt,
+// strconv, strings, encoding/hex or encoding/base64 applied to one, or a
+// local declared in the loop body from one. A generated value passed to any
+// other call, such as cmp.Or(existing, uuid.NewString()) or
+// keys.LoadOrStore(id, uuid.NewString()), may not be used, so it does not
+// count.
 func generatedValue(
 	info *types.Info,
 	expression ast.Expr,
@@ -339,25 +347,58 @@ func generatedValue(
 	if expression == nil || depth == 0 {
 		return false
 	}
-	found := false
-	ast.Inspect(
-		expression,
-		func(node ast.Node) bool {
-			switch node := node.(type) {
-			case *ast.FuncLit:
-				return false
-			case *ast.CallExpr:
-				found = found || generatorCall(info, node)
-			case *ast.Ident:
-				for _, value := range declared[info.Uses[node]] {
-					found = found ||
-						generatedValue(info, value, declared, depth - 1)
+	switch value := ast.Unparen(expression).(type) {
+	case *ast.CallExpr:
+		if generatorCall(info, value) {
+			return true
+		}
+		if info.Types[value.Fun].IsType() || encodingCall(info, value) {
+			for _, argument := range value.Args {
+				if generatedValue(info, argument, declared, depth) {
+					return true
 				}
 			}
-			return !found
-		},
-	)
-	return found
+			return false
+		}
+		if selector, isSelector := ast.Unparen(value.Fun).(*ast.SelectorExpr); isSelector {
+			if selection := info.Selections[selector];
+				selection != nil && selection.Kind() == types.MethodVal {
+				return generatedValue(info, selector.X, declared, depth)
+			}
+		}
+	case *ast.BinaryExpr:
+		return value.Op == token.ADD &&
+			(generatedValue(info, value.X, declared, depth) ||
+				generatedValue(info, value.Y, declared, depth))
+	case *ast.CompositeLit:
+		for _, element := range value.Elts {
+			if generatedValue(info, element, declared, depth) {
+				return true
+			}
+		}
+	case *ast.Ident:
+		for _, assigned := range declared[info.Uses[value]] {
+			if generatedValue(info, assigned, declared, depth - 1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// encodingCall reports a package-level function of fmt, strconv, strings,
+// encoding/hex or encoding/base64, or a method of an encoding/base64
+// encoding, that only formats or encodes its arguments.
+func encodingCall(info *types.Info, call *ast.CallExpr) bool {
+	function := staticCalleeFunc(info, call)
+	if function == nil || function.Pkg() == nil {
+		return false
+	}
+	switch function.Pkg().Path() {
+	case "fmt", "strconv", "strings", "encoding/hex", "encoding/base64":
+		return true
+	}
+	return false
 }
 
 // generatorConstructors names the package-level functions that create a new

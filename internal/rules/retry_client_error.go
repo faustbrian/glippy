@@ -72,7 +72,7 @@ func (retryOnClientErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 }
 
 // clientErrorSamples are the statuses the rule tries, in report order.
-var clientErrorSamples = []int64{400, 404, 409, 422}
+var clientErrorSamples = []int64{400, 404, 422}
 
 // retriedClientError returns the first sample status that the loop retries,
 // or 0.
@@ -101,6 +101,12 @@ func retriedClientError(info *types.Info, retry retryLoop) int64 {
 			simulation.tracked[object] = true
 		}
 	}
+	simulation.dependent = dependentLocals(
+		info,
+		retry.loop.Body,
+		simulation.tracked,
+		simulation.assignments,
+	)
 	if !simulation.mentionsStatus(retry.loop.Body) {
 		return 0
 	}
@@ -156,6 +162,9 @@ type statusSimulation struct {
 	retry retryLoop
 	attempt ast.Stmt
 	tracked map[types.Object]bool
+	// dependent holds the tracked values and the locals declared in the
+	// loop body from them, such as retry := shouldRetry(response).
+	dependent map[types.Object]bool
 	assignments map[types.Object][]ast.Expr
 	code int64
 	budget int
@@ -317,14 +326,17 @@ func (simulation *statusSimulation) switchStatement(
 				break
 			}
 		}
+		if matched.kind == valueBool && !matched.truth {
+			continue
+		}
 		taken := simulation.afterSwitch(simulation.run(clause.Body), rest)
-		if matched.kind == valueBool && matched.truth {
+		if matched.kind == valueBool {
 			if outcome < 0 {
 				return taken
 			}
 			return combineOutcomes(outcome, taken)
 		}
-		if matched.kind != valueBool {
+		{
 			// The case may or may not match: both ways are possible.
 			if outcome < 0 {
 				outcome = taken
@@ -391,34 +403,55 @@ func (simulation *statusSimulation) writesTracked(statement ast.Stmt) bool {
 	return false
 }
 
-// opaque reports a condition that passes the response, the status or the
-// error to a call, such as a classification helper.
+// opaque reports a condition that reads the response, the status, the
+// error or a local derived from them, which the simulation could not
+// evaluate; only conditions independent of the attempt, such as a counter,
+// are followed both ways.
 func (simulation *statusSimulation) opaque(condition ast.Expr) bool {
 	found := false
 	ast.Inspect(
 		condition,
 		func(node ast.Node) bool {
-			call, isCall := node.(*ast.CallExpr)
-			if !isCall || found {
-				return !found
+			if identifier, isIdentifier := node.(*ast.Ident); isIdentifier {
+				found = found ||
+					simulation.dependent[simulation.info.Uses[identifier]]
 			}
-			ast.Inspect(
-				call,
-				func(inner ast.Node) bool {
-					if identifier, isIdentifier := inner.(*ast.Ident);
-						isIdentifier {
-						object := simulation.info.Uses[identifier]
-						found = found ||
-							simulation.tracked[object] ||
-							simulation.statusLocal(object)
-					}
-					return !found
-				},
-			)
 			return !found
 		},
 	)
 	return found
+}
+
+// dependentLocals returns the tracked values and every local declared in
+// the body whose assigned value reads one of them, transitively.
+func dependentLocals(
+	info *types.Info,
+	body *ast.BlockStmt,
+	tracked map[types.Object]bool,
+	assignments map[types.Object][]ast.Expr,
+) map[types.Object]bool {
+	dependent := make(map[types.Object]bool, len(tracked))
+	for object := range tracked {
+		dependent[object] = true
+	}
+	for changed := true; changed; {
+		changed = false
+		for object, values := range assignments {
+			if dependent[object] ||
+				object.Pos() < body.Pos() ||
+				object.Pos() >= body.End() {
+				continue
+			}
+			for _, value := range values {
+				if value != nil && readsVarying(info, value, dependent) {
+					dependent[object] = true
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	return dependent
 }
 
 func (simulation *statusSimulation) mentionsStatus(body *ast.BlockStmt) bool {
@@ -438,8 +471,11 @@ func (simulation *statusSimulation) mentionsStatus(body *ast.BlockStmt) bool {
 func (simulation *statusSimulation) status(expression ast.Expr) bool {
 	switch expression := ast.Unparen(expression).(type) {
 	case *ast.SelectorExpr:
+		root, _ := ast.Unparen(expression.X).(*ast.Ident)
 		return expression.Sel.Name == "StatusCode" &&
-			httpResponse(simulation.info.TypeOf(expression.X))
+			httpResponse(simulation.info.TypeOf(expression.X)) &&
+			root != nil &&
+			simulation.dependent[simulation.info.Uses[root]]
 	case *ast.Ident:
 		object := simulation.info.Uses[expression]
 		if simulation.tracked[object] && object != simulation.retry.failed {
@@ -447,8 +483,7 @@ func (simulation *statusSimulation) status(expression ast.Expr) bool {
 			basic, _ := object.Type().Underlying().(*types.Basic)
 			return basic != nil &&
 				basic.Info() & types.IsInteger != 0 &&
-				(strings.Contains(lower, "status") ||
-					strings.Contains(lower, "code"))
+				strings.Contains(lower, "status")
 		}
 		return simulation.statusLocal(object)
 	}
@@ -485,6 +520,7 @@ const (
 	valueBool
 	valueInt
 	valueNil
+	valueNonNil
 )
 
 type simulatedValue struct {
@@ -521,8 +557,13 @@ func (simulation *statusSimulation) evaluate(expression ast.Expr) simulatedValue
 	}
 	switch expression := expression.(type) {
 	case *ast.Ident:
-		if simulation.info.Uses[expression] == simulation.retry.failed {
+		object := simulation.info.Uses[expression]
+		if object == simulation.retry.failed {
 			return simulatedValue{kind: valueNil}
+		}
+		// A response that came with a nil error is not nil.
+		if simulation.tracked[object] && httpResponse(object.Type()) {
+			return simulatedValue{kind: valueNonNil}
 		}
 	case *ast.UnaryExpr:
 		if value := simulation.evaluate(expression.X);
@@ -550,8 +591,11 @@ func (simulation *statusSimulation) binary(expression *ast.BinaryExpr) simulated
 		}
 		return simulatedValue{}
 	case token.EQL, token.NEQ:
-		if left.kind == valueNil && right.kind == valueNil {
-			return valueOf(expression.Op == token.EQL)
+		nilness := func(value simulatedValue) bool {
+			return value.kind == valueNil || value.kind == valueNonNil
+		}
+		if nilness(left) && nilness(right) {
+			return valueOf((left.kind == right.kind) == (expression.Op == token.EQL))
 		}
 	}
 	if left.kind != valueInt || right.kind != valueInt {

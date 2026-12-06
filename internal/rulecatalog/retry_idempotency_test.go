@@ -284,9 +284,13 @@ func (UUID) String() string { return "" }
 const perAttemptPreamble = `package sample
 
 import (
+	"cmp"
 	"crypto/rand"
+	"encoding/hex"
+	"fmt"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"example.com/retry/ulid/v2"
@@ -305,7 +309,19 @@ type keyStore struct{}
 
 func (keyStore) GetOrCreate(_ string, create func() string) string { return create() }
 
-var _ = []any{rand.Text, strconv.Itoa, time.Now, uuid.New, ulid.Make, v.New, valid.New}
+var _ = []any{
+	rand.Text,
+	strconv.Itoa,
+	time.Now,
+	uuid.New,
+	ulid.Make,
+	v.New,
+	valid.New,
+	cmp.Or[string],
+	hex.EncodeToString,
+	fmt.Sprint,
+	new(sync.Map),
+}
 `
 
 func runPerAttempt(t *testing.T, input string, test string) analysis.PackageResult {
@@ -399,6 +415,16 @@ func literal(client *http.Client, request *http.Request) error {
 	return nil
 }
 
+func formatted(client *http.Client, request *http.Request) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		request.Header.Set("Idempotency-Key", fmt.Sprintf("op-%s", hex.EncodeToString([]byte(uuid.NewString()))))
+		if _, err := client.Do(request); err == nil {
+			return nil
+		}
+	}
+	return nil
+}
+
 func versioned(client *http.Client, request *http.Request) error {
 	for attempt := 0; attempt < 3; attempt++ {
 		request.Header.Set("Idempotency-Key", ulid.Make().String())
@@ -421,6 +447,7 @@ func versioned(client *http.Client, request *http.Request) error {
 			`request.Header.Add("X-Idempotency-Key", key)`,
 			`request.Header["Idempotency-Key"] = []string{strconv.FormatInt(stamp, 10)}`,
 			`"Idempotency-Key": {uuid.NewString()}`,
+			`request.Header.Set("Idempotency-Key", fmt.Sprintf("op-%s", hex.EncodeToString([]byte(uuid.NewString()))))`,
 			`request.Header.Set("Idempotency-Key", ulid.Make().String())`,
 		},
 	)
@@ -522,6 +549,18 @@ func goroutine(client *http.Client, request *http.Request, body []byte) error {
 func rangedKey(client *http.Client, request *http.Request) error {
 	for range 3 {
 		request.Header.Set("Idempotency-Key", uuid.NewString())
+		if _, err := client.Do(request); err == nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+func eager(client *http.Client, request *http.Request, keys *sync.Map) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		request.Header.Set("Idempotency-Key", cmp.Or(request.Header.Get("Idempotency-Key"), uuid.NewString()))
+		actual, _ := keys.LoadOrStore("op", uuid.NewString())
+		request.Header.Set("Idempotency-Key", actual.(string))
 		if _, err := client.Do(request); err == nil {
 			return nil
 		}
