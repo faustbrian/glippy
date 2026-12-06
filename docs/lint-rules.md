@@ -33,6 +33,8 @@ the documented compatibility policy.
 - [busy-select-loop](#busy-select-loop)
 - [byte-rune-index-mix](#byte-rune-index-mix)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
+- [changed-wire-tag](#changed-wire-tag)
+- [changed-wire-type](#changed-wire-type)
 - [channel-used-after-close](#channel-used-after-close)
 - [check-then-insert-race](#check-then-insert-race)
 - [client-ip-header](#client-ip-header)
@@ -52,6 +54,7 @@ the documented compatibility policy.
 - [copied-buffer](#copied-buffer)
 - [copied-lock](#copied-lock)
 - [copy-into-empty-slice](#copy-into-empty-slice)
+- [csv-formula-injection](#csv-formula-injection)
 - [dangerous-remove-all](#dangerous-remove-all)
 - [database-call-without-context](#database-call-without-context)
 - [database-call-without-context-variant](#database-call-without-context-variant)
@@ -88,6 +91,7 @@ the documented compatibility policy.
 - [duration-unit-suffix](#duration-unit-suffix)
 - [dynamic-regexp](#dynamic-regexp)
 - [elaborate-sleep](#elaborate-sleep)
+- [embed-drops-dotfiles](#embed-drops-dotfiles)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-critical-section](#empty-critical-section)
@@ -142,6 +146,7 @@ the documented compatibility policy.
 - [impossible-interface-nil-comparison](#impossible-interface-nil-comparison)
 - [impossible-platform-comparison](#impossible-platform-comparison)
 - [impossible-type-assertion](#impossible-type-assertion)
+- [in-place-file-rewrite](#in-place-file-rewrite)
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
 - [index-for-contains](#index-for-contains)
 - [ineffective-array-omitempty](#ineffective-array-omitempty)
@@ -186,6 +191,7 @@ the documented compatibility policy.
 - [lifecycle/transaction-rollback](#lifecycletransaction-rollback)
 - [lifecycle/unbounded-goroutine-fanout](#lifecycleunbounded-goroutine-fanout)
 - [literal-division-truncates-to-zero](#literal-division-truncates-to-zero)
+- [local-module-replace](#local-module-replace)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
 - [lock-not-released](#lock-not-released)
 - [lock-order-inversion](#lock-order-inversion)
@@ -203,6 +209,8 @@ the documented compatibility policy.
 - [manual-slide-loop](#manual-slide-loop)
 - [manual-trim](#manual-trim)
 - [map-key-conversion-not-inlined](#map-key-conversion-not-inlined)
+- [map-order-hash](#map-order-hash)
+- [map-order-output](#map-order-output)
 - [marshal-without-exported-fields](#marshal-without-exported-fields)
 - [math-rand-token](#math-rand-token)
 - [math-rand-use](#math-rand-use)
@@ -210,6 +218,7 @@ the documented compatibility policy.
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
+- [missing-root-cas](#missing-root-cas)
 - [missing-sum-type-case](#missing-sum-type-case)
 - [missing-tzdata](#missing-tzdata)
 - [mixed-atomic-access](#mixed-atomic-access)
@@ -257,6 +266,7 @@ the documented compatibility policy.
 - [path-traversal](#path-traversal)
 - [path-traversal-flow](#path-traversal-flow)
 - [permissive-file-mode](#permissive-file-mode)
+- [persisted-iota-enum](#persisted-iota-enum)
 - [pgtype-null-unchecked](#pgtype-null-unchecked)
 - [pgx-batch-not-closed](#pgx-batch-not-closed)
 - [pgx-batch-result-count](#pgx-batch-result-count)
@@ -290,6 +300,7 @@ the documented compatibility policy.
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [relative-path-in-service](#relative-path-in-service)
 - [request-context-in-goroutine](#request-context-in-goroutine)
+- [request-csv-formula-injection](#request-csv-formula-injection)
 - [request-template-conversion](#request-template-conversion)
 - [resilience/idempotent-consumer](#resilienceidempotent-consumer)
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
@@ -365,6 +376,7 @@ the documented compatibility policy.
 - [uncancellable-loop](#uncancellable-loop)
 - [uncatchable-signal](#uncatchable-signal)
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
+- [unchecked-file-close](#unchecked-file-close)
 - [unchecked-index-bound](#unchecked-index-bound)
 - [unchecked-last-index](#unchecked-last-index)
 - [unchecked-rows-error](#unchecked-rows-error)
@@ -373,6 +385,7 @@ the documented compatibility policy.
 - [unchecked-writer-error](#unchecked-writer-error)
 - [unconditional-message-ack](#unconditional-message-ack)
 - [undocumented-must-call](#undocumented-must-call)
+- [unescaped-like-pattern](#unescaped-like-pattern)
 - [unescaped-url-segment](#unescaped-url-segment)
 - [unix-time-unit-mismatch](#unix-time-unit-mismatch)
 - [unlock-without-lock](#unlock-without-lock)
@@ -401,6 +414,7 @@ the documented compatibility policy.
 - [weak-hmac](#weak-hmac)
 - [weak-signature-hash](#weak-signature-hash)
 - [window-without-order](#window-without-order)
+- [wire-contract-out-of-date](#wire-contract-out-of-date)
 - [world-writable-chmod](#world-writable-chmod)
 - [wrapped-unsigned-modulo-index](#wrapped-unsigned-modulo-index)
 - [write-only-state](#write-only-state)
@@ -1830,6 +1844,180 @@ switch strings.ToLower(method) { case "GET": return read() }
 switch strings.ToLower(method) { case "get": return read() }
 ```
 
+## changed-wire-tag
+
+detects removed wire types and removed or renamed json fields against the committed wire contract
+
+Renaming json:"order_id" to json:"orderId", dropping omitempty, or removing an encoded field or type
+breaks every client and stored document that still uses the old shape, and nothing fails to compile.
+A wire contract, printed by glippy wire and selected in analysis.contract-files, records for each
+struct type and each json, xml, yaml, toml, db, bson or msgpack key the encoded name, tag options
+and type of every field. This rule compares the loaded types with it and reports only exact breaks:
+a removed or no longer struct type, and a json field that was removed, is no longer encoded or
+encodes under another name. Entries are matched by encoded name first, so renaming only the Go field
+keeps the wire shape and is not reported. A type missing only because the build selection excludes
+its file is not reported. Regenerating the contract accepts a deliberate break. changed-wire-type
+reports changed types and options and changes under other keys, and wire-contract-out-of-date
+reports a stale contract.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rules do nothing until a contract file selected in analysis.contract-files records wire types,
+  and wire-contract-out-of-date also reports types marked //glippy:wire or matched by its packages
+  option.
+- Under json the recorded fields follow encoding/json: exported fields under their tag name, or
+  their Go name when the tag gives none or an invalid one, fields promoted from untagged embedded
+  structs by their path such as Base.ID, an embedded struct with a tag name as a named field even
+  when its type is unexported, and the shallowest or only tagged field of a name. Under xml, yaml,
+  toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
+  and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
+  Custom marshalers, and xml's attribute and nesting rules, are not modeled.
+- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
+  instantiations keep the encoded shape.
+- A type with another declaration in a file the build selection excludes is defined per target, so
+  its fields are not compared; the persistent result cache keys those excluded files by path, so
+  editing one alone does not invalidate a cached result.
+- A field's type is compared by name with package paths, after resolving an alias at the top level
+  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
+  is compared by name only, so a change inside that type, or moving it to another package, is not
+  seen or is reported as a type change.
+- A contract type is compared only when its package is loaded and type-checks; a type the contract
+  lists in a package outside the load is not checked, and a type declared only in a file the build
+  selection excludes is not reported as removed. glippy wire records the union of every analysis
+  target. Types in generated files are compared, but findings are reported only in the files the
+  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
+  is reported at the type's name.
+- Generic types and types declared inside functions are not recorded.
+- No fix is offered: whether to restore the old shape or accept the change by regenerating the
+  contract with glippy wire is a decision.
+
+### Example: Keep the recorded encoded name
+
+**Incorrect**
+
+```go
+//glippy:wire
+type Order struct {
+	ID string `json:"orderId"` // the contract records "order_id"
+}
+```
+
+**Correct**
+
+```go
+//glippy:wire
+type Order struct {
+	ID string `json:"order_id"`
+}
+```
+
+## changed-wire-type
+
+detects encoded struct fields whose type, tag options or non-json encoding differ from the committed wire contract
+
+Changing an encoded field from int32 to int64 or from one struct to another, dropping omitempty,
+adding json's string option, or renaming or removing a field under an xml, yaml, toml, db, bson or
+msgpack tag can change what clients and stored documents see. This rule compares each field the wire
+contract records, matched by encoded name, with the current code and reports a changed type, changed
+options, and a renamed or removed field under a key other than json. Options are compared after
+dropping those that have no effect: unknown json and xml options, omitempty on a struct that is not
+a pointer, and json's string on anything but a bool, number or string. Some of these changes keep
+the encoded form, such as an int widened within its range, and encoders other than encoding/json
+read tags in their own ways, so the rule is in the suspicious preset; changed-wire-tag reports
+removed and renamed json fields and removed types, and wire-contract-out-of-date reports a stale
+contract.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rules do nothing until a contract file selected in analysis.contract-files records wire types,
+  and wire-contract-out-of-date also reports types marked //glippy:wire or matched by its packages
+  option.
+- Under json the recorded fields follow encoding/json: exported fields under their tag name, or
+  their Go name when the tag gives none or an invalid one, fields promoted from untagged embedded
+  structs by their path such as Base.ID, an embedded struct with a tag name as a named field even
+  when its type is unexported, and the shallowest or only tagged field of a name. Under xml, yaml,
+  toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
+  and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
+  Custom marshalers, and xml's attribute and nesting rules, are not modeled.
+- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
+  instantiations keep the encoded shape.
+- A type with another declaration in a file the build selection excludes is defined per target, so
+  its fields are not compared; the persistent result cache keys those excluded files by path, so
+  editing one alone does not invalidate a cached result.
+- A field's type is compared by name with package paths, after resolving an alias at the top level
+  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
+  is compared by name only, so a change inside that type, or moving it to another package, is not
+  seen or is reported as a type change.
+- A contract type is compared only when its package is loaded and type-checks; a type the contract
+  lists in a package outside the load is not checked, and a type declared only in a file the build
+  selection excludes is not reported as removed. glippy wire records the union of every analysis
+  target. Types in generated files are compared, but findings are reported only in the files the
+  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
+  is reported at the type's name.
+- Generic types and types declared inside functions are not recorded.
+- No fix is offered: whether to restore the old shape or accept the change by regenerating the
+  contract with glippy wire is a decision.
+
+### Example: Keep the recorded type
+
+**Incorrect**
+
+```go
+//glippy:wire
+type Order struct {
+	Total int32 `json:"total"` // the contract records int64
+}
+```
+
+**Correct**
+
+```go
+//glippy:wire
+type Order struct {
+	Total int64 `json:"total"`
+}
+```
+
 ## channel-used-after-close
 
 detects sends and repeated closes on definitely closed local channels
@@ -2918,6 +3106,74 @@ copy(dst, src)
 ```go
 dst := make([]byte, len(src))
 copy(dst, src)
+```
+
+## csv-formula-injection
+
+detects CSV cells written without neutralizing spreadsheet formulas
+
+A spreadsheet opening a CSV file treats a cell that starts with =, +, -, @, a tab, or a carriage
+return as a formula. A cell taken from user data, such as a shipment reference or a customer name,
+can therefore run a formula on the machine of whoever opens the export: DDE commands in older Excel,
+or HYPERLINK and WEBSERVICE calls that send other cells to another site. OWASP's CSV injection
+guidance is to prefix such cells with a single quote and to quote every cell, or to strip the
+leading character. This opt-in rule reports every cell that is not neutralized, because the rule
+cannot tell which stored values came from users.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Cells are the elements of a []string literal passed to (*csv.Writer).Write, directly or through a
+  local variable assigned once, and of [][]string literals passed to WriteAll. A record built with
+  append, or passed in from elsewhere, is not followed.
+- A cell counts as neutralized when it is a constant, a strconv result, strings.TrimLeft with a
+  cutset holding =, +, -, @, a tab and a carriage return, a concatenation or fmt.Sprintf whose
+  leading constant text is not empty and does not start with a formula character, or the result of a
+  function outside fmt, strings, path, path/filepath and net/url, which is taken to be a sanitizer.
+  A variable is followed through its assignments: it is neutralized when every assignment is, when
+  any assignment prefixes it with safe text as in v = "'" + v, conditional or not, when it starts as
+  safe constant text and only grows with +=, or when the function checks it with
+  strings.ContainsAny, IndexAny, ContainsRune or HasPrefix for a formula character, or with a
+  regexp's MatchString, in the condition of an if statement whose body ends in a return, a panic, a
+  continue, or a break that leaves a loop. A check whose result is stored in a variable first, or
+  whose if body goes on to write the cell, does not count. A check written directly on a request
+  read, as in strings.ContainsAny(r.FormValue("q"), "=+-@") before q := r.FormValue("q"), is not
+  credited, since it names no variable. A numeric value formatted with strconv can start with - but
+  is a number, not a formula.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Neutralize a leading formula character
+
+**Incorrect**
+
+```go
+_ = w.Write([]string{shipment.Reference, shipment.Recipient})
+```
+
+**Correct**
+
+```go
+_ = w.Write([]string{neutralizeCSV(shipment.Reference), neutralizeCSV(shipment.Recipient)})
 ```
 
 ## dangerous-remove-all
@@ -5133,6 +5389,63 @@ case <-time.After(backoff):
 
 ```go
 time.Sleep(backoff)
+```
+
+## embed-drops-dotfiles
+
+detects //go:embed directory patterns that leave out files whose names begin with . or _
+
+A //go:embed pattern that names a directory, directly or through a glob, embeds the files below it
+except those whose names begin with . or _, and the directories that do, unless the pattern starts
+with all:. A .well-known file, a _partial.html template or an _assets directory is then missing from
+the binary, which shows up only when the program asks for it in production. The rule reads the
+package directory the way the go command does and reports a pattern without all: that leaves out
+such a file or directory, other than .gitkeep, .keep, .gitignore and .DS_Store.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The files left out by a pattern are reported even when another pattern for the same variable, such
+  as all:static next to static, embeds them.
+- Some dotfiles are left out on purpose, such as editor or linter configuration inside an assets
+  directory; .gitkeep, .keep, .gitignore and .DS_Store are not reported, and any other one is. This
+  is why the rule is opt-in.
+- Directories that hold another module are not read, as the go command does not embed them.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Embed dotfiles and underscore files too
+
+**Incorrect**
+
+```go
+//go:embed static
+var static embed.FS
+```
+
+**Correct**
+
+```go
+//go:embed all:static
+var static embed.FS
 ```
 
 ## embedded-mutex
@@ -8467,6 +8780,81 @@ value.(interface{ Read(int) })
 value.(interface{ Read() })
 ```
 
+## in-place-file-rewrite
+
+detects a truncating rewrite of a file that the same package also reads
+
+os.WriteFile, os.Create and os.OpenFile with os.O_TRUNC truncate the file before writing it. A
+process that dies, or a disk that fills, between the truncation and the last write leaves a state or
+configuration file empty or half written, and the next read fails or loads the wrong data. Writing a
+temporary file in the same directory, syncing it and renaming it over the original replaces the file
+atomically. The rule reports such a truncating write when the package also reads the same path with
+os.ReadFile, os.Open, or os.OpenFile with a constant flag that is neither write-only nor truncating:
+the same constant text, or the same variable, constant or struct field.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A path matches only when both calls pass the same constant text, the same variable or constant, or
+  the same fields selected in the same order from the same variable or from receivers of the same
+  named type; a path built by filepath.Join, selected through an index, a call or a
+  package-qualified variable, or passed through another function is not matched.
+- Reads and writes through os.Root, io/fs or helpers are not seen; a write through a
+  temp-file-and-rename helper such as renameio is not reported, because it does not call these
+  functions on the original path.
+- A rewrite that first renames the original away as a backup is still reported.
+- Test files are not checked, because tests rewrite scratch files on purpose.
+- No fix is offered, because the temporary file, its permissions and the sync policy are program
+  decisions.
+
+### Example: Replace the file atomically
+
+**Incorrect**
+
+```go
+return os.WriteFile(statePath, data, 0o600)
+```
+
+**Correct**
+
+```go
+temp, err := os.CreateTemp(filepath.Dir(statePath), ".state-*")
+if err != nil {
+	return err
+}
+if _, err := temp.Write(data); err != nil {
+	temp.Close()
+	return err
+}
+if err := temp.Sync(); err != nil {
+	temp.Close()
+	return err
+}
+if err := temp.Close(); err != nil {
+	return err
+}
+return os.Rename(temp.Name(), statePath)
+```
+
 ## inconsistent-receiver-name
 
 detects different receiver names on methods of one type
@@ -10889,6 +11277,72 @@ root := math.Pow(x, 1/2)
 root := math.Pow(x, 1.0/2)
 ```
 
+## local-module-replace
+
+detects imports that a replace directive serves from a local directory
+
+A replace directive such as replace github.com/faustbrian/go-x => ../go-x builds on a workstation
+that has the sibling checkout and fails in a container build or CI job that does not, often only
+after merge. go.work is the local-only way to work on several modules together. The rule reports,
+once per package and replaced module, the first import of a package from a module that the build
+replaces with a local directory, unless the analyzed package's module is listed in the
+allowed-modules option.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `allowed-modules` (`strings`; optional, default `[]`): module paths whose packages may import
+  through a local replace directive, such as an examples module that replaces the module it ships
+  with
+
+### Known limitations
+
+- The rule reads the replacements the go command applied to the load, so a replace in a go.work file
+  is reported like one in go.mod; run the analysis with GOWORK=off to check only committed go.mod
+  files.
+- A replace that points inside the same repository, such as a monorepo module next to its consumer,
+  builds everywhere the repository is checked out; list the consuming modules in allowed-modules.
+  This is why the rule is opt-in.
+- A replaced module that the package does not import is not reported, because the rule reports at an
+  import.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Use go.work for local development
+
+**Incorrect**
+
+```go
+// go.mod
+replace github.com/faustbrian/go-x => ../go-x
+```
+
+**Correct**
+
+```go
+// go.work
+go 1.25
+
+use (
+	.
+	../go-x
+)
+```
+
 ## lock-held-across-blocking-call
 
 detects known blocking calls made while a sync lock is held
@@ -11983,6 +12437,162 @@ count := counts[key]
 count := counts[string(name)]
 ```
 
+## map-order-hash
+
+detects map entries that reach a hash or signature in iteration order
+
+Go randomizes map iteration order on every range, and a digest depends on the order of everything
+written to it. A loop that writes every entry of a map into one hash declared outside the loop, or
+that builds a buffer in map order which the function then passes to sha256.Sum256, a hash's Write or
+ed25519.Sign, produces a different digest or signature on every run for the same map: a checksum or
+signature never matches, a content address changes, and a cache keyed by it misses. Collect and sort
+the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. Hashing each
+entry on its own, with a Reset of the hash in the loop or a hash per entry, does not depend on the
+order and is not reported; reading Sum without Reset digests everything written so far, so it is.
+map-order-output reports builders, buffers and encoders written in map order.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A hash is a value with Sum, Reset and BlockSize methods, such as a hash.Hash. A write is its Write
+  or WriteString method, or fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write to it. The
+  hash must be a variable declared outside the range statement, or a field of one; an element of a
+  slice or map of hashes, such as hashes[key], is a hash per entry and is not reported.
+- A loop that calls Reset on the same hash anywhere in its body hashes each entry on its own and is
+  not reported, even when the per-entry digests are then combined in a way that depends on order.
+  Sum, Sum32 and Sum64 without Reset read a digest of every entry written so far, so a loop that
+  only reads them is reported.
+- A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a
+  []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x =
+  strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a
+  Reset of the buffer, or an assignment of x[:0] or of a value that does not mention the []byte,
+  such as nil, a fresh literal or make, builds each entry on its own. A digest after the loop of a
+  buffer reset per entry sees only the last entry, which depends on the order, and is a missed case.
+  Sinks are identified by their full path, such as s.log, not only their root variable. It is
+  reported when a call after the loop in the same function, before any Reset of the buffer or
+  assignment to it of a value not built from it, passes an expression that mentions it to a Sum
+  function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a
+  hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows
+  through other functions, fields, channels or later copies are not followed.
+- A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
+  maps.Values of one. A range over a type parameter whose type set holds only maps is not
+  recognized.
+- Only writes inside the range body itself count, not those in function literals or in functions the
+  body calls.
+- A loop over a map that holds at most one entry, or whose writes are guarded so that only one entry
+  is ever written, is deterministic but still reported.
+- No fix is offered, because the keys' sort order is a design decision.
+
+### Example: Sign the entries in sorted key order
+
+**Incorrect**
+
+```go
+var payload bytes.Buffer
+for name, value := range claims {
+	payload.WriteString(name + "=" + value + ";")
+}
+signature := ed25519.Sign(key, payload.Bytes())
+```
+
+**Correct**
+
+```go
+var payload bytes.Buffer
+for _, name := range slices.Sorted(maps.Keys(claims)) {
+	payload.WriteString(name + "=" + claims[name] + ";")
+}
+signature := ed25519.Sign(key, payload.Bytes())
+```
+
+## map-order-output
+
+detects map ranges that write entries in iteration order to a builder, buffer or encoder
+
+Go randomizes map iteration order on every range. A loop that writes each entry to a
+strings.Builder, bytes.Buffer or encoder declared outside the loop therefore produces different
+bytes on every run for the same map: a cache key misses, a golden file or ETag changes, and a
+serialized payload differs between replicas. Collect and sort the keys first, for example with
+slices.Sorted(maps.Keys(m)), and range over them. The rule is opt-in because text built for people,
+such as a log line, may not care about order; map-order-hash reports a hash fed in map order, and a
+buffer built in map order that the function then digests or signs.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The sinks are *strings.Builder and *bytes.Buffer writes, fmt.Fprint, Fprintf and Fprintln,
+  io.WriteString and binary.Write to one of those, Encode, EncodeElement and EncodeToken on
+  encoding/json, encoding/gob and encoding/xml encoders, and Write on encoding/csv writers. Other
+  io.Writer values, such as files and HTTP responses, are not checked, and hashes are left to
+  map-order-hash.
+- The sink must be declared outside the range statement, and is not reported when the loop calls its
+  Reset method: a builder created or reset for each entry does not carry the order out of the loop.
+- Output whose consumer ignores order, such as a set compared after parsing, is still reported.
+- A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
+  maps.Values of one. A range over a type parameter whose type set holds only maps is not
+  recognized.
+- Only writes inside the range body itself count, not those in function literals or in functions the
+  body calls.
+- A loop over a map that holds at most one entry, or whose writes are guarded so that only one entry
+  is ever written, is deterministic but still reported.
+- No fix is offered, because the keys' sort order is a design decision.
+
+### Example: Range over sorted keys
+
+**Incorrect**
+
+```go
+for name, value := range headers {
+	fmt.Fprintf(&key, "%s=%s;", name, value)
+}
+```
+
+**Correct**
+
+```go
+for _, name := range slices.Sorted(maps.Keys(headers)) {
+	fmt.Fprintf(&key, "%s=%s;", name, headers[name])
+}
+```
+
 ## marshal-without-exported-fields
 
 detects json and xml encoding or decoding of structs that have only unexported fields and no custom marshaling
@@ -12401,6 +13011,94 @@ default:
 switch direction {
 case North, South:
 case East, West:
+}
+```
+
+## missing-root-cas
+
+detects main programs that make TLS client connections without embedding root certificates
+
+A TLS client verifies the server against the system's root certificates unless its tls.Config names
+other roots. Images built FROM scratch, and other minimal images without a CA certificates package,
+have none, so every HTTPS call fails with x509: certificate signed by unknown authority although the
+program works on a developer machine. Importing golang.org/x/crypto/x509roots/fallback embeds a root
+bundle that is used when the system has none. The rule builds the whole program, runs rapid type
+analysis from each main package's init and main functions, and reports a main package whose program
+reaches a net/http client request or a crypto/tls client dial, when the package does not import
+golang.org/x/crypto/x509roots/fallback directly or through its dependencies.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An image that ships root certificates, such as distroless/static, an Alpine or Debian image with
+  ca-certificates, or one that sets SSL_CERT_FILE or SSL_CERT_DIR, does not need the embedded
+  bundle; the rule cannot see the image, which is why it is opt-in.
+- A program that sets tls.Config.RootCAs for every connection, such as a client that only talks to
+  an internal service with a private CA, does not use the system roots and is still reported, as is
+  one that only verifies with InsecureSkipVerify.
+- A program makes TLS client connections when rapid type analysis from the main package's init and
+  main functions reaches net/http's (*Client).do, which http.Client requests go through, or a
+  net/http RoundTrip method called from outside net/http, such as by httputil.ReverseProxy or
+  through http.DefaultTransport.RoundTrip, even when its only calls use http URLs, because the URL
+  scheme is decided at run time; or when it reaches crypto/tls's Client, Dial, DialWithDialer,
+  QUICClient, (*Dialer).Dial or (*Dialer).DialContext from code outside crypto/tls and net/http.
+  net/http's HTTP/2 transport dials crypto/tls itself in any program that serves HTTP, so a server
+  alone is not reported. As in rapid type analysis generally, a function value that is created but
+  never called counts as reached when the program imports reflect.Value.Call, as any program using
+  fmt does.
+- The whole program, including the standard library, is loaded from source, and each main package
+  that imports crypto/tls directly or through its dependencies is converted to SSA on its own, which
+  costs seconds per program on a large application.
+- Packages with type errors anywhere in the program disable the rule for the load.
+
+### Example: Embed the fallback root bundle in the program
+
+**Incorrect**
+
+```go
+package main
+
+import "net/http"
+
+func main() {
+	response, err := http.Get("https://api.example.com/rates")
+	...
+}
+```
+
+**Correct**
+
+```go
+package main
+
+import (
+	"net/http"
+
+	_ "golang.org/x/crypto/x509roots/fallback"
+)
+
+func main() {
+	response, err := http.Get("https://api.example.com/rates")
+	...
 }
 ```
 
@@ -13444,10 +14142,15 @@ None.
 ### Known limitations
 
 - Transactions are pgx.Tx, *sql.Tx and *sqlx.Tx values; a *pgxpool.Tx is not tracked, since
-  pgxpool.Pool.Begin returns pgx.Tx. One is tracked when it comes from a call whose name starts with
-  Begin and that returns the transaction and an error, followed directly by a returning err != nil
-  guard, or when it is a named parameter of the function or function literal; pgx.BeginFunc
-  callbacks are covered through their transaction parameter.
+  pgxpool.Pool.Begin returns pgx.Tx. One is tracked when it comes from a call that
+  sql-transaction-not-completed also recognizes, followed directly by a returning err != nil guard:
+  a function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx,
+  error); database/sql DB.Begin, DB.BeginTx and Conn.BeginTx; or sqlx Beginx and BeginTxx on DB and
+  Conn. Wrappers returning (*sql.Tx, error) or (*sqlx.Tx, error) are not followed. Commit or
+  Rollback through an embedded field, such as tx.Tx.Commit() on an *sqlx.Tx, completes the
+  transaction; a helper that receives tx.Tx is not followed. The transaction lifecycle rules leave
+  sqlx transactions alone. A named transaction parameter of the function or function literal is
+  tracked too, which covers pgx.BeginFunc callbacks.
 - Network calls are net/http Get, Head, Post and PostForm; http.Client Do, Get, Head, Post and
   PostForm, matched on the method's declared receiver so an embedded *http.Client counts; any method
   named Do or RoundTrip with the signature func(*http.Request) (*http.Response, error), which covers
@@ -15527,6 +16230,90 @@ err := os.WriteFile(path, data, 0o644)
 err := os.WriteFile(path, data, 0o600)
 ```
 
+## persisted-iota-enum
+
+detects struct fields encoded under a json, db or similar tag whose integer enum type numbers its constants with iota
+
+A struct field with a json, xml, yaml, toml, db, bson or msgpack tag is written out as its number
+when its type is a defined integer type. When that type's constants are numbered with iota,
+inserting a constant anywhere but at the end, or reordering them, renumbers every later constant:
+rows, messages and cached payloads written before the change silently change meaning, and nothing
+fails to compile. Give each constant an explicit value, or make the type encode by name with
+MarshalText (or Value for database/sql) so stored values do not depend on declaration order.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only struct tags count as evidence that a value is stored or sent: values passed to database/sql,
+  encoders or caches directly, and untagged fields of encoded structs, are not seen.
+- The field's type counts after removing pointers, slices, arrays and map values. Map keys are not
+  followed, although encoding/json writes an integer map key as its number unless the key type has
+  MarshalText, so a map keyed by an iota enum is a missed case; types nested inside other named
+  types are not followed either.
+- The enum type must be declared in the field's own module, and its declaring package must be in the
+  load with its syntax; enums from other modules are not checked.
+- A type is an iota enum when at least two of its constants are declared in its own package and at
+  least one takes its value from an expression that uses iota, including implicit repetition of such
+  a specification.
+- A type with a method that changes how the tag's encoder writes it, such as MarshalJSON or
+  MarshalText for json, or Value for db, is not reported for that tag. The methods are matched by
+  name, on the type or its pointer.
+- A tag whose value for the key is exactly "-" excludes the field from that encoder and is not
+  reported; "-," names the field "-" and is reported. Test files are not checked.
+- No fix is offered: whether to freeze the current numbers or switch to names depends on what is
+  already stored.
+
+### Example: Freeze the stored numbers
+
+**Incorrect**
+
+```go
+type Status int
+
+const (
+	Pending Status = iota
+	Shipped
+)
+
+type Order struct {
+	Status Status `json:"status"`
+}
+```
+
+**Correct**
+
+```go
+type Status int
+
+const (
+	Pending Status = 0
+	Shipped Status = 1
+)
+
+type Order struct {
+	Status Status `json:"status"`
+}
+```
+
 ## pgtype-null-unchecked
 
 detects pgtype value reads without a Valid check
@@ -17565,6 +18352,79 @@ go audit.Record(r.Context(), event)
 ```go
 ctx := context.WithoutCancel(r.Context())
 go audit.Record(ctx, event)
+```
+
+## request-csv-formula-injection
+
+detects request input written as a CSV cell without neutralizing formulas
+
+A spreadsheet opening a CSV file treats a cell that starts with =, +, -, @, a tab, or a carriage
+return as a formula. A cell taken from user data, such as a shipment reference or a customer name,
+can therefore run a formula on the machine of whoever opens the export: DDE commands in older Excel,
+or HYPERLINK and WEBSERVICE calls that send other cells to another site. OWASP's CSV injection
+guidance is to prefix such cells with a single quote and to quote every cell, or to strip the
+leading character. This rule reports cells derived from a *http.Request parameter of the function,
+followed as in path-traversal-flow; csv-formula-injection reports every unneutralized cell for a
+codebase that opts in.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only cells derived from request input in the same function are reported; data read back from a
+  database or another service is not followed, which is the common export path and is covered by the
+  opt-in csv-formula-injection.
+- csv-formula-injection also reports these cells; enabling both reports such a cell twice.
+- Cells are the elements of a []string literal passed to (*csv.Writer).Write, directly or through a
+  local variable assigned once, and of [][]string literals passed to WriteAll. A record built with
+  append, or passed in from elsewhere, is not followed.
+- A cell counts as neutralized when it is a constant, a strconv result, strings.TrimLeft with a
+  cutset holding =, +, -, @, a tab and a carriage return, a concatenation or fmt.Sprintf whose
+  leading constant text is not empty and does not start with a formula character, or the result of a
+  function outside fmt, strings, path, path/filepath and net/url, which is taken to be a sanitizer.
+  A variable is followed through its assignments: it is neutralized when every assignment is, when
+  any assignment prefixes it with safe text as in v = "'" + v, conditional or not, when it starts as
+  safe constant text and only grows with +=, or when the function checks it with
+  strings.ContainsAny, IndexAny, ContainsRune or HasPrefix for a formula character, or with a
+  regexp's MatchString, in the condition of an if statement whose body ends in a return, a panic, a
+  continue, or a break that leaves a loop. A check whose result is stored in a variable first, or
+  whose if body goes on to write the cell, does not count. A check written directly on a request
+  read, as in strings.ContainsAny(r.FormValue("q"), "=+-@") before q := r.FormValue("q"), is not
+  credited, since it names no variable. A numeric value formatted with strconv can start with - but
+  is a number, not a formula.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Neutralize a leading formula character
+
+**Incorrect**
+
+```go
+_ = w.Write([]string{r.FormValue("reference")})
+```
+
+**Correct**
+
+```go
+_ = w.Write([]string{neutralizeCSV(r.FormValue("reference"))})
 ```
 
 ## request-template-conversion
@@ -19653,9 +20513,9 @@ None.
 ### Known limitations
 
 - The contract recognizes calls to a function or method whose name starts with begin, in any letter
-  case, and that returns (pgx.Tx, error), and database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx
-  calls, in assignments or one-spec initialized local var declarations followed immediately by an
-  err != nil guard whose body returns; declarations containing multiple specifications and parallel
+  case, and that returns (pgx.Tx, error), database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx calls,
+  in assignments or one-spec initialized local var declarations followed immediately by an err !=
+  nil guard whose body returns; declarations containing multiple specifications and parallel
   multi-expression declarations remain conservative.
 - A statically resolved helper in a selected local-source module that provably borrows the
   transaction leaves the obligation open; guaranteed Commit, Rollback, or transfer must cover every
@@ -19672,6 +20532,10 @@ None.
 - database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx,
   including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are
   not followed.
+- Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for
+  network-call-in-transaction, are left alone on purpose: they are completed and handed on through
+  the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does
+  not follow.
 - Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
   method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
   obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
@@ -19750,6 +20614,10 @@ None.
 
 ### Known limitations
 
+- Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for
+  network-call-in-transaction, are left alone on purpose: they are completed and handed on through
+  the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does
+  not follow.
 - The initial contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx
   assignments followed immediately by a returning acquisition-error guard.
 - A finding requires every reaching path to have completed the transaction; conditional completion,
@@ -19993,6 +20861,10 @@ None.
 
 ### Known limitations
 
+- Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for
+  network-call-in-transaction, are left alone on purpose: they are completed and handed on through
+  the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does
+  not follow.
 - The pool is matched by the identifier or field-selector path used to begin the transaction, such
   as pool or s.pool; a copy of the pool in another variable, a pool passed to a helper, and wrappers
   around the pool are not followed.
@@ -22323,6 +23195,96 @@ writer.Flush()
 return writer.Error()
 ```
 
+## unchecked-file-close
+
+detects a discarded Close error on a file opened for writing and written to
+
+A write to an *os.File can be reported as failed only by Close, for example when a network file
+system or a full disk refuses data the kernel accepted earlier. defer f.Close(), f.Close() as a
+statement or _ = f.Close() on a file opened for writing throws that error away, so the function
+reports success for data that was lost. unchecked-writer-error covers buffered and encoding writers
+but not *os.File. The rule reports the first such discarded Close of a local *os.File opened by
+os.Create, os.CreateTemp or os.OpenFile with a constant flag that opens it for writing, when the
+function also writes to the file, by a Write, WriteString, WriteAt or ReadFrom call or by passing it
+as an io.Writer-like argument, and never uses the result of a Close or Sync call on it.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a local variable assigned directly from os.Create, os.CreateTemp or os.OpenFile is followed,
+  within one top-level function including its function literals; a file returned, stored, assigned
+  to another variable, reassigned after it was opened or whose address is taken is not reported; a
+  variable declared first and opened by f, err = os.Create(path) is followed, because another owner
+  may close it or the variable names more than one file.
+- os.OpenFile counts only with a constant flag that includes os.O_WRONLY, os.O_RDWR, os.O_APPEND or
+  os.O_CREATE, using the values of the analyzed platform's os package; opening for writing alone is
+  not a write.
+- A checked Close or Sync anywhere in the function accepts every discarded Close of that file, such
+  as a deferred Close kept as a safety net beside an explicit checked Close, without checking that
+  the checked call runs on every successful return path.
+- Passing the file to a parameter of an interface type with the io.Writer Write method counts as
+  writing to it; passing it to an *os.File or any other parameter, to a conversion or a builtin, or
+  to a call whose result is returned or stored outside a local variable lets it escape, because the
+  callee may read, lock, keep or close it. So does a local that receives the result of a call the
+  file is passed to, such as sink := newSink(file), when that local is later returned, stored or
+  copied.
+- A discarded Close in the body of if err != nil or the else of if err == nil, for any error-typed
+  expression, is on a failing path and is not reported, nor is one in the body or else block of
+  another if statement, or in a case, when a later statement there returns a non-nil last result
+  from a function whose last result is an error, or calls panic, os.Exit or a log Fatal or Panic
+  function; a file opened at a constant path under /dev/, such as /dev/stderr, which buffers nothing
+  for Close to lose, is not followed.
+- Test files are not checked, because tests write scratch files whose loss the test itself reveals.
+- No fix is offered, because returning the Close error from a deferred call needs a named result or
+  a different structure.
+
+### Example: Return the Close error of a written file
+
+**Incorrect**
+
+```go
+file, err := os.Create(path)
+if err != nil {
+	return err
+}
+defer file.Close()
+_, err = file.Write(data)
+return err
+```
+
+**Correct**
+
+```go
+file, err := os.Create(path)
+if err != nil {
+	return err
+}
+if _, err := file.Write(data); err != nil {
+	file.Close()
+	return err
+}
+return file.Close()
+```
+
 ## unchecked-index-bound
 
 detects a strings or bytes search result used as a slice bound, directly, plus a constant, or through a variable, without a check for -1
@@ -22879,6 +23841,78 @@ pattern := regexp.MustCompile(config.Pattern)
 ```go
 // Panic: Config.Validate already compiled this pattern.
 pattern := regexp.MustCompile(config.Pattern)
+```
+
+## unescaped-like-pattern
+
+detects request input placed into a LIKE pattern without escaping its wildcards
+
+In a SQL LIKE or ILIKE pattern, % matches any text and _ any one character. A search that wraps
+request input in wildcards, as in '%' || $1 || '%' or a parameter built as "%" + q + "%", lets the
+client send % or _ of its own: a single % matches every row, which can expose data the search was
+meant to narrow and makes the query scan the whole table. Escape \, % and _ in the input before
+adding the wildcards, for example with strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`), or
+match with = when wildcards are not needed.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The query is a constant SQL argument of a call that querySources recognizes. Each LIKE or ILIKE
+  pattern is read with sqlscan: its parameters ($n, or ? when the query has no $n, also inside
+  operator tokens such as =? and ||?||) and constant strings, joined with ||, through lower, upper,
+  trim, btrim, ltrim, rtrim, concat and unaccent, and casts. The arguments of any other SQL
+  function, such as replace, regexp_replace, translate or coalesce, are skipped, since it can escape
+  or replace the value. A parameter is reported when its argument derives from a *http.Request
+  parameter of the function, followed as in path-traversal-flow, and wildcards are added around it:
+  a % in a constant string of the SQL pattern, or a constant containing % in the Go expression of
+  the argument.
+- A value passed through strings.ReplaceAll or strings.Replace that replaces %, _ or \, a
+  strings.Replacer, a function or method whose name contains escape, other than the html and net/url
+  escapers such as url.QueryEscape, or any function outside fmt, strings, path, path/filepath and
+  net/url counts as escaped, and so does a value the function checks with strings.ContainsAny,
+  IndexAny or ContainsRune for % or _, or with a regexp's MatchString, in the condition of an if
+  statement whose body ends in a return, a panic, a continue, or a break that leaves a loop. A check
+  whose result is stored in a variable first, or whose if body goes on to the query, does not count.
+  A check written directly on a request read, as in strings.ContainsAny(r.FormValue("q"), "%_")
+  before q := r.FormValue("q"), is not credited, since it names no variable. Each argument is
+  reported once per call. A pattern taken from the request as a whole, without added wildcards, is
+  not reported, since the caller may mean to accept wildcards.
+- Arguments spread with args... and queries built at run time are not followed.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Escape the wildcards before adding your own
+
+**Incorrect**
+
+```go
+rows, err := conn.Query(ctx, "SELECT id FROM users WHERE name ILIKE $1", "%"+r.FormValue("q")+"%")
+```
+
+**Correct**
+
+```go
+q := likeEscaper.Replace(r.FormValue("q"))
+rows, err := conn.Query(ctx, "SELECT id FROM users WHERE name ILIKE $1", "%"+q+"%")
 ```
 
 ## unescaped-url-segment
@@ -24650,6 +25684,89 @@ rows, err := pool.Query(ctx, "SELECT id, row_number() OVER (PARTITION BY custome
 
 ```go
 rows, err := pool.Query(ctx, "SELECT id, row_number() OVER (PARTITION BY customer_id ORDER BY created_at, id) FROM orders")
+```
+
+## wire-contract-out-of-date
+
+detects encoded struct fields and types that the committed wire contract does not record
+
+A wire contract only protects the shape it records. This rule reports an encoded field of a recorded
+type that the contract does not list, a type marked //glippy:wire or matched by the packages option
+that it does not list, and a recorded type that is no longer marked or matched, so every change to
+an encoded shape shows up as a reviewed change to the contract file. Run glippy wire to regenerate
+it. Additions do not break clients, so the rule is in the opt-in restriction preset;
+changed-wire-tag and changed-wire-type report breaking differences.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `packages` (`strings`; optional, default `[]`): exact import paths or trailing /... trees whose
+  exported, non-generic struct types with at least one json, xml, yaml, toml, db, bson or msgpack
+  tag belong in the wire contract, in addition to types marked //glippy:wire; glippy wire reads the
+  same option
+
+### Known limitations
+
+- The rules do nothing until a contract file selected in analysis.contract-files records wire types,
+  and wire-contract-out-of-date also reports types marked //glippy:wire or matched by its packages
+  option.
+- Under json the recorded fields follow encoding/json: exported fields under their tag name, or
+  their Go name when the tag gives none or an invalid one, fields promoted from untagged embedded
+  structs by their path such as Base.ID, an embedded struct with a tag name as a named field even
+  when its type is unexported, and the shallowest or only tagged field of a name. Under xml, yaml,
+  toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
+  and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
+  Custom marshalers, and xml's attribute and nesting rules, are not modeled.
+- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
+  instantiations keep the encoded shape.
+- A type with another declaration in a file the build selection excludes is defined per target, so
+  its fields are not compared; the persistent result cache keys those excluded files by path, so
+  editing one alone does not invalidate a cached result.
+- A field's type is compared by name with package paths, after resolving an alias at the top level
+  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
+  is compared by name only, so a change inside that type, or moving it to another package, is not
+  seen or is reported as a type change.
+- A contract type is compared only when its package is loaded and type-checks; a type the contract
+  lists in a package outside the load is not checked, and a type declared only in a file the build
+  selection excludes is not reported as removed. glippy wire records the union of every analysis
+  target. Types in generated files are compared, but findings are reported only in the files the
+  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
+  is reported at the type's name.
+- Generic types and types declared inside functions are not recorded.
+- No fix is offered: whether to restore the old shape or accept the change by regenerating the
+  contract with glippy wire is a decision.
+
+### Example: Regenerate the contract after adding a field
+
+**Incorrect**
+
+```go
+//glippy:wire
+type Order struct {
+	ID   string `json:"id"`
+	Note string `json:"note"` // not in the contract yet
+}
+```
+
+**Correct**
+
+```go
+glippy wire > wire.toml
 ```
 
 ## world-writable-chmod

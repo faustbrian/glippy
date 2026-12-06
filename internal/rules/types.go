@@ -2,6 +2,7 @@
 package rules
 
 import (
+	"maps"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/source"
 	"golang.org/x/mod/module"
 	"golang.org/x/tools/go/cfg"
@@ -184,6 +186,9 @@ type Metadata struct {
 	// RequiresPurityFacts derives purity for the linted packages as well as
 	// their selected-module dependencies. It requires RequiresEffectFacts.
 	RequiresPurityFacts bool
+	// RequiresPackageBuild gives package rules the package's build facts,
+	// which the analysis computes only for rules that ask for them.
+	RequiresPackageBuild bool
 	RunOnGenerated bool
 	RunDespiteTypeErrors bool
 	Categories []Category
@@ -361,6 +366,9 @@ type PackageContext struct {
 	options OptionSet
 	tests PackageTests
 	contextID *packageContextID
+	wireTypes []contracts.WireType
+	constrainedTypes map[string]bool
+	build PackageBuild
 }
 
 // packageProgram is the whole-load view shared by every package callback of
@@ -730,6 +738,43 @@ func (c *PackageContext) WithProgram(
 	copied := *c
 	copied.program = &packageProgram{packages: slices.Clone(packages), values: values}
 	return &copied
+}
+
+// WithWireTypes returns a copy of the context that carries the configured
+// wire-contract types.
+func (c *PackageContext) WithWireTypes(wireTypes []contracts.WireType) *PackageContext {
+	if c == nil {
+		return nil
+	}
+	copied := *c
+	copied.wireTypes = slices.Clone(wireTypes)
+	return &copied
+}
+
+// WithConstrainedTypeNames returns a copy of the context that records the
+// package-level type names declared only in files the build selection
+// excludes.
+func (c *PackageContext) WithConstrainedTypeNames(names map[string]bool) *PackageContext {
+	if c == nil {
+		return nil
+	}
+	copied := *c
+	copied.constrainedTypes = maps.Clone(names)
+	return &copied
+}
+
+// ConstrainedTypeName reports whether a package-level type of that name is
+// declared in a file the build selection excludes.
+func (c *PackageContext) ConstrainedTypeName(name string) bool {
+	return c != nil && c.constrainedTypes[name]
+}
+
+// WireTypes returns the configured wire-contract types in symbol order.
+func (c *PackageContext) WireTypes() []contracts.WireType {
+	if c == nil {
+		return nil
+	}
+	return slices.Clone(c.wireTypes)
 }
 
 // ProgramPackages returns read-only, non-target views of every package in the

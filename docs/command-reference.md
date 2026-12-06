@@ -34,6 +34,7 @@ separately.
 | `glippy rules [filters]` | Discover compiled rule metadata | No |
 | `glippy explain <rule>` | Print canonical rule documentation | No |
 | `glippy explain <rule> --json` | Print versioned canonical rule metadata | No |
+| `glippy wire [--config=<path>] [directory]` | Print the wire contract of the struct types under a directory | No |
 | `glippy version` | Print the resolved Glippy version | No |
 | `glippy completion <shell>` | Generate Bash, Zsh, or Fish completion | No |
 | `glippy help [command]` | Print the top-level summary or exact command usage | No |
@@ -406,6 +407,35 @@ before or after the ID. Its text and schema-version-1 JSON derive from the same
 immutable metadata used for rule registration and scheduling. Neither command
 performs project discovery or configuration loading. The
 [published rule catalog](lint-rules.md) is generated from the same metadata.
+
+## Wire Contract
+
+```sh
+glippy wire > wire.toml
+glippy wire --config=.glippy.toml ./services/orders > services/orders/wire.toml
+```
+
+`wire` loads the packages under one directory, `.` by default, with the
+discovered or explicit configuration and prints a deterministic project
+contract file that records the encoded shape of every exported, non-generic
+struct type marked `//glippy:wire`, or declared in a package that the
+`wire-contract-out-of-date` rule's `packages` option matches and carrying at
+least one wire tag on its own fields. Under `json` it records the fields
+`encoding/json` writes, including untagged exported fields under their Go
+name and fields promoted from untagged embedded structs by their path, such as
+`Base.ID`; under `xml`, `yaml`, `toml`, `db`, `bson` and `msgpack` it records
+the struct's own exported fields tagged for the key, and the fields of a
+field tagged `,inline` by path. Each entry gives the encoded name, the tag
+options that change the encoding, sorted, and the field's type. Packages load
+once for every `analysis.targets` entry when a target matrix is configured,
+and for the resolved base `analysis` selection otherwise; the contract is the
+union, and a type several targets compile is recorded as the first target in
+identity order sees it. Test
+files are not read; generated files are. The command writes standard output
+only; select the saved file in `analysis.contract-files` so that
+`changed-wire-tag`, `changed-wire-type` and `wire-contract-out-of-date`
+compare the code with it, and regenerate it to accept a deliberate change. A
+package with type errors fails the command.
 
 ## Version
 

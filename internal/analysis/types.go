@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"go/ast"
+	"go/parser"
+	"go/token"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 	"golang.org/x/tools/go/packages"
@@ -101,6 +104,8 @@ func runTypes(
 		loaded.Sources,
 		packageRules,
 		loaded.Tests,
+		loaded.wireTypes,
+		loaded.builds,
 	)
 	if err != nil {
 		return nil, nil, err
@@ -317,6 +322,40 @@ func prepareTypesRules(
 	return dispatch, packageRules, nil
 }
 
+// constrainedTypeNames returns the package-level type names declared in
+// files that the build selection excludes, so a rule can tell a type that
+// is gone from one that only another target compiles. An unreadable or
+// unparsable file declares nothing.
+func constrainedTypeNames(packageName string, paths []string) map[string]bool {
+	names := make(map[string]bool)
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(
+			token.NewFileSet(),
+			path,
+			nil,
+			parser.SkipObjectResolution,
+		)
+		// A generator excluded with //go:build ignore is usually another
+		// package, such as main, and declares nothing of this one.
+		if err != nil || file.Name.Name != packageName {
+			continue
+		}
+		for _, declaration := range file.Decls {
+			general, ok := declaration.(*ast.GenDecl)
+			if !ok || general.Tok != token.TYPE {
+				continue
+			}
+			for _, spec := range general.Specs {
+				names[spec.(*ast.TypeSpec).Name.Name] = true
+			}
+		}
+	}
+	return names
+}
+
 func implementsNonTypesExecution(rule rules.Rule) bool {
 	_, syntax := rule.(rules.SyntaxRule)
 	_, syntaxFile := rule.(rules.SyntaxFileRule)
@@ -332,7 +371,12 @@ func runNativePackageRules(
 	sources PackageSourceSet,
 	activeRules []activePackageRule,
 	testsLoaded bool,
+	wireTypes []contracts.WireType,
+	builds *packageBuildMemo,
 ) ([]rules.Diagnostic, []packageAbstention, error) {
+	if builds == nil {
+		builds = newPackageBuildMemo()
+	}
 	testFiles := loadedTestFilesByDirectory(packages_)
 	owners := make(map[string]string, len(ownedFiles))
 	for _, owned := range ownedFiles {
@@ -349,6 +393,7 @@ func runNativePackageRules(
 		}
 	}
 	testVariantViews := make(map[*packages.Package]rules.PackageDependency)
+	constrainedTypes := make(map[*packages.Package]map[string]bool)
 	for _, active := range activeRules {
 		var programValues *rules.ProgramValues
 		if active.metadata.RequiresDependencySyntax {
@@ -429,6 +474,31 @@ func runNativePackageRules(
 			)
 			if programValues != nil {
 				ruleContext = ruleContext.WithProgram(programViews, programValues)
+			}
+			ruleContext = ruleContext.WithWireTypes(wireTypes)
+			if len(wireTypes) > 0 {
+				names, found := constrainedTypes[pkg]
+				if !found {
+					names = constrainedTypeNames(pkg.Name, pkg.IgnoredFiles)
+					constrainedTypes[pkg] = names
+				}
+				ruleContext = ruleContext.WithConstrainedTypeNames(names)
+			}
+			if active.metadata.RequiresPackageBuild {
+				build, err := builds.get(pkg)
+				if err != nil {
+					// The package's files cannot be read the way the go
+					// command reads them, so the rule cannot judge it.
+					abstentions = append(
+						abstentions,
+						packageAbstention{
+							PackageID: pkg.ID,
+							RuleID: active.metadata.ID,
+						},
+					)
+					continue
+				}
+				ruleContext = ruleContext.WithBuild(build)
 			}
 			if variant := testVariants[pkg.PkgPath];
 				pkg.ForTest == "" && variant != nil {

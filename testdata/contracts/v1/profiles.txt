@@ -12,6 +12,7 @@ path overrides: configured=0 matched=none path=.
 rule append-no-values: warn (profile default)
 rule atomic-update-assignment: warn (profile default)
 rule bad-bit-mask: warn (profile default)
+rule changed-wire-tag: warn (profile default)
 rule channel-used-after-close: warn (profile default)
 rule context-cancel-leak: warn (profile default)
 rule contradictory-condition: warn (profile default)
@@ -81,14 +82,14 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/70
-type errors: enabled rules eligible=5/70
+generated files: readable; writes refused; enabled rules eligible=0/71
+type errors: enabled rules eligible=5/71
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
 analysis: goos=linux goarch=amd64 cgo=false build-tags=none
 analysis targets: 0
-semantic contracts: 0 files; 0 functions
+semantic contracts: 0 files; 0 functions; 0 wire types
 baseline: unset
 suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
 cache: enabled=false max-entries=4096 max-bytes=536870912
@@ -107,6 +108,7 @@ rule almost-swapped: warn (profile recommended)
 rule append-no-values: warn (profile recommended)
 rule atomic-update-assignment: warn (profile recommended)
 rule bad-bit-mask: warn (profile recommended)
+rule changed-wire-tag: warn (profile recommended)
 rule channel-used-after-close: warn (profile recommended)
 rule context-cancel-leak: warn (profile recommended)
 rule contradictory-condition: warn (profile recommended)
@@ -194,14 +196,14 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/89
-type errors: enabled rules eligible=5/89
+generated files: readable; writes refused; enabled rules eligible=0/90
+type errors: enabled rules eligible=5/90
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
 analysis: goos=linux goarch=amd64 cgo=false build-tags=none
 analysis targets: 0
-semantic contracts: 0 files; 0 functions
+semantic contracts: 0 files; 0 functions; 0 wire types
 baseline: unset
 suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
 cache: enabled=false max-entries=4096 max-bytes=536870912
@@ -227,6 +229,8 @@ rule benchmark-n-assignment: warn (profile strict)
 rule busy-select-loop: warn (profile strict)
 rule byte-rune-index-mix: warn (profile strict)
 rule case-folded-literal-mismatch: warn (profile strict)
+rule changed-wire-tag: warn (profile strict)
+rule changed-wire-type: warn (profile strict)
 rule channel-used-after-close: warn (profile strict)
 rule compare-for-equal: warn (profile strict)
 rule constant-negative-zero: warn (profile strict)
@@ -345,6 +349,7 @@ rule manual-hypot: warn (profile strict)
 rule manual-slide-loop: warn (profile strict)
 rule manual-trim: warn (profile strict)
 rule map-key-conversion-not-inlined: warn (profile strict)
+rule map-order-hash: warn (profile strict)
 rule marshal-without-exported-fields: warn (profile strict)
 rule math-rand-token: warn (profile strict)
 rule mismatched-bit-width: warn (profile strict)
@@ -400,6 +405,7 @@ rule redundant-range-guard: warn (profile strict)
 rule redundant-type-assertion: warn (profile strict)
 rule regexp-compile-in-loop: warn (profile strict)
 rule request-context-in-goroutine: warn (profile strict)
+rule request-csv-formula-injection: warn (profile strict)
 rule request-template-conversion: warn (profile strict)
 rule resource-not-closed: warn (profile strict)
 rule retried-request-body-reused: warn (profile strict)
@@ -456,9 +462,11 @@ rule uncancellable-loop: warn (profile strict)
   option include-tests=false
 rule uncatchable-signal: warn (profile strict)
 rule unchecked-csv-writer-error: warn (profile strict)
+rule unchecked-file-close: warn (profile strict)
 rule unchecked-rows-error: warn (profile strict)
 rule unchecked-scanner-error: warn (profile strict)
 rule unchecked-writer-error: warn (profile strict)
+rule unescaped-like-pattern: warn (profile strict)
 rule unix-time-unit-mismatch: warn (profile strict)
 rule unlock-without-lock: warn (profile strict)
 rule unordered-paging: warn (profile strict)
@@ -480,14 +488,14 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/250
-type errors: enabled rules eligible=5/250
+generated files: readable; writes refused; enabled rules eligible=5/256
+type errors: enabled rules eligible=5/256
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
 analysis: goos=linux goarch=amd64 cgo=false build-tags=none
 analysis targets: 0
-semantic contracts: 0 files; 0 functions
+semantic contracts: 0 files; 0 functions; 0 wire types
 baseline: unset
 suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
 cache: enabled=false max-entries=4096 max-bytes=536870912
@@ -514,6 +522,8 @@ rule buffer-string-conversion: warn (profile pedantic)
 rule busy-select-loop: warn (profile pedantic)
 rule byte-rune-index-mix: warn (profile pedantic)
 rule case-folded-literal-mismatch: warn (profile pedantic)
+rule changed-wire-tag: warn (profile pedantic)
+rule changed-wire-type: warn (profile pedantic)
 rule channel-used-after-close: warn (profile pedantic)
 rule commented-out-code: warn (profile pedantic)
 rule compare-for-equal: warn (profile pedantic)
@@ -642,6 +652,7 @@ rule manual-min-max: warn (profile pedantic)
 rule manual-slide-loop: warn (profile pedantic)
 rule manual-trim: warn (profile pedantic)
 rule map-key-conversion-not-inlined: warn (profile pedantic)
+rule map-order-hash: warn (profile pedantic)
 rule marshal-without-exported-fields: warn (profile pedantic)
 rule math-rand-token: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
@@ -704,6 +715,7 @@ rule redundant-type-assertion: warn (profile pedantic)
 rule redundant-type-declaration: warn (profile pedantic)
 rule regexp-compile-in-loop: warn (profile pedantic)
 rule request-context-in-goroutine: warn (profile pedantic)
+rule request-csv-formula-injection: warn (profile pedantic)
 rule request-template-conversion: warn (profile pedantic)
 rule resource-not-closed: warn (profile pedantic)
 rule retried-request-body-reused: warn (profile pedantic)
@@ -767,9 +779,11 @@ rule uncancellable-loop: warn (profile pedantic)
   option include-tests=false
 rule uncatchable-signal: warn (profile pedantic)
 rule unchecked-csv-writer-error: warn (profile pedantic)
+rule unchecked-file-close: warn (profile pedantic)
 rule unchecked-rows-error: warn (profile pedantic)
 rule unchecked-scanner-error: warn (profile pedantic)
 rule unchecked-writer-error: warn (profile pedantic)
+rule unescaped-like-pattern: warn (profile pedantic)
 rule unix-time-unit-mismatch: warn (profile pedantic)
 rule unlock-without-lock: warn (profile pedantic)
 rule unnecessary-conversion: warn (profile pedantic)
@@ -794,14 +808,14 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/278
-type errors: enabled rules eligible=5/278
+generated files: readable; writes refused; enabled rules eligible=5/284
+type errors: enabled rules eligible=5/284
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
 analysis: goos=linux goarch=amd64 cgo=false build-tags=none
 analysis targets: 0
-semantic contracts: 0 files; 0 functions
+semantic contracts: 0 files; 0 functions; 0 wire types
 baseline: unset
 suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
 cache: enabled=false max-entries=4096 max-bytes=536870912
