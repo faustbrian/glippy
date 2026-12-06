@@ -326,24 +326,36 @@ func copyValuePath(info *types.Info, expression ast.Expr) (*ast.Ident, []string)
 // each embedded field it is promoted through, then the selected field or
 // method.
 func selectionFieldPath(selection *types.Selection) []string {
-	index := selection.Index()
+	return promotedPath(selection.Recv(), selection.Index(), selection.Obj().Name())
+}
+
+// promotedPath follows index from receiver through embedded fields and ends
+// with name. When a step's type is not a struct, which valid Go does not
+// produce, only name is returned.
+func promotedPath(receiver types.Type, index []int, name string) []string {
 	path := make([]string, 0, len(index))
-	current := selection.Recv()
+	current := receiver
 	for _, position := range index[:len(index) - 1] {
-		field := structOf(current).Field(position)
+		structure := structOf(current)
+		if structure == nil {
+			return []string{name}
+		}
+		field := structure.Field(position)
 		path = append(path, field.Name())
 		current = field.Type()
 	}
-	return append(path, selection.Obj().Name())
+	return append(path, name)
 }
 
 // structOf returns the struct a receiver or embedded field type denotes,
-// through one pointer.
+// through one pointer, which may itself be a defined pointer type, or nil.
 func structOf(value types.Type) *types.Struct {
-	if pointer, ok := types.Unalias(value).(*types.Pointer); ok {
-		value = pointer.Elem()
+	value = value.Underlying()
+	if pointer, ok := value.(*types.Pointer); ok {
+		value = pointer.Elem().Underlying()
 	}
-	return value.Underlying().(*types.Struct)
+	structure, _ := value.(*types.Struct)
+	return structure
 }
 
 // overlappingPaths reports whether a read of path read can observe a write

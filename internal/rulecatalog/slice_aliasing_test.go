@@ -518,6 +518,10 @@ type layered struct {
 
 func (l *layered) bump() { l.Count++ }
 
+type handle *layered
+
+func handleCount(h handle) int { return h.Count }
+
 func loopPromoted(entries map[string]layered, ids []string) {
 	tally := entries["first"]
 	for range ids {
