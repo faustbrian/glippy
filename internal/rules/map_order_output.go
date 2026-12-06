@@ -6,19 +6,34 @@ import (
 	"go/types"
 )
 
-type mapOrderOutputRule struct{}
+// mapOrderOutputRule reports map ranges that write each entry to a sink
+// declared outside the loop. The hash form reports only hashes, whose
+// output a map's iteration order always changes; the output form reports
+// builders, buffers and encoders, whose output may be meant for people.
+type mapOrderOutputRule struct {
+	hashes bool
+}
 
 // NewMapOrderOutputRule constructs the rule for map ranges that write each
-// entry to a builder, buffer, hash or encoder declared outside the loop.
+// entry to a builder, buffer or encoder declared outside the loop.
 func NewMapOrderOutputRule() Rule {
 	return mapOrderOutputRule{}
 }
 
-func (mapOrderOutputRule) Metadata() Metadata {
+// NewMapOrderHashRule constructs the rule for map ranges that write each
+// entry to a hash declared outside the loop.
+func NewMapOrderHashRule() Rule {
+	return mapOrderOutputRule{hashes: true}
+}
+
+func (rule mapOrderOutputRule) Metadata() Metadata {
+	if rule.hashes {
+		return mapOrderHashMetadata()
+	}
 	return Metadata{
 		ID: "map-order-output",
-		Summary: "detects map ranges that write entries in iteration order to a builder, buffer, hash or encoder",
-		Documentation: "Go randomizes map iteration order on every range. A loop that writes each entry to a strings.Builder, bytes.Buffer, hash or encoder declared outside the loop therefore produces different bytes on every run for the same map: a cache key misses, a signature or checksum does not match, a golden file or ETag changes, and a serialized payload differs between replicas. Collect and sort the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them.",
+		Summary: "detects map ranges that write entries in iteration order to a builder, buffer or encoder",
+		Documentation: "Go randomizes map iteration order on every range. A loop that writes each entry to a strings.Builder, bytes.Buffer or encoder declared outside the loop therefore produces different bytes on every run for the same map: a cache key misses, a golden file or ETag changes, and a serialized payload differs between replicas. Collect and sort the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. The rule is opt-in because text built for people, such as a log line, may not care about order; map-order-hash reports the same loop feeding a hash.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -27,7 +42,7 @@ func (mapOrderOutputRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"Only writes inside the range body itself count, not those in function literals or in functions the body calls.",
-			"The sinks are *strings.Builder and *bytes.Buffer writes, Write and WriteString on a value with Sum, Reset and BlockSize methods such as a hash.Hash, fmt.Fprint, Fprintf and Fprintln to one of those, and Encode on encoding/json, encoding/gob and encoding/xml encoders and Write on encoding/csv writers. Other io.Writer values, such as files and HTTP responses, are not checked.",
+			"The sinks are *strings.Builder and *bytes.Buffer writes, fmt.Fprint, Fprintf and Fprintln to one of those, Encode, EncodeElement and EncodeToken on encoding/json, encoding/gob and encoding/xml encoders, and Write on encoding/csv writers. Other io.Writer values, such as files and HTTP responses, are not checked, and hashes are left to map-order-hash.",
 			"The sink must be declared outside the range statement; a builder created for each entry does not carry the order out of the loop.",
 			"A loop over a map that holds at most one entry, or whose writes are guarded so that only one entry is ever written, is deterministic but still reported.",
 			"Output whose consumer ignores order, such as a set compared after parsing, is still reported.",
@@ -43,19 +58,16 @@ func (mapOrderOutputRule) Metadata() Metadata {
 	}
 }
 
-func (mapOrderOutputRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+func (rule mapOrderOutputRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	statement, ok := node.(*ast.RangeStmt)
 	if !ok || ctx == nil || ctx.Info() == nil {
 		return nil, fmt.Errorf(
-			"map-order-output requires a range statement and type information",
+			"%s requires a range statement and type information",
+			rule.Metadata().ID,
 		)
 	}
 	info := ctx.Info()
-	type_ := info.TypeOf(statement.X)
-	if type_ == nil {
-		return nil, nil
-	}
-	if _, isMap := type_.Underlying().(*types.Map); !isMap {
+	if _, isMap := info.TypeOf(statement.X).Underlying().(*types.Map); !isMap {
 		return nil, nil
 	}
 	var sink *ast.CallExpr
@@ -70,7 +82,8 @@ func (mapOrderOutputRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding,
 			case *ast.FuncLit:
 				return false
 			case *ast.CallExpr:
-				if described := orderSink(info, statement, child); described != "" {
+				described := orderSink(info, statement, child)
+				if described != "" && (described == hashSink) == rule.hashes {
 					sink, kind = child, described
 					return false
 				}
@@ -109,9 +122,7 @@ func orderSink(info *types.Info, statement *ast.RangeStmt, call *ast.CallExpr) s
 		(function.Name() == "Fprint" ||
 			function.Name() == "Fprintf" ||
 			function.Name() == "Fprintln") {
-		if len(call.Args) == 0 {
-			return ""
-		}
+		// fmt's Fprint functions always take the writer first.
 		return writerSink(info, statement, call.Args[0], true)
 	}
 	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
@@ -169,7 +180,7 @@ func writerSink(
 		return "a bytes.Buffer"
 	}
 	if hashes && isHashLike(type_) {
-		return "a hash"
+		return hashSink
 	}
 	return ""
 }
@@ -222,9 +233,6 @@ func declaredOutside(info *types.Info, statement *ast.RangeStmt, expression ast.
 			expression = current.X
 		case *ast.Ident:
 			object := info.Uses[current]
-			if object == nil {
-				return false
-			}
 			return object.Pos() < statement.Pos() || object.Pos() > statement.End()
 		default:
 			return false
@@ -235,4 +243,34 @@ func declaredOutside(info *types.Info, statement *ast.RangeStmt, expression ast.
 func identOf(expression ast.Expr) *ast.Ident {
 	identifier, _ := ast.Unparen(expression).(*ast.Ident)
 	return identifier
+}
+
+// hashSink describes a hash written in a map's iteration order.
+const hashSink = "a hash"
+
+func mapOrderHashMetadata() Metadata {
+	return Metadata{
+		ID: "map-order-hash",
+		Summary: "detects map ranges that write entries to a hash in iteration order",
+		Documentation: "Go randomizes map iteration order on every range, and a hash depends on the order of everything written to it. A loop that writes each entry of a map to a hash declared outside the loop, such as a sha256 digest or an FNV hash, therefore produces a different digest on every run for the same map: a checksum or signature never matches, a content address changes, and a cache keyed by it misses. Collect and sort the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. map-order-output reports the same loop writing to builders, buffers and encoders.",
+		DefaultSeverity: SeverityWarn,
+		Presets: []Preset{PresetSuspicious},
+		MinimumGoVersion: "1.25",
+		Requirement: RequireTypes,
+		NodeInterests: []NodeKind{NodeRangeStmt},
+		Categories: []Category{CategoryCorrectness, CategorySuspicious},
+		KnownLimitations: []string{
+			"Only writes inside the range body itself count, not those in function literals or in functions the body calls.",
+			"A hash is a value with Sum, Reset and BlockSize methods, such as a hash.Hash; the writes are its Write and WriteString methods and fmt.Fprint, Fprintf and Fprintln to it. It must be declared outside the range statement.",
+			"A loop over a map that holds at most one entry, or whose writes are guarded so that only one entry is ever written, is deterministic but still reported.",
+			"No fix is offered, because the keys' sort order is a design decision.",
+		},
+		Examples: []Example{
+			{
+				Title: "Hash the entries in sorted key order",
+				Incorrect: "for name, value := range labels {\n\tdigest.Write([]byte(name + \"=\" + value))\n}",
+				Correct: "for _, name := range slices.Sorted(maps.Keys(labels)) {\n\tdigest.Write([]byte(name + \"=\" + labels[name]))\n}",
+			},
+		},
+	}
 }

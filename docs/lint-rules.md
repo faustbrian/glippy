@@ -172,6 +172,8 @@ the documented compatibility policy.
 - [manual-slide-loop](#manual-slide-loop)
 - [manual-trim](#manual-trim)
 - [map-key-conversion-not-inlined](#map-key-conversion-not-inlined)
+- [map-order-hash](#map-order-hash)
+- [map-order-output](#map-order-output)
 - [marshal-without-exported-fields](#marshal-without-exported-fields)
 - [messaging/outbox-only](#messagingoutbox-only)
 - [mismatched-bit-width](#mismatched-bit-width)
@@ -208,6 +210,7 @@ the documented compatibility policy.
 - [parse-without-location](#parse-without-location)
 - [partially-typed-const-group](#partially-typed-const-group)
 - [permissive-file-mode](#permissive-file-mode)
+- [persisted-iota-enum](#persisted-iota-enum)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
 - [pooled-value-escape](#pooled-value-escape)
@@ -9789,6 +9792,130 @@ count := counts[key]
 count := counts[string(name)]
 ```
 
+## map-order-hash
+
+detects map ranges that write entries to a hash in iteration order
+
+Go randomizes map iteration order on every range, and a hash depends on the order of everything
+written to it. A loop that writes each entry of a map to a hash declared outside the loop, such as a
+sha256 digest or an FNV hash, therefore produces a different digest on every run for the same map: a
+checksum or signature never matches, a content address changes, and a cache keyed by it misses.
+Collect and sort the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them.
+map-order-output reports the same loop writing to builders, buffers and encoders.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only writes inside the range body itself count, not those in function literals or in functions the
+  body calls.
+- A hash is a value with Sum, Reset and BlockSize methods, such as a hash.Hash; the writes are its
+  Write and WriteString methods and fmt.Fprint, Fprintf and Fprintln to it. It must be declared
+  outside the range statement.
+- A loop over a map that holds at most one entry, or whose writes are guarded so that only one entry
+  is ever written, is deterministic but still reported.
+- No fix is offered, because the keys' sort order is a design decision.
+
+### Example: Hash the entries in sorted key order
+
+**Incorrect**
+
+```go
+for name, value := range labels {
+	digest.Write([]byte(name + "=" + value))
+}
+```
+
+**Correct**
+
+```go
+for _, name := range slices.Sorted(maps.Keys(labels)) {
+	digest.Write([]byte(name + "=" + labels[name]))
+}
+```
+
+## map-order-output
+
+detects map ranges that write entries in iteration order to a builder, buffer or encoder
+
+Go randomizes map iteration order on every range. A loop that writes each entry to a
+strings.Builder, bytes.Buffer or encoder declared outside the loop therefore produces different
+bytes on every run for the same map: a cache key misses, a golden file or ETag changes, and a
+serialized payload differs between replicas. Collect and sort the keys first, for example with
+slices.Sorted(maps.Keys(m)), and range over them. The rule is opt-in because text built for people,
+such as a log line, may not care about order; map-order-hash reports the same loop feeding a hash.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only writes inside the range body itself count, not those in function literals or in functions the
+  body calls.
+- The sinks are *strings.Builder and *bytes.Buffer writes, fmt.Fprint, Fprintf and Fprintln to one
+  of those, Encode, EncodeElement and EncodeToken on encoding/json, encoding/gob and encoding/xml
+  encoders, and Write on encoding/csv writers. Other io.Writer values, such as files and HTTP
+  responses, are not checked, and hashes are left to map-order-hash.
+- The sink must be declared outside the range statement; a builder created for each entry does not
+  carry the order out of the loop.
+- A loop over a map that holds at most one entry, or whose writes are guarded so that only one entry
+  is ever written, is deterministic but still reported.
+- Output whose consumer ignores order, such as a set compared after parsing, is still reported.
+- No fix is offered, because the keys' sort order is a design decision.
+
+### Example: Range over sorted keys
+
+**Incorrect**
+
+```go
+for name, value := range headers {
+	fmt.Fprintf(&key, "%s=%s;", name, value)
+}
+```
+
+**Correct**
+
+```go
+for _, name := range slices.Sorted(maps.Keys(headers)) {
+	fmt.Fprintf(&key, "%s=%s;", name, headers[name])
+}
+```
+
 ## marshal-without-exported-fields
 
 detects json and xml encoding or decoding of structs that have only unexported fields and no custom marshaling
@@ -11963,6 +12090,88 @@ err := os.WriteFile(path, data, 0o644)
 
 ```go
 err := os.WriteFile(path, data, 0o600)
+```
+
+## persisted-iota-enum
+
+detects struct fields encoded under a json, db or similar tag whose integer enum type numbers its constants with iota
+
+A struct field with a json, xml, yaml, toml, db, bson or msgpack tag is written out as its number
+when its type is a defined integer type. When that type's constants are numbered with iota,
+inserting a constant anywhere but at the end, or reordering them, renumbers every later constant:
+rows, messages and cached payloads written before the change silently change meaning, and nothing
+fails to compile. Give each constant an explicit value, or make the type encode by name with
+MarshalText (or Value for database/sql) so stored values do not depend on declaration order.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only struct tags count as evidence that a value is stored or sent: values passed to database/sql,
+  encoders or caches directly, and untagged fields of encoded structs, are not seen.
+- The field's type counts after removing pointers, slices, arrays and map values; map keys and types
+  nested inside other named types are not followed.
+- The enum type must be declared in the field's own module, and its declaring package must be in the
+  load with its syntax; enums from other modules are not checked.
+- A type is an iota enum when at least two of its constants are declared in its own package and at
+  least one takes its value from an expression that uses iota, including implicit repetition of such
+  a specification.
+- A type with a method that changes how the tag's encoder writes it, such as MarshalJSON or
+  MarshalText for json, or Value for db, is not reported for that tag. The methods are matched by
+  name, on the type or its pointer.
+- A tag whose value for the key is exactly "-" excludes the field from that encoder and is not
+  reported; "-," names the field "-" and is reported. Test files are not checked.
+- No fix is offered: whether to freeze the current numbers or switch to names depends on what is
+  already stored.
+
+### Example: Freeze the stored numbers
+
+**Incorrect**
+
+```go
+type Status int
+
+const (
+	Pending Status = iota
+	Shipped
+)
+
+type Order struct {
+	Status Status `json:"status"`
+}
+```
+
+**Correct**
+
+```go
+type Status int
+
+const (
+	Pending Status = 0
+	Shipped Status = 1
+)
+
+type Order struct {
+	Status Status `json:"status"`
+}
 ```
 
 ## pointer-to-reference-type

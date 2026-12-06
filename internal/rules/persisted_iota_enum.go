@@ -134,10 +134,8 @@ func (f *iotaEnumFinder) check(file PackageFile, field *ast.Field) (PackageFindi
 	if field.Tag == nil {
 		return PackageFinding{}, false, nil
 	}
-	tag, err := strconv.Unquote(field.Tag.Value)
-	if err != nil {
-		return PackageFinding{}, false, nil
-	}
+	// A tag that parsed is a valid string literal, so unquoting it succeeds.
+	tag, _ := strconv.Unquote(field.Tag.Value)
 	named := encodedNamedType(f.ctx.Info().TypeOf(field.Type))
 	if named == nil {
 		return PackageFinding{}, false, nil
