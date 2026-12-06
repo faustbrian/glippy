@@ -1601,3 +1601,20 @@ func leaked() {
 		t.Fatalf("resource-not-closed diagnostics = %#v", diagnostics)
 	}
 }
+
+func TestPGXResourceRulesRejectIncompleteContext(t *testing.T) {
+	t.Parallel()
+
+	for _, rule := range
+		[]rules.Rule{rules.NewPGXRowsNotClosedRule(), rules.NewPGXConnNotReleasedRule()} {
+		controlFlow := rule.(rules.ControlFlowRule)
+		if findings, err := controlFlow.RunControlFlow(nil); err == nil || findings != nil {
+			t.Fatalf(
+				"%s RunControlFlow(nil) = %#v, %v",
+				rule.Metadata().ID,
+				findings,
+				err,
+			)
+		}
+	}
+}
