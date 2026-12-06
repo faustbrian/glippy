@@ -72,6 +72,7 @@ the documented compatibility policy.
 - [empty-critical-section](#empty-critical-section)
 - [empty-deprecation-notice](#empty-deprecation-notice)
 - [empty-spin-loop](#empty-spin-loop)
+- [errgroup-without-limit](#errgroup-without-limit)
 - [error-message-match](#error-message-match)
 - [error-not-last-result](#error-not-last-result)
 - [error-type-assertion](#error-type-assertion)
@@ -96,6 +97,7 @@ the documented compatibility policy.
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
 - [http-response-body-used-after-close](#http-response-body-used-after-close)
+- [http-server-timeout](#http-server-timeout)
 - [http-status-literal](#http-status-literal)
 - [http/client-timeout](#httpclient-timeout)
 - [http/no-default-client](#httpno-default-client)
@@ -3901,6 +3903,76 @@ go serve()
 select {}
 ```
 
+## errgroup-without-limit
+
+detects errgroup groups that start a goroutine per loop iteration without SetLimit
+
+errgroup.Group.Go starts a new goroutine for every call unless the group has a limit. Called once
+per item of a runtime-sized slice, map, channel or other loop, it starts as many goroutines as there
+are items, so the number of concurrent requests, connections and allocations follows the input size.
+Call SetLimit on the group before the loop. lifecycle/unbounded-goroutine-fanout reports loops that
+launch goroutines with the go statement and does not recognize errgroup, so the two rules report
+different call sites.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only groups declared in the function without a value and not as a pointer, or as
+  new(errgroup.Group), an errgroup.Group literal or its address, or errgroup.WithContext, are
+  checked; a group received as a parameter, copied from a field or returned by a helper may have its
+  limit set elsewhere. A group declared inside the loop is a group per item and is reported only for
+  a deeper loop.
+- sync.WaitGroup.Go, added in Go 1.25, also starts a goroutine per call and is not covered.
+- Any SetLimit call on the group in the function counts, whatever its argument and position.
+- A loop over a constant integer range, a constant string or an array, slice or map literal is
+  treated as bounded; every other loop, including a three-clause for loop, is treated as
+  runtime-sized.
+- Go and TryGo calls in nested function literals are not attributed to an outer loop.
+- It is a restriction rule because a loop over a small runtime-sized collection is often fine.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Limit the group
+
+**Incorrect**
+
+```go
+group, ctx := errgroup.WithContext(ctx)
+for _, id := range ids {
+	group.Go(func() error { return fetch(ctx, id) })
+}
+return group.Wait()
+```
+
+**Correct**
+
+```go
+group, ctx := errgroup.WithContext(ctx)
+group.SetLimit(8)
+for _, id := range ids {
+	group.Go(func() error { return fetch(ctx, id) })
+}
+return group.Wait()
+```
+
 ## error-message-match
 
 detects tests that identify an error by comparing or searching its message
@@ -5330,6 +5402,68 @@ response, err := http.Get(url)
 if err != nil { return err }
 _, err = io.ReadAll(response.Body)
 response.Body.Close()
+```
+
+## http-server-timeout
+
+detects HTTP servers without a timeout for reading request headers
+
+An http.Server whose ReadHeaderTimeout and ReadTimeout are both zero waits forever for a client to
+finish sending its headers. A slow or hostile client can hold every connection open that way, a
+slowloris attack, until the server runs out of file descriptors or memory. The package functions
+http.ListenAndServe, http.ListenAndServeTLS, http.Serve and http.ServeTLS build such a server and
+cannot set a timeout. gosec reports the two forms as G112 and G114. The rule reports an http.Server
+composite literal that sets neither field, a zero http.Server declared or allocated with new whose
+fields are not set later in the same function, and calls to those package functions.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A composite literal that sets ReadHeaderTimeout or ReadTimeout to any non-constant value is
+  accepted. A non-zero constant ReadHeaderTimeout decides alone by its sign, so a negative one is
+  reported even with a positive ReadTimeout; otherwise a missing field or a constant zero or
+  negative value is reported.
+- A zero server, or a literal stored in a variable or field path such as s.srv or an embedded
+  http.Server, is accepted when the same function assigns its ReadHeaderTimeout or ReadTimeout
+  through the same path. A zero server replaced by a whole-value assignment of a non-zero server, or
+  one that has its address taken or is passed as a pointer to a call, is also accepted, and so is a
+  literal passed to a call by address; assignments in other functions, and servers copied before the
+  assignment, are not followed.
+- WriteTimeout and IdleTimeout are not required. A missing IdleTimeout falls back to ReadTimeout,
+  and a streaming handler may need no WriteTimeout.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Bound the time to read request headers
+
+**Incorrect**
+
+```go
+server := &http.Server{Addr: ":8080", Handler: mux}
+```
+
+**Correct**
+
+```go
+server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 ```
 
 ## http-status-literal
