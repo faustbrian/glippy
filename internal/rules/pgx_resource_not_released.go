@@ -411,7 +411,7 @@ func pgxOwnershipHandedOff(
 						errorObject != nil &&
 							directObject(info, argument) ==
 								errorObject &&
-							!assignedBetween(
+							!positionAssignedBetween(
 								errorAssignments,
 								candidate.acquisition.End(),
 								current.Pos(),
@@ -460,9 +460,9 @@ func objectAssignments(info *types.Info, body *ast.BlockStmt, object types.Objec
 	return result
 }
 
-// assignedBetween reports whether any assignment position lies after start
+// positionAssignedBetween reports whether any assignment position lies after start
 // and before end.
-func assignedBetween(assignments []token.Pos, start, end token.Pos) bool {
+func positionAssignedBetween(assignments []token.Pos, start, end token.Pos) bool {
 	for _, position := range assignments {
 		if start < position && position < end {
 			return true
@@ -488,7 +488,7 @@ func edgeProvesAcquisitionFailed(
 			to,
 			func(atom ast.Expr, outcome bool) bool {
 				return errorNonNilOutcome(info, atom, outcome) == errorObject &&
-					!assignedBetween(assignments, acquisition.End(), atom.Pos())
+					!positionAssignedBetween(assignments, acquisition.End(), atom.Pos())
 			},
 		)
 }

@@ -45,6 +45,8 @@ the documented compatibility policy.
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
+- [decompressed-request-body-without-limit](#decompressed-request-body-without-limit)
+- [decompression-without-limit](#decompression-without-limit)
 - [default-case-position](#default-case-position)
 - [defer-before-error-check](#defer-before-error-check)
 - [defer-in-infinite-loop](#defer-in-infinite-loop)
@@ -72,6 +74,7 @@ the documented compatibility policy.
 - [empty-spin-loop](#empty-spin-loop)
 - [error-message-match](#error-message-match)
 - [error-not-last-result](#error-not-last-result)
+- [error-type-assertion](#error-type-assertion)
 - [errors-as-target](#errors-as-target)
 - [errors-is-arguments](#errors-is-arguments)
 - [errors-new-sprintf](#errors-new-sprintf)
@@ -87,6 +90,7 @@ the documented compatibility policy.
 - [for-true-loop](#for-true-loop)
 - [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
+- [grow-only-package-state](#grow-only-package-state)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-error-without-return](#http-error-without-return)
 - [http-response-before-error](#http-response-before-error)
@@ -193,8 +197,7 @@ the documented compatibility policy.
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
 - [partially-typed-const-group](#partially-typed-const-group)
-- [pgx-conn-not-released](#pgx-conn-not-released)
-- [pgx-rows-not-closed](#pgx-rows-not-closed)
+- [permissive-file-mode](#permissive-file-mode)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
 - [pooled-value-escape](#pooled-value-escape)
@@ -227,6 +230,7 @@ the documented compatibility policy.
 - [security/no-unsafe](#securityno-unsafe)
 - [security/sensitive-sink](#securitysensitive-sink)
 - [self-assignment](#self-assignment)
+- [sentinel-error-comparison](#sentinel-error-comparison)
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
 - [shutdown-with-done-context](#shutdown-with-done-context)
@@ -256,16 +260,20 @@ the documented compatibility policy.
 - [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [time-duration-unit](#time-duration-unit)
+- [time-equality](#time-equality)
+- [time-key-or-struct-equality](#time-key-or-struct-equality)
 - [time-layout](#time-layout)
 - [time-since](#time-since)
 - [time-until](#time-until)
 - [timer-channel-len](#timer-channel-len)
 - [timer-reset-result](#timer-reset-result)
+- [tls-insecure-skip-verify](#tls-insecure-skip-verify)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
 - [too-many-results](#too-many-results)
 - [type-switch-reassertion](#type-switch-reassertion)
 - [typed-nil-error-return](#typed-nil-error-return)
+- [unbounded-body-read](#unbounded-body-read)
 - [unbuffered-signal-channel](#unbuffered-signal-channel)
 - [uncatchable-signal](#uncatchable-signal)
 - [unchecked-csv-writer-error](#unchecked-csv-writer-error)
@@ -288,6 +296,7 @@ the documented compatibility policy.
 - [unused-result](#unused-result)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
+- [world-writable-chmod](#world-writable-chmod)
 - [write-only-state](#write-only-state)
 - [writer-modifies-buffer](#writer-modifies-buffer)
 - [writer-not-finalized](#writer-not-finalized)
@@ -428,8 +437,9 @@ exported function, or an exported method of an exported type, in the packages or
 backend-error-boundaries. SSA follows the result through local assignments, branches, interface
 conversions, generic calls, and the wrappers listed in backend-error-passthroughs.
 
-golangci-lint errorlint remains authoritative for errors.Is, errors.As, and wrapping syntax; this
-rule owns configured backend provenance at exported boundaries.
+sentinel-error-comparison and error-type-assertion own errors.Is and errors.As use, and
+golangci-lint errorlint remains authoritative for wrapping syntax; this rule owns configured backend
+provenance at exported boundaries.
 
 Configured by [lint.policy] `backend-error-boundaries`, `backend-error-sources` and
 `backend-error-passthroughs`. Owner: platform-architecture.
@@ -2364,6 +2374,139 @@ if err != nil { return err }
 defer os.RemoveAll(directory)
 ```
 
+## decompressed-request-body-without-limit
+
+detects decompressed request bodies read without a size limit
+
+A client controls a request body completely, so a gzip, zlib, flate, bzip2 or LZW request body of a
+few kilobytes can expand into gigabytes when the handler reads the decompressor to the end. Limiting
+the compressed body with http.MaxBytesReader does not bound the decompressed output. Wrap the
+decompressor with io.LimitReader and treat reaching the limit as an error. The rule reports a
+decompressor whose source is the Body field of an *http.Request, read directly or through a local
+variable assigned once from it, whatever wrappers or limits sit between them, when its output is
+read without a limit.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Decompressors are the results of compress/gzip, compress/zlib, compress/flate, compress/bzip2 and
+  compress/lzw NewReader functions, zlib and flate NewReaderDict, and archive/zip File.Open and
+  Reader.Open, used directly, through bufio, NopCloser and TeeReader wrappers, or through a local
+  variable assigned once in the same function. Third-party decompressors such as
+  github.com/klauspost/compress, github.com/andybalholm/brotli and github.com/ulikunitz/xz are not
+  recognized, and archive/tar readers are not decompressors.
+- Reads are io.ReadAll, ioutil.ReadAll, json.NewDecoder, xml.NewDecoder, bytes.Buffer.ReadFrom, and
+  io.Copy or io.CopyBuffer to any destination except io.Discard and an http.ResponseWriter, which
+  streams. A reader wrapped by io.LimitReader, http.MaxBytesReader or an &io.LimitedReader literal
+  is limited; bufio readers, io.NopCloser and io.TeeReader are looked through.
+- Response bodies are not covered: a request-built URL does not make the server untrusted, and
+  proving that a host is controlled by the client needs taint tracking across functions.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Limit the decompressed request body
+
+**Incorrect**
+
+```go
+reader, err := gzip.NewReader(request.Body)
+if err != nil { return err }
+return json.NewDecoder(reader).Decode(&input)
+```
+
+**Correct**
+
+```go
+reader, err := gzip.NewReader(request.Body)
+if err != nil { return err }
+return json.NewDecoder(io.LimitReader(reader, maxBytes)).Decode(&input)
+```
+
+## decompression-without-limit
+
+detects decompressed streams read without a size limit
+
+A few kilobytes of gzip, zlib, flate, bzip2, LZW or zip input can expand into gigabytes. Reading a
+decompressor to the end with io.Copy, io.ReadAll or a decoder lets the input choose how much memory
+or disk the process uses. Wrap the decompressor with io.LimitReader and treat reaching the limit as
+an error. gosec reports io.Copy from compress, archive/zip and archive/tar readers as G110. It is a
+restriction rule because decompressing trusted data, such as an embedded asset, is not wrong; a
+decompressed request body is reported by decompressed-request-body-without-limit instead.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Decompressors are the results of compress/gzip, compress/zlib, compress/flate, compress/bzip2 and
+  compress/lzw NewReader functions, zlib and flate NewReaderDict, and archive/zip File.Open and
+  Reader.Open, used directly, through bufio, NopCloser and TeeReader wrappers, or through a local
+  variable assigned once in the same function. Third-party decompressors such as
+  github.com/klauspost/compress, github.com/andybalholm/brotli and github.com/ulikunitz/xz are not
+  recognized, and archive/tar readers are not decompressors.
+- Reads are io.ReadAll, ioutil.ReadAll, json.NewDecoder, xml.NewDecoder, bytes.Buffer.ReadFrom, and
+  io.Copy or io.CopyBuffer to any destination except io.Discard and an http.ResponseWriter, which
+  streams. A reader wrapped by io.LimitReader, http.MaxBytesReader or an &io.LimitedReader literal
+  is limited; bufio readers, io.NopCloser and io.TeeReader are looked through.
+- A decompressor passed to a helper or stored in a field is not followed.
+- The source of the compressed data is not checked, so trusted input such as an embedded asset is
+  reported too.
+- Test files, generated files and packages with type errors are excluded; tests read bodies from
+  servers and fixtures they control.
+
+### Example: Limit the decompressed size
+
+**Incorrect**
+
+```go
+reader, err := gzip.NewReader(body)
+if err != nil { return err }
+_, err = io.Copy(file, reader)
+```
+
+**Correct**
+
+```go
+reader, err := gzip.NewReader(body)
+if err != nil { return err }
+_, err = io.Copy(file, io.LimitReader(reader, maxBytes))
+```
+
 ## default-case-position
 
 detects a switch default case placed between other cases
@@ -3876,6 +4019,68 @@ func load() (error, *Config)
 func load() (*Config, error)
 ```
 
+## error-type-assertion
+
+detects type assertions and type switches on an error instead of errors.As
+
+err.(*NotFoundError), and a type switch on err with case *NotFoundError, see only the outermost
+error. As soon as any layer wraps it with fmt.Errorf("...: %w", err), the assertion fails and the
+code silently takes the generic error path. errors.As follows the wrapping chain and the error's own
+As method. This is the type assertion check of go-errorlint.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The asserted value must have the static type error, and the asserted type must implement error.
+  Assertions and cases of the type error itself, which match any non-nil error, are not reported
+  either. Assertions to interfaces without an Error method, such as interface{ Timeout() bool },
+  check a behavior of the outermost error and are not reported; assertions to error interfaces such
+  as net.Error are, because errors.As accepts an interface target too.
+- Test files are not checked: a test that asserts an error's type fails loudly when wrapping is
+  added, and many tests check on purpose that an error is returned unwrapped.
+- Assertions inside an Is(error) bool or As(any) bool method, including function literals in it, are
+  not reported, because those methods implement errors.Is and errors.As.
+- No fix is offered: errors.As needs a target variable, and turning a type switch into a chain of
+  errors.As calls changes which case wins when several match.
+
+### Example: Match wrapped errors with errors.As
+
+**Incorrect**
+
+```go
+if notFound, ok := err.(*NotFoundError); ok {
+	return notFound.ID
+}
+```
+
+**Correct**
+
+```go
+var notFound *NotFoundError
+if errors.As(err, &notFound) {
+	return notFound.ID
+}
+```
+
 ## errors-as-target
 
 detects invalid targets passed to errors.As
@@ -4749,6 +4954,82 @@ go func() {
 	}()
 	process(job)
 }()
+```
+
+## grow-only-package-state
+
+detects package-level maps, slices and sync.Maps that are only ever added to
+
+A package-level map, slice or sync.Map that code adds to while the program runs, and that nothing in
+the package ever deletes from, clears or replaces, grows for the life of the process. Keyed by
+request, user or message, it is a memory leak that passes every test and runs the process out of
+memory under real traffic. The rule reports an unexported package variable when a function other
+than init inserts into it, appends to it or stores in it, no code in the package deletes, clears or
+reassigns it, and it never leaves the package's direct uses.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only unexported package variables whose type is a map, a slice, sync.Map or *sync.Map are checked;
+  exported variables may be cleared by other packages.
+- Growth is m[key] = value or an assignment operator or ++ on a map element, v = append(v, ...), and
+  sync.Map Store, LoadOrStore and Swap. Shrinking is delete, clear, a range statement that assigns
+  to the variable, any other assignment to the variable, such as v = nil or v = v[:0], and sync.Map
+  Delete, LoadAndDelete, CompareAndDelete and Clear, anywhere in the package's non-test files,
+  including package-level initializers.
+- Growth at startup is a registry filled once and is not reported: in init functions, in
+  package-level initializers, and in unexported functions whose every reference is a direct call
+  from startup code or from a package-level initializer. A function literal that is not called in
+  place, such as a handler registered in init, and a function started with go, run later and are not
+  startup. Growth through exported functions such as Register is still reported.
+- Assigning make(...), new(...), a composite literal or its address is initialization, not a shrink,
+  at startup and under an if v == nil or nil == v guard; elsewhere it replaces the contents and
+  counts as a shrink.
+- A function that compares len(v) with <, <=, > or >= is treated as bounding the growth it makes.
+- A variable that is passed to a function, assigned to another variable, returned, stored in a
+  composite literal, has its address taken or is used as a method value is not reported, because
+  code the rule does not see may shrink it.
+- A map whose keys come from a small fixed set, such as an enum, grows only to that size; the rule
+  cannot tell, which is why it is a restriction rule.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Evict entries from a package cache
+
+**Incorrect**
+
+```go
+var sessions = map[string]Session{}
+
+func login(id string, session Session) { sessions[id] = session }
+```
+
+**Correct**
+
+```go
+var sessions = map[string]Session{}
+
+func login(id string, session Session) { sessions[id] = session }
+
+func logout(id string) { delete(sessions, id) }
 ```
 
 ## http-canonical-header-key
@@ -7849,10 +8130,10 @@ rollback-method deferred immediately, either right after the call or after one e
 err) guard whose last statement is return, break, continue, or goto. Returning the transaction at
 once transfers ownership to the caller.
 
-golangci-lint sqlclosecheck remains authoritative for database/sql rows, statements, and named
-statements; Glippy's pgx-rows-not-closed covers pgx query results. Glippy's
-sql-transaction-not-completed proves pgx and database/sql completion on every path; this rule owns
-the configured immediate-defer contract, so enabling both can report one missing rollback twice.
+golangci-lint sqlclosecheck remains authoritative for rows, statements, named statements, and pgx
+query results. Glippy's sql-transaction-not-completed proves pgx and database/sql completion on
+every path; this rule owns the configured immediate-defer contract, so enabling both can report one
+missing rollback twice.
 
 Configured by [lint.policy] `transactions`. Owner: platform-runtime.
 
@@ -10913,30 +11194,28 @@ const (
 )
 ```
 
-## pgx-conn-not-released
+## permissive-file-mode
 
-detects acquired pgxpool connections left unreleased
+detects file modes that grant group or other users access and directory modes wider than 0o750
 
-pgxpool.Pool.Acquire checks a connection out of the pool exclusively for the caller. The connection
-returns to the pool only when Conn.Release runs, so a path that returns without releasing it shrinks
-the pool for the life of the process and eventually makes every Acquire wait. This rule follows the
-*pgxpool.Conn returned by a pgxpool Acquire method, including a promoted one, or by a same-package
-function that only passes such a result on, through the shared control-flow graph and reports when a
-normally returning path reaches neither Release nor Hijack nor an ownership hand-off. A deferred
-Release covers every path, and returning the connection or its Release method value hands it to the
-caller.
+Some deployments require every file a service writes to be readable only by its owner, so that
+another process or user on the host cannot read keys, exports, or temporary data. This restriction
+rule reports file creation and permission changes whose constant mode grants group or other users
+more than 0o600 allows for a file or 0o750 for a directory, the thresholds gosec uses for G301,
+G302, and G306. Go's own convention passes 0o666 and 0o777 and lets the umask narrow them, so the
+rule is opt-in for code that does not rely on the umask.
 
 - Default severity: `warn`
-- Presets: `correctness`
+- Presets: `restriction`
 - Minimum Go: `1.25`
-- Analysis tier: control flow
-- Node interests: none
+- Analysis tier: types
+- Node interests: `call-expr`
 - Dependency syntax: not required
-- Effect facts: required
+- Effect facts: not required
 - Generated files: excluded
 - Type-error packages: excluded
 - Target matrix: union
-- Categories: `correctness`, `safety`
+- Categories: `safety`, `suspicious`
 
 ### Fixes
 
@@ -10948,116 +11227,32 @@ None.
 
 ### Known limitations
 
-- Candidates are identifier-backed local assignments or one-spec initialized local var declarations
-  of a method named Acquire declared on pgxpool.Pool, including promoted methods, or of a
-  same-package function whose every return passes on such a result or nil; getters, wrappers in
-  other packages, AcquireFunc and AcquireAllIdle are not candidates.
-- Helper summaries record Release with the signature func() and Hijack with the signature func()
-  *pgx.Conn as a release when the method is declared by pgxpool or on an interface; the effect is a
-  separate kind that only this rule accepts.
-- A statically resolved helper in a selected local-source module that provably borrows the
-  connection leaves the obligation open; helpers outside those modules, dynamic calls, and function
-  literals that capture the connection transfer ownership conservatively.
+- os.WriteFile, io/ioutil.WriteFile, os.OpenFile, os.Chmod, (*os.File).Chmod, and the matching
+  (*os.Root) methods are checked against 0o600; os.Mkdir, os.MkdirAll, and the matching (*os.Root)
+  methods against 0o750. os.Create and os.CreateTemp take no mode and are not reported.
+- Chmod cannot tell a file from a directory, so it is held to 0o600 like a file; a directory that
+  needs 0o750 needs a suppression.
+- OpenFile with a constant flag that lacks os.O_CREATE is not reported, because the mode is used
+  only when the file is created.
+- world-writable-chmod also reports a Chmod whose mode has the others-write bit; enabling both
+  reports such a call twice.
+- Only group and other bits are compared, so an owner-only mode such as 0o700 for an executable is
+  not reported. Only constant modes are reported, and the umask is not taken into account.
+- Test files are not reported.
 - Generated files and packages with type errors are excluded.
 
-### Example: Release an acquired connection
+### Example: Create the file for its owner only
 
 **Incorrect**
 
 ```go
-conn, err := pool.Acquire(ctx)
-if err != nil { return err }
-_, err = conn.Exec(ctx, query)
-return err
+err := os.WriteFile(path, data, 0o644)
 ```
 
 **Correct**
 
 ```go
-conn, err := pool.Acquire(ctx)
-if err != nil { return err }
-defer conn.Release()
-_, err = conn.Exec(ctx, query)
-return err
-```
-
-## pgx-rows-not-closed
-
-detects pgx rows left open on a returning path
-
-pgx v5 Rows hold their connection until they are closed. pgx closes rows itself when Next returns
-false and when Scan or Values fails; otherwise a pool connection returns only when Close runs. A
-path that returns while the rows are still open, for example a validation error inside the loop
-after a successful Scan, keeps the connection checked out and eventually exhausts the pool. This
-rule follows locally acquired pgx.Rows through the shared control-flow graph and reports when a
-normally returning path reaches neither Close, nor a point at which pgx has closed the rows, nor an
-ownership hand-off. A deferred Close covers every path, and passing the rows to pgx.CollectRows,
-pgx.ForEachRow or another helper outside the selected modules transfers ownership.
-
-- Default severity: `warn`
-- Presets: `correctness`
-- Minimum Go: `1.25`
-- Analysis tier: control flow
-- Node interests: none
-- Dependency syntax: not required
-- Effect facts: required
-- Generated files: excluded
-- Type-error packages: excluded
-- Target matrix: union
-- Categories: `correctness`, `safety`
-
-### Fixes
-
-None.
-
-### Configuration
-
-None.
-
-### Known limitations
-
-- Candidates are identifier-backed local assignments or one-spec initialized local var declarations
-  whose call result has the exact type pgx.Rows; rows received as parameters, stored in fields, or
-  held in containers are not tracked.
-- A false Next result, from a direct rows.Next() call or a variable declared from one and never
-  reassigned, discharges the obligation, as does a non-nil error assigned from rows.Scan or
-  rows.Values in the statement directly before the condition and a non-nil acquisition error that
-  has not been reassigned since the query; conditions combined with &&, || and ! are followed.
-- Passing the rows together with the unchanged acquisition error to one call hands them off when the
-  callee's summary is unknown or closes or transfers the rows on some path; a known summary that
-  never closes them leaves the obligation open.
-- A break out of a Next loop leaves the rows open and reports here; unchecked-rows-error reports the
-  same shape when an Err check precedes Close on rows of a RETURNING query.
-- A statically resolved helper in a selected local-source module that provably borrows the rows
-  leaves the obligation open; helpers outside those modules, dynamic calls, and function literals
-  that capture the rows transfer ownership conservatively.
-- Generated files and packages with type errors are excluded.
-
-### Example: Close rows before an early return
-
-**Incorrect**
-
-```go
-rows, err := pool.Query(ctx, query)
-if err != nil { return err }
-for rows.Next() {
-	if err := rows.Scan(&id); err != nil { return err }
-	if id < 0 { return errNegative }
-}
-return rows.Err()
-```
-
-**Correct**
-
-```go
-rows, err := pool.Query(ctx, query)
-if err != nil { return err }
-defer rows.Close()
-for rows.Next() {
-	if err := rows.Scan(&id); err != nil { return err }
-	if id < 0 { return errNegative }
-}
-return rows.Err()
+err := os.WriteFile(path, data, 0o600)
 ```
 
 ## pointer-to-reference-type
@@ -13039,6 +13234,80 @@ value = value
 value = replacement
 ```
 
+## sentinel-error-comparison
+
+detects errors compared with a sentinel by == or a switch case instead of errors.Is
+
+err == ErrNotFound, and a switch on err with case ErrNotFound, match only the sentinel itself. As
+soon as any layer wraps the error with fmt.Errorf("...: %w", err), the comparison is false and the
+code silently takes the generic error path. errors.Is follows the wrapping chain and the error's own
+Is method. This is the comparison check of go-errorlint.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+- `use-errors-is` (`unsafe`): replace the comparison with errors.Is
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- One operand must have the static type error and the other must name a package-level variable whose
+  type implements error. Comparisons with nil, between two package-level variables, and between two
+  other error values are not reported, unlike go-errorlint, which reports any comparison of two
+  error values. Neither is a local variable that can hold only package-level error variables, such
+  as the value of for _, known := range []error{ErrA, ErrB}.
+- Test files are not checked: a test that compares an error with == fails loudly when wrapping is
+  added, and many tests check on purpose that an error is returned unwrapped.
+- Comparisons inside an Is(error) bool or As(any) bool method, including function literals in it,
+  are not reported, because those methods implement errors.Is and errors.As.
+- A comparison with io.EOF, io.ErrUnexpectedEOF, bufio.ErrBufferFull, database/sql.ErrNoRows, pgx
+  v5's ErrNoRows, http.ErrServerClosed, context.Canceled, context.DeadlineExceeded and a few other
+  sentinels is not reported when the error comes straight from a function documented to return the
+  sentinel unwrapped, such as io.Reader.Read, (*xml.Decoder).Token, (*sql.Row).Scan, pgx.Row.Scan or
+  context.Context.Err. A local variable counts when the assignment that reaches the comparison in
+  straight-line code is such a call, or, when that assignment cannot be determined because of a
+  loop, a branch, a closure or a goto, when every assignment to it in the function is; a parameter,
+  including one of a function literal, counts only through a reaching assignment in the function,
+  and a variable whose address is taken never counts. The list follows go-errorlint v1.8.0, with pgx
+  v5, encoding/xml, x/net/html and bufio.ErrBufferFull added.
+- The fix is unsafe because errors.Is also matches wrapped errors and errors whose Is method accepts
+  the sentinel, which is the intended change but a change in behavior. It is offered only for == and
+  != outside switch cases, and is withheld when a comment lies inside the comparison, when errors is
+  dot or blank imported, or when the name the fix would use for the errors package means something
+  else at the comparison.
+
+### Example: Match wrapped errors with errors.Is
+
+**Incorrect**
+
+```go
+if err == ErrNotFound {
+	return nil
+}
+```
+
+**Correct**
+
+```go
+if errors.Is(err, ErrNotFound) {
+	return nil
+}
+```
+
 ## shadowed-error
 
 detects shadowed errors that leave stale error state
@@ -14788,6 +15057,159 @@ time.Sleep(5)
 time.Sleep(5 * time.Second)
 ```
 
+## time-equality
+
+detects == and != on time.Time values
+
+A time.Time holds a wall clock reading, an optional monotonic clock reading and a location. The ==
+and != operators compare all three, so two values that denote the same instant compare unequal when
+one carries a monotonic reading, such as a value from time.Now, or when they are in different
+locations. The time package documentation says to use Equal to compare instants and IsZero to test
+for the zero time.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+- `use-time-equal` (`suggestion`): compare instants with time.Time.Equal
+- `use-time-is-zero` (`suggestion`): test for the zero time with time.Time.IsZero
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A comparison of a value with a chain of UTC, Local, In, Round or Truncate calls on that same
+  value, such as t == t.UTC() or t != t.UTC().Truncate(time.Microsecond), or with a one-argument
+  call that takes it, such as t != normalize(t), checks the representation on purpose and is not
+  reported; so is a comparison of a variable, field or index expression with the same expression,
+  but not of two calls such as time.Now() == time.Now().
+- Only == and != whose operands both have the time.Time type, or whose one operand has it and the
+  other is an interface, are reported; switch statements, helpers such as slices.Contains, and
+  comparisons in generic code whose operands have a type parameter's type, even one instantiated
+  with time.Time, are not.
+- A defined type such as type Stamp time.Time has no Equal method and is not reported; its == has
+  the same pitfall, so convert to time.Time before comparing.
+- Comparison with an empty time.Time{} literal is reported with an IsZero suggestion, because a zero
+  instant in a non-UTC location is not == time.Time{}.
+- Structs, arrays and map keys that contain a time.Time are reported by time-key-or-struct-equality
+  instead.
+- Comparing an interface with a time.Time gets no fix, and a fix is withheld when the replacement
+  would remove a comment.
+- Generated files and packages with type errors are excluded.
+
+### Example: Compare instants with Equal
+
+**Incorrect**
+
+```go
+if deadline == time.Now().Truncate(time.Second) {
+```
+
+**Correct**
+
+```go
+if deadline.Equal(time.Now().Truncate(time.Second)) {
+```
+
+### Example: Test for the zero time with IsZero
+
+**Incorrect**
+
+```go
+if shippedAt != (time.Time{}) {
+```
+
+**Correct**
+
+```go
+if !shippedAt.IsZero() {
+```
+
+## time-key-or-struct-equality
+
+detects map keys and struct or array comparisons that contain a time.Time
+
+Map lookups and == on structs and arrays compare a contained time.Time with ==, which includes its
+location and monotonic clock reading. Two keys or values that denote the same instant then miss each
+other: a value from time.Now carries a monotonic reading that a parsed or stored value lacks, and
+the same instant in UTC and in Europe/Helsinki are different keys. Normalize the time before using
+it as a key, for example with UTC and Truncate or Round(0), or key by a Unix timestamp or a date
+string, and compare structs field by field with Equal.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`, `map-type`, `index-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A map type is reported where its type expression is written, so a map declared in another package
+  is reported there; an index expression is reported only when the map has a named type from another
+  package.
+- Code that normalizes every key, for example with UTC().Truncate(time.Hour), is still reported and
+  needs a reasoned suppression; normalization at each insert cannot be proved.
+- Generic maps and comparisons instantiated with a time.Time type argument, and pointers or
+  interfaces holding a time.Time, are not followed.
+- == and != directly on time.Time values are reported by time-equality instead.
+- Generated files and packages with type errors are excluded.
+
+### Example: Key by a normalized value
+
+**Incorrect**
+
+```go
+counts := map[time.Time]int{}
+counts[event.At]++
+```
+
+**Correct**
+
+```go
+counts := map[int64]int{}
+counts[event.At.Unix()]++
+```
+
+### Example: Compare times inside structs with Equal
+
+**Incorrect**
+
+```go
+if current == previous {
+```
+
+**Correct**
+
+```go
+if current.ID == previous.ID && current.At.Equal(previous.At) {
+```
+
 ## time-layout
 
 detects time layouts that use 2006-02-01 instead of 2006-01-02
@@ -15043,6 +15465,61 @@ if !timer.Reset(delay) {
 
 ```go
 timer.Reset(delay)
+```
+
+## tls-insecure-skip-verify
+
+detects tls.Config values that switch off certificate verification
+
+Setting InsecureSkipVerify to true makes a TLS client accept any certificate for any host, so anyone
+on the network path can read and change the traffic. Trust a private certificate authority through
+RootCAs instead, or keep InsecureSkipVerify and verify the peer yourself in VerifyConnection or
+VerifyPeerCertificate. gosec reports the same setting as G402.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the constant true is reported; a value read from configuration or a flag is a deliberate
+  choice and is not reported.
+- The exemption is syntactic: only a tls.Config literal that sets a non-nil VerifyConnection or
+  VerifyPeerCertificate in the same literal is not reported. A verifier assigned to the field before
+  or after the skip is reported on purpose, because the analysis cannot prove it covers the same
+  config.
+- Test files are not reported, because tests commonly talk to httptest servers with self-signed
+  certificates.
+- Generated files and packages with type errors are excluded.
+
+### Example: Trust the private certificate authority
+
+**Incorrect**
+
+```go
+config := &tls.Config{InsecureSkipVerify: true}
+```
+
+**Correct**
+
+```go
+config := &tls.Config{RootCAs: pool}
 ```
 
 ## too-many-lines
@@ -15312,6 +15789,74 @@ return problem
 ```go
 if problem != nil { return problem }
 return nil
+```
+
+## unbounded-body-read
+
+detects HTTP bodies read without a size limit
+
+io.ReadAll, a JSON or XML decoder, or io.Copy keeps reading an HTTP body until it ends. A client
+that sends, or a server that returns, a body of gigabytes makes the process allocate or write all of
+it, and a few such requests exhaust memory or disk. Wrap a request body with http.MaxBytesReader, or
+any body with io.LimitReader, before reading it. The rule reports a read of the Body field of an
+*http.Request or *http.Response, reached through a variable and any field path such as
+c.Request.Body, when no assignment to that same Body field comes before the read in the function or
+in an enclosing function before the function literal. It is a restriction rule because a limit
+applied by middleware or by the caller is not visible here.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Reads are io.ReadAll, ioutil.ReadAll, json.NewDecoder, xml.NewDecoder, bytes.Buffer.ReadFrom, and
+  io.Copy or io.CopyBuffer to any destination except io.Discard and an http.ResponseWriter, which
+  streams. A reader wrapped by io.LimitReader, http.MaxBytesReader or an &io.LimitedReader literal
+  is limited; bufio readers, io.NopCloser and io.TeeReader are looked through.
+- Any assignment to the same Body field earlier in the function counts as a limit, as in
+  request.Body = http.MaxBytesReader(writer, request.Body, limit); the assigned value is not checked
+  and paths are not distinguished.
+- A limit applied by middleware, by a caller, or by a server-wide setting is not visible, and a body
+  copied into another variable first is not followed. Suppress a reviewed read with a reason.
+- Test files, generated files and packages with type errors are excluded; tests read bodies from
+  servers and fixtures they control.
+
+### Example: Limit the request body
+
+**Incorrect**
+
+```go
+func handle(writer http.ResponseWriter, request *http.Request) {
+	var input Input
+	_ = json.NewDecoder(request.Body).Decode(&input)
+}
+```
+
+**Correct**
+
+```go
+func handle(writer http.ResponseWriter, request *http.Request) {
+	request.Body = http.MaxBytesReader(writer, request.Body, 1<<20)
+	var input Input
+	_ = json.NewDecoder(request.Body).Decode(&input)
+}
 ```
 
 ## unbuffered-signal-channel
@@ -16719,6 +17264,64 @@ group.Done()
 var group sync.WaitGroup
 group.Add(1)
 group.Done()
+```
+
+## world-writable-chmod
+
+detects permission changes that make a file writable by every user
+
+Chmod sets permission bits exactly, without the process umask, so a mode with the others-write bit
+(0o002) lets every local user and every process in a shared container change or replace the file.
+Drop the bit, or create the file with the mode you need. File creation calls such as os.WriteFile,
+os.OpenFile, and os.MkdirAll are not reported: their mode passes through the umask, and 0o666 or
+0o777 there is the Go convention for letting the umask decide. gosec reports permissive modes as
+G302.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only os.Chmod, (*os.File).Chmod, and (*os.Root).Chmod with a constant mode are reported; a mode
+  computed at run time is not.
+- A mode with os.ModeSticky and the others-execute bit set, as for a shared scratch directory, is
+  not reported; os.ModeSticky|0o666 on a file is. The octal 0o1000 bit is not os.ModeSticky and
+  os.Chmod ignores it, so 0o1777 is reported.
+- The opt-in permissive-file-mode also reports these calls, because a world-writable mode is wider
+  than 0o600; enabling both reports such a call twice.
+- Test files are not reported, because tests reproduce shared mounts such as a writable Kubernetes
+  emptyDir.
+- Generated files and packages with type errors are excluded.
+
+### Example: Leave out the others-write bit
+
+**Incorrect**
+
+```go
+err := os.Chmod(path, 0o666)
+```
+
+**Correct**
+
+```go
+err := os.Chmod(path, 0o644)
 ```
 
 ## write-only-state
