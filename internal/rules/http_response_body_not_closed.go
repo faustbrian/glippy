@@ -40,7 +40,7 @@ func (httpResponseBodyNotClosedRule) Metadata() Metadata {
 			"Returning, passing, sending, storing, or capturing the response transfers ownership. A body argument transfers ownership only when the destination parameter itself has Close() error; passing Body as an io.Reader does not discharge the obligation.",
 			"A statically resolved helper in a selected local-source module that provably borrows Body leaves the obligation open; guaranteed closure or transfer must cover every normally returning helper path.",
 			"Dynamic calls, interface dispatch, recursion, response wrappers, middleware, and helpers outside selected modules retain the conservative transfer behavior when no summary is available.",
-			"Passing the response or its Body to a fmt function, or as an any-typed argument of a log or log/slog function or method, only formats it and leaves the obligation open; a Body handed to log.New or log.SetOutput is kept and transfers ownership.",
+			"Passing the response or its Body to a fmt function, or as an any-typed argument of a log or log/slog function or method, only formats it and leaves the obligation open.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{

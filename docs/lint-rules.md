@@ -6831,8 +6831,7 @@ None.
 - Dynamic calls, interface dispatch, recursion, response wrappers, middleware, and helpers outside
   selected modules retain the conservative transfer behavior when no summary is available.
 - Passing the response or its Body to a fmt function, or as an any-typed argument of a log or
-  log/slog function or method, only formats it and leaves the obligation open; a Body handed to
-  log.New or log.SetOutput is kept and transfers ownership.
+  log/slog function or method, only formats it and leaves the obligation open.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Close a successful HTTP response body
