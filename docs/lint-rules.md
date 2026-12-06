@@ -18725,7 +18725,8 @@ classified, decided by a fixed point over the package; fmt.Errorf with a constan
 whose every assignment is classified. outcome.ClassOf reads an unclassified error as Unknown, which
 callers keep retryable, so an unclassified error is never treated as permanent; the rule asks for
 the explicit decision. Mark a deliberate exception with //analysis:classified and a reason on its
-own line directly above the return; a marker without a reason is reported.
+own line directly above the return; a marker without a reason is reported wherever it stands in a
+governed package.
 
 api/backend-error-boundary requires configured backend errors to be mapped to a package-owned error;
 this rule requires every error leaving an adapter to carry a go-retry outcome class. wrapcheck and
@@ -18755,14 +18756,21 @@ None.
 
 ### Known limitations
 
-- Constructors, exported functions named New or New followed by an upper-case letter, are not
-  boundaries: their errors are configuration failures raised before any call to the external party.
+- Constructors, exported functions named New or New followed by an upper-case letter that take no
+  context.Context, are not boundaries: their errors are configuration failures raised before any
+  call to the external party. A constructor with a context is checked.
+- Only exported methods of exported types are boundaries. A method of an unexported type reached
+  through an exported interface, such as a client returned as an interface by its constructor, is
+  not checked.
+- An error stored in a struct field and returned later, as in return c.lastErr, is reported even
+  when every assignment to the field is classified, because fields are not followed.
 - Calls through interfaces, function values and closures are not followed, so their errors need
   outcome.Classify or the marker.
 - Only fmt.Errorf formats that are constant and use neither explicit argument indexes nor * widths
   are interpreted; other wrapping counts as unclassified.
 - A variable is judged by all its assignments in the function, wherever they are, not by the path
-  that reaches the return.
+  that reaches the return. A variable whose address is taken, such as an errors.As target, a type
+  switch variable, and a variable of a concrete type, whose nil is a typed nil, are unclassified.
 - Policy rules use no analysis facts, so a call into another package, even a governed one, is
   unclassified unless the callee belongs to the go-retry outcome package. Classify where the error
   crosses into the package that returns it.

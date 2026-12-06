@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -210,8 +211,71 @@ func NotAMarker() error {
 }
 
 func MarkedEmpty() error {
-	//analysis:classified
-	return errShared // want `MarkedEmpty has an //analysis:classified marker without a reason`
+	/* want `an //analysis:classified marker needs a reason` */ //analysis:classified
+	return errShared
+}
+
+func markedEmptyHelper() error {
+	/* want `an //analysis:classified marker needs a reason` */ //analysis:classified
+	return errShared
+}
+
+func Addressed() error {
+	err := Classified()
+	fill(&err)
+	return err // want `Addressed returns an error without an outcome class`
+}
+
+func AsTarget() error {
+	var target error
+	if errors.As(Classified(), &target) {
+		return target // want `AsTarget returns an error without an outcome class`
+	}
+	return nil
+}
+
+func Switched() error {
+	switch failure := Classified().(type) {
+	case nil:
+		return nil
+	case error:
+		return failure // want `Switched returns an error without an outcome class`
+	}
+	return nil
+}
+
+type Box[T any] struct{ value T }
+
+func (Box[T]) fetch() error {
+	return Classified()
+}
+
+func Generic() error {
+	return Box[int]{}.fetch()
+}
+
+func TypedNil() error {
+	return (*record)(nil) // want `TypedNil returns an error without an outcome class`
+}
+
+func TypedVariable() error {
+	var failure *record
+	return failure // want `TypedVariable returns an error without an outcome class`
+}
+
+func NewSession(ctx context.Context) (*Client, error) {
+	_ = ctx
+	return nil, errShared // want `NewSession returns an error without an outcome class`
+}
+
+func TwoErrors() (first, second error) {
+	first = errShared
+	second = errShared
+	return // want `TwoErrors returns an error without an outcome class`
+}
+
+func fill(target *error) {
+	*target = errShared
 }
 
 func Trailing() error {

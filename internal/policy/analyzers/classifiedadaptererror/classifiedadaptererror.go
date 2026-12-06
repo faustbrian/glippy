@@ -32,6 +32,7 @@ import (
 	"go/types"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/types/typeutil"
@@ -104,7 +105,15 @@ type checker struct {
 	// classified holds the current assumption of the fixed point: a function
 	// stays classified until one of its returns is shown not to be.
 	classified map[*types.Func]bool
-	markers map[*ast.File]map[int]string
+	markers map[*ast.File]map[int]marker
+	// implicits holds the variables a type switch declares per clause. They
+	// have no assignment to judge, so they are never classified.
+	implicits map[types.Object]bool
+}
+
+type marker struct {
+	reason string
+	position token.Pos
 }
 
 func run(pass *analysis.Pass) {
@@ -112,7 +121,11 @@ func run(pass *analysis.Pass) {
 		pass: pass,
 		functions: make(map[*types.Func]*function),
 		classified: make(map[*types.Func]bool),
-		markers: make(map[*ast.File]map[int]string),
+		markers: make(map[*ast.File]map[int]marker),
+		implicits: make(map[types.Object]bool),
+	}
+	for _, object := range pass.TypesInfo.Implicits {
+		check.implicits[object] = true
 	}
 	var order []*function
 	for _, file := range pass.Files {
@@ -120,6 +133,16 @@ func run(pass *analysis.Pass) {
 			continue
 		}
 		check.markers[file] = markersByLine(pass.Fset, file)
+		for _, annotation := range check.markers[file] {
+			if annotation.reason == "" {
+				pass.Reportf(
+					annotation.position,
+					"%s: an %s marker needs a reason",
+					ruleID,
+					markerPrefix,
+				)
+			}
+		}
 		for _, declaration := range file.Decls {
 			declaration, ok := declaration.(*ast.FuncDecl)
 			if !ok || declaration.Body == nil {
@@ -168,18 +191,18 @@ func isError(type_ types.Type) bool {
 }
 
 // boundary reports whether function is exported from the package: an
-// exported function, or an exported method of an exported type. Constructors,
-// functions named New or New followed by an upper-case letter, are not: their
-// errors are configuration failures raised before any call to the external
-// party, which no outcome class describes.
+// exported function, or an exported method of an exported type. Constructors
+// are not: a function named New or New followed by an upper-case letter that
+// takes no context.Context. Their errors are configuration failures raised
+// before any call to the external party, which no outcome class describes; a
+// constructor that takes a context may call the party and stays a boundary.
 func boundary(function *types.Func) bool {
 	if !function.Exported() {
 		return false
 	}
 	receiver := function.Signature().Recv()
 	if receiver == nil {
-		rest, constructor := strings.CutPrefix(function.Name(), "New")
-		return !constructor || rest != "" && !unicode.IsUpper(rune(rest[0]))
+		return !constructor(function)
 	}
 	type_ := receiver.Type()
 	if pointer, ok := type_.(*types.Pointer); ok {
@@ -187,6 +210,31 @@ func boundary(function *types.Func) bool {
 	}
 	named, ok := types.Unalias(type_).(*types.Named)
 	return ok && named.Obj().Exported()
+}
+
+func constructor(function *types.Func) bool {
+	rest, ok := strings.CutPrefix(function.Name(), "New")
+	if !ok {
+		return false
+	}
+	if first, _ := utf8.DecodeRuneInString(rest); rest != "" && !unicode.IsUpper(first) {
+		return false
+	}
+	parameters := function.Signature().Params()
+	for index := range parameters.Len() {
+		if contextType(parameters.At(index).Type()) {
+			return false
+		}
+	}
+	return true
+}
+
+func contextType(type_ types.Type) bool {
+	named, ok := types.Unalias(type_).(*types.Named)
+	return ok &&
+		named.Obj().Pkg() != nil &&
+		named.Obj().Pkg().Path() == "context" &&
+		named.Obj().Name() == "Context"
 }
 
 // unclassified returns the error operands of current's return statements that
@@ -216,7 +264,7 @@ func (check *checker) unclassified(current *function) []ast.Node {
 }
 
 // marked reports whether a marker stands directly above statement. A marker
-// without a reason still exempts the return; report flags the missing reason
+// without a reason still exempts the return; run reports the missing reason
 // instead, so one site never gets two diagnostics.
 func (check *checker) marked(current *function, statement *ast.ReturnStmt) bool {
 	_, ok := check.markers[current.file][check.pass.Fset.Position(statement.Pos()).Line - 1]
@@ -231,6 +279,8 @@ func (check *checker) unclassifiedReturn(
 	var found []ast.Node
 	switch {
 	case len(statement.Results) == 0:
+		// One report per bare return, however many error results it leaves
+		// unclassified.
 		for index := range results.Len() {
 			result := results.At(index)
 			if isError(result.Type()) &&
@@ -239,7 +289,7 @@ func (check *checker) unclassifiedReturn(
 					result,
 					map[types.Object]bool{},
 				) {
-				found = append(found, statement)
+				return []ast.Node{statement}
 			}
 		}
 	case len(statement.Results) == 1 && results.Len() > 1:
@@ -277,8 +327,12 @@ func (check *checker) expressionClassified(
 		variable, ok := check.pass.TypesInfo.Uses[value].(*types.Var)
 		return ok && check.variableClassified(current, variable, seen)
 	case *ast.CallExpr:
-		if check.pass.TypesInfo.Types[value.Fun].IsType() && len(value.Args) == 1 {
-			return check.expressionClassified(current, value.Args[0], seen)
+		if conversion := check.pass.TypesInfo.Types[value.Fun]; conversion.IsType() {
+			// A conversion to an interface keeps the operand. A conversion to a
+			// concrete type, such as (*E)(nil), makes a value that a class
+			// never reaches, and a typed nil in an error is not nil.
+			return types.IsInterface(conversion.Type) &&
+				check.expressionClassified(current, value.Args[0], seen)
 		}
 		callee := typeutil.StaticCallee(check.pass.TypesInfo, value)
 		if callee == nil || callee.Pkg() == nil {
@@ -319,7 +373,7 @@ func (check *checker) callClassified(value ast.Expr) bool {
 // package classified by the fixed point. Policy rules use no analysis facts,
 // so a function of another package is unclassified.
 func (check *checker) functionClassified(callee *types.Func) bool {
-	return outcomePackage(callee.Pkg().Path()) || check.classified[callee]
+	return outcomePackage(callee.Pkg().Path()) || check.classified[callee.Origin()]
 }
 
 // wrappedClassified reports whether a fmt.Errorf call wraps only classified
@@ -383,9 +437,11 @@ func formatVerbs(format string) ([]byte, bool) {
 }
 
 // variableClassified reports whether every value assigned to variable in
-// current's body, including inside closures, is classified. A variable that is
-// never assigned holds nil. Parameters and variables declared outside the
-// function are not classified.
+// current's body, including inside closures, is classified. An error variable
+// that is never assigned holds nil. Parameters, variables declared outside the
+// function, type switch variables, variables whose address is taken, as for
+// an errors.As target, and variables of a concrete type, whose nil is a typed
+// nil, are not classified.
 func (check *checker) variableClassified(
 	current *function,
 	variable types.Object,
@@ -394,7 +450,10 @@ func (check *checker) variableClassified(
 	body := current.declaration.Body
 	if variable.Pos() < current.declaration.Pos() ||
 		variable.Pos() > body.End() ||
-		parameter(current, variable) {
+		parameter(current, variable) ||
+		check.implicits[variable] ||
+		!types.IsInterface(variable.Type()) ||
+		check.addressTaken(body, variable) {
 		return false
 	}
 	if seen[variable] {
@@ -437,6 +496,23 @@ func (check *checker) variableClassified(
 		},
 	)
 	return classified
+}
+
+// addressTaken reports whether body takes variable's address, so a call can
+// assign it, as errors.As does with its target.
+func (check *checker) addressTaken(body *ast.BlockStmt, variable types.Object) bool {
+	taken := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if unary, ok := node.(*ast.UnaryExpr);
+				ok && unary.Op == token.AND && check.names(unary.X, variable) {
+				taken = true
+			}
+			return !taken
+		},
+	)
+	return taken
 }
 
 func parameter(current *function, variable types.Object) bool {
@@ -505,28 +581,6 @@ func majorVersion(element string) bool {
 }
 
 func (check *checker) report(current *function) {
-	markers := check.markers[current.file]
-	ast.Inspect(
-		current.declaration.Body,
-		func(node ast.Node) bool {
-			switch node := node.(type) {
-			case *ast.FuncLit:
-				return false
-			case *ast.ReturnStmt:
-				line := check.pass.Fset.Position(node.Pos()).Line
-				if reason, ok := markers[line - 1]; ok && reason == "" {
-					check.pass.Reportf(
-						node.Pos(),
-						"%s: %s has an %s marker without a reason",
-						ruleID,
-						current.object.Name(),
-						markerPrefix,
-					)
-				}
-			}
-			return true
-		},
-	)
 	for _, value := range check.unclassified(current) {
 		check.pass.Reportf(
 			value.Pos(),
@@ -542,7 +596,7 @@ func (check *checker) report(current *function) {
 // markersByLine indexes classified markers by their own line. Only a marker on
 // a line without code counts, so a trailing comment never applies to the
 // following return.
-func markersByLine(fset *token.FileSet, file *ast.File) map[int]string {
+func markersByLine(fset *token.FileSet, file *ast.File) map[int]marker {
 	code := make(map[int]struct{})
 	ast.Inspect(
 		file,
@@ -556,7 +610,7 @@ func markersByLine(fset *token.FileSet, file *ast.File) map[int]string {
 			return true
 		},
 	)
-	markers := make(map[int]string)
+	markers := make(map[int]marker)
 	for _, group := range file.Comments {
 		for _, comment := range group.List {
 			rest, ok := strings.CutPrefix(comment.Text, markerPrefix)
@@ -565,7 +619,10 @@ func markersByLine(fset *token.FileSet, file *ast.File) map[int]string {
 			}
 			line := fset.Position(comment.Slash).Line
 			if _, shared := code[line]; !shared {
-				markers[line] = strings.TrimSpace(rest)
+				markers[line] = marker{
+					reason: strings.TrimSpace(rest),
+					position: comment.Slash,
+				}
 			}
 		}
 	}

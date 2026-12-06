@@ -36,13 +36,19 @@ error is classified when it is:
   unexported helpers and recursion count;
 - `fmt.Errorf` with a constant format whose every `%w` operand is classified;
 - `errors.Join` with every operand classified;
-- a local variable or named result whose every assignment in the function is
-  classified, or that is never assigned a non-nil value. A conversion such
-  as `error(x)` keeps the operand's class.
+- a local variable or named result of an interface type whose every
+  assignment in the function is classified, or that is never assigned. A
+  variable whose address is taken, as for an `errors.As` target, a type
+  switch variable, and a variable of a concrete type, whose nil is a typed
+  nil, are unclassified. A conversion to an interface, such as `error(x)`,
+  keeps the operand's class; a conversion to a concrete type, such as
+  `(*E)(nil)`, does not.
 
 `nil` is always accepted. A reasoned `//analysis:classified` marker on its
-own line directly above the return exempts it; a marker without a reason is
-reported, and a trailing marker comment does not count.
+own line directly above the return exempts it. A marker without a reason is
+reported wherever it stands in a governed package, once, and a trailing
+marker comment does not count. A bare return that leaves several error
+results unclassified is reported once.
 
 ### Unknown is fail-safe
 
@@ -56,10 +62,20 @@ diverging.
 
 ### Constructors
 
-`New` and `New<Upper>` functions are not boundaries. Their errors are
-configuration failures raised before any call to the external party, which
-no outcome class describes. The first hit run reported 88 constructor
-returns in ship alone, all of that kind.
+`New` and `New<Upper>` functions that take no `context.Context` are not
+boundaries. Their errors are configuration failures raised before any call
+to the external party, which no outcome class describes. A constructor that
+takes a context may call the party, so it is checked. The first hit run
+reported 88 constructor returns in ship alone, all of that kind.
+
+### Other boundaries not checked
+
+Only exported methods of exported types are boundaries, so a method of an
+unexported type that callers reach through an exported interface is not
+checked. An error stored in a struct field and returned later is reported
+even when every assignment to the field is classified, because fields are
+not followed; that is a known false positive, settled with `Classify` at
+the return or the marker.
 
 ### Facts
 
@@ -77,9 +93,10 @@ classified error; a `var` with no value; an `if` initializer; a conversion;
 an unexported helper and a mutually recursive pair; a multi-result return
 of a classified helper; a bare return of a classified named result; a
 closure that returns an unclassified error inside a classified function; a
-reasoned marker with a space or a tab; exported methods of an unexported
-type and unexported methods; `New` and `NewClient`; an ungoverned package;
-and test files.
+method of a generic type called through an instantiation; a reasoned marker
+with a space or a tab; exported methods of an unexported type and
+unexported methods; `New` and `NewClient`; an ungoverned package; and test
+files.
 
 Positives: `errors.New`, a package sentinel, a parameter, an interface call,
 an error struct literal, `fmt.Errorf` with `%v`, a non-constant format, an
@@ -87,9 +104,13 @@ explicit index, a spread argument, or a missing operand, `errors.Join` with
 an unclassified, spread or empty operand list, a variable with one
 unclassified assignment, a type assertion, a range variable, a call into
 another governed package, an unclassified helper, a bare return of an
-unclassified named result, the third result of a function with two errors,
-an exported method of an exported type, `Newsletter`, a marker without a
-reason, a trailing marker and a look-alike directive.
+unclassified named result, a bare return with two unclassified error
+results (reported once), the third result of a function with two errors, an
+`errors.As` target and another address-taken variable, a type switch
+variable, `(*E)(nil)`, an unassigned `var e *E`, an exported method of an
+exported type, `Newsletter`, a `New` constructor that takes a context, a
+marker without a reason at a boundary and in an unexported helper, a
+trailing marker and a look-alike directive.
 
 ## Frequency And Classification
 
@@ -133,9 +154,10 @@ nothing until a project names the packages it governs.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
-The rule needs types. It skips generated files, test files and packages
-with type errors, supports Go 1.25 and later, and honors the
-`//analysis:classified` marker and ordinary suppressions.
+The rule needs types. Like every policy rule it analyzes generated files and
+never analyzes test files; packages with type errors are excluded. It
+supports Go 1.25 and later and honors the `//analysis:classified` marker and
+ordinary suppressions.
 
 ## Fix
 
