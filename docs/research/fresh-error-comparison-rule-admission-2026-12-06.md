@@ -39,8 +39,10 @@ The rule reports `==` and `!=`, in either operand order, and a switch
 case or tag, whose operand is a call to `fmt.Errorf` or `errors.New`, a
 call to `errors.Join` with such a call among its arguments, or a local
 variable declared from one of these by `:=` or `var` and used nowhere but
-in such comparisons. A comparison of the variable with itself is not
-reported.
+in such comparisons, also inside a function literal that captures it. It
+checks function declarations and package-level function literals, with the
+function literals inside them. A comparison of the variable with itself
+is not reported.
 
 ## Near Misses
 
@@ -48,18 +50,22 @@ Each has a fixture: a sentinel comparison, `errors.Is`, `errors.Join` of
 errors that may all be nil, a fresh variable reassigned, addressed,
 reassigned by a range loop, passed to a function whose result it is
 compared with, or compared with itself, a tagless switch, a value from
-another function, and a field assigned a fresh error.
+another function, a field assigned a fresh error, an `errors` name that is
+not the standard package, a captured fresh local that a closure assigns or
+addresses, and a switch on a fresh local with itself as the case.
 
 Positives: a direct `fmt.Errorf` with `%w`, `errors.New` on the left of
 `!=`, `errors.Join` with a fresh argument, fresh locals declared by `:=`,
 `var` and a two-value `:=`, `fmt.Errorf(...) != nil`, a fresh call as a
 switch case and as a switch tag, a fresh local compared only inside a
-function literal, and fresh locals used as a switch tag and case.
+function literal, a package-level function literal, two fresh calls
+compared with each other, reported once, and fresh locals used as a
+switch tag and case.
 
 ## False-Positive Boundary
 
-A fresh local that is passed on, stored, returned or captured is not
-followed, because the same value can come back and compare equal, as in
+A fresh local that is passed on, stored, returned, assigned or addressed
+anywhere, including in a closure, is not followed, because the same value can come back and compare equal, as in
 tests that inject an error and check that it is returned unchanged. The
 first form of the rule followed every local declared from a fresh call
 and reported 83 such test comparisons, all correct; the contract above

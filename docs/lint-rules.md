@@ -7399,10 +7399,11 @@ None.
 - errors.Join counts only when one of its arguments is itself a call to fmt.Errorf or errors.New,
   because errors.Join of nil errors returns nil.
 - A local variable counts only when it is declared from the call by := or var, within one top-level
-  function including its function literals, and is used nowhere but in == and != comparisons and
-  switch tags and cases: a variable passed to a call, stored, returned, captured or assigned may
-  come back as the same value, as in a test that injects an error and checks that it is returned
-  unchanged. A variable compared with itself is not reported.
+  function or package-level function literal including the function literals inside it, and is used
+  nowhere but in == and != comparisons and switch tags and cases, also inside a function literal
+  that captures it: a variable passed to a call, stored, returned, assigned or addressed anywhere,
+  including in a closure, may come back as the same value, as in a test that injects an error and
+  checks that it is returned unchanged. A variable compared with itself is not reported.
 - No fix is offered, because whether errors.Is against a sentinel or removing the check is right
   depends on the intent.
 

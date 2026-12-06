@@ -123,6 +123,41 @@ func captured(err error) func() bool {
 	return func() bool { return err == kept }
 }
 
+var isMissing = func(err error) bool {
+	return err == fmt.Errorf("lookup: %w", ErrTarget)
+}
+
+func bothFresh() bool {
+	return fmt.Errorf("a") == errors.New("a")
+}
+
+func shadowed(err error) bool {
+	errors := struct{ New func(string) error }{New: func(string) error { return nil }}
+	return err == errors.New("x")
+}
+
+func closureAssigns(err error, other error) bool {
+	changed := fmt.Errorf("x")
+	reset := func() { changed = other }
+	reset()
+	return err == changed
+}
+
+func closureAddresses(err error, set func(*error)) bool {
+	pointed := fmt.Errorf("x")
+	func() { set(&pointed) }()
+	return err == pointed
+}
+
+func selfSwitch() int {
+	e := fmt.Errorf("x")
+	switch e {
+	case e:
+		return 1
+	}
+	return 0
+}
+
 func localSwitches() int {
 	tagged := fmt.Errorf("x")
 	switch tagged {
@@ -169,6 +204,8 @@ func TestFreshErrorComparisonReportsNewErrors(t *testing.T) {
 			"ErrTarget",
 			"err == first",
 			"err == kept",
+			"err == fmt.Errorf(\"lookup: %w\", ErrTarget)",
+			"fmt.Errorf(\"a\") == errors.New(\"a\")",
 			"ErrTarget",
 			"ErrNotFound == listed",
 			"listed",

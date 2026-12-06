@@ -28,7 +28,7 @@ func (freshErrorComparisonRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"errors.Join counts only when one of its arguments is itself a call to fmt.Errorf or errors.New, because errors.Join of nil errors returns nil.",
-			"A local variable counts only when it is declared from the call by := or var, within one top-level function including its function literals, and is used nowhere but in == and != comparisons and switch tags and cases: a variable passed to a call, stored, returned, captured or assigned may come back as the same value, as in a test that injects an error and checks that it is returned unchanged. A variable compared with itself is not reported.",
+			"A local variable counts only when it is declared from the call by := or var, within one top-level function or package-level function literal including the function literals inside it, and is used nowhere but in == and != comparisons and switch tags and cases, also inside a function literal that captures it: a variable passed to a call, stored, returned, assigned or addressed anywhere, including in a closure, may come back as the same value, as in a test that injects an error and checks that it is returned unchanged. A variable compared with itself is not reported.",
 			"No fix is offered, because whether errors.Is against a sentinel or removing the check is right depends on the intent.",
 		},
 		Examples: []Example{
@@ -71,85 +71,95 @@ func (freshErrorComparisonRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 		)
 		return nil
 	}
-	for _, declaration := range file.Decls {
-		function, _ := declaration.(*ast.FuncDecl)
-		if function == nil || function.Body == nil {
-			continue
-		}
-		fresh := freshErrorLocals(info, function.Body)
-		isFresh := func(expression ast.Expr) bool {
-			expression = ast.Unparen(expression)
-			if call, ok := expression.(*ast.CallExpr); ok {
-				return freshErrorCall(info, call)
+	var failure error
+	errorFunctionScopes(
+		info,
+		file,
+		func(scope errorFunctionScope) {
+			if failure != nil {
+				return
 			}
-			identifier, ok := expression.(*ast.Ident)
-			return ok && fresh[info.Uses[identifier]]
-		}
-		var failure error
-		ast.Inspect(
-			function.Body,
-			func(node ast.Node) bool {
-				switch node := node.(type) {
-				case *ast.BinaryExpr:
-					if node.Op != token.EQL && node.Op != token.NEQ {
-						return true
+			body := scope.body
+			fresh := freshErrorLocals(info, body)
+			isFresh := func(expression ast.Expr) bool {
+				expression = ast.Unparen(expression)
+				if call, ok := expression.(*ast.CallExpr); ok {
+					return freshErrorCall(info, call)
+				}
+				identifier, ok := expression.(*ast.Ident)
+				return ok && fresh[info.Uses[identifier]]
+			}
+			ast.Inspect(
+				body,
+				func(node ast.Node) bool {
+					if failure != nil {
+						return false
 					}
-					for _, pair := range
-						[][2]ast.Expr{{node.X, node.Y}, {node.Y, node.X}} {
-						if !isFresh(pair[0]) ||
-							sameErrorIdentifier(
-								info,
-								pair[0],
-								pair[1],
-							) {
-							continue
+					switch node := node.(type) {
+					case *ast.BinaryExpr:
+						if node.Op != token.EQL && node.Op != token.NEQ {
+							return true
 						}
-						outcome := "false"
-						if node.Op == token.NEQ {
-							outcome = "true"
+						for _, pair := range
+							[][2]ast.Expr{
+								{node.X, node.Y},
+								{node.Y, node.X},
+							} {
+							if !isFresh(pair[0]) ||
+								sameErrorIdentifier(
+									info,
+									pair[0],
+									pair[1],
+								) {
+								continue
+							}
+							outcome := "false"
+							if node.Op == token.NEQ {
+								outcome = "true"
+							}
+							failure = report(node, pair[0], outcome)
+							break
 						}
-						failure = report(node, pair[0], outcome)
-						break
-					}
-				case *ast.SwitchStmt:
-					if node.Tag == nil {
-						return true
-					}
-					for _, statement := range node.Body.List {
-						for _, expression := range
-							statement.(*ast.CaseClause).List {
-							if failure == nil &&
-								(isFresh(expression) &&
-									!sameErrorIdentifier(
-										info,
-										expression,
-										node.Tag,
-									) ||
-									isFresh(node.Tag) &&
+					case *ast.SwitchStmt:
+						if node.Tag == nil {
+							return true
+						}
+						for _, statement := range node.Body.List {
+							for _, expression := range
+								statement.(*ast.CaseClause).List {
+								if failure == nil &&
+									(isFresh(expression) &&
 										!sameErrorIdentifier(
 											info,
-											node.Tag,
 											expression,
-										)) {
-								operand := expression
-								if !isFresh(expression) {
-									operand = node.Tag
+											node.Tag,
+										) ||
+										isFresh(node.Tag) &&
+											!sameErrorIdentifier(
+												info,
+												node.Tag,
+												expression,
+											)) {
+									operand := expression
+									if !isFresh(expression) {
+										operand = node.Tag
+									}
+									failure = report(
+										expression,
+										operand,
+										"false",
+									)
 								}
-								failure = report(
-									expression,
-									operand,
-									"false",
-								)
 							}
 						}
 					}
-				}
-				return true
-			},
-		)
-		if failure != nil {
-			return nil, failure
-		}
+					return true
+				},
+			)
+		},
+	)
+	if failure != nil {
+		return nil, failure
 	}
 	return findings, nil
 }
