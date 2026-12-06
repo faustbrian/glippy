@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 )
 
@@ -80,14 +81,31 @@ func (leakedGuardedStateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 	// holding a mutex of the same receiver.
 	guarded := make(map[types.Object]heldLock)
 	for _, current := range methods {
-		replaced := make(map[types.Object]bool)
-		// Only a replacement that always runs, a statement of the method
-		// body itself, gives the field a new value for what follows; a
-		// lazy initialization in a branch doesn't.
-		topLevel := make(map[ast.Stmt]bool)
-		for _, statement := range current.declaration.Body.List {
-			topLevel[statement] = true
-		}
+		replaced := make(map[types.Object][]sourceSpan)
+		// A replacement gives the field a new value only for the rest of
+		// its own statement list, which it dominates; a lazy initialization
+		// in a branch doesn't reach the statements after the branch.
+		listEnd := make(map[ast.Stmt]token.Pos)
+		ast.Inspect(
+			current.declaration.Body,
+			func(node ast.Node) bool {
+				var list []ast.Stmt
+				switch value := node.(type) {
+				case *ast.FuncLit:
+					return false
+				case *ast.BlockStmt:
+					list = value.List
+				case *ast.CaseClause:
+					list = value.Body
+				case *ast.CommClause:
+					list = value.Body
+				}
+				for _, statement := range list {
+					listEnd[statement] = node.End()
+				}
+				return true
+			},
+		)
 		lockWalker{
 			info: info,
 			statement: func(statement ast.Stmt, held []heldLock) {
@@ -97,7 +115,7 @@ func (leakedGuardedStateRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 					current.receiver,
 					statement,
 					replaced,
-					topLevel[statement],
+					listEnd[statement],
 				)
 				if len(own) == 0 {
 					return
@@ -206,23 +224,29 @@ func leakedGuardedWrites(
 	info *types.Info,
 	receiver *types.Var,
 	statement ast.Stmt,
-	replaced map[types.Object]bool,
-	topLevel bool,
+	replaced map[types.Object][]sourceSpan,
+	listEnd token.Pos,
 ) []*types.Var {
 	fields := make([]*types.Var, 0)
 	// A write to a field the method already gave a new value, as in
 	// copy-on-write, changes the new array or map, not one a caller holds.
-	add := func(field *types.Var) {
-		if field != nil && !replaced[fieldOrigin(field)] {
-			fields = append(fields, field)
+	add := func(field *types.Var, at token.Pos) {
+		if field == nil {
+			return
 		}
+		for _, span := range replaced[fieldOrigin(field)] {
+			if span.from <= at && at < span.to {
+				return
+			}
+		}
+		fields = append(fields, field)
 	}
 	indexed := func(expression ast.Expr) {
 		index, ok := ast.Unparen(expression).(*ast.IndexExpr)
 		if !ok {
 			return
 		}
-		add(leakedGuardedField(info, receiver, index.X))
+		add(leakedGuardedField(info, receiver, index.X), index.Pos())
 	}
 	mutatingCall := func(expression ast.Expr) {
 		call, ok := ast.Unparen(expression).(*ast.CallExpr)
@@ -247,7 +271,7 @@ func leakedGuardedWrites(
 			!leakedGuardedInPlace[name] {
 			return
 		}
-		add(leakedGuardedField(info, receiver, call.Args[0]))
+		add(leakedGuardedField(info, receiver, call.Args[0]), call.Pos())
 	}
 	switch value := statement.(type) {
 	case *ast.AssignStmt:
@@ -269,22 +293,25 @@ func leakedGuardedWrites(
 			if field == nil {
 				continue
 			}
-			slice, isSlice := ast.Unparen(right).(*ast.SliceExpr)
 			appended := leakedGuardedAppended(info, receiver, field, right)
 			switch {
 			case leakedGuardedTruncation(info, receiver, field, right):
-				add(field)
+				add(field, value.Pos())
 			case appended != nil &&
 				leakedGuardedTruncation(info, receiver, field, appended):
 				// f = append(f[:0], v...) overwrites the array a caller holds.
-				add(field)
-			case appended != nil:
-			// f = append(f, v) may keep the same array, so later
-			// in-place writes still reach a caller's slice.
-			case isSlice && leakedGuardedField(info, receiver, slice.X) == field:
-			// f = f[1:] still shares the array.
-			case topLevel:
-				replaced[fieldOrigin(field)] = true
+				add(field, value.Pos())
+			case appended != nil && !leakedGuardedFreshBase(info, appended),
+				leakedGuardedShares(info, right):
+			// f = f[1:], f = append(f, v), f = append(g[:0], v...) or
+			// f = slices.Clip(g) may keep an array a caller holds, so later
+			// in-place writes still reach it. append(f[:0:0], v...) copies
+			// into a new array.
+			case listEnd.IsValid():
+				replaced[fieldOrigin(field)] = append(
+					replaced[fieldOrigin(field)],
+					sourceSpan{value.End(), listEnd},
+				)
 			}
 		}
 	case *ast.IncDecStmt:
@@ -293,6 +320,66 @@ func leakedGuardedWrites(
 		mutatingCall(value.X)
 	}
 	return fields
+}
+
+// sourceSpan is a source range, such as where a field holds the new value
+// a replacement gave it or where a callee has released a mutex.
+type sourceSpan struct {
+	from token.Pos
+	to token.Pos
+}
+
+// leakedGuardedShares reports whether an assigned value may share an
+// existing array: a slice expression, an append to an existing slice, or a
+// slices function that returns its argument's array. A slice or append base
+// with a zero capacity, as in append(f[:0:0], v...), starts a new array.
+func leakedGuardedShares(info *types.Info, expression ast.Expr) bool {
+	switch value := ast.Unparen(expression).(type) {
+	case *ast.SliceExpr:
+		return !leakedGuardedEmpty(info, value)
+	case *ast.CallExpr:
+		switch fun := ast.Unparen(value.Fun).(type) {
+		case *ast.Ident:
+			builtin, _ := info.Uses[fun].(*types.Builtin)
+			if builtin == nil || builtin.Name() != "append" {
+				return false
+			}
+			base, _ := ast.Unparen(value.Args[0]).(*ast.SliceExpr)
+			if base != nil {
+				return !leakedGuardedEmpty(info, base)
+			}
+			// append(f, v) of a field is handled by the caller; another
+			// base is a value the method doesn't share.
+			return false
+		case *ast.SelectorExpr:
+			function, ok := info.Uses[fun.Sel].(*types.Func)
+			if !ok || function.Pkg() == nil || function.Pkg().Path() != "slices" {
+				return false
+			}
+			name := "slices." + function.Name()
+			return leakedGuardedInPlace[name] ||
+				name == "slices.Clip" ||
+				name == "slices.Grow"
+		}
+	}
+	return false
+}
+
+// leakedGuardedFreshBase reports whether an append base is a slice
+// expression with a zero capacity, so the append copies into a new array.
+func leakedGuardedFreshBase(info *types.Info, base ast.Expr) bool {
+	slice, ok := ast.Unparen(base).(*ast.SliceExpr)
+	return ok && leakedGuardedEmpty(info, slice)
+}
+
+// leakedGuardedEmpty reports whether a slice expression has a constant zero
+// capacity, as in f[:0:0], so appending to it allocates a new array.
+func leakedGuardedEmpty(info *types.Info, slice *ast.SliceExpr) bool {
+	if !slice.Slice3 || slice.Max == nil {
+		return false
+	}
+	value := info.Types[slice.Max].Value
+	return value != nil && value.String() == "0"
 }
 
 // leakedGuardedAppended returns the first argument of an append to the

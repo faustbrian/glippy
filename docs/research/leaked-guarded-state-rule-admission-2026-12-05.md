@@ -68,7 +68,10 @@ Each has a fixture and does not report:
 
 - a copy returned through `maps.Clone`;
 - a field only appended to, replaced copy-on-write, or initialized lazily;
-- a map cloned and then written by index in the same method;
+- a map cloned and then written by index in the same method, also inside
+  a switch case, since a replacement covers the rest of its own statement
+  list;
+- a slice rebuilt with `f = append(f[:0:0], ...)` and then written by index;
 - a FIFO queue that drops its head with `f = f[1:]` and writes nothing in
   place;
 - a reload through a three-index slice followed by an append;
@@ -79,7 +82,10 @@ Each has a fixture and does not report:
 
 The positive fixtures cover a map written by index, a slice sorted in place
 and returned as a slice expression, and a slice truncated under an embedded
-mutex.
+mutex. They also cover writes after a lazy initialization, after
+`f = append(f[:0], ...)` and after `f = f[1:]`, and writes after
+`f = g[:n]`, `f = slices.Clip(f)` and `f = append(g[:0], ...)`, which all
+keep an existing array.
 
 ## False-Positive Boundary
 

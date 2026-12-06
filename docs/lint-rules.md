@@ -8274,9 +8274,10 @@ None.
   caller's locks, and TryLock is not tracked because it cannot wait.
 - Calls are followed one level deep, to functions and methods declared in the same package and
   called directly, and only the locks the callee takes itself count; locks taken through function
-  values, interfaces, or other packages are not seen. A callee that unlocks a mutex its caller
-  holds, or unlocks and re-locks one, is not modeled, so its locks still count as taken while the
-  caller's are held.
+  values, interfaces, or other packages are not seen. A callee's locks count as taken while the
+  caller's are held, except after the callee unlocks the caller's mutex in a statement of its own
+  body or of a block whose later statements take the lock; a re-lock of that mutex later in the same
+  block is not modeled.
 - Only sync.Mutex and sync.RWMutex fields and package variables are tracked, not a sync.Locker; read
   locks count like write locks, because a waiting writer blocks new readers.
 

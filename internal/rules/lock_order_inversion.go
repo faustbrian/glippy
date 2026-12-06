@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"sort"
 )
@@ -29,7 +30,7 @@ func (lockOrderInversionRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"A mutex is identified by its chain of struct fields from the value it is reached through, as in db.users.Mutex, not by the value itself, so two instances of one type are the same lock and locking a.mu and then b.mu of one type is not reported, while two fields of one type, such as db.users and db.orders, are different locks.",
 			"Locks are followed in source order within one function: Lock or RLock marks a mutex held and a call to Unlock or RUnlock that is not deferred releases it. The held set is saved before each branch and restored after a branch that ends in return, panic, break, continue or goto; function literals are analyzed on their own, a function started by a go statement does not run under the caller's locks, and TryLock is not tracked because it cannot wait.",
-			"Calls are followed one level deep, to functions and methods declared in the same package and called directly, and only the locks the callee takes itself count; locks taken through function values, interfaces, or other packages are not seen. A callee that unlocks a mutex its caller holds, or unlocks and re-locks one, is not modeled, so its locks still count as taken while the caller's are held.",
+			"Calls are followed one level deep, to functions and methods declared in the same package and called directly, and only the locks the callee takes itself count; locks taken through function values, interfaces, or other packages are not seen. A callee's locks count as taken while the caller's are held, except after the callee unlocks the caller's mutex in a statement of its own body or of a block whose later statements take the lock; a re-lock of that mutex later in the same block is not modeled.",
 			"Only sync.Mutex and sync.RWMutex fields and package variables are tracked, not a sync.Locker; read locks count like write locks, because a waiting writer blocks new readers.",
 		},
 		Examples: []Example{
@@ -109,26 +110,50 @@ func (lockOrderInversionRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 	direct := make(map[*ast.FuncDecl][]lockOrderAcquisition)
 	for _, declaration := range declarations {
 		acquired := make([]lockOrderAcquisition, 0)
-		released := make(map[string]bool)
-		// Only an unlock that always runs, a statement of the body itself,
-		// releases the caller's mutex; one in an abort branch doesn't.
-		topLevel := make(map[*ast.CallExpr]bool)
+		released := make(map[string][]sourceSpan)
+		// An unlock releases the caller's mutex for the rest of its own
+		// statement list, which it dominates; one in an abort branch
+		// doesn't reach the statements after the branch.
+		listEnd := make(map[*ast.CallExpr]token.Pos)
 		if declaration.Body != nil {
-			for _, statement := range declaration.Body.List {
-				if expression, ok := statement.(*ast.ExprStmt); ok {
-					if call, ok := ast.Unparen(expression.X).(*ast.CallExpr);
-						ok {
-						topLevel[call] = true
+			ast.Inspect(
+				declaration.Body,
+				func(node ast.Node) bool {
+					var list []ast.Stmt
+					switch value := node.(type) {
+					case *ast.FuncLit:
+						return false
+					case *ast.BlockStmt:
+						list = value.List
+					case *ast.CaseClause:
+						list = value.Body
+					case *ast.CommClause:
+						list = value.Body
 					}
-				}
-			}
+					for _, statement := range list {
+						if expression, ok := statement.(*ast.ExprStmt); ok {
+							if call, ok := ast.Unparen(
+								expression.X,
+							).(*ast.CallExpr);
+								ok {
+								listEnd[call] = node.End()
+							}
+						}
+					}
+					return true
+				},
+			)
 		}
 		lockWalker{
 			info: info,
-			acquire: func(lock heldLock, _ *ast.CallExpr, _ []heldLock) {
+			acquire: func(lock heldLock, call *ast.CallExpr, _ []heldLock) {
 				before := make(map[string]bool, len(released))
-				for key := range released {
-					before[key] = true
+				for key, spans := range released {
+					for _, span := range spans {
+						if span.from <= call.Pos() && call.Pos() < span.to {
+							before[key] = true
+						}
+					}
 				}
 				acquired = append(
 					acquired,
@@ -136,7 +161,8 @@ func (lockOrderInversionRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 				)
 			},
 			release: func(lock heldLock, call *ast.CallExpr, held []heldLock) {
-				if !topLevel[call] {
+				end, found := listEnd[call]
+				if !found {
 					return
 				}
 				for _, own := range held {
@@ -144,7 +170,10 @@ func (lockOrderInversionRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 						return
 					}
 				}
-				released[lock.key] = true
+				released[lock.key] = append(
+					released[lock.key],
+					sourceSpan{call.End(), end},
+				)
 			},
 		}.walk(declaration.Body)
 		direct[declaration] = acquired

@@ -219,6 +219,73 @@ func (s *store) Window() []int {
 	defer s.mu.Unlock()
 	return s.window //@ diag a reslice still shares the array
 }
+
+type cow struct {
+	mu sync.Mutex
+	m  map[string]int
+}
+
+func (c *cow) Set(kind int, key string, value int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch kind {
+	case 1:
+		c.m = maps.Clone(c.m)
+		c.m[key] = value
+	}
+}
+
+func (c *cow) All() map[string]int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.m
+}
+
+type ring struct {
+	mu      sync.Mutex
+	backing []int
+	window  []int
+	clipped []int
+	joined  []int
+	fresh   []int
+}
+
+func (r *ring) Load(n int, values []int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.window = r.backing[:n]
+	r.window[0] = n
+	r.clipped = slices.Clip(r.clipped)
+	r.clipped[0] = n
+	r.joined = append(r.backing[:0], values...)
+	r.joined[0] = n
+	r.fresh = append(r.fresh[:0:0], values...)
+	r.fresh[0] = n
+}
+
+func (r *ring) Window() []int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.window //@ diag a slice of another field shares its array
+}
+
+func (r *ring) Clipped() []int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.clipped //@ diag slices.Clip keeps the array
+}
+
+func (r *ring) Joined() []int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.joined //@ diag append to a truncation of another field keeps its array
+}
+
+func (r *ring) Fresh() []int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.fresh
+}
 `,
 		"remote.go": `package sample
 
@@ -551,6 +618,21 @@ func (b *bus) unlockAndNotify() {
 	b.queue.Unlock()
 	b.log.Lock()
 	b.log.Unlock()
+}
+
+func (b *bus) flushing() {
+	b.queue.Lock()
+	b.flush()
+	b.queue.Unlock()
+}
+
+func (b *bus) flush() {
+	if done() {
+		b.queue.Unlock()
+		b.log.Lock()
+		b.log.Unlock()
+		b.queue.Lock()
+	}
 }
 `
 	got, _, messages := runAnnotatedRule(

@@ -80,11 +80,15 @@ Each has a fixture and does not report:
 - a lock released before a `break`, a labeled `break` out of nested loops,
   or a `break` from a switch clause, followed by a second lock;
 - a `publish` that calls an `unlockAndNotify` helper releasing the lock
-  before taking another.
+  before taking another;
+- a `flushing` method whose `flush` callee, inside one branch, releases the
+  caller's lock, takes another and re-locks.
 
 The positive fixtures cover named, embedded, read-write and package-level
 mutexes, an inversion through a call, one inside a function literal, and a
-lock deferred in a branch that falls through. A test asserts that each
+lock deferred in a branch that falls through. A separate positive has a
+callee that releases the caller's lock only in an abort branch that returns
+and then takes another lock after it. A test asserts that each
 finding links the opposite site.
 
 ## False-Positive Boundary
@@ -92,9 +96,12 @@ finding links the opposite site.
 An inversion is a deadlock only if both paths can run at the same time.
 Code that runs one path only before any goroutine starts, or only under a
 third lock, can't deadlock, and needs a reasoned suppression. Calls are
-followed one level deep. A callee that releases a lock its caller holds, or
-releases and re-locks it, is not modeled, so its own locks still count as
-taken under the caller's, except for a mutex it releases first.
+followed one level deep. A callee's locks count as taken under the caller's,
+except where the callee has released the caller's mutex first, by an
+`Unlock` in a statement of its own body or of a block whose later
+statements take the lock. An unlock in a branch does not reach locks taken
+after that branch. A re-lock of the released mutex in the same block is not
+modeled, so locks taken after it still count as released.
 
 ## Preset
 
