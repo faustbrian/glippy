@@ -32,17 +32,26 @@ store.schema)`, Track's legacy migration choosing among nine tables, and
 The rule reports a non-constant string or byte slice operand spliced into a
 query only where the statement expects a value:
 
-- inside a single-quoted SQL literal, decided by an odd number of `'` in the
-  text before the operand; or
+- inside an unterminated string or dollar-quoted constant; or
 - right after `=`, `<>`, `!=`, `<`, `>`, `<=`, `>=`, `LIKE`, `ILIKE`,
-  `IN (`, `VALUES (`, `LIMIT`, or `OFFSET`, ignoring whitespace and case.
+  `IN (`, `VALUES (`, `LIMIT`, or `OFFSET`.
 
-The query is the query argument of `Query`, `QueryContext`, `QueryRow`,
-`QueryRowContext`, `Exec`, `ExecContext`, `Prepare`, and `PrepareContext` on
-`database/sql` `DB`, `Tx`, and `Conn`; `Query`, `QueryRow`, `Exec`, and
-`Prepare` on pgx v5 `Conn` and `Tx` and pgxpool `Pool`, `Conn`, and `Tx`; and
-pgx `Batch.Queue`. pgx comes first because it is our standard; `database/sql`
-is covered the same way. The rule follows `+`, `fmt.Sprintf` with a constant
+Both are decided from the tokens of `internal/sqlscan`, the shared
+PostgreSQL scanner, so an apostrophe inside a comment, a quoted
+identifier, an `E''` escape string, or a dollar-quoted constant does not
+change the state, and a splice inside a comment or a quoted identifier is
+not a value position. The first version counted `'` characters, so a
+comment such as `-- the customer's orders` flipped the quote state.
+
+The query is the SQL argument of a call that `querySources` recognizes,
+the same receiver resolution the other SQL rules use: `Query`,
+`QueryContext`, `QueryRow`, `QueryRowContext`, `Exec`, `ExecContext`,
+`Prepare`, and `PrepareContext` on `database/sql` `DB`, `Tx`, and `Conn`;
+`Query`, `QueryRow`, `Exec`, and `Prepare` on pgx v5 `Conn` and `Tx` and
+pgxpool `Pool`, `Conn`, and `Tx`; pgx `Batch.Queue`; and any interface or
+concrete method shaped like those, such as a repository's
+`Exec(ctx, sql string, args ...any)` or sqlc's `DBTX`. pgx comes first
+because it is our standard; `database/sql` is covered the same way. The rule follows `+`, `fmt.Sprintf` with a constant
 format, and a local variable built with `=`, `:=`, and `+=` before the call.
 The finding is on the spliced operand.
 
@@ -58,7 +67,13 @@ placeholder lists built with `strings.Repeat("?,", n)` or with
 `strings.Join` of a local slice of `"$" + strconv.Itoa(i)` or
 `fmt.Sprintf("$%d", i)` elements; and test files. A value built into one
 variable and run by two queries is reported once, at the first query, and
-an eleven-operand `+` chain keeps its quote state.
+an eleven-operand `+` chain keeps its quote state. The scanner review added
+near misses for an apostrophe in a comment, a quoted identifier holding an
+apostrophe, an escape string and a dollar-quoted constant before an
+identifier splice, a splice inside a quoted identifier, and one inside a
+block comment; and positives through an interface wrapper, a concrete
+wrapper method, an interface field, an escape string, and an unterminated
+dollar-quoted constant.
 
 ## False-Positive Boundary
 
@@ -70,10 +85,20 @@ spliced through `strings.Builder` or a helper function is not seen.
 
 ## Frequency And Classification
 
+With the shared receiver resolution, the rule sees 853 query calls outside
+tests whose SQL is not constant: 265 on pgx or `database/sql` types
+directly and 588 through wrappers and interfaces. The first version saw
+only the direct ones. By how the SQL is built, 418 are concatenations or
+`fmt.Sprintf` calls, more than the 373 that the earlier text search
+found, 307 are variables built earlier, and 128 are other expressions such
+as helper calls. The earlier text search and this count use different
+methods, so the two numbers are not matched site by site.
+
 A read-only run over the 10 application modules in the monorepo and the 256
 golib modules, nested modules included, reported five findings before the
 test exemption; after it, and with placeholder lists accepted, only the
-`go-migrations` finding remains:
+`go-migrations` finding remains. The run with the scanner's quote state and
+wrapper receivers reports the same single finding:
 
 | Location | Classification |
 | --- | --- |
