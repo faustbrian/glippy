@@ -311,6 +311,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDatabaseCallWithoutContextVariantRule(),
 		rules.NewHTTPServerTimeoutRule(),
 		rules.NewErrgroupWithoutLimitRule(),
+		rules.NewUnboundedRetryRule(),
+		rules.NewRetryWithoutBackoffRule(),
 		rules.NewGrowOnlyPackageStateRule(),
 		rules.NewUnboundedBodyReadRule(),
 		rules.NewDecompressionWithoutLimitRule(),
