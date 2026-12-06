@@ -30,27 +30,40 @@ the exposure is the default-reachable one.
 - `debug-endpoint-exposed` (suspicious) reports, in a package that imports
   either package in any file, `http.ListenAndServe`, `ListenAndServeTLS`,
   `Serve`, and `ServeTLS` with a nil handler or `http.DefaultServeMux`, and
-  an `http.Server` literal whose `Handler` is nil, omitted, or
-  `http.DefaultServeMux`, when the address is not a loopback literal. An
-  address is loopback only when it is a constant whose host is `localhost`
-  or a loopback IP; `:6060` listens on every interface and is reported, and
-  so is an address read at run time. `Serve` and `ServeTLS` take a listener
-  whose address is not followed, so they are always reported.
+  an `http.Server` literal whose `Handler` is nil or `http.DefaultServeMux`,
+  or omitted and not set later through the local that holds the literal,
+  when the address is not loopback. An address is loopback when its host is
+  a constant `localhost` or loopback IP: a constant address, a
+  concatenation such as `"localhost:"+port`, `fmt.Sprintf` with a constant
+  format such as `"127.0.0.1:%d"`, `net.JoinHostPort` with a constant host,
+  or a local assigned exactly once from one of these. `:6060` listens on
+  every interface and is reported, and so is a host read at run time.
+  `Serve` and `ServeTLS` count as loopback only for a listener assigned
+  exactly once from `net.Listen` with such an address.
 
 ## Near Misses
 
 `debug-endpoint-import`: test files and `runtime/pprof`.
 `debug-endpoint-exposed`: the `net/http/pprof` documentation's
 `http.ListenAndServe("localhost:6060", nil)`, `127.0.0.1` and `[::1]`
-addresses, a server with its own mux, a server literal with its own
-handler, and a package that serves the default mux without importing a
-debug package. Each has a fixture.
+addresses, the configurable-port forms `"localhost:"+port`,
+`fmt.Sprintf("127.0.0.1:%d", port)`, `net.JoinHostPort("localhost", port)`
+and a local holding one of them, `Serve` on a listener from
+`net.Listen("tcp", "127.0.0.1:0")`, a server with its own mux, a server
+literal with its own handler, set in the literal or assigned right after
+it, and a package that serves the default mux without importing a debug
+package. Each has a fixture. Positives include an empty host built at run
+time, `Serve` on a parameter listener, on one bound to `:6060`, and on one
+assigned twice, an address from a package variable, a field, a call, or a
+local whose address is taken, and a server literal that is never assigned.
 
 ## False-Positive Boundary
 
 `debug-endpoint-exposed` cannot see a default mux served from another
-package than the one that imports the debug package, and reports `Serve`
-on a loopback listener.
+package than the one that imports the debug package. It reports `Serve` on
+a loopback listener that is not a single-assignment `net.Listen` local, and
+a loopback host that is not a constant, such as one read from
+configuration.
 
 ## Frequency And Classification
 

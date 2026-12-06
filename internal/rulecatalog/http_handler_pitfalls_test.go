@@ -184,6 +184,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 )
 
 func retry(client *http.Client, body io.Reader) error {
@@ -229,19 +230,110 @@ func reassignedBefore(client *http.Client, body io.Reader) {
 		_, _ = client.Do(request)
 	}
 }
+
+func timeoutPerAttempt(ctx context.Context, client *http.Client, payload []byte) {
+	request, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
+	for range 3 {
+		attemptCtx, cancel := context.WithTimeout(ctx, time.Second)
+		_, _ = client.Do(request.WithContext(attemptCtx))
+		cancel()
+	}
+}
+
+func clonedPerAttempt(ctx context.Context, client *http.Client, payload []byte) {
+	request, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
+	for range 3 {
+		attempt := request.Clone(ctx)
+		_, _ = client.Do(attempt)
+	}
+}
+
+func nestedRetry(client *http.Client, payloads [][]byte) {
+	for _, payload := range payloads {
+		request, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
+		for attempt := 0; attempt < 3; attempt++ {
+			if _, err := client.Do(request); err == nil {
+				break
+			}
+		}
+	}
+}
+
+func clonedInLoop(ctx context.Context, client *http.Client, body io.Reader) {
+	for range 3 {
+		request, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://example.com", body)
+		_, _ = client.Do(request.WithContext(ctx))
+	}
+}
+
+func outerBodyReset(client *http.Client, body io.Reader, payload []byte) {
+	request, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
+	for range 3 {
+		request.Body = io.NopCloser(body)
+		_, _ = client.Do(request)
+	}
+}
+
+func reassignedToCopy(client *http.Client, other *http.Request, payload []byte) {
+	request, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
+	for range 3 {
+		_, _ = client.Do(request)
+		request = other
+	}
+}
+
+func wrappedAgain(client *http.Client, body io.Reader, payload []byte) {
+	request, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
+	for range 3 {
+		body = io.NopCloser(body)
+		request.Body = io.NopCloser(body)
+		_, _ = client.Do(request)
+	}
+}
+
+func baseReset(ctx context.Context, client *http.Client, payload []byte) {
+	base, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
+	request := base.WithContext(ctx)
+	for range 3 {
+		base.Body, _ = base.GetBody()
+		_, _ = client.Do(request)
+	}
+}
 `
 	result := runSecurityRule(
 		t,
 		"retried-request-body-reused",
 		map[string]string{"sample.go": input},
 	)
-	diagnostics := result.Files[0].Diagnostics
-	if len(diagnostics) != 5 {
-		t.Fatalf("retried-request-body-reused diagnostics = %#v", diagnostics)
+	want := []string{
+		"client.Do(request)",
+		"transport.RoundTrip(request)",
+		"client.Do(request)",
+		"client.Do(request)",
+		"client.Do(request)",
+		"client.Do(request.WithContext(attemptCtx))",
+		"client.Do(attempt)",
+		"client.Do(request)",
+		"client.Do(request.WithContext(ctx))",
+		"client.Do(request)",
+		"client.Do(request)",
+		"client.Do(request)",
+		"client.Do(request)",
 	}
-	for _, diagnostic := range diagnostics {
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != len(want) {
+		for _, diagnostic := range diagnostics {
+			t.Logf("%q", input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+		t.Fatalf(
+			"retried-request-body-reused diagnostics = %d, want %d",
+			len(diagnostics),
+			len(want),
+		)
+	}
+	for index, diagnostic := range diagnostics {
 		text := input[diagnostic.Range.Start:diagnostic.Range.End]
-		if text != "client.Do(request)" && text != "transport.RoundTrip(request)" ||
+		if text != want[index] ||
 			diagnostic.Message !=
 				"the request is sent again in a loop, but its body was drained by the first send" ||
 			diagnostic.Help !=
@@ -300,10 +392,68 @@ func empty(client *http.Client) {
 	}
 }
 
-func clonedInLoop(ctx context.Context, client *http.Client, body io.Reader) {
+func resetAfterSend(client *http.Client, payload []byte) error {
+	request, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
+	for attempt := 0; attempt < 3; attempt++ {
+		response, err := client.Do(request)
+		if err == nil {
+			return response.Body.Close()
+		}
+		request.Body, _ = request.GetBody()
+	}
+	return nil
+}
+
+func freshReaderInLoop(ctx context.Context, client *http.Client, payload []byte) {
+	request, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
 	for range 3 {
-		request, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://example.com", body)
+		body := bytes.NewReader(payload)
+		request.Body = io.NopCloser(body)
 		_, _ = client.Do(request.WithContext(ctx))
+	}
+}
+
+func rebuiltPerItem(client *http.Client, payloads [][]byte) {
+	for _, payload := range payloads {
+		var request *http.Request
+		for attempt := 0; attempt < 3; attempt++ {
+			request, _ = http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
+			if _, err := client.Do(request); err == nil {
+				break
+			}
+		}
+	}
+}
+
+func derivedInLoop(ctx context.Context, client *http.Client, payload []byte) {
+	base, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
+	for range 3 {
+		base.Body, _ = base.GetBody()
+		request := base.WithContext(ctx)
+		_, _ = client.Do(request)
+	}
+}
+
+func aliased(client *http.Client, other *http.Request) {
+	request := other
+	for range 3 {
+		_, _ = client.Do(request)
+	}
+}
+
+func nilRebuild(client *http.Client, payload []byte) {
+	request, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
+	for range 3 {
+		_, _ = client.Do(request)
+		request, _ = http.NewRequest(http.MethodGet, "https://example.com", nil)
+	}
+}
+
+func emptyRebuild(client *http.Client, payload []byte) {
+	request, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
+	for range 3 {
+		_, _ = client.Do(request)
+		request, _ = http.NewRequest(http.MethodGet, "https://example.com", http.NoBody)
 	}
 }
 
@@ -367,19 +517,51 @@ func TestDebugEndpointExposedReportsReachableDefaultMux(t *testing.T) {
 	input := `package sample
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	_ "net/http/pprof"
+	"strconv"
 )
 
-func serve(address string, listener net.Listener) {
+func serve(address string, listener net.Listener, port int) {
 	go http.ListenAndServe(":6060", nil)
 	go http.ListenAndServeTLS("0.0.0.0:6443", "cert.pem", "key.pem", http.DefaultServeMux)
 	go http.ListenAndServe(address, nil)
 	go http.Serve(listener, nil)
 	server := &http.Server{Addr: ":8080"}
 	_ = server
+	go http.ListenAndServe("0.0.0.0:"+strconv.Itoa(port), nil)
+	go http.ListenAndServe(fmt.Sprintf(":%d", port), nil)
+	go http.ListenAndServe(net.JoinHostPort("", strconv.Itoa(port)), nil)
+	open, _ := net.Listen("tcp", ":6060")
+	go http.Serve(open, nil)
+	reused, _ := net.Listen("tcp", "localhost:6061")
+	reused, _ = net.Listen("tcp", ":6061")
+	go http.Serve(reused, nil)
+	defaulted := &http.Server{Addr: ":8082"}
+	defaulted.Handler = http.DefaultServeMux
+	go http.ListenAndServe(listenAddress(), nil)
+	go http.ListenAndServe(settings.Addr, nil)
+	go http.ListenAndServe(address+":6060", nil)
+	go http.ListenAndServe(fmt.Sprintf("%s:%d", address, port), nil)
+	go http.Serve(newListener(), nil)
+	go http.ListenAndServe(packageAddress, nil)
+	shared := "localhost:6063"
+	override(&shared)
+	go http.ListenAndServe(shared, nil)
+	go (&http.Server{Addr: ":8083"}).ListenAndServe()
 }
+
+var settings struct{ Addr string }
+
+var packageAddress = "localhost:6064"
+
+func listenAddress() string { return ":6060" }
+
+func newListener() net.Listener { return nil }
+
+func override(address *string) { *address = ":6060" }
 `
 	result := runSecurityRule(
 		t,
@@ -392,10 +574,31 @@ func serve(address string, listener net.Listener) {
 		"http.ListenAndServe(address, nil)",
 		"http.Serve(listener, nil)",
 		"http.Server{Addr: \":8080\"}",
+		"http.ListenAndServe(\"0.0.0.0:\"+strconv.Itoa(port), nil)",
+		"http.ListenAndServe(fmt.Sprintf(\":%d\", port), nil)",
+		"http.ListenAndServe(net.JoinHostPort(\"\", strconv.Itoa(port)), nil)",
+		"http.Serve(open, nil)",
+		"http.Serve(reused, nil)",
+		"http.Server{Addr: \":8082\"}",
+		"http.ListenAndServe(listenAddress(), nil)",
+		"http.ListenAndServe(settings.Addr, nil)",
+		"http.ListenAndServe(address+\":6060\", nil)",
+		"http.ListenAndServe(fmt.Sprintf(\"%s:%d\", address, port), nil)",
+		"http.Serve(newListener(), nil)",
+		"http.ListenAndServe(packageAddress, nil)",
+		"http.ListenAndServe(shared, nil)",
+		"http.Server{Addr: \":8083\"}",
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
-		t.Fatalf("debug-endpoint-exposed diagnostics = %#v", diagnostics)
+		for _, diagnostic := range diagnostics {
+			t.Logf("%q", input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+		t.Fatalf(
+			"debug-endpoint-exposed diagnostics = %d, want %d",
+			len(diagnostics),
+			len(want),
+		)
 	}
 	for index, diagnostic := range diagnostics {
 		if input[diagnostic.Range.Start:diagnostic.Range.End] != want[index] ||
@@ -418,17 +621,35 @@ func TestDebugEndpointExposedIgnoresLocalhostAndOwnMuxes(t *testing.T) {
 			"debug.go": `package sample
 
 import (
+	"fmt"
 	"log"
+	"net"
 	"net/http"
 	_ "net/http/pprof"
+	"strconv"
+	"time"
 )
 
-func profile() {
+func profile(port int, router http.Handler) {
 	go func() {
 		log.Println(http.ListenAndServe("localhost:6060", nil))
 	}()
 	go http.ListenAndServe("127.0.0.1:6061", nil)
 	go http.ListenAndServe("[::1]:6062", nil)
+	go http.ListenAndServe("localhost:"+strconv.Itoa(port), nil)
+	go http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", port), nil)
+	go http.ListenAndServe(fmt.Sprintf("[::1]:%d", port), nil)
+	go http.ListenAndServe(net.JoinHostPort("localhost", strconv.Itoa(port)), nil)
+	addr := "localhost:6060"
+	go http.ListenAndServe(addr, nil)
+	var configured = fmt.Sprintf("localhost:%d", port)
+	go http.ListenAndServe(configured, nil)
+	listener, _ := net.Listen("tcp", "127.0.0.1:0")
+	go http.Serve(listener, nil)
+	server := &http.Server{Addr: ":8080", ReadHeaderTimeout: 5 * time.Second}
+	server.Handler = router
+	var declared = &http.Server{Addr: ":8081"}
+	declared.Handler = router
 }
 `,
 			"server.go": `package sample
