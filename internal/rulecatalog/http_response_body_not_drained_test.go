@@ -414,6 +414,24 @@ func doExpression(client *http.Client, requests []*http.Request) error {
 	return err
 }
 
+func requestArgs() (context.Context, string, string, io.Reader) {
+	return context.Background(), http.MethodGet, "http://localhost", nil
+}
+
+func spreadRequest(client *http.Client) error {
+	request, err := http.NewRequestWithContext(requestArgs())
+	if err != nil {
+		return err
+	}
+	spread, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer spread.Body.Close()
+	_, err = io.ReadAll(spread.Body)
+	return err
+}
+
 func nilBody(client *http.Client, request *http.Request) error {
 	response, err := client.Do(request)
 	if err != nil {

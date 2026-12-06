@@ -450,7 +450,9 @@ func headRequest(info *types.Info, body *ast.BlockStmt, call *ast.CallExpr) bool
 					method = 1
 				}
 			}
-			if method < 0 {
+			// A multi-value call as the only argument leaves no method
+			// argument to read.
+			if method < 0 || method >= len(creation.Args) {
 				return true
 			}
 			value := info.Types[creation.Args[method]].Value
