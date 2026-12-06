@@ -9794,14 +9794,17 @@ count := counts[string(name)]
 
 ## map-order-hash
 
-detects map ranges that write entries to a hash in iteration order
+detects map entries that reach a hash or signature in iteration order
 
-Go randomizes map iteration order on every range, and a hash depends on the order of everything
-written to it. A loop that writes each entry of a map to a hash declared outside the loop, such as a
-sha256 digest or an FNV hash, therefore produces a different digest on every run for the same map: a
-checksum or signature never matches, a content address changes, and a cache keyed by it misses.
-Collect and sort the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them.
-map-order-output reports the same loop writing to builders, buffers and encoders.
+Go randomizes map iteration order on every range, and a digest depends on the order of everything
+written to it. A loop that writes every entry of a map into one hash declared outside the loop, or
+that builds a buffer in map order which the function then passes to sha256.Sum256, a hash's Write or
+ed25519.Sign, produces a different digest or signature on every run for the same map: a checksum or
+signature never matches, a content address changes, and a cache keyed by it misses. Collect and sort
+the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. Hashing each
+entry on its own, with Reset or Sum inside the loop or a hash per entry, does not depend on the
+order and is not reported. map-order-output reports builders, buffers and encoders written in map
+order.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -9825,31 +9828,48 @@ None.
 
 ### Known limitations
 
+- A hash is a value with Sum, Reset and BlockSize methods, such as a hash.Hash. A write is its Write
+  or WriteString method, or fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write to it. The
+  hash must be a variable declared outside the range statement, or a field of one; an element of a
+  slice or map of hashes, such as hashes[key], is a hash per entry and is not reported.
+- A loop that calls Reset, Sum, Sum32 or Sum64 on the same hash anywhere in its body hashes each
+  entry on its own and is not reported, even when the per-entry digests are then combined in a way
+  that depends on order.
+- A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a
+  []byte variable extended with append in it, declared outside the loop. It is reported when a call
+  after the loop in the same function passes an expression that mentions it to a Sum function of
+  crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to
+  ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other
+  functions, fields, channels or later copies are not followed.
+- A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
+  maps.Values of one. A range over a type parameter whose type set holds only maps is not
+  recognized.
 - Only writes inside the range body itself count, not those in function literals or in functions the
   body calls.
-- A hash is a value with Sum, Reset and BlockSize methods, such as a hash.Hash; the writes are its
-  Write and WriteString methods and fmt.Fprint, Fprintf and Fprintln to it. It must be declared
-  outside the range statement.
 - A loop over a map that holds at most one entry, or whose writes are guarded so that only one entry
   is ever written, is deterministic but still reported.
 - No fix is offered, because the keys' sort order is a design decision.
 
-### Example: Hash the entries in sorted key order
+### Example: Sign the entries in sorted key order
 
 **Incorrect**
 
 ```go
-for name, value := range labels {
-	digest.Write([]byte(name + "=" + value))
+var payload bytes.Buffer
+for name, value := range claims {
+	payload.WriteString(name + "=" + value + ";")
 }
+signature := ed25519.Sign(key, payload.Bytes())
 ```
 
 **Correct**
 
 ```go
-for _, name := range slices.Sorted(maps.Keys(labels)) {
-	digest.Write([]byte(name + "=" + labels[name]))
+var payload bytes.Buffer
+for _, name := range slices.Sorted(maps.Keys(claims)) {
+	payload.WriteString(name + "=" + claims[name] + ";")
 }
+signature := ed25519.Sign(key, payload.Bytes())
 ```
 
 ## map-order-output
@@ -9861,7 +9881,8 @@ strings.Builder, bytes.Buffer or encoder declared outside the loop therefore pro
 bytes on every run for the same map: a cache key misses, a golden file or ETag changes, and a
 serialized payload differs between replicas. Collect and sort the keys first, for example with
 slices.Sorted(maps.Keys(m)), and range over them. The rule is opt-in because text built for people,
-such as a log line, may not care about order; map-order-hash reports the same loop feeding a hash.
+such as a log line, may not care about order; map-order-hash reports a hash fed in map order, and a
+buffer built in map order that the function then digests or signs.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -9885,17 +9906,21 @@ None.
 
 ### Known limitations
 
-- Only writes inside the range body itself count, not those in function literals or in functions the
-  body calls.
-- The sinks are *strings.Builder and *bytes.Buffer writes, fmt.Fprint, Fprintf and Fprintln to one
-  of those, Encode, EncodeElement and EncodeToken on encoding/json, encoding/gob and encoding/xml
-  encoders, and Write on encoding/csv writers. Other io.Writer values, such as files and HTTP
-  responses, are not checked, and hashes are left to map-order-hash.
+- The sinks are *strings.Builder and *bytes.Buffer writes, fmt.Fprint, Fprintf and Fprintln,
+  io.WriteString and binary.Write to one of those, Encode, EncodeElement and EncodeToken on
+  encoding/json, encoding/gob and encoding/xml encoders, and Write on encoding/csv writers. Other
+  io.Writer values, such as files and HTTP responses, are not checked, and hashes are left to
+  map-order-hash.
 - The sink must be declared outside the range statement; a builder created for each entry does not
   carry the order out of the loop.
+- Output whose consumer ignores order, such as a set compared after parsing, is still reported.
+- A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
+  maps.Values of one. A range over a type parameter whose type set holds only maps is not
+  recognized.
+- Only writes inside the range body itself count, not those in function literals or in functions the
+  body calls.
 - A loop over a map that holds at most one entry, or whose writes are guarded so that only one entry
   is ever written, is deterministic but still reported.
-- Output whose consumer ignores order, such as a set compared after parsing, is still reported.
 - No fix is offered, because the keys' sort order is a design decision.
 
 ### Example: Range over sorted keys
@@ -12127,8 +12152,10 @@ None.
 
 - Only struct tags count as evidence that a value is stored or sent: values passed to database/sql,
   encoders or caches directly, and untagged fields of encoded structs, are not seen.
-- The field's type counts after removing pointers, slices, arrays and map values; map keys and types
-  nested inside other named types are not followed.
+- The field's type counts after removing pointers, slices, arrays and map values. Map keys are not
+  followed, although encoding/json writes an integer map key as its number unless the key type has
+  MarshalText, so a map keyed by an iota enum is a missed case; types nested inside other named
+  types are not followed either.
 - The enum type must be declared in the field's own module, and its declaring package must be in the
   load with its syntax; enums from other modules are not checked.
 - A type is an iota enum when at least two of its constants are declared in its own package and at

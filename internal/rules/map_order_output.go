@@ -6,10 +6,11 @@ import (
 	"go/types"
 )
 
-// mapOrderOutputRule reports map ranges that write each entry to a sink
-// declared outside the loop. The hash form reports only hashes, whose
-// output a map's iteration order always changes; the output form reports
-// builders, buffers and encoders, whose output may be meant for people.
+// mapOrderOutputRule reports map ranges that write each entry, in iteration
+// order, to a sink declared outside the loop. The hash form reports a hash
+// fed across entries, and a buffer built in map order that the function
+// then digests or signs; the output form reports builders, buffers and
+// encoders, whose output may be meant for people.
 type mapOrderOutputRule struct {
 	hashes bool
 }
@@ -20,10 +21,18 @@ func NewMapOrderOutputRule() Rule {
 	return mapOrderOutputRule{}
 }
 
-// NewMapOrderHashRule constructs the rule for map ranges that write each
-// entry to a hash declared outside the loop.
+// NewMapOrderHashRule constructs the rule for map ranges whose entries reach
+// a hash or a signature in iteration order.
 func NewMapOrderHashRule() Rule {
 	return mapOrderOutputRule{hashes: true}
+}
+
+// mapOrderCommonLimitations are the limitations both forms share.
+var mapOrderCommonLimitations = []string{
+	"A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or maps.Values of one. A range over a type parameter whose type set holds only maps is not recognized.",
+	"Only writes inside the range body itself count, not those in function literals or in functions the body calls.",
+	"A loop over a map that holds at most one entry, or whose writes are guarded so that only one entry is ever written, is deterministic but still reported.",
+	"No fix is offered, because the keys' sort order is a design decision.",
 }
 
 func (rule mapOrderOutputRule) Metadata() Metadata {
@@ -33,21 +42,21 @@ func (rule mapOrderOutputRule) Metadata() Metadata {
 	return Metadata{
 		ID: "map-order-output",
 		Summary: "detects map ranges that write entries in iteration order to a builder, buffer or encoder",
-		Documentation: "Go randomizes map iteration order on every range. A loop that writes each entry to a strings.Builder, bytes.Buffer or encoder declared outside the loop therefore produces different bytes on every run for the same map: a cache key misses, a golden file or ETag changes, and a serialized payload differs between replicas. Collect and sort the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. The rule is opt-in because text built for people, such as a log line, may not care about order; map-order-hash reports the same loop feeding a hash.",
+		Documentation: "Go randomizes map iteration order on every range. A loop that writes each entry to a strings.Builder, bytes.Buffer or encoder declared outside the loop therefore produces different bytes on every run for the same map: a cache key misses, a golden file or ETag changes, and a serialized payload differs between replicas. Collect and sort the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. The rule is opt-in because text built for people, such as a log line, may not care about order; map-order-hash reports a hash fed in map order, and a buffer built in map order that the function then digests or signs.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		NodeInterests: []NodeKind{NodeRangeStmt},
 		Categories: []Category{CategoryCorrectness},
-		KnownLimitations: []string{
-			"Only writes inside the range body itself count, not those in function literals or in functions the body calls.",
-			"The sinks are *strings.Builder and *bytes.Buffer writes, fmt.Fprint, Fprintf and Fprintln to one of those, Encode, EncodeElement and EncodeToken on encoding/json, encoding/gob and encoding/xml encoders, and Write on encoding/csv writers. Other io.Writer values, such as files and HTTP responses, are not checked, and hashes are left to map-order-hash.",
-			"The sink must be declared outside the range statement; a builder created for each entry does not carry the order out of the loop.",
-			"A loop over a map that holds at most one entry, or whose writes are guarded so that only one entry is ever written, is deterministic but still reported.",
-			"Output whose consumer ignores order, such as a set compared after parsing, is still reported.",
-			"No fix is offered, because the keys' sort order is a design decision.",
-		},
+		KnownLimitations: append(
+			[]string{
+				"The sinks are *strings.Builder and *bytes.Buffer writes, fmt.Fprint, Fprintf and Fprintln, io.WriteString and binary.Write to one of those, Encode, EncodeElement and EncodeToken on encoding/json, encoding/gob and encoding/xml encoders, and Write on encoding/csv writers. Other io.Writer values, such as files and HTTP responses, are not checked, and hashes are left to map-order-hash.",
+				"The sink must be declared outside the range statement; a builder created for each entry does not carry the order out of the loop.",
+				"Output whose consumer ignores order, such as a set compared after parsing, is still reported.",
+			},
+			mapOrderCommonLimitations...,
+		),
 		Examples: []Example{
 			{
 				Title: "Range over sorted keys",
@@ -58,6 +67,55 @@ func (rule mapOrderOutputRule) Metadata() Metadata {
 	}
 }
 
+func mapOrderHashMetadata() Metadata {
+	return Metadata{
+		ID: "map-order-hash",
+		Summary: "detects map entries that reach a hash or signature in iteration order",
+		Documentation: "Go randomizes map iteration order on every range, and a digest depends on the order of everything written to it. A loop that writes every entry of a map into one hash declared outside the loop, or that builds a buffer in map order which the function then passes to sha256.Sum256, a hash's Write or ed25519.Sign, produces a different digest or signature on every run for the same map: a checksum or signature never matches, a content address changes, and a cache keyed by it misses. Collect and sort the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. Hashing each entry on its own, with Reset or Sum inside the loop or a hash per entry, does not depend on the order and is not reported. map-order-output reports builders, buffers and encoders written in map order.",
+		DefaultSeverity: SeverityWarn,
+		Presets: []Preset{PresetSuspicious},
+		MinimumGoVersion: "1.25",
+		Requirement: RequireTypes,
+		NodeInterests: []NodeKind{NodeRangeStmt},
+		Categories: []Category{CategoryCorrectness, CategorySuspicious},
+		KnownLimitations: append(
+			[]string{
+				"A hash is a value with Sum, Reset and BlockSize methods, such as a hash.Hash. A write is its Write or WriteString method, or fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write to it. The hash must be a variable declared outside the range statement, or a field of one; an element of a slice or map of hashes, such as hashes[key], is a hash per entry and is not reported.",
+				"A loop that calls Reset, Sum, Sum32 or Sum64 on the same hash anywhere in its body hashes each entry on its own and is not reported, even when the per-entry digests are then combined in a way that depends on order.",
+				"A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a []byte variable extended with append in it, declared outside the loop. It is reported when a call after the loop in the same function passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other functions, fields, channels or later copies are not followed.",
+			},
+			mapOrderCommonLimitations...,
+		),
+		Examples: []Example{
+			{
+				Title: "Sign the entries in sorted key order",
+				Incorrect: "var payload bytes.Buffer\nfor name, value := range claims {\n\tpayload.WriteString(name + \"=\" + value + \";\")\n}\nsignature := ed25519.Sign(key, payload.Bytes())",
+				Correct: "var payload bytes.Buffer\nfor _, name := range slices.Sorted(maps.Keys(claims)) {\n\tpayload.WriteString(name + \"=\" + claims[name] + \";\")\n}\nsignature := ed25519.Sign(key, payload.Bytes())",
+			},
+		},
+	}
+}
+
+// orderWrite is one write in a map range body to a sink declared outside
+// the range statement.
+type orderWrite struct {
+	call *ast.CallExpr
+	kind string
+	// root is the variable the sink is reached through, or the package name
+	// of another package's variable.
+	root types.Object
+	// indexed reports whether the sink is an element of a slice, array or
+	// map, as in hashes[key].
+	indexed bool
+}
+
+const (
+	hashSink = "a hash"
+	builderSink = "a strings.Builder"
+	bufferSink = "a bytes.Buffer"
+	byteSliceSink = "a []byte"
+)
+
 func (rule mapOrderOutputRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	statement, ok := node.(*ast.RangeStmt)
 	if !ok || ctx == nil || ctx.Info() == nil {
@@ -67,31 +125,25 @@ func (rule mapOrderOutputRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 		)
 	}
 	info := ctx.Info()
-	if _, isMap := info.TypeOf(statement.X).Underlying().(*types.Map); !isMap {
+	if !isMapRange(info, statement) {
 		return nil, nil
 	}
-	var sink *ast.CallExpr
-	var kind string
-	ast.Inspect(
-		statement.Body,
-		func(child ast.Node) bool {
-			if sink != nil {
-				return false
+	writes := orderWrites(info, statement)
+	message := ""
+	if rule.hashes {
+		message = hashOrderMessage(ctx, statement, writes)
+	} else {
+		for _, write := range writes {
+			if write.kind != hashSink && write.kind != byteSliceSink {
+				message = fmt.Sprintf(
+					"this map range writes entries to %s in iteration order, which differs between runs",
+					write.kind,
+				)
+				break
 			}
-			switch child := child.(type) {
-			case *ast.FuncLit:
-				return false
-			case *ast.CallExpr:
-				described := orderSink(info, statement, child)
-				if described != "" && (described == hashSink) == rule.hashes {
-					sink, kind = child, described
-					return false
-				}
-			}
-			return true
-		},
-	)
-	if sink == nil {
+		}
+	}
+	if message == "" {
 		return nil, nil
 	}
 	range_, err := ctx.Range(statement.X)
@@ -100,89 +152,353 @@ func (rule mapOrderOutputRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 	}
 	return []Finding{
 		{
-			MessageKey: "map-order-output",
-			Message: fmt.Sprintf(
-				"this map range writes entries to %s in iteration order, which differs between runs",
-				kind,
-			),
+			MessageKey: rule.Metadata().ID,
+			Message: message,
 			Range: range_,
 			Help: "range over the sorted keys, for example slices.Sorted(maps.Keys(m))",
 		},
 	}, nil
 }
 
-// orderSink describes a call that writes to a sink declared outside the
-// range statement, or returns "".
-func orderSink(info *types.Info, statement *ast.RangeStmt, call *ast.CallExpr) string {
-	function, ok := referencedObject(info, call.Fun).(*types.Func)
-	if !ok || function.Pkg() == nil {
-		return ""
-	}
-	if function.Pkg().Path() == "fmt" &&
-		(function.Name() == "Fprint" ||
-			function.Name() == "Fprintf" ||
-			function.Name() == "Fprintln") {
-		// fmt's Fprint functions always take the writer first.
-		return writerSink(info, statement, call.Args[0], true)
-	}
-	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if !ok {
-		return ""
-	}
-	signature, _ := function.Type().(*types.Signature)
-	if signature == nil || signature.Recv() == nil {
-		return ""
-	}
-	switch function.Name() {
-	case "Write", "WriteString", "WriteByte", "WriteRune":
-		described := writerSink(
-			info,
-			statement,
-			selector.X,
-			function.Name() == "Write" || function.Name() == "WriteString",
-		)
-		if described != "" {
-			return described
-		}
-	case "Encode", "EncodeElement", "EncodeToken":
-		receiver := qualifiedTypeName(signature.Recv().Type())
-		switch receiver {
-		case "encoding/json.Encoder", "encoding/gob.Encoder", "encoding/xml.Encoder":
-			if declaredOutside(info, statement, selector.X) {
-				return "an encoder"
-			}
+// hashOrderMessage describes a hash fed across entries, or a buffer built in
+// map order that the function then digests or signs, or returns "".
+func hashOrderMessage(ctx *TypesContext, statement *ast.RangeStmt, writes []orderWrite) string {
+	info := ctx.Info()
+	for _, write := range writes {
+		if write.kind == hashSink &&
+			!write.indexed &&
+			!hashedPerEntry(info, statement.Body, write.root) {
+			return "this map range writes entries to a hash in iteration order, so the digest differs between runs"
 		}
 	}
-	if function.Name() == "Write" &&
-		qualifiedTypeName(signature.Recv().Type()) == "encoding/csv.Writer" &&
-		declaredOutside(info, statement, selector.X) {
-		return "a CSV writer"
+	for _, write := range writes {
+		if write.kind != builderSink &&
+			write.kind != bufferSink &&
+			write.kind != byteSliceSink {
+			continue
+		}
+		if digest := laterDigest(ctx, statement, write.root); digest != "" {
+			return fmt.Sprintf(
+				"this map range builds %s in iteration order, and %s then digests it, so the result differs between runs",
+				write.root.Name(),
+				digest,
+			)
+		}
 	}
 	return ""
 }
 
-// writerSink describes a builder, buffer or hash written through the
-// expression, or returns "".
+// isMapRange reports whether a range statement iterates a map, directly or
+// through maps.All, maps.Keys or maps.Values.
+func isMapRange(info *types.Info, statement *ast.RangeStmt) bool {
+	if _, isMap := info.TypeOf(statement.X).Underlying().(*types.Map); isMap {
+		return true
+	}
+	call, ok := ast.Unparen(statement.X).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	return isStandardFunction(info, call.Fun, "maps", "All") ||
+		isStandardFunction(info, call.Fun, "maps", "Keys") ||
+		isStandardFunction(info, call.Fun, "maps", "Values")
+}
+
+// orderWrites returns the writes in a range body, outside function literals,
+// to sinks declared outside the range statement.
+func orderWrites(info *types.Info, statement *ast.RangeStmt) []orderWrite {
+	writes := make([]orderWrite, 0)
+	ast.Inspect(
+		statement.Body,
+		func(child ast.Node) bool {
+			switch child := child.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.CallExpr:
+				if write, ok := orderSink(info, statement, child); ok {
+					writes = append(writes, write)
+				}
+			case *ast.AssignStmt:
+				if write, ok := appendedByteSlice(info, statement, child); ok {
+					writes = append(writes, write)
+				}
+			}
+			return true
+		},
+	)
+	return writes
+}
+
+// orderSink returns the write a call makes to a sink declared outside the
+// range statement.
+func orderSink(info *types.Info, statement *ast.RangeStmt, call *ast.CallExpr) (orderWrite, bool) {
+	function, ok := referencedObject(info, call.Fun).(*types.Func)
+	if !ok || function.Pkg() == nil {
+		return orderWrite{}, false
+	}
+	switch {
+	case function.Pkg().Path() == "fmt" &&
+		(function.Name() == "Fprint" ||
+			function.Name() == "Fprintf" ||
+			function.Name() == "Fprintln"),
+		isStandardFunction(info, call.Fun, "io", "WriteString"),
+		isStandardFunction(info, call.Fun, "encoding/binary", "Write"):
+		// These functions take the writer first.
+		return writerSink(info, statement, call, call.Args[0], true)
+	}
+	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return orderWrite{}, false
+	}
+	signature, _ := function.Type().(*types.Signature)
+	if signature == nil || signature.Recv() == nil {
+		return orderWrite{}, false
+	}
+	receiver := qualifiedTypeName(signature.Recv().Type())
+	switch function.Name() {
+	case "Write", "WriteString", "WriteByte", "WriteRune":
+		write, ok := writerSink(
+			info,
+			statement,
+			call,
+			selector.X,
+			function.Name() == "Write" || function.Name() == "WriteString",
+		)
+		if ok {
+			return write, true
+		}
+		if function.Name() == "Write" && receiver == "encoding/csv.Writer" {
+			return outsideWrite(info, statement, call, selector.X, "a CSV writer")
+		}
+	case "Encode", "EncodeElement", "EncodeToken":
+		switch receiver {
+		case "encoding/json.Encoder", "encoding/gob.Encoder", "encoding/xml.Encoder":
+			return outsideWrite(info, statement, call, selector.X, "an encoder")
+		}
+	}
+	return orderWrite{}, false
+}
+
+// writerSink returns a write to a builder, buffer or hash reached through
+// the expression.
 func writerSink(
 	info *types.Info,
 	statement *ast.RangeStmt,
+	call *ast.CallExpr,
 	expression ast.Expr,
 	hashes bool,
-) string {
+) (orderWrite, bool) {
 	type_ := info.TypeOf(expression)
-	if type_ == nil || !declaredOutside(info, statement, expression) {
-		return ""
-	}
 	switch qualifiedTypeName(type_) {
 	case "strings.Builder":
-		return "a strings.Builder"
+		return outsideWrite(info, statement, call, expression, builderSink)
 	case "bytes.Buffer":
-		return "a bytes.Buffer"
+		return outsideWrite(info, statement, call, expression, bufferSink)
 	}
 	if hashes && isHashLike(type_) {
-		return hashSink
+		return outsideWrite(info, statement, call, expression, hashSink)
+	}
+	return orderWrite{}, false
+}
+
+// outsideWrite returns a write of the kind when the expression's root is
+// declared outside the range statement.
+func outsideWrite(
+	info *types.Info,
+	statement *ast.RangeStmt,
+	call *ast.CallExpr,
+	expression ast.Expr,
+	kind string,
+) (orderWrite, bool) {
+	root, indexed := sinkRoot(info, expression)
+	if root == nil || root.Pos() >= statement.Pos() && root.Pos() <= statement.End() {
+		return orderWrite{}, false
+	}
+	return orderWrite{call: call, kind: kind, root: root, indexed: indexed}, true
+}
+
+// appendedByteSlice returns the write of x = append(x, ...) to a []byte
+// variable declared outside the range statement.
+func appendedByteSlice(
+	info *types.Info,
+	statement *ast.RangeStmt,
+	assign *ast.AssignStmt,
+) (orderWrite, bool) {
+	if len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
+		return orderWrite{}, false
+	}
+	call, ok := ast.Unparen(assign.Rhs[0]).(*ast.CallExpr)
+	target, isIdentifier := ast.Unparen(assign.Lhs[0]).(*ast.Ident)
+	if !ok || !isIdentifier || len(call.Args) == 0 {
+		return orderWrite{}, false
+	}
+	builtin, isBuiltin := referencedObject(info, call.Fun).(*types.Builtin)
+	first, isFirst := ast.Unparen(call.Args[0]).(*ast.Ident)
+	if !isBuiltin ||
+		builtin.Name() != "append" ||
+		!isFirst ||
+		info.Uses[first] != info.ObjectOf(target) ||
+		!types.Identical(info.TypeOf(target), types.NewSlice(types.Typ[types.Byte])) {
+		return orderWrite{}, false
+	}
+	return outsideWrite(info, statement, call, target, byteSliceSink)
+}
+
+// sinkRoot returns the variable, or for another package's variable the
+// package name, that an expression writes through, and whether the path
+// crosses an index expression. An expression with no such root, such as a
+// call result, returns nil.
+func sinkRoot(info *types.Info, expression ast.Expr) (types.Object, bool) {
+	indexed := false
+	for {
+		switch current := ast.Unparen(expression).(type) {
+		case *ast.UnaryExpr:
+			expression = current.X
+		case *ast.StarExpr:
+			expression = current.X
+		case *ast.SelectorExpr:
+			// A package-level variable of another package ends at its
+			// package name, which is declared outside every statement.
+			expression = current.X
+		case *ast.IndexExpr:
+			indexed = true
+			expression = current.X
+		case *ast.Ident:
+			return info.ObjectOf(current), indexed
+		default:
+			return nil, indexed
+		}
+	}
+}
+
+// hashedPerEntry reports whether the body calls Reset, Sum, Sum32 or Sum64
+// on a hash reached through the root, so each entry is hashed on its own.
+func hashedPerEntry(info *types.Info, body *ast.BlockStmt, root types.Object) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(child ast.Node) bool {
+			call, ok := child.(*ast.CallExpr)
+			if found || !ok {
+				return !found
+			}
+			selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			switch selector.Sel.Name {
+			case "Reset", "Sum", "Sum32", "Sum64":
+				candidate, _ := sinkRoot(info, selector.X)
+				found = candidate != nil && candidate == root
+			}
+			return true
+		},
+	)
+	return found
+}
+
+// digestFunctions lists the package functions that digest or sign their
+// arguments.
+var digestFunctions = map[string]map[string]bool{
+	"crypto/md5": {"Sum": true},
+	"crypto/sha1": {"Sum": true},
+	"crypto/sha256": {"Sum256": true, "Sum224": true},
+	"crypto/sha512": {"Sum512": true, "Sum384": true, "Sum512_224": true, "Sum512_256": true},
+	"crypto/sha3": {"Sum224": true, "Sum256": true, "Sum384": true, "Sum512": true},
+	"crypto/ed25519": {"Sign": true},
+	"crypto/rsa": {"SignPKCS1v15": true, "SignPSS": true},
+	"crypto/ecdsa": {"Sign": true, "SignASN1": true},
+}
+
+// laterDigest names the first call after the range statement, in the
+// function that contains it, that digests or signs an expression mentioning
+// the root, or returns "".
+func laterDigest(ctx *TypesContext, statement *ast.RangeStmt, root types.Object) string {
+	info := ctx.Info()
+	body := enclosingFunctionBody(ctx.Syntax(), statement)
+	digest := ""
+	ast.Inspect(
+		body,
+		func(child ast.Node) bool {
+			call, ok := child.(*ast.CallExpr)
+			if digest != "" || !ok || call.Pos() < statement.End() {
+				return digest == ""
+			}
+			name := digestCallName(info, call)
+			if name == "" {
+				return true
+			}
+			for _, argument := range call.Args {
+				if mentions(info, argument, root) {
+					digest = name
+					return false
+				}
+			}
+			return true
+		},
+	)
+	return digest
+}
+
+// digestCallName names a call that digests or signs its arguments, or
+// returns "".
+func digestCallName(info *types.Info, call *ast.CallExpr) string {
+	function, ok := referencedObject(info, call.Fun).(*types.Func)
+	if !ok || function.Pkg() == nil {
+		return ""
+	}
+	signature := function.Type().(*types.Signature)
+	if signature.Recv() == nil {
+		if digestFunctions[function.Pkg().Path()][function.Name()] {
+			return function.Pkg().Name() + "." + function.Name()
+		}
+		return ""
+	}
+	// A method is always named through a selector.
+	selector := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if function.Name() == "Write" && isHashLike(info.TypeOf(selector.X)) {
+		return "a hash's Write"
 	}
 	return ""
+}
+
+// enclosingFunctionBody returns the body of the innermost function
+// declaration or literal in the file that contains the statement.
+func enclosingFunctionBody(file *ast.File, statement ast.Node) *ast.BlockStmt {
+	var body *ast.BlockStmt
+	ast.Inspect(
+		file,
+		func(child ast.Node) bool {
+			if child == nil ||
+				child.Pos() > statement.Pos() ||
+				child.End() < statement.End() {
+				return false
+			}
+			switch child := child.(type) {
+			case *ast.FuncDecl:
+				body = child.Body
+			case *ast.FuncLit:
+				body = child.Body
+			}
+			return true
+		},
+	)
+	return body
+}
+
+// mentions reports whether an expression refers to the object.
+func mentions(info *types.Info, expression ast.Expr, object types.Object) bool {
+	found := false
+	ast.Inspect(
+		expression,
+		func(child ast.Node) bool {
+			if identifier, ok := child.(*ast.Ident);
+				ok && info.Uses[identifier] == object {
+				found = true
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 // qualifiedTypeName returns "path.Name" for a defined type or a pointer to one.
@@ -211,66 +527,4 @@ func isHashLike(type_ types.Type) bool {
 		}
 	}
 	return true
-}
-
-// declaredOutside reports whether the root variable an expression writes
-// through is declared outside the range statement, so the written order
-// outlives the loop.
-func declaredOutside(info *types.Info, statement *ast.RangeStmt, expression ast.Expr) bool {
-	for {
-		switch current := ast.Unparen(expression).(type) {
-		case *ast.UnaryExpr:
-			expression = current.X
-		case *ast.StarExpr:
-			expression = current.X
-		case *ast.SelectorExpr:
-			if _, isPackage := info.Uses[identOf(current.X)].(*types.PkgName);
-				isPackage {
-				return true
-			}
-			expression = current.X
-		case *ast.IndexExpr:
-			expression = current.X
-		case *ast.Ident:
-			object := info.Uses[current]
-			return object.Pos() < statement.Pos() || object.Pos() > statement.End()
-		default:
-			return false
-		}
-	}
-}
-
-func identOf(expression ast.Expr) *ast.Ident {
-	identifier, _ := ast.Unparen(expression).(*ast.Ident)
-	return identifier
-}
-
-// hashSink describes a hash written in a map's iteration order.
-const hashSink = "a hash"
-
-func mapOrderHashMetadata() Metadata {
-	return Metadata{
-		ID: "map-order-hash",
-		Summary: "detects map ranges that write entries to a hash in iteration order",
-		Documentation: "Go randomizes map iteration order on every range, and a hash depends on the order of everything written to it. A loop that writes each entry of a map to a hash declared outside the loop, such as a sha256 digest or an FNV hash, therefore produces a different digest on every run for the same map: a checksum or signature never matches, a content address changes, and a cache keyed by it misses. Collect and sort the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. map-order-output reports the same loop writing to builders, buffers and encoders.",
-		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetSuspicious},
-		MinimumGoVersion: "1.25",
-		Requirement: RequireTypes,
-		NodeInterests: []NodeKind{NodeRangeStmt},
-		Categories: []Category{CategoryCorrectness, CategorySuspicious},
-		KnownLimitations: []string{
-			"Only writes inside the range body itself count, not those in function literals or in functions the body calls.",
-			"A hash is a value with Sum, Reset and BlockSize methods, such as a hash.Hash; the writes are its Write and WriteString methods and fmt.Fprint, Fprintf and Fprintln to it. It must be declared outside the range statement.",
-			"A loop over a map that holds at most one entry, or whose writes are guarded so that only one entry is ever written, is deterministic but still reported.",
-			"No fix is offered, because the keys' sort order is a design decision.",
-		},
-		Examples: []Example{
-			{
-				Title: "Hash the entries in sorted key order",
-				Incorrect: "for name, value := range labels {\n\tdigest.Write([]byte(name + \"=\" + value))\n}",
-				Correct: "for _, name := range slices.Sorted(maps.Keys(labels)) {\n\tdigest.Write([]byte(name + \"=\" + labels[name]))\n}",
-			},
-		},
-	}
 }

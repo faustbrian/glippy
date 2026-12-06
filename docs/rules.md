@@ -139,7 +139,7 @@ whole group. The `recommended` profile enables some of its rules.
 | [`log-and-return-error`](lint-rules.md#log-and-return-error) | `strict`, `pedantic` | none | detects errors that are logged and then returned from the same block |
 | [`loop-condition-unchanged`](lint-rules.md#loop-condition-unchanged) | `strict`, `pedantic` | none | detects for loops whose condition variable never changes |
 | [`manual-hypot`](lint-rules.md#manual-hypot) | `strict`, `pedantic` | none | detects square roots of two squares that math.Hypot computes without overflow |
-| [`map-order-hash`](lint-rules.md#map-order-hash) | `strict`, `pedantic` | none | detects map ranges that write entries to a hash in iteration order |
+| [`map-order-hash`](lint-rules.md#map-order-hash) | `strict`, `pedantic` | none | detects map entries that reach a hash or signature in iteration order |
 | [`marshal-without-exported-fields`](lint-rules.md#marshal-without-exported-fields) | `strict`, `pedantic` | none | detects json and xml encoding or decoding of structs that have only unexported fields and no custom marshaling |
 | [`mismatched-bit-width`](lint-rules.md#mismatched-bit-width) | `strict`, `pedantic` | none | detects bit-length arithmetic that subtracts leading zeros of a different width |
 | [`mixed-atomic-access`](lint-rules.md#mixed-atomic-access) | `strict`, `pedantic` | none | detects fields and variables accessed both atomically and directly |

@@ -28,7 +28,7 @@ var encodingTagMethods = map[string][]string{
 	"toml": {"MarshalTOML", "MarshalText"},
 	"db": {"Value"},
 	"bson": {"MarshalBSONValue"},
-	"msgpack": {"MarshalMsgpack", "EncodeMsgpack"},
+	"msgpack": {"MarshalMsgpack", "EncodeMsgpack", "MarshalBinary", "MarshalText"},
 }
 
 // encodingTagKeys lists the keys of encodingTagMethods in a fixed order.
@@ -47,7 +47,7 @@ func (persistedIotaEnumRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only struct tags count as evidence that a value is stored or sent: values passed to database/sql, encoders or caches directly, and untagged fields of encoded structs, are not seen.",
-			"The field's type counts after removing pointers, slices, arrays and map values; map keys and types nested inside other named types are not followed.",
+			"The field's type counts after removing pointers, slices, arrays and map values. Map keys are not followed, although encoding/json writes an integer map key as its number unless the key type has MarshalText, so a map keyed by an iota enum is a missed case; types nested inside other named types are not followed either.",
 			"The enum type must be declared in the field's own module, and its declaring package must be in the load with its syntax; enums from other modules are not checked.",
 			"A type is an iota enum when at least two of its constants are declared in its own package and at least one takes its value from an expression that uses iota, including implicit repetition of such a specification.",
 			"A type with a method that changes how the tag's encoder writes it, such as MarshalJSON or MarshalText for json, or Value for db, is not reported for that tag. The methods are matched by name, on the type or its pointer.",

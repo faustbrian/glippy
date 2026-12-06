@@ -72,6 +72,15 @@ const (
 
 func (Stored) Value() (driver.Value, error) { return nil, nil }
 
+type Binaried int
+
+const (
+	Zero Binaried = iota
+	One
+)
+
+func (*Binaried) MarshalBinary() ([]byte, error) { return nil, nil }
+
 type Single int
 
 const Only Single = iota
@@ -136,6 +145,15 @@ type Order struct {
 	`
 	Foreign external.Level ` +
 	"`json:\"foreign\"`" +
+	`
+	Packed Kind ` +
+	"`msgpack:\"packed\"`" +
+	`
+	Binary Binaried ` +
+	"`msgpack:\"binary\"`" +
+	`
+	BinaryJSON Binaried ` +
+	"`json:\"binary\"`" +
 	`
 }
 `
@@ -203,6 +221,8 @@ func TestPersistedIotaEnumReportsEncodedIotaEnums(t *testing.T) {
 		{"Dash", "json", "Kind", "Small"},
 		{"Quoted", "json", "Kind", "Small"},
 		{"Pair", "json", "Kind", "Small"},
+		{"Packed", "msgpack", "Kind", "Small"},
+		{"BinaryJSON", "json", "Binaried", "Zero"},
 	}
 	diagnostics := make([]rules.Diagnostic, 0)
 	var source string
