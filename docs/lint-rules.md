@@ -10871,7 +10871,8 @@ rule reports such a conversion unless the value is known to fit: a constant that
 a narrower type, len or cap, a mask, remainder or right shift that bounds it, min or max with
 constant bounds, strconv.ParseInt or ParseUint with a bit size that fits, or a comparison with a
 constant on every path to the conversion, such as an early return when the value is out of range.
-This is the gosec G115 check.
+int, uint and uintptr are taken as 32 bits wide when converting to them from a fixed-width type,
+because they are on some targets. This is the gosec G115 check.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -10895,19 +10896,21 @@ None.
 
 ### Known limitations
 
-- int, uint and uintptr are treated as 64 bits wide, so int64 to int is not reported and int to
-  int32 is; on a 32-bit target a conversion from int64 to int can still wrap.
+- int, uint and uintptr are 32 bits wide on some targets and 64 on others, so a conversion from them
+  is checked as from a 64-bit type and a conversion to them from a fixed-width type as to a 32-bit
+  type: int64 to int is reported, int32 to int is not, and int to uint is checked only for sign.
 - Only comparisons of the converted value itself with a constant count as bounds checks, where the
-  same field read again counts as the same value unless the function stores to it; a comparison with
-  a variable, a check of another value it was computed from, or a check through a helper function is
-  not seen, and such a conversion is reported. A field read through a pointer is assumed not to
-  change between the check and the conversion except by a store in the same function.
+  same field read again counts as the same value unless a store to that field of any struct of its
+  type, or to a whole struct of its type, can run between the check and the conversion; a comparison
+  with a variable, a check of another value it was computed from, or a check through a helper
+  function is not seen, and such a conversion is reported. A field read through a pointer is assumed
+  not to change through a call or another goroutine between the check and the conversion.
 - Ranges are followed through constants, widening conversions, len, cap, masks with &, remainders by
   a constant, right shifts of unsigned values by a constant, additions of a constant that stay
   within the type, min and max, strconv.ParseInt and ParseUint, and values merged at a branch; any
-  other arithmetic has its type's full range. A loop counter that only grows or only shrinks keeps
-  its start as a bound and is assumed not to pass its type's limit; a counter bounded only by a
-  variable has no other bound.
+  other arithmetic has its type's full range. A loop counter that grows by one under a guard keeping
+  it below another value of its type, or shrinks by one under a guard keeping it above one, keeps
+  its start as a bound; other counters have their type's full range.
 - Conversions written to wrap on purpose, as in hashing or checksums, are reported and need a
   reasoned suppression or a mask that states the intended width.
 - Conversions to and from floating-point types, and conversions of type parameters, are not checked.

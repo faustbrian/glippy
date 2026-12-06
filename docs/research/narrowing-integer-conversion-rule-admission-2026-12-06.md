@@ -30,48 +30,69 @@ finds a bounds check, treating `int`, `uint` and `uintptr` as 64 bits.
 
 The rule runs on the SSA form of each function and function literal. It
 reports an explicit conversion `T(x)` between integer types when the
-target `T` cannot hold every value of `x`'s type, with `int`, `uint` and
-`uintptr` taken as 64 bits wide, and the values `x` can hold at that point
-are not known to fit. The values `x` can hold come from:
+target `T` cannot hold every value of `x`'s type and the values `x` can
+hold at that point are not known to fit. `int`, `uint` and `uintptr` are 32
+bits wide on some targets and 64 on others, and the rule doesn't know which
+targets a module builds for, so a value of one of them can hold any 64-bit
+value, while a conversion to one of them from a fixed-width type must fit
+in 32 bits. Between two of them the width is the same on every target. The values `x` can hold come from:
 
 - its definition: a constant; a widening conversion of a narrower value;
-  `len` or `cap`; a mask `x & c` with a non-negative constant; a remainder
+  `len` or `cap`, as large as a 64-bit `int`; a mask `x & c` with a
+  non-negative constant; a remainder
   by a constant, non-negative when the dividend is; a right shift of an
   unsigned value by a constant; the addition or subtraction of a constant
-  when the result stays within the type; `min` and `max`;
+  when the result stays within the type, and otherwise the type's full
+  range; `min` and `max`;
   `strconv.ParseInt` and `ParseUint` with a constant bit size, which both
   return the bit size's limit on a range error; and the union of the values
   merged at a branch;
-- a loop counter that only grows or only shrinks by a constant, which keeps
-  its start as a bound and is assumed not to pass its type's limit; and
+- a loop counter that grows by one while a comparison on every path back
+  to the loop keeps it, or its next value, below another value of its type,
+  which keeps its start as a lower bound, and the mirror for a counter that
+  shrinks by one while a comparison keeps it above another value; the
+  guard means the step can't pass the type's limit. A counter with any
+  other step or guard has its type's full range; and
 - every comparison of `x` with a constant that holds on all paths to the
   conversion: the branch of an `if` whose block dominates it, including
   conjuncts and disjuncts and early returns. A field read again counts as
-  the same value, unless the function stores to that field.
+  the same value, unless a store to that field of any struct of its type,
+  or to a whole struct of its type, can run after the check and before the
+  conversion.
 
 Conversions to and from floating-point types and conversions of type
 parameters are not checked. gosec skips `int`, `uint` and `uintptr`
 conversions among each other as having the same width; this rule reports
 `int` to `uint` like `int64` to `uint64`, because a negative value wraps the
-same way.
+same way. gosec also treats `int` as 64 bits wide, so it doesn't report
+`int64` to `int`; this rule does, because the value wraps on a 32-bit
+target.
 
 ## Near Misses
 
-Each has a fixture: widening conversions; `int64` to `int`; constants that
-fit; an early return outside both limits; a guarded block with both limits,
-also with the constant on the left; a non-negative check before a
-conversion to unsigned; `==` and the else branch of `!=`; `len`, `cap` and
-a bounded remainder of `len`; masks, unsigned remainders and shifts; a
-clamp with `min` and `max`; `ParseInt` and `ParseUint` with 8, 31 and 32
-bit sizes; values merged from two constants; loop counters bounded by a
-constant, ranging over a slice, and counting down; a constant offset that
-stays in range; a repeated field read through a value and through a
-pointer; float conversions; and a type parameter. The positives cover a
-check of only one limit, a check of another value or against a variable, a
-check on only one path, a 64-bit parse, a loop bounded by a variable, wide
-masks, a one-sided `min`, signed shifts and remainders, an offset that
-wraps, a field stored to after its check, `ParseUint` with bit size 0, and
-a conversion inside a function literal.
+Each has a fixture: widening conversions; conversions among `int`, `uint`,
+`uintptr` and a named `int`, and from `int32` to `int`; constants that fit;
+an early return outside both limits; a guarded block with both limits, also
+with the constant on the left; a non-negative check before a conversion to
+unsigned; `==` and the else branch of `!=`; `len`, `cap` and a bounded
+remainder of `len`; masks, unsigned remainders and shifts; a clamp with
+`min` and `max`; `ParseInt` and `ParseUint` with 8, 31 and 32 bit sizes;
+values merged from two constants; loop counters bounded by a constant,
+ranging over a slice, and counting down; a constant offset that stays in
+range; a repeated field read through a value, including a range value the
+loop stores each iteration, and through a pointer; forty conditional
+increments of one counter, which must finish quickly; float conversions;
+and a type parameter.
+
+The positives cover a check of only one limit, a check of another value or
+against a variable, a check on only one path, a 64-bit parse, a loop
+bounded by a variable, wide masks, a one-sided `min`, signed shifts and
+remainders, offsets that wrap, `int64` to `int` and `uint64` to `uint`, a
+constant added to a merged value or to a loop counter that wraps, an
+unsigned countdown guarded by `i >= 0`, a loop step of `1 << 62`, a field
+stored to after its check directly, through a whole-struct store and
+through another pointer, `ParseUint` with bit size 0, and a conversion
+inside a function literal.
 
 ## False-Positive Boundary
 

@@ -467,6 +467,13 @@ func increments(c []bool) uint16 {
 	return uint16(size)
 }
 
+func widenedCheck(value uint, small int32) (int64, uint8) {
+	if uint64(value) > math.MaxInt64 || int64(small) < 0 || int64(small) > 255 {
+		return 0, 0
+	}
+	return int64(value), uint8(small)
+}
+
 func floats(f float64) (int32, float32) {
 	return int32(f), float32(f)
 }

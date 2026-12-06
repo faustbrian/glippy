@@ -23,16 +23,16 @@ func (narrowingIntegerConversionRule) Metadata() Metadata {
 	return Metadata{
 		ID: "narrowing-integer-conversion",
 		Summary: "detects integer conversions that can wrap because nothing proves the value fits",
-		Documentation: "Converting an integer to a type that cannot hold every value of its type, such as int64 to int32 or int to uint16, keeps only the low bits: a value that doesn't fit wraps silently, and a negative value converted to an unsigned type becomes a large positive one. For amounts in minor units, quantities and identifiers that come from input, the result is a wrong number with no error. The rule reports such a conversion unless the value is known to fit: a constant that fits, a value from a narrower type, len or cap, a mask, remainder or right shift that bounds it, min or max with constant bounds, strconv.ParseInt or ParseUint with a bit size that fits, or a comparison with a constant on every path to the conversion, such as an early return when the value is out of range. This is the gosec G115 check.",
+		Documentation: "Converting an integer to a type that cannot hold every value of its type, such as int64 to int32 or int to uint16, keeps only the low bits: a value that doesn't fit wraps silently, and a negative value converted to an unsigned type becomes a large positive one. For amounts in minor units, quantities and identifiers that come from input, the result is a wrong number with no error. The rule reports such a conversion unless the value is known to fit: a constant that fits, a value from a narrower type, len or cap, a mask, remainder or right shift that bounds it, min or max with constant bounds, strconv.ParseInt or ParseUint with a bit size that fits, or a comparison with a constant on every path to the conversion, such as an early return when the value is out of range. int, uint and uintptr are taken as 32 bits wide when converting to them from a fixed-width type, because they are on some targets. This is the gosec G115 check.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireSSA,
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"int, uint and uintptr are treated as 64 bits wide, so int64 to int is not reported and int to int32 is; on a 32-bit target a conversion from int64 to int can still wrap.",
-			"Only comparisons of the converted value itself with a constant count as bounds checks, where the same field read again counts as the same value unless the function stores to it; a comparison with a variable, a check of another value it was computed from, or a check through a helper function is not seen, and such a conversion is reported. A field read through a pointer is assumed not to change between the check and the conversion except by a store in the same function.",
-			"Ranges are followed through constants, widening conversions, len, cap, masks with &, remainders by a constant, right shifts of unsigned values by a constant, additions of a constant that stay within the type, min and max, strconv.ParseInt and ParseUint, and values merged at a branch; any other arithmetic has its type's full range. A loop counter that only grows or only shrinks keeps its start as a bound and is assumed not to pass its type's limit; a counter bounded only by a variable has no other bound.",
+			"int, uint and uintptr are 32 bits wide on some targets and 64 on others, so a conversion from them is checked as from a 64-bit type and a conversion to them from a fixed-width type as to a 32-bit type: int64 to int is reported, int32 to int is not, and int to uint is checked only for sign.",
+			"Only comparisons of the converted value itself with a constant count as bounds checks, where the same field read again counts as the same value unless a store to that field of any struct of its type, or to a whole struct of its type, can run between the check and the conversion; a comparison with a variable, a check of another value it was computed from, or a check through a helper function is not seen, and such a conversion is reported. A field read through a pointer is assumed not to change through a call or another goroutine between the check and the conversion.",
+			"Ranges are followed through constants, widening conversions, len, cap, masks with &, remainders by a constant, right shifts of unsigned values by a constant, additions of a constant that stay within the type, min and max, strconv.ParseInt and ParseUint, and values merged at a branch; any other arithmetic has its type's full range. A loop counter that grows by one under a guard keeping it below another value of its type, or shrinks by one under a guard keeping it above one, keeps its start as a bound; other counters have their type's full range.",
 			"Conversions written to wrap on purpose, as in hashing or checksums, are reported and need a reasoned suppression or a mask that states the intended width.",
 			"Conversions to and from floating-point types, and conversions of type parameters, are not checked.",
 			"Package-level variable initializers are not checked.",
@@ -708,9 +708,11 @@ func (a *integerRangeAnalyzer) comparisonRange(
 	}
 	var subject ssa.Value
 	switch {
-	case a.sameIntegerValue(comparison.X, value, entry, use):
+	case a.sameIntegerValue(comparison.X, value, entry, use) ||
+		a.widenedValue(comparison.X, value, entry, use):
 		subject = comparison.X
-	case a.sameIntegerValue(comparison.Y, value, entry, use):
+	case a.sameIntegerValue(comparison.Y, value, entry, use) ||
+		a.widenedValue(comparison.Y, value, entry, use):
 		subject = comparison.Y
 	default:
 		return full
@@ -735,6 +737,27 @@ func (a *integerRangeAnalyzer) comparisonRange(
 		return exactIntegerRange(limit)
 	}
 	return result
+}
+
+// widenedValue reports whether the candidate converts the value to a type
+// that holds every value of the value's type, as uint64(x) for a uint x
+// does, so a bound on it is a bound on the value.
+func (a *integerRangeAnalyzer) widenedValue(
+	candidate ssa.Value,
+	value ssa.Value,
+	entry *ssa.BasicBlock,
+	use *ssa.BasicBlock,
+) bool {
+	conversion, ok := candidate.(*ssa.Convert)
+	if !ok {
+		return false
+	}
+	from, fromOK := integerRangeOfType(conversion.X.Type())
+	to, toOK := integerRangeOfType(conversion.Type())
+	return fromOK &&
+		toOK &&
+		to.contains(from) &&
+		a.sameIntegerValue(conversion.X, value, entry, use)
 }
 
 // sameIntegerValue reports whether two SSA values hold the same integer
