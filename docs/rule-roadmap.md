@@ -726,6 +726,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6630 | `pgx-batch-result-count` | correctness | admitted, see [record](research/pgx-batch-result-count-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
+| DEVELOP-6626 | `partial-read` | suspicious | admitted, see [record](research/partial-read-rule-admission-2026-12-06.md) |
+| DEVELOP-6626 | `read-error-before-data` | suspicious | admitted, see [record](research/read-error-before-data-rule-admission-2026-12-06.md) |
+| DEVELOP-6626 | `bufio-reader-in-loop` | suspicious | admitted, see [record](research/bufio-reader-in-loop-rule-admission-2026-12-06.md) |
 | DEVELOP-6619 | `unchecked-file-close` | suspicious | admitted, see [record](research/unchecked-file-close-rule-admission-2026-12-06.md) |
 | DEVELOP-6619 | `in-place-file-rewrite` | restriction | admitted, see [record](research/in-place-file-rewrite-rule-admission-2026-12-06.md) |
 | DEVELOP-6627 | `missing-root-cas` | restriction | admitted, see [record](research/missing-root-cas-rule-admission-2026-12-06.md) |

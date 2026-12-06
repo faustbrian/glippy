@@ -226,6 +226,7 @@ rule approximate-math-constant: warn (profile strict)
 rule atomic-update-assignment: warn (profile strict)
 rule bad-bit-mask: warn (profile strict)
 rule benchmark-n-assignment: warn (profile strict)
+rule bufio-reader-in-loop: warn (profile strict)
 rule busy-select-loop: warn (profile strict)
 rule byte-rune-index-mix: warn (profile strict)
 rule case-folded-literal-mismatch: warn (profile strict)
@@ -379,6 +380,7 @@ rule oversized-shift: warn (profile strict)
 rule overwritten-error: warn (profile strict)
 rule overwritten-parameter: warn (profile strict)
 rule parallel-test-mutates-process-state: warn (profile strict)
+rule partial-read: warn (profile strict)
 rule partially-typed-const-group: warn (profile strict)
 rule path-traversal: warn (profile strict)
 rule pgx-batch-not-closed: warn (profile strict)
@@ -392,6 +394,7 @@ rule print-of-sprintf: warn (profile strict)
 rule printf-arguments: warn (profile strict)
 rule promoted-json-marshaler: warn (profile strict)
 rule read-before-finalize: warn (profile strict)
+rule read-error-before-data: warn (profile strict)
 rule redundant-assertion-nil-check: warn (profile strict)
 rule redundant-bool-comparison: warn (profile strict)
 rule redundant-canonical-header-key: warn (profile strict)
@@ -488,8 +491,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/256
-type errors: enabled rules eligible=5/256
+generated files: readable; writes refused; enabled rules eligible=5/259
+type errors: enabled rules eligible=5/259
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -519,6 +522,7 @@ rule atomic-update-assignment: warn (profile pedantic)
 rule bad-bit-mask: warn (profile pedantic)
 rule benchmark-n-assignment: warn (profile pedantic)
 rule buffer-string-conversion: warn (profile pedantic)
+rule bufio-reader-in-loop: warn (profile pedantic)
 rule busy-select-loop: warn (profile pedantic)
 rule byte-rune-index-mix: warn (profile pedantic)
 rule case-folded-literal-mismatch: warn (profile pedantic)
@@ -684,6 +688,7 @@ rule oversized-shift: warn (profile pedantic)
 rule overwritten-error: warn (profile pedantic)
 rule overwritten-parameter: warn (profile pedantic)
 rule parallel-test-mutates-process-state: warn (profile pedantic)
+rule partial-read: warn (profile pedantic)
 rule partially-typed-const-group: warn (profile pedantic)
 rule path-traversal: warn (profile pedantic)
 rule pgx-batch-not-closed: warn (profile pedantic)
@@ -698,6 +703,7 @@ rule print-of-sprintf: warn (profile pedantic)
 rule printf-arguments: warn (profile pedantic)
 rule promoted-json-marshaler: warn (profile pedantic)
 rule read-before-finalize: warn (profile pedantic)
+rule read-error-before-data: warn (profile pedantic)
 rule redundant-assertion-nil-check: warn (profile pedantic)
 rule redundant-bool-comparison: warn (profile pedantic)
 rule redundant-canonical-header-key: warn (profile pedantic)
@@ -808,8 +814,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/284
-type errors: enabled rules eligible=5/284
+generated files: readable; writes refused; enabled rules eligible=5/287
+type errors: enabled rules eligible=5/287
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

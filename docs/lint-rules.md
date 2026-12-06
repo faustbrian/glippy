@@ -30,6 +30,7 @@ the documented compatibility policy.
 - [blank-error-discard](#blank-error-discard)
 - [blank-import-in-library](#blank-import-in-library)
 - [buffer-string-conversion](#buffer-string-conversion)
+- [bufio-reader-in-loop](#bufio-reader-in-loop)
 - [busy-select-loop](#busy-select-loop)
 - [byte-rune-index-mix](#byte-rune-index-mix)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
@@ -262,6 +263,7 @@ the documented compatibility policy.
 - [parallel-test-assigns-package-variable](#parallel-test-assigns-package-variable)
 - [parallel-test-mutates-process-state](#parallel-test-mutates-process-state)
 - [parse-without-location](#parse-without-location)
+- [partial-read](#partial-read)
 - [partially-typed-const-group](#partially-typed-const-group)
 - [path-traversal](#path-traversal)
 - [path-traversal-flow](#path-traversal-flow)
@@ -282,6 +284,7 @@ the documented compatibility policy.
 - [promoted-json-marshaler](#promoted-json-marshaler)
 - [query-in-loop](#query-in-loop)
 - [read-before-finalize](#read-before-finalize)
+- [read-error-before-data](#read-error-before-data)
 - [redundant-assertion-nil-check](#redundant-assertion-nil-check)
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-canonical-header-key](#redundant-canonical-header-key)
@@ -1666,6 +1669,80 @@ text := string(buffer.Bytes())
 
 ```go
 text := buffer.String()
+```
+
+## bufio-reader-in-loop
+
+detects a bufio reader or scanner created on every iteration over the same reader
+
+bufio.NewReader and bufio.NewScanner read ahead from the underlying reader into their own buffer.
+Creating a new one on every iteration of a loop over the same reader throws the buffered bytes away
+with the old one, so the next iteration starts after data that was read but never returned: lines
+and messages go missing depending on how the bytes arrived. Create the bufio reader or scanner once,
+before the loop.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- bufio.NewReader, NewReaderSize and NewScanner are reported inside the body of a for or range loop
+  when the reader argument is a variable or field chain that the loop does not change, or a
+  package-level variable such as os.Stdin. The loop changes it by declaring, assigning or taking the
+  address of its root, by a Seek or Reset call on it, by a pointer-receiver method of a struct that
+  holds the reader as a field, such as a reconnecting c.dial(), or by passing a pointer rooted at it
+  to a call. Other calls, such as conn.Write, SetReadDeadline or fmt.Fprintf(conn, ...), are not
+  changes. A reader built by a call in the argument, such as strings.NewReader(line), is fresh on
+  every iteration and not reported.
+- A package-level reader such as os.Stdin is taken as unchanged without looking at the loop, so
+  os.Stdin.Seek before bufio.NewScanner(os.Stdin) is still reported. NewReaderSize of a
+  *bufio.Reader is skipped for any size, although a size larger than the reader's buffer wraps it
+  and can lose data.
+- NewReader and NewReaderSize of an argument whose static type is *bufio.Reader are not reported,
+  because they return a large enough reader unchanged; nor is a constructor assigned under if x ==
+  nil { x = ... } to a variable declared outside the loop, which runs once.
+- A loop that runs once, or that leaves right after the first read, is still reported.
+- Only function declarations and the function literals inside them are checked; a loop inside a
+  function literal is checked against that literal.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Create the reader once
+
+**Incorrect**
+
+```go
+for {
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	// ...
+}
+```
+
+**Correct**
+
+```go
+reader := bufio.NewReader(conn)
+for {
+	line, err := reader.ReadString('\n')
+	// ...
+}
 ```
 
 ## busy-select-loop
@@ -15910,6 +15987,69 @@ day, err := time.Parse("2006-01-02", input)
 day, err := time.ParseInLocation("2006-01-02", input, helsinki)
 ```
 
+## partial-read
+
+detects a Read whose byte count is dropped while its buffer is used afterwards
+
+io.Reader.Read may return fewer bytes than the buffer holds, even when more data is coming: a
+network connection or pipe returns what has arrived. Code that drops the byte count and then reads
+the buffer treats stale or zero bytes as data, which works on files and in tests and corrupts
+messages on a network. Use io.ReadFull when the whole buffer is needed, or use buf[:n].
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A read is reported when its byte count is discarded or assigned to the blank identifier, and the
+  buffer variable is used after the call in the same function. A buffer passed through a field, a
+  slice of another slice, or a helper is not followed.
+- A read is a call of a method named Read that takes one []byte and returns an int and an error, on
+  any type; the Read method of math/rand and math/rand/v2 generators and of crypto/rand.Reader,
+  which always fill the buffer, is not checked. Only function declarations and the function literals
+  inside them are checked, within one function.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Read the whole header
+
+**Incorrect**
+
+```go
+header := make([]byte, 8)
+if _, err := conn.Read(header); err != nil {
+	return err
+}
+size := binary.BigEndian.Uint64(header)
+```
+
+**Correct**
+
+```go
+header := make([]byte, 8)
+if _, err := io.ReadFull(conn, header); err != nil {
+	return err
+}
+size := binary.BigEndian.Uint64(header)
+```
+
 ## partially-typed-const-group
 
 detects constant groups in which only the first constant has an explicit type
@@ -17299,6 +17439,82 @@ if err := zw.Close(); err != nil {
 	return nil, err
 }
 return buf.Bytes(), nil
+```
+
+## read-error-before-data
+
+detects a Read whose error is acted on before the bytes it returned are used
+
+io.Reader.Read may return n > 0 bytes together with a non-nil error, such as io.EOF at the end of a
+stream. The io package says callers should always process the n > 0 bytes returned before
+considering the error. Code that returns or continues on the error first drops the last chunk of
+every stream whose reader returns data with io.EOF. The rule checks reads through an interface or a
+type parameter, which can meet any reader. Use buf[:n] before checking the error, or use io.ReadAll
+or io.ReadFull.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a Read whose receiver has an interface or type parameter as its static type is checked; a
+  concrete reader such as *os.File, *bytes.Buffer, *bytes.Reader, *strings.Reader or *net.TCPConn is
+  not, even where it can return data together with an error.
+- After n, err := r.Read(buf) or the = form, the statements that follow in the same list are scanned
+  until one uses n or the buffer, or assigns err again. The first if statement whose condition reads
+  err and neither n nor the buffer, and whose body uses neither and ends in a return, continue,
+  goto, or panic, is reported; a break is not, because code after the loop or switch can still use
+  the bytes. A condition that is an && chain holding both err != nil and err != io.EOF or
+  !errors.Is(err, io.EOF) is taken only on a real read failure, where giving up the bytes is a
+  decision, and is skipped; a bare err != io.EOF is still reported. A switch on the error, and an
+  error checked in another function, are not seen.
+- Many readers behind an interface never return data together with an error other than io.EOF; a
+  check of err != nil before the data is still reported, because the io contract allows it for any
+  reader.
+- A read is a call of a method named Read that takes one []byte and returns an int and an error, on
+  any type; the Read method of math/rand and math/rand/v2 generators and of crypto/rand.Reader,
+  which always fill the buffer, is not checked. Only function declarations and the function literals
+  inside them are checked, within one function.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use the bytes before the error
+
+**Incorrect**
+
+```go
+n, err := r.Read(buf)
+if err != nil {
+	return err
+}
+out.Write(buf[:n])
+```
+
+**Correct**
+
+```go
+n, err := r.Read(buf)
+out.Write(buf[:n])
+if err != nil {
+	return err
+}
 ```
 
 ## redundant-assertion-nil-check

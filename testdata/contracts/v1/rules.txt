@@ -19,6 +19,7 @@ benchmark-n-assignment	default=warn	presets=suspicious	tier=types	fixes=none
 blank-error-discard	default=warn	presets=restriction	tier=types	fixes=none
 blank-import-in-library	default=warn	presets=restriction	tier=syntax	fixes=none
 buffer-string-conversion	default=warn	presets=pedantic	tier=types	fixes=none
+bufio-reader-in-loop	default=warn	presets=suspicious	tier=types	fixes=none
 busy-select-loop	default=warn	presets=suspicious	tier=syntax	fixes=none
 byte-rune-index-mix	default=warn	presets=suspicious	tier=types	fixes=none
 case-folded-literal-mismatch	default=warn	presets=suspicious	tier=types	fixes=none
@@ -251,6 +252,7 @@ panicking-sync-once	default=warn	presets=restriction	tier=types	fixes=none
 parallel-test-assigns-package-variable	default=warn	presets=restriction	tier=types	fixes=none
 parallel-test-mutates-process-state	default=warn	presets=suspicious	tier=types	fixes=none
 parse-without-location	default=warn	presets=restriction	tier=types	fixes=none
+partial-read	default=warn	presets=suspicious	tier=types	fixes=none
 partially-typed-const-group	default=warn	presets=suspicious	tier=types	fixes=suggestion
 path-traversal	default=warn	presets=suspicious	tier=types	fixes=none
 path-traversal-flow	default=warn	presets=restriction	tier=types	fixes=none
@@ -271,6 +273,7 @@ process-exit	default=warn	presets=restriction	tier=types	fixes=none
 promoted-json-marshaler	default=warn	presets=suspicious	tier=types	fixes=none
 query-in-loop	default=warn	presets=nursery	tier=types	fixes=none
 read-before-finalize	default=warn	presets=suspicious	tier=types	fixes=none
+read-error-before-data	default=warn	presets=suspicious	tier=types	fixes=none
 redundant-assertion-nil-check	default=warn	presets=style	tier=types	fixes=safe
 redundant-bool-comparison	default=warn	presets=style	tier=types	fixes=safe
 redundant-canonical-header-key	default=warn	presets=style	tier=types	fixes=safe
