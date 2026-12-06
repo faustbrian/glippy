@@ -43,8 +43,28 @@ type outer struct {
 	T
 }
 
+type T2 struct {
+	C int64
+}
+
+type outer2 struct {
+	pad int32
+	T2
+}
+
+type mid struct {
+	pad int32
+	t   T
+}
+
 type holder struct {
 	inner *T
+}
+
+type misT struct {
+	A int32
+	B int64
+	C int32
 }
 
 type safe struct {
@@ -54,11 +74,16 @@ type safe struct {
 
 var global int64
 
+var gv T
+
+var packageAddress = &gv.C
+
 func fn() {
 	var v T
 	atomic.AddInt64(&v.A, 0)
 	atomic.AddInt64(&v.C, 0)
 	atomic.LoadInt64(&v.C)
+	atomic.OrInt64(&v.C, 1)
 }
 
 func fn2(t *T) {
@@ -70,16 +95,40 @@ func fn2(t *T) {
 	}
 }
 
-func promoted(o *outer, h holder, a *aligned) {
+func promoted(o *outer, p *outer2, h holder, a *aligned, m mid) {
 	atomic.StoreUint64((*uint64)(nil), 0)
 	atomic.SwapInt64(&o.C, 1)
+	atomic.AndInt64(&p.C, 1)
 	atomic.CompareAndSwapInt64(&(h.inner.C), 0, 1)
 	atomic.AddInt64(&a.C, 1)
+	atomic.AddInt64(&m.t.C, 1)
 	atomic.AddInt64(&global, 1)
 	atomic.AddInt64(&counters.Hits, 1)
+	atomic.AddInt64(&counters.Box.C, 1)
+	atomic.LoadInt64(&gv.C)
+	atomic.LoadInt64(packageAddress)
 }
 
-func reassigned(t *T, other *int64) {
+func indexed(i int, s []T, mis []misT, pa *[2]T) {
+	var arr [2]T
+	atomic.AddInt64(&arr[0].A, 1)
+	atomic.AddInt64(&arr[1].A, 1)
+	atomic.AddInt64(&pa[1].A, 1)
+	atomic.AddInt64(&s[i].A, 1)
+	atomic.AddInt64(&mis[i].B, 1)
+	var ts [3]T
+	atomic.AddInt64(&ts[i].A, 1)
+	var grid [2][2]misT
+	atomic.AddInt64(&grid[i][0].B, 1)
+	var tgrid [2][3]T
+	atomic.AddInt64(&tgrid[i][0].A, 1)
+}
+
+func generic[S ~[]T](s S) {
+	atomic.AddInt64(&s[0].C, 1)
+}
+
+func reassigned(t *T, other *int64, list []*int64) {
 	t.A = 0
 	addr := &t.C
 	addr = other
@@ -100,6 +149,12 @@ func reassigned(t *T, other *int64) {
 	var a, b = pick(t)
 	_ = b
 	atomic.LoadInt64(a)
+	cur := &t.C
+	for _, cur = range list {
+	}
+	atomic.LoadInt64(cur)
+	for range list {
+	}
 }
 
 func pick(t *T) (*int64, bool) { return &t.C, true }
@@ -118,7 +173,7 @@ func runMisalignedAtomicField(t *testing.T, goarch string) analysis.PackageResul
 	writeFixture(
 		t,
 		filepath.Join(root, "counters", "counters.go"),
-		"package counters\n\nvar Hits int64\n",
+		"package counters\n\nvar Hits int64\n\nvar Box struct {\n\tA int32\n\tC int64\n}\n",
 	)
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
@@ -161,9 +216,16 @@ func TestMisalignedAtomicFieldReportsMisalignedFieldsOn32BitTargets(t *testing.T
 		[]string{
 			"atomic.AddInt64(&v.C, 0)",
 			"atomic.LoadInt64(&v.C)",
+			"atomic.OrInt64(&v.C, 1)",
 			"atomic.LoadInt64(addr)",
-			"atomic.SwapInt64(&o.C, 1)",
+			"atomic.AndInt64(&p.C, 1)",
 			"atomic.CompareAndSwapInt64(&(h.inner.C), 0, 1)",
+			"atomic.AddInt64(&counters.Box.C, 1)",
+			"atomic.LoadInt64(&gv.C)",
+			"atomic.AddInt64(&arr[1].A, 1)",
+			"atomic.AddInt64(&pa[1].A, 1)",
+			"atomic.AddInt64(&mis[i].B, 1)",
+			"atomic.AddInt64(&grid[i][0].B, 1)",
 			"atomic.LoadInt64(declared)",
 			"atomic.LoadInt64(first)",
 		},
@@ -171,9 +233,16 @@ func TestMisalignedAtomicFieldReportsMisalignedFieldsOn32BitTargets(t *testing.T
 	want := []string{
 		"address of non 64-bit aligned field C passed to sync/atomic.AddInt64",
 		"address of non 64-bit aligned field C passed to sync/atomic.LoadInt64",
+		"address of non 64-bit aligned field C passed to sync/atomic.OrInt64",
 		"address of non 64-bit aligned field C passed to sync/atomic.LoadInt64",
-		"address of non 64-bit aligned field C passed to sync/atomic.SwapInt64",
+		"address of non 64-bit aligned field C passed to sync/atomic.AndInt64",
 		"address of non 64-bit aligned field C passed to sync/atomic.CompareAndSwapInt64",
+		"address of non 64-bit aligned field C passed to sync/atomic.AddInt64",
+		"address of non 64-bit aligned field C passed to sync/atomic.LoadInt64",
+		"address of non 64-bit aligned field A passed to sync/atomic.AddInt64",
+		"address of non 64-bit aligned field A passed to sync/atomic.AddInt64",
+		"address of non 64-bit aligned field B passed to sync/atomic.AddInt64",
+		"address of non 64-bit aligned field B passed to sync/atomic.AddInt64",
 		"address of non 64-bit aligned field C passed to sync/atomic.LoadInt64",
 		"address of non 64-bit aligned field C passed to sync/atomic.LoadInt64",
 	}
@@ -320,13 +389,14 @@ func fn(values []int, text string, b box, other []int) {
 	_ = values[1:len(values)]
 	_ = text[2:len(text)]
 	_ = values[: /* keep */ len(values)]
+	_ = (values)[:len(values)]
+	_ = values[:(len(values))]
 	_ = values[:len(/* inside */ values)]
 	_ = values[:len(other)]
 	_ = b.items[:len(b.items)]
 	_ = values[1:len(values):len(values)]
 	_ = values[:len(values)-1]
 	_ = values[:cap(values)]
-	_ = (values)[:len(values)]
 }
 
 func shadowed() {
@@ -357,6 +427,8 @@ var fn2 helper
 			"len(values)",
 			"len(text)",
 			"len(values)",
+			"len(values)",
+			"(len(values))",
 			"len(/* inside */ values)",
 		},
 	)
@@ -365,6 +437,8 @@ var fn2 helper
 		"remove len(s) from the slice expression",
 		"remove len(values) from the slice expression",
 		"remove len(text) from the slice expression",
+		"remove len(values) from the slice expression",
+		"remove len(values) from the slice expression",
 		"remove len(values) from the slice expression",
 		"remove len(values) from the slice expression",
 	}
@@ -395,7 +469,7 @@ var fn2 helper
 			"_ = s[:]\n",
 			"_ = values[1:]\n",
 			"_ = text[2:]\n",
-			"_ = values[: /* keep */ ]\n",
+			"_ = values[: /* keep */ ]\n\t_ = (values)[:]\n\t_ = values[:]\n",
 		} {
 		if !strings.Contains(fixed, expected) {
 			t.Fatalf(

@@ -111,7 +111,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA1024 | A string cutset contains duplicate characters | `duplicate-cutset-character` | partial | Checks only cutsets written in direct calls, not a constant held in a local variable or a call through a function variable, and leaves invalid UTF-8 to invalid-utf8-cutset. |
 | SA1025 | It is not possible to use (*time.Timer).Reset's return value correctly | `timer-reset-result` | covered |  |
 | SA1026 | Cannot marshal channels or functions | `unsupported-marshal` | covered |  |
-| SA1027 | Atomic access to 64-bit variable must be 64-bit aligned | `misaligned-atomic-field` | covered | Reported only when the analysis target has 32-bit pointers, as in Staticcheck; a linux/amd64 comparison has no findings from either tool. |
+| SA1027 | Atomic access to 64-bit variable must be 64-bit aligned | `misaligned-atomic-field` | covered | Reported only when the analysis target has 32-bit pointers, as in Staticcheck; a linux/amd64 comparison has no findings from either tool. The offset is summed along the whole field path from an aligned start, where Staticcheck measures it only within the declaring struct, so the two differ where Staticcheck's offset is wrong. |
 | SA1028 | sort.Slice can only be used on slices | `non-slice-sort` | covered |  |
 | SA1029 | Inappropriate key in call to context.WithValue | `context-key` | covered |  |
 | SA1030 | Invalid argument in call to a strconv function | `invalid-strconv-argument` | covered |  |

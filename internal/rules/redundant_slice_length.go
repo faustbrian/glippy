@@ -38,7 +38,7 @@ func (redundantSliceLengthRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"Only a sliced variable written as a plain identifier is reported, as in Staticcheck; s.f[a:len(s.f)] and other expressions are not.",
+			"Only a sliced variable written as an identifier, optionally parenthesized, is reported, as in Staticcheck; s.f[a:len(s.f)] and other expressions are not.",
 			"Three-index slices are not reported, because their high index cannot be omitted.",
 			"A diagnostic has no automatic fix when removing the high index would discard a comment.",
 		},
@@ -60,7 +60,11 @@ func (redundantSliceLengthRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	if ctx == nil || ctx.Info() == nil {
 		return nil, fmt.Errorf("%s requires type information", redundantSliceLengthID)
 	}
-	if expression.Slice3 || !lengthOfSlicedVariable(ctx.Info(), expression) {
+	if expression.Slice3 {
+		return nil, nil
+	}
+	sliced, found := lengthOfSlicedVariable(ctx.Info(), expression)
+	if !found {
 		return nil, nil
 	}
 	highRange, err := ctx.Range(expression.High)
@@ -71,9 +75,7 @@ func (redundantSliceLengthRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 		MessageKey: redundantSliceLengthID,
 		Message: "should omit second index in slice, s[a:len(s)] is identical to s[a:]",
 		Range: highRange,
-		Help: "remove len(" +
-			expression.X.(*ast.Ident).Name +
-			") from the slice expression",
+		Help: "remove len(" + sliced.Name + ") from the slice expression",
 	}
 	if rangeContainsComment(ctx.File().Comments(), highRange) {
 		finding.WithheldFixes = commentWithheldFix(
@@ -92,24 +94,24 @@ func (redundantSliceLengthRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	return []Finding{finding}, nil
 }
 
-// lengthOfSlicedVariable reports whether a slice expression slices a
-// variable named by an identifier and its high index is the builtin len of
-// that same variable.
-func lengthOfSlicedVariable(info *types.Info, expression *ast.SliceExpr) bool {
-	sliced, isIdentifier := expression.X.(*ast.Ident)
-	call, isCall := expression.High.(*ast.CallExpr)
+// lengthOfSlicedVariable returns the sliced identifier and reports whether
+// its high index is the builtin len of that same variable, ignoring
+// parentheses as Staticcheck does.
+func lengthOfSlicedVariable(info *types.Info, expression *ast.SliceExpr) (*ast.Ident, bool) {
+	sliced, isIdentifier := ast.Unparen(expression.X).(*ast.Ident)
+	call, isCall := ast.Unparen(expression.High).(*ast.CallExpr)
 	if !isIdentifier || !isCall || len(call.Args) != 1 {
-		return false
+		return nil, false
 	}
-	function, isFunction := call.Fun.(*ast.Ident)
+	function, isFunction := ast.Unparen(call.Fun).(*ast.Ident)
 	if !isFunction {
-		return false
+		return nil, false
 	}
 	if builtin, isBuiltin := info.Uses[function].(*types.Builtin);
 		!isBuiltin || builtin.Name() != "len" {
-		return false
+		return nil, false
 	}
-	argument, isArgument := call.Args[0].(*ast.Ident)
+	argument, isArgument := ast.Unparen(call.Args[0]).(*ast.Ident)
 	object := info.Uses[sliced]
-	return isArgument && object != nil && info.Uses[argument] == object
+	return sliced, isArgument && object != nil && info.Uses[argument] == object
 }

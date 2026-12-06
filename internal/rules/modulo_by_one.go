@@ -22,7 +22,7 @@ func (moduloByOneRule) Metadata() Metadata {
 	return Metadata{
 		ID: moduloByOneID,
 		Summary: "detects remainders by the literal 1, which are always zero",
-		Documentation: "Every integer divided by one leaves a remainder of zero, so x % 1 and x %= 1 always produce zero. The divisor is usually a typo for another number, such as 10, or the remainder was meant to be taken on another operand. The rule reports a remainder whose divisor is written as the integer literal 1, optionally with a sign or parentheses; a named constant equal to one is left alone because its value may differ between builds. A comparison of such a remainder with a constant is reported here and not again by tautological-comparison. This is Staticcheck's SA4028.",
+		Documentation: "Every integer divided by one leaves a remainder of zero, so x % 1 and x %= 1 always produce zero. The divisor is usually a typo for another number, such as 10, or the remainder was meant to be taken on another operand. The rule reports a remainder whose divisor is an integer literal, optionally signed or parenthesized, whose value is 1, so x % -1 is not reported; a named constant equal to one is left alone because its value may differ between builds. A comparison of such a remainder with a constant is reported here and not again by tautological-comparison. This is Staticcheck's SA4028.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -83,9 +83,8 @@ func (moduloByOneRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, er
 	}, nil
 }
 
-// literalOne reports whether an expression is an integer literal with the
-// value one, optionally parenthesized or with a unary plus or minus that
-// keeps the value one.
+// literalOne reports whether an expression is an integer literal,
+// optionally parenthesized or signed, whose value is 1.
 func literalOne(info *types.Info, expression ast.Expr) bool {
 	value := info.Types[expression].Value
 	if value == nil ||

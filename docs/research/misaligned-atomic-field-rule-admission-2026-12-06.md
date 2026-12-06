@@ -31,14 +31,24 @@ platform's `uintptr` is 4 bytes.
 ## Contract
 
 The rule is a package rule on the types tier. When the package's type
-sizes give `uintptr` a size of 4, it reports each call to one of the ten
-functions above whose first argument is `&x.f`, or a local variable whose
-only assignment is its definition from `&x.f` and whose address is never
-taken, where `f` is a field whose offset in the struct that declares it is
-not a multiple of 8. Promoted fields and fields reached through a pointer
-are measured in the struct that declares them, as Staticcheck measures the
-last field-address step. The report covers the call and names the field and
-the function, with Staticcheck's message.
+sizes give `uintptr` a size of 4, it reports each call to one of the
+fourteen 64-bit functions (`Add`, `And`, `Or`, `CompareAndSwap`, `Load`,
+`Store` and `Swap` for `Int64` and `Uint64`) whose first argument is
+`&x.f`, or a local variable whose only assignment is its definition from
+`&x.f` and that is never reassigned, assigned by a range clause or
+address-taken, where the field `f` is at an offset that is not a multiple
+of 8.
+
+The offset is counted from the start of the variable, or of the last
+pointer dereference, because those are the starting points the
+`sync/atomic` documentation guarantees to be aligned. It is the sum of the
+field offsets along the whole path: embedded structs, explicit field
+selectors and constant indexes into arrays, restarting at zero at every
+explicit or implicit pointer dereference and at a slice element's backing
+array. An index that is not a constant into elements whose size is not a
+multiple of 8 makes the offset unknown, and the call is not reported. The
+report covers the call and names the field and the function, with
+Staticcheck's message.
 
 On a 64-bit target the rule reports nothing, so it adds no findings for a
 project analysed only for 64-bit targets.
@@ -48,25 +58,37 @@ project analysed only for 64-bit targets.
 `internal/rulecatalog/staticcheck_sa1027_sa4028_s1010_test.go` runs the
 rule on `linux/386` and `linux/amd64`. On 386 it reports Staticcheck's
 fixture shapes (`&v.C` with `AddInt64` and `LoadInt64`, and an `addr`
-variable used in a branch), a promoted field, a field reached through a
-pointer field, a `var` declaration from `&t.C`, and the first of a
-two-value definition. Near misses are the first field, a field at offset
-16, a package variable in this and another package, a reassigned or
-address-taken variable, a variable from a call or without a value,
+variable used in a branch), `OrInt64` and `AndInt64`, a field reached
+through a pointer field, a field of an embedded struct that sits at offset
+4, a field of another package's variable, a package variable's field, the
+second element of an array and of a pointer to an array, a misaligned field
+of an element whose size is a multiple of 8 under an index that is not a
+constant, a `var` declaration from `&t.C`, and the first of a two-value
+definition. Near misses are the first field, a field at offset 16, the
+promoted field `&o.C` of `struct{ flag bool; T }`, which sits at offset 16,
+an explicit selector chain that adds up to 16, the first array element,
+an unknown index into 20-byte elements, a type-parameter slice, package
+variables, a package-level address variable, a reassigned, range-assigned
+or address-taken variable, a variable from a call or without a value,
 `atomic.Int64` methods and 32-bit functions. On amd64 nothing is reported.
 
 ## False-Positive Boundary
 
-A report is a field the compiler places at a non-multiple of 8 on the
-analysed 32-bit target, passed to a function that requires 8-byte
-alignment there, so every report panics when that call runs on that target.
-The variable tracking only follows a definition that is never reassigned
-and never has its address taken, so the address cannot change.
+A report is a field the compiler places at a non-multiple of 8 from an
+aligned start on the analysed 32-bit target, passed to a function that
+requires 8-byte alignment there, so every report panics when that call runs
+on that target. The variable tracking only follows a local definition that
+is never reassigned and never has its address taken, so the address cannot
+change.
 
-Missed cases, documented as limitations: a field aligned in its own struct
-whose enclosing struct sits at a misaligned offset, elements of arrays and
-slices, and addresses passed through other expressions. Staticcheck has the
-same field-offset limit and does not check arrays and slices either.
+Staticcheck measures the offset only within the struct that declares the
+field. It therefore reports `&o.C` above, which is aligned, and misses a
+field that is aligned in its own struct but whose enclosing struct sits at
+offset 4. Glippy counts the whole path, so it differs from Staticcheck in
+both directions, and only where Staticcheck is wrong. Missed cases,
+documented as limitations: bare array and slice elements, unknown indexes
+into elements whose size is not a multiple of 8, package-level address
+variables, and addresses passed through other expressions.
 
 ## Hit Run
 
@@ -80,7 +102,11 @@ constants such as `math.MaxInt64` or `1 << 32` to `int` or `uint`; those
 packages are skipped as ill-typed, which is expected for code that only
 targets 64-bit platforms. A probe module with an `int32` field before an
 `int64` field passed to `atomic.AddInt64` reports through the command line
-with `--target=linux/386` and not without it.
+with `--target=linux/386` and not without it. After the offset was changed
+to count the whole field path, the run was repeated with
+`--target=linux/386` on go-queue and go-telemetry, the only modules in
+either tree that call the 64-bit `sync/atomic` functions, and it still
+reported nothing.
 
 ## Preset
 

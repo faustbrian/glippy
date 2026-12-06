@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 
@@ -16,10 +17,14 @@ const misalignedAtomicFieldID = "misaligned-atomic-field"
 var misalignedAtomicFunctions = map[string]bool{
 	"sync/atomic.AddInt64": true,
 	"sync/atomic.AddUint64": true,
+	"sync/atomic.AndInt64": true,
+	"sync/atomic.AndUint64": true,
 	"sync/atomic.CompareAndSwapInt64": true,
 	"sync/atomic.CompareAndSwapUint64": true,
 	"sync/atomic.LoadInt64": true,
 	"sync/atomic.LoadUint64": true,
+	"sync/atomic.OrInt64": true,
+	"sync/atomic.OrUint64": true,
 	"sync/atomic.StoreInt64": true,
 	"sync/atomic.StoreUint64": true,
 	"sync/atomic.SwapInt64": true,
@@ -39,7 +44,7 @@ func (misalignedAtomicFieldRule) Metadata() Metadata {
 	return Metadata{
 		ID: misalignedAtomicFieldID,
 		Summary: "detects 64-bit sync/atomic calls on struct fields that a 32-bit target does not align to 8 bytes",
-		Documentation: "On 386, ARM and 32-bit MIPS, the 64-bit functions of sync/atomic, such as AddInt64 and LoadUint64, require their operand to be 64-bit aligned, and the caller must arrange it: only the first word of a variable or of an allocated struct, array or slice is guaranteed to be. A field whose offset in its struct is not a multiple of 8 on such a target is never aligned, so the call panics at run time there. The rule reports the address of such a field passed to one of these functions, when the analysis target has 32-bit pointers, for example with --target linux/386. On 64-bit targets it reports nothing. The atomic.Int64 and atomic.Uint64 types are aligned on every target and avoid the problem. This is Staticcheck's SA1027.",
+		Documentation: "On 386, ARM and 32-bit MIPS, the 64-bit functions of sync/atomic, such as AddInt64, LoadUint64 and OrInt64, require their operand to be 64-bit aligned, and the caller must arrange it: only the first word of a variable or of an allocated struct, array or slice is guaranteed to be. A field whose offset from the start of that variable or allocation is not a multiple of 8 on such a target is never aligned, so the call panics at run time there. The rule adds up the offsets along the field path from the variable or the last pointer dereference, including embedded structs and constant array indexes, and reports the address of such a field passed to one of these functions, when the analysis target has 32-bit pointers, for example with --target linux/386. On 64-bit targets it reports nothing. The atomic.Int64 and atomic.Uint64 types are aligned on every target and avoid the problem. This is Staticcheck's SA1027.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.25",
@@ -47,8 +52,8 @@ func (misalignedAtomicFieldRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"Only the analysis targets with 32-bit pointers are checked, so a project analysed only for 64-bit targets gets no findings; add a 32-bit target to report these.",
-			"The field's offset is measured within the struct that declares it, as Staticcheck does, so a field that is aligned in its own struct but whose enclosing struct sits at a misaligned offset in another struct is not reported.",
-			"The address must be passed directly, as &v.f, or through a local variable assigned once from such an address and never reassigned or address-taken; elements of arrays and slices are not checked.",
+			"The offset is counted from the variable or the last pointer dereference on the field path, which the language guarantees to be 8-byte aligned for these calls; an index that is not a constant into elements whose size is not a multiple of 8 makes the offset unknown, and the call is not reported.",
+			"The address must be passed directly, as &v.f, or through a local variable assigned once from such an address and never reassigned, address-taken or assigned by a range clause; package-level variables are not followed, and only struct fields are checked, not bare array or slice elements.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -201,6 +206,13 @@ func atomicAddressVariables(info *types.Info, file *ast.File) map[types.Object]*
 					}
 					record(name, value.Values[index])
 				}
+			case *ast.RangeStmt:
+				for _, target := range []ast.Expr{value.Key, value.Value} {
+					if name, isName := target.(*ast.Ident);
+						isName && value.Tok == token.ASSIGN {
+						record(name, nil)
+					}
+				}
 			case *ast.UnaryExpr:
 				if name, isName := ast.Unparen(value.X).(*ast.Ident);
 					value.Op == token.AND && isName {
@@ -212,14 +224,17 @@ func atomicAddressVariables(info *types.Info, file *ast.File) map[types.Object]*
 			return true
 		},
 	)
-	for object := range rejected {
-		delete(candidates, object)
+	for object := range candidates {
+		if rejected[object] || object.Parent() == object.Pkg().Scope() {
+			delete(candidates, object)
+		}
 	}
 	return candidates
 }
 
 // misalignedAtomicField reports the field a selector names and whether its
-// offset in the struct that declares it is not a multiple of 8.
+// offset from the variable or the last pointer dereference it is reached
+// through is known and not a multiple of 8.
 func misalignedAtomicField(
 	info *types.Info,
 	sizes types.Sizes,
@@ -229,26 +244,81 @@ func misalignedAtomicField(
 	if selection == nil || selection.Kind() != types.FieldVal {
 		return "", false
 	}
-	// A field selection only passes through structs and pointers to them.
-	path := selection.Index()
-	current := selection.Recv()
-	for _, index := range path[:len(path) - 1] {
-		current = atomicFieldStruct(current).Field(index).Type()
-	}
-	structure := atomicFieldStruct(current)
-	last := path[len(path) - 1]
-	fields := make([]*types.Var, 0, last + 1)
-	for index := 0; index <= last; index++ {
-		fields = append(fields, structure.Field(index))
-	}
-	return structure.Field(last).Name(), sizes.Offsetsof(fields)[last] % 8 != 0
+	offset, known := atomicSelectionOffset(info, sizes, selector, selection)
+	return selector.Sel.Name, known && offset % 8 != 0
 }
 
-// atomicFieldStruct returns the struct a field selection steps through,
-// following a pointer to it.
-func atomicFieldStruct(type_ types.Type) *types.Struct {
-	if pointer, isPointer := type_.Underlying().(*types.Pointer); isPointer {
-		type_ = pointer.Elem()
+// atomicSelectionOffset returns the offset of a selected field from the
+// start of the value it is reached from, restarting at zero at every
+// pointer dereference, explicit or implicit along an embedded path.
+func atomicSelectionOffset(
+	info *types.Info,
+	sizes types.Sizes,
+	selector *ast.SelectorExpr,
+	selection *types.Selection,
+) (int64, bool) {
+	current := selection.Recv()
+	offset := int64(0)
+	if _, isPointer := current.Underlying().(*types.Pointer); !isPointer {
+		base, known := atomicOperandOffset(info, sizes, selector.X)
+		if !known {
+			return 0, false
+		}
+		offset = base
 	}
-	return type_.Underlying().(*types.Struct)
+	// A field selection only passes through structs and pointers to them.
+	for _, index := range selection.Index() {
+		if pointer, isPointer := current.Underlying().(*types.Pointer); isPointer {
+			current = pointer.Elem()
+			offset = 0
+		}
+		structure := current.Underlying().(*types.Struct)
+		fields := make([]*types.Var, 0, index + 1)
+		for field := 0; field <= index; field++ {
+			fields = append(fields, structure.Field(field))
+		}
+		offset += sizes.Offsetsof(fields)[index]
+		current = structure.Field(index).Type()
+	}
+	return offset, true
+}
+
+// atomicOperandOffset returns the offset of an addressable value from the
+// start of its variable or allocation. A variable, a dereference and a
+// slice element's backing array start aligned, so they count as zero.
+func atomicOperandOffset(info *types.Info, sizes types.Sizes, expression ast.Expr) (int64, bool) {
+	switch value := ast.Unparen(expression).(type) {
+	case *ast.SelectorExpr:
+		selection := info.Selections[value]
+		if selection == nil || selection.Kind() != types.FieldVal {
+			return 0, true
+		}
+		return atomicSelectionOffset(info, sizes, value, selection)
+	case *ast.IndexExpr:
+		base := int64(0)
+		var element types.Type
+		switch container := info.TypeOf(value.X).Underlying().(type) {
+		case *types.Array:
+			offset, known := atomicOperandOffset(info, sizes, value.X)
+			if !known {
+				return 0, false
+			}
+			base = offset
+			element = container.Elem()
+		case *types.Pointer:
+			element = container.Elem().Underlying().(*types.Array).Elem()
+		case *types.Slice:
+			element = container.Elem()
+		default:
+			return 0, false
+		}
+		size := sizes.Sizeof(element)
+		if index := info.Types[value.Index].Value; index != nil {
+			position, _ := constant.Int64Val(index)
+			return base + position * size, true
+		}
+		return base, size % 8 == 0
+	default:
+		return 0, true
+	}
 }

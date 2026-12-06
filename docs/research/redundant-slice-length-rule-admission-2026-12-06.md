@@ -23,7 +23,9 @@ rewrite.
 The rule visits slice expressions on the types tier. It reports a slice
 expression without a third index whose operand is an identifier and whose
 high index is a call of the predeclared `len`, not a shadowing function,
-with one argument that is an identifier for the same object. The report
+with one argument that is an identifier for the same object. Parentheses
+around the operand, the high index, `len` and its argument are ignored, as
+in Staticcheck. The report
 covers the high index. The safe fix `remove-slice-length` deletes it and is
 withheld when that would remove a comment.
 
@@ -31,10 +33,10 @@ withheld when that would remove a comment.
 
 `internal/rulecatalog/staticcheck_sa1027_sa4028_s1010_test.go` reports
 Staticcheck's fixture (an array) and a slice and a string with a low
-index, and checks the fixed source. Near misses are a different variable,
-a field selector, a three-index slice, `len(s)-1`, `cap(s)`, a
-parenthesized operand, a shadowing `len` from Staticcheck's fixture, and a
-method call. A comment inside the high index withholds the fix, and one
+index, a parenthesized operand and a parenthesized high index, and checks
+the fixed source. Near misses are a different variable, a field selector, a
+three-index slice, `len(s)-1`, `cap(s)`, a shadowing `len` from
+Staticcheck's fixture, and a method call. A comment inside the high index withholds the fix, and one
 before it keeps it.
 
 ## False-Positive Boundary

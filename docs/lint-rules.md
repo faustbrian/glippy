@@ -12916,11 +12916,13 @@ return tx.Commit(ctx)
 
 detects 64-bit sync/atomic calls on struct fields that a 32-bit target does not align to 8 bytes
 
-On 386, ARM and 32-bit MIPS, the 64-bit functions of sync/atomic, such as AddInt64 and LoadUint64,
-require their operand to be 64-bit aligned, and the caller must arrange it: only the first word of a
-variable or of an allocated struct, array or slice is guaranteed to be. A field whose offset in its
-struct is not a multiple of 8 on such a target is never aligned, so the call panics at run time
-there. The rule reports the address of such a field passed to one of these functions, when the
+On 386, ARM and 32-bit MIPS, the 64-bit functions of sync/atomic, such as AddInt64, LoadUint64 and
+OrInt64, require their operand to be 64-bit aligned, and the caller must arrange it: only the first
+word of a variable or of an allocated struct, array or slice is guaranteed to be. A field whose
+offset from the start of that variable or allocation is not a multiple of 8 on such a target is
+never aligned, so the call panics at run time there. The rule adds up the offsets along the field
+path from the variable or the last pointer dereference, including embedded structs and constant
+array indexes, and reports the address of such a field passed to one of these functions, when the
 analysis target has 32-bit pointers, for example with --target linux/386. On 64-bit targets it
 reports nothing. The atomic.Int64 and atomic.Uint64 types are aligned on every target and avoid the
 problem. This is Staticcheck's SA1027.
@@ -12949,11 +12951,12 @@ None.
 
 - Only the analysis targets with 32-bit pointers are checked, so a project analysed only for 64-bit
   targets gets no findings; add a 32-bit target to report these.
-- The field's offset is measured within the struct that declares it, as Staticcheck does, so a field
-  that is aligned in its own struct but whose enclosing struct sits at a misaligned offset in
-  another struct is not reported.
+- The offset is counted from the variable or the last pointer dereference on the field path, which
+  the language guarantees to be 8-byte aligned for these calls; an index that is not a constant into
+  elements whose size is not a multiple of 8 makes the offset unknown, and the call is not reported.
 - The address must be passed directly, as &v.f, or through a local variable assigned once from such
-  an address and never reassigned or address-taken; elements of arrays and slices are not checked.
+  an address and never reassigned, address-taken or assigned by a range clause; package-level
+  variables are not followed, and only struct fields are checked, not bare array or slice elements.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Use an atomic type, or put the field first
@@ -13624,10 +13627,10 @@ detects remainders by the literal 1, which are always zero
 
 Every integer divided by one leaves a remainder of zero, so x % 1 and x %= 1 always produce zero.
 The divisor is usually a typo for another number, such as 10, or the remainder was meant to be taken
-on another operand. The rule reports a remainder whose divisor is written as the integer literal 1,
-optionally with a sign or parentheses; a named constant equal to one is left alone because its value
-may differ between builds. A comparison of such a remainder with a constant is reported here and not
-again by tautological-comparison. This is Staticcheck's SA4028.
+on another operand. The rule reports a remainder whose divisor is an integer literal, optionally
+signed or parenthesized, whose value is 1, so x % -1 is not reported; a named constant equal to one
+is left alone because its value may differ between builds. A comparison of such a remainder with a
+constant is reported here and not again by tautological-comparison. This is Staticcheck's SA4028.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -18434,8 +18437,8 @@ None.
 
 ### Known limitations
 
-- Only a sliced variable written as a plain identifier is reported, as in Staticcheck;
-  s.f[a:len(s.f)] and other expressions are not.
+- Only a sliced variable written as an identifier, optionally parenthesized, is reported, as in
+  Staticcheck; s.f[a:len(s.f)] and other expressions are not.
 - Three-index slices are not reported, because their high index cannot be omitted.
 - A diagnostic has no automatic fix when removing the high index would discard a comment.
 

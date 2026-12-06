@@ -146,7 +146,7 @@ var checks = []Check{
 		ID: "SA1027",
 		Status: Covered,
 		Rules: []string{"misaligned-atomic-field"},
-		Note: "Reported only when the analysis target has 32-bit pointers, as in Staticcheck; a linux/amd64 comparison has no findings from either tool.",
+		Note: "Reported only when the analysis target has 32-bit pointers, as in Staticcheck; a linux/amd64 comparison has no findings from either tool. The offset is summed along the whole field path from an aligned start, where Staticcheck measures it only within the declaring struct, so the two differ where Staticcheck's offset is wrong.",
 	},
 	{ID: "SA1028", Status: Covered, Rules: []string{"non-slice-sort"}},
 	{ID: "SA1029", Status: Covered, Rules: []string{"context-key"}},

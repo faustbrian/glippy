@@ -20,7 +20,7 @@ their value may differ between builds.
 
 The rule visits binary expressions and assignments on the types tier. It
 reports `x % y` and `x %= y` where `y` is an integer literal, optionally
-parenthesized or with a unary plus or minus, whose constant value is one.
+parenthesized or signed, whose value is 1, so `x % -1` is not reported.
 The report covers the whole expression or assignment, with Staticcheck's
 message. `x %= 1` is reported too; Staticcheck does not match assignments,
 but the result is the same constant zero.
