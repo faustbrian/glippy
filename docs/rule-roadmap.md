@@ -601,6 +601,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6621 | `panicking-sync-once` | restriction | admitted, see [record](research/panicking-sync-once-rule-admission-2026-12-05.md) |
 | DEVELOP-6621 | `once-cached-error` | restriction | admitted, see [record](research/once-cached-error-rule-admission-2026-12-05.md) |
 | DEVELOP-6621 | `once-cached-context-error` | suspicious | admitted, see [record](research/once-cached-context-error-rule-admission-2026-12-05.md) |
+| DEVELOP-6611 | `leaked-guarded-state` | restriction | admitted, see [record](research/leaked-guarded-state-rule-admission-2026-12-05.md) |
+| DEVELOP-6611 | `lock-order-inversion` | suspicious | admitted, see [record](research/lock-order-inversion-rule-admission-2026-12-05.md) |
 | DEVELOP-6628 | `http-response-status-not-checked` | suspicious | admitted, see [record](research/http-response-status-not-checked-rule-admission-2026-12-05.md) |
 | DEVELOP-6628 | `http-response-body-not-drained` | none | rejected, see [record](research/http-response-body-not-drained-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `parse-without-location` | restriction | admitted, see [record](research/parse-without-location-rule-admission-2026-12-05.md) |
