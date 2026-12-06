@@ -45,8 +45,9 @@ elements, at these sites:
   slicing an array, a pointer-receiver method value such as
   `write := b.WriteString`, and a call to a pointer-receiver method, which
   may keep its receiver, as in `s.register()`. Each counts only when the
-  addressed part holds a `bytes.Buffer`, so `json.Unmarshal(data,
-  &m.meta)` doesn't, and only when no pointer is followed on the way, so
+  addressed part holds a `bytes.Buffer`, the embedded field for a
+  promoted method, so `json.Unmarshal(data, &m.meta)` and a promoted
+  method of an embedded counter don't, and only when no pointer is followed on the way, so
   a method of a pointer field doesn't. Calling a `bytes.Buffer` method,
   as in `b.WriteString(x)`, doesn't keep the address and doesn't count;
 - a sent value and a composite literal element;

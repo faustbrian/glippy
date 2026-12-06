@@ -19,7 +19,7 @@ func (copiedBufferRule) Metadata() Metadata {
 	return Metadata{
 		ID: "copied-buffer",
 		Summary: "detects strings.Builder and bytes.Buffer values copied by value",
-		Documentation: "A strings.Builder records its own address on first use and panics when a copy of it is written to. A bytes.Buffer is not documented as unsafe to copy, but a copy shares its backing array with the original, so when both are used afterwards, writes through one can overwrite or truncate what the other holds. go vet's copylocks check, which Glippy adapts as copied-lock, covers sync types and noCopy values but not these two. The rule reports these copy sites, including through structs and arrays that hold one by value: the right-hand side of an assignment or declaration to a non-blank target, call arguments except to builtins other than append and to conversions, returns except a move: a value holding only a bytes.Buffer returned from the function's own local or parameter, whose address the function doesn't take (with & on a part that holds the buffer, by slicing an array that holds it, or through a pointer-receiver method value or a call to a pointer-receiver method other than a bytes.Buffer one) and which no function literal in it uses, sends, composite literal elements, range values, variables a three-clause for loop declares, which Go 1.22 copies on every iteration, and value receivers and parameters. Pass and store a pointer instead.",
+		Documentation: "A strings.Builder records its own address on first use and panics when a copy of it is written to. A bytes.Buffer is not documented as unsafe to copy, but a copy shares its backing array with the original, so when both are used afterwards, writes through one can overwrite or truncate what the other holds. go vet's copylocks check, which Glippy adapts as copied-lock, covers sync types and noCopy values but not these two. The rule reports these copy sites, including through structs and arrays that hold one by value: the right-hand side of an assignment or declaration to a non-blank target, call arguments except to builtins other than append and to conversions, returns except a move: a value holding only a bytes.Buffer returned from the function's own local or parameter, whose address the function doesn't take (with &, by slicing an array, or through a pointer-receiver method value or a call to one other than a bytes.Buffer method, on a part that holds the buffer and is not reached through a pointer) and which no function literal in it uses, sends, composite literal elements, range values, variables a three-clause for loop declares, which Go 1.22 copies on every iteration, and value receivers and parameters. Pass and store a pointer instead.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -309,7 +309,12 @@ func copiedBufferShared(info *types.Info, function ast.Node, variable *types.Var
 				!selection.Indirect() &&
 				copiedBufferPointerMethod(selection) &&
 				!(called[value] && copiedBufferBufferMethod(selection)) &&
-				addressed(value.X) {
+				copiedBufferRoot(info, value.X) == variable &&
+				copiedBufferHolds(
+					copiedBufferReceiverPart(info.TypeOf(value.X), selection),
+					"bytes.Buffer",
+					make(map[types.Type]bool),
+				) {
 				shared = true
 			}
 		case *ast.Ident:
@@ -364,6 +369,22 @@ func copiedBufferPointerMethod(selection *types.Selection) bool {
 	}
 	_, pointer := signature.Recv().Type().(*types.Pointer)
 	return pointer
+}
+
+// copiedBufferReceiverPart returns the type of the part of a value a
+// promoted method's receiver points to: the embedded field the selection
+// reaches, or the value itself for a method declared on its own type. It
+// returns nil when the path leaves a struct.
+func copiedBufferReceiverPart(type_ types.Type, selection *types.Selection) types.Type {
+	path := selection.Index()
+	for _, index := range path[:len(path) - 1] {
+		structure, ok := type_.Underlying().(*types.Struct)
+		if !ok {
+			return nil
+		}
+		type_ = structure.Field(index).Type()
+	}
+	return type_
 }
 
 // copiedBufferBufferMethod reports whether a method selection calls a

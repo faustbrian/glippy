@@ -2267,9 +2267,9 @@ noCopy values but not these two. The rule reports these copy sites, including th
 arrays that hold one by value: the right-hand side of an assignment or declaration to a non-blank
 target, call arguments except to builtins other than append and to conversions, returns except a
 move: a value holding only a bytes.Buffer returned from the function's own local or parameter, whose
-address the function doesn't take (with & on a part that holds the buffer, by slicing an array that
-holds it, or through a pointer-receiver method value or a call to a pointer-receiver method other
-than a bytes.Buffer one) and which no function literal in it uses, sends, composite literal
+address the function doesn't take (with &, by slicing an array, or through a pointer-receiver method
+value or a call to one other than a bytes.Buffer method, on a part that holds the buffer and is not
+reached through a pointer) and which no function literal in it uses, sends, composite literal
 elements, range values, variables a three-clause for loop declares, which Go 1.22 copies on every
 iteration, and value receivers and parameters. Pass and store a pointer instead.
 

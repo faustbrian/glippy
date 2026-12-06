@@ -252,6 +252,36 @@ func decode(data []byte, scan func(any)) msg {
 	return m
 }
 
+type embeddedCounter struct {
+	buf bytes.Buffer
+	counter
+}
+
+func promotedCounter() embeddedCounter {
+	var m embeddedCounter
+	m.inc()
+	tick := m.inc
+	tick()
+	return m
+}
+
+type keeper struct{ buf bytes.Buffer }
+
+var keepers []*keeper
+
+func (k *keeper) keep() { keepers = append(keepers, k) }
+
+type embeddedKeeper struct {
+	keeper
+	name string
+}
+
+func promotedKeeper() embeddedKeeper {
+	var e embeddedKeeper
+	e.keep()
+	return e //@ diag the embedded helper holds the buffer and keeps its address
+}
+
 type viaPointer struct {
 	buf bytes.Buffer
 	*sink
