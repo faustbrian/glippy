@@ -598,9 +598,33 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
+| DEVELOP-6621 | `errgroup-parent-context` | suspicious | admitted, see [record](research/errgroup-parent-context-rule-admission-2026-12-05.md) |
+| DEVELOP-6621 | `copied-buffer` | suspicious | admitted, see [record](research/copied-buffer-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `shared-append-base` | suspicious | admitted, see [record](research/shared-append-base-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `copy-into-empty-slice` | suspicious | admitted, see [record](research/copy-into-empty-slice-rule-admission-2026-12-05.md) |
+| DEVELOP-6616 | `lost-map-value-update` | suspicious | admitted, see [record](research/lost-map-value-update-rule-admission-2026-12-05.md) |
+| DEVELOP-6611 | `uncancellable-loop` | suspicious | admitted, see [record](research/uncancellable-loop-rule-admission-2026-12-05.md) |
+| DEVELOP-6611 | `uncancellable-send` | none | rejected, see [record](research/uncancellable-send-rule-rejection-2026-12-05.md) |
+| DEVELOP-6621 | `panicking-sync-once` | restriction | admitted, see [record](research/panicking-sync-once-rule-admission-2026-12-05.md) |
+| DEVELOP-6621 | `once-cached-error` | restriction | admitted, see [record](research/once-cached-error-rule-admission-2026-12-05.md) |
+| DEVELOP-6621 | `once-cached-context-error` | suspicious | admitted, see [record](research/once-cached-context-error-rule-admission-2026-12-05.md) |
+| DEVELOP-6611 | `leaked-guarded-state` | restriction | admitted, see [record](research/leaked-guarded-state-rule-admission-2026-12-05.md) |
+| DEVELOP-6611 | `lock-order-inversion` | suspicious | admitted, see [record](research/lock-order-inversion-rule-admission-2026-12-05.md) |
+| DEVELOP-6628 | `http-response-status-not-checked` | suspicious | admitted, see [record](research/http-response-status-not-checked-rule-admission-2026-12-05.md) |
+| DEVELOP-6628 | `http-response-body-not-drained` | none | rejected, see [record](research/http-response-body-not-drained-rule-admission-2026-12-05.md) |
+| DEVELOP-6614 | `parse-without-location` | restriction | admitted, see [record](research/parse-without-location-rule-admission-2026-12-05.md) |
+| DEVELOP-6614 | `date-format-in-server-zone` | restriction | admitted, see [record](research/date-format-in-server-zone-rule-admission-2026-12-05.md) |
+| DEVELOP-6614 | `add-date-month-overflow` | restriction | admitted, see [record](research/add-date-month-overflow-rule-admission-2026-12-05.md) |
+| DEVELOP-6603 | `database-call-without-context` | suspicious | admitted, see [record](research/database-call-without-context-rule-admission-2026-12-05.md) |
+| DEVELOP-6603 | `database-call-without-context-variant` | restriction | admitted, see [record](research/database-call-without-context-rule-admission-2026-12-05.md) |
+| DEVELOP-6601 | `http-server-timeout` | suspicious | admitted, see [record](research/http-server-timeout-rule-admission-2026-12-05.md) |
+| DEVELOP-6601 | `errgroup-without-limit` | restriction | admitted, see [record](research/errgroup-without-limit-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | tls-insecure-skip-verify | suspicious | admitted, see [record](research/tls-insecure-skip-verify-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | world-writable-chmod | suspicious | admitted, see [record](research/world-writable-chmod-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | permissive-file-mode | restriction | admitted, see [record](research/permissive-file-mode-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | weak-hash | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | weak-hmac | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | weak-signature-hash | suspicious | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6604 | `time-equality` | restriction | admitted, see [record](research/time-equality-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `time-key-or-struct-equality` | restriction | admitted, see [record](research/time-key-or-struct-equality-rule-admission-2026-12-05.md) |
 | DEVELOP-6601 | `grow-only-package-state` | restriction | admitted, see [record](research/grow-only-package-state-rule-admission-2026-12-05.md) |
@@ -612,9 +636,16 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6622 | `sql-transaction-not-completed` (pgx v5 transactions) | correctness | admitted, see [record](research/sql-transaction-not-completed-pgx-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `pgx-listen-on-pool` | correctness | admitted, see [record](research/pgx-listen-on-pool-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `pgtype-null-unchecked` | restriction | admitted, see [record](research/pgtype-null-unchecked-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `pgx-rows-not-closed` | correctness | admitted, see [record](research/pgx-rows-not-closed-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `pgx-conn-not-released` | correctness | admitted, see [record](research/pgx-conn-not-released-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `statement-outside-transaction` | suspicious | admitted, see [record](research/statement-outside-transaction-rule-admission-2026-12-05.md) |
+| DEVELOP-6622 | `database-pool-cap-unset` | restriction | admitted, see [record](research/database-pool-cap-unset-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `json-number-precision-loss` | nursery | admitted, see [record](research/json-number-precision-loss-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `promoted-json-marshaler` | suspicious | admitted, see [record](research/promoted-json-marshaler-rule-admission-2026-12-05.md) |
 | DEVELOP-6615 | `ineffective-array-omitempty` | suspicious | admitted, see [record](research/ineffective-array-omitempty-rule-admission-2026-12-05.md) |
+| DEVELOP-6606 | `unwrapped-error-format` | restriction | admitted, see [record](research/unwrapped-error-format-rule-admission-2026-12-05.md) |
+| DEVELOP-6606 | `unwrapped-error-cause` | restriction | admitted, see [record](research/unwrapped-error-cause-rule-admission-2026-12-05.md) |
+| DEVELOP-6606 | `dropped-context-cancellation` | restriction | admitted, see [record](research/dropped-context-cancellation-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](research/sentinel-error-comparison-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
 
