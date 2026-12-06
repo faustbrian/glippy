@@ -233,5 +233,10 @@ func structureCases() []structureCase {
 			source: "(SELECT a FROM t ORDER BY a) FOR UPDATE SKIP LOCKED",
 			want: "\n  statement SELECT\n    locking clause{SKIP LOCKED} lock=UPDATE nowait=false skip=true\n    subquery SELECT after \"\"\n      SELECT{a} items[a]\n      FROM{t}\n      ORDER BY{a} items[a]\n",
 		},
+		{
+			name: "comments after a semicolon",
+			source: "DELETE FROM a; -- keep a\nDELETE FROM b; /* b */\n-- before c\nDELETE FROM c; /* x */ SELECT 2",
+			want: "DELETE -- keep a\n  statement DELETE\n    target a\n    DELETE FROM{a}\nDELETE /* b */\n  statement DELETE\n    target b\n    DELETE FROM{b}\nDELETE -- before c /* x */\n  statement DELETE\n    target c\n    DELETE FROM{c}\nSELECT\n  statement SELECT\n    SELECT{2} items[2]\n",
+		},
 	}
 }

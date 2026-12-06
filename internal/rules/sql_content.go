@@ -3,6 +3,7 @@ package rules
 import (
 	"go/ast"
 	"strings"
+	"unicode"
 
 	"github.com/faustbrian/glippy/internal/sqlscan"
 )
@@ -60,12 +61,17 @@ func runSQLContentRule(
 
 // sqlOptOut reports whether the statement carries a comment with the marker
 // followed by a reason, such as -- glippy:allow-unscoped every row expires.
+// The marker must end at the end of the comment, whitespace, or a colon, so
+// glippy:allow-unscopedx is not the marker.
 func sqlOptOut(statement *sqlscan.Statement, marker string) bool {
 	for _, comment := range statement.Comments {
 		text := strings.TrimSuffix(strings.TrimPrefix(comment.Text, "/*"), "*/")
 		text = strings.TrimPrefix(text, "--")
 		_, reason, found := strings.Cut(text, marker)
-		if found && strings.TrimSpace(strings.TrimPrefix(reason, ":")) != "" {
+		if !found || reason != "" && reason[0] != ':' && !unicode.IsSpace(rune(reason[0])) {
+			continue
+		}
+		if strings.TrimSpace(strings.TrimPrefix(reason, ":")) != "" {
 			return true
 		}
 	}

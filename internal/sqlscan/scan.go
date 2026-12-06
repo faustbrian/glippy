@@ -42,9 +42,11 @@ type Statement struct {
 	Keyword string
 	// Query is the outermost query level of the statement.
 	Query *Query
-	// Comments holds the comments after the previous statement's semicolon
-	// up to this statement's semicolon, or to the end of the source for the
-	// last statement.
+	// Comments holds the comments from the end of the previous statement's
+	// semicolon line through this statement's semicolon and the rest of its
+	// line, or to the end of the source for the last statement. A comment on
+	// the same line as a semicolon, before the next statement starts, belongs
+	// to the statement that semicolon ends.
 	Comments []Token
 }
 
@@ -565,13 +567,23 @@ func (s *scanner) statements() {
 	s.attachTrailingComments(byteStart)
 }
 
-// statementEnd returns the byte offset that ends the statement terminated at
-// token index: its semicolon, or the end of the source.
+// statementEnd returns the byte offset that ends the comments of the
+// statement terminated at token index: the end of its semicolon's line or
+// the next token on that line, whichever comes first, or the end of the
+// source.
 func (s *scanner) statementEnd(index int) int {
-	if index < len(s.tokens) {
-		return s.tokens[index].End
+	source := s.script.Source
+	if index >= len(s.tokens) {
+		return len(source)
 	}
-	return len(s.script.Source)
+	end := len(source)
+	if newline := strings.IndexByte(source[s.tokens[index].End:], '\n'); newline >= 0 {
+		end = s.tokens[index].End + newline
+	}
+	if index + 1 < len(s.tokens) {
+		end = min(end, s.tokens[index + 1].Start)
+	}
+	return end
 }
 
 // attachTrailingComments gives the comments after the last statement's

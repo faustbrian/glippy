@@ -67,8 +67,9 @@ var definitions = []definition{
 			"backend-error-passthroughs",
 		},
 		owner: "platform-architecture",
-		overlaps: "golangci-lint errorlint remains authoritative for errors.Is, errors.As, and " +
-			"wrapping syntax; this rule owns configured backend provenance at exported boundaries.",
+		overlaps: "sentinel-error-comparison and error-type-assertion own errors.Is and errors.As " +
+			"use, and golangci-lint errorlint remains authoritative for wrapping syntax; this rule " +
+			"owns configured backend provenance at exported boundaries.",
 		documentation: "An error from a result listed in backend-error-sources must not be returned " +
 			"unclassified from an exported function, or an exported method of an exported type, in " +
 			"the packages or /... trees of backend-error-boundaries. SSA follows the result through " +
