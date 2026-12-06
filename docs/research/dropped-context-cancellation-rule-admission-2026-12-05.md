@@ -36,7 +36,7 @@ context is known to be done:
 
 - a path is cancelled inside the body of a select case that receives from
   `Done()`, and inside the then branch of an `if` whose condition, or one
-  operand of `&&` in it, is `X.Err() != nil`, `v != nil` where the if's
+  operand of an `&&` chain in it, is `X.Err() != nil`, `v != nil` where the if's
   init assigns `v` from `X.Err()`, a comparison with `context.Canceled` or
   `context.DeadlineExceeded`, or `errors.Is` with one of them as target;
 - the operation's context is a `context.Context` parameter, the `Context()`
@@ -59,7 +59,9 @@ component is closed and `ErrClosed` is right; a context with its own
 deadline from `WithTimeout` or `WithDeadline`, whose expiry the function
 may report as its own timeout, including `errors.Is(budget.Err(),
 context.DeadlineExceeded)`; a condition that also requires the operation's
-context to be live, such as `... && ctx.Err() == nil`; and test files.
+context to be live as any operand of its `&&` chain, such as
+`ctx.Err() == nil && retry && errors.Is(err, context.DeadlineExceeded)`;
+and test files.
 
 ## False-Positive Boundary
 
@@ -71,6 +73,23 @@ inner timeout budget, such as go-http-client's `client.context` returning
 boundary that remains is a public API that maps every failure, including
 cancellation, to a package-owned error on purpose so that no cause leaks.
 The rule cannot see that intent.
+
+`errors.Is(err, context.DeadlineExceeded)` and `err ==
+context.DeadlineExceeded` on an error variable count whatever context
+produced the error. A function that runs a call under its own budget, as
+in `budget, stop := context.WithTimeout(ctx, d)` followed by
+`if errors.Is(err, context.DeadlineExceeded) { return ErrTimeout }`, is
+reported even though its own timeout, not the caller's, ran out. Checking
+`budget.Err()` instead, which the rule treats as a foreign context, or a
+suppression with a reason, expresses that.
+
+The rule also misses or over-reports these shapes, each listed in its
+known limitations: aliases not derived with a `context.With` function,
+such as `ctx := r.Context()` or `ctx := parent`, are not recognised; a
+closure's captured context is not its operation's context; a context
+parameter the function reassigns still counts; and a `WithCancel` context
+that the function cancels itself still counts, so a function that stops
+its own work that way and returns a package error is reported.
 
 ## Frequency And Classification
 

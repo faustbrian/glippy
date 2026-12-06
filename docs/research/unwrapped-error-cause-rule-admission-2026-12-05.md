@@ -70,7 +70,11 @@ ill-typed packages skipped, Go 1.25 and later, ordinary suppressions.
 ## Fix
 
 `use-wrap-verb` is unsafe, because callers start to find the cause, which
-may widen a package's error contract. A fixture checks the fixed call.
+may widen a package's error contract. Turning `%w: %v` into `%w: %w` also
+changes the result's `Unwrap` method from `Unwrap() error` to
+`Unwrap() []error`, so `errors.Unwrap` on the result returns nil
+afterwards, while `errors.Is` and `errors.As` find both errors. A fixture
+checks the fixed call.
 
 ## Compatibility
 

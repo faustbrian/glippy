@@ -3313,17 +3313,24 @@ None.
   an *http.Request parameter, or a local variable assigned once from context.WithCancel,
   WithCancelCause or WithValue applied to one of those. A context with its own deadline from
   WithTimeout or WithDeadline does not count, because a function may rightly report the expiry of
-  its own budget as its own timeout, and neither does a then branch whose condition also requires
-  X.Err() == nil for the operation's context. A component's own lifetime context, such as a struct
-  field, does not, because when it is done the component is closed and returning a package error
-  such as ErrClosed is right.
+  its own budget as its own timeout, and neither does a then branch whose condition has X.Err() ==
+  nil for the operation's context as any operand of its && chain. Aliases that are not derived with
+  a context.With function, such as ctx := r.Context() or ctx := parent, are not recognised, and a
+  context parameter that the function reassigns still counts as the operation's context. A context
+  from WithCancel counts even when the function cancels it itself, so a function that stops its own
+  work that way and returns a package error is reported. A component's own lifetime context, such as
+  a struct field, does not, because when it is done the component is closed and returning a package
+  error such as ErrClosed is right.
 - A path counts as cancelled only inside the body of a select case that receives from the Done
   method of context.Context, or inside the then branch of an if whose condition, or one operand of
   && in it, is X.Err() != nil for a context.Context X, a comparison with context.Canceled or
   context.DeadlineExceeded, errors.Is with one of them as the target (unless the error tested is
   Err() of a context other than the operation's), or v != nil where the if's init statement assigns
-  v from X.Err(). Code after such a statement, and branches of || conditions, are not treated as
-  cancelled.
+  v from X.Err(). errors.Is(err, context.DeadlineExceeded) and err == context.DeadlineExceeded on an
+  error variable count whatever context produced the error, so a check after a call that ran under
+  the function's own WithTimeout budget is reported; such a function is worth a suppression or a
+  check of budget.Err() instead, which the rule recognises as a foreign context. Code after such a
+  statement, and branches of || conditions, are not treated as cancelled.
 - Only the last result of a return in a function whose last result is error is checked, and only
   when it is a new error: a call to errors.New, a call to fmt.Errorf that wraps nothing with %w, or
   a package-level error variable other than context.Canceled and context.DeadlineExceeded. nil,
@@ -3334,7 +3341,8 @@ None.
   returning ErrUnavailable, drop the cause on purpose; that is why the rule is opt-in, and such a
   boundary is worth a suppression that says so.
 - Function literals are checked as functions of their own; a return inside one is not on the
-  enclosing function's cancelled path.
+  enclosing function's cancelled path, and the context a closure captures from the enclosing
+  function is not its operation's context.
 - No fix is offered: whether to return ctx.Err(), context.Cause(ctx) or a wrapped error is a design
   decision.
 
@@ -16834,8 +16842,11 @@ None.
   fmt cannot parse is skipped.
 - Formatting err.Error(), a string, is the way to drop the cause on purpose and is not reported.
 - The fix is unsafe because errors.Is and errors.As on the result start to find the cause, which may
-  widen a package's error contract. It is offered only for a plain %v or %s without flags, width or
-  precision, written in a single string literal without escape sequences before the verb.
+  widen a package's error contract. It is offered only for a plain %v or %s without flags, width,
+  precision or argument index, written in a single string literal with no escape sequence before the
+  verb and, for a raw string, no carriage return. Replacing %v with %w beside another %w changes the
+  result's Unwrap method from Unwrap() error to Unwrap() []error, so errors.Unwrap on the result
+  returns nil afterwards; errors.Is and errors.As still find both errors.
 
 ### Example: Wrap both the sentinel and the cause
 
@@ -16856,13 +16867,15 @@ return fmt.Errorf("%w: %w", ErrInvalidDocument, err)
 detects fmt.Errorf calls that format an error with %v or %s instead of %w
 
 fmt.Errorf("load: %v", err) keeps the error's message but not the error: errors.Is and errors.As on
-the result no longer find it, so every caller up the stack loses the difference between, say, a
-not-found and a timeout. %w prints the same text and keeps the error in the chain. When hiding the
+the result no longer find it, so callers up the stack lose the difference between, say, a not-found
+and a timeout. %w prints the same text and keeps the error in the chain. Many such calls lose
+nothing in practice, because no caller inspects the chain or an outer frame formats the result with
+%v again, so this rule is opt-in for code bases that want every error chain kept. When hiding the
 cause is intended, for example at an API boundary, format err.Error() instead, which says so, or
 suppress the finding with a reason. This is the fmt.Errorf check of go-errorlint.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `restriction`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `call-expr`
@@ -16891,9 +16904,11 @@ None.
 - Formatting err.Error(), a string, is the way to drop the error on purpose and is not reported.
 - The fix is unsafe because errors.Is and errors.As on the result start to find the wrapped error,
   which is the intended change but a change in behavior; the printed text stays the same. It is
-  offered only for a plain %v or %s without flags, width or precision, written in a single string
-  literal without escape sequences before the verb. Go 1.20 and later accept several %w verbs in one
-  call, so every reported verb can be fixed.
+  offered only for a plain %v or %s without flags, width, precision or argument index, written in a
+  single string literal with no escape sequence before the verb and, for a raw string, no carriage
+  return. Go 1.20 and later accept several %w verbs in one call, so every reported verb can be
+  fixed; with two or more, the result's Unwrap method returns []error, so errors.Unwrap on it
+  returns nil while errors.Is and errors.As still find each error.
 
 ### Example: Wrap the error
 

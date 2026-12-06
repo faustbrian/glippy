@@ -29,12 +29,12 @@ func (droppedContextCancellationRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only the operation's context counts: a context.Context parameter of the function, the Context of an *http.Request parameter, or a local variable assigned once from context.WithCancel, WithCancelCause or WithValue applied to one of those. A context with its own deadline from WithTimeout or WithDeadline does not count, because a function may rightly report the expiry of its own budget as its own timeout, and neither does a then branch whose condition also requires X.Err() == nil for the operation's context. A component's own lifetime context, such as a struct field, does not, because when it is done the component is closed and returning a package error such as ErrClosed is right.",
-			"A path counts as cancelled only inside the body of a select case that receives from the Done method of context.Context, or inside the then branch of an if whose condition, or one operand of && in it, is X.Err() != nil for a context.Context X, a comparison with context.Canceled or context.DeadlineExceeded, errors.Is with one of them as the target (unless the error tested is Err() of a context other than the operation's), or v != nil where the if's init statement assigns v from X.Err(). Code after such a statement, and branches of || conditions, are not treated as cancelled.",
+			"Only the operation's context counts: a context.Context parameter of the function, the Context of an *http.Request parameter, or a local variable assigned once from context.WithCancel, WithCancelCause or WithValue applied to one of those. A context with its own deadline from WithTimeout or WithDeadline does not count, because a function may rightly report the expiry of its own budget as its own timeout, and neither does a then branch whose condition has X.Err() == nil for the operation's context as any operand of its && chain. Aliases that are not derived with a context.With function, such as ctx := r.Context() or ctx := parent, are not recognised, and a context parameter that the function reassigns still counts as the operation's context. A context from WithCancel counts even when the function cancels it itself, so a function that stops its own work that way and returns a package error is reported. A component's own lifetime context, such as a struct field, does not, because when it is done the component is closed and returning a package error such as ErrClosed is right.",
+			"A path counts as cancelled only inside the body of a select case that receives from the Done method of context.Context, or inside the then branch of an if whose condition, or one operand of && in it, is X.Err() != nil for a context.Context X, a comparison with context.Canceled or context.DeadlineExceeded, errors.Is with one of them as the target (unless the error tested is Err() of a context other than the operation's), or v != nil where the if's init statement assigns v from X.Err(). errors.Is(err, context.DeadlineExceeded) and err == context.DeadlineExceeded on an error variable count whatever context produced the error, so a check after a call that ran under the function's own WithTimeout budget is reported; such a function is worth a suppression or a check of budget.Err() instead, which the rule recognises as a foreign context. Code after such a statement, and branches of || conditions, are not treated as cancelled.",
 			"Only the last result of a return in a function whose last result is error is checked, and only when it is a new error: a call to errors.New, a call to fmt.Errorf that wraps nothing with %w, or a package-level error variable other than context.Canceled and context.DeadlineExceeded. nil, local variables, other calls and composite literals are not reported, because they may carry the cause.",
 			"Test files are not checked, because fakes there return made-up errors on purpose.",
 			"Public boundaries that map every failure to a package-owned error, such as an HTTP handler returning ErrUnavailable, drop the cause on purpose; that is why the rule is opt-in, and such a boundary is worth a suppression that says so.",
-			"Function literals are checked as functions of their own; a return inside one is not on the enclosing function's cancelled path.",
+			"Function literals are checked as functions of their own; a return inside one is not on the enclosing function's cancelled path, and the context a closure captures from the enclosing function is not its operation's context.",
 			"No fix is offered: whether to return ctx.Err(), context.Cause(ctx) or a wrapped error is a design decision.",
 		},
 		Examples: []Example{
@@ -51,23 +51,22 @@ func (droppedContextCancellationRule) RunTypes(
 	ctx *TypesContext,
 	node ast.Node,
 ) ([]Finding, error) {
-	if ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("dropped-context-cancellation requires type information")
+	declaration, isDeclaration := node.(*ast.FuncDecl)
+	literal, isLiteral := node.(*ast.FuncLit)
+	if ctx == nil || ctx.Info() == nil || !isDeclaration && !isLiteral {
+		return nil, fmt.Errorf(
+			"dropped-context-cancellation requires a function and type information",
+		)
 	}
 	var body *ast.BlockStmt
 	var functionType types.Type
-	switch function := node.(type) {
-	case *ast.FuncDecl:
-		body = function.Body
-		if object := ctx.Info().Defs[function.Name]; object != nil {
+	if isDeclaration {
+		body = declaration.Body
+		if object := ctx.Info().Defs[declaration.Name]; object != nil {
 			functionType = object.Type()
 		}
-	case *ast.FuncLit:
-		body, functionType = function.Body, ctx.Info().TypeOf(function)
-	default:
-		return nil, fmt.Errorf(
-			"dropped-context-cancellation requires a function declaration or literal",
-		)
+	} else {
+		body, functionType = literal.Body, ctx.Info().TypeOf(literal)
 	}
 	if strings.HasSuffix(ctx.File().Path(), "_test.go") {
 		return nil, nil
@@ -122,11 +121,9 @@ func (w *cancellationWalker) walk(node ast.Node, cancelled bool) {
 	case *ast.FuncLit:
 		return
 	case *ast.SelectStmt:
-		for _, clause := range node.Body.List {
-			clause, ok := clause.(*ast.CommClause)
-			if !ok {
-				continue
-			}
+		for _, statement := range node.Body.List {
+			// A select body holds only communication clauses.
+			clause, _ := statement.(*ast.CommClause)
 			w.walk(clause.Comm, cancelled)
 			inner := cancelled || w.receivesDone(clause.Comm)
 			for _, statement := range clause.Body {
@@ -235,9 +232,8 @@ func (w *cancellationWalker) receivesDone(comm ast.Stmt) bool {
 	case *ast.ExprStmt:
 		expression = comm.X
 	case *ast.AssignStmt:
-		if len(comm.Rhs) == 1 {
-			expression = comm.Rhs[0]
-		}
+		// A receive case assigns from exactly one receive expression.
+		expression = comm.Rhs[0]
 	}
 	receive, ok := ast.Unparen(expression).(*ast.UnaryExpr)
 	if !ok || receive.Op != token.ARROW {
@@ -253,15 +249,22 @@ func (w *cancellationWalker) cancelledCondition(init ast.Stmt, condition ast.Exp
 	case *ast.BinaryExpr:
 		switch condition.Op {
 		case token.LAND:
-			// A conjunct that the operation's context is not done, as in
-			// errors.Is(waitCtx.Err(), context.DeadlineExceeded) &&
-			// ctx.Err() == nil, means an inner budget ran out, not the
-			// caller's.
-			if w.contextLive(condition.X) || w.contextLive(condition.Y) {
-				return false
+			// A conjunct anywhere in the chain that the operation's context
+			// is not done, as in errors.Is(waitCtx.Err(),
+			// context.DeadlineExceeded) && ctx.Err() == nil, means an inner
+			// budget ran out, not the caller's.
+			conjuncts := andOperands(condition)
+			for _, conjunct := range conjuncts {
+				if w.contextLive(conjunct) {
+					return false
+				}
 			}
-			return w.cancelledCondition(init, condition.X) ||
-				w.cancelledCondition(init, condition.Y)
+			for _, conjunct := range conjuncts {
+				if w.cancelledCondition(init, conjunct) {
+					return true
+				}
+			}
+			return false
 		case token.EQL:
 			return w.isContextSentinelExpression(condition.X) &&
 				!w.foreignContextErr(condition.Y) ||
@@ -384,16 +387,13 @@ func (w *cancellationWalker) isOperationContext(expression ast.Expr, depth int) 
 	switch expression := ast.Unparen(expression).(type) {
 	case *ast.Ident:
 		object := w.info.Uses[expression]
-		if object == nil {
-			return false
-		}
 		if w.parameters[object] {
 			return true
 		}
-		variable, ok := object.(*types.Var)
-		if !ok {
-			return false
-		}
+		// A context.Context identifier that is not a parameter is a
+		// variable; its single assignment decides whether it derives from
+		// one.
+		variable, _ := object.(*types.Var)
 		source := singleAssignedValue(w.info, w.body, variable)
 		call, ok := ast.Unparen(source).(*ast.CallExpr)
 		if !ok || len(call.Args) == 0 {

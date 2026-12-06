@@ -167,7 +167,6 @@ whole group. The `recommended` profile enables some of its rules.
 | [`unchecked-scanner-error`](lint-rules.md#unchecked-scanner-error) | `recommended`, `strict`, `pedantic` | none | detects scanner iteration without a checked terminal error |
 | [`unreachable-type-case`](lint-rules.md#unreachable-type-case) | `strict`, `pedantic` | none | detects type switch cases that an earlier interface case always matches first |
 | [`unsupported-marshal`](lint-rules.md#unsupported-marshal) | `strict`, `pedantic` | none | detects json and xml encoding of channels, functions, and other unsupported types |
-| [`unwrapped-error-format`](lint-rules.md#unwrapped-error-format) | `strict`, `pedantic` | unsafe | detects fmt.Errorf calls that format an error with %v or %s instead of %w |
 | [`writer-modifies-buffer`](lint-rules.md#writer-modifies-buffer) | `strict`, `pedantic` | none | detects io.Writer implementations that modify the buffer they are given |
 
 ## performance
@@ -331,6 +330,7 @@ rule by its ID in `[lint.rules]`.
 | [`unused-identifier`](lint-rules.md#unused-identifier) | none | none | detects unexported functions, methods, types, fields, constants, and variables that nothing uses |
 | [`unused-interface-or-generic`](lint-rules.md#unused-interface-or-generic) | none | none | detects internal interfaces nothing implements or uses and generic declarations never instantiated in the module |
 | [`unwrapped-error-cause`](lint-rules.md#unwrapped-error-cause) | none | unsafe | detects fmt.Errorf calls that wrap one value with %w but print an error cause with %v |
+| [`unwrapped-error-format`](lint-rules.md#unwrapped-error-format) | none | unsafe | detects fmt.Errorf calls that format an error with %v or %s instead of %w |
 | [`write-only-state`](lint-rules.md#write-only-state) | none | none | detects unexported struct fields and package variables that are assigned but never read |
 
 ## migration

@@ -39,9 +39,9 @@ func (rule unwrappedErrorFormatRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unwrapped-error-format",
 		Summary: "detects fmt.Errorf calls that format an error with %v or %s instead of %w",
-		Documentation: "fmt.Errorf(\"load: %v\", err) keeps the error's message but not the error: errors.Is and errors.As on the result no longer find it, so every caller up the stack loses the difference between, say, a not-found and a timeout. %w prints the same text and keeps the error in the chain. When hiding the cause is intended, for example at an API boundary, format err.Error() instead, which says so, or suppress the finding with a reason. This is the fmt.Errorf check of go-errorlint.",
+		Documentation: "fmt.Errorf(\"load: %v\", err) keeps the error's message but not the error: errors.Is and errors.As on the result no longer find it, so callers up the stack lose the difference between, say, a not-found and a timeout. %w prints the same text and keeps the error in the chain. Many such calls lose nothing in practice, because no caller inspects the chain or an outer frame formats the result with %v again, so this rule is opt-in for code bases that want every error chain kept. When hiding the cause is intended, for example at an API boundary, format err.Error() instead, which says so, or suppress the finding with a reason. This is the fmt.Errorf check of go-errorlint.",
 		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetSuspicious},
+		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		NodeInterests: []NodeKind{NodeCallExpr},
@@ -56,7 +56,7 @@ func (rule unwrappedErrorFormatRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only calls to the standard fmt.Errorf with a constant format and no %w directive are checked; a call that wraps something else, such as fmt.Errorf(\"%w: %v\", ErrInvalid, err), is left to the opt-in unwrapped-error-cause rule. Each argument whose type implements error and that a directive other than %T formats is reported once, including arguments selected with an explicit index such as %[1]v. A format that fmt cannot parse is skipped.",
 			"Formatting err.Error(), a string, is the way to drop the error on purpose and is not reported.",
-			"The fix is unsafe because errors.Is and errors.As on the result start to find the wrapped error, which is the intended change but a change in behavior; the printed text stays the same. It is offered only for a plain %v or %s without flags, width or precision, written in a single string literal without escape sequences before the verb. Go 1.20 and later accept several %w verbs in one call, so every reported verb can be fixed.",
+			"The fix is unsafe because errors.Is and errors.As on the result start to find the wrapped error, which is the intended change but a change in behavior; the printed text stays the same. It is offered only for a plain %v or %s without flags, width, precision or argument index, written in a single string literal with no escape sequence before the verb and, for a raw string, no carriage return. Go 1.20 and later accept several %w verbs in one call, so every reported verb can be fixed; with two or more, the result's Unwrap method returns []error, so errors.Unwrap on it returns nil while errors.Is and errors.As still find each error.",
 		},
 		Examples: []Example{
 			{
@@ -91,7 +91,7 @@ func (rule unwrappedErrorFormatRule) RunTypes(ctx *TypesContext, node ast.Node) 
 		return nil, nil
 	}
 	arguments := call.Args[1:]
-	literal, editable := plainStringLiteral(call.Args[0], constant.StringVal(value))
+	literal, _ := call.Args[0].(*ast.BasicLit)
 	findings := make([]Finding, 0)
 	// An argument that some directive wraps is in the chain already, so a
 	// second directive that prints it, as in "%w (%[1]v)", loses nothing.
@@ -130,7 +130,9 @@ func (rule unwrappedErrorFormatRule) RunTypes(ctx *TypesContext, node ast.Node) 
 			Range: range_,
 			Help: "format the error with %w, or format err.Error() to drop it on purpose",
 		}
-		if editable && directive.plain && (directive.verb == 'v' || directive.verb == 's') {
+		if directive.plain &&
+			(directive.verb == 'v' || directive.verb == 's') &&
+			verbAtSameOffset(literal, directive.verbOffset) {
 			start := literal.Pos() + 1 + token.Pos(directive.verbOffset)
 			verbRange, err := ctx.PositionRange(start, start + 1)
 			if err != nil {
@@ -183,19 +185,14 @@ func formatDirectives(format string) ([]formatDirective, bool) {
 		if index, argument, ok = formatIndex(format, index, argument, &plain); !ok {
 			return nil, false
 		}
-		if index, argument, ok = formatNumber(format, index, argument, &plain); !ok {
-			return nil, false
-		}
+		index, argument = formatNumber(format, index, argument, &plain)
 		if index < len(format) && format[index] == '.' {
 			plain = false
 			if index, argument, ok = formatIndex(format, index + 1, argument, &plain);
 				!ok {
 				return nil, false
 			}
-			if index, argument, ok = formatNumber(format, index, argument, &plain);
-				!ok {
-				return nil, false
-			}
+			index, argument = formatNumber(format, index, argument, &plain)
 		}
 		if index, argument, ok = formatIndex(format, index, argument, &plain); !ok {
 			return nil, false
@@ -252,27 +249,31 @@ func formatIndex(format string, index, argument int, plain *bool) (int, int, boo
 
 // formatNumber parses a width or precision, which is digits or a star that
 // consumes an argument.
-func formatNumber(format string, index, argument int, plain *bool) (int, int, bool) {
+func formatNumber(format string, index, argument int, plain *bool) (int, int) {
 	if index < len(format) && format[index] == '*' {
 		*plain = false
-		return index + 1, argument + 1, true
+		return index + 1, argument + 1
 	}
 	for index < len(format) && '0' <= format[index] && format[index] <= '9' {
 		*plain = false
 		index++
 	}
-	return index, argument, true
+	return index, argument
 }
 
-// plainStringLiteral returns the format argument as a string literal when
-// its source text, without quotes, is exactly its value, so byte offsets in
-// the value are byte offsets in the source.
-func plainStringLiteral(expression ast.Expr, value string) (*ast.BasicLit, bool) {
-	literal, ok := expression.(*ast.BasicLit)
-	if !ok || literal.Kind != token.STRING || len(literal.Value) < 2 {
-		return nil, false
+// verbAtSameOffset reports whether the format is a single string literal
+// whose source text has no escape sequence before the byte offset, so the
+// offset in the value is the offset in the source after the opening quote.
+// A raw string has no escape sequences, but the parser drops carriage
+// returns from its text, so one that held any is refused.
+func verbAtSameOffset(literal *ast.BasicLit, offset int) bool {
+	if literal == nil ||
+		literal.Kind != token.STRING ||
+		int(literal.End() - literal.Pos()) != len(literal.Value) ||
+		len(literal.Value) < offset + 3 {
+		return false
 	}
-	return literal, literal.Value[1:len(literal.Value) - 1] == value
+	return literal.Value[0] == '`' || !strings.ContainsRune(literal.Value[1:offset + 1], '\\')
 }
 
 func unwrappedErrorCauseMetadata() Metadata {
@@ -296,7 +297,7 @@ func unwrappedErrorCauseMetadata() Metadata {
 		KnownLimitations: []string{
 			"Only calls to the standard fmt.Errorf with a constant format that has at least one %w directive are checked. Each argument whose type implements error and that a directive other than %w or %T formats is reported once, unless another directive wraps the same argument with %w. A format that fmt cannot parse is skipped.",
 			"Formatting err.Error(), a string, is the way to drop the cause on purpose and is not reported.",
-			"The fix is unsafe because errors.Is and errors.As on the result start to find the cause, which may widen a package's error contract. It is offered only for a plain %v or %s without flags, width or precision, written in a single string literal without escape sequences before the verb.",
+			"The fix is unsafe because errors.Is and errors.As on the result start to find the cause, which may widen a package's error contract. It is offered only for a plain %v or %s without flags, width, precision or argument index, written in a single string literal with no escape sequence before the verb and, for a raw string, no carriage return. Replacing %v with %w beside another %w changes the result's Unwrap method from Unwrap() error to Unwrap() []error, so errors.Unwrap on the result returns nil afterwards; errors.Is and errors.As still find both errors.",
 		},
 		Examples: []Example{
 			{

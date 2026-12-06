@@ -36,15 +36,28 @@ left to the opt-in `unwrapped-error-cause` rule.
 
 The unsafe `use-wrap-verb` fix replaces a plain `%v` or `%s` with `%w`.
 
+The ticket asked for a suggestion fix offered only when a call has exactly
+one error operand. The rule instead offers an unsafe fix on every plain
+`%v` or `%s` error operand, including several in one call: Go 1.20 and
+later accept several `%w` verbs, and the fix is unsafe rather than a
+suggestion because applying it changes what `errors.Is` and `errors.As`
+find. With two or more `%w` verbs the result's `Unwrap` method returns
+`[]error`, so `errors.Unwrap` on it returns nil afterwards; the fix's
+limitation says so.
+
 ## Near Misses
 
 These do not report, and each has a fixture: `err.Error()`, a string, which
 is how code drops a cause on purpose; `%T`; `nil`; non-error arguments;
 non-constant formats; formats that do not parse, such as `%!`; calls with
 `args...`; and wrappers of `fmt.Errorf` other than the function itself. The
-fix is withheld for `%q`, flags such as `%+v`, widths, explicit indexes, a
-format that is a named constant, and a literal with escape sequences before
-the verb.
+fix is withheld for `%q`, flags such as `%+v`, widths such as `%10v`,
+explicit indexes, a format that is a named constant, a literal with an
+escape sequence before the verb, and a raw string that held a carriage
+return. Fixtures also cover a fix after a star width in another directive
+(`%*d: %v`), after `%%`, after an escape that follows the verb, on two
+error operands in one call, and on an operand of a generic type
+constrained by `error`.
 
 ## False-Positive Boundary
 
@@ -69,16 +82,19 @@ tests:
   error text, which print the cause for a person to read;
 - 7 are test helpers in go-search, go-filesystem and go-http-signature.
 
-None was confirmed as a defect, but every report loses an error that `%w`
-would keep at no cost, so the rule is a cheap preventive check rather than
-noise.
+None was confirmed as a defect. In the track normalizers the outer frame
+formats the result with `%v` again, so `%w` in the inner call would change
+nothing that a caller can observe.
 
 ## Preset
 
-The rule joins the `suspicious` preset, which the `strict` and `pedantic`
-profiles enable. It is the narrow default form of the errorlint check: the
-broad form, which also reports causes printed beside a wrapped sentinel,
-is `unwrapped-error-cause` in `restriction`.
+The rule joins the opt-in `restriction` preset. Its 35 production reports
+held no defect, and reporting code that loses nothing observable does not
+meet the bar of the `suspicious` preset. A code base that wants every error
+chain kept can enable it. It covers errorlint's `errorf` check for calls
+that wrap nothing; errorlint's default, `errorf-multi=true`, also reports
+causes printed beside a wrapped value, which `unwrapped-error-cause`
+covers, also in `restriction`.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
@@ -96,6 +112,5 @@ in behavior. The printed text stays the same: `%w` formats its operand like
 
 ## Compatibility
 
-This is a new rule in the `suspicious` preset. It does not change the
-`default` preset or the `default` or `recommended` profiles, so it is a
-minor change. The `strict` and `pedantic` profiles now include it.
+This is a new rule in the `restriction` preset, which no profile enables,
+so it is a minor change.

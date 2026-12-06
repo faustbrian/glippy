@@ -279,7 +279,7 @@ unused-identifier	default=warn	presets=restriction	tier=types	fixes=none
 unused-interface-or-generic	default=warn	presets=restriction	tier=types	fixes=none
 unused-result	default=warn	presets=correctness	tier=types	fixes=none
 unwrapped-error-cause	default=warn	presets=restriction	tier=types	fixes=unsafe
-unwrapped-error-format	default=warn	presets=suspicious	tier=types	fixes=unsafe
+unwrapped-error-format	default=warn	presets=restriction	tier=types	fixes=unsafe
 waitgroup-misuse	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-negative-counter	default=warn	presets=correctness	tier=control-flow	fixes=none
 write-only-state	default=warn	presets=restriction	tier=types	fixes=none
