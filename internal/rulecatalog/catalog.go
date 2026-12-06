@@ -274,6 +274,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewStatementOutsideTransactionRule(),
 		rules.NewDatabasePoolCapUnsetRule(),
 		rules.NewSQLTransactionUsedAfterCompletionRule(),
+		rules.NewSQLPlaceholderMismatchRule(),
+		rules.NewSQLMultiStatementArgumentsRule(),
 		rules.NewUnescapedURLSegmentRule(),
 		rules.NewNetworkCallInTransactionRule(),
 		rules.NewPGXListenOnPoolRule(),

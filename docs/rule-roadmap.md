@@ -660,6 +660,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6606 | `dropped-context-cancellation` | restriction | admitted, see [record](research/dropped-context-cancellation-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](research/sentinel-error-comparison-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 

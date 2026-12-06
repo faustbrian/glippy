@@ -274,6 +274,8 @@ the documented compatibility policy.
 - [split-declaration-assignment](#split-declaration-assignment)
 - [sprint-of-literal](#sprint-of-literal)
 - [sprintf-of-stringer](#sprintf-of-stringer)
+- [sql-multi-statement-arguments](#sql-multi-statement-arguments)
+- [sql-placeholder-mismatch](#sql-placeholder-mismatch)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
@@ -16355,6 +16357,137 @@ text := fmt.Sprintf("%s", status)
 
 ```go
 text := status.String()
+```
+
+## sql-multi-statement-arguments
+
+detects constant queries with several statements sent with arguments
+
+A query with arguments goes through PostgreSQL's extended protocol, which prepares exactly one
+statement, so a constant query containing several semicolon-separated statements fails with "cannot
+insert multiple commands into a prepared statement" every time it runs. This rule reads the constant
+query text passed to Exec, Query, QueryRow and their Context variants and to Batch.Queue on pgx v5
+and v4 and pgxpool, and on wrapper methods with the same signature declared in packages that import
+pgx, and reports when it contains more than one statement and at least one argument is bound. A call
+that selects the simple protocol, which interpolates the arguments client-side, is not reported; the
+last exec mode option wins, as in pgx.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant query strings are read; semicolons inside comments, string constants, quoted
+  identifiers and dollar-quoted bodies do not separate statements.
+- A connection configured with the simple protocol as its default exec mode is not seen, so its
+  calls report; pass QueryExecModeSimpleProtocol on the call instead. A query exec mode held in a
+  variable is treated as unknown and the call is skipped.
+- database/sql calls are not checked, because the driver is unknown and SQLite drivers run several
+  statements with arguments.
+- Generated files and packages with type errors are excluded.
+
+### Example: Send one statement per call
+
+**Incorrect**
+
+```go
+tx.Exec(ctx, "DELETE FROM a WHERE id = $1; DELETE FROM b WHERE id = $1", id)
+```
+
+**Correct**
+
+```go
+tx.Exec(ctx, "DELETE FROM a WHERE id = $1", id)
+tx.Exec(ctx, "DELETE FROM b WHERE id = $1", id)
+```
+
+## sql-placeholder-mismatch
+
+detects constant queries whose placeholders do not match the arguments passed
+
+PostgreSQL binds one argument to each $n placeholder. pgx, pgx's database/sql driver and lib/pq
+reject a query whose highest $n differs from the number of arguments, and database/sql itself checks
+the driver's parameter count, so the call fails every time it runs. pgx.NamedArgs rewrites @name
+placeholders and binds a name with no key as NULL without an error, and pgx.StrictNamedArgs fails
+when a name has no key or a key has no name. This rule reads the constant query text passed to Exec,
+Query, QueryRow and their Context variants and to Batch.Queue on pgx v5 and v4, pgxpool and
+database/sql. It reports when the highest $n differs from the number of arguments left after pgx's
+leading options for that method, when a pgx.NamedArgs literal lacks a key for one of the query's
+@names, and when a pgx.StrictNamedArgs literal's keys differ from the @names. Names are read the way
+pgx reads them, after any @ outside quotes and comments, and compared case-sensitively. Named
+arguments are also checked on wrapper methods with the same signature; positional counts are not,
+because a wrapper may add its own arguments.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant query strings are read; argument lists spread with ... and named arguments held in
+  variables or built with non-constant keys are skipped.
+- Leading pgx options are not counted as arguments: QueryExecMode and QueryRewriter for Exec, those
+  plus QueryResultFormats and QueryResultFormatsByOID for Query and QueryRow, and QueryRewriter only
+  for Batch.Queue. A call whose leading argument has an interface type, or is a query rewriter other
+  than NamedArgs and StrictNamedArgs, is skipped because it may rewrite the arguments.
+- A pgx call whose text is one bare word is skipped, because pgx reads it as the name of a prepared
+  statement. A statement name that is not one bare word, such as users.get, is still reported.
+- A query that declares parameters, such as PREPARE, CREATE FUNCTION or EXPLAIN (GENERIC_PLAN), is
+  not reported when it is sent without arguments. Only the first statement's keyword is read, so
+  such a statement after another one is still reported.
+- Outside pgx a query with arguments but no $n placeholder is not reported, because database/sql
+  drivers for other databases use ? placeholders, and database/sql calls passing sql.Named arguments
+  are skipped. SQLite also accepts $n and counts distinct names, so a SQLite query that skips a
+  number is reported.
+- A NamedArgs key with no @name is not reported, because pgx ignores it. A named call whose
+  dollar-quoted body contains @ is skipped, because pgx before v5.13 rewrites names there.
+- Generated files and packages with type errors are excluded.
+
+### Example: Pass one argument per placeholder
+
+**Incorrect**
+
+```go
+pool.Exec(ctx, "UPDATE t SET a = $1, b = $2 WHERE id = $3", a, b)
+```
+
+**Correct**
+
+```go
+pool.Exec(ctx, "UPDATE t SET a = $1, b = $2 WHERE id = $3", a, b, id)
 ```
 
 ## sql-transaction-not-completed
