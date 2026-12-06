@@ -566,7 +566,7 @@ func directParameterCompletion(
 	call *ast.CallExpr,
 	parameter types.Object,
 ) rules.ParameterEffectKind {
-	if info == nil || call == nil || len(call.Args) != 0 {
+	if info == nil || call == nil || len(call.Args) > 1 {
 		return 0
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
@@ -580,9 +580,12 @@ func directParameterCompletion(
 	}
 	switch function.Name() {
 	case "Close":
-		return rules.ParameterEffectClose
+		if len(call.Args) == 0 {
+			return rules.ParameterEffectClose
+		}
 	case "Commit", "Rollback":
-		if function.Pkg() != nil && function.Pkg().Path() == "database/sql" {
+		if function.Pkg() != nil &&
+			rules.CompletesTransaction(function.Pkg().Path(), len(call.Args)) {
 			return rules.ParameterEffectTransactionComplete
 		}
 	}

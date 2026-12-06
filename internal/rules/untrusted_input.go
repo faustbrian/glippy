@@ -36,6 +36,13 @@ type taintPolicy struct {
 	// way, typically in a condition found with inCondition; they and the
 	// variables they are assigned from count as checked.
 	checked func(t *untrustedInput) []types.Object
+	// endsAt reports whether a use of a variable with a single assignment,
+	// whose value is given, carries no taint at that use.
+	endsAt func(t *untrustedInput, use *ast.Ident, value ast.Expr) bool
+	// singleAssignment follows only variables assigned exactly once in the
+	// function, so no flow reasoning is needed; a variable assigned more
+	// than once carries no taint.
+	singleAssignment bool
 }
 
 // untrustedAssignment is one write to a local variable, in source order.
@@ -55,10 +62,12 @@ type untrustedAssignment struct {
 // an untrusted source. A variable's taint at a use is the taint of its last
 // assignments that can reach the use: the last one before it, in source
 // order, whose block encloses the use, and every later one in a nested block
-// that does not end in a return, branch, or panic. A reassignment such as
+// that does not end in a return or panic of the same function, or a break or
+// continue whose target holds the use. A reassignment such as
 // name = filepath.Base(name) therefore clears it, an assignment inside an if
 // adds to it, and one in an early-return branch does not reach code after
-// the branch; loops are not followed back to their start. Values
+// the branch; loops are not followed back to their start. Under a policy
+// with singleAssignment, only variables assigned exactly once are followed. Values
 // are followed through assignments, range statements, concatenation,
 // selectors, conversions, methods called on an untrusted value, and the
 // string-building functions of fmt, strings, path, path/filepath, and
@@ -502,14 +511,28 @@ func (t *untrustedInput) kind(expression ast.Expr) taintKind {
 // identifierKind returns the taint a variable can carry at a use: the
 // union of its assignments before the use, in source order, from the last
 // one whose block encloses the use onwards, skipping assignments in a block
-// that ends in a return, panic, or branch statement and does not enclose
-// the use, since those cannot reach it.
+// that does not enclose the use and leaves before reaching it. A use of a
+// variable the policy's endsAt accepts carries no taint, and under
+// singleAssignment a variable assigned more than once carries none.
 func (t *untrustedInput) identifierKind(identifier *ast.Ident) taintKind {
 	object := t.info.Uses[identifier]
 	if object == nil || t.validated[object] || t.requests[object] {
 		return 0
 	}
 	list := t.assignments[object]
+	if len(list) == 1 &&
+		list[0].value != nil &&
+		list[0].position <= identifier.Pos() &&
+		t.policy.endsAt != nil &&
+		t.policy.endsAt(t, identifier, list[0].value) {
+		return 0
+	}
+	if t.policy.singleAssignment {
+		if len(list) != 1 || list[0].value == nil || list[0].position > identifier.Pos() {
+			return 0
+		}
+		return t.kind(list[0].value)
+	}
 	var kind taintKind
 	for index := len(list) - 1; index >= 0; index-- {
 		assignment := list[index]
@@ -519,7 +542,7 @@ func (t *untrustedInput) identifierKind(identifier *ast.Ident) taintKind {
 		encloses := assignment.block == nil ||
 			assignment.block.Pos() <= identifier.Pos() &&
 				identifier.Pos() < assignment.block.End()
-		if !encloses && terminates(assignment.block) {
+		if !encloses && t.leavesBefore(assignment.block, identifier) {
 			continue
 		}
 		if assignment.value != nil {
@@ -530,6 +553,73 @@ func (t *untrustedInput) identifierKind(identifier *ast.Ident) taintKind {
 		}
 	}
 	return kind
+}
+
+// leavesBefore reports whether a block that does not enclose use ends in a
+// statement that keeps control from reaching use: a return or panic in the
+// same function, or a break or continue whose target statement contains
+// use. A goto, a fallthrough, and a return inside a function literal that
+// use is not in can still reach it.
+func (t *untrustedInput) leavesBefore(block *ast.BlockStmt, use ast.Node) bool {
+	switch last := block.List[len(block.List) - 1].(type) {
+	case *ast.ReturnStmt:
+		return t.enclosingLiteral(block) == t.enclosingLiteral(use)
+	case *ast.ExprStmt:
+		call, _ := last.X.(*ast.CallExpr)
+		if call == nil {
+			return false
+		}
+		identifier, _ := ast.Unparen(call.Fun).(*ast.Ident)
+		_, builtin := t.info.Uses[identifier].(*types.Builtin)
+		return identifier != nil &&
+			builtin &&
+			identifier.Name == "panic" &&
+			t.enclosingLiteral(block) == t.enclosingLiteral(use)
+	case *ast.BranchStmt:
+		if last.Tok != token.BREAK && last.Tok != token.CONTINUE {
+			return false
+		}
+		target := t.branchTarget(last)
+		return target != nil && target.Pos() <= use.Pos() && use.Pos() < target.End()
+	}
+	return false
+}
+
+// enclosingLiteral returns the innermost function literal holding node, or
+// nil when node belongs to the function declaration itself.
+func (t *untrustedInput) enclosingLiteral(node ast.Node) ast.Node {
+	for current := t.parent(node); current != nil; current = t.parent(current) {
+		if literal, ok := current.(*ast.FuncLit); ok {
+			return literal
+		}
+	}
+	return nil
+}
+
+// branchTarget returns the statement a break or continue leaves: the
+// labeled statement, or the innermost enclosing for or range statement, or
+// for a break also switch, type switch, or select.
+func (t *untrustedInput) branchTarget(branch *ast.BranchStmt) ast.Node {
+	var target ast.Node
+	for current := t.parent(branch);
+		target == nil && current != nil;
+		current = t.parent(current) {
+		switch statement := current.(type) {
+		case *ast.LabeledStmt:
+			if branch.Label != nil && statement.Label.Name == branch.Label.Name {
+				target = statement.Stmt
+			}
+		case *ast.ForStmt, *ast.RangeStmt:
+			if branch.Label == nil {
+				target = statement
+			}
+		case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+			if branch.Label == nil && branch.Tok == token.BREAK {
+				target = statement
+			}
+		}
+	}
+	return target
 }
 
 // innermostBlockAt returns the innermost block in body that contains

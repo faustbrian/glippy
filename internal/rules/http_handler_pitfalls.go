@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -448,9 +449,9 @@ func (retriedRequestBodyReusedRule) Metadata() Metadata {
 		"Sending an *http.Request reads its Body to the end and closes it. When the same request value is sent again, as in a retry loop, the second send reads the already-drained body: the server receives an empty or truncated body, or the send fails. This holds for every body type, bytes and strings readers included: Client.Do calls GetBody only to follow redirects, never for a new Do. Build the request inside the loop, or reset the body before each send with request.Body, err = request.GetBody().",
 		[]NodeKind{NodeFuncDecl},
 		[]string{
-			"Only (*http.Client).Do and RoundTrip of http.RoundTripper or *http.Transport called inside a for or range loop are checked, for a local request variable last assigned before the loop. A request derived with WithContext or Clone counts as the request it came from.",
-			"The request's last assignment before the loop must be http.NewRequest or http.NewRequestWithContext with a body other than nil or http.NoBody; a request built by a helper or passed as a parameter is not followed.",
-			"A send is not reported when the loop rebuilds the request, or assigns its Body before the send, as in request.Body, err = request.GetBody().",
+			"Only (*http.Client).Do and RoundTrip of http.RoundTripper or *http.Transport called inside a for or range loop are checked, for a local request variable. A request derived with WithContext or Clone, assigned or passed inline, counts as the request it came from; both copies share its Body.",
+			"The request must be created by http.NewRequest or http.NewRequestWithContext with a body other than nil or http.NoBody; a request built by a helper or passed as a parameter is not followed.",
+			"Each enclosing loop is checked from the innermost outwards, and a send is reported when one of them neither creates the request nor resets its body. A loop resets the body when, anywhere inside it, before or after the send, it rebuilds the sent request, or a request it derives from inside that loop, or assigns its Body, from a body built inside the loop: a GetBody call, or a call such as bytes.NewReader(payload) none of whose arguments is a reader from outside the loop. Rebuilding the request around a reader created outside the loop is reported, since that reader is drained after the first send.",
 			"Whether the loop actually repeats the send, for example because it returns after the first success, is not checked.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
@@ -498,7 +499,7 @@ func (retriedRequestBodyReusedRule) RunTypes(ctx *TypesContext, node ast.Node) (
 					info,
 					declaration.Body,
 					request,
-					loops[0],
+					loops,
 					current,
 				) {
 				return true
@@ -537,7 +538,9 @@ func retryLoopBody(loop ast.Node) *ast.BlockStmt {
 	return nil
 }
 
-// sentRequest returns the request variable a call sends, or nil.
+// sentRequest returns the request variable a call sends, or nil. A
+// request derived inline with WithContext or Clone counts as the request it
+// copies.
 func sentRequest(info *types.Info, call *ast.CallExpr) types.Object {
 	function, _ := typeutil.Callee(info, call).(*types.Func)
 	if function == nil ||
@@ -563,7 +566,11 @@ func sentRequest(info *types.Info, call *ast.CallExpr) types.Object {
 	default:
 		return nil
 	}
-	identifier, ok := ast.Unparen(call.Args[0]).(*ast.Ident)
+	argument := ast.Unparen(call.Args[0])
+	if base := derivedRequestBase(info, argument); base != nil {
+		argument = base
+	}
+	identifier, ok := argument.(*ast.Ident)
 	if !ok {
 		return nil
 	}
@@ -571,22 +578,38 @@ func sentRequest(info *types.Info, call *ast.CallExpr) types.Object {
 	return variable
 }
 
-// lastAssignmentBefore returns the value of the last single assignment to
-// object in body that starts before position, and whether one sits inside
-// [from, to).
+// derivedRequestBase returns X of a call X.WithContext(...) or
+// X.Clone(...) on an *http.Request, or nil. Both copies share X's Body.
+func derivedRequestBase(info *types.Info, expression ast.Expr) ast.Expr {
+	call, ok := ast.Unparen(expression).(*ast.CallExpr)
+	if !ok {
+		return nil
+	}
+	selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok ||
+		selector.Sel.Name != "WithContext" && selector.Sel.Name != "Clone" ||
+		!isHTTPRequestType(info.TypeOf(selector.X)) {
+		return nil
+	}
+	return ast.Unparen(selector.X)
+}
+
+// lastAssignmentBefore returns the value of the last assignment to object
+// in body that ends before position, and that assignment's position, so a
+// use inside an assignment's own right-hand side sees the one before it.
 func lastAssignmentBefore(
 	info *types.Info,
 	body *ast.BlockStmt,
 	object types.Object,
 	position token.Pos,
-) ast.Expr {
+) (ast.Expr, token.Pos) {
 	var value ast.Expr
 	var at token.Pos
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
 			assignment, ok := node.(*ast.AssignStmt)
-			if !ok || assignment.Pos() >= position {
+			if !ok || assignment.End() > position {
 				return true
 			}
 			for index, target := range assignment.Lhs {
@@ -609,62 +632,69 @@ func lastAssignmentBefore(
 			return true
 		},
 	)
-	return value
+	return value, at
 }
 
-// reusedRequestBody reports whether request, sent by send inside loop, is
-// created before the loop with a body and is neither rebuilt nor given a
-// new Body inside the loop before the send. WithContext and Clone are
-// followed to the request they copy.
+// requestBody returns the body argument of http.NewRequest or
+// NewRequestWithContext, or nil for another call.
+func requestBody(info *types.Info, call *ast.CallExpr) ast.Expr {
+	function, _ := typeutil.Callee(info, call).(*types.Func)
+	if function == nil || function.Pkg() == nil || function.Pkg().Path() != "net/http" {
+		return nil
+	}
+	switch function.Name() {
+	case "NewRequest":
+		if len(call.Args) == 3 {
+			return call.Args[2]
+		}
+	case "NewRequestWithContext":
+		if len(call.Args) == 4 {
+			return call.Args[3]
+		}
+	}
+	return nil
+}
+
+// withinNode reports whether position lies inside node.
+func withinNode(node ast.Node, position token.Pos) bool {
+	return node.Pos() <= position && position < node.End()
+}
+
+// reusedRequestBody reports whether request, sent by send inside loops, has
+// a body that some enclosing loop, checked from the innermost outwards,
+// sends again without a reset. The request is followed through WithContext
+// and Clone to the http.NewRequest call that created it, with a body other
+// than nil or http.NoBody. A loop resets the body when, anywhere inside it,
+// the sent request, or a request it is derived from inside that loop, is
+// rebuilt or given a new Body from a body built inside the loop.
 func reusedRequestBody(
 	info *types.Info,
 	body *ast.BlockStmt,
 	request types.Object,
-	loop ast.Node,
+	loops []ast.Node,
 	send *ast.CallExpr,
 ) bool {
 	objects := []types.Object{request}
+	derivedAt := []token.Pos{}
 	current := request
 	var created *ast.CallExpr
+	var createdAt token.Pos
 	for range 8 {
-		value := lastAssignmentBefore(info, body, current, loop.Pos())
-		call, ok := ast.Unparen(value).(*ast.CallExpr)
-		if !ok {
-			return false
-		}
-		selector, isSelector := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-		if isSelector &&
-			(selector.Sel.Name == "WithContext" || selector.Sel.Name == "Clone") &&
-			isHTTPRequestType(info.TypeOf(selector.X)) {
-			base, ok := ast.Unparen(selector.X).(*ast.Ident)
-			if !ok {
-				return false
-			}
+		value, at := lastAssignmentBefore(info, body, current, send.Pos())
+		if base, ok := derivedRequestBase(info, value).(*ast.Ident); ok {
 			current = info.Uses[base]
 			objects = append(objects, current)
+			derivedAt = append(derivedAt, at)
 			continue
 		}
-		created = call
+		created, _ = ast.Unparen(value).(*ast.CallExpr)
+		createdAt = at
 		break
 	}
 	if created == nil {
 		return false
 	}
-	function, _ := typeutil.Callee(info, created).(*types.Func)
-	if function == nil || function.Pkg() == nil || function.Pkg().Path() != "net/http" {
-		return false
-	}
-	var bodyArgument ast.Expr
-	switch function.Name() {
-	case "NewRequest":
-		if len(created.Args) == 3 {
-			bodyArgument = created.Args[2]
-		}
-	case "NewRequestWithContext":
-		if len(created.Args) == 4 {
-			bodyArgument = created.Args[3]
-		}
-	}
+	bodyArgument := requestBody(info, created)
 	if bodyArgument == nil || info.Types[ast.Unparen(bodyArgument)].IsNil() {
 		return false
 	}
@@ -675,38 +705,139 @@ func reusedRequestBody(
 			return false
 		}
 	}
-	reset := false
-	ast.Inspect(
-		retryLoopBody(loop),
-		func(node ast.Node) bool {
-			assignment, ok := node.(*ast.AssignStmt)
-			if reset || !ok || assignment.Pos() >= send.Pos() {
-				return !reset
+	for index := len(loops) - 1; index >= 0; index-- {
+		loop := loops[index]
+		reset := false
+		if withinNode(loop, createdAt) {
+			reset = freshRequestBody(info, body, bodyArgument, loop)
+		}
+		eligible := len(objects)
+		for link, at := range derivedAt {
+			if !withinNode(loop, at) {
+				eligible = link + 1
+				break
 			}
-			for _, target := range assignment.Lhs {
-				switch target := ast.Unparen(target).(type) {
-				case *ast.Ident:
-					for _, object := range objects {
-						if info.ObjectOf(target) == object {
-							reset = true
-						}
-					}
-				case *ast.SelectorExpr:
-					base, ok := ast.Unparen(target.X).(*ast.Ident)
-					if !ok || target.Sel.Name != "Body" {
-						continue
-					}
-					for _, object := range objects {
-						if info.Uses[base] == object {
-							reset = true
-						}
-					}
+		}
+		ast.Inspect(
+			retryLoopBody(loop),
+			func(node ast.Node) bool {
+				assignment, ok := node.(*ast.AssignStmt)
+				if reset || !ok {
+					return !reset
 				}
+				reset = resetsRequestBody(
+					info,
+					body,
+					assignment,
+					objects[:eligible],
+					loop,
+				)
+				return !reset
+			},
+		)
+		if !reset {
+			return true
+		}
+	}
+	return false
+}
+
+// resetsRequestBody reports whether an assignment inside loop rebuilds one
+// of objects with http.NewRequest, or assigns its Body, from a body built
+// inside the loop.
+func resetsRequestBody(
+	info *types.Info,
+	body *ast.BlockStmt,
+	assignment *ast.AssignStmt,
+	objects []types.Object,
+	loop ast.Node,
+) bool {
+	for index, target := range assignment.Lhs {
+		var value ast.Expr
+		switch {
+		case len(assignment.Rhs) == len(assignment.Lhs):
+			value = assignment.Rhs[index]
+		case len(assignment.Rhs) == 1:
+			value = assignment.Rhs[0]
+		}
+		switch target := ast.Unparen(target).(type) {
+		case *ast.Ident:
+			if !slices.Contains(objects, info.ObjectOf(target)) {
+				continue
 			}
-			return !reset
-		},
-	)
-	return !reset
+			call, ok := ast.Unparen(value).(*ast.CallExpr)
+			if !ok {
+				continue
+			}
+			if rebuilt := requestBody(info, call);
+				rebuilt != nil && freshRequestBody(info, body, rebuilt, loop) {
+				return true
+			}
+		case *ast.SelectorExpr:
+			base, ok := ast.Unparen(target.X).(*ast.Ident)
+			if ok &&
+				target.Sel.Name == "Body" &&
+				slices.Contains(objects, info.Uses[base]) &&
+				freshRequestBody(info, body, value, loop) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// freshRequestBody reports whether a body expression is built anew inside
+// loop: a GetBody call, nil or http.NoBody, or a call none of whose
+// arguments is a reader that is not itself fresh, or a variable whose last
+// assignment before the expression sits inside loop and is fresh. Each
+// step reaches an earlier assignment or a subexpression, so it ends.
+func freshRequestBody(
+	info *types.Info,
+	body *ast.BlockStmt,
+	expression ast.Expr,
+	loop ast.Node,
+) bool {
+	expression = ast.Unparen(expression)
+	if info.Types[expression].IsNil() {
+		return true
+	}
+	switch current := expression.(type) {
+	case *ast.CallExpr:
+		if selector, ok := ast.Unparen(current.Fun).(*ast.SelectorExpr);
+			ok && selector.Sel.Name == "GetBody" {
+			return true
+		}
+		for _, argument := range current.Args {
+			if isReader(info.TypeOf(argument)) &&
+				!freshRequestBody(info, body, argument, loop) {
+				return false
+			}
+		}
+		return true
+	case *ast.Ident:
+		object := info.Uses[current]
+		if object == nil {
+			return false
+		}
+		value, at := lastAssignmentBefore(info, body, object, current.Pos())
+		return value != nil &&
+			withinNode(loop, at) &&
+			freshRequestBody(info, body, value, loop)
+	case *ast.SelectorExpr:
+		object := info.Uses[current.Sel]
+		return object != nil &&
+			object.Pkg() != nil &&
+			object.Pkg().Path() == "net/http" &&
+			object.Name() == "NoBody"
+	}
+	return false
+}
+
+// isReader reports whether a value of type_ has a Read method.
+func isReader(type_ types.Type) bool {
+	object, _, _ := types.LookupFieldOrMethod(type_, true, nil, "Read")
+	_, ok := object.(*types.Func)
+	return ok
 }
 
 // importsDebugEndpoints returns the debug package a package imports, or "".
@@ -809,8 +940,8 @@ func (debugEndpointExposedRule) Metadata() Metadata {
 		"Importing net/http/pprof or expvar registers debug handlers on http.DefaultServeMux. When the same package serves that mux, with a nil handler or http.DefaultServeMux, on an address that is not a loopback address, anyone who can reach the port can read CPU and heap profiles, goroutine stacks, command lines, and memory statistics, and can make the process spend CPU on profiling. Serve the default mux only on localhost, as the net/http/pprof documentation shows, or register the debug handlers on a separate mux behind authentication.",
 		[]NodeKind{NodeCallExpr, NodeCompositeLit},
 		[]string{
-			"http.ListenAndServe, ListenAndServeTLS, Serve, and ServeTLS with a nil handler or http.DefaultServeMux, and an http.Server literal whose Handler is nil, omitted, or http.DefaultServeMux, are checked, in a package that imports net/http/pprof or expvar in any file.",
-			"An address counts as loopback only when it is a constant whose host is localhost or a loopback IP; an empty host such as :6060 listens on every interface and is reported, and so is an address read at run time. Serve and ServeTLS take a listener whose address is not followed, so they are always reported.",
+			"http.ListenAndServe, ListenAndServeTLS, Serve, and ServeTLS with a nil handler or http.DefaultServeMux, and an http.Server literal whose Handler is nil or http.DefaultServeMux, or omitted and not set later in the file through the local holding the literal, are checked, in a package that imports net/http/pprof or expvar in any file.",
+			"An address counts as loopback when its host is localhost or a loopback IP and is a constant: a constant address, a concatenation whose leading constant is such a host and a colon, as in \"localhost:\"+port, fmt.Sprintf with a constant format starting so, net.JoinHostPort with such a constant host, or a local assigned exactly once from one of these. An empty host such as :6060 listens on every interface and is reported, and so is a host read at run time. Serve and ServeTLS count as loopback only for a listener assigned exactly once from net.Listen with such an address; any other listener is reported.",
 			"The default mux served from another package than the one that imports the debug package is not seen.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
@@ -837,6 +968,7 @@ func (debugEndpointExposedRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 		return nil, nil
 	}
 	info := ctx.Info()
+	file := ctx.Syntax()
 	var at ast.Node
 	switch current := node.(type) {
 	case *ast.CallExpr:
@@ -852,17 +984,19 @@ func (debugEndpointExposedRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 		case "ListenAndServe":
 			if len(current.Args) == 2 &&
 				servesDefaultMux(info, current.Args[1]) &&
-				!loopbackAddress(info, current.Args[0]) {
+				!loopbackAddress(info, file, current.Args[0], 0) {
 				at = current
 			}
 		case "ListenAndServeTLS":
 			if len(current.Args) == 4 &&
 				servesDefaultMux(info, current.Args[3]) &&
-				!loopbackAddress(info, current.Args[0]) {
+				!loopbackAddress(info, file, current.Args[0], 0) {
 				at = current
 			}
 		case "Serve", "ServeTLS":
-			if len(current.Args) >= 2 && servesDefaultMux(info, current.Args[1]) {
+			if len(current.Args) >= 2 &&
+				servesDefaultMux(info, current.Args[1]) &&
+				!loopbackListener(info, file, current.Args[0]) {
 				at = current
 			}
 		}
@@ -889,8 +1023,9 @@ func (debugEndpointExposedRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 				}
 			}
 		}
-		if (handler == nil || servesDefaultMux(info, handler)) &&
-			(address == nil || !loopbackAddress(info, address)) {
+		if (handler == nil && !handlerAssignedLater(info, file, current) ||
+			handler != nil && servesDefaultMux(info, handler)) &&
+			(address == nil || !loopbackAddress(info, file, address, 0)) {
 			at = current
 		}
 	default:
@@ -929,20 +1064,210 @@ func servesDefaultMux(info *types.Info, handler ast.Expr) bool {
 	return object != nil && object.Pkg() != nil && object.Pkg().Path() == "net/http"
 }
 
-// loopbackAddress reports whether address is a constant host:port whose
-// host is localhost or a loopback IP.
-func loopbackAddress(info *types.Info, address ast.Expr) bool {
-	value := info.Types[ast.Unparen(address)].Value
+// loopbackAddress reports whether address names a loopback host: a
+// constant host:port whose host is localhost or a loopback IP, a
+// concatenation whose leading constant is such a host and a colon, a
+// fmt.Sprintf whose constant format starts so, net.JoinHostPort with such a
+// constant host, or a local assigned exactly once from one of these.
+func loopbackAddress(info *types.Info, file *ast.File, address ast.Expr, depth int) bool {
+	address = ast.Unparen(address)
+	if value := info.Types[address].Value; value != nil {
+		host, _, err := net.SplitHostPort(constant.StringVal(value))
+		return err == nil && loopbackHost(host)
+	}
+	switch current := address.(type) {
+	case *ast.Ident:
+		value := singleLocalAssignment(info, file, info.Uses[current])
+		return value != nil && depth < 4 && loopbackAddress(info, file, value, depth + 1)
+	case *ast.BinaryExpr:
+		return loopbackHostPrefix(info, concatenationOperands(current)[0], "")
+	case *ast.CallExpr:
+		function, _ := typeutil.Callee(info, current).(*types.Func)
+		if function == nil || function.Pkg() == nil || len(current.Args) == 0 {
+			return false
+		}
+		switch function.Pkg().Path() + "." + function.Name() {
+		case "fmt.Sprintf":
+			return loopbackHostPrefix(info, current.Args[0], "%")
+		case "net.JoinHostPort":
+			value := info.Types[ast.Unparen(current.Args[0])].Value
+			return value != nil &&
+				value.Kind() == constant.String &&
+				loopbackHost(constant.StringVal(value))
+		}
+	}
+	return false
+}
+
+// loopbackHostPrefix reports whether expression is a constant string whose
+// text, up to the first occurrence of stop when stop is not empty, is a
+// loopback host followed by a colon, such as "localhost:" or "[::1]:".
+func loopbackHostPrefix(info *types.Info, expression ast.Expr, stop string) bool {
+	value := info.Types[ast.Unparen(expression)].Value
 	if value == nil || value.Kind() != constant.String {
 		return false
 	}
-	host, _, err := net.SplitHostPort(constant.StringVal(value))
-	if err != nil {
+	text := constant.StringVal(value)
+	if stop != "" {
+		text, _, _ = strings.Cut(text, stop)
+	}
+	host, found := strings.CutSuffix(text, ":")
+	if !found {
 		return false
 	}
+	return loopbackHost(strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"))
+}
+
+func loopbackHost(host string) bool {
 	if strings.EqualFold(host, "localhost") {
 		return true
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// loopbackListener reports whether listener is a local assigned exactly
+// once from net.Listen with a loopback address.
+func loopbackListener(info *types.Info, file *ast.File, listener ast.Expr) bool {
+	identifier, ok := ast.Unparen(listener).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	call, ok := ast.Unparen(
+		singleLocalAssignment(info, file, info.Uses[identifier]),
+	).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	function, _ := typeutil.Callee(info, call).(*types.Func)
+	return function != nil &&
+		function.Pkg() != nil &&
+		function.Pkg().Path() == "net" &&
+		function.Name() == "Listen" &&
+		len(call.Args) == 2 &&
+		loopbackAddress(info, file, call.Args[1], 0)
+}
+
+// singleLocalAssignment returns the value of a local variable's only assignment
+// in file, counting its declaration, or nil when it has none or several.
+// The value of a multi-value assignment is its single right-hand call.
+func singleLocalAssignment(info *types.Info, file *ast.File, object types.Object) ast.Expr {
+	variable, ok := object.(*types.Var)
+	if !ok || variable.Parent() == nil || variable.Parent() == variable.Pkg().Scope() {
+		return nil
+	}
+	var value ast.Expr
+	count := 0
+	record := func(names []ast.Expr, values []ast.Expr) {
+		for index, name := range names {
+			identifier, ok := ast.Unparen(name).(*ast.Ident)
+			if !ok || info.ObjectOf(identifier) != object {
+				continue
+			}
+			count++
+			value = nil
+			switch {
+			case len(values) == len(names):
+				value = values[index]
+			case len(values) == 1:
+				value = values[0]
+			}
+		}
+	}
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			switch current := node.(type) {
+			case *ast.AssignStmt:
+				record(current.Lhs, current.Rhs)
+			case *ast.ValueSpec:
+				names := make([]ast.Expr, len(current.Names))
+				for index, name := range current.Names {
+					names[index] = name
+				}
+				record(names, current.Values)
+			case *ast.UnaryExpr:
+				if current.Op == token.AND {
+					record([]ast.Expr{current.X}, nil)
+				}
+			}
+			return true
+		},
+	)
+	if count != 1 {
+		return nil
+	}
+	return value
+}
+
+// handlerAssignedLater reports whether an http.Server literal without a
+// Handler is assigned, directly or by address, to a local whose Handler
+// field the file later sets to something other than the default mux.
+func handlerAssignedLater(info *types.Info, file *ast.File, literal *ast.CompositeLit) bool {
+	var server types.Object
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			switch current := node.(type) {
+			case *ast.AssignStmt:
+				for index, value := range current.Rhs {
+					if index < len(current.Lhs) &&
+						holdsLiteral(value, literal) {
+						if identifier, ok := ast.Unparen(
+							current.Lhs[index],
+						).(*ast.Ident);
+							ok {
+							server = info.ObjectOf(identifier)
+						}
+					}
+				}
+			case *ast.ValueSpec:
+				for index, value := range current.Values {
+					if index < len(current.Names) &&
+						holdsLiteral(value, literal) {
+						server = info.ObjectOf(current.Names[index])
+					}
+				}
+			}
+			return server == nil
+		},
+	)
+	if server == nil {
+		return false
+	}
+	assigned := false
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			assignment, ok := node.(*ast.AssignStmt)
+			if !ok || assigned || assignment.Pos() < literal.End() {
+				return !assigned
+			}
+			for index, target := range assignment.Lhs {
+				selector, ok := ast.Unparen(target).(*ast.SelectorExpr)
+				if !ok ||
+					selector.Sel.Name != "Handler" ||
+					len(assignment.Rhs) != len(assignment.Lhs) {
+					continue
+				}
+				base, ok := ast.Unparen(selector.X).(*ast.Ident)
+				if ok &&
+					info.Uses[base] == server &&
+					!servesDefaultMux(info, assignment.Rhs[index]) {
+					assigned = true
+				}
+			}
+			return !assigned
+		},
+	)
+	return assigned
+}
+
+// holdsLiteral reports whether value is literal or &literal.
+func holdsLiteral(value ast.Expr, literal *ast.CompositeLit) bool {
+	value = ast.Unparen(value)
+	if unary, ok := value.(*ast.UnaryExpr); ok && unary.Op == token.AND {
+		value = ast.Unparen(unary.X)
+	}
+	return value == literal
 }
