@@ -41,6 +41,8 @@ dangerous-remove-all	default=warn	presets=suspicious	tier=ssa	fixes=none
 database-call-without-context	default=warn	presets=suspicious	tier=types	fixes=suggestion
 database-call-without-context-variant	default=warn	presets=restriction	tier=types	fixes=none
 database-pool-cap-unset	default=warn	presets=restriction	tier=types	fixes=none
+database-pool-per-call	default=warn	presets=restriction	tier=control-flow	fixes=none
+database-pool-per-request	default=warn	presets=suspicious	tier=control-flow	fixes=none
 date-format-in-server-zone	default=warn	presets=restriction	tier=types	fixes=none
 debug-endpoint-exposed	default=warn	presets=suspicious	tier=types	fixes=none
 debug-endpoint-import	default=warn	presets=restriction	tier=types	fixes=none

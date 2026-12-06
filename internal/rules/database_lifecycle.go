@@ -103,6 +103,9 @@ type databaseConstructor struct {
 	// pool is true when the result is a connection pool rather than one
 	// dedicated connection.
 	pool bool
+	// wraps is true when the constructor wraps a pool the caller already
+	// opened, such as sqlx.NewDb, so it creates no connections itself.
+	wraps bool
 	capKind databaseCapKind
 	// configArgument is the index of the configuration or connection
 	// string argument for databaseCapConfig and databaseCapConnectionString.
@@ -120,7 +123,7 @@ var databaseConstructors = map[string]databaseConstructor{
 	"github.com/jmoiron/sqlx.MustConnect": {pool: true, capKind: databaseCapSetter},
 	"github.com/jmoiron/sqlx.MustOpen": {pool: true, capKind: databaseCapSetter},
 	"github.com/jmoiron/sqlx.ConnectContext": {pool: true, capKind: databaseCapSetter},
-	"github.com/jmoiron/sqlx.NewDb": {pool: true, capKind: databaseCapSetter},
+	"github.com/jmoiron/sqlx.NewDb": {pool: true, wraps: true, capKind: databaseCapSetter},
 	"github.com/jackc/pgx/v4/stdlib.OpenDB": {pool: true, capKind: databaseCapSetter},
 	pgxpoolPackagePath +
 		".New": {pool: true, capKind: databaseCapConnectionString, configArgument: 1},
