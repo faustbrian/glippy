@@ -272,13 +272,17 @@ func runSQLPagingRule(
 
 // sqlItemExpression returns a SELECT item without its output name: a
 // trailing AS name, or a bare name after a closing parenthesis, a literal,
-// a parameter, or a column reference, as in count(*) n or p.id post_id.
+// a parameter, or a column reference, as in count(*) n or p.id post_id. A
+// trailing END, ISNULL, or NOTNULL ends the expression and is kept.
 func sqlItemExpression(script *sqlscan.Script, item sqlscan.Range) sqlscan.Range {
 	if item.End - item.Start < 2 {
 		return item
 	}
 	last := script.Tokens[item.End - 1]
-	if last.Kind != sqlscan.TokenWord && last.Kind != sqlscan.TokenQuotedIdentifier {
+	if last.Kind != sqlscan.TokenWord && last.Kind != sqlscan.TokenQuotedIdentifier ||
+		last.Is("END") ||
+		last.Is("ISNULL") ||
+		last.Is("NOTNULL") {
 		return item
 	}
 	expression := sqlscan.Range{Start: item.Start, End: item.End - 1}

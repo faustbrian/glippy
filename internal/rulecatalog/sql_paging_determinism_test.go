@@ -258,6 +258,8 @@ func TestPagingOrderWithoutTiebreakerReportsNonUniqueLastTerm(t *testing.T) {
 				"SELECT a, count(*) FROM t GROUP BY a, b ORDER BY a LIMIT 5",
 				"SELECT DISTINCT a, b FROM t ORDER BY a LIMIT 5",
 				"SELECT p.created_at AS c FROM posts p ORDER BY 1 LIMIT 10",
+				"SELECT CASE WHEN x THEN 1 END FROM t ORDER BY 1 LIMIT 5",
+				"SELECT x ISNULL FROM t ORDER BY 1 LIMIT 5",
 				"SELECT id FROM posts ORDER BY created_at OFFSET 10 ROWS FETCH FIRST 10 ROWS WITH TIES",
 				"SELECT id FROM posts ORDER BY created_at FETCH FIRST 5 ROWS ONLY",
 				"(SELECT id FROM t ORDER BY created_at) LIMIT 5",
@@ -279,6 +281,8 @@ func TestPagingOrderWithoutTiebreakerReportsNonUniqueLastTerm(t *testing.T) {
 				"SELECT DISTINCT ON (a) a, b FROM t ORDER BY a, b LIMIT 5",
 				"SELECT p.id AS post_id FROM posts p ORDER BY 1 LIMIT 10",
 				"SELECT a, count(*) FROM t GROUP BY 1 ORDER BY a LIMIT 5",
+				"SELECT CASE WHEN x THEN 1 END, count(*) FROM t GROUP BY CASE WHEN x THEN 1 END ORDER BY 1 LIMIT 5",
+				"SELECT x NOTNULL, count(*) FROM t GROUP BY x NOTNULL ORDER BY 1 LIMIT 5",
 				"SELECT DISTINCT a AS x, b FROM t ORDER BY b, a LIMIT 5",
 				"SELECT id FROM posts ORDER BY created_at FETCH FIRST 10 ROWS WITH TIES",
 				"SELECT id FROM t LIMIT 5",
@@ -303,6 +307,8 @@ func TestPagingOrderWithoutTiebreakerReportsNonUniqueLastTerm(t *testing.T) {
 		`sample.go "SELECT id FROM posts p ORDER BY created_at, p.user_id LIMIT 10": ORDER BY ends in p.user_id, which may not be unique, so rows that tie can move between pages`,
 		`sample.go "SELECT id, created_at FROM posts ORDER BY 2 LIMIT 10": ORDER BY ends in created_at, which may not be unique, so rows that tie can move between pages`,
 		`sample.go "SELECT p.created_at AS c FROM posts p ORDER BY 1 LIMIT 10": ORDER BY ends in p.created_at, which may not be unique, so rows that tie can move between pages`,
+		`sample.go "SELECT CASE WHEN x THEN 1 END FROM t ORDER BY 1 LIMIT 5": ORDER BY ends in CASE WHEN x THEN 1 END, which may not be unique, so rows that tie can move between pages`,
+		`sample.go "SELECT x ISNULL FROM t ORDER BY 1 LIMIT 5": ORDER BY ends in x ISNULL, which may not be unique, so rows that tie can move between pages`,
 	}
 	assertSQLFindings(t, "paging-order-without-tiebreaker", got, want)
 	if diagnostics[1].Help !=
