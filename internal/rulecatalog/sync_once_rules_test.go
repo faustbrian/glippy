@@ -277,6 +277,7 @@ func TestOnceCachedErrorsSplitContextCallsAndHonorResets(t *testing.T) {
 import (
 	"context"
 	"sync"
+	"time"
 )
 
 type Client struct{}
@@ -389,6 +390,12 @@ var (
 	reInOnce      sync.Once
 	reIn          *Client
 	reInErr       error
+	redeclOnce    sync.Once
+	redeclared    *Client
+	redeclErr     error
+	shadowOnce    sync.Once
+	shadowed      *Client
+	shadowErr     error
 	fieldReset    lazyField
 	fieldErr      error
 	pointerReset  pointerOnce
@@ -490,6 +497,23 @@ func ReassignedInside(ctx context.Context, address string) (*Client, error) {
 	return reIn, reInErr
 }
 
+func Redeclared(ctx context.Context, address string, d time.Duration) (*Client, error) {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	redeclOnce.Do(func() { redeclared, redeclErr = dialContext(ctx, address) }) //@ plain
+	return redeclared, redeclErr
+}
+
+func Shadowed(ctx context.Context, address string, d time.Duration) (*Client, error) {
+	if d > 0 {
+		ctx, cancel := context.WithTimeout(ctx, d)
+		defer cancel()
+		_ = ctx
+	}
+	shadowOnce.Do(func() { shadowed, shadowErr = dialContext(ctx, address) }) //@ context
+	return shadowed, shadowErr
+}
+
 type lazyField struct {
 	once   sync.Once
 	client *Client
@@ -552,6 +576,24 @@ func WholeReset(address string) (*Client, error) {
 		wholeReset = lazy{}
 	}
 	return wholeReset.client, wholeErr
+}
+
+type pointerHeld struct {
+	once   sync.Once
+	client *Client
+}
+
+var (
+	current    = &pointerHeld{}
+	currentErr error
+)
+
+func PointerHolderReset(ctx context.Context, address string) (*Client, error) {
+	current.once.Do(func() { current.client, currentErr = dialContext(ctx, address) })
+	if currentErr != nil {
+		current = &pointerHeld{}
+	}
+	return current.client, currentErr
 }
 
 func ContextLocalError(ctx context.Context, address string) (*Client, error) {

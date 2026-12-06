@@ -419,7 +419,7 @@ func syncOnceOutlives(variable, root *types.Var) bool {
 
 // syncOnceResets returns the Once values a file assigns a new value to, such
 // as once = sync.Once{} or *o = sync.Once{}, or whose holding struct it
-// replaces, such as l = lazy{}.
+// replaces, such as l = lazy{} or cur = &lazy{}.
 func syncOnceResets(info *types.Info, file *ast.File) map[types.Object]bool {
 	reset := make(map[types.Object]bool)
 	ast.Inspect(
@@ -430,10 +430,13 @@ func syncOnceResets(info *types.Info, file *ast.File) map[types.Object]bool {
 				return true
 			}
 			for _, target := range assign.Lhs {
-				kind := info.TypeOf(target)
-				pointer, _ := types.Unalias(kind).(*types.Pointer)
-				newOnce := pointer != nil && syncOnceValue(pointer.Elem())
-				if !newOnce && !syncOnceHeld(kind, make(map[types.Type]bool)) {
+				held := info.TypeOf(target)
+				// A new pointer to a Once, or to a value holding one, resets
+				// the Once the pointer leads to.
+				if pointer, ok := types.Unalias(held).(*types.Pointer); ok {
+					held = pointer.Elem()
+				}
+				if !syncOnceHeld(held, make(map[types.Type]bool)) {
 					continue
 				}
 				if key := syncOnceKey(info, target); key != nil {
@@ -441,7 +444,7 @@ func syncOnceResets(info *types.Info, file *ast.File) map[types.Object]bool {
 				}
 				// Replacing a value that holds a Once resets every Once it
 				// holds, so mark each field on the way to one.
-				syncOnceFields(kind, reset, make(map[types.Type]bool))
+				syncOnceFields(held, reset, make(map[types.Type]bool))
 			}
 			return true
 		},
