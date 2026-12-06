@@ -77,6 +77,8 @@ func runWire(ctx context.Context, arguments []string, stdout, stderr io.Writer) 
 	if ctx == nil {
 		return report(stderr, ExitInternalError, "glippy wire: context is required\n")
 	}
+	// Package loading needs an absolute directory; Abs fails only when the
+	// working directory is gone.
 	directory, err := filepath.Abs(invocation.directory)
 	if err != nil {
 		return report(stderr, ExitFilesystemError, "glippy wire: resolve directory: %v\n", err)
@@ -148,19 +150,12 @@ func runWire(ctx context.Context, arguments []string, stdout, stderr io.Writer) 
 // contract file, in symbol order.
 func renderWireContract(result analysis.PackageLoadResult, packages []string) ([]byte, error) {
 	document := wireContractDocument{Version: contracts.Version, WireTypes: []wireTypeOutput{}}
-	seen := make(map[string]bool)
+	// The load has no test variants, so each package and type appears once
+	// and test files are not read.
 	for _, pkg := range result.Packages {
 		for _, file := range pkg.Syntax {
-			path := pkg.Fset.Position(file.Package).Filename
-			if strings.HasSuffix(path, "_test.go") {
-				continue
-			}
 			for _, spec := range rules.WireTypeSpecs(pkg.TypesInfo, file, pkg.PkgPath, packages) {
 				symbol := pkg.PkgPath + "." + spec.Name.Name
-				if seen[symbol] {
-					continue
-				}
-				seen[symbol] = true
 				object := pkg.TypesInfo.Defs[spec.Name]
 				structure := object.Type().Underlying().(*types.Struct)
 				fields := make([]wireFieldOutput, 0)
