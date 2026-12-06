@@ -33,10 +33,12 @@ In a block, the rule reports the first statement that itself calls `Ack`
 declared in a go-queue `core` or `job` package, as an expression statement,
 an assigned or returned value, or in an `if` statement's init or condition,
 when a later statement of the same block calls a function whose last
-result is an error. An `Ack` inside a nested block, such as
-`if len(message.Body) == 0 { return message.Ack() }`, belongs to that
-block, so an early acknowledgement that returns is not followed by the
-outer block's effects. `errors.New`, `errors.Join`, `fmt.Errorf` and
+result is an error. An `Ack` in a nested statement list counts too when that
+list's path continues after the statement, as in
+`if ok { _ = message.Ack() }`; a nested list that ends in a return, a
+branch statement or a call to `panic`, such as
+`if len(message.Body) == 0 { return message.Ack() }`, leaves first, so its
+`Ack` is not followed by the outer block's effects. `errors.New`, `errors.Join`, `fmt.Errorf` and
 further settlement calls do not count, and calls in the acknowledging
 statement itself, such as its error branch, are not later calls. Function literals are not followed. One finding is
 reported per block, and test files are not checked.
@@ -44,7 +46,8 @@ reported per block, and test files are not checked.
 ## Near Misses
 
 Each has a fixture: effects before the `Ack`, an early `Ack` in a branch
-that returns before the effect, error constructors and further settlement
+that returns before the effect (an `Ack` in a branch that falls through is
+a positive), error constructors and further settlement
 calls after it, a call without an error result, an
 `Ack` on a type outside go-queue, and the same shapes in a test file.
 

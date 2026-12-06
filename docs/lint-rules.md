@@ -419,11 +419,13 @@ None.
 
 - Only the Ack methods declared in go-queue's core and job packages count, as in
   unconditional-message-ack.
-- The Ack must be made by a statement of the block itself, as an expression statement, an assigned
-  or returned value, or an if statement's init or condition; an Ack in a nested block, such as an
-  early return, belongs to that block. The later call must be in a statement after the acknowledging
-  one in the same block; calls after the end of an enclosing block, in other functions, or in
-  function literals are not followed.
+- The Ack may be made by a statement of the block itself, as an expression statement, an assigned or
+  returned value, or an if statement's init or condition, or in a nested statement list whose path
+  continues after the statement, as in if ok { _ = message.Ack() }. A nested list that ends in a
+  return, a branch statement or a call to panic, such as an early return, leaves first, so its Ack
+  is not followed by the outer block's later calls. The later call must be in a statement after the
+  acknowledging one in the same block; calls after the end of an enclosing block, in other
+  functions, or in function literals are not followed.
 - A later call counts when its last result is an error, except errors.New, errors.Join, fmt.Errorf
   and further settlement calls. Whether the call has an effect the delivery stands for is not
   checked, so a fallible call that only reads or logs is reported too; that is why the rule is

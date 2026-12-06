@@ -153,7 +153,7 @@ func (ackBeforeEffectsRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"Only the Ack methods declared in go-queue's core and job packages count, as in unconditional-message-ack.",
-			"The Ack must be made by a statement of the block itself, as an expression statement, an assigned or returned value, or an if statement's init or condition; an Ack in a nested block, such as an early return, belongs to that block. The later call must be in a statement after the acknowledging one in the same block; calls after the end of an enclosing block, in other functions, or in function literals are not followed.",
+			"The Ack may be made by a statement of the block itself, as an expression statement, an assigned or returned value, or an if statement's init or condition, or in a nested statement list whose path continues after the statement, as in if ok { _ = message.Ack() }. A nested list that ends in a return, a branch statement or a call to panic, such as an early return, leaves first, so its Ack is not followed by the outer block's later calls. The later call must be in a statement after the acknowledging one in the same block; calls after the end of an enclosing block, in other functions, or in function literals are not followed.",
 			"A later call counts when its last result is an error, except errors.New, errors.Join, fmt.Errorf and further settlement calls. Whether the call has an effect the delivery stands for is not checked, so a fallible call that only reads or logs is reported too; that is why the rule is opt-in.",
 			"Calls in the acknowledging statement itself, such as the error branch of if err := message.Ack(); err != nil, are not later calls.",
 			"Test files are not checked, because tests settle deliveries by hand and then inspect the backend.",
@@ -355,7 +355,31 @@ func firstUndeferredSettlement(info *types.Info, node ast.Node) *ast.CallExpr {
 
 // firstAck returns the first go-queue Ack call in a statement.
 func firstAck(info *types.Info, statement ast.Stmt) *ast.CallExpr {
-	return ownLevelCall(info, statement, "Ack")
+	if call := ownLevelCall(info, statement, "Ack"); call != nil {
+		return call
+	}
+	for _, list := range childStatementLists(statement) {
+		if call := fallThroughAck(info, list.list); call != nil {
+			return call
+		}
+	}
+	return nil
+}
+
+// fallThroughAck returns an Ack made in a nested statement list whose path
+// continues after the enclosing statement: a list that ends in a return,
+// branch or panic leaves first, so its Ack is not followed by the outer
+// block's later calls.
+func fallThroughAck(info *types.Info, list []ast.Stmt) *ast.CallExpr {
+	if terminates(&ast.BlockStmt{List: list}) {
+		return nil
+	}
+	for _, statement := range list {
+		if call := firstAck(info, statement); call != nil {
+			return call
+		}
+	}
+	return nil
 }
 
 // firstFallibleCall returns the first call in a statement whose last result

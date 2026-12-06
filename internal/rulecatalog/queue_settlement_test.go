@@ -134,6 +134,17 @@ func earlyReturn(ctx context.Context, message *job.Message, db store) error {
 	return message.Ack()
 }
 
+func nestedAck(ctx context.Context, message *job.Message, db store, ok bool, kind int) error {
+	if ok {
+		_ = message.Ack()
+	}
+	switch kind {
+	case 1:
+		panic("unknown")
+	}
+	return db.Save(ctx)
+}
+
 func conditionAck(ctx context.Context, message *job.Message, db store) error {
 	if message.Ack() != nil {
 		return nil
@@ -325,6 +336,11 @@ func TestQueueSettlementRulesReportEarlyAndUnconditionalSettlement(t *testing.T)
 			"unconditional-message-ack",
 			"defer func() {\n\t\tlog := func() { return }\n\t\tlog()\n\t\tmessage.Nack()\n\t}()",
 			"this deferred Nack settles the go-queue delivery on every path, including failures",
+		},
+		{
+			"ack-before-effects",
+			"message.Ack()",
+			"the go-queue delivery is acknowledged before Save, which can fail",
 		},
 		{
 			"ack-before-effects",
