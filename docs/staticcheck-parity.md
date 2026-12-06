@@ -266,7 +266,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 | Check | Staticcheck | Glippy | Status | Note |
 | --- | --- | --- | --- | --- |
-| U1000 | Unused code | `unused-identifier` | covered |  |
+| U1000 | Unused code | `unused-identifier` | covered | Type parameters count as used, as in Staticcheck; the opt-in report-type-parameters option also reports unused ones. |
 
 ## Summary
 

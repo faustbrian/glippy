@@ -427,5 +427,10 @@ var checks = []Check{
 		Rules: []string{"redundant-type-declaration"},
 		Note: "Also reports package-level and blank variables; leaves out specs with several names and typed constant expressions other than a literal, a constant name or a conversion.",
 	},
-	{ID: "U1000", Status: Covered, Rules: []string{"unused-identifier"}},
+	{
+		ID: "U1000",
+		Status: Covered,
+		Rules: []string{"unused-identifier"},
+		Note: "Type parameters count as used, as in Staticcheck; the opt-in report-type-parameters option also reports unused ones.",
+	},
 }

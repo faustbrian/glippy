@@ -25580,7 +25580,8 @@ None.
 
 ### Configuration
 
-None.
+- `report-type-parameters` (`boolean`; optional, default `false`): also report type parameters of
+  functions and types that nothing in their declaration uses
 
 ### Known limitations
 
@@ -25591,8 +25592,12 @@ None.
   target matrix reports only what every target compiling the file reports.
 - Package variables are used only when read, or when written while declared in a test file; a
   variable that is only ever assigned, such as a non-test benchmark sink, is reported.
-- Type parameters are treated as used, as Staticcheck does, because a generic declaration may need a
-  parameter only to constrain its callers.
+- Type parameters are treated as used by default, as Staticcheck does, because a generic declaration
+  may need a parameter only to constrain its callers, as in a phantom type. With
+  report-type-parameters, a type parameter of a function, or of a type and its methods, is reported
+  when nothing names it: not the signature, the body, another constraint, the type definition, or
+  the matching receiver type parameter of any method. Receiver type parameters themselves and
+  parameters named _ are never reported.
 - A method whose signature, or the interface method's, mentions a type parameter counts as
   implementing that interface method by name, so some unused methods of generic types or behind
   generic interfaces are not reported.

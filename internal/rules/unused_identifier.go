@@ -21,6 +21,7 @@ func NewUnusedIdentifierRule() Rule {
 }
 
 func (unusedIdentifierRule) Metadata() Metadata {
+	reportTypeParametersDefault := BooleanOption(false)
 	return Metadata{
 		ID: "unused-identifier",
 		Summary: "detects unexported functions, methods, types, fields, constants, and variables that nothing uses",
@@ -31,11 +32,19 @@ func (unusedIdentifierRule) Metadata() Metadata {
 		Requirement: RequireTypes,
 		Categories: []Category{CategoryMaintainability, CategorySuspicious},
 		TargetMatrix: TargetMatrixMerge{Intersect: true},
+		Options: []OptionMetadata{
+			{
+				Name: "report-type-parameters",
+				Summary: "also report type parameters of functions and types that nothing in their declaration uses",
+				Kind: OptionBoolean,
+				Default: &reportTypeParametersDefault,
+			},
+		},
 		KnownLimitations: []string{
 			"Only uses inside the package and its in-package and external tests count; code reached only through reflection, assembly, or a go:linkname directive in another package is reported.",
 			"Uses in files the build selection excludes, such as integration tests behind a tag, are not seen, so code used only there is reported unless analysis.targets adds a target that compiles them; a target matrix reports only what every target compiling the file reports.",
 			"Package variables are used only when read, or when written while declared in a test file; a variable that is only ever assigned, such as a non-test benchmark sink, is reported.",
-			"Type parameters are treated as used, as Staticcheck does, because a generic declaration may need a parameter only to constrain its callers.",
+			"Type parameters are treated as used by default, as Staticcheck does, because a generic declaration may need a parameter only to constrain its callers, as in a phantom type. With report-type-parameters, a type parameter of a function, or of a type and its methods, is reported when nothing names it: not the signature, the body, another constraint, the type definition, or the matching receiver type parameter of any method. Receiver type parameters themselves and parameters named _ are never reported.",
 			"A method whose signature, or the interface method's, mentions a type parameter counts as implementing that interface method by name, so some unused methods of generic types or behind generic interfaces are not reported.",
 			"Functions whose doc comment has a cgo //export directive count as used even outside cgo files, which Staticcheck does not do; this only removes reports.",
 			"Any function or method named init, or named main in a main package, counts as used, as in Staticcheck.",
@@ -52,6 +61,12 @@ func (unusedIdentifierRule) Metadata() Metadata {
 }
 
 func (unusedIdentifierRule) RunPackage(ctx *PackageContext) ([]PackageFinding, error) {
+	reportTypeParameters, found := ctx.BooleanOption("report-type-parameters")
+	if !found {
+		return nil, fmt.Errorf(
+			"unused-identifier requires the report-type-parameters option",
+		)
+	}
 	if ctx == nil || ctx.Info() == nil || ctx.Package() == nil || ctx.FileSet() == nil {
 		return nil, fmt.Errorf("unused-identifier requires type information")
 	}
@@ -81,6 +96,13 @@ func (unusedIdentifierRule) RunPackage(ctx *PackageContext) ([]PackageFinding, e
 		}
 	}
 	findings := make([]PackageFinding, 0)
+	if reportTypeParameters {
+		parameters, err := unusedTypeParameters(ctx)
+		if err != nil {
+			return nil, err
+		}
+		findings = append(findings, parameters...)
+	}
 	for _, object := range newUnusedGraph(input).unusedObjects() {
 		position := input.fileSet.PositionFor(object.Pos(), false)
 		file, found := targets[position.Filename]
@@ -1170,4 +1192,168 @@ func unusedCoreType(type_ types.Type) types.Type {
 		return type_.Underlying()
 	}
 	return typeset.CoreType(type_)
+}
+
+// unusedTypeParameters reports the type parameters of functions and types in
+// target files that nothing names. A type's parameter also counts as used when
+// the receiver type parameter at the same index of any of its methods is used,
+// since methods redeclare the type's parameters.
+func unusedTypeParameters(ctx *PackageContext) ([]PackageFinding, error) {
+	info := ctx.Info()
+	used := make(map[types.Object]bool)
+	for identifier, object := range info.Uses {
+		// go/types records a method's receiver type parameters as uses at
+		// their own declaration, which says nothing about the method using
+		// them.
+		if identifier.Pos() == object.Pos() {
+			continue
+		}
+		if name, ok := object.(*types.TypeName); ok {
+			if _, parameter := name.Type().(*types.TypeParam); parameter {
+				used[name] = true
+			}
+		}
+	}
+	// receiverUses records, per generic type, which parameter indexes a
+	// method receiver uses.
+	receiverUses := make(map[*types.TypeName]map[int]bool)
+	for _, file := range ctx.Files() {
+		for _, declaration := range file.Syntax().Decls {
+			function, ok := declaration.(*ast.FuncDecl)
+			if !ok || function.Recv == nil || len(function.Recv.List) != 1 {
+				continue
+			}
+			base, arguments := receiverTypeParameters(function.Recv.List[0].Type)
+			owner, ok := info.Uses[base].(*types.TypeName)
+			if !ok {
+				continue
+			}
+			for index, argument := range arguments {
+				if used[info.Defs[argument]] {
+					if receiverUses[owner] == nil {
+						receiverUses[owner] = make(map[int]bool)
+					}
+					receiverUses[owner][index] = true
+				}
+			}
+		}
+	}
+	findings := make([]PackageFinding, 0)
+	for _, file := range ctx.Files() {
+		if !file.Target() {
+			continue
+		}
+		for _, declaration := range file.Syntax().Decls {
+			switch declaration := declaration.(type) {
+			case *ast.FuncDecl:
+				if declaration.Recv != nil || declaration.Type.TypeParams == nil {
+					continue
+				}
+				for _, parameter := range
+					typeParameterNames(declaration.Type.TypeParams) {
+					if parameter != nil && !used[info.Defs[parameter]] {
+						finding, err := unusedTypeParameterFinding(
+							file,
+							parameter,
+							declaration.Name.Name,
+						)
+						if err != nil {
+							return nil, err
+						}
+						findings = append(findings, finding)
+					}
+				}
+			case *ast.GenDecl:
+				for _, spec := range declaration.Specs {
+					typeSpec, ok := spec.(*ast.TypeSpec)
+					if !ok || typeSpec.TypeParams == nil {
+						continue
+					}
+					owner, _ := info.Defs[typeSpec.Name].(*types.TypeName)
+					for index, parameter := range
+						typeParameterNames(typeSpec.TypeParams) {
+						if parameter == nil ||
+							used[info.Defs[parameter]] ||
+							receiverUses[owner][index] {
+							continue
+						}
+						finding, err := unusedTypeParameterFinding(
+							file,
+							parameter,
+							typeSpec.Name.Name,
+						)
+						if err != nil {
+							return nil, err
+						}
+						findings = append(findings, finding)
+					}
+				}
+			}
+		}
+	}
+	return findings, nil
+}
+
+// typeParameterNames returns a type parameter list's names in order, with a
+// nil entry for each parameter named _ so indexes stay aligned.
+func typeParameterNames(list *ast.FieldList) []*ast.Ident {
+	var names []*ast.Ident
+	for _, field := range list.List {
+		for _, name := range field.Names {
+			if name.Name == "_" {
+				name = nil
+			}
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// receiverTypeParameters splits a method receiver such as *Box[K, V] into
+// the type's name and the receiver's type parameter names.
+func receiverTypeParameters(receiver ast.Expr) (*ast.Ident, []*ast.Ident) {
+	receiver = ast.Unparen(receiver)
+	if star, ok := receiver.(*ast.StarExpr); ok {
+		receiver = ast.Unparen(star.X)
+	}
+	var base ast.Expr
+	var arguments []ast.Expr
+	switch current := receiver.(type) {
+	case *ast.IndexExpr:
+		base, arguments = current.X, []ast.Expr{current.Index}
+	case *ast.IndexListExpr:
+		base, arguments = current.X, current.Indices
+	default:
+		return nil, nil
+	}
+	name, _ := base.(*ast.Ident)
+	names := make([]*ast.Ident, len(arguments))
+	for index, argument := range arguments {
+		names[index], _ = argument.(*ast.Ident)
+	}
+	return name, names
+}
+
+func unusedTypeParameterFinding(
+	file PackageFile,
+	parameter *ast.Ident,
+	owner string,
+) (PackageFinding, error) {
+	range_, err := file.PositionRange(parameter.Pos(), parameter.End())
+	if err != nil {
+		return PackageFinding{}, err
+	}
+	return PackageFinding{
+		File: file,
+		Finding: Finding{
+			MessageKey: "unused-identifier",
+			Message: fmt.Sprintf(
+				"type parameter %s of %s is unused",
+				parameter.Name,
+				owner,
+			),
+			Range: range_,
+			Help: "remove the unused type parameter, or name it _ when callers must still supply it",
+		},
+	}, nil
 }
