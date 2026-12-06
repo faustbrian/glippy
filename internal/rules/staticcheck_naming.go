@@ -191,12 +191,12 @@ func errorStringExemptNames(ctx *TypesContext) map[string]bool {
 				names[member] = true
 			case *types.TypeName:
 				names[member] = true
-				// An alias's Type is a *types.Alias, so only types declared
-				// here contribute their methods.
-				named, ok := object.Type().(*types.Named)
-				if !ok {
+				// Only types declared here contribute their methods; an alias may
+				// name another package's type and has no methods of its own.
+				if object.IsAlias() {
 					continue
 				}
+				named := object.Type().(*types.Named)
 				for method := range named.Methods() {
 					names[method.Name()] = true
 				}
