@@ -161,6 +161,9 @@ func objectObligationEffect(
 				}
 				for index, argument := range current.Args {
 					if directObject(info, argument) == object {
+						if FormattingBorrow(info, current, index) {
+							continue
+						}
 						if receiverEffect != nil &&
 							receiverObject == object &&
 							receiverArgument == index {

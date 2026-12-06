@@ -19,25 +19,43 @@ import (
 
 func runRetryLoopRule(t *testing.T, ruleID string, input string) analysis.PackageResult {
 	t.Helper()
-	root := t.TempDir()
-	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/retry\n\ngo 1.25.0\n")
-	writeFixture(t, filepath.Join(root, "sample.go"), input)
-	writeFixture(
+	return runRetryLoopFiles(
 		t,
-		filepath.Join(root, "sample_test.go"),
-		`package sample
+		ruleID,
+		map[string]string{
+			"sample.go": input,
+			"sample_test.go": `package sample
 
 import "testing"
 
+func testAttempt() error { return nil }
+
 func TestRetry(t *testing.T) {
 	for {
-		if err := call(); err == nil {
+		if err := testAttempt(); err == nil {
 			return
 		}
 	}
 }
 `,
+		},
 	)
+}
+
+// runRetryLoopFiles runs one retry rule over a module with the given files,
+// tests included, and returns sample.go's result after checking that no
+// test file was reported.
+func runRetryLoopFiles(
+	t *testing.T,
+	ruleID string,
+	files map[string]string,
+) analysis.PackageResult {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/retry\n\ngo 1.25.0\n")
+	for name, content := range files {
+		writeFixture(t, filepath.Join(root, name), content)
+	}
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
@@ -60,17 +78,22 @@ func TestRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := make([]analysis.Result, 0, 1)
+	if len(result.LoadDiagnostics) != 0 {
+		t.Fatalf("%s fixture does not load: %#v", ruleID, result.LoadDiagnostics)
+	}
+	sources := make([]analysis.Result, 0, 1)
 	for _, file := range result.Files {
-		if filepath.Base(file.Path) == "sample_test.go" {
+		if strings.HasSuffix(file.Path, "_test.go") {
 			if len(file.Diagnostics) != 0 {
 				t.Fatalf("%s reported a test file: %#v", ruleID, file.Diagnostics)
 			}
 			continue
 		}
-		files = append(files, file)
+		if filepath.Base(file.Path) == "sample.go" {
+			sources = append(sources, file)
+		}
 	}
-	result.Files = files
+	result.Files = sources
 	return result
 }
 
@@ -1012,6 +1035,8 @@ func configured(pause time.Duration, scale int) error {
 }
 
 func mixed(pause time.Duration) error {
+	var first, second = fetch()
+	_, _ = first, second
 	for attempt := 0; attempt < 5; attempt++ {
 		if err := call(); err == nil {
 			return nil
@@ -1085,36 +1110,79 @@ func notRetry() {
 func TestRetryLoopRulesRejectMissingContextAndUnmappedRanges(t *testing.T) {
 	t.Parallel()
 
-	input := "package sample\n\nfunc call() error { return nil }\n\nfunc run() {\n\tfor {\n\t\tif err := call(); err == nil {\n\t\t\treturn\n\t\t}\n\t}\n}\n"
-	fileSet := token.NewFileSet()
-	syntax, err := parser.ParseFile(fileSet, "sample.go", input, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	info := &types.Info{
-		Types: map[ast.Expr]types.TypeAndValue{},
-		Defs: map[*ast.Ident]types.Object{},
-		Uses: map[*ast.Ident]types.Object{},
-		Selections: map[*ast.SelectorExpr]*types.Selection{},
-	}
-	package_, err := (&types.Config{
-		Importer: importer.Default(),
-	}).Check("example.com/sample", fileSet, []*ast.File{syntax}, info)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, rule := range
-		[]rules.Rule{rules.NewUnboundedRetryRule(), rules.NewRetryWithoutBackoffRule()} {
-		typed := rule.(rules.TypesRule)
-		if findings, err := typed.RunTypes(nil, nil); err == nil || findings != nil {
-			t.Fatalf("%s RunTypes(nil) = %v, %v", rule.Metadata().ID, findings, err)
+	plain := "package sample\n\nfunc call() error { return nil }\n\nfunc run() {\n\tfor {\n\t\tif err := call(); err == nil {\n\t\t\treturn\n\t\t}\n\t}\n}\n"
+	keyed := `package sample
+
+import (
+	"math/rand/v2"
+	"net/http"
+	"strconv"
+)
+
+func run(client *http.Client, endpoint string) {
+	request, _ := http.NewRequest(http.MethodPost, endpoint, nil)
+	for {
+		request.Header.Set("Idempotency-Key", strconv.Itoa(rand.Int()))
+		if response, err := client.Do(request); err == nil {
+			_ = response
+			return
 		}
-		for _, test := range
-			[]struct {
-				path string
-				fails bool
-			}{{"other.go", true}, {"other_test.go", false}} {
-			file, err := source.Load(test.path, []byte(input))
+	}
+}
+`
+	keyless := strings.Replace(
+		keyed,
+		`request.Header.Set("Idempotency-Key", strconv.Itoa(rand.Int()))`,
+		`_ = strconv.Itoa(rand.Int())`,
+		1,
+	)
+	for _, test := range
+		[]struct {
+			rule rules.Rule
+			input string
+		}{
+			{rules.NewUnboundedRetryRule(), plain},
+			{rules.NewRetryWithoutBackoffRule(), plain},
+			{rules.NewNonIdempotentRetryRule(), keyless},
+			{rules.NewIdempotencyKeyPerAttemptRule(), keyed},
+			{
+				rules.NewRetryOnClientErrorRule(),
+				strings.Replace(
+					keyless,
+					"err == nil",
+					"err == nil && response.StatusCode < 400",
+					1,
+				),
+			},
+		} {
+		typed := test.rule.(rules.TypesRule)
+		if findings, err := typed.RunTypes(nil, nil); err == nil || findings != nil {
+			t.Fatalf(
+				"%s RunTypes(nil) = %v, %v",
+				test.rule.Metadata().ID,
+				findings,
+				err,
+			)
+		}
+		fileSet := token.NewFileSet()
+		syntax, err := parser.ParseFile(fileSet, "sample.go", test.input, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info := &types.Info{
+			Types: map[ast.Expr]types.TypeAndValue{},
+			Defs: map[*ast.Ident]types.Object{},
+			Uses: map[*ast.Ident]types.Object{},
+			Selections: map[*ast.SelectorExpr]*types.Selection{},
+		}
+		package_, err := (&types.Config{
+			Importer: importer.ForCompiler(fileSet, "source", nil),
+		}).Check("example.com/sample", fileSet, []*ast.File{syntax}, info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{"other.go", "other_test.go"} {
+			file, err := source.Load(path, []byte(test.input))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1130,11 +1198,11 @@ func TestRetryLoopRulesRejectMissingContextAndUnmappedRanges(t *testing.T) {
 				nil,
 			)
 			findings, err := typed.RunTypes(ctx, syntax)
-			if (err != nil) != test.fails || len(findings) != 0 {
+			if (err != nil) != (path == "other.go") || len(findings) != 0 {
 				t.Fatalf(
 					"%s RunTypes(%s) = %v, %v",
-					rule.Metadata().ID,
-					test.path,
+					test.rule.Metadata().ID,
+					path,
 					findings,
 					err,
 				)
