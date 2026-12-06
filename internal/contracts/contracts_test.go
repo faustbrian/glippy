@@ -430,9 +430,31 @@ func TestParseFilesLocatesSpacedAndQuotedFunctionHeaders(t *testing.T) {
 				input: "version = 1\n[[\"functions\"]]\n" +
 					invalid +
 					"[[functions]]\n" +
-					valid,
+					valid +
+					"[[ functions ]]\nsymbol = \"example.com/p.G\"\nnoreturn = true\n",
 				line: 2,
 				column: 1,
+			},
+			{
+				name: "literal quoted header",
+				input: "version = 1\n[[functions]]\n" +
+					valid +
+					"[['functions']]\n" +
+					invalid,
+				line: 5,
+				column: 1,
+			},
+			{
+				name: "crlf and tab",
+				input: "version = 1\r\n[[functions]]\r\nsymbol = \"example.com/p.F\"\r\nnoreturn = true\r\n\t[[functions]]\r\nsymbol = \"invalid symbol\"\r\nnoreturn = true\r\n",
+				line: 5,
+				column: 2,
+			},
+			{
+				name: "inline array",
+				input: "version = 1\nfunctions = [\n  { symbol = \"example.com/p.F\", noreturn = true },\n  { symbol = \"invalid symbol\", noreturn = true },\n]\n",
+				line: 4,
+				column: 3,
 			},
 		} {
 		_, err := ParseFiles([]File{{Path: "contracts.toml", Bytes: []byte(test.input)}})

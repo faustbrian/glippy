@@ -633,30 +633,65 @@ func decodeError(path string, cause error) error {
 	return result
 }
 
-// functionLocations returns, in order, where each [[functions]] array table
-// header starts, taken from the TOML parser so that spaced and quoted forms
-// such as [[ functions ]] and [["functions"]] count too. An input the parser
-// rejects yields the headers before the error, which the decoder reports.
+// functionLocations returns, in order, where each function contract
+// starts: each [[functions]] array table header, taken from the TOML parser
+// so that spaced and quoted forms such as [[ functions ]] and
+// [["functions"]] count too, and each inline table of a top-level
+// functions = [...] array. Lines are counted once, from the previous
+// location onwards. An input the parser rejects yields the locations before
+// the error, which the decoder reports.
 func functionLocations(input []byte) []Source {
 	var parser unstable.Parser
 	parser.Reset(input)
 	result := make([]Source, 0)
+	line, scanned := 1, 0
+	locate := func(offset int) Source {
+		line += bytes.Count(input[scanned:offset], []byte{'\n'})
+		scanned = offset
+		lineStart := bytes.LastIndexByte(input[:offset], '\n') + 1
+		return Source{Line: line, Column: offset - lineStart + 1}
+	}
+	tableDepth := 0
 	for parser.NextExpression() {
 		expression := parser.Expression()
-		if expression.Kind != unstable.ArrayTable {
-			continue
+		switch expression.Kind {
+		case unstable.ArrayTable, unstable.Table:
+			tableDepth++
+			keys := expression.Key()
+			if expression.Kind != unstable.ArrayTable ||
+				!keys.Next() ||
+				string(keys.Node().Data) != "functions" {
+				continue
+			}
+			key := keys.Node()
+			if keys.Next() {
+				continue
+			}
+			offset := int(key.Raw.Offset)
+			header := bytes.LastIndex(input[:offset], []byte("[["))
+			result = append(result, locate(header))
+		case unstable.KeyValue:
+			if tableDepth != 0 {
+				continue
+			}
+			keys := expression.Key()
+			if !keys.Next() || string(keys.Node().Data) != "functions" || keys.Next() {
+				continue
+			}
+			value := expression.Value()
+			if value.Kind != unstable.Array {
+				continue
+			}
+			elements := value.Children()
+			for elements.Next() {
+				element := elements.Node()
+				if element.Kind != unstable.InlineTable {
+					continue
+				}
+				offset := int(element.Raw.Offset)
+				result = append(result, locate(offset))
+			}
 		}
-		keys := expression.Key()
-		if !keys.Next() || string(keys.Node().Data) != "functions" {
-			continue
-		}
-		start := parser.Shape(keys.Node().Raw).Start
-		if keys.Next() {
-			continue
-		}
-		header := bytes.LastIndex(input[:start.Offset], []byte("[["))
-		lineStart := bytes.LastIndexByte(input[:start.Offset], '\n') + 1
-		result = append(result, Source{Line: start.Line, Column: header - lineStart + 1})
 	}
 	return result
 }
