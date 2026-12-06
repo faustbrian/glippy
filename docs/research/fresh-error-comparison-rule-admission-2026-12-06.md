@@ -73,7 +73,7 @@ drops them.
 
 ## Frequency And Dogfood
 
-A read-only run on 2026-12-06 over every module in the monorepo and golib
+A read-only run on 2026-12-06 over every module in the private application monorepo and golib
 at any depth, 268 modules including Glippy, finds no reports, so the rule
 is preventive.
 
