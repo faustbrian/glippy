@@ -110,6 +110,7 @@ type PackageLoadResult struct {
 	Diagnostics []PackageDiagnostic
 	Sources PackageSourceSet
 	effectFacts *nativeEffectFacts
+	builds *packageBuildMemo
 }
 
 // PackageConfigurationError reports a Go module or workspace configuration
@@ -381,6 +382,7 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 		Diagnostics: diagnostics,
 		Sources: sources,
 		effectFacts: effects,
+		builds: newPackageBuildMemo(),
 	}, nil
 }
 

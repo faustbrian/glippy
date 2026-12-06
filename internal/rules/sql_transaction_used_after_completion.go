@@ -74,6 +74,7 @@ func (sqlTransactionUsedAfterCompletionRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
+			"Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for network-call-in-transaction, are left alone on purpose: they are completed and handed on through the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does not follow.",
 			"The initial contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx assignments followed immediately by a returning acquisition-error guard.",
 			"A finding requires every reaching path to have completed the transaction; conditional completion, aliases, ownership transfer, reassignment, asynchronous use, and unknown helpers become conservative unknown state.",
 			"Deferred completion is not applied at registration time, and a CFG node containing multiple transaction calls becomes unknown instead of assuming nested evaluation order.",

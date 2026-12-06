@@ -15,6 +15,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
 type packageCacheKeyInput struct {
@@ -29,6 +30,9 @@ type packageCacheKeyInput struct {
 	LoadOptions PackageLoadOptions
 	Loaded PackageLoadResult
 	Facts map[string]cache.Digest
+	// PackageBuild includes each package's build facts in the identity,
+	// for runs whose rules read them.
+	PackageBuild bool
 }
 
 type packageCacheComponentKey struct {
@@ -88,7 +92,15 @@ func buildPackageCacheKey(input packageCacheKeyInput) (cache.Key, error) {
 	if err := addPackageSourceComponents(add, input.Loaded.Sources); err != nil {
 		return cache.Key{}, err
 	}
-	if err := addPackageSelectionComponents(add, input.LoadOptions, packages_); err != nil {
+	var builds *packageBuildMemo
+	if input.PackageBuild {
+		builds = input.Loaded.builds
+		if builds == nil {
+			builds = newPackageBuildMemo()
+		}
+	}
+	if err := addPackageSelectionComponents(add, input.LoadOptions, packages_, builds);
+		err != nil {
 		return cache.Key{}, err
 	}
 	if err := addPackageEnvironmentComponent(add, input.LoadOptions); err != nil {
@@ -271,6 +283,7 @@ func addPackageSelectionComponents(
 	add func(cache.Component) error,
 	options PackageLoadOptions,
 	packages_ []*packages.Package,
+	builds *packageBuildMemo,
 ) error {
 	patterns := slices.Clone(options.Patterns)
 	sort.Strings(patterns)
@@ -330,12 +343,24 @@ func addPackageSelectionComponents(
 			imports = append(imports, path + "=" + imported.ID)
 		}
 		sort.Strings(imports)
+		// What //go:embed leaves out and which imports a local replace
+		// directive serves are not in the sources, so they are part of the
+		// selection when a rule reads them.
+		var build rules.PackageBuild
+		if builds != nil {
+			var err error
+			build, err = builds.get(pkg)
+			if err != nil {
+				return err
+			}
+		}
 		selection := struct {
 			ID, Name, PkgPath, ForTest string
 			GoFiles, CompiledGoFiles []string
 			OtherFiles, EmbedFiles []string
 			EmbedPatterns, IgnoredFiles []string
 			Imports []string
+			Build rules.PackageBuild
 		}{
 			ID: pkg.ID,
 			Name: pkg.Name,
@@ -348,6 +373,7 @@ func addPackageSelectionComponents(
 			EmbedPatterns: sortedStrings(pkg.EmbedPatterns),
 			IgnoredFiles: sortedStrings(pkg.IgnoredFiles),
 			Imports: imports,
+			Build: build,
 		}
 		digest, err := digestPackageCacheJSON(selection)
 		if err != nil {

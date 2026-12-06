@@ -51,6 +51,7 @@ func (statementOutsideTransactionRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
+			"Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for network-call-in-transaction, are left alone on purpose: they are completed and handed on through the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does not follow.",
 			"The pool is matched by the identifier or field-selector path used to begin the transaction, such as pool or s.pool; a copy of the pool in another variable, a pool passed to a helper, and wrappers around the pool are not followed.",
 			"Transactions are the ones sql-transaction-not-completed tracks: calls returning (pgx.Tx, error) and database/sql Begin methods, followed by a returning error guard; only a Begin made directly on a *pgxpool.Pool or *sql.DB names the pool to watch.",
 			"Statements inside function literals, goroutines and deferred calls are not reported.",
