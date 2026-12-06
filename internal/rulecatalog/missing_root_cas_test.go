@@ -131,6 +131,51 @@ func main() { //@ diag
 	}
 }
 `,
+		"cmd/dialer/main.go": `package main
+
+import "crypto/tls"
+
+func main() { //@ diag
+	conn, err := (&tls.Dialer{}).Dial("tcp", "example.com:443")
+	if err == nil {
+		_ = conn.Close()
+	}
+}
+`,
+		"cmd/quic/main.go": `package main
+
+import (
+	"context"
+	"crypto/tls"
+)
+
+func main() { //@ diag
+	conn := tls.QUICClient(&tls.QUICConfig{TLSConfig: &tls.Config{}})
+	_ = conn.Start(context.Background())
+}
+`,
+		"cmd/proxy/main.go": `package main
+
+import (
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+)
+
+func main() { //@ diag
+	target, _ := url.Parse("https://api.example.com")
+	_ = http.ListenAndServe(":8080", httputil.NewSingleHostReverseProxy(target))
+}
+`,
+		"cmd/transport/main.go": `package main
+
+import "net/http"
+
+func main() { //@ diag
+	request, _ := http.NewRequest(http.MethodGet, "https://example.com", nil)
+	_, _ = http.DefaultTransport.RoundTrip(request)
+}
+`,
 		"cmd/embedded/main.go": `package main
 
 import (
@@ -295,5 +340,78 @@ func TestMissingRootCAsGuardsItsInput(t *testing.T) {
 		findings != nil ||
 		!strings.Contains(err.Error(), "missing type information") {
 		t.Fatalf("RunPackage with a view missing types = %v, %v", findings, err)
+	}
+}
+
+// TestProgramRulesReportUnmappedMainFunctions seeds each program rule's
+// memoized result for a package whose main file is registered under
+// another path, so the rule fails to place its finding.
+func TestProgramRulesReportUnmappedMainFunctions(t *testing.T) {
+	t.Parallel()
+
+	const input = "package main\n\nfunc main() {}\n"
+	fileSet := token.NewFileSet()
+	syntax, err := parser.ParseFile(fileSet, "main.go", input, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Types: map[ast.Expr]types.TypeAndValue{},
+		Defs: map[*ast.Ident]types.Object{},
+		Uses: map[*ast.Ident]types.Object{},
+	}
+	package_, err := (&types.Config{
+		Importer: importer.Default(),
+	}).Check("example.com/app", fileSet, []*ast.File{syntax}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := source.Load("other.go", []byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range
+		[]struct {
+			rule rules.Rule
+			value any
+		}{
+			{rules.NewMissingRootCAsRule(), map[string]bool{"example.com/app": true}},
+			{
+				rules.NewMissingTZDataRule(),
+				map[string]string{"example.com/app": "example.com/app/main.go:3"},
+			},
+		} {
+		values := rules.NewProgramValues()
+		if _, err := values.Value(
+			test.rule.Metadata().ID,
+			func() (any, error) {
+				return test.value, nil
+			},
+		);
+			err != nil {
+			t.Fatal(err)
+		}
+		ctx := rules.
+			NewPackageContext(
+				fileSet,
+				"example.com/app",
+				package_,
+				info,
+				nil,
+				false,
+				[]rules.PackageFile{
+					rules.NewPackageFile(file, syntax, fileSet, true),
+				},
+				nil,
+				rules.OptionSet{},
+				rules.PackageTests{},
+			).
+			WithProgram(nil, values)
+		findings, err := test.rule.(rules.PackageRule).RunPackage(ctx)
+		if err == nil ||
+			findings != nil ||
+			!strings.Contains(err.Error(), "another source file") {
+			t.Fatalf("%s RunPackage = %v, %v", test.rule.Metadata().ID, findings, err)
+		}
 	}
 }

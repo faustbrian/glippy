@@ -30,9 +30,14 @@ program can verify the servers it connects to.
   and
 - rapid type analysis from the main package's `init` and `main` functions,
   the analysis `missing-tzdata` uses, reaches net/http's `(*Client).do`,
-  which every client request goes through, or reaches crypto/tls's
-  `Client`, `Dial`, `DialWithDialer` or `(*Dialer).DialContext` from code
-  outside crypto/tls and net/http. A call from a synthetic wrapper, such as a
+  which `http.Client` requests go through, or a net/http `RoundTrip`
+  method called from outside net/http and its internal packages, such as
+  by `httputil.ReverseProxy` or through `http.DefaultTransport.RoundTrip`;
+  net/http's own server code reaches its transports' `RoundTrip` in rapid
+  type analysis without sending anything; or reaches
+  crypto/tls's `Client`, `Dial`, `DialWithDialer`, `QUICClient`,
+  `(*Dialer).Dial` or `(*Dialer).DialContext` from code outside crypto/tls
+  and net/http. A call from a synthetic wrapper, such as a
   bound method value, counts as program code.
 
 net/http's HTTP/2 transport dials crypto/tls through its own configuration,
@@ -51,8 +56,10 @@ code, a client function the program never calls, a package named `main`
 without a `main` function, test files, and programs with type errors. The
 fixtures in `internal/rulecatalog/missing_root_cas_test.go` pin each case.
 Positives: a net/http client request through a library, a direct
-`tls.Dial`, and `(*tls.Dialer).DialContext` called through a bound method
-value.
+`tls.Dial`, `(*tls.Dialer).DialContext` called through a bound method
+value, `(*tls.Dialer).Dial`, `tls.QUICClient`, an
+`httputil.NewSingleHostReverseProxy` to an https URL, and
+`http.DefaultTransport.RoundTrip`.
 
 ## False-Positive Boundary
 

@@ -36,7 +36,7 @@ func (missingRootCAsRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"An image that ships root certificates, such as distroless/static, an Alpine or Debian image with ca-certificates, or one that sets SSL_CERT_FILE or SSL_CERT_DIR, does not need the embedded bundle; the rule cannot see the image, which is why it is opt-in.",
 			"A program that sets tls.Config.RootCAs for every connection, such as a client that only talks to an internal service with a private CA, does not use the system roots and is still reported, as is one that only verifies with InsecureSkipVerify.",
-			"A program makes TLS client connections when rapid type analysis from the main package's init and main functions reaches net/http's (*Client).do, which every client request goes through, even when its only calls use http URLs, because the URL scheme is decided at run time, or reaches crypto/tls's Client, Dial, DialWithDialer or (*Dialer).DialContext from code outside crypto/tls and net/http. net/http's HTTP/2 transport dials crypto/tls itself in any program that serves HTTP, so a server alone is not reported. As in rapid type analysis generally, a function value that is created but never called counts as reached when the program imports reflect.Value.Call, as any program using fmt does.",
+			"A program makes TLS client connections when rapid type analysis from the main package's init and main functions reaches net/http's (*Client).do, which http.Client requests go through, or a net/http RoundTrip method called from outside net/http, such as by httputil.ReverseProxy or through http.DefaultTransport.RoundTrip, even when its only calls use http URLs, because the URL scheme is decided at run time; or when it reaches crypto/tls's Client, Dial, DialWithDialer, QUICClient, (*Dialer).Dial or (*Dialer).DialContext from code outside crypto/tls and net/http. net/http's HTTP/2 transport dials crypto/tls itself in any program that serves HTTP, so a server alone is not reported. As in rapid type analysis generally, a function value that is created but never called counts as reached when the program imports reflect.Value.Call, as any program using fmt does.",
 			"The whole program, including the standard library, is loaded from source, and each main package that imports crypto/tls directly or through its dependencies is converted to SSA on its own, which costs seconds per program on a large application.",
 			"Packages with type errors anywhere in the program disable the rule for the load.",
 		},
@@ -126,9 +126,10 @@ func analyzeRootCAPrograms(views []PackageDependency) (map[string]bool, error) {
 }
 
 // tlsClientEntry reports a reached function through which a program opens
-// a TLS client connection: net/http's (*Client).do, which every client
-// request goes through, or crypto/tls's Client, Dial, DialWithDialer or
-// (*Dialer).DialContext called from outside crypto/tls and net/http.
+// a TLS client connection: net/http's (*Client).do or a RoundTrip method
+// called from outside net/http, or crypto/tls's Client, Dial, DialWithDialer,
+// QUICClient, (*Dialer).Dial or (*Dialer).DialContext called from outside
+// crypto/tls and net/http.
 // net/http's HTTP/2 transport dials crypto/tls through its own
 // configuration, which rapid type analysis reaches in any program that
 // serves HTTP, so those calls alone do not count.
@@ -139,11 +140,20 @@ func tlsClientEntry(function *ssa.Function, node *callgraph.Node) bool {
 	receiver := function.Signature.Recv() != nil
 	switch function.Pkg.Pkg.Path() {
 	case "net/http":
-		return receiver && function.Name() == "do"
+		// http.Client requests go through (*Client).do. A RoundTrip method
+		// called from outside net/http, such as by httputil.ReverseProxy or
+		// through http.DefaultTransport.RoundTrip, sends a request too;
+		// net/http's own server code reaches its transports' RoundTrip in
+		// rapid type analysis without sending anything.
+		return receiver &&
+			(function.Name() == "do" ||
+				function.Name() == "RoundTrip" && calledFromProgram(node))
 	case "crypto/tls":
 		switch function.Name() {
-		case "Client", "Dial", "DialWithDialer":
+		case "Client", "DialWithDialer", "QUICClient":
 			return !receiver && calledFromProgram(node)
+		case "Dial":
+			return calledFromProgram(node)
 		case "DialContext":
 			return receiver && calledFromProgram(node)
 		}
@@ -152,18 +162,27 @@ func tlsClientEntry(function *ssa.Function, node *callgraph.Node) bool {
 }
 
 // calledFromProgram reports whether a function has a caller outside
-// crypto/tls, net/http and net/http's internal packages.
+// crypto/tls, net/http and net/http's internal packages; net/http/httputil
+// counts as program code.
 func calledFromProgram(node *callgraph.Node) bool {
 	for _, edge := range node.In {
-		// A synthetic wrapper, such as a bound method value, has no
-		// package and stands for the program that created it.
-		if edge.Caller.Func.Pkg == nil {
+		caller := edge.Caller.Func
+		var path string
+		switch {
+		case caller.Pkg != nil:
+			path = caller.Pkg.Pkg.Path()
+		case strings.HasPrefix(caller.Synthetic, "bound method wrapper"):
+			// A bound method value, such as dial := dialer.DialContext,
+			// stands for the program that created it.
 			return true
+		default:
+			// Other wrappers, such as the pointer-receiver wrapper of a
+			// value method, belong to the method's package.
+			path = caller.Object().Pkg().Path()
 		}
-		path := edge.Caller.Func.Pkg.Pkg.Path()
 		if path != "crypto/tls" &&
 			path != "net/http" &&
-			!strings.HasPrefix(path, "net/http/") {
+			!strings.HasPrefix(path, "net/http/internal/") {
 			return true
 		}
 	}
