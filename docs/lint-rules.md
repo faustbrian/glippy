@@ -26075,7 +26075,10 @@ the same value for all rows. The rule reads compile-time constant SQL passed to 
 database/sql query methods, to wrappers with the same method shape, and in sqlc-generated query
 constants, and reports such a call whose OVER window, including a named window from the WINDOW
 clause and the windows it builds on, has no ORDER BY. row_number() and ntile() over a window with
-neither PARTITION BY nor ORDER BY are left to the opt-in unordered-row-numbering rule.
+neither PARTITION BY nor ORDER BY are left to the opt-in unordered-row-numbering rule. last_value()
+and nth_value() over a window that has ORDER BY but no frame clause are reported too: the default
+frame ends at the current row, so last_value returns the current row's last peer instead of the
+partition's last row.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -26108,9 +26111,11 @@ None.
 - row_number() and ntile() over a window with neither PARTITION BY nor ORDER BY are left to the
   opt-in unordered-row-numbering rule, because numbering a whole result in arrival order is often
   intended.
-- last_value() and nth_value() over a window with ORDER BY and no frame clause use the default
-  frame, which ends at the current row, so they return the current row's peer group rather than the
-  partition's last or nth row; that is not checked.
+- last_value() and nth_value() over a window with ORDER BY and no frame clause, in the window or a
+  named window it builds on, use the default frame, which ends at the current row and its peers, so
+  last_value returns the current row's last peer and nth_value is NULL until the nth row; both are
+  reported, except nth_value with the constant position 1. A frame that still ends at the current
+  row, such as ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW, is taken as intended.
 - Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
   skipped.
 
