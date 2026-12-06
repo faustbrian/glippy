@@ -528,6 +528,24 @@ func TestSecurityRuleMetadata(t *testing.T) {
 				rules.PresetRestriction,
 			},
 			{
+				"weak-hash",
+				[]rules.NodeKind{rules.NodeSelectorExpr},
+				4,
+				rules.PresetRestriction,
+			},
+			{
+				"weak-hmac",
+				[]rules.NodeKind{rules.NodeCallExpr},
+				3,
+				rules.PresetRestriction,
+			},
+			{
+				"weak-signature-hash",
+				[]rules.NodeKind{rules.NodeCallExpr},
+				4,
+				rules.PresetSuspicious,
+			},
+			{
 				"sql-value-interpolation",
 				[]rules.NodeKind{rules.NodeCallExpr},
 				6,
@@ -568,6 +586,9 @@ func TestSecurityRulesRejectMissingInputs(t *testing.T) {
 			rules.NewTLSInsecureSkipVerifyRule(),
 			rules.NewWorldWritableChmodRule(),
 			rules.NewPermissiveFileModeRule(),
+			rules.NewWeakHashRule(),
+			rules.NewWeakHMACRule(),
+			rules.NewWeakSignatureHashRule(),
 			rules.NewSQLValueInterpolationRule(),
 			rules.NewMathRandTokenRule(),
 		} {

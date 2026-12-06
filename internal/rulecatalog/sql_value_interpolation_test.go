@@ -56,6 +56,20 @@ func prepared(ctx context.Context, conn *sql.Conn, r request) {
 func batched(batch *pgx.Batch, r request) {
 	batch.Queue("DELETE FROM t WHERE id=" + r.ID)
 }
+
+type querier interface {
+	Exec(ctx context.Context, sql string, arguments ...any) (int64, error)
+}
+
+type store struct{ db querier }
+
+func (s store) QueryRow(ctx context.Context, sql string, arguments ...any) error { return nil }
+
+func wrapped(ctx context.Context, q querier, s store, r request) {
+	_, _ = q.Exec(ctx, "-- the customer's orders\nDELETE FROM orders WHERE customer = '"+r.Who+"'")
+	_ = s.QueryRow(ctx, "SELECT id FROM t WHERE note = E'it''s "+r.Pattern+"'")
+	_, _ = s.db.Exec(ctx, "SELECT $tag$ "+r.Region+" $tag$")
+}
 `
 	result := runSQLValueInterpolation(t, map[string]string{"sample.go": input})
 	assertRuleRanges(
@@ -73,6 +87,9 @@ func batched(batch *pgx.Batch, r request) {
 			"r.Codes",
 			"string(r.Value)",
 			"r.ID",
+			"r.Who",
+			"r.Pattern",
+			"r.Region",
 		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
@@ -134,6 +151,14 @@ func parameter(ctx context.Context, conn *pgx.Conn, query string) {
 func closed(ctx context.Context, conn *pgx.Conn, column string) {
 	_, _ = conn.Query(ctx, "SELECT 'a' AS label, "+column+" FROM t")
 	_, _ = conn.Query(ctx, "SELECT id FROM t WHERE flag ORDER BY "+column)
+}
+
+func quoting(ctx context.Context, conn *pgx.Conn, column string) {
+	_, _ = conn.Query(ctx, "-- the customer's orders\nSELECT "+column+" FROM orders")
+	_, _ = conn.Query(ctx, "SELECT \"o'brien\", "+column+" FROM t")
+	_, _ = conn.Query(ctx, "SELECT E'it\\'s', $$a'b$$, "+column+" FROM t")
+	_, _ = conn.Query(ctx, "SELECT \""+column+"\" FROM t")
+	_, _ = conn.Query(ctx, "SELECT id FROM t /* "+column+" */")
 }
 `,
 			"sample_test.go": "package sample\n\nimport (\n\t\"context\"\n\n\t\"github.com/jackc/pgx/v5\"\n)\n\nfunc createRole(ctx context.Context, conn *pgx.Conn, password string) {\n\t_, _ = conn.Exec(ctx, \"CREATE ROLE r LOGIN PASSWORD '\"+password+\"'\")\n}\n",
