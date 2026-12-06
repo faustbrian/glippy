@@ -56,7 +56,32 @@ func guard(w http.ResponseWriter, r *http.Request) {
 	switch r.Header.Get("X-Forwarded-For") {
 	case "10.0.0.3":
 	}
+	if trustedHost := admins[0]; r.Header.Get("Forwarded") != trustedHost {
+		return
+	}
+	switch forwardedFor := r.Header.Get("X-Forwarded-For"); forwardedFor {
+	case "unknown", "10.0.0.0/8":
+	}
+	s := store{limits: map[string]int{}}
+	s.limits[r.Header.Get("Forwarded")]++
+	chain := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	for i := len(chain) - 1; i >= 0; i-- {
+		if allowed[chain[i]] {
+			return
+		}
+	}
+	raw := r.Header.Get("X-Forwarded-For")
+	if allowed[raw[strings.LastIndexByte(raw, ',')+1:]] {
+		return
+	}
+	if "10.0.0.9" == r.Header.Get("Forwarded") {
+		return
+	}
+	shared := hits
+	shared[r.Header.Get("Forwarded")]++
 }
+
+type store struct{ limits map[string]int }
 `
 	result := runSecurityRule(t, "forwarded-for-trusted", map[string]string{"sample.go": input})
 	want := []string{
@@ -66,6 +91,13 @@ func guard(w http.ResponseWriter, r *http.Request) {
 		"r.Header[\"Forwarded\"][0]",
 		"net.ParseIP(r.Header.Get(\"X-Forwarded-For\")).String()",
 		"r.Header.Get(\"X-Forwarded-For\")",
+		"r.Header.Get(\"Forwarded\")",
+		"forwardedFor",
+		"r.Header.Get(\"Forwarded\")",
+		"chain[i]",
+		"raw[strings.LastIndexByte(raw, ',')+1:]",
+		"r.Header.Get(\"Forwarded\")",
+		"r.Header.Get(\"Forwarded\")",
 	}
 	if got := proxyDiagnosticTexts(input, result.Files[0].Diagnostics);
 		!reflect.DeepEqual(got, want) {
@@ -92,6 +124,7 @@ func TestForwardedForTrustedIgnoresProxyEntriesAndOtherInput(t *testing.T) {
 import (
 	"log"
 	"net/http"
+	"net/netip"
 	"strings"
 )
 
@@ -124,6 +157,41 @@ func guard(w http.ResponseWriter, r *http.Request) {
 
 func helper(header http.Header) bool {
 	return header.Get("X-Forwarded-For") == "127.0.0.1"
+}
+
+type holder struct{ request *http.Request }
+
+func placeholders(r *http.Request, h holder) {
+	values := r.Header.Values("X-Forwarded-For")
+	if values == nil {
+		return
+	}
+	log.Printf("forwarded %v", values)
+	address, _ := netip.ParseAddr(r.Header.Get("X-Forwarded-For"))
+	if address == (netip.Addr{}) || address != (netip.Addr{}) {
+		return
+	}
+	for _, element := range strings.Split(r.Header.Get("Forwarded"), ";") {
+		key, value, _ := strings.Cut(element, "=")
+		switch strings.ToLower(key) {
+		case "for", "proto":
+		}
+		if value == "unknown" || value == "-" || value == "_hidden" {
+			continue
+		}
+	}
+	seen := map[string]bool{}
+	counts := make(map[string]int)
+	var order map[string]int
+	seen[r.Header.Get("X-Forwarded-For")] = true
+	counts[r.Header.Get("X-Forwarded-For")]++
+	_ = order[r.Header.Get("X-Forwarded-For")]
+	if strings.Count(r.Header.Get("X-Forwarded-For"), ",") == 3 {
+		return
+	}
+	if h.request.Header.Get("X-Forwarded-For") == "127.0.0.1" {
+		return
+	}
 }
 `,
 			"sample_test.go": "package sample\n\nimport \"net/http\"\n\nfunc guardTest(r *http.Request) bool { return r.Header.Get(\"X-Forwarded-For\") == \"x\" }\n",
@@ -261,9 +329,9 @@ func TestProxyHeaderRuleMetadata(t *testing.T) {
 		}{
 			{
 				"forwarded-for-trusted",
-				rules.PresetSuspicious,
+				rules.PresetRestriction,
 				[]rules.NodeKind{rules.NodeFuncDecl},
-				4,
+				6,
 			},
 			{
 				"client-ip-header",

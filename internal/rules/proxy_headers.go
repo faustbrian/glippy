@@ -7,6 +7,8 @@ import (
 	"go/token"
 	"go/types"
 	"net/http"
+	"net/netip"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/types/typeutil"
@@ -70,14 +72,16 @@ func NewForwardedForTrustedRule() Rule {
 }
 
 func (forwardedForTrustedRule) Metadata() Metadata {
-	return securityMetadata(
+	metadata := securityMetadata(
 		"forwarded-for-trusted",
 		"detects client-supplied X-Forwarded-For entries used to decide access or to key a limit",
-		"Every proxy appends the address it saw to X-Forwarded-For and Forwarded, so the header's leftmost entries are whatever the client sent. Comparing them with an allow list, checking them against a network, or using them as a rate-limit or lockout key lets any client choose its address: it can pass an IP allow list, spread its requests over invented addresses, or lock out someone else's. Take the address from the entry your own proxy appended, counted from the right, or from RemoteAddr behind a trusted proxy that overwrites the header.",
+		"Every proxy appends the address it saw to X-Forwarded-For and Forwarded, so the header's leftmost entries are whatever the client sent. Comparing them with an allow list, checking them against a network, or using them as a rate-limit or lockout key lets any client choose its address: it can pass an IP allow list, spread its requests over invented addresses, or lock out someone else's. Take the address from the entry your own proxy appended, counted from the right, or from RemoteAddr behind a trusted proxy that overwrites the header. The rule cannot tell every right-to-left walk over the header from a read of the leftmost entries, so it is opt-in.",
 		[]NodeKind{NodeFuncDecl},
 		[]string{
-			"The value is read from the Header of a *http.Request parameter with Get, Values, or an index for X-Forwarded-For or Forwarded, and followed as in path-traversal-flow, also through net and net/netip parsing. An element taken counted from the right, as in parts[len(parts)-1], is the proxy's and is not followed.",
-			"A use is reported when the value, other than an error or another interface value such as the error of a parse, is compared with == or != against anything but \"\" or used as a switch tag, checked with a Contains method or slices.Contains in a condition, or used as a map index. Logging and other uses are not reported. X-Real-IP and similar headers, which a configured proxy overwrites, are left to the opt-in client-ip-header.",
+			"The value is read from the Header of a *http.Request parameter with Get, Values, or an index for X-Forwarded-For or Forwarded, and followed as in path-traversal-flow, also through net and net/netip parsing. An element indexed as len(x) minus a constant, as in parts[len(parts)-1], is the proxy's and is not followed.",
+			"Other right-to-left walks are followed as if they read the client's entries and are reported: an index n-1 after n := len(x), len(x)-1-offset, slices.Backward, a loop counting an index down from len(x)-1, and slicing at strings.LastIndex or LastIndexByte. This is why the rule is a restriction rule; a reviewed trusted-proxy helper needs a suppression.",
+			"A header the code sets itself is still treated as client input: r.Header.Set(\"X-Forwarded-For\", trustedIP) followed by a Get and a comparison in the same function is reported, and a middleware that overwrites the header cannot be linked to the handler that reads it.",
+			"A use is reported when the value, other than an error or another interface value such as the error of a parse, is compared with == or != against a non-constant value or a constant that parses as an IP address or CIDR prefix, or used as the tag of a switch with such a case; checked with a Contains method or slices.Contains in a condition; or used as an index into a map that the function does not create itself. Comparisons with nil, \"\", a zero value such as netip.Addr{}, or placeholders such as \"unknown\" and \"-\" only test for a missing value and are not reported, nor are logging and other uses. X-Real-IP and similar headers, which a configured proxy overwrites, are left to client-ip-header.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -87,6 +91,8 @@ func (forwardedForTrustedRule) Metadata() Metadata {
 			Correct: "parts := strings.Split(r.Header.Get(\"X-Forwarded-For\"), \",\")\nip := strings.TrimSpace(parts[len(parts)-1])\nif !allowed[ip] {\n\treturn errForbidden\n}",
 		},
 	)
+	metadata.Presets = []Preset{PresetRestriction}
+	return metadata
 }
 
 func (forwardedForTrustedRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
@@ -132,7 +138,8 @@ func (forwardedForTrustedRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 				return true
 			},
 			source: func(t *untrustedInput, expression ast.Expr) taintKind {
-				if forwardedForHeaders[requestHeaderKey(t.info, expression)] {
+				if forwardedForHeaders[requestHeaderKey(t.info, expression)] &&
+					t.requests[t.info.Uses[headerRequestRoot(expression)]] {
 					return taintRequest
 				}
 				return 0
@@ -160,23 +167,26 @@ func (forwardedForTrustedRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 		func(node ast.Node) bool {
 			switch current := node.(type) {
 			case *ast.BinaryExpr:
-				if current.Op != token.EQL && current.Op != token.NEQ ||
-					emptyString(info, current.X) ||
-					emptyString(info, current.Y) {
+				if current.Op != token.EQL && current.Op != token.NEQ {
 					return true
 				}
-				for _, operand := range []ast.Expr{current.X, current.Y} {
-					if tainted(operand) {
-						at = append(at, operand)
-					}
+				if tainted(current.X) && addressOperand(info, current.Y) {
+					at = append(at, current.X)
+				}
+				if tainted(current.Y) && addressOperand(info, current.X) {
+					at = append(at, current.Y)
 				}
 			case *ast.SwitchStmt:
-				if current.Tag != nil && tainted(current.Tag) {
+				if current.Tag != nil &&
+					tainted(current.Tag) &&
+					switchesOnAddress(info, current) {
 					at = append(at, current.Tag)
 				}
 			case *ast.IndexExpr:
 				if _, isMap := info.TypeOf(current.X).Underlying().(*types.Map);
-					isMap && tainted(current.Index) {
+					isMap &&
+						!localMap(info, declaration.Body, current.X) &&
+						tainted(current.Index) {
 					at = append(at, current.Index)
 				}
 			case *ast.CallExpr:
@@ -207,6 +217,94 @@ func (forwardedForTrustedRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 		)
 	}
 	return findings, nil
+}
+
+// headerRequestRoot returns the identifier at the root of the request whose
+// Header a requestHeaderKey expression reads, or nil.
+func headerRequestRoot(expression ast.Expr) *ast.Ident {
+	var header ast.Expr
+	switch current := ast.Unparen(expression).(type) {
+	case *ast.CallExpr:
+		header = ast.Unparen(current.Fun).(*ast.SelectorExpr).X
+	case *ast.IndexExpr:
+		header = current.X
+	}
+	root := ast.Unparen(header).(*ast.SelectorExpr).X
+	for {
+		selector, ok := ast.Unparen(root).(*ast.SelectorExpr)
+		if !ok {
+			break
+		}
+		root = selector.X
+	}
+	identifier, _ := ast.Unparen(root).(*ast.Ident)
+	return identifier
+}
+
+// switchesOnAddress reports whether a case of statement compares its tag
+// with an address operand.
+func switchesOnAddress(info *types.Info, statement *ast.SwitchStmt) bool {
+	for _, clause := range statement.Body.List {
+		for _, expression := range clause.(*ast.CaseClause).List {
+			if addressOperand(info, expression) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// localMap reports whether expression is a map variable that body declares
+// itself with make, a composite literal, or no value, so it holds only what
+// the function puts in it.
+func localMap(info *types.Info, body *ast.BlockStmt, expression ast.Expr) bool {
+	identifier, ok := ast.Unparen(expression).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	object := info.Uses[identifier]
+	if object == nil || object.Pos() < body.Pos() || object.Pos() > body.End() {
+		return false
+	}
+	local := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch current := node.(type) {
+			case *ast.AssignStmt:
+				for index, target := range current.Lhs {
+					if name, ok := target.(*ast.Ident);
+						ok &&
+							info.Defs[name] == object &&
+							len(current.Rhs) == len(current.Lhs) {
+						local = createsMap(info, current.Rhs[index])
+					}
+				}
+			case *ast.ValueSpec:
+				for index, name := range current.Names {
+					if info.Defs[name] == object {
+						local = len(current.Values) == 0 ||
+							createsMap(info, current.Values[index])
+					}
+				}
+			}
+			return true
+		},
+	)
+	return local
+}
+
+// createsMap reports whether value is a make call or a composite literal.
+func createsMap(info *types.Info, value ast.Expr) bool {
+	switch current := ast.Unparen(value).(type) {
+	case *ast.CompositeLit:
+		return true
+	case *ast.CallExpr:
+		identifier, _ := ast.Unparen(current.Fun).(*ast.Ident)
+		builtin, _ := info.Uses[identifier].(*types.Builtin)
+		return builtin != nil && builtin.Name() == "make"
+	}
+	return false
 }
 
 // countedFromRight reports whether an index is len(x) minus a constant,
@@ -255,7 +353,7 @@ func (clientIPHeaderRule) Metadata() Metadata {
 	metadata := securityMetadata(
 		"client-ip-header",
 		"detects reads of request headers that carry a client address or host set by a proxy",
-		"X-Forwarded-For, Forwarded, X-Real-IP, True-Client-IP, CF-Connecting-IP, X-Client-IP, and X-Forwarded-Host are only as trustworthy as the proxy in front of the service: without one that overwrites them, the client sets them. This opt-in rule reports every read so that a codebase can keep them in one reviewed helper that knows the proxy setup. forwarded-for-trusted reports the provable misuse of X-Forwarded-For.",
+		"X-Forwarded-For, Forwarded, X-Real-IP, True-Client-IP, CF-Connecting-IP, X-Client-IP, and X-Forwarded-Host are only as trustworthy as the proxy in front of the service: without one that overwrites them, the client sets them. This opt-in rule reports every read so that a codebase can keep them in one reviewed helper that knows the proxy setup. forwarded-for-trusted reports X-Forwarded-For entries used to decide access or to key a limit.",
 		[]NodeKind{NodeCallExpr, NodeIndexExpr},
 		[]string{
 			"Reads through Get, Values, or an index on the Header of a *http.Request, with a constant key compared after canonicalization, are reported. A key read through a variable is not.",
@@ -445,9 +543,27 @@ func hostURLFormat(info *types.Info, requests map[types.Object]bool, call *ast.C
 	return host < len(call.Args) && requestHostExpression(info, requests, call.Args[host])
 }
 
-// emptyString reports whether expression is the constant "", so comparing
-// with it checks presence, not identity.
-func emptyString(info *types.Info, expression ast.Expr) bool {
-	value := info.Types[ast.Unparen(expression)].Value
-	return value != nil && value.Kind() == constant.String && constant.StringVal(value) == ""
+// addressOperand reports whether comparing an address with expression can
+// decide access: expression is not a constant, or is a constant that
+// parses as an IP address or a CIDR prefix. nil, a zero-value composite
+// literal, "" and constants such as "unknown" or "-" only test for a
+// missing or placeholder value.
+func addressOperand(info *types.Info, expression ast.Expr) bool {
+	expression = ast.Unparen(expression)
+	if info.Types[expression].IsNil() {
+		return false
+	}
+	if literal, ok := expression.(*ast.CompositeLit); ok {
+		return len(literal.Elts) != 0
+	}
+	value := info.Types[expression].Value
+	if value == nil {
+		return true
+	}
+	// A constant that is not a string does not unquote and parses as
+	// neither.
+	text, _ := strconv.Unquote(value.ExactString())
+	_, addressErr := netip.ParseAddr(text)
+	_, prefixErr := netip.ParsePrefix(text)
+	return addressErr == nil || prefixErr == nil
 }

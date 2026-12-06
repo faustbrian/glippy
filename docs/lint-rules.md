@@ -1965,8 +1965,8 @@ detects reads of request headers that carry a client address or host set by a pr
 X-Forwarded-For, Forwarded, X-Real-IP, True-Client-IP, CF-Connecting-IP, X-Client-IP, and
 X-Forwarded-Host are only as trustworthy as the proxy in front of the service: without one that
 overwrites them, the client sets them. This opt-in rule reports every read so that a codebase can
-keep them in one reviewed helper that knows the proxy setup. forwarded-for-trusted reports the
-provable misuse of X-Forwarded-For.
+keep them in one reviewed helper that knows the proxy setup. forwarded-for-trusted reports
+X-Forwarded-For entries used to decide access or to key a limit.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -6759,10 +6759,11 @@ entries are whatever the client sent. Comparing them with an allow list, checkin
 network, or using them as a rate-limit or lockout key lets any client choose its address: it can
 pass an IP allow list, spread its requests over invented addresses, or lock out someone else's. Take
 the address from the entry your own proxy appended, counted from the right, or from RemoteAddr
-behind a trusted proxy that overwrites the header.
+behind a trusted proxy that overwrites the header. The rule cannot tell every right-to-left walk
+over the header from a read of the leftmost entries, so it is opt-in.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `restriction`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `func-decl`
@@ -6785,13 +6786,23 @@ None.
 
 - The value is read from the Header of a *http.Request parameter with Get, Values, or an index for
   X-Forwarded-For or Forwarded, and followed as in path-traversal-flow, also through net and
-  net/netip parsing. An element taken counted from the right, as in parts[len(parts)-1], is the
-  proxy's and is not followed.
+  net/netip parsing. An element indexed as len(x) minus a constant, as in parts[len(parts)-1], is
+  the proxy's and is not followed.
+- Other right-to-left walks are followed as if they read the client's entries and are reported: an
+  index n-1 after n := len(x), len(x)-1-offset, slices.Backward, a loop counting an index down from
+  len(x)-1, and slicing at strings.LastIndex or LastIndexByte. This is why the rule is a restriction
+  rule; a reviewed trusted-proxy helper needs a suppression.
+- A header the code sets itself is still treated as client input: r.Header.Set("X-Forwarded-For",
+  trustedIP) followed by a Get and a comparison in the same function is reported, and a middleware
+  that overwrites the header cannot be linked to the handler that reads it.
 - A use is reported when the value, other than an error or another interface value such as the error
-  of a parse, is compared with == or != against anything but "" or used as a switch tag, checked
-  with a Contains method or slices.Contains in a condition, or used as a map index. Logging and
-  other uses are not reported. X-Real-IP and similar headers, which a configured proxy overwrites,
-  are left to the opt-in client-ip-header.
+  of a parse, is compared with == or != against a non-constant value or a constant that parses as an
+  IP address or CIDR prefix, or used as the tag of a switch with such a case; checked with a
+  Contains method or slices.Contains in a condition; or used as an index into a map that the
+  function does not create itself. Comparisons with nil, "", a zero value such as netip.Addr{}, or
+  placeholders such as "unknown" and "-" only test for a missing value and are not reported, nor are
+  logging and other uses. X-Real-IP and similar headers, which a configured proxy overwrites, are
+  left to client-ip-header.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
 

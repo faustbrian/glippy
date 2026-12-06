@@ -129,7 +129,6 @@ whole group. The `recommended` profile enables some of its rules.
 | [`exec-command-shell-string`](lint-rules.md#exec-command-shell-string) | `strict`, `pedantic` | none | detects exec.Command program names that contain a whole command line |
 | [`exit-after-defer`](lint-rules.md#exit-after-defer) | `strict`, `pedantic` | none | detects os.Exit and log.Fatal calls that skip earlier defers |
 | [`fixed-aead-nonce`](lint-rules.md#fixed-aead-nonce) | `strict`, `pedantic` | none | detects AEAD encryption that reuses a fixed nonce under one key |
-| [`forwarded-for-trusted`](lint-rules.md#forwarded-for-trusted) | `strict`, `pedantic` | none | detects client-supplied X-Forwarded-For entries used to decide access or to key a limit |
 | [`goroutine-test-termination`](lint-rules.md#goroutine-test-termination) | `strict`, `pedantic` | none | detects FailNow, Fatal, and Skip calls in goroutines started by any function |
 | [`http-canonical-header-key`](lint-rules.md#http-canonical-header-key) | `strict`, `pedantic` | none | detects noncanonical keys used in direct http.Header access |
 | [`http-error-without-return`](lint-rules.md#http-error-without-return) | `strict`, `pedantic` | none | detects handlers that keep using the response writer after http.Error |
@@ -383,6 +382,7 @@ rule by its ID in `[lint.rules]`.
 | [`exec-start-not-waited`](lint-rules.md#exec-start-not-waited) | none | none | detects os/exec commands started but not waited for |
 | [`exported-api-documentation`](lint-rules.md#exported-api-documentation) | none | none | requires documentation for exported API declarations |
 | [`fixed-aead-nonce-local`](lint-rules.md#fixed-aead-nonce-local) | none | none | detects a fixed nonce used with an AEAD built in the same function |
+| [`forwarded-for-trusted`](lint-rules.md#forwarded-for-trusted) | none | none | detects client-supplied X-Forwarded-For entries used to decide access or to key a limit |
 | [`goroutine-without-recover`](lint-rules.md#goroutine-without-recover) | none | none | detects goroutines started without a deferred recover |
 | [`grow-only-package-state`](lint-rules.md#grow-only-package-state) | none | none | detects package-level maps, slices and sync.Maps that are only ever added to |
 | [`host-header-url`](lint-rules.md#host-header-url) | none | none | detects absolute URLs built from the request's Host or X-Forwarded-Host header |

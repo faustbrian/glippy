@@ -25,16 +25,35 @@ Nothing looked at proxy headers or links built from `Host`.
 
 This record admits three rules.
 
-- `forwarded-for-trusted` (suspicious) follows the value of
+- `forwarded-for-trusted` (restriction) follows the value of
   `X-Forwarded-For` or `Forwarded`, read with `Get`, `Values` or an index
   on the `Header` of a `*http.Request` parameter, through the shared tracker
   with `path-traversal-flow`'s propagation, `net` and `net/netip` parsing,
   and string splitting. It reports the value where it is compared with `==`
-  or `!=` or used as a switch tag, checked with a `Contains` method or
-  `slices.Contains` in a condition, or used as a map index. An element taken
-  counted from the right, as in `parts[len(parts)-1]`, is the proxy's and is
-  not followed; neither are other request values, interface values such as
-  a parse error, logging, or a header read from an `http.Header` parameter.
+  or `!=` against a value that is not constant or a constant that parses
+  as an IP address or CIDR prefix, or used as the tag of a switch with
+  such a case; checked with a `Contains` method or `slices.Contains` in a
+  condition; or used as an index into a map the function does not create
+  itself. Comparisons with `nil`, `""`, a zero value such as
+  `netip.Addr{}` and placeholders such as `"unknown"` or `"-"` only test
+  for a missing value and are not reported. An element indexed as
+  `len(x)` minus a constant, as in `parts[len(parts)-1]`, is the proxy's
+  and is not followed; neither are other request values, interface values
+  such as a parse error, logging, or a header read from an `http.Header`
+  parameter or a request that is not a parameter.
+
+  The rule cannot tell other right-to-left walks from reads of the
+  client's entries: an index `n-1` after `n := len(x)`, `len(x)-1-offset`,
+  `slices.Backward`, a loop counting an index down from `len(x)-1`, and
+  slicing at `strings.LastIndex` or `LastIndexByte`. Telling them apart
+  soundly needs dataflow over indexes, so the rule was moved from
+  `suspicious` to `restriction` during review: a codebase opts in and
+  suppresses its reviewed trusted-proxy helper.
+
+  A header the code sets itself is still treated as client input: a
+  `r.Header.Set("X-Forwarded-For", trustedIP)` followed by a `Get` and a
+  comparison in the same function is reported, and a middleware that
+  overwrites the header cannot be linked to the handler that reads it.
 - `client-ip-header` (restriction) reports every read of the address and
   host headers above on a request's `Header`, with the key canonicalized.
   A codebase can keep them in one reviewed helper that knows its proxy and
@@ -50,11 +69,18 @@ This record admits three rules.
 
 `forwarded-for-trusted`: the rightmost entry in an allow list, logging,
 `X-Real-IP` and other request input in comparisons, an `http.Header`
-parameter, and test files. Positives: the first split entry in a map allow
-list, a lower-case `x-forwarded-for` compared with a constant, a
-`netip.ParseAddr` result checked with `Prefix.Contains`, `Forwarded` by
-index in `slices.Contains`, a `net.ParseIP` result as a counter key, and a
-switch tag. `client-ip-header`: other headers, a variable key, response
+parameter, a request held in a struct field, comparisons with `nil`, `""`
+and `netip.Addr{}`, `Forwarded` parsing that switches on the `for` and
+`proto` keys and skips `"unknown"`, `"-"` and obfuscated identifiers,
+counts compared with a number, maps the function creates with a literal,
+`make` or no value, and test files. Positives: the first split entry in a
+map allow list, a lower-case `x-forwarded-for` compared with an IP
+constant, a constant on the left, a `netip.ParseAddr` result checked with
+`Prefix.Contains`, `Forwarded` by index in `slices.Contains`, a
+`net.ParseIP` result as a counter key, a comparison with a variable, a
+switch with an IP or CIDR case, a map in a struct field or copied from a
+package variable, and, as accepted restriction hits, a loop counting down
+from `len(x)-1` and slicing at `strings.LastIndexByte`. `client-ip-header`: other headers, a variable key, response
 headers, and test files are near misses. `host-header-url`: redirects,
 another constant host, a token as the host, a non-URL format, `fmt.Sprint`,
 a response's request, and test files are near misses.
@@ -87,8 +113,7 @@ show for review, and each is correct, so the rule stays opt-in.
 
 ## Presets
 
-`forwarded-for-trusted` is `suspicious`. `client-ip-header` and
-`host-header-url` are `restriction`, enabled only by exact ID. All three
+All three rules are `restriction`, enabled only by exact ID. All three
 carry the safety and suspicious categories.
 
 ## Tier, Generated Files, Versions, And Suppressions
@@ -105,7 +130,5 @@ service.
 
 ## Compatibility
 
-`forwarded-for-trusted` is new in the `suspicious` preset and the other
-two are new opt-in rules. None changes the `default` or `recommended`
-profiles, so this is a minor change; `strict` and `pedantic` include
-`forwarded-for-trusted`.
+All three are new opt-in rules. None changes any profile, so this is a
+minor change.
