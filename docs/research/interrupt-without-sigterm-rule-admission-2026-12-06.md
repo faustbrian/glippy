@@ -63,10 +63,10 @@ The positives cover `NotifyContext` with `os.Interrupt` in a server package
 using `http.Server.ListenAndServe`, one using `http.Server.Serve`, and one
 passing `server.ListenAndServe` as a method value; `Notify` with
 `syscall.SIGINT` and SIGHUP in a package calling `http.ListenAndServe`; a
-package with no server; and a list with `os.Kill` and SIGQUIT. The
-`golang.org/x/sys/unix` constants and `grpc.Server.Serve` have no fixture,
-because the fixtures load no modules outside the standard library; they
-resolve through the same type and value checks.
+package with no server; a list with `os.Kill` and SIGQUIT; `unix.SIGINT`
+alone in a server package, with `unix.SIGINT` and `unix.SIGTERM` as the
+near miss; and a `grpc.Server`'s `Serve`, using stub `golang.org/x/sys`
+and `google.golang.org/grpc` modules loaded through `replace` directives.
 
 ## False-Positive Boundary
 

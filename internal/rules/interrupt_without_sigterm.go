@@ -197,13 +197,11 @@ func signalNumber(info *types.Info, argument ast.Expr) int64 {
 	if !ok || variable.Pkg() == nil || variable.Pkg().Path() != "os" {
 		return 0
 	}
-	switch variable.Name() {
-	case "Interrupt":
+	// os.Interrupt and os.Kill are the os package's only signal values.
+	if variable.Name() == "Interrupt" {
 		return 2
-	case "Kill":
-		return -1
 	}
-	return 0
+	return -1
 }
 
 // sigtermPackageState records what the package's production files do.

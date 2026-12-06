@@ -3,6 +3,10 @@ package rulecatalog_test
 import (
 	"fmt"
 	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -11,6 +15,7 @@ import (
 
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
+	"github.com/faustbrian/glippy/internal/source"
 )
 
 func sigtermFixture() map[string]string {
@@ -276,6 +281,87 @@ func main() {
 	<-interrupts
 }
 `,
+		"go.mod": "module example.com/annotated\n\ngo 1.25.0\n\nrequire (\n\tgolang.org/x/sys v0.0.0\n\tgoogle.golang.org/grpc v0.0.0\n)\n\nreplace golang.org/x/sys => ./stubs/sys\n\nreplace google.golang.org/grpc => ./stubs/grpc\n",
+		"stubs/sys/go.mod": "module golang.org/x/sys\n\ngo 1.25.0\n",
+		"stubs/sys/unix/unix.go": `package unix
+
+import "syscall"
+
+type Signal = syscall.Signal
+
+const (
+	SIGINT  = syscall.Signal(0x2)
+	SIGTERM = syscall.Signal(0xf)
+)
+`,
+		"stubs/grpc/go.mod": "module google.golang.org/grpc\n\ngo 1.25.0\n",
+		"stubs/grpc/grpc.go": `package grpc
+
+import "net"
+
+type Server struct{}
+
+func NewServer() *Server { return &Server{} }
+
+func (*Server) Serve(net.Listener) error { return nil }
+`,
+		"unixsig/main.go": `package main
+
+import (
+	"net/http"
+	"os"
+	"os/signal"
+
+	"golang.org/x/sys/unix"
+)
+
+func main() {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, unix.SIGINT) //@ server
+	go func() { _ = http.ListenAndServe(":8080", nil) }()
+	<-signals
+}
+`,
+		"unixterm/main.go": `package main
+
+import (
+	"net/http"
+	"os"
+	"os/signal"
+
+	"golang.org/x/sys/unix"
+)
+
+func main() {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, unix.SIGINT, unix.SIGTERM)
+	go func() { _ = http.ListenAndServe(":8080", nil) }()
+	<-signals
+}
+`,
+		"grpcserver/main.go": `package main
+
+import (
+	"context"
+	"net"
+	"os"
+	"os/signal"
+
+	"google.golang.org/grpc"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt) //@ server
+	defer stop()
+	listener, err := net.Listen("tcp", ":9090")
+	if err != nil {
+		return
+	}
+	server := grpc.NewServer()
+	go func() { _ = server.Serve(listener) }()
+	<-ctx.Done()
+}
+`,
 		"tested/main.go": `package main
 
 func main() {}
@@ -414,4 +500,99 @@ func runAnnotatedRuleMarked(
 	sort.Strings(got)
 	sort.Strings(want)
 	return got, want, messages
+}
+
+func TestSIGTERMRulesReportRangeFailuresAndSkipTestFiles(t *testing.T) {
+	t.Parallel()
+
+	input := "package main\n\nimport (\n\t\"context\"\n\t\"net/http\"\n\t\"os\"\n\t\"os/signal\"\n)\n\nfunc main() {\n\tctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)\n\tdefer stop()\n\tgo func() { _ = http.ListenAndServe(\":8080\", nil) }()\n\t<-ctx.Done()\n}\n"
+	fileSet := token.NewFileSet()
+	syntax, err := parser.ParseFile(fileSet, "main.go", input, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Types: map[ast.Expr]types.TypeAndValue{},
+		Defs: map[*ast.Ident]types.Object{},
+		Uses: map[*ast.Ident]types.Object{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
+	}
+	package_, err := (&types.Config{
+		Importer: importer.Default(),
+	}).Check("example.com/sample", fileSet, []*ast.File{syntax}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notify *ast.CallExpr
+	ast.Inspect(
+		syntax,
+		func(node ast.Node) bool {
+			if call, ok := node.(*ast.CallExpr); ok && notify == nil {
+				if selector, ok := call.Fun.(*ast.SelectorExpr);
+					ok && selector.Sel.Name == "NotifyContext" {
+					notify = call
+				}
+			}
+			return true
+		},
+	)
+	// A test file in the package that asks for SIGTERM doesn't stop the
+	// production call from being reported.
+	testSyntax, err := parser.ParseFile(
+		fileSet,
+		"main_test.go",
+		"package main\n\nimport (\n\t\"os\"\n\t\"os/signal\"\n\t\"syscall\"\n)\n\nfunc stop(c chan os.Signal) { signal.Notify(c, syscall.SIGTERM) }\n",
+		parser.ParseComments,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	production, err := source.Load("main.go", []byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	withTests := rules.NewTypesContext(
+		production,
+		syntax,
+		fileSet,
+		"example.com/sample",
+		package_,
+		info,
+		false,
+		rules.OptionSet{},
+		rules.NewPackageSyntax([]*ast.File{syntax, testSyntax}),
+	)
+	if findings, err := rules.NewServerIgnoresSIGTERMRule().(rules.TypesRule).RunTypes(
+		withTests,
+		notify,
+	);
+		err != nil || len(findings) != 1 {
+		t.Fatalf("RunTypes with a test file = %#v, %v", findings, err)
+	}
+	for name, wantErr := range map[string]bool{"foreign.go": true, "main_test.go": false} {
+		// A source path other than the parsed one maps no node, and a test
+		// file is skipped before anything is reported.
+		file, err := source.Load(name, []byte(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := rules.NewTypesContext(
+			file,
+			syntax,
+			fileSet,
+			"example.com/sample",
+			package_,
+			info,
+			false,
+			rules.OptionSet{},
+			nil,
+		)
+		findings, runErr := rules.NewServerIgnoresSIGTERMRule().(rules.TypesRule).RunTypes(
+			ctx,
+			notify,
+		)
+		if (runErr != nil) != wantErr || findings != nil {
+			t.Fatalf("%s RunTypes = %#v, %v", name, findings, runErr)
+		}
+	}
 }
