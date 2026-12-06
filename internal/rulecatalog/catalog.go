@@ -157,6 +157,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewWorldWritableChmodRule(),
 		rules.NewPermissiveFileModeRule(),
 		rules.NewPathTraversalRule(),
+		rules.NewPathTraversalFlowRule(),
 		rules.NewNonSliceSortRule(),
 		rules.NewNonStrictSortComparatorRule(),
 		rules.NewObsoleteTimerDrainRule(),

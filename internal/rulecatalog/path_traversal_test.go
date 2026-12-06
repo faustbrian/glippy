@@ -89,24 +89,6 @@ func symlinkUnguarded(header *tar.Header, path string) error {
 	return os.Symlink(header.Linkname, path)
 }
 
-func selfTrimmed(r *http.Request) {
-	trimmed := r.FormValue("t")
-	trimmed = strings.TrimSpace(trimmed)
-	_, _ = os.Open(trimmed)
-}
-
-func selfJoined(r *http.Request) {
-	joined := r.FormValue("j")
-	joined = filepath.Join(base, joined)
-	_, _ = os.Open(joined)
-}
-
-func selfPrefixTrimmed(r *http.Request) {
-	unprefixed := r.FormValue("p")
-	unprefixed = strings.TrimPrefix(unprefixed, "/")
-	_, _ = os.Open(unprefixed)
-}
-
 func cleanUnderBase(r *http.Request) {
 	_, _ = os.Open(filepath.Clean("/srv/files/" + r.FormValue("c")))
 }
@@ -131,12 +113,44 @@ func relOnly(r *http.Request) {
 	_, _ = os.Open(full)
 }
 
-func branchAssigned(r *http.Request) {
-	branch := "index.html"
-	if r.FormValue("b") != "" {
-		branch = r.FormValue("b")
+func backslashClean(r *http.Request) {
+	_, _ = os.ReadFile(filepath.Join("/srv/files", filepath.Clean(` +
+		"`\\`" +
+		`+r.URL.Query().Get("f"))))
+}
+
+func absoluteDots(r *http.Request) {
+	full, _ := filepath.Abs(filepath.Join("/srv/files", r.FormValue("f")))
+	if strings.HasPrefix(full, "..") {
+		return
 	}
-	_, _ = os.Open(filepath.Join(base, branch))
+	_, _ = os.ReadFile(full)
+}
+
+func relSlash(r *http.Request) {
+	full := filepath.Join(base, r.FormValue("s"))
+	rel, err := filepath.Rel(base, full)
+	if err != nil || strings.HasPrefix(rel, "/") {
+		return
+	}
+	_, _ = os.ReadFile(full)
+}
+
+func symlinkDots(header *tar.Header, path string) error {
+	if filepath.IsAbs(header.Linkname) {
+		return errors.New("absolute")
+	}
+	target := filepath.Clean(filepath.Join("/srv/extract", header.Linkname))
+	if strings.HasPrefix(target, ".."+string(filepath.Separator)) {
+		return errors.New("escapes")
+	}
+	return os.Symlink(header.Linkname, path)
+}
+
+func cleanedElsewhere(r *http.Request) {
+	cleaned := path.Clean("/" + r.FormValue("e"))
+	_, _ = os.ReadFile(filepath.Join(base, cleaned))
+	_, _ = os.ReadFile(cleaned)
 }
 `
 	result := runSecurityRule(t, "path-traversal", map[string]string{"sample.go": input})
@@ -156,14 +170,18 @@ func branchAssigned(r *http.Request) {
 		{"archive-path", "destination"},
 		{"archive-path", "header.Linkname"},
 		{"archive-path", "header.Linkname"},
-		{"request-path", "trimmed"},
-		{"request-path", "joined"},
-		{"request-path", "unprefixed"},
 		{"request-path", "filepath.Clean(\"/srv/files/\" + r.FormValue(\"c\"))"},
 		{"request-path", "path.Clean(\"/\" + r.FormValue(\"d\"))"},
 		{"request-path", "filepath.Join(base, dots)"},
 		{"request-path", "full"},
-		{"request-path", "filepath.Join(base, branch)"},
+		{
+			"request-path",
+			"filepath.Join(\"/srv/files\", filepath.Clean(`\\`+r.URL.Query().Get(\"f\")))",
+		},
+		{"request-path", "full"},
+		{"request-path", "full"},
+		{"archive-path", "header.Linkname"},
+		{"request-path", "cleaned"},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -394,6 +412,77 @@ func singleElement(r *http.Request) error {
 	return err
 }
 
+func relativeBase(header *tar.Header, dir string) error {
+	target := filepath.Join(dir, header.Name)
+	if strings.HasPrefix(target, "..") {
+		return errors.New("escapes")
+	}
+	_, err := os.Create(target)
+	return err
+}
+
+func convertedBase(header *tar.Header, raw []byte) error {
+	target := filepath.Join(string(raw), header.Name)
+	if strings.HasPrefix(target, "..") {
+		return errors.New("escapes")
+	}
+	_, err := os.Create(target)
+	return err
+}
+
+func cleanedLocal(r *http.Request) {
+	cleaned := path.Clean("/" + r.FormValue("f"))
+	_, _ = os.ReadFile(filepath.Join("/srv/files", cleaned))
+}
+
+func switchAllowlist(r *http.Request) {
+	name := r.URL.Query().Get("report")
+	switch name {
+	case "daily":
+		name = "daily.csv"
+	default:
+		name = "weekly.csv"
+	}
+	_, _ = os.ReadFile(filepath.Join("/srv/reports", name))
+}
+
+func ifAllowlist(r *http.Request) {
+	name := r.URL.Query().Get("report")
+	if name == "daily" {
+		name = "daily.csv"
+	} else {
+		name = "weekly.csv"
+	}
+	_, _ = os.ReadFile(filepath.Join("/srv/reports", name))
+}
+
+func reassignedTwice(r *http.Request) {
+	trimmed := r.FormValue("t")
+	trimmed = strings.TrimSpace(trimmed)
+	_, _ = os.Open(trimmed)
+}
+
+func brokenOut(r *http.Request) {
+	name := "index.html"
+	for _, c := range r.URL.Query()["f"] {
+		if c != "" {
+			name = c
+			break
+		}
+	}
+	_, _ = os.ReadFile(filepath.Join("/srv/files", name))
+}
+
+func closureAssigned(r *http.Request) {
+	name := "index.html"
+	load := func() error {
+		name = r.FormValue("f")
+		return nil
+	}
+	_ = load()
+	_, _ = os.ReadFile(filepath.Join("/srv/files", name))
+}
+
 func earlyReturn(w http.ResponseWriter, r *http.Request) {
 	name := "index.html"
 	if r.FormValue("raw") != "" {
@@ -429,6 +518,271 @@ func TestServe(t *testing.T) {}
 	}
 }
 
+func TestPathTraversalFlowReportsReassignedPaths(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+const base = "/srv/files"
+
+func selfTrimmed(r *http.Request) {
+	trimmed := r.FormValue("t")
+	trimmed = strings.TrimSpace(trimmed)
+	_, _ = os.Open(trimmed)
+}
+
+func selfJoined(r *http.Request) {
+	joined := r.FormValue("j")
+	joined = filepath.Join(base, joined)
+	_, _ = os.Open(joined)
+}
+
+func selfPrefixTrimmed(r *http.Request) {
+	unprefixed := r.FormValue("p")
+	unprefixed = strings.TrimPrefix(unprefixed, "/")
+	_, _ = os.Open(unprefixed)
+}
+
+func branchAssigned(r *http.Request) {
+	branch := "index.html"
+	if r.FormValue("b") != "" {
+		branch = r.FormValue("b")
+	}
+	_, _ = os.Open(filepath.Join(base, branch))
+}
+
+func brokenOut(r *http.Request) {
+	name := "index.html"
+	for _, c := range r.URL.Query()["f"] {
+		if c != "" {
+			name = c
+			break
+		}
+	}
+	_, _ = os.ReadFile(filepath.Join(base, name))
+}
+
+func closureAssigned(r *http.Request) {
+	name := "index.html"
+	load := func() error {
+		name = r.FormValue("f")
+		return nil
+	}
+	_ = load()
+	_, _ = os.ReadFile(filepath.Join(base, name))
+}
+
+func received(r *http.Request, done chan struct{}) {
+	name := "index.html"
+	if r.FormValue("q") != "" {
+		name = r.FormValue("q")
+		<-done
+	}
+	_, _ = os.Open(filepath.Join(base, name))
+}
+
+func jumped(r *http.Request) {
+	name := "index.html"
+	if r.FormValue("g") != "" {
+		name = r.FormValue("g")
+		goto open
+	}
+open:
+	_, _ = os.Open(filepath.Join(base, name))
+}
+
+func switchBreak(r *http.Request, mode int) {
+	name := "index.html"
+	switch mode {
+	case 1:
+		if r.FormValue("s") != "" {
+			name = r.FormValue("s")
+			break
+		}
+	}
+	_, _ = os.Open(filepath.Join(base, name))
+}
+
+func caseReturned(w http.ResponseWriter, r *http.Request) {
+	name := "index.html"
+	switch r.Method {
+	case http.MethodPost:
+		name = r.FormValue("f")
+		_, _ = w.Write([]byte(name))
+		return
+	}
+	_, _ = os.ReadFile(filepath.Join(base, name))
+}
+
+func switchAllowlist(r *http.Request) {
+	name := r.URL.Query().Get("report")
+	switch name {
+	case "daily":
+		name = "daily.csv"
+	default:
+		name = "weekly.csv"
+	}
+	_, _ = os.ReadFile(filepath.Join(base, name))
+}
+
+func backslashTrimmed(r *http.Request) {
+	name := r.FormValue("f")
+	name = strings.TrimSpace(name)
+	_, _ = os.ReadFile(filepath.Join(base, filepath.Clean(` +
+		"`\\`" +
+		`+name)))
+}
+
+func absoluteDots(r *http.Request) {
+	full := filepath.Join(base, r.FormValue("f"))
+	full, _ = filepath.Abs(full)
+	if strings.HasPrefix(full, "..") {
+		return
+	}
+	_, _ = os.ReadFile(full)
+}
+`
+	result := runSecurityRule(t, "path-traversal-flow", map[string]string{"sample.go": input})
+	want := []string{
+		"trimmed",
+		"joined",
+		"unprefixed",
+		"filepath.Join(base, branch)",
+		"filepath.Join(base, name)",
+		"filepath.Join(base, name)",
+		"filepath.Join(base, name)",
+		"filepath.Join(base, name)",
+		"filepath.Join(base, name)",
+		"filepath.Join(base, name)",
+		"filepath.Join(base, name)",
+		"filepath.Join(base, filepath.Clean(`\\`+name))",
+		"full",
+	}
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != len(want) {
+		for _, diagnostic := range diagnostics {
+			t.Logf("%q", input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+		t.Fatalf(
+			"path-traversal-flow diagnostics = %d, want %d",
+			len(diagnostics),
+			len(want),
+		)
+	}
+	for index, diagnostic := range diagnostics {
+		got := input[diagnostic.Range.Start:diagnostic.Range.End]
+		if diagnostic.MessageKey != "request-path" || got != want[index] {
+			t.Fatalf(
+				"path-traversal-flow diagnostic %d = %s %q",
+				index,
+				diagnostic.MessageKey,
+				got,
+			)
+		}
+	}
+}
+
+func TestPathTraversalFlowIgnoresBlockedAndSinglePaths(t *testing.T) {
+	t.Parallel()
+
+	result := runSecurityRule(
+		t,
+		"path-traversal-flow",
+		map[string]string{
+			"sample.go": `package sample
+
+import (
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+)
+
+const base = "/srv/files"
+
+func direct(r *http.Request) {
+	_, _ = os.Open(r.FormValue("x"))
+}
+
+func earlyReturn(w http.ResponseWriter, r *http.Request) {
+	name := "index.html"
+	if r.FormValue("raw") != "" {
+		name = r.FormValue("raw")
+		_, _ = w.Write([]byte(name))
+		return
+	}
+	_, _ = os.Open(filepath.Join(base, name))
+}
+
+func panicked(r *http.Request) {
+	name := "index.html"
+	if r.FormValue("p") != "" {
+		name = r.FormValue("p")
+		panic(name)
+	}
+	_, _ = os.Open(filepath.Join(base, name))
+}
+
+func continued(r *http.Request, names []string) {
+	for _, n := range names {
+		name := n
+		if r.FormValue("c") != "" {
+			name = r.FormValue("c")
+			continue
+		}
+		_, _ = os.Open(filepath.Join(base, name))
+	}
+}
+
+func labeled(r *http.Request, names []string) {
+outer:
+	for _, n := range names {
+		name := n
+		for range 2 {
+			if r.FormValue("l") != "" {
+				name = r.FormValue("l")
+				break outer
+			}
+		}
+		_, _ = os.Open(filepath.Join(base, name))
+	}
+}
+
+func reassignedBase(r *http.Request) {
+	name := r.FormValue("name")
+	name = filepath.Base(name)
+	_, _ = os.Open(filepath.Join(base, name))
+}
+
+func servedIndex(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Path
+	if strings.HasSuffix(name, "/") {
+		name = path.Join("/srv/www", name, "index.html")
+	}
+	http.ServeFile(w, r, name)
+}
+`,
+		},
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf(
+				"path-traversal-flow near misses in %s = %#v",
+				file.Path,
+				file.Diagnostics,
+			)
+		}
+	}
+}
+
 func TestPathTraversalMetadata(t *testing.T) {
 	t.Parallel()
 
@@ -443,11 +797,21 @@ func TestPathTraversalMetadata(t *testing.T) {
 		len(metadata.KnownLimitations) != 7 {
 		t.Fatalf("path-traversal metadata = %#v, found = %v", metadata, found)
 	}
-	typed, ok := rules.NewPathTraversalRule().(rules.TypesRule)
-	if !ok {
-		t.Fatal("path-traversal is not a types rule")
+	flow, found := registry.Metadata("path-traversal-flow")
+	if !found ||
+		!reflect.DeepEqual(flow.Presets, []rules.Preset{rules.PresetRestriction}) ||
+		!reflect.DeepEqual(flow.NodeInterests, []rules.NodeKind{rules.NodeFuncDecl}) ||
+		len(flow.KnownLimitations) != 8 {
+		t.Fatalf("path-traversal-flow metadata = %#v, found = %v", flow, found)
 	}
-	if _, err := typed.RunTypes(nil, nil); err == nil {
-		t.Fatal("path-traversal accepted a missing context")
+	for _, rule := range
+		[]rules.Rule{rules.NewPathTraversalRule(), rules.NewPathTraversalFlowRule()} {
+		typed, ok := rule.(rules.TypesRule)
+		if !ok {
+			t.Fatalf("%s is not a types rule", rule.Metadata().ID)
+		}
+		if _, err := typed.RunTypes(nil, nil); err == nil {
+			t.Fatalf("%s accepted a missing context", rule.Metadata().ID)
+		}
 	}
 }
