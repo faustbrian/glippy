@@ -31,15 +31,19 @@ the exposure is the default-reachable one.
   either package in any file, `http.ListenAndServe`, `ListenAndServeTLS`,
   `Serve`, and `ServeTLS` with a nil handler or `http.DefaultServeMux`, and
   an `http.Server` literal whose `Handler` is nil or `http.DefaultServeMux`,
-  or omitted and not set later through the local that holds the literal,
+  or omitted and not set later through the variable or field chain that
+  holds the literal,
   when the address is not loopback. An address is loopback when its host is
   a constant `localhost` or loopback IP: a constant address, a
-  concatenation such as `"localhost:"+port`, `fmt.Sprintf` with a constant
-  format such as `"127.0.0.1:%d"`, `net.JoinHostPort` with a constant host,
+  concatenation whose leading constant operands spell the host and a colon,
+  such as `"localhost:"+port` or `debugHost+":"+port`, `fmt.Sprintf` with a constant
+  format such as `"127.0.0.1:%d"`, `net.JoinHostPort` with a constant host or a local assigned one once,
   or a local assigned exactly once from one of these. `:6060` listens on
   every interface and is reported, and so is a host read at run time.
   `Serve` and `ServeTLS` count as loopback only for a listener assigned
-  exactly once from `net.Listen` with such an address.
+  exactly once from `net.Listen` with such an address. A server literal
+  whose only serving calls are `Serve` or `ServeTLS` on such a listener is
+  not reported, since its `Addr` is never used.
 
 ## Near Misses
 

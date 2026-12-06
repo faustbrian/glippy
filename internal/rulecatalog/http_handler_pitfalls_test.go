@@ -274,6 +274,14 @@ func outerBodyReset(client *http.Client, body io.Reader, payload []byte) {
 	}
 }
 
+func rewoundFile(client *http.Client, file *os.File) {
+	for range 3 {
+		_, _ = file.Seek(0, io.SeekStart)
+		request, _ := http.NewRequest(http.MethodPost, "https://example.com", file)
+		_, _ = client.Do(request)
+	}
+}
+
 func reassignedToCopy(client *http.Client, other *http.Request, payload []byte) {
 	request, _ := http.NewRequest(http.MethodPost, "https://example.com", bytes.NewReader(payload))
 	for range 3 {
@@ -315,6 +323,7 @@ func baseReset(ctx context.Context, client *http.Client, payload []byte) {
 		"client.Do(attempt)",
 		"client.Do(request)",
 		"client.Do(request.WithContext(ctx))",
+		"client.Do(request)",
 		"client.Do(request)",
 		"client.Do(request)",
 		"client.Do(request)",
@@ -431,6 +440,24 @@ func derivedInLoop(ctx context.Context, client *http.Client, payload []byte) {
 		base.Body, _ = base.GetBody()
 		request := base.WithContext(ctx)
 		_, _ = client.Do(request)
+	}
+}
+
+func rewound(client *http.Client, payload []byte) {
+	reader := bytes.NewReader(payload)
+	for range 3 {
+		_, _ = reader.Seek(0, io.SeekStart)
+		request, _ := http.NewRequest(http.MethodPost, "https://example.com", reader)
+		_, _ = client.Do(request)
+	}
+}
+
+func rewoundShared(client *http.Client, payload []byte) {
+	reader := bytes.NewReader(payload)
+	request, _ := http.NewRequest(http.MethodPost, "https://example.com", reader)
+	for range 3 {
+		_, _ = client.Do(request)
+		_, _ = reader.Seek(0, io.SeekStart)
 	}
 }
 
@@ -551,6 +578,10 @@ func serve(address string, listener net.Listener, port int) {
 	override(&shared)
 	go http.ListenAndServe(shared, nil)
 	go (&http.Server{Addr: ":8083"}).ListenAndServe()
+	exposed := &http.Server{}
+	go exposed.Serve(open)
+	mixed := &http.Server{}
+	go mixed.ListenAndServe()
 }
 
 var settings struct{ Addr string }
@@ -588,6 +619,8 @@ func override(address *string) { *address = ":6060" }
 		"http.ListenAndServe(packageAddress, nil)",
 		"http.ListenAndServe(shared, nil)",
 		"http.Server{Addr: \":8083\"}",
+		"http.Server{}",
+		"http.Server{}",
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -650,7 +683,21 @@ func profile(port int, router http.Handler) {
 	server.Handler = router
 	var declared = &http.Server{Addr: ":8081"}
 	declared.Handler = router
+	go http.ListenAndServe(debugHost+":"+strconv.Itoa(port), nil)
+	go http.ListenAndServe("localhost"+":"+strconv.Itoa(port), nil)
+	host := "127.0.0.1"
+	go http.ListenAndServe(net.JoinHostPort(host, strconv.Itoa(port)), nil)
+	local := &http.Server{ReadHeaderTimeout: time.Second}
+	go local.Serve(listener)
+	go (&http.Server{}).Serve(listener)
+	var s app
+	s.server = &http.Server{Addr: ":8084"}
+	s.server.Handler = router
 }
+
+const debugHost = "localhost"
+
+type app struct{ server *http.Server }
 `,
 			"server.go": `package sample
 

@@ -210,6 +210,11 @@ creates a symlink from `header.Linkname` after checking it with
 `IsAbs` check the `Linkname` counts as checked. A run with the
 reviewed rule, per-assignment taint and the stricter checks, reports
 nothing; no handler in the scanned code opens a request-supplied path.
+After the split, a run of both rules over the same 258 modules and over
+Glippy itself reports nothing for either rule, so both are preventive. A
+`..` prefix test on a `Clean` or `Join` result that is absolute by
+construction no longer counts, but Glippy's release extraction joins onto
+a relative name, so its check still counts.
 
 ## Presets
 
