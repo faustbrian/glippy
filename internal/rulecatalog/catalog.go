@@ -120,6 +120,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewPanickingSyncOnceRule(),
 		rules.NewLeakedGuardedStateRule(),
 		rules.NewLockOrderInversionRule(),
+		rules.NewNarrowingIntegerConversionRule(),
+		rules.NewManualHalfRoundingRule(),
 		rules.NewServerIgnoresSIGTERMRule(),
 		rules.NewInterruptWithoutSIGTERMRule(),
 		rules.NewDurationUnitSuffixRule(),

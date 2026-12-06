@@ -663,6 +663,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6601 | `decompression-without-limit` | restriction | admitted, see [record](research/decompression-without-limit-rule-admission-2026-12-05.md) |
 | DEVELOP-6601 | `decompressed-request-body-without-limit` | suspicious | admitted, see [record](research/decompression-without-limit-rule-admission-2026-12-05.md) |
 | DEVELOP-6604 | wall-clock reads in domain code | policy | rejected, covered by an `api/forbidden-call` recipe, see [record](research/wall-clock-in-domain-rule-admission-2026-12-05.md) |
+| DEVELOP-6608 | `narrowing-integer-conversion` | restriction | admitted, see [record](research/narrowing-integer-conversion-rule-admission-2026-12-06.md) |
+| DEVELOP-6608 | `manual-half-rounding` | restriction | admitted, see [record](research/manual-half-rounding-rule-admission-2026-12-06.md) |
 | DEVELOP-6610 | environment reads outside configuration | policy | rejected, covered by an `api/forbidden-call` recipe, see [record](research/env-read-outside-config-rule-admission-2026-12-06.md) |
 | DEVELOP-6610 | undrained shutdown | none | rejected, see [record](research/undrained-shutdown-rule-admission-2026-12-06.md) |
 | DEVELOP-6610 | `server-ignores-sigterm` | suspicious | admitted, see [record](research/interrupt-without-sigterm-rule-admission-2026-12-06.md) |
