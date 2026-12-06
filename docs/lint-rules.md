@@ -9802,9 +9802,9 @@ that builds a buffer in map order which the function then passes to sha256.Sum25
 ed25519.Sign, produces a different digest or signature on every run for the same map: a checksum or
 signature never matches, a content address changes, and a cache keyed by it misses. Collect and sort
 the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. Hashing each
-entry on its own, with Reset or Sum inside the loop or a hash per entry, does not depend on the
-order and is not reported. map-order-output reports builders, buffers and encoders written in map
-order.
+entry on its own, with a Reset of the hash in the loop or a hash per entry, does not depend on the
+order and is not reported; reading Sum without Reset digests everything written so far, so it is.
+map-order-output reports builders, buffers and encoders written in map order.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -9832,15 +9832,19 @@ None.
   or WriteString method, or fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write to it. The
   hash must be a variable declared outside the range statement, or a field of one; an element of a
   slice or map of hashes, such as hashes[key], is a hash per entry and is not reported.
-- A loop that calls Reset, Sum, Sum32 or Sum64 on the same hash anywhere in its body hashes each
-  entry on its own and is not reported, even when the per-entry digests are then combined in a way
-  that depends on order.
+- A loop that calls Reset on the same hash anywhere in its body hashes each entry on its own and is
+  not reported, even when the per-entry digests are then combined in a way that depends on order.
+  Sum, Sum32 and Sum64 without Reset read a digest of every entry written so far, so a loop that
+  only reads them is reported.
 - A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a
-  []byte variable extended with append in it, declared outside the loop. It is reported when a call
-  after the loop in the same function passes an expression that mentions it to a Sum function of
-  crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to
-  ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other
-  functions, fields, channels or later copies are not followed.
+  []byte variable extended with append in it, declared outside the loop and not reset in it: a Reset
+  of the buffer, or any other assignment to the []byte, in the loop builds each entry on its own.
+  Sinks are identified by their full path, such as s.log, not only their root variable. It is
+  reported when a call after the loop in the same function, before any Reset of the buffer or
+  assignment to it, passes an expression that mentions it to a Sum function of crypto/md5,
+  crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign,
+  rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other functions,
+  fields, channels or later copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.
@@ -9911,8 +9915,8 @@ None.
   encoding/json, encoding/gob and encoding/xml encoders, and Write on encoding/csv writers. Other
   io.Writer values, such as files and HTTP responses, are not checked, and hashes are left to
   map-order-hash.
-- The sink must be declared outside the range statement; a builder created for each entry does not
-  carry the order out of the loop.
+- The sink must be declared outside the range statement, and is not reported when the loop calls its
+  Reset method: a builder created or reset for each entry does not carry the order out of the loop.
 - Output whose consumer ignores order, such as a set compared after parsing, is still reported.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not

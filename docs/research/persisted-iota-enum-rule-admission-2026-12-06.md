@@ -63,7 +63,7 @@ Each has a fixture: constants with explicit values, string enums, a type
 with a single constant, a type with `MarshalText` under a json tag (but
 reported under a db tag, where only `Value` matters), a type with `Value`
 under a db tag, a type with `MarshalBinary` under a msgpack tag (but
-reported under a json tag), `json:"-"`, untagged fields, tags with no
+reported under a json tag), a type with `MarshalText` under a msgpack tag, `json:"-"`, untagged fields, tags with no
 encoding key, an enum from another module, and test files.
 
 Map keys are a known false negative, not a near miss: `encoding/json`

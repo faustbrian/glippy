@@ -149,6 +149,9 @@ type Order struct {
 	Packed Kind ` +
 	"`msgpack:\"packed\"`" +
 	`
+	PackedName Named ` +
+	"`msgpack:\"packed_name\"`" +
+	`
 	Binary Binaried ` +
 	"`msgpack:\"binary\"`" +
 	`

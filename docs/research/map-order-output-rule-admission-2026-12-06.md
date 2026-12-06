@@ -32,10 +32,14 @@ Both rules visit `range` statements over a map, directly or through
 `maps.All`, `maps.Keys` or `maps.Values`, and report the range expression.
 Writes count only in the loop body outside function literals, and only to
 a sink whose root variable is declared outside the range statement or is
-another package's variable.
+another package's variable. A sink is identified by its full path, its root
+variable and the fields selected from it, so `s.log` and `s.payload` are
+different sinks, and a sink that the loop resets for each entry is skipped:
+a `Reset` of a builder, buffer or hash, or any assignment to a `[]byte` other
+than an append to itself.
 
-`map-order-output` reports a write to a `*strings.Builder` or
-`*bytes.Buffer`, through its own methods or `fmt.Fprint`, `Fprintf`,
+`map-order-output` reports a write, not reset per entry, to a
+`*strings.Builder` or `*bytes.Buffer`, through its own methods or `fmt.Fprint`, `Fprintf`,
 `Fprintln`, `io.WriteString` or `binary.Write`; `Encode`, `EncodeElement`
 or `EncodeToken` on an `encoding/json`, `encoding/gob` or `encoding/xml`
 encoder; or `Write` on an `encoding/csv` writer.
@@ -45,30 +49,40 @@ encoder; or `Write` on an `encoding/csv` writer.
 - a hash fed across entries: `Write` or `WriteString` on a value whose
   method set has `Sum`, `Reset` and `BlockSize`, or one of the functions
   above writing to it, unless the hash is an element of a slice, array or
-  map (a hash per entry) or the loop calls `Reset`, `Sum`, `Sum32` or
-  `Sum64` on it (each entry hashed on its own, as in sharding or per-entry
-  digests);
+  map (a hash per entry) or the loop calls `Reset` on it (each entry hashed
+  on its own, as in sharding or per-entry digests). `Sum`, `Sum32` and
+  `Sum64` without `Reset` read a digest of every entry written so far, so a
+  loop that folds them, such as `acc ^= h.Sum64()`, is reported;
 - a buffer built in map order that the function then digests or signs: a
   builder or buffer written in the loop, or a `[]byte` variable extended
-  with `append`, when a call after the loop in the same function passes an
-  expression that mentions it to a `Sum` function of `crypto/md5`,
+  with `append`, when a call after the loop in the same function, before
+  any `Reset` of the sink or assignment to it, passes an expression that
+  mentions the sink by its full path to a `Sum` function of `crypto/md5`,
   `crypto/sha1`, `crypto/sha256`, `crypto/sha512` or `crypto/sha3`, to
   `Write` on a hash, or to `ed25519.Sign`, `rsa.SignPKCS1v15`,
   `rsa.SignPSS`, `ecdsa.Sign` or `ecdsa.SignASN1`.
 
-One finding is reported per loop. Each rule uses its own ID as its message
-key.
+One finding is reported per loop, and the buffer finding names the sink as
+written, such as `s.log`. Each rule uses its own ID as its message key.
 
 ## Near Misses
 
-Each has a fixture: ranging over sorted keys or a slice, a builder
-declared inside the loop, a write in a goroutine's function literal, other
-`io.Writer` values such as a parameter, an interface literal and
-`os.Stdout`, a builder returned by a call, `fmt.Println`, and calls without
-a sink. For `map-order-hash`: a hash reset and summed per entry, a hash
-summed per entry and folded with XOR, a map of hashes indexed per entry, a
-hash created per entry, a buffer digested before the loop, a buffer never
-digested, a digest of something else, and a slice rebuilt inside the loop.
+Each has a fixture: ranging over sorted keys or a slice, including the
+rule's own sorted-keys example feeding `ed25519.Sign`, a builder declared
+inside the loop, a builder reset for each entry and stored per key, a write
+in a goroutine's function literal, other `io.Writer` values such as a
+parameter, an interface literal and `os.Stdout`, a builder returned by a
+call, `fmt.Println`, and calls without a sink. For `map-order-hash`: a hash
+reset for each entry, a map of hashes indexed per entry, a hash created per
+entry, a buffer reset and signed per entry, a `[]byte` truncated per entry,
+a buffer digested before the loop, a buffer never digested, a digest of
+something else, a buffer reset and rebuilt in sorted order before it is
+signed, a `[]byte` replaced before it is digested, a `[]byte` reassigned
+from a call in the loop, and a method that builds `s.log` in map order but
+signs `s.payload`. Positives include `io.WriteString` and `binary.Write`
+into builders, buffers and hashes, ranges over `maps.All`, `maps.Keys` and
+`maps.Values`, `acc ^= h.Sum64()` and appending `h.Sum(nil)` without
+`Reset`, and `s.log` built in map order and signed.
 
 ## False-Positive Boundary
 
@@ -78,9 +92,9 @@ For `map-order-output`, text meant for people, such as an error message or
 a log line, may not care about order; that is why it is opt-in. For
 `map-order-hash`, a hash written across entries depends on their order,
 but per-entry hashing does not, and the rule skips the per-entry shapes it
-can see: a `Reset` or `Sum` on the hash in the loop, or one hash per entry.
-Per-entry digests combined afterwards in an order-dependent way, such as
-by appending them to a slice, are a missed case. The buffer flow is
+can see: a `Reset` of the hash in the loop, or one hash per entry. Per-entry
+digests of reset hashes combined afterwards in an order-dependent way, such
+as by appending them to a slice, are a missed case. The buffer flow is
 followed only within one function.
 
 ## Frequency And Classification
