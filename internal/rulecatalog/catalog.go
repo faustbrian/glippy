@@ -118,6 +118,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewPanickingSyncOnceRule(),
 		rules.NewLeakedGuardedStateRule(),
 		rules.NewLockOrderInversionRule(),
+		rules.NewServerIgnoresSIGTERMRule(),
+		rules.NewInterruptWithoutSIGTERMRule(),
 		rules.NewDurationUnitSuffixRule(),
 		rules.NewHTTPStatusLiteralRule(),
 		rules.NewInvisibleCharacterLiteralRule(),
