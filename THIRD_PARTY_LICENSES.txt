@@ -7,7 +7,8 @@ This distribution includes software from the following projects:
 * golang.org/x/mod v0.43.0
 * golang.org/x/sync v0.25.0
 * golang.org/x/sys v0.50.0
-* golang.org/x/tools v0.53.0
+* golang.org/x/tools v0.53.0, including internal/typeparams's type-set
+  normalization, ported into internal/typeset
 * honnef.co/go/tools v0.8.2 (Staticcheck), for the deprecated-identifier-use
   rule ported from SA1019: its logic, messages, standard-library deprecation
   table, and test fixture
