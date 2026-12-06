@@ -68,7 +68,9 @@ at any depth, 268 modules including Glippy, reported one site:
 `request.ReadyAt.Format("15:01:05")` in
 `mono/apps/ship/internal/ship/provider/bring/pickup.go`, the Bring pickup
 ready time. It is a real defect, already filed as DEVELOP-6641: Bring
-receives the month as the minutes of the ready time.
+receives the month as the minutes of the ready time. The run was repeated
+after the rule moved from a pattern match to the layout tokenization and
+the `.`, `h` and adjacent forms, and found the same single site.
 
 ## Preset
 
