@@ -866,6 +866,10 @@ const (
 	ParameterEffectTransactionComplete
 	ParameterEffectCancelInvoke
 	ParameterEffectTransfer
+	// ParameterEffectRelease returns an acquired pgxpool connection to its
+	// pool, or takes it over with Hijack. It is separate from Close so that
+	// the generic closer rules do not treat any Release method as closing.
+	ParameterEffectRelease
 )
 
 // ParameterEffectSummary describes every normally returning path through one

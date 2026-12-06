@@ -208,6 +208,8 @@ partially-typed-const-group	default=warn	presets=suspicious	tier=types	fixes=sug
 path-traversal	default=warn	presets=suspicious	tier=types	fixes=none
 path-traversal-flow	default=warn	presets=restriction	tier=types	fixes=none
 permissive-file-mode	default=warn	presets=restriction	tier=types	fixes=none
+pgx-conn-not-released	default=warn	presets=correctness	tier=control-flow	fixes=none
+pgx-rows-not-closed	default=warn	presets=correctness	tier=control-flow	fixes=none
 pointer-to-reference-type	default=warn	presets=pedantic	tier=types	fixes=none
 pointless-integer-rounding	default=warn	presets=suspicious	tier=types	fixes=none
 pooled-value-escape	default=warn	presets=suspicious	tier=types	fixes=none
