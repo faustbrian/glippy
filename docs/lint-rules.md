@@ -12477,6 +12477,8 @@ None.
 - OFFSET inside a subquery or common table expression is not reported.
 - The rule does not know whether the table is small or the paging is for an internal tool; enable it
   where keyset paging is the policy.
+- It reports the cost of skipping rows, not their order; unordered-paging reports an OFFSET without
+  ORDER BY, so a query can get both findings.
 - Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
   skipped.
 

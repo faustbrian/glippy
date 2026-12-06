@@ -48,6 +48,10 @@ phase-two convention for correct but context-dependent advice it is admitted
 to the opt-in `restriction` preset, which a project enables where keyset
 paging is its policy, rather than rejected.
 
+The rule reports the cost of skipping rows, not their order. An OFFSET
+without ORDER BY, which returns rows in no defined order, is a different
+defect that `unordered-paging` reports, so one query can get both findings.
+
 ## Preset
 
 `restriction`, enabled individually; it is not part of any curated profile.
