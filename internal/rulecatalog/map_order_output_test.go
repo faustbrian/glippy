@@ -189,6 +189,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -239,7 +240,13 @@ func fed(m map[string]string, h hash.Hash, key ed25519.PrivateKey, private *ecds
 	_ = sign
 }
 
-func perEntry(m map[string]string, n uint64, hashes map[string]hash.Hash, key ed25519.PrivateKey) map[string]uint64 {
+func perEntry(
+	m map[string]string,
+	counts map[string]int64,
+	n uint64,
+	hashes map[string]hash.Hash,
+	key ed25519.PrivateKey,
+) map[string]uint64 {
 	sums := make(map[string]uint64)
 	h := fnv.New64a()
 	for k, v := range m {
@@ -310,7 +317,6 @@ func perEntry(m map[string]string, n uint64, hashes map[string]hash.Hash, key ed
 		line = append(line, k...)
 		_ = sha256.Sum256(line)
 	}
-	_ = sha256.Sum256(line)
 	var rebuilt bytes.Buffer
 	for k := range m {
 		rebuilt.WriteString(k)
@@ -332,6 +338,18 @@ func perEntry(m map[string]string, n uint64, hashes map[string]hash.Hash, key ed
 		multi, _ = trim(multi)
 	}
 	_ = sha256.Sum256(multi)
+	var canonical []byte
+	for k, v := range counts {
+		canonical = strconv.AppendQuote(canonical, k)
+		canonical = strconv.AppendInt(canonical, v, 10)
+	}
+	_ = sha256.Sum256(canonical)
+	var trailed []byte
+	for k := range m {
+		trailed = append(trailed, k...)
+	}
+	trailed = append(trailed, '\n')
+	_ = ed25519.Sign(key, trailed)
 	var sorted bytes.Buffer
 	for _, name := range slices.Sorted(maps.Keys(m)) {
 		sorted.WriteString(name + "=" + m[name])
@@ -389,6 +407,9 @@ func TestMapOrderHashReportsEntriesThatReachDigestsInMapOrder(t *testing.T) {
 		{"m", built("inner", "ed25519.Sign")},
 		{"m", fed},
 		{"m", fed},
+		{"m", built("multi", "sha256.Sum256")},
+		{"counts", built("canonical", "sha256.Sum256")},
+		{"m", built("trailed", "ed25519.Sign")},
 		{"m", built("s.log", "ed25519.Sign")},
 	}
 	diagnostics := result.Files[0].Diagnostics

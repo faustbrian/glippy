@@ -83,7 +83,7 @@ func mapOrderHashMetadata() Metadata {
 			[]string{
 				"A hash is a value with Sum, Reset and BlockSize methods, such as a hash.Hash. A write is its Write or WriteString method, or fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write to it. The hash must be a variable declared outside the range statement, or a field of one; an element of a slice or map of hashes, such as hashes[key], is a hash per entry and is not reported.",
 				"A loop that calls Reset on the same hash anywhere in its body hashes each entry on its own and is not reported, even when the per-entry digests are then combined in a way that depends on order. Sum, Sum32 and Sum64 without Reset read a digest of every entry written so far, so a loop that only reads them is reported.",
-				"A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a []byte variable extended with append in it, declared outside the loop and not reset in it: a Reset of the buffer, or any other assignment to the []byte, in the loop builds each entry on its own. Sinks are identified by their full path, such as s.log, not only their root variable. It is reported when a call after the loop in the same function, before any Reset of the buffer or assignment to it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other functions, fields, channels or later copies are not followed.",
+				"A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x = strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a Reset of the buffer, or an assignment of x[:0] or of a value that does not mention the []byte, such as nil, a fresh literal or make, builds each entry on its own. A digest after the loop of a buffer reset per entry sees only the last entry, which depends on the order, and is a missed case. Sinks are identified by their full path, such as s.log, not only their root variable. It is reported when a call after the loop in the same function, before any Reset of the buffer or assignment to it of a value not built from it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other functions, fields, channels or later copies are not followed.",
 			},
 			mapOrderCommonLimitations...,
 		),
@@ -341,31 +341,48 @@ func outsideWrite(
 	}, true
 }
 
-// appendedByteSlice returns the write of x = append(x, ...) to a []byte
-// variable declared outside the range statement.
+// appendedByteSlice returns the write of an assignment that extends a
+// []byte variable declared outside the range statement from its own value,
+// such as x = append(x, ...), x = strconv.AppendInt(x, ...) or
+// x, err = encode(x).
 func appendedByteSlice(
 	info *types.Info,
 	statement *ast.RangeStmt,
 	assign *ast.AssignStmt,
 ) (orderWrite, bool) {
-	if len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
-		return orderWrite{}, false
+	for index, target := range assign.Lhs {
+		if !types.Identical(info.TypeOf(target), types.NewSlice(types.Typ[types.Byte])) {
+			continue
+		}
+		sink, ok := sinkPathOf(info, target)
+		if !ok || !rebuildsFrom(info, assign, index, sink) {
+			continue
+		}
+		return outsideWrite(info, statement, nil, target, byteSliceSink)
 	}
-	call, ok := ast.Unparen(assign.Rhs[0]).(*ast.CallExpr)
-	target, isIdentifier := ast.Unparen(assign.Lhs[0]).(*ast.Ident)
-	if !ok || !isIdentifier || len(call.Args) == 0 {
-		return orderWrite{}, false
+	return orderWrite{}, false
+}
+
+// wireAssignedValue returns the expression an assignment gives its target at
+// the index: the matching value, or the one multi-value call.
+func wireAssignedValue(assign *ast.AssignStmt, index int) ast.Expr {
+	if len(assign.Rhs) == len(assign.Lhs) {
+		return assign.Rhs[index]
 	}
-	builtin, isBuiltin := referencedObject(info, call.Fun).(*types.Builtin)
-	first, isFirst := ast.Unparen(call.Args[0]).(*ast.Ident)
-	if !isBuiltin ||
-		builtin.Name() != "append" ||
-		!isFirst ||
-		info.Uses[first] != info.ObjectOf(target) ||
-		!types.Identical(info.TypeOf(target), types.NewSlice(types.Typ[types.Byte])) {
-		return orderWrite{}, false
+	return assign.Rhs[0]
+}
+
+// rebuildsFrom reports whether the assignment's value for the target at the
+// index is built from the sink's own contents: it mentions the sink and is
+// not a truncation such as x[:0].
+func rebuildsFrom(info *types.Info, assign *ast.AssignStmt, index int, sink sinkPath) bool {
+	value := ast.Unparen(wireAssignedValue(assign, index))
+	if slice, ok := value.(*ast.SliceExpr); ok && slice.Low == nil {
+		if high, isLiteral := slice.High.(*ast.BasicLit); isLiteral && high.Value == "0" {
+			return false
+		}
 	}
-	return outsideWrite(info, statement, call, target, byteSliceSink)
+	return mentions(info, value, sink)
 }
 
 // sinkPathOf returns the path of a sink expression: its root variable, or
@@ -427,8 +444,9 @@ func identOf(expression ast.Expr) *ast.Ident {
 }
 
 // resetPerEntry reports whether the loop body starts the sink over for each
-// entry: it calls Reset on the sink, or, for a []byte, assigns it anything
-// other than an append to itself. Sum without Reset digests everything
+// entry: it calls Reset on the sink, or, for a []byte, assigns it a value
+// that is not built from its own contents, such as nil, x[:0] or a fresh
+// literal. Sum without Reset digests everything
 // written so far, so it does not count.
 func resetPerEntry(info *types.Info, body *ast.BlockStmt, sink sinkPath) bool {
 	found := false
@@ -448,7 +466,7 @@ func resetPerEntry(info *types.Info, body *ast.BlockStmt, sink sinkPath) bool {
 					path, ok := sinkPathOf(info, target)
 					if ok &&
 						path.same(sink) &&
-						!appendsToItself(info, child, index) {
+						!rebuildsFrom(info, child, index, sink) {
 						found = true
 					}
 				}
@@ -467,22 +485,6 @@ func resetsSink(info *types.Info, call *ast.CallExpr, sink sinkPath) bool {
 	}
 	path, ok := sinkPathOf(info, selector.X)
 	return ok && path.same(sink)
-}
-
-// appendsToItself reports whether the assignment's value at the index is
-// append of the target to itself.
-func appendsToItself(info *types.Info, assign *ast.AssignStmt, index int) bool {
-	if len(assign.Rhs) != len(assign.Lhs) {
-		return false
-	}
-	call, ok := ast.Unparen(assign.Rhs[index]).(*ast.CallExpr)
-	if !ok || len(call.Args) == 0 {
-		return false
-	}
-	builtin, isBuiltin := referencedObject(info, call.Fun).(*types.Builtin)
-	target, targetOK := sinkPathOf(info, assign.Lhs[index])
-	first, firstOK := sinkPathOf(info, call.Args[0])
-	return isBuiltin && builtin.Name() == "append" && targetOK && firstOK && target.same(first)
 }
 
 // digestFunctions lists the package functions that digest or sign their
@@ -518,9 +520,13 @@ func laterDigest(ctx *TypesContext, statement *ast.RangeStmt, sink sinkPath) str
 			}
 			switch child := child.(type) {
 			case *ast.AssignStmt:
-				for _, target := range child.Lhs {
-					if path, ok := sinkPathOf(info, target);
-						ok && path.same(sink) {
+				// x = append(x, trailer) keeps the order already written;
+				// any other assignment starts the sink over.
+				for index, target := range child.Lhs {
+					path, ok := sinkPathOf(info, target)
+					if ok &&
+						path.same(sink) &&
+						!rebuildsFrom(info, child, index, sink) {
 						stopped = true
 					}
 				}

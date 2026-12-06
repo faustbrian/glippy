@@ -9837,14 +9837,17 @@ None.
   Sum, Sum32 and Sum64 without Reset read a digest of every entry written so far, so a loop that
   only reads them is reported.
 - A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a
-  []byte variable extended with append in it, declared outside the loop and not reset in it: a Reset
-  of the buffer, or any other assignment to the []byte, in the loop builds each entry on its own.
+  []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x =
+  strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a
+  Reset of the buffer, or an assignment of x[:0] or of a value that does not mention the []byte,
+  such as nil, a fresh literal or make, builds each entry on its own. A digest after the loop of a
+  buffer reset per entry sees only the last entry, which depends on the order, and is a missed case.
   Sinks are identified by their full path, such as s.log, not only their root variable. It is
   reported when a call after the loop in the same function, before any Reset of the buffer or
-  assignment to it, passes an expression that mentions it to a Sum function of crypto/md5,
-  crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign,
-  rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other functions,
-  fields, channels or later copies are not followed.
+  assignment to it of a value not built from it, passes an expression that mentions it to a Sum
+  function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a
+  hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows
+  through other functions, fields, channels or later copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.
