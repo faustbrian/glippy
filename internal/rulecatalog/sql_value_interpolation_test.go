@@ -736,3 +736,57 @@ func deferred(ctx context.Context, conn *pgx.Conn, p person) {
 		[]string{"p.Name", "p.City"},
 	)
 }
+
+func TestSQLValueInterpolationReportsLiteralParameterLists(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func parameterList(ctx context.Context, conn *pgx.Conn, names []string) {
+	exec := func(ph []string) {
+		ph = append(ph, "$1")
+		_, _ = conn.Exec(ctx, "SELECT id FROM t WHERE a IN ("+strings.Join(ph, ",")+")")
+	}
+	exec(names)
+}
+
+func resultList(ctx context.Context, conn *pgx.Conn) {
+	build := func() (ph []string) {
+		ph = append(ph, "$1")
+		_, _ = conn.Exec(ctx, "SELECT id FROM t WHERE b IN ("+strings.Join(ph, ",")+")")
+		return
+	}
+	_ = build()
+}
+
+func outerParameterList(ctx context.Context, conn *pgx.Conn, run func(func())) {
+	exec := func(ph []string) {
+		ph = append(ph, "$1")
+		run(func() {
+			_, _ = conn.Exec(ctx, "SELECT id FROM t WHERE c IN ("+strings.Join(ph, ",")+")")
+		})
+	}
+	exec(nil)
+}
+`
+	result := runSQLValueInterpolation(t, map[string]string{"sample.go": input})
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-value-interpolation",
+		"sql-value-interpolation",
+		[]string{
+			"strings.Join(ph, \",\")",
+			"strings.Join(ph, \",\")",
+			"strings.Join(ph, \",\")",
+		},
+	)
+}

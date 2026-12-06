@@ -120,12 +120,17 @@ type sqlFragmentBuilder struct {
 }
 
 // declaringBody returns the function body, the query's own or an
-// enclosing one, innermost first, that declares variable, or nil.
+// enclosing one, innermost first, that declares variable, or nil. A
+// parameter or named result of a function literal is declared in the
+// literal's signature, not in a body, so it has none.
 func (b sqlFragmentBuilder) declaringBody(variable *types.Var) *ast.BlockStmt {
 	if containsPosition(b.body, variable.Pos()) {
 		return b.body
 	}
 	for _, outer := range b.enclosing {
+		if containsPosition(outer.literal.Type, variable.Pos()) {
+			return nil
+		}
 		if containsPosition(outer.body, variable.Pos()) {
 			return outer.body
 		}
