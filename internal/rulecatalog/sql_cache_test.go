@@ -2,10 +2,13 @@ package rulecatalog_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/cache"
@@ -38,7 +41,8 @@ func runCachedSQLRule(t *testing.T, ruleID string, files map[string]string) anal
 		t.Fatal(err)
 	}
 	var result analysis.PackageResult
-	for range 2 {
+	for run := range 2 {
+		statistics := analysis.NewStatistics()
 		result, err = analysis.RunPackages(
 			context.Background(),
 			registry,
@@ -46,6 +50,7 @@ func runCachedSQLRule(t *testing.T, ruleID string, files map[string]string) anal
 				Presets: []rules.Preset{},
 				Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
 				SourceGoVersion: "go1.25",
+				Statistics: statistics,
 				Cache: &analysis.PackageCacheOptions{
 					Store: store,
 					ToolVersion: "v0.1.0",
@@ -66,6 +71,13 @@ func runCachedSQLRule(t *testing.T, ruleID string, files map[string]string) anal
 		)
 		if err != nil {
 			t.Fatal(err)
+		}
+		snapshot := statistics.Snapshot()
+		if run == 1 &&
+			(snapshot.Cache.Hits == 0 ||
+				snapshot.Cache.Hits != snapshot.Cache.Lookups ||
+				snapshot.Cache.Invalidations != 0) {
+			t.Fatalf("cached run cache = %#v", snapshot.Cache)
 		}
 	}
 	return result
@@ -107,5 +119,36 @@ func columnThenValue(ctx context.Context, conn *pgx.Conn, r request) {
 		"sql-value-interpolation",
 		"sql-value-interpolation",
 		[]string{"r.Name", "r.Key"},
+	)
+}
+
+func TestSQLValueInterpolationStaysLinearOverManyQueries(t *testing.T) {
+	t.Parallel()
+
+	var body strings.Builder
+	want := make([]string, 0, 30)
+	for index := range 30 {
+		fmt.Fprintf(
+			&body,
+			"\tq%[1]d := \"SELECT id FROM t WHERE n = '\" + v[%[1]d] + \"'\"\n\t_, _ = conn.Exec(ctx, q%[1]d)\n",
+			index,
+		)
+		want = append(want, fmt.Sprintf("v[%d]", index))
+	}
+	input := "package sample\n\nimport (\n\t\"context\"\n\n\t\"github.com/jackc/pgx/v5\"\n)\n\nfunc many(ctx context.Context, conn *pgx.Conn, v []string) {\n" +
+		body.String() +
+		"}\n"
+	started := time.Now()
+	result := runSQLValueInterpolation(t, map[string]string{"sample.go": input})
+	if elapsed := time.Since(started); elapsed > 30 * time.Second {
+		t.Fatalf("sql-value-interpolation took %s for 30 query pairs", elapsed)
+	}
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"sql-value-interpolation",
+		"sql-value-interpolation",
+		want,
 	)
 }
