@@ -197,6 +197,7 @@ the documented compatibility policy.
 - [nan-comparison](#nan-comparison)
 - [needless-blank-identifier](#needless-blank-identifier)
 - [net-ip-bytes-equal](#net-ip-bytes-equal)
+- [network-call-in-transaction](#network-call-in-transaction)
 - [nil-context](#nil-context)
 - [nil-error-wrap](#nil-error-wrap)
 - [nil-function-comparison](#nil-function-comparison)
@@ -11420,6 +11421,95 @@ same := bytes.Equal(first, second)
 
 ```go
 same := first.Equal(second)
+```
+
+## network-call-in-transaction
+
+detects network and RPC calls made while a database transaction is open
+
+A transaction holds its pooled connection and every row lock it has taken until Commit or Rollback.
+An HTTP, gRPC or raw network call made while it is open holds them for the remote side's whole
+latency, so under load the pool runs dry and other work waits on the locked rows. If the call
+succeeds and the transaction then rolls back, the remote side has acted on state that never existed.
+The rule follows pgx v5 transactions first, then database/sql and sqlx transactions: one begun in
+the function and checked with a returning err != nil guard, or one the function receives as a
+parameter, which its caller holds open. It reports a call to net/http, gRPC or net dialing on any
+path where that transaction may still be open.
+
+- Default severity: `warn`
+- Presets: `performance`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`, `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Transactions are pgx.Tx, *sql.Tx and *sqlx.Tx values; a *pgxpool.Tx is not tracked, since
+  pgxpool.Pool.Begin returns pgx.Tx. One is tracked when it comes from a call whose name starts with
+  Begin and that returns the transaction and an error, followed directly by a returning err != nil
+  guard, or when it is a named parameter of the function or function literal; pgx.BeginFunc
+  callbacks are covered through their transaction parameter.
+- Network calls are net/http Get, Head, Post and PostForm; http.Client Do, Get, Head, Post and
+  PostForm, matched on the method's declared receiver so an embedded *http.Client counts; any method
+  named Do or RoundTrip with the signature func(*http.Request) (*http.Response, error), which covers
+  doer interfaces, http.RoundTripper and concrete transports; gRPC ClientConn Invoke and NewStream;
+  generated gRPC client methods recognized by a trailing ...grpc.CallOption parameter; and net.Dial,
+  net.DialTimeout and net.Dialer Dial and DialContext. Calls inside project helpers are not
+  followed, so a helper that makes an HTTP request is not reported at its call site.
+- SDK, Redis and message broker clients are not sinks: their calls have no common shape to recognize
+  them by, and broker publishing belongs in the transactional outbox, which messaging/outbox-only
+  covers.
+- A deferred Rollback or Commit does not close the transaction, because it runs only when the
+  function returns. A Commit or Rollback, or a helper whose effect summary guarantees completion,
+  closes it on that path; reassigning the transaction variable or taking its address stops tracking
+  it.
+- Calls inside deferred calls, goroutines and nested function literals are not reported at the outer
+  transaction; a function literal with its own transaction parameter is checked on its own.
+- There is no configuration to exempt adapters such as an outbox relay; suppress a reviewed call
+  with a reason.
+- Test files are checked, because a test that holds a transaction across a network call holds the
+  same locks and connection. Generated files and packages with type errors are excluded.
+
+### Example: Call the remote service after the transaction ends
+
+**Incorrect**
+
+```go
+tx, err := pool.Begin(ctx)
+if err != nil { return err }
+defer tx.Rollback(ctx)
+if _, err := tx.Exec(ctx, insertOrder, id); err != nil { return err }
+resp, err := client.Do(request)
+if err != nil { return err }
+defer resp.Body.Close()
+return tx.Commit(ctx)
+```
+
+**Correct**
+
+```go
+tx, err := pool.Begin(ctx)
+if err != nil { return err }
+defer tx.Rollback(ctx)
+if _, err := tx.Exec(ctx, insertOrder, id); err != nil { return err }
+if err := tx.Commit(ctx); err != nil { return err }
+resp, err := client.Do(request)
+if err != nil { return err }
+return resp.Body.Close()
 ```
 
 ## nil-context
