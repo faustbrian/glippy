@@ -75,7 +75,7 @@ func (idempotencyKeyPerAttemptRule) Metadata() Metadata {
 			retryLoopShapeLimitation,
 			"A range over an integer, such as for range 3, is not checked by this rule.",
 			"A header is an http.Header Set or Add call, an assignment to one of its keys, or an http.Header literal entry, with a constant name containing both idempotency and key in any case. Only headers set on every iteration count: directly in the loop body or in plain blocks, not under an if, switch, select or inner loop, and not in function literals. Keys passed to client libraries as arguments are not checked.",
-			"A value is generated when it calls a UUID, ULID or nanoid constructor such as uuid.New, uuid.NewString, ulid.Make or gonanoid.New, any package-level function of crypto/rand, math/rand or math/rand/v2, time.Now, or a function or method whose name starts with New or Generate and contains uuid, ulid, nanoid or random, directly or through a local declared in the loop body and assigned unconditionally there. Methods of an existing identifier, such as uuid.UUID.String, and calls inside function literals, such as a get-or-create callback, do not generate.",
+			"A value is generated when it is a UUID, ULID or nanoid constructor call such as uuid.New, uuid.NewString, ulid.Make or gonanoid.New, any package-level function of crypto/rand, math/rand or math/rand/v2, time.Now, or a function or method whose name starts with New or Generate and contains uuid, ulid, nanoid or random, passed on through transparent wrappers only: a method on its result such as .String(), a conversion, a concatenation, a composite literal, a formatting or encoding call from fmt, strconv, strings, encoding/hex or encoding/base64, or a local declared in the loop body and assigned unconditionally there. A generated value passed to any other call, such as cmp.Or(existing, uuid.NewString()) or keys.LoadOrStore(id, uuid.NewString()), or created in a function literal, is not counted, because it may not be used.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -142,7 +142,7 @@ func retriedRequestMethod(info *types.Info, body *ast.BlockStmt, call *ast.CallE
 			(function.Name() == "Post" || function.Name() == "PostForm") {
 		return http.MethodPost
 	}
-	assignments := localAssignments(info, body)
+	assignments := retryAssignments(info, body)
 	for _, argument := range call.Args {
 		identifier, _ := ast.Unparen(argument).(*ast.Ident)
 		if identifier == nil {
@@ -213,7 +213,7 @@ func freshIdempotencyHeader(info *types.Info, body *ast.BlockStmt) ast.Node {
 	declared := make(map[types.Object][]ast.Expr)
 	for _, statement := range statements {
 		for object, values := range
-			localAssignments(info, &ast.BlockStmt{List: []ast.Stmt{statement}}) {
+			retryAssignments(info, &ast.BlockStmt{List: []ast.Stmt{statement}}) {
 			if object.Pos() >= body.Pos() && object.Pos() < body.End() {
 				declared[object] = append(declared[object], values...)
 			}

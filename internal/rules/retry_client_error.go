@@ -23,7 +23,7 @@ func (retryOnClientErrorRule) Metadata() Metadata {
 	return Metadata{
 		ID: retryOnClientErrorID,
 		Summary: "detects retry loops that retry 4xx responses",
-		Documentation: "A 4xx response other than 408, 425 or 429 says the request itself is wrong: a validation error, a missing resource or a conflict. Sending it again fails the same way, wastes the attempts and the server's capacity, and delays the real error. The rule follows a retry loop after an attempt that returned no error and a 400, 404, 409 or 422 status, and reports the retried call when that response reaches the next attempt, such as when the loop succeeds only on status < 400 and retries everything else, or continues on status >= 400.",
+		Documentation: "A 4xx response other than 408, 425 or 429 says the request itself is wrong: a validation error, a missing resource or a conflict. Sending it again fails the same way, wastes the attempts and the server's capacity, and delays the real error. The rule follows a retry loop after an attempt that returned no error and a 400, 404 or 422 status, and reports the retried call when that response reaches the next attempt, such as when the loop succeeds only on status < 400 and retries everything else, or continues on status >= 400.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -33,8 +33,8 @@ func (retryOnClientErrorRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			retryLoopShapeLimitation,
 			"A range over an integer, such as for range 3, is not checked by this rule.",
-			"A status is the StatusCode field of an http.Response, an integer result of the retried call whose name contains status or code, or a local declared in the loop body and assigned once from one of them.",
-			"The loop body is followed from the attempt with the error nil and the status fixed. Conditions on the status, the error and constants are evaluated; other conditions are followed both ways, except one that passes the response, the status or the error to a call, such as a classification helper, which stops the rule from reporting. Inner loops, type switches, goto, labeled branches other than a continue of the retry loop, and reassigning the response, status or error also stop it.",
+			"A status is the StatusCode field of the attempt's http.Response, or of a local declared in the loop body from it, an integer result of the retried call whose name contains status, or a local declared in the loop body and assigned once from one of them. A response read before the attempt, such as when the attempt is a Decode, is not followed.",
+			"The loop body is followed from the attempt with the error nil, the response non-nil and the status fixed. Conditions on the status, the error, the response and constants are evaluated. A condition the rule cannot evaluate that reads the response, the status, the error or a local derived from them, such as a classification helper, a lookup table or retry := shouldRetry(response), stops the rule from reporting; other conditions, such as an attempt counter, are followed both ways. Inner loops, type switches, goto, labeled branches other than a continue of the retry loop, and assigning the response, status or error again also stop it.",
 			"Errors classified as permanent by a helper, rather than by status, are not checked; DEVELOP-6367 plans that classification.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
@@ -89,7 +89,7 @@ func retriedClientError(info *types.Info, retry retryLoop) int64 {
 		info: info,
 		retry: retry,
 		tracked: map[types.Object]bool{retry.failed: true},
-		assignments: localAssignments(info, retry.loop.Body),
+		assignments: retryAssignments(info, retry.loop.Body),
 	}
 	attempt := statements[start]
 	if condition, isIf := attempt.(*ast.IfStmt); isIf && condition.Init != nil {

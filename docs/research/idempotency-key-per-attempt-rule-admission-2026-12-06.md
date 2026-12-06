@@ -33,7 +33,10 @@ A value is generated when it calls a UUID, ULID or nanoid constructor
 `Generate`, `Must` or `MustGenerate`), any package-level function of
 `crypto/rand`, `math/rand` or `math/rand/v2`, `time.Now`, or a function or
 method whose name starts with New or Generate and contains uuid, ulid,
-nanoid or random. It may do so directly or through a local declared in the
+nanoid or random. It must reach the header through transparent wrappers
+only: a method on its result such as `.String()`, a conversion, `+`, a
+composite literal, a formatting or encoding call from `fmt`, `strconv`,
+`strings`, `encoding/hex` or `encoding/base64`, or a local declared in the
 loop body and assigned unconditionally there.
 
 ## Decisions
@@ -51,6 +54,10 @@ loop body and assigned unconditionally there.
   generate a key.
 - Calls inside function literals, such as a get-or-create callback that
   runs only for a missing key, do not generate a key.
+- A generated value passed to any other call does not count, because the
+  call may not use it: `cmp.Or(request.Header.Get("Idempotency-Key"),
+  uuid.NewString())` and `keys.LoadOrStore(id, uuid.NewString())` are eager
+  get-or-create forms that keep the first key.
 - Keys passed to client libraries as arguments are not checked; the rule
   cannot tell which parameter is a key.
 - A header set inside a function literal is not attributed to the loop.
@@ -71,10 +78,12 @@ Positives: `Set("Idempotency-Key", generator.NewUUID())`; `Add` with an
 `X-Idempotency-Key` name and a local from `rand.Text()`; an index assignment
 in a plain block with a local from `time.Now().UnixNano()`; an
 `http.Header` literal entry from `uuid.NewString()` after a label; and
-`ulid.Make().String()` from a `/v2` module path.
+`ulid.Make().String()` from a `/v2` module path; and
+`fmt.Sprintf("op-%s", hex.EncodeToString([]byte(uuid.NewString())))`.
 
 Near misses: `key.String()` of a UUID created before the loop and
-`uuid.MustParse("x").String()`; a set under `if attempt == 0`; a lazy key
+`uuid.MustParse("x").String()`; `cmp.Or` and `sync.Map.LoadOrStore`
+get-or-create keys; a set under `if attempt == 0`; a lazy key
 created under `if key == ""`; a `GetOrCreate` callback; `GetUUID`, a header
 named only `Idempotency`, a generated `X-Request-Id`, a non-constant header
 name, and `New` from packages named `valid` and `v`; a header set in a

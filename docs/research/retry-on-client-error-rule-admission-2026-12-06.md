@@ -19,22 +19,29 @@ delay of a retry loop, not at what it retries. Nothing reports a retried
 
 The rule `retry-on-client-error` uses the retry loop that `unbounded-retry`
 defines. It follows the loop body from the attempt as if the attempt
-returned a nil error and a status of 400, 404, 409 or 422, in that order,
+returned a nil error and a status of 400, 404 or 422, in that order,
 and reports the retried call with the first status that reaches the next
 attempt, through a `continue` of the loop or the end of the body, while
 the loop condition can still hold.
 
-A status is the `StatusCode` field of an `http.Response`, an integer result
-of the retried call whose name contains status or code, or a local declared
-in the loop body and assigned once from one of them.
+A status is the `StatusCode` field of the attempt's `http.Response`, or of
+a local declared in the loop body from it, an integer result of the
+retried call whose name contains status, or a local declared in the loop
+body and assigned once from one of them. A response read before the
+attempt, for example when the matched attempt is a later `Decode`, is not
+followed, and an integer named only `code`, such as an exit code, is not a
+status.
 
-- Conditions are evaluated over the status, the error, `nil` and constants,
-  with `&&`, `||`, `!`, comparisons and integer `+`, `-` and `/`.
-- A condition the rule cannot evaluate, such as an attempt counter, is
+- Conditions are evaluated over the status, the error, the response, `nil`
+  and constants, with `&&`, `||`, `!`, comparisons and integer `+`, `-` and
+  `/`. The response is not `nil`, since the error is.
+- A condition the rule cannot evaluate that reads the response, the status,
+  the error or a local derived from them, such as a classification helper,
+  a lookup table or `retry := shouldRetry(response)`, stops the rule from
+  reporting the loop.
+- A condition independent of the attempt, such as an attempt counter, is
   followed both ways; if either way retries, the loop retries that status.
-- A condition that passes the response, the status or the error to a call,
-  such as a classification helper, stops the rule from reporting the loop.
-  So do inner loops, type switches, `goto`, labeled branches other than a
+- So do inner loops, type switches, `goto`, labeled branches other than a
   `continue` of the retry loop, assigning the response, the status or the
   error again, and more than 256 statements of branching.
 - `switch` statements with or without a tag and `select` statements are
@@ -43,8 +50,9 @@ in the loop body and assigned once from one of them.
 ## Decisions
 
 - Only the sample statuses are tried. 408, 425 and 429 are transient by
-  definition, and a 401 may be retried after refreshing credentials, so they
-  are not samples.
+  definition, a 401 may be retried after refreshing credentials, and a 409
+  may be retried after refreshing a version for optimistic concurrency, so
+  they are not samples.
 - A loop that succeeds only on `status < 400` and retries everything else is
   reported, as is one that continues on `status >= 400`.
 - A loop bounded by an attempt counter is still reported: it retries a
@@ -72,14 +80,18 @@ from a helper result with a counter exit; a tag `switch` whose `default`
 continues and whose 429 and 503 case continues a labeled loop; a local
 `code` from `StatusCode` tested with division, negation and addition; an
 unbounded loop with a `select` on `ctx.Done()`; a named `statusCode` result;
-and a loop that returns on 400 and 404 and so retries 409.
+and a loop that returns on 400 and 404 and so retries 422.
 
 Near misses: success below 500 except 429; the UPS shape that returns on
 any status but 429; a classification helper; a tagless `switch` that
 continues only on 5xx and 429; a tag `switch` whose `default` breaks out of
 it; a case computed by a helper; a loop without a status; the response, the
 status in an `if` init, and the status by `++` written again; an inner loop;
-a `goto`; a loop condition `status < 400`; a `panic` on 4xx inside a labeled
+a `goto`; a loop condition `status < 400`; a nil-response `continue`
+followed by a return below 500 except 429; a lookup table of retryable
+statuses; `retry := shouldRetry(response)`; a 4xx check on a response read
+before a later `Decode` attempt; an integer named `exitCode`; a remainder of
+the status; a `panic` on 4xx inside a labeled
 block; a `break` on 4xx; cases on parameters followed by the sample statuses;
 an `else if` that returns through a `default` case; a `switch` init that
 writes the status; ten sequential counter branches; and a retried 4xx in a

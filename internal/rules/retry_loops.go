@@ -1025,7 +1025,7 @@ func retryBackoffKind(info *types.Info, body *ast.BlockStmt, retry retryLoop) re
 	if len(waits) == 0 && !ticks {
 		return retryBackoffNone
 	}
-	assignments := localAssignments(info, body)
+	assignments := retryAssignments(info, body)
 	jittered := callsRandomness(info, body)
 	result := retryBackoffConstant
 	for _, wait := range waits {
@@ -1204,10 +1204,10 @@ func timeDuration(type_ types.Type) bool {
 	return timeTypeName(type_) == "Duration"
 }
 
-// localAssignments returns every value assigned to each local in the
+// retryAssignments returns every value assigned to each local in the
 // body; an operator assignment such as delay *= 2 is stored as the
 // equivalent binary expression.
-func localAssignments(info *types.Info, body *ast.BlockStmt) map[types.Object][]ast.Expr {
+func retryAssignments(info *types.Info, body *ast.BlockStmt) map[types.Object][]ast.Expr {
 	result := make(map[types.Object][]ast.Expr)
 	ast.Inspect(
 		body,

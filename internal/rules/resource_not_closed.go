@@ -39,7 +39,7 @@ func (resourceNotClosedRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only direct resource == nil and resource != nil conditions discharge the nil branch; compound nilness, aliases, and indirect comparisons remain conservative.",
 			"Acquisitions recognize one call returning into an assignment or a one-spec initialized local var declaration; declarations containing multiple specifications and parallel multi-expression declarations remain conservative.",
-			"Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized and are excluded from this generic closer rule.",
+			"Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized, and pgx.BatchResults belongs to pgx-batch-not-closed; both are excluded from this generic closer rule.",
 			"An exact selected-module Close() error method whose complete body only returns a field reached directly from its receiver is treated as a no-op closer. Returning nil or another expression, mutation, calls, additional statements, unavailable source, and package-variant disagreement retain the resource obligation.",
 			"A direct function-literal constructor argument, or the final stable direct same-block assignment to a local argument, that captures the assigned resource conservatively transfers ownership because callback retention and execution are unknown; intervening mutation, call exposure, address escape, and conditional or nested assignments do not prove transfer.",
 			"A statically resolved helper in a selected local-source module that provably borrows the resource leaves the obligation open; guaranteed closure or transfer must cover every normally returning helper path.",
@@ -196,6 +196,11 @@ func localCloserCandidates(
 							returnsAlias,
 						) ||
 						!conventionalCloser(resultType) ||
+						namedReceiver(
+							resultType,
+							pgxPackagePath,
+							"BatchResults",
+						) ||
 						noOpCloser != nil && noOpCloser(resultType) {
 						continue
 					}

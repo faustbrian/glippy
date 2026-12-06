@@ -113,7 +113,13 @@ why the rule is opt-in.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over the 10 application modules in the monorepo and all 253
-golib modules found 9 reports, none of them a defect:
+golib modules found 11 reports, none of them a defect:
+
+- `go-external-sort/store.go:793` and `:829`: `for range temporaryAttempts`
+  loops that create a temporary directory or file under a fresh random name
+  and try again at once when the name already exists. Each attempt uses a
+  new name, so this is a collision retry, not a repeated request; waiting
+  would add nothing.
 
 - `go-feature-flags/durable.go:228`: a compare-and-swap retried at once on a
   storage conflict, bounded by `MaxStorageRetries`. Optimistic concurrency;
