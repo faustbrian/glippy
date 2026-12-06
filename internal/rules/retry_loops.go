@@ -28,8 +28,10 @@ type retryLoop struct {
 	failed types.Object
 	failure []ast.Node
 	// success is the condition of an if statement that leaves the loop
-	// when the error is nil, or nil when the loop continues on failure.
+	// when the error is nil; again is the condition of an if statement that
+	// continues the loop when it is not nil. One of them is nil.
 	success ast.Expr
+	again ast.Expr
 }
 
 // NewUnboundedRetryRule constructs the rule for retry loops with no attempt
@@ -44,7 +46,7 @@ func NewRetryWithoutBackoffRule() Rule {
 	return retryWithoutBackoffRule{}
 }
 
-const retryLoopShapeLimitation = "A retry loop is a for statement without a range clause that assigns a call's error result to a local, and either leaves the loop through return or break when that error is nil, or continues the loop when it is not nil and ends in return or break. Loops that keep working after a success, such as workers and consumers, are not retry loops. Retries through helpers, recursion or goroutines are not followed."
+const retryLoopShapeLimitation = "A retry loop is a for statement without a range clause that assigns a call's error result to a local, and either leaves the loop through return or break when that error is nil, or continues the loop when it is not nil and ends in return or break; a for attempt := range limit loop is not checked. Loops that keep working after a success, such as workers and consumers, are not retry loops. A loop whose call reads a local that changes between iterations, such as the loop counter or a parent directory, searches rather than retries and is not checked; a request built in the body from unchanged values is still a retry, but one stored in a local declared outside the loop counts as changing. One loop can be reported by several retry rules, since each checks a different property. Retries through helpers, recursion or goroutines are not followed."
 
 func (unboundedRetryRule) Metadata() Metadata {
 	return Metadata{
@@ -59,8 +61,8 @@ func (unboundedRetryRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategoryPerformance},
 		KnownLimitations: []string{
 			retryLoopShapeLimitation,
-			"Any return, break, panic, os.Exit or log.Fatal on the failure path counts as a bound when it is unconditional or guarded by a condition that reads a local variable other than the error, including a variable derived from the error, or by a select case; so a loop bounded only by an error classification, such as if !retryable(err) { return err }, is reported, while one that reads a status code taken from the error is not.",
-			"A loop condition that reads any local variable other than the error bounds the loop, even when nothing changes that variable.",
+			"Any return, goto or break out of the loop, continue of an outer loop, panic, os.Exit, runtime.Goexit, log.Fatal or test stop on the failure path counts as a bound when it is unconditional, inside a select case, or guarded by a condition that reads something other than the error: a local variable, including one derived from the error such as a status code, a package variable that is not an error, or context.Canceled or context.DeadlineExceeded. A condition on the error variable counts too once another call, such as ctx.Err() or a sleep helper, has stored its error there. A loop bounded only by an error classification, such as if !retryable(err) { return err }, or by an if that continues on such a classification, is reported.",
+			"A loop condition, an err == nil || ... success test or an err != nil && ... retry test that reads anything that counts as a bound bounds the loop, even when nothing changes it.",
 			"Startup loops that wait for a dependency forever are reported; they are why this is a restriction rule.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
@@ -87,8 +89,8 @@ func (retryWithoutBackoffRule) Metadata() Metadata {
 		Categories: []Category{CategoryPerformance},
 		KnownLimitations: []string{
 			retryLoopShapeLimitation,
-			"A wait is a call to time.Sleep, time.After, time.NewTimer, time.Timer.Reset, or any function or method whose name contains sleep, wait, backoff, delay or pause. A wait whose time.Duration argument is computed by a call, read from a field or a parameter, or indexed from a schedule, and a wait with no time.Duration argument, such as a backoff helper's Wait(ctx), are treated as proper backoff.",
-			"A duration is constant when it is a constant expression or a local variable assigned only constants. It grows when it multiplies or shifts, or passes to math.Pow, a local variable assigned more than once, such as an attempt counter or a delay that the loop doubles, directly or through other locals. Growth counts as jittered when the function calls anything in math/rand, math/rand/v2 or crypto/rand, or any function whose name contains rand or jitter.",
+			"A wait is a call to time.Sleep, time.After, time.Tick, time.NewTimer, time.Timer.Reset, or any function or method whose name contains sleep, wait, backoff, delay or pause. A wait whose time.Duration argument is computed by a call, read from a field or a parameter, or indexed from a schedule, and a wait with no time.Duration argument, such as a backoff helper's Wait(ctx), are treated as proper backoff, as is a receive from a channel other than a timer, ticker or call. A receive from a time.Ticker is a constant wait. Nothing in a select with a default clause waits.",
+			"A duration is constant when it is a constant expression or a local variable assigned only constants. It grows when it multiplies or shifts, or passes to math.Pow, a local variable assigned more than once, such as an attempt counter or a delay that the loop doubles, directly or through other locals. A duration that calls anything but a conversion or math.Pow, directly or through locals, is treated as proper backoff. Growth counts as jittered when the function calls anything in math/rand, math/rand/v2 or crypto/rand, or any function whose name contains rand or jitter.",
 			"Immediate retries of optimistic-concurrency conflicts, such as a serialization failure in a database transaction, and fixed waits for a server's rate-limit window are often deliberate; they are why this is a restriction rule.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
@@ -282,6 +284,7 @@ func retryLoopShape(info *types.Info, loop *ast.ForStmt, label *ast.Ident) (retr
 					condition.Cond,
 					condition.Body,
 				)
+				retry.again = condition.Cond
 				return retry, true
 			}
 		}
@@ -430,6 +433,16 @@ func attemptCall(
 // that stores one of its results in object, unless the call is a wait or a
 // context's Err method.
 func assignedCall(info *types.Info, statement ast.Stmt, object types.Object) *ast.CallExpr {
+	call := storedCall(info, statement, object)
+	if call == nil || retryWaitCall(info, call) || contextErrCall(info, call) {
+		return nil
+	}
+	return call
+}
+
+// storedCall returns the call of an assignment or variable declaration that
+// stores one of its results in object.
+func storedCall(info *types.Info, statement ast.Stmt, object types.Object) *ast.CallExpr {
 	var targets []*ast.Ident
 	var values []ast.Expr
 	switch statement := statement.(type) {
@@ -465,9 +478,6 @@ func assignedCall(info *types.Info, statement ast.Stmt, object types.Object) *as
 			value = values[index]
 		}
 		call, _ := ast.Unparen(value).(*ast.CallExpr)
-		if call == nil || retryWaitCall(info, call) || contextErrCall(info, call) {
-			return nil
-		}
 		return call
 	}
 	return nil
@@ -586,96 +596,208 @@ func labeledContinue(node ast.Node, label *ast.Ident) bool {
 // retryLoopBounded reports whether the loop condition or an exit on the
 // failure path depends on something other than the retried error.
 func retryLoopBounded(info *types.Info, retry retryLoop) bool {
-	if retry.loop.Cond != nil && readsOtherLocal(info, retry.loop.Cond, retry.failed) {
-		return true
-	}
-	// In err == nil || attempt == limit, the other disjuncts also leave the
-	// loop on failure.
+	// In err == nil || attempt == limit and in err != nil && attempt < limit,
+	// the other operands also leave the loop on failure; in
+	// err == nil && status < 400 they only narrow the success.
+	conditions := []ast.Expr{retry.loop.Cond, retry.again}
 	if success, isBinary := ast.Unparen(retry.success).(*ast.BinaryExpr);
-		isBinary &&
-			success.Op == token.LOR &&
-			readsOtherLocal(info, success, retry.failed) {
-		return true
+		isBinary && success.Op == token.LOR {
+		conditions = append(conditions, success)
 	}
-	bounded := false
-	var visit func(node ast.Node, guarded, conditional bool, nested int)
-	visit = func(node ast.Node, guarded, conditional bool, nested int) {
-		if node == nil || bounded {
+	for _, condition := range conditions {
+		if condition != nil && readsBound(info, condition, retry.failed) {
+			return true
+		}
+	}
+	walker := boundWalker{info: info, retry: retry}
+	walker.list(retry.failure, boundState{})
+	return walker.bounded
+}
+
+// boundState is where the walker is on the failure path: guarded when an
+// enclosing condition reads something other than the error, conditional
+// when any condition encloses it, breakables and loops count the
+// statements between it and the retry loop, and reassigned when the error
+// variable now holds another call's error.
+type boundState struct {
+	guarded bool
+	conditional bool
+	breakables int
+	loops int
+	reassigned bool
+}
+
+type boundWalker struct {
+	info *types.Info
+	retry retryLoop
+	bounded bool
+}
+
+// guard returns the state inside a construct whose conditions are given.
+func (walker *boundWalker) guard(state boundState, conditions ...ast.Expr) boundState {
+	failed := walker.retry.failed
+	if state.reassigned {
+		failed = nil
+	}
+	for _, condition := range conditions {
+		state.guarded = state.guarded ||
+			condition != nil && readsBound(walker.info, condition, failed)
+	}
+	state.conditional = true
+	return state
+}
+
+func (walker *boundWalker) exit(state boundState) {
+	walker.bounded = walker.bounded || !state.conditional || state.guarded
+}
+
+// list walks statements in order. After an if statement that continues the
+// retry loop, the following statements run only when its condition is
+// false; after a statement that stores another call's error in the error
+// variable, conditions on that variable are bounds.
+func (walker *boundWalker) list(nodes []ast.Node, state boundState) {
+	for _, node := range nodes {
+		if walker.bounded {
 			return
 		}
-		guard := func(conditions ...ast.Expr) bool {
-			for _, condition := range conditions {
-				if condition != nil &&
-					readsOtherLocal(info, condition, retry.failed) {
-					return true
-				}
-			}
-			return guarded
+		walker.visit(node, state)
+		condition, isIf := node.(*ast.IfStmt)
+		if walker.reassigns(node) || isIf && walker.reassigns(condition.Init) {
+			state.reassigned = true
 		}
-		switch statement := node.(type) {
-		case *ast.FuncLit:
-			return
-		case *ast.ReturnStmt:
-			bounded = !conditional || guarded
-			return
-		case *ast.BranchStmt:
-			if statement.Tok == token.BREAK &&
-				(statement.Label == nil && nested == 0 ||
-					statement.Label != nil &&
-						!labelInside(retry.loop.Body, statement.Label)) {
-				bounded = !conditional || guarded
-			}
-			return
-		case *ast.CallExpr:
-			if terminatingCall(info, statement) {
-				bounded = !conditional || guarded
-				return
-			}
-		case *ast.IfStmt:
-			visit(statement.Init, guarded, conditional, nested)
-			inner := guard(statement.Cond)
-			visit(statement.Body, inner, true, nested)
-			visit(statement.Else, inner, true, nested)
-			return
-		case *ast.ForStmt:
-			visit(statement.Init, guarded, conditional, nested)
-			visit(statement.Body, guard(statement.Cond), true, nested + 1)
-			return
-		case *ast.RangeStmt:
-			visit(statement.Body, guard(statement.X), true, nested + 1)
-			return
-		case *ast.SwitchStmt:
-			visit(statement.Init, guarded, conditional, nested)
-			conditions := []ast.Expr{statement.Tag}
-			for _, clause := range statement.Body.List {
-				// A switch body holds only case clauses.
-				conditions = append(conditions, clause.(*ast.CaseClause).List...)
-			}
-			visit(statement.Body, guard(conditions...), true, nested + 1)
-			return
-		case *ast.TypeSwitchStmt:
-			visit(statement.Init, guarded, conditional, nested)
-			visit(statement.Body, guard(typeSwitchSubject(statement)), true, nested + 1)
-			return
-		case *ast.SelectStmt:
-			visit(statement.Body, true, true, nested + 1)
+		if isIf && walker.continues(condition.Body, state) {
+			state = walker.guard(state, condition.Cond)
+		}
+	}
+}
+
+func (walker *boundWalker) statements(statements []ast.Stmt, state boundState) {
+	nodes := make([]ast.Node, 0, len(statements))
+	for _, statement := range statements {
+		nodes = append(nodes, statement)
+	}
+	walker.list(nodes, state)
+}
+
+// continues reports whether a block ends by continuing the retry loop.
+func (walker *boundWalker) continues(block *ast.BlockStmt, state boundState) bool {
+	branch, _ := lastStatement(block.List).(*ast.BranchStmt)
+	return branch != nil &&
+		branch.Tok == token.CONTINUE &&
+		(branch.Label == nil && state.loops == 0 ||
+			branch.Label != nil &&
+				walker.retry.label != nil &&
+				branch.Label.Name == walker.retry.label.Name)
+}
+
+// reassigns reports a statement that stores the error of a call other than
+// the retried one in the error variable.
+func (walker *boundWalker) reassigns(node ast.Node) bool {
+	statement, _ := node.(ast.Stmt)
+	call := storedCall(walker.info, statement, walker.retry.failed)
+	return call != nil && call != walker.retry.call
+}
+
+func (walker *boundWalker) visit(node ast.Node, state boundState) {
+	if node == nil || walker.bounded {
+		return
+	}
+	switch statement := node.(type) {
+	case *ast.FuncLit:
+		return
+	case *ast.BlockStmt:
+		walker.statements(statement.List, state)
+		return
+	case *ast.CaseClause:
+		walker.statements(statement.Body, state)
+		return
+	case *ast.CommClause:
+		walker.statements(statement.Body, state)
+		return
+	case *ast.ReturnStmt:
+		walker.exit(state)
+		return
+	case *ast.BranchStmt:
+		if walker.leaves(statement, state) {
+			walker.exit(state)
+		}
+		return
+	case *ast.CallExpr:
+		if terminatingCall(walker.info, statement) {
+			walker.exit(state)
 			return
 		}
-		ast.Inspect(
-			node,
-			func(child ast.Node) bool {
-				if child == node {
-					return true
-				}
-				visit(child, guarded, conditional, nested)
-				return false
-			},
-		)
+	case *ast.IfStmt:
+		walker.visit(statement.Init, state)
+		if walker.reassigns(statement.Init) {
+			state.reassigned = true
+		}
+		inner := walker.guard(state, statement.Cond)
+		walker.visit(statement.Body, inner)
+		walker.visit(statement.Else, inner)
+		return
+	case *ast.ForStmt:
+		walker.visit(statement.Init, state)
+		inner := walker.guard(state, statement.Cond)
+		inner.breakables++
+		inner.loops++
+		walker.visit(statement.Body, inner)
+		return
+	case *ast.RangeStmt:
+		inner := walker.guard(state, statement.X)
+		inner.breakables++
+		inner.loops++
+		walker.visit(statement.Body, inner)
+		return
+	case *ast.SwitchStmt:
+		walker.visit(statement.Init, state)
+		conditions := []ast.Expr{statement.Tag}
+		for _, clause := range statement.Body.List {
+			// A switch body holds only case clauses.
+			conditions = append(conditions, clause.(*ast.CaseClause).List...)
+		}
+		inner := walker.guard(state, conditions...)
+		inner.breakables++
+		walker.visit(statement.Body, inner)
+		return
+	case *ast.TypeSwitchStmt:
+		walker.visit(statement.Init, state)
+		inner := walker.guard(state, typeSwitchSubject(statement))
+		inner.breakables++
+		walker.visit(statement.Body, inner)
+		return
+	case *ast.SelectStmt:
+		inner := state
+		inner.guarded = true
+		inner.conditional = true
+		inner.breakables++
+		walker.visit(statement.Body, inner)
+		return
 	}
-	for _, node := range retry.failure {
-		visit(node, false, false, 0)
+	ast.Inspect(
+		node,
+		func(child ast.Node) bool {
+			if child == node {
+				return true
+			}
+			walker.visit(child, state)
+			return false
+		},
+	)
+}
+
+// leaves reports a break, continue or goto that leaves the retry loop.
+func (walker *boundWalker) leaves(branch *ast.BranchStmt, state boundState) bool {
+	if branch.Label != nil {
+		if labelInside(walker.retry.loop.Body, branch.Label) {
+			return false
+		}
+		// A continue of the retry loop's own label repeats it.
+		return branch.Tok != token.CONTINUE ||
+			walker.retry.label == nil ||
+			branch.Label.Name != walker.retry.label.Name
 	}
-	return bounded
+	return branch.Tok == token.BREAK && state.breakables == 0
 }
 
 func typeSwitchSubject(statement *ast.TypeSwitchStmt) ast.Expr {
@@ -702,10 +824,12 @@ func labelInside(block *ast.BlockStmt, label *ast.Ident) bool {
 	return found
 }
 
-// readsOtherLocal reports whether an expression reads a function-local
-// variable other than failed and other than a variable whose address it
-// takes, such as the target of errors.As.
-func readsOtherLocal(info *types.Info, expression ast.Expr, failed types.Object) bool {
+// readsBound reports whether a condition can end the retry for a reason
+// other than the error's own value: it reads a function-local variable
+// other than failed, a package variable that is not an error, or the
+// context.Canceled or context.DeadlineExceeded sentinel. A variable whose
+// address it takes, such as the target of errors.As, does not count.
+func readsBound(info *types.Info, expression ast.Expr, failed types.Object) bool {
 	addressed := make(map[*ast.Ident]bool)
 	found := false
 	ast.Inspect(
@@ -723,12 +847,25 @@ func readsOtherLocal(info *types.Info, expression ast.Expr, failed types.Object)
 					!addressed[node] &&
 						variable != nil &&
 						variable != failed &&
-						localVariable(variable)
+						boundVariable(variable)
 			}
 			return !found
 		},
 	)
 	return found
+}
+
+func boundVariable(variable *types.Var) bool {
+	if variable.IsField() || variable.Pkg() == nil {
+		return false
+	}
+	if localVariable(variable) {
+		return true
+	}
+	if variable.Pkg().Path() == "context" {
+		return variable.Name() == "Canceled" || variable.Name() == "DeadlineExceeded"
+	}
+	return !isErrorType(variable.Type())
 }
 
 // localVariable reports a variable declared in a function, including
@@ -754,33 +891,42 @@ func retryBackoffKind(info *types.Info, body *ast.BlockStmt, retry retryLoop) re
 	waits := make([]*ast.CallExpr, 0)
 	ticks := false
 	opaque := false
-	for _, node := range retry.failure {
-		if node == nil {
-			continue
-		}
-		ast.Inspect(
-			node,
-			func(node ast.Node) bool {
-				switch node := node.(type) {
-				case *ast.FuncLit:
-					return false
-				case *ast.CallExpr:
-					if retryWaitCall(info, node) {
-						waits = append(waits, node)
-					}
-				case *ast.UnaryExpr:
-					if node.Op == token.ARROW {
-						switch receiveWait(info, node.X) {
-						case receiveTicker:
-							ticks = true
-						case receiveOpaque:
-							opaque = true
-						}
-					}
-				}
+	var inspect func(ast.Node) bool
+	inspect = func(node ast.Node) bool {
+		switch node := node.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.SelectStmt:
+			if !selectHasDefault(node) {
 				return true
-			},
-		)
+			}
+			// A select with a default clause does not wait.
+			for _, clause := range node.Body.List {
+				for _, statement := range clause.(*ast.CommClause).Body {
+					ast.Inspect(statement, inspect)
+				}
+			}
+			return false
+		case *ast.CallExpr:
+			if retryWaitCall(info, node) {
+				waits = append(waits, node)
+			}
+		case *ast.UnaryExpr:
+			if node.Op == token.ARROW {
+				switch receiveWait(info, node.X) {
+				case receiveTicker:
+					ticks = true
+				case receiveOpaque:
+					opaque = true
+				}
+			}
+		}
+		return true
+	}
+	for _, node := range retry.failure {
+		if node != nil {
+			ast.Inspect(node, inspect)
+		}
 	}
 	if opaque {
 		return retryBackoffProper
@@ -798,6 +944,8 @@ func retryBackoffKind(info *types.Info, body *ast.BlockStmt, retry retryLoop) re
 		}
 		switch {
 		case constantDuration(info, duration, assignments, 3):
+		case computedDuration(info, duration, assignments, 3):
+			return retryBackoffProper
 		case !jittered && growingDuration(info, duration, assignments, 3):
 			result = retryBackoffUnjittered
 		default:
@@ -805,6 +953,60 @@ func retryBackoffKind(info *types.Info, body *ast.BlockStmt, retry retryLoop) re
 		}
 	}
 	return result
+}
+
+func selectHasDefault(statement *ast.SelectStmt) bool {
+	for _, clause := range statement.Body.List {
+		// A select body holds only communication clauses.
+		if clause.(*ast.CommClause).Comm == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// computedDuration reports a duration that calls a function other than a
+// conversion or math.Pow, directly or through the values assigned to the
+// locals it reads, such as a Retry-After parser or a backoff policy.
+func computedDuration(
+	info *types.Info,
+	expression ast.Expr,
+	assignments map[types.Object][]ast.Expr,
+	depth int,
+) bool {
+	if expression == nil || depth == 0 {
+		return false
+	}
+	found := false
+	ast.Inspect(
+		expression,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.CallExpr:
+				function := staticCalleeFunc(info, node)
+				found = found ||
+					!info.Types[node.Fun].IsType() &&
+						(function == nil ||
+							function.Pkg() == nil ||
+							function.Pkg().Path() != "math" ||
+							function.Name() != "Pow")
+			case *ast.Ident:
+				for _, value := range assignments[info.ObjectOf(node)] {
+					if value != expression {
+						found = found ||
+							computedDuration(
+								info,
+								value,
+								assignments,
+								depth - 1,
+							)
+					}
+				}
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 type receiveKind int
@@ -864,7 +1066,7 @@ func retryWaitCall(info *types.Info, call *ast.CallExpr) bool {
 	}
 	if function != nil && function.Pkg() != nil && function.Pkg().Path() == "time" {
 		switch function.Name() {
-		case "Sleep", "After", "NewTimer", "Reset":
+		case "Sleep", "After", "Tick", "NewTimer", "Reset":
 			return true
 		}
 		return false
