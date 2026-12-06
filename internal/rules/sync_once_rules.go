@@ -422,34 +422,67 @@ func syncOnceOutlives(variable, root *types.Var) bool {
 // replaces, such as l = lazy{} or cur = &lazy{}.
 func syncOnceResets(info *types.Info, file *ast.File) map[types.Object]bool {
 	reset := make(map[types.Object]bool)
-	ast.Inspect(
-		file,
-		func(node ast.Node) bool {
-			assign, ok := node.(*ast.AssignStmt)
-			if !ok || assign.Tok == token.DEFINE {
+	for _, declaration := range file.Decls {
+		function, _ := declaration.(*ast.FuncDecl)
+		// An assignment in func init sets the first value, not a new one.
+		initializer := function != nil &&
+			function.Recv == nil &&
+			function.Name.Name == "init"
+		ast.Inspect(
+			declaration,
+			func(node ast.Node) bool {
+				assign, ok := node.(*ast.AssignStmt)
+				if !ok || assign.Tok == token.DEFINE {
+					return true
+				}
+				for index, target := range assign.Lhs {
+					held := info.TypeOf(target)
+					// A new pointer, &T{...} or new(T), to a Once or to a value
+					// holding one resets the Once the pointer leads to.
+					if pointer, ok := types.Unalias(held).(*types.Pointer); ok {
+						if initializer ||
+							len(assign.Lhs) != len(assign.Rhs) ||
+							!syncOnceNewPointer(
+								info,
+								assign.Rhs[index],
+							) {
+							continue
+						}
+						held = pointer.Elem()
+					}
+					if !syncOnceHeld(held, make(map[types.Type]bool)) {
+						continue
+					}
+					if key := syncOnceKey(info, target); key != nil {
+						reset[key] = true
+					}
+					// Replacing a value that holds a Once resets every Once it
+					// holds, so mark each field on the way to one.
+					syncOnceFields(held, reset, make(map[types.Type]bool))
+				}
 				return true
-			}
-			for _, target := range assign.Lhs {
-				held := info.TypeOf(target)
-				// A new pointer to a Once, or to a value holding one, resets
-				// the Once the pointer leads to.
-				if pointer, ok := types.Unalias(held).(*types.Pointer); ok {
-					held = pointer.Elem()
-				}
-				if !syncOnceHeld(held, make(map[types.Type]bool)) {
-					continue
-				}
-				if key := syncOnceKey(info, target); key != nil {
-					reset[key] = true
-				}
-				// Replacing a value that holds a Once resets every Once it
-				// holds, so mark each field on the way to one.
-				syncOnceFields(held, reset, make(map[types.Type]bool))
-			}
-			return true
-		},
-	)
+			},
+		)
+	}
 	return reset
+}
+
+// syncOnceNewPointer reports whether an expression allocates a new value,
+// as &T{...} or new(T) do.
+func syncOnceNewPointer(info *types.Info, expression ast.Expr) bool {
+	switch value := ast.Unparen(expression).(type) {
+	case *ast.UnaryExpr:
+		_, literal := ast.Unparen(value.X).(*ast.CompositeLit)
+		return value.Op == token.AND && literal
+	case *ast.CallExpr:
+		identifier, ok := ast.Unparen(value.Fun).(*ast.Ident)
+		if !ok {
+			return false
+		}
+		builtin, _ := info.Uses[identifier].(*types.Builtin)
+		return builtin != nil && builtin.Name() == "new"
+	}
+	return false
 }
 
 func syncOnceValue(type_ types.Type) bool {

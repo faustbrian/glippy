@@ -596,6 +596,40 @@ func PointerHolderReset(ctx context.Context, address string) (*Client, error) {
 	return current.client, currentErr
 }
 
+type initHeld struct {
+	once   sync.Once
+	client *Client
+}
+
+var (
+	initCurrent *initHeld
+	initErr     error
+)
+
+func init() { initCurrent = &initHeld{} }
+
+func InitOnly(ctx context.Context, address string) (*Client, error) {
+	initCurrent.once.Do(func() { initCurrent.client, initErr = dialContext(ctx, address) }) //@ context
+	return initCurrent.client, initErr
+}
+
+type pointerField struct {
+	once   sync.Once
+	client *Client
+}
+
+type fieldHolder struct{ inner *pointerField }
+
+var fieldHolderErr error
+
+func (h *fieldHolder) Get(ctx context.Context, address string) (*Client, error) {
+	h.inner.once.Do(func() { h.inner.client, fieldHolderErr = dialContext(ctx, address) })
+	if fieldHolderErr != nil {
+		h.inner = &pointerField{}
+	}
+	return h.inner.client, fieldHolderErr
+}
+
 func ContextLocalError(ctx context.Context, address string) (*Client, error) {
 	var err error
 	packageOnce.Do(func() { shared, err = dialContext(ctx, address) })
