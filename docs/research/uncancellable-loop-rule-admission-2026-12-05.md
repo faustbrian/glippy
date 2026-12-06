@@ -38,8 +38,9 @@ has no `return`, no `goto`, no unlabeled `break` outside an inner loop,
 switch or select, no `break` or `continue` whose target encloses this loop
 (a label that is not declared inside the body, other than this loop's own
 label for `continue`), and no call to `panic`, `os.Exit`, `log.Fatal*`,
-`log.Panic*`, `runtime.Goexit` or a `testing` `Fatal*`, `FailNow` or
-`Skip*` method.
+`log.Panic*` (functions or `*log.Logger` methods), `runtime.Goexit` or a
+`testing` `Fatal`, `Fatalf`, `FailNow`, `Skip`, `Skipf` or `SkipNow`
+method.
 A loop that leaves on a quit channel, on a helper's result or on a timeout
 may observe cancellation through code the rule doesn't follow, so any exit
 excludes it.

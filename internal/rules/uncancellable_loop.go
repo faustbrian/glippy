@@ -38,7 +38,7 @@ func (uncancellableLoopRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"Only loops with no way out are checked: a return, goto, break or continue whose target encloses this loop, or call to panic, os.Exit, log.Fatal, log.Panic, runtime.Goexit or a testing Fatal*, FailNow or Skip* method anywhere in the body, outside nested function literals, excludes the loop, since the exit may observe cancellation through a quit channel or helper the rule doesn't follow.",
+			"Only loops with no way out are checked: a return, goto, break that leaves this loop, continue of an enclosing loop, or call to panic, os.Exit, log.Fatal*, log.Panic* (functions or *log.Logger methods), runtime.Goexit or a testing Fatal, Fatalf, FailNow, Skip, Skipf or SkipNow method anywhere in the body, outside nested function literals, excludes the loop, since the exit may observe cancellation through a quit channel or helper the rule doesn't follow.",
 			"Only for loops without a condition, in functions with a context.Context parameter, are checked; range loops, such as ranging over a channel until it is closed, and loops with a condition are not. A loop nested in a reported loop is not reported again.",
 			"A loop counts as context-aware when it uses any value of type context.Context, including passing one to a call that may ignore it, a variable or field assigned from a context's Done method, or a call to a local function variable whose literal uses a context. A function literal inside the loop counts only when the loop calls it directly, and a call the loop starts with a go statement doesn't count.",
 			"A loop that receives with the comma-ok form, as in v, ok := <-ch or var v, ok = <-ch, notices when the channel closes, like a range over it, and is not reported.",
@@ -366,20 +366,22 @@ func uncancellableExits(info *types.Info, body *ast.BlockStmt, label string) boo
 
 // uncancellableEndsGoroutine reports whether a call to the function ends the
 // goroutine or the process: os.Exit, log.Fatal*, log.Panic*, runtime.Goexit,
-// or a testing Fatal*, FailNow or Skip* method.
+// or a testing Fatal, Fatalf, FailNow, Skip, Skipf or SkipNow method.
 func uncancellableEndsGoroutine(function *types.Func) bool {
 	if function.Pkg() == nil {
 		return false
 	}
 	path := function.Pkg().Path()
 	name := function.Name()
+	// log's Fatal* and Panic* end the goroutine as functions and as
+	// *log.Logger methods.
+	if path == "log" && (strings.HasPrefix(name, "Fatal") || strings.HasPrefix(name, "Panic")) {
+		return true
+	}
 	if function.Signature().Recv() != nil {
 		return path == "testing" && uncancellableTestingExits[name]
 	}
-	return path == "os" && name == "Exit" ||
-		path == "log" &&
-			(strings.HasPrefix(name, "Fatal") || strings.HasPrefix(name, "Panic")) ||
-		path == "runtime" && name == "Goexit"
+	return path == "os" && name == "Exit" || path == "runtime" && name == "Goexit"
 }
 
 var uncancellableTestingExits = map[string]bool{

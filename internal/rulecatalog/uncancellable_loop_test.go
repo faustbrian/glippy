@@ -145,6 +145,7 @@ func TestUncancellableLoopIgnoresContextAwareAndNonBlockingLoops(t *testing.T) {
 
 import (
 	"context"
+	"log"
 	"runtime"
 	"testing"
 	"time"
@@ -439,6 +440,14 @@ func fatal(ctx context.Context, t *testing.T, msgs <-chan int) {
 	for {
 		if <-msgs < 0 {
 			t.Fatal("bad")
+		}
+	}
+}
+
+func loggerFatal(ctx context.Context, msgs <-chan int, logger *log.Logger) {
+	for {
+		if <-msgs < 0 {
+			logger.Fatal("bad")
 		}
 	}
 }

@@ -15250,10 +15250,11 @@ None.
 
 ### Known limitations
 
-- Only loops with no way out are checked: a return, goto, break or continue whose target encloses
-  this loop, or call to panic, os.Exit, log.Fatal, log.Panic, runtime.Goexit or a testing Fatal*,
-  FailNow or Skip* method anywhere in the body, outside nested function literals, excludes the loop,
-  since the exit may observe cancellation through a quit channel or helper the rule doesn't follow.
+- Only loops with no way out are checked: a return, goto, break that leaves this loop, continue of
+  an enclosing loop, or call to panic, os.Exit, log.Fatal*, log.Panic* (functions or *log.Logger
+  methods), runtime.Goexit or a testing Fatal, Fatalf, FailNow, Skip, Skipf or SkipNow method
+  anywhere in the body, outside nested function literals, excludes the loop, since the exit may
+  observe cancellation through a quit channel or helper the rule doesn't follow.
 - Only for loops without a condition, in functions with a context.Context parameter, are checked;
   range loops, such as ranging over a channel until it is closed, and loops with a condition are
   not. A loop nested in a reported loop is not reported again.
