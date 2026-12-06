@@ -327,7 +327,11 @@ func (r *Registry) ResolveOptions(options ResolveOptions) ([]Selection, error) {
 		}
 		if metadata.MaximumGoVersion != "" &&
 			(sourceGoVersion == "" ||
-				version.Compare(sourceGoVersion, "go" + metadata.MaximumGoVersion) >= 0) {
+				version.Compare(
+					sourceGoVersion,
+					"go" + metadata.MaximumGoVersion,
+				) >=
+					0) {
 			continue
 		}
 		configured := ruleOptions[id]
@@ -549,7 +553,11 @@ func validateMetadata(metadata Metadata, packageWide bool) error {
 	}
 	if metadata.MaximumGoVersion != "" &&
 		(!goVersionPattern.MatchString(metadata.MaximumGoVersion) ||
-			version.Compare("go" + metadata.MaximumGoVersion, "go" + metadata.MinimumGoVersion) <= 0) {
+			version.Compare(
+				"go" + metadata.MaximumGoVersion,
+				"go" + metadata.MinimumGoVersion,
+			) <=
+				0) {
 		return fmt.Errorf(
 			"%s: invalid maximum Go version %q",
 			metadata.ID,

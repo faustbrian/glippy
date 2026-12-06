@@ -850,13 +850,24 @@ func TestRegistryLimitsRulesToSourceVersionsBeforeTheirMaximum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for version, want := range map[string]int{"go1.25": 1, "go1.26": 1, "go1.27": 0, "go1.28": 0, "": 0} {
-		selection, err := registry.ResolveConfiguredForGoVersion(rules.PresetCorrectness, nil, nil, version)
+	for version, want := range
+		map[string]int{"go1.25": 1, "go1.26": 1, "go1.27": 0, "go1.28": 0, "": 0} {
+		selection, err := registry.ResolveConfiguredForGoVersion(
+			rules.PresetCorrectness,
+			nil,
+			nil,
+			version,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(selection) != want {
-			t.Fatalf("ResolveConfiguredForGoVersion(%q) = %#v, want %d rules", version, selection, want)
+			t.Fatalf(
+				"ResolveConfiguredForGoVersion(%q) = %#v, want %d rules",
+				version,
+				selection,
+				want,
+			)
 		}
 	}
 	for _, maximum := range []string{"1.25", "1.24", "go1.27", "1.27.x"} {

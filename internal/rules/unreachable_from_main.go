@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -56,6 +57,7 @@ func (unreachableFromMainRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Reachability is judged from the main packages in the load, so lint the whole module; a load without a main package reports nothing, and a load that omits some main packages reports what only those reach. A configured root in a loaded package that matches no function is reported on that package.",
 			"Calls made only through go:linkname, assembly, or reflection on method names RTA cannot model are not seen; list such entry points in roots.",
+			"Code with no SSA body, a cgo file or every file of a package whose cgo file initializes a package variable, is read from its type information alone, so everything it names counts as reached and used, even inside functions nothing reaches, along with every method of the named types it names.",
 			"The result holds for one GOOS, GOARCH, cgo, and build-tag selection, so code used only under another is reported unless analysis.targets lists it; a target matrix reports only what every target compiling the file reports, and a root is unmatched only when no target compiling its package resolves it.",
 			"A target matrix entry that loads no main package, or no main package in a module, abstains for that module's packages, so the matrix judges their findings and unmatched roots by the other targets alone.",
 			"Methods promoted into a generic exported type from an embedded internal type are not entry points, so they are reported when only that type's users could call them.",
@@ -386,6 +388,25 @@ func analyzeMainReachability(
 			}
 		}
 	}
+	// Code without SSA bodies in a judged module, such as a cgo file or a
+	// package built from its types alone, may call or use anything its type
+	// information records, so what it uses counts as reached and used.
+	hiddenUses := make([]types.Object, 0)
+	for _, view := range selected {
+		if !nestedInMainModule(view.ModulePath(), mainModules) {
+			continue
+		}
+		hiddenRoots, live := hiddenCallRoots(
+			program,
+			usesOutside(fileSet, view.Info(), ssaSyntax(view)),
+		)
+		roots = append(roots, hiddenRoots...)
+		rootPositions = append(rootPositions, live...)
+		hiddenUses = append(
+			hiddenUses,
+			usesOutside(fileSet, view.Info(), viewSyntax(view))...,
+		)
+	}
 	unmatchedRoots := make(map[string][]string)
 	for root := range rootSet {
 		if path := rootPackagePath(root); !matchedRoots[root] && loadedPaths[path] {
@@ -411,7 +432,14 @@ func analyzeMainReachability(
 		analyzed: true,
 		mainModules: mainModules,
 		reachable: reachable,
-		used: usedDeclarations(selected, fileSet, reachable, result.Reachable, mainModules),
+		used: usedDeclarations(
+			selected,
+			fileSet,
+			reachable,
+			result.Reachable,
+			mainModules,
+			hiddenUses,
+		),
 		unmatchedRoots: unmatchedRoots,
 	}, nil
 }
@@ -436,8 +464,7 @@ func buildProgramSSA(
 			create(imported)
 		}
 		view, found := byTypes[package_]
-		files := viewSyntax(view)
-		if found && len(files) != 0 && syntaxDeclaresInitializers(files, view.Info()) {
+		if files := ssaSyntax(view); found && len(files) != 0 {
 			created[package_] = program.CreatePackage(
 				package_,
 				files,
@@ -453,6 +480,86 @@ func buildProgramSSA(
 	}
 	program.Build()
 	return program, created
+}
+
+// ssaSyntax returns the syntax a view's SSA package is built from: all of
+// the view's syntax, or none when that syntax misses a variable the type
+// checker initializes and the package must be built from its types alone.
+func ssaSyntax(view PackageDependency) []*ast.File {
+	files := viewSyntax(view)
+	if view.Info() == nil || !syntaxDeclaresInitializers(files, view.Info()) {
+		return nil
+	}
+	return files
+}
+
+// usesOutside returns the objects that a package's type information records
+// as used at positions outside the given syntax files, such as in cgo files
+// the view has no syntax for, ordered by the position of their first use.
+func usesOutside(fileSet *token.FileSet, info *types.Info, files []*ast.File) []types.Object {
+	type use struct {
+		position token.Pos
+		object types.Object
+	}
+	covered := make(map[*token.File]bool, len(files))
+	for _, file := range files {
+		covered[fileSet.File(file.FileStart)] = true
+	}
+	uses := make([]use, 0)
+	for identifier, object := range info.Uses {
+		if object == nil || covered[fileSet.File(identifier.Pos())] {
+			continue
+		}
+		uses = append(uses, use{identifier.Pos(), object})
+	}
+	slices.SortFunc(
+		uses,
+		func(left, right use) int {
+			return cmp.Compare(left.position, right.position)
+		},
+	)
+	objects := make([]types.Object, 0, len(uses))
+	seen := make(map[types.Object]bool, len(uses))
+	for _, item := range uses {
+		if !seen[item.object] {
+			seen[item.object] = true
+			objects = append(objects, item.object)
+		}
+	}
+	return objects
+}
+
+// hiddenCallRoots returns RTA roots and live positions for what code without
+// SSA bodies uses: the functions and methods it names, and every method of
+// the named types it names, which it may call or convert to an interface.
+// Such code is a cgo file the view has no syntax for, or a whole package
+// built from its types alone.
+func hiddenCallRoots(program *ssa.Program, objects []types.Object) ([]*ssa.Function, []token.Pos) {
+	roots := make([]*ssa.Function, 0)
+	positions := make([]token.Pos, 0)
+	for _, object := range objects {
+		switch value := object.(type) {
+		case *types.Func:
+			positions = append(positions, value.Pos())
+			// A method of an instantiated generic type has no SSA function of
+			// its own; its generic origin holds the body.
+			concrete, live := concreteRoots(program.FuncValue(value.Origin()))
+			roots = append(roots, concrete...)
+			positions = append(positions, live...)
+		case *types.TypeName:
+			named, ok := types.Unalias(value.Type()).(*types.Named)
+			if !ok || types.IsInterface(named) {
+				continue
+			}
+			for method := range named.Methods() {
+				positions = append(positions, method.Pos())
+				concrete, live := concreteRoots(program.FuncValue(method))
+				roots = append(roots, concrete...)
+				positions = append(positions, live...)
+			}
+		}
+	}
+	return roots, positions
 }
 
 // syntaxDeclaresInitializers reports whether the syntax files declare every
