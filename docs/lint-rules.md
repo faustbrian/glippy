@@ -14268,6 +14268,10 @@ None.
 - A statically resolved helper in a selected local-source module that provably borrows the
   connection leaves the obligation open; helpers outside those modules, dynamic calls, and function
   literals that capture the connection transfer ownership conservatively.
+- Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
+  method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
+  obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
+  and transfers ownership.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Release an acquired connection
@@ -14409,6 +14413,10 @@ None.
 - A helper that calls Next on its pgx.Rows parameter is treated as the owner even when it reads only
   some rows, for example one Next check followed by Scan and a return, or a return inside the Next
   loop; the leak is then in the helper and its caller is not reported.
+- Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
+  method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
+  obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
+  and transfers ownership.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Close rows before an early return
@@ -16274,6 +16282,10 @@ None.
   the outer receiver value.
 - Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules
   retain the conservative ownership-transfer behavior when no summary is available.
+- Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
+  method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
+  obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
+  and transfers ownership.
 - Pipes returned by os/exec.Cmd are owned by Cmd.Start and Cmd.Wait under the standard-library
   contract and are not treated as caller-owned closers.
 - Cleanup and ownership transfer must cover every normally returning path after a conventional
@@ -17890,6 +17902,10 @@ None.
 - database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx,
   including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are
   not followed.
+- Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
+  method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
+  obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
+  and transfers ownership.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Roll back an uncommitted pgx transaction

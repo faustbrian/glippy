@@ -62,6 +62,7 @@ func (pgxRowsNotClosedRule) Metadata() Metadata {
 			"A break out of a Next loop leaves the rows open and reports here; unchecked-rows-error reports the same shape when an Err check precedes Close on rows of a RETURNING query.",
 			"A statically resolved helper in a selected local-source module that calls Next on its pgx.Rows parameter takes ownership, because pgx closes the rows once Next returns false; one that provably borrows the rows without iterating them leaves the obligation open; helpers outside those modules, dynamic calls, and function literals that capture the rows transfer ownership conservatively.",
 			"A helper that calls Next on its pgx.Rows parameter is treated as the owner even when it reads only some rows, for example one Next check followed by Scan and a return, or a return inside the Next loop; the leak is then in the helper and its caller is not reported.",
+			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -89,6 +90,7 @@ func (pgxConnNotReleasedRule) Metadata() Metadata {
 			"Candidates are identifier-backed local assignments or one-spec initialized local var declarations of a method named Acquire declared on pgxpool.Pool, including promoted methods, or of a same-package function whose every return passes on such a result or nil, that uses the acquired connection for nothing but returning it, and that returns no function; getters, wrappers in other packages, AcquireFunc and AcquireAllIdle are not candidates.",
 			"Helper summaries record Release with the signature func() and Hijack with the signature func() *pgx.Conn as a release when the method is declared by pgxpool or on an interface; the effect is a separate kind that only this rule accepts. On a value whose type also has Close, Release is recorded without ending the summary, so a later Close still counts.",
 			"A statically resolved helper in a selected local-source module that provably borrows the connection leaves the obligation open; helpers outside those modules, dynamic calls, and function literals that capture the connection transfer ownership conservatively.",
+			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
