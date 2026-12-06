@@ -275,6 +275,18 @@ func afterFailure() error {
 	return nil
 }
 
+func envChanged() error {
+	wrapper := exec.Command("deploy")
+	if err := wrapper.Run(); err != nil {
+		return err
+	}
+	wrapper.Env = append(wrapper.Env, "FAIL=1")
+	if _, err := wrapper.CombinedOutput(); err == nil {
+		return errors.New("expected failure")
+	}
+	return nil
+}
+
 func fresh() error {
 	for attempt := 0; attempt < 3; attempt++ {
 		command := exec.Command("deploy")
@@ -377,7 +389,13 @@ func packageVariable() error {
 		result,
 		"exec-cmd-reused",
 		"cmd-reused",
-		[]string{"command.Run()", "command.Output()", "command.Run()", "inner.Run()"},
+		[]string{
+			"command.Run()",
+			"command.Output()",
+			"command.Run()",
+			"wrapper.CombinedOutput()",
+			"inner.Run()",
+		},
 	)
 }
 

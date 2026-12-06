@@ -102,8 +102,10 @@ the documented compatibility policy.
 - [escaped-regexp-literal](#escaped-regexp-literal)
 - [exact-suffix-as-cutset](#exact-suffix-as-cutset)
 - [excessive-nesting](#excessive-nesting)
+- [exec-cmd-reused](#exec-cmd-reused)
 - [exec-command-shell-string](#exec-command-shell-string)
 - [exec-pipe-run](#exec-pipe-run)
+- [exec-start-not-waited](#exec-start-not-waited)
 - [exit-after-defer](#exit-after-defer)
 - [exported-api-documentation](#exported-api-documentation)
 - [failed-type-assertion-value](#failed-type-assertion-value)
@@ -5874,6 +5876,68 @@ func run() { if ready { for next() { if valid() { work() } } } }
 func run() { if !ready { return }; processValid() }
 ```
 
+## exec-cmd-reused
+
+detects an os/exec Cmd started twice
+
+An exec.Cmd runs once. Cmd.Start returns "exec: already started" when it was called before on the
+same Cmd, even when the first call failed to create a process, and Run, Output and CombinedOutput
+all call Start. A retry loop or a second Run on the same Cmd therefore never runs the command again.
+This rule reports a Run, Start, Output or CombinedOutput call on a local Cmd variable that a path
+reaches after an earlier one of these calls on the same variable, with no assignment to the variable
+in between.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only local variables and parameters are followed; a Cmd in a field, a container or a package
+  variable is not.
+- A variable whose address is taken or that a function literal assigns is skipped, because it may be
+  replaced where the path does not show it.
+- Each iteration of a range loop over Cmd values gets a new Cmd, so the range key and value
+  variables reset the path.
+- Generated files and packages with type errors are excluded.
+
+### Example: Create a new Cmd for each attempt
+
+**Incorrect**
+
+```go
+command := exec.Command("deploy")
+for attempt := 0; attempt < 3; attempt++ {
+	if err := command.Run(); err == nil { return nil }
+}
+return errFailed
+```
+
+**Correct**
+
+```go
+for attempt := 0; attempt < 3; attempt++ {
+	if err := exec.Command("deploy").Run(); err == nil { return nil }
+}
+return errFailed
+```
+
 ## exec-command-shell-string
 
 detects exec.Command program names that contain a whole command line
@@ -5974,6 +6038,74 @@ stdout, _ := command.StdoutPipe()
 _ = command.Start()
 _, _ = io.ReadAll(stdout)
 _ = command.Wait()
+```
+
+## exec-start-not-waited
+
+detects os/exec commands started but not waited for
+
+After a successful Cmd.Start, the os/exec documentation requires Cmd.Wait to release the command's
+resources. Until Wait runs, the exited child stays a zombie in the process table and the pipes and
+copying goroutines that Start created stay open. This rule follows an exec.Cmd created in the
+function with exec.Command, exec.CommandContext or an exec.Cmd literal, and reports its Start call
+when a normally returning path after a successful Start reaches neither Cmd.Wait, Cmd.Process.Wait
+nor Cmd.Process.Release. A Cmd that leaves the function, by being returned, stored, passed to a
+call, sent, captured by a function literal or having its Process handed on, belongs to its new owner
+and is not followed.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a Cmd declared in the function and assigned only from exec.Command, exec.CommandContext or an
+  exec.Cmd literal is followed; one received as a parameter, built by a helper or held in a field or
+  container is not.
+- Any use of the Cmd other than calling its methods, reading its fields, reading through
+  cmd.Process, or comparing it with nil counts as a hand-off, so the whole function is skipped.
+- A path on which Start failed is recognized only through an err != nil or err == nil comparison of
+  its unchanged error, or of the Start call itself.
+- main.main is excluded, because the process exits when it returns.
+- Generated files and packages with type errors are excluded.
+
+### Example: Wait for a started command
+
+**Incorrect**
+
+```go
+command := exec.Command("worker")
+if err := command.Start(); err != nil { return err }
+return notify(command.Process.Pid)
+```
+
+**Correct**
+
+```go
+command := exec.Command("worker")
+if err := command.Start(); err != nil { return err }
+if err := notify(command.Process.Pid); err != nil {
+	_ = command.Process.Kill()
+	_ = command.Wait()
+	return err
+}
+return command.Wait()
 ```
 
 ## exit-after-defer
