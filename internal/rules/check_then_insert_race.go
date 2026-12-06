@@ -23,7 +23,7 @@ func (checkThenInsertRaceRule) Metadata() Metadata {
 	return Metadata{
 		ID: "check-then-insert-race",
 		Summary: "detects inserts that run only after a lookup on the same table found no row",
-		Documentation: "Looking for a row and inserting it when the lookup returns pgx.ErrNoRows or sql.ErrNoRows is a race: two concurrent requests, or a redelivered message, both see no row and both insert. The result is a duplicate booking or charge, or a unique-violation error the caller does not expect. This rule reports an INSERT INTO a table, without ON CONFLICT, that runs only when the error of an earlier SELECT from the same table in the same function is ErrNoRows: inside an if statement whose condition proves that error is ErrNoRows, or after an if statement that returns whenever it is not. Constant SQL text is read; functions that take an advisory lock, lock a table, lock a row of another table with FOR UPDATE or FOR SHARE, or run a serializable transaction are skipped. Use INSERT ... ON CONFLICT, or serialize the check and the insert.",
+		Documentation: "Looking for a row and inserting it when the lookup returns pgx.ErrNoRows or sql.ErrNoRows is a race: two concurrent requests, or a redelivered message, both see no row and both insert. The result is a duplicate booking or charge, or a unique-violation error the caller does not expect. This rule reports an INSERT INTO a table, without ON CONFLICT, that runs only when the error of an earlier SELECT from the same table in the same function is ErrNoRows: inside an if statement whose condition proves that error is ErrNoRows, or after an if statement that returns whenever it is not. Constant SQL text is read; functions that take an advisory lock, lock a table, lock a row of another table with FOR UPDATE or FOR NO KEY UPDATE, or run a serializable transaction are skipped. Use INSERT ... ON CONFLICT, or serialize the check and the insert.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -33,7 +33,7 @@ func (checkThenInsertRaceRule) Metadata() Metadata {
 			"Query text is read through querySources and internal/sqlscan, only from constant query arguments of pgx, database/sql and wrapper calls, including named constants such as sqlc-generated queries; queries built at run time are not checked.",
 			"The insert must sit in the body of an if statement whose condition proves, through errors.Is, == or an && operand, that the lookup's Scan error is pgx.ErrNoRows or sql.ErrNoRows, or after an if statement in the same block that returns whenever that error is not ErrNoRows; the error must not be reassigned in between. Switch cases, empty scans, inserts made by a helper and checks in another function are not followed.",
 			"SELECT EXISTS and SELECT count(*) existence checks are out of scope, because they return a row either way.",
-			"A function is skipped when it mentions pgx.Serializable or sql.LevelSerializable, runs a query that calls a pg_advisory or pg_try_advisory function, names the SERIALIZABLE isolation level or starts a statement with LOCK, or locks a row of another table with FOR UPDATE or FOR SHARE; a lock or isolation level set by a caller, including TxOptions passed to pgx.BeginTxFunc around a function literal, is not seen, so such functions report.",
+			"A function is skipped when it mentions pgx.Serializable or sql.LevelSerializable, runs a query that calls a blocking pg_advisory function, names the SERIALIZABLE isolation level or starts a statement with LOCK, or locks a row of another table with FOR UPDATE or FOR NO KEY UPDATE without SKIP LOCKED. A pg_try_advisory function, a shared FOR SHARE or FOR KEY SHARE lock and SKIP LOCKED do not serialize, even when a try-lock result is checked, and a lock or isolation level set by a caller, including TxOptions passed to pgx.BeginTxFunc around a function literal, is not seen; such functions report.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -472,7 +472,7 @@ func errNoRowsObject(object types.Object) bool {
 
 // serializedFunction reports whether body visibly serializes its work with
 // a serializable isolation level, an advisory lock or a table lock, and
-// returns the tables that its SELECT ... FOR UPDATE or FOR SHARE queries
+// returns the tables that its SELECT ... FOR UPDATE or FOR NO KEY UPDATE queries
 // lock.
 func serializedFunction(info *types.Info, body *ast.BlockStmt) (bool, [][]string) {
 	serialized := false
@@ -502,16 +502,17 @@ func serializedFunction(info *types.Info, body *ast.BlockStmt) (bool, [][]string
 	return serialized, locked
 }
 
-// serializingSQL reports whether script takes an advisory lock, locks a
-// table, with or without the TABLE keyword, or sets the serializable
-// isolation level.
+// serializingSQL reports whether script takes a blocking advisory lock,
+// locks a table, with or without the TABLE keyword, or sets the
+// serializable isolation level. pg_try_advisory functions return false
+// instead of waiting, so they serialize nothing unless the caller checks
+// the result, which the rule does not follow.
 func serializingSQL(script *sqlscan.Script) bool {
 	statementStart := true
 	for _, token := range script.Tokens {
 		word := sqlscan.Normalize(token)
 		if token.Kind == sqlscan.TokenWord &&
 			(strings.HasPrefix(word, "pg_advisory") ||
-				strings.HasPrefix(word, "pg_try_advisory") ||
 				word == "serializable" ||
 				statementStart && word == "lock") {
 			return true
@@ -522,12 +523,22 @@ func serializingSQL(script *sqlscan.Script) bool {
 }
 
 // lockedSelectTables returns the FROM tables of the SELECT statements in
-// script that carry a FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE or FOR KEY
-// SHARE clause.
+// script that take an exclusive row lock with FOR UPDATE or FOR NO KEY
+// UPDATE. FOR SHARE and FOR KEY SHARE locks are shared, so two callers
+// both hold them at once, and SKIP LOCKED skips a locked row instead of
+// waiting; neither serializes the check and the insert.
 func lockedSelectTables(script *sqlscan.Script) [][]string {
 	tables := make([][]string, 0)
 	for _, statement := range script.Statements {
-		if statement.Query == nil || statement.Query.Clause(sqlscan.ClauseLock) == nil {
+		var clause *sqlscan.Clause
+		if statement.Query != nil {
+			clause = statement.Query.Clause(sqlscan.ClauseLock)
+		}
+		if clause == nil ||
+			clause.Lock == nil ||
+			clause.Lock.SkipLocked ||
+			!strings.EqualFold(clause.Lock.Strength, "UPDATE") &&
+				!strings.EqualFold(clause.Lock.Strength, "NO KEY UPDATE") {
 			continue
 		}
 		if table, found := sqlSelectTable(script, statement.Query); found {

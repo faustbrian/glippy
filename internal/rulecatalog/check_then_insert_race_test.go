@@ -384,6 +384,36 @@ func unscanned(ctx context.Context, tx pgx.Tx, key string, matcher errorMatcher)
 	return err
 }
 
+func shareLocked(ctx context.Context, tx pgx.Tx, account int, key string) error {
+	var owner, id int
+	_ = tx.QueryRow(ctx, "SELECT id FROM accounts WHERE id = $1 FOR SHARE", account).Scan(&owner)
+	err := tx.QueryRow(ctx, findBooking, key).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, err = tx.Exec(ctx, "INSERT INTO bookings (key, shared) VALUES ($1, true)", key)
+	}
+	return err
+}
+
+func skipLocked(ctx context.Context, tx pgx.Tx, account int, key string) error {
+	var owner, id int
+	_ = tx.QueryRow(ctx, "SELECT id FROM accounts WHERE id = $1 FOR UPDATE SKIP LOCKED", account).Scan(&owner)
+	err := tx.QueryRow(ctx, findBooking, key).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, err = tx.Exec(ctx, "INSERT INTO bookings (key, skipped) VALUES ($1, true)", key)
+	}
+	return err
+}
+
+func noKeyLocked(ctx context.Context, tx pgx.Tx, account int, key string) error {
+	var owner, id int
+	_ = tx.QueryRow(ctx, "SELECT id FROM accounts WHERE id = $1 FOR NO KEY UPDATE", account).Scan(&owner)
+	err := tx.QueryRow(ctx, findBooking, key).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, err = tx.Exec(ctx, insertBooking, key)
+	}
+	return err
+}
+
 func oddText(ctx context.Context, tx pgx.Tx, key string) error {
 	var id int
 	_ = tx.QueryRow(ctx, "SELECT id FROM \"orders\" /* hint */ WHERE note = 'it''s'", key).Scan(&id)
@@ -418,7 +448,10 @@ func oddText(ctx context.Context, tx pgx.Tx, key string) error {
 			`tx.Exec(ctx, "INSERT INTO bookings (key, skip) VALUES ($1, false)", key)`,
 			`tx.Exec(ctx, "INSERT INTO bookings (key, first) VALUES ($1, true)", key)`,
 			`tx.Exec(ctx, "INSERT INTO bookings (key, skip) VALUES ($1, true)", key)`,
+			"tx.Exec(ctx, insertBooking, key)",
 			`tx.Exec(ctx, "INSERT INTO bookings (key, locked) VALUES ($1, true)", key)`,
+			`tx.Exec(ctx, "INSERT INTO bookings (key, shared) VALUES ($1, true)", key)`,
+			`tx.Exec(ctx, "INSERT INTO bookings (key, skipped) VALUES ($1, true)", key)`,
 		},
 	)
 }

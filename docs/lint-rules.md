@@ -1629,8 +1629,8 @@ reports an INSERT INTO a table, without ON CONFLICT, that runs only when the err
 SELECT from the same table in the same function is ErrNoRows: inside an if statement whose condition
 proves that error is ErrNoRows, or after an if statement that returns whenever it is not. Constant
 SQL text is read; functions that take an advisory lock, lock a table, lock a row of another table
-with FOR UPDATE or FOR SHARE, or run a serializable transaction are skipped. Use INSERT ... ON
-CONFLICT, or serialize the check and the insert.
+with FOR UPDATE or FOR NO KEY UPDATE, or run a serializable transaction are skipped. Use INSERT ...
+ON CONFLICT, or serialize the check and the insert.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -1665,10 +1665,12 @@ None.
 - SELECT EXISTS and SELECT count(*) existence checks are out of scope, because they return a row
   either way.
 - A function is skipped when it mentions pgx.Serializable or sql.LevelSerializable, runs a query
-  that calls a pg_advisory or pg_try_advisory function, names the SERIALIZABLE isolation level or
-  starts a statement with LOCK, or locks a row of another table with FOR UPDATE or FOR SHARE; a lock
-  or isolation level set by a caller, including TxOptions passed to pgx.BeginTxFunc around a
-  function literal, is not seen, so such functions report.
+  that calls a blocking pg_advisory function, names the SERIALIZABLE isolation level or starts a
+  statement with LOCK, or locks a row of another table with FOR UPDATE or FOR NO KEY UPDATE without
+  SKIP LOCKED. A pg_try_advisory function, a shared FOR SHARE or FOR KEY SHARE lock and SKIP LOCKED
+  do not serialize, even when a try-lock result is checked, and a lock or isolation level set by a
+  caller, including TxOptions passed to pgx.BeginTxFunc around a function literal, is not seen; such
+  functions report.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Let the database resolve the race

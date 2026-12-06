@@ -55,13 +55,21 @@ between the lookup and the guard. A lookup of the same table whose error
 is discarded or is not the one tested does not count.
 
 A function is skipped when it mentions `pgx.Serializable` or
-`sql.LevelSerializable`, or when one of its queries calls a
-`pg_advisory` or `pg_try_advisory` function, names the `SERIALIZABLE`
-isolation level or starts a statement with `LOCK`, with or without
-`TABLE`. A `SELECT ... FOR UPDATE` or `FOR SHARE` on another table, such
-as the parent account row, also serializes the insert and suppresses
-it. The same lock on the looked-up table does not, because a missing row
-takes no lock, so that shape still reports.
+`sql.LevelSerializable`, or when one of its queries calls a blocking
+`pg_advisory` function, names the `SERIALIZABLE` isolation level or
+starts a statement with `LOCK`, with or without `TABLE`. A `SELECT ...
+FOR UPDATE` or `FOR NO KEY UPDATE` on another table, such as the parent
+account row, takes an exclusive row lock that the second caller waits
+for, so it also suppresses the insert. The same lock on the looked-up
+table does not, because a missing row takes no lock, so that shape still
+reports.
+
+Some locks do not serialize and still report. `FOR SHARE` and
+`FOR KEY SHARE` are shared locks that both callers hold at once, and
+`SKIP LOCKED` skips a locked row instead of waiting. A
+`pg_try_advisory` function returns false instead of waiting, so it only
+serializes when the caller scans its result and returns on false, which
+the rule does not follow; it is treated as no lock.
 
 Existence checks written as `SELECT EXISTS (...)` or `SELECT count(*)`
 are out of scope: they return a row either way, so no `ErrNoRows` guard
@@ -75,7 +83,8 @@ constants, a `database/sql` lookup with a schema-qualified table and a
 trailing comment, an inverted guard that returns unless the error is
 `ErrNoRows`, a lookup scanned through a row variable with an `&&`
 guard, an `||` return guard, a `FOR UPDATE` on the looked-up table
-itself, and lookups whose text has a quoted identifier, a block
+itself, a `pg_try_advisory` lock whose result is discarded, a
+`FOR SHARE` lock and a `FOR UPDATE SKIP LOCKED` lock on a parent table, and lookups whose text has a quoted identifier, a block
 comment and escaped quotes, a `WITH ... INSERT`, an `INSERT ... SELECT`,
 and an `ON CONFLICT` that appears only in a trailing comment. Near misses cover `ON CONFLICT`, an insert
 into another table, an advisory lock, a serializable isolation level,
@@ -87,9 +96,9 @@ quoted `"Bookings"`, a lookup from a subquery, an empty query, a
 negated `!errors.Is` or `!=` condition guarding the insert, a
 `count(*)` lookup of the inserted table followed by a guard on another
 lookup's error, an error reassigned by another lookup before the guard,
-an earlier lookup of the same table whose error is discarded, a
-`pg_try_advisory` lock, a `LOCK` statement without `TABLE`, and a
-`FOR UPDATE` lock on a parent table.
+an earlier lookup of the same table whose error is discarded, a `LOCK`
+statement without `TABLE`, and `FOR UPDATE` and `FOR NO KEY UPDATE`
+locks on a parent table.
 
 ## False-Positive Boundary
 
