@@ -70,7 +70,7 @@ func (byteRuneIndexMixRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 		if function == nil || function.Body == nil {
 			continue
 		}
-		singles, writes := singleAssignments(info, function.Body)
+		singles, writes := byteRuneSingleAssignments(info, function.Body)
 		type use struct {
 			operand ast.Expr
 			bound ast.Expr
@@ -139,10 +139,10 @@ func (byteRuneIndexMixRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 	return findings, nil
 }
 
-// singleAssignments maps each local variable assigned exactly once in body,
+// byteRuneSingleAssignments maps each local variable assigned exactly once in body,
 // by := or var, to its value, and records where every variable is written:
 // each assignment, increment, range assignment and address taken.
-func singleAssignments(
+func byteRuneSingleAssignments(
 	info *types.Info,
 	body *ast.BlockStmt,
 ) (map[types.Object]ast.Expr, map[types.Object][]token.Pos) {
