@@ -1724,6 +1724,10 @@ func runLintFix(
 			}
 			packageSelectionsStale = false
 		}
+		if execution.result.ModuleFile {
+			execution.outcome.Status = glippyreport.LintFileUnchanged
+			continue
+		}
 		postResult := execution.result
 		postFile := execution.file
 		var postAnalysisErr error
@@ -2108,7 +2112,12 @@ func prepareLintPackageFixExecutions(
 				file.Path(),
 			)
 		}
-		snapshot, exitCode, err := prepareLintPackageSnapshot(ctx, task.root, file)
+		snapshot, exitCode, err := prepareLintPackageFixSnapshot(
+			ctx,
+			task.root,
+			file,
+			result,
+		)
 		if err != nil {
 			return executions, exitCode, err
 		}
@@ -2211,10 +2220,11 @@ func refreshLintPackageFixExecutions(
 				file.Path(),
 			)
 		}
-		snapshot, exitCode, err := prepareLintPackageSnapshot(
+		snapshot, exitCode, err := prepareLintPackageFixSnapshot(
 			ctx,
 			execution.task.root,
 			file,
+			result,
 		)
 		if err != nil {
 			return exitCode, err
@@ -2289,6 +2299,20 @@ func refreshFinalLintPackageResults(
 		execution.resultFile = file
 	}
 	return ExitSuccess, nil
+}
+
+// prepareLintPackageFixSnapshot snapshots a typed result's source for fixing.
+// A go.mod result offers no fixes and is never rewritten, so it has none.
+func prepareLintPackageFixSnapshot(
+	ctx context.Context,
+	root string,
+	file *source.File,
+	result analysis.Result,
+) (*filesystem.Snapshot, int, error) {
+	if result.ModuleFile {
+		return nil, ExitSuccess, nil
+	}
+	return prepareLintPackageSnapshot(ctx, root, file)
 }
 
 func prepareLintPackageSnapshot(

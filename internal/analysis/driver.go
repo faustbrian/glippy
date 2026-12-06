@@ -51,6 +51,9 @@ type Result struct {
 	Path string
 	Digest source.Digest
 	PackageID string
+	// ModuleFile marks the result for a main module's go.mod file, which has
+	// no Go syntax to format or fix and belongs to no package.
+	ModuleFile bool
 	Targets []string
 	Requirement rules.Requirement
 	Selection []rules.Selection
