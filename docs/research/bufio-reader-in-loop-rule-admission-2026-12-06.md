@@ -22,25 +22,37 @@ buffer input read from the underlying reader.
 ## Contract
 
 Outside test files, within one function declaration and the function
-literals inside it, the rule reports `bufio.NewReader`, `NewReaderSize`,
-`NewScanner` and `NewReadWriter` inside the body of a `for` or `range`
-loop when the reader argument is a variable or field chain, possibly
-dereferenced, that the loop neither declares nor assigns, or a
-package-level variable such as `os.Stdin`. A reader built by a call in the
-argument, such as `strings.NewReader(line)`, is fresh on every iteration
-and not reported.
+literals inside it, the rule reports `bufio.NewReader`, `NewReaderSize`
+and `NewScanner` inside the body of a `for` or `range` loop when the
+reader argument is a variable or field chain, possibly dereferenced, that
+the loop neither declares, assigns, takes the address of, calls a method
+on, nor passes to another call, or a package-level variable such as
+`os.Stdin`. A method call or a call argument rooted at the reader, such as
+a reconnecting `c.dial()`, `file.Seek` or `strings.Reader.Reset`, counts
+as a possible change. A reader built by a call in the argument, such as
+`strings.NewReader(line)`, is fresh on every iteration and not reported.
+`NewReader` and `NewReaderSize` of an argument whose static type is
+`*bufio.Reader` are not reported, because they return a large enough
+reader unchanged, and neither is a constructor assigned under
+`if x == nil { x = ... }` to a variable declared outside the loop, which
+runs once.
 
 ## Near Misses
 
 Each has a fixture: a file opened per iteration, a connection accepted per
 iteration, `strings.NewReader` of each line, a reader reassigned in the
 loop, a reader whose address is passed to a call in the loop, a reader
-created once before the loop, a reader created in a goroutine literal from
-its parameter, and `bufio.NewWriter` in a loop.
+reconnected by a pointer-receiver `dial`, rewound by `Seek`, reset by
+`strings.Reader.Reset` or passed to a refresh function, a `*bufio.Reader`
+argument, a lazy initialization of a variable declared outside the loop,
+a reader created once before the loop, a reader
+created in a goroutine literal from its parameter, and `bufio.NewWriter`
+in a loop.
 
 Positives: `bufio.NewReader(os.Stdin)` in an endless loop, a scanner over
 a parameter in a counted loop, `NewReaderSize` over a struct field, a
-reader over a dereferenced pointer, and a loop inside a returned function
+reader over a dereferenced pointer, a nil-guarded initialization of a
+variable declared inside the loop, and a loop inside a returned function
 literal.
 
 ## False-Positive Boundary

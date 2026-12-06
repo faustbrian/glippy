@@ -21,15 +21,20 @@ No Glippy rule, `go vet` analyzer or Staticcheck check reports it.
 
 ## Contract
 
-Outside test files, after `n, err := r.Read(buf)` or the `=` form, the
-rule scans the statements that follow in the same list until one uses `n`
-or the buffer. It reports the first `if` statement whose condition reads
-`err` and neither `n` nor the buffer, and whose body uses neither and ends
-in a return, break, continue, goto or panic. A condition joined by `&&`
-with `err != io.EOF` or `!errors.Is(err, io.EOF)` is taken only on a real
-read failure, where giving up the bytes is a decision rather than a lost
-tail, and is skipped; the scan goes on to the next statement. A read is
-the same as for `partial-read`.
+Outside test files, after `n, err := r.Read(buf)` or the `=` form, where
+the receiver's static type is an interface or a type parameter, the rule
+scans the statements that follow in the same list until one uses `n` or
+the buffer, or assigns `err` again. It reports the first `if` statement
+whose condition reads `err` and neither `n` nor the buffer, and whose body
+uses neither and ends in a return, continue, goto or panic. A break does
+not count, because the code after the loop or switch can still use the
+bytes. A condition that is an `&&` chain holding both `err != nil` and
+`err != io.EOF` or `!errors.Is(err, io.EOF)` is taken only on a real read
+failure, where giving up the bytes is a decision rather than a lost tail,
+and is skipped; the scan goes on to the next statement. A bare
+`err != io.EOF` is still reported. A read is the same as for
+`partial-read`: a method named `Read` that takes one `[]byte` and returns
+an `int` and an `error`.
 
 ## Near Misses
 
@@ -38,20 +43,27 @@ buffer used inside the branch, a branch that only logs, a blank error, an
 `if` with its own init statement, a check of another error, a read inside
 a `select` case followed by use, a map comma-ok, a read with nothing
 after it, an empty branch, a branch that waits on a channel or increments
-a counter, a function value that is not a method, and real-failure checks
-written with `!errors.Is(err, io.EOF)` and `err != io.EOF`.
+a counter, a function value that is not a method, reads on `*os.File`,
+`*bytes.Buffer`, `*bytes.Reader`, `*strings.Reader` and `*net.TCPConn`,
+a `break` whose loop or switch keeps the bytes for the code after it, an
+error replaced before the check, and real-failure checks written with
+`!errors.Is(err, io.EOF)` and `err != io.EOF`.
 
-Positives: `err == io.EOF` before use in a loop, `err != nil` with a
-panic, an `errors.Is(err, io.EOF)` return after a real-failure check,
-a check that excludes another sentinel such as `io.ErrUnexpectedEOF`, and
-a read in a switch case.
+Positives: `err == io.EOF` with a return in a loop, `err != nil` with a
+panic, an `errors.Is(err, io.EOF)` return after a real-failure check, a
+check that excludes another sentinel such as `io.ErrUnexpectedEOF`, a
+bare `err != io.EOF`, a `goto` on a type parameter reader, and a read in
+a switch case.
 
 ## False-Positive Boundary
 
-Many readers never return data together with an error other than
-`io.EOF`; a plain `err != nil` check before the data is still reported,
-because the `io` contract allows it for any reader. A switch on the
-error, and an error checked in another function, are not seen.
+Many readers behind an interface never return data together with an
+error other than `io.EOF`; a plain `err != nil` check before the data is
+still reported, because the `io` contract allows it for any reader. A
+concrete reader such as `*os.File`, `*bytes.Buffer`, `*bytes.Reader`,
+`*strings.Reader` or `*net.TCPConn` is not checked, even where it can
+return data together with an error. A switch on the error, and an error
+checked in another function, are not seen.
 
 ## Frequency And Dogfood
 

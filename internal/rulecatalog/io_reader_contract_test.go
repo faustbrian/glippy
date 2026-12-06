@@ -125,6 +125,16 @@ type wideReader struct{}
 
 func (wideReader) Read(p []byte) (int64, error) { return 0, nil }
 
+type flagReader struct{}
+
+func (flagReader) Read(p []byte) (int, bool) { return 0, true }
+
+func flagged(f flagReader) []byte {
+	buf := make([]byte, 4)
+	_, _ = f.Read(buf)
+	return buf
+}
+
 func oddReads(a oneResult, b textReader, c wideReader) []byte {
 	buf := make([]byte, 4)
 	a.Read(buf)
@@ -172,14 +182,13 @@ func copyAll(r io.Reader, w io.Writer) error {
 	for {
 		n, err := r.Read(buf)
 		if err == io.EOF {
-			break
+			return nil
 		}
 		if err != nil {
 			return err
 		}
 		_, _ = w.Write(buf[:n])
 	}
-	return nil
 }
 
 func once(r io.Reader, w io.Writer) error {
@@ -218,6 +227,28 @@ func otherSentinel(r io.Reader) error {
 	return nil
 }
 
+func bareEndOfFile(r io.Reader) error {
+	buf := make([]byte, 8)
+	n, err := r.Read(buf)
+	if err != io.EOF {
+		return err
+	}
+	_ = buf[:n]
+	return nil
+}
+
+func generic[R io.Reader](r R) error {
+	buf := make([]byte, 8)
+	n, err := r.Read(buf)
+	if err != nil {
+		goto failed
+	}
+	_ = buf[:n]
+	return nil
+failed:
+	return err
+}
+
 func switched(r io.Reader, w io.Writer, mode int) error {
 	buf := make([]byte, 1024)
 	var n int
@@ -245,10 +276,12 @@ func switched(r io.Reader, w io.Writer, mode int) error {
 		"read-error-before-data",
 		"read-error-before-data",
 		[]string{
-			"if err == io.EOF {\n\t\t\tbreak\n\t\t}",
+			"if err == io.EOF {\n\t\t\treturn nil\n\t\t}",
 			"if err != nil {\n\t\tpanic(err)\n\t}",
 			"if errors.Is(err, io.EOF) {\n\t\treturn \"\", nil\n\t}",
 			"if err != nil && err != io.ErrUnexpectedEOF {\n\t\treturn err\n\t}",
+			"if err != io.EOF {\n\t\treturn err\n\t}",
+			"if err != nil {\n\t\tgoto failed\n\t}",
 			"if err != nil {\n\t\t\treturn err\n\t\t}",
 		},
 	)
@@ -270,10 +303,78 @@ func TestReadErrorBeforeDataIgnoresDataFirst(t *testing.T) {
 			"sample.go": `package sample
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"log"
+	"net"
+	"os"
+	"strings"
 )
+
+func concreteReaders(file *os.File, buffer *bytes.Buffer, reader *bytes.Reader, text *strings.Reader, conn *net.TCPConn) error {
+	buf := make([]byte, 8)
+	n, err := file.Read(buf)
+	if err != nil {
+		return err
+	}
+	n, err = buffer.Read(buf)
+	if err != nil {
+		return err
+	}
+	n, err = reader.Read(buf)
+	if err != nil {
+		return err
+	}
+	n, err = text.Read(buf)
+	if err != nil {
+		return err
+	}
+	n, err = conn.Read(buf)
+	if err != nil {
+		return err
+	}
+	_ = buf[:n]
+	return nil
+}
+
+func tailAfterLoop(r io.Reader) []byte {
+	buf := make([]byte, 8)
+	var n int
+	for {
+		var err error
+		n, err = r.Read(buf)
+		if err != nil {
+			break
+		}
+	}
+	return buf[:n]
+}
+
+func tailAfterSwitch(r io.Reader, mode int) []byte {
+	buf := make([]byte, 8)
+	var n int
+	switch mode {
+	case 1:
+		var err error
+		n, err = r.Read(buf)
+		if err != nil {
+			break
+		}
+	}
+	return buf[:n]
+}
+
+func replaced(r io.Reader, check func() error) error {
+	buf := make([]byte, 8)
+	n, err := r.Read(buf)
+	err = check()
+	if err != nil {
+		return err
+	}
+	_ = buf[:n]
+	return nil
+}
 
 func realFailure(r io.Reader) (string, error) {
 	var prefix [64]byte
@@ -484,6 +585,16 @@ func pointed(conn *net.Conn) {
 	}
 }
 
+func lazyInside(conn net.Conn) {
+	for range 3 {
+		var fresh *bufio.Reader
+		if fresh == nil {
+			fresh = bufio.NewReader(conn)
+		}
+		_, _ = fresh.ReadByte()
+	}
+}
+
 func nested(conn net.Conn) func() {
 	return func() {
 		for {
@@ -504,6 +615,7 @@ func nested(conn net.Conn) func() {
 			"bufio.NewScanner(conn)",
 			"bufio.NewReaderSize(s.conn, 64)",
 			"bufio.NewReader(*conn)",
+			"bufio.NewReader(conn)",
 			"bufio.NewReader(conn)",
 		},
 	)
@@ -531,6 +643,64 @@ import (
 	"os"
 	"strings"
 )
+
+type client struct{ conn net.Conn }
+
+func (c *client) dial() { c.conn, _ = net.Dial("tcp", "localhost:1") }
+
+func reconnecting(c *client) {
+	for range 3 {
+		c.dial()
+		_, _ = bufio.NewReader(c.conn).ReadByte()
+	}
+}
+
+func rewound(file *os.File) {
+	for range 3 {
+		_, _ = file.Seek(0, io.SeekStart)
+		_, _ = bufio.NewReader(file).ReadByte()
+	}
+}
+
+func reset(text *strings.Reader, lines []string) {
+	for _, line := range lines {
+		text.Reset(line)
+		_ = bufio.NewScanner(text)
+	}
+}
+
+func passedOn(conn net.Conn, refresh func(net.Conn)) {
+	for range 3 {
+		refresh(conn)
+		_ = bufio.NewReader(conn)
+	}
+}
+
+func buffered(reader *bufio.Reader) {
+	for range 3 {
+		_, _ = bufio.NewReader(reader).ReadByte()
+		_, _ = bufio.NewReaderSize(reader, 16).ReadByte()
+	}
+}
+
+func lazy(conn net.Conn) {
+	var reader *bufio.Reader
+	attempts := 0
+	defer func() { _ = attempts }()
+	for range 3 {
+		if reader == nil {
+			reader = bufio.NewReader(conn)
+			attempts++
+		}
+		_, _ = reader.ReadByte()
+	}
+}
+
+func readWriter(input *bufio.Reader, w *bufio.Writer) {
+	for range 3 {
+		_ = bufio.NewReadWriter(input, w)
+	}
+}
 
 func files(paths []string) {
 	for _, path := range paths {

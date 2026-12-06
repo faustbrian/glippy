@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -36,7 +37,7 @@ func NewBufioReaderInLoopRule() Rule {
 	return ioReaderBufioInLoop
 }
 
-const ioReaderReadLimitation = "A read is a call of a method named Read that takes one []byte and returns (int, error), on any type; the Read method of math/rand and math/rand/v2 generators and of crypto/rand.Reader, which always fill the buffer, is not checked. Only function declarations and the function literals inside them are checked, within one function."
+const ioReaderReadLimitation = "A read is a call of a method named Read that takes one []byte and returns an int and an error, on any type; the Read method of math/rand and math/rand/v2 generators and of crypto/rand.Reader, which always fill the buffer, is not checked. Only function declarations and the function literals inside them are checked, within one function."
 
 func (rule ioReaderRule) Metadata() Metadata {
 	metadata := Metadata{
@@ -73,11 +74,12 @@ func (rule ioReaderRule) Metadata() Metadata {
 	case ioReaderErrorBeforeData:
 		metadata.ID = "read-error-before-data"
 		metadata.Summary = "detects a Read whose error is acted on before the bytes it returned are used"
-		metadata.Documentation = "io.Reader.Read may return n > 0 bytes together with a non-nil error, such as io.EOF at the end of a stream. The io package says callers should always process the n > 0 bytes returned before considering the error. Code that returns, breaks, or continues on the error first drops the last chunk of every stream whose reader returns data with io.EOF. Use buf[:n] before checking the error, or use io.ReadAll or io.ReadFull."
+		metadata.Documentation = "io.Reader.Read may return n > 0 bytes together with a non-nil error, such as io.EOF at the end of a stream. The io package says callers should always process the n > 0 bytes returned before considering the error. Code that returns or continues on the error first drops the last chunk of every stream whose reader returns data with io.EOF. The rule checks reads through an interface or a type parameter, which can meet any reader. Use buf[:n] before checking the error, or use io.ReadAll or io.ReadFull."
 		metadata.KnownLimitations = append(
 			[]string{
-				"After n, err := r.Read(buf) or the = form, the statements that follow in the same list are scanned until one uses n or the buffer. The first if statement whose condition reads err and neither n nor the buffer, and whose body uses neither and ends in a return, break, continue, goto, or panic, is reported. A condition joined by && with err != io.EOF or !errors.Is(err, io.EOF) is taken only on a real read failure, where giving up the bytes is a decision, and is skipped. A switch on the error, and an error checked in another function, are not seen.",
-				"Many readers never return data together with an error other than io.EOF; a check of err != nil before the data is still reported, because the io contract allows it for any reader.",
+				"Only a Read whose receiver has an interface or type parameter as its static type is checked; a concrete reader such as *os.File, *bytes.Buffer, *bytes.Reader, *strings.Reader or *net.TCPConn is not, even where it can return data together with an error.",
+				"After n, err := r.Read(buf) or the = form, the statements that follow in the same list are scanned until one uses n or the buffer, or assigns err again. The first if statement whose condition reads err and neither n nor the buffer, and whose body uses neither and ends in a return, continue, goto, or panic, is reported; a break is not, because code after the loop or switch can still use the bytes. A condition that is an && chain holding both err != nil and err != io.EOF or !errors.Is(err, io.EOF) is taken only on a real read failure, where giving up the bytes is a decision, and is skipped; a bare err != io.EOF is still reported. A switch on the error, and an error checked in another function, are not seen.",
+				"Many readers behind an interface never return data together with an error other than io.EOF; a check of err != nil before the data is still reported, because the io contract allows it for any reader.",
 				ioReaderReadLimitation,
 			},
 			shared...,
@@ -94,7 +96,8 @@ func (rule ioReaderRule) Metadata() Metadata {
 		metadata.Summary = "detects a bufio reader or scanner created on every iteration over the same reader"
 		metadata.Documentation = "bufio.NewReader and bufio.NewScanner read ahead from the underlying reader into their own buffer. Creating a new one on every iteration of a loop over the same reader throws the buffered bytes away with the old one, so the next iteration starts after data that was read but never returned: lines and messages go missing depending on how the bytes arrived. Create the bufio reader or scanner once, before the loop."
 		metadata.KnownLimitations = []string{
-			"bufio.NewReader, NewReaderSize, NewScanner, and NewReadWriter are reported inside the body of a for or range loop when the reader argument is a variable or field chain that the loop neither declares nor assigns, or a package-level variable such as os.Stdin. A reader built by a call in the argument, such as strings.NewReader(line), is fresh on every iteration and not reported.",
+			"bufio.NewReader, NewReaderSize and NewScanner are reported inside the body of a for or range loop when the reader argument is a variable or field chain that the loop neither declares, assigns, takes the address of, calls a method on, nor passes to another call, or a package-level variable such as os.Stdin. A method call or a call argument rooted at the reader, such as a reconnecting c.dial(), file.Seek or strings.Reader.Reset, counts as a possible change even when it changes nothing. A reader built by a call in the argument, such as strings.NewReader(line), is fresh on every iteration and not reported.",
+			"NewReader and NewReaderSize of an argument whose static type is *bufio.Reader are not reported, because they return a large enough reader unchanged; nor is a constructor assigned under if x == nil { x = ... } to a variable declared outside the loop, which runs once.",
 			"A loop that runs once, or that leaves right after the first read, is still reported.",
 			"Only function declarations and the function literals inside them are checked; a loop inside a function literal is checked against that literal.",
 			"Test files are not reported.",
@@ -180,7 +183,12 @@ func readCall(info *types.Info, call *ast.CallExpr) (bool, *types.Var) {
 		return false, nil
 	}
 	if count, ok := signature.Results().At(0).Type().(*types.Basic);
-		!ok || count.Kind() != types.Int {
+		!ok ||
+			count.Kind() != types.Int ||
+			!types.Identical(
+				signature.Results().At(1).Type(),
+				types.Universe.Lookup("error").Type(),
+			) {
 		return false, nil
 	}
 	if fillingReader(info, function, selector.X) {
@@ -325,7 +333,11 @@ func readErrorsBeforeData(info *types.Info, body *ast.BlockStmt) []ast.Node {
 				isRead, buffer := readCall(info, call)
 				count := assignedVariable(info, assignment.Lhs[0])
 				failure := assignedVariable(info, assignment.Lhs[1])
-				if !isRead || buffer == nil || count == nil || failure == nil {
+				if !isRead ||
+					buffer == nil ||
+					count == nil ||
+					failure == nil ||
+					!dynamicReader(info, call) {
 					continue
 				}
 				if check := errorFirst(
@@ -335,7 +347,7 @@ func readErrorsBeforeData(info *types.Info, body *ast.BlockStmt) []ast.Node {
 					buffer,
 					failure,
 				);
-					check != nil {
+					check != nil && !slices.Contains(found, check) {
 					found = append(found, check)
 				}
 			}
@@ -343,6 +355,19 @@ func readErrorsBeforeData(info *types.Info, body *ast.BlockStmt) []ast.Node {
 		},
 	)
 	return found
+}
+
+// dynamicReader reports whether the receiver of the Read call has an
+// interface or type parameter as its static type. A concrete reader such as
+// *os.File, *bytes.Reader, *strings.Reader or a net connection documents
+// whether it returns data together with an error, so only a Read through
+// an interface can meet any reader.
+func dynamicReader(info *types.Info, call *ast.CallExpr) bool {
+	receiver := info.TypeOf(call.Fun.(*ast.SelectorExpr).X)
+	if _, parameter := types.Unalias(receiver).(*types.TypeParam); parameter {
+		return true
+	}
+	return types.IsInterface(receiver)
 }
 
 func assignedVariable(info *types.Info, target ast.Expr) types.Object {
@@ -361,6 +386,10 @@ func errorFirst(
 	count, buffer, failure types.Object,
 ) ast.Node {
 	for _, statement := range following {
+		if assigns(info, statement, failure) {
+			// A new error replaces the Read error before any check.
+			return nil
+		}
 		data := mentions(info, statement, count) || mentions(info, statement, buffer)
 		conditional, ok := statement.(*ast.IfStmt)
 		if !ok || conditional.Init != nil || !mentions(info, conditional.Cond, failure) {
@@ -378,7 +407,7 @@ func errorFirst(
 			mentions(info, conditional.Cond, buffer) ||
 			mentions(info, conditional.Body, count) ||
 			mentions(info, conditional.Body, buffer) ||
-			!leavesBlock(conditional.Body) {
+			!leavesFunctionOrIteration(conditional.Body) {
 			return nil
 		}
 		return conditional
@@ -386,20 +415,53 @@ func errorFirst(
 	return nil
 }
 
-// excludesEndOfFile reports whether condition is false whenever failure
-// is io.EOF: a && chain with an operand failure != io.EOF or
-// !errors.Is(failure, io.EOF).
+// excludesEndOfFile reports whether condition is an && chain that holds
+// failure != nil and also failure != io.EOF or !errors.Is(failure,
+// io.EOF), so it is true only for a real read failure. A bare
+// failure != io.EOF is still true for a nil error and stays reported.
 func excludesEndOfFile(info *types.Info, condition ast.Expr, failure types.Object) bool {
-	condition = ast.Unparen(condition)
-	if binary, ok := condition.(*ast.BinaryExpr); ok && binary.Op == token.LAND {
-		return excludesEndOfFile(info, binary.X, failure) ||
-			excludesEndOfFile(info, binary.Y, failure)
+	var operands []ast.Expr
+	var flatten func(ast.Expr)
+	flatten = func(expression ast.Expr) {
+		expression = ast.Unparen(expression)
+		if binary, ok := expression.(*ast.BinaryExpr); ok && binary.Op == token.LAND {
+			flatten(binary.X)
+			flatten(binary.Y)
+			return
+		}
+		operands = append(operands, expression)
 	}
-	if binary, ok := condition.(*ast.BinaryExpr); ok && binary.Op == token.NEQ {
-		return namesObject(info, binary.X, failure) && endOfFile(info, binary.Y) ||
-			namesObject(info, binary.Y, failure) && endOfFile(info, binary.X)
+	flatten(condition)
+	failed, excluded := false, false
+	for _, operand := range operands {
+		failed = failed || comparesWith(info, operand, failure, token.NEQ, nilValue)
+		excluded = excluded ||
+			comparesWith(info, operand, failure, token.NEQ, endOfFile) ||
+			negatedEndOfFileMatch(info, operand, failure)
 	}
-	negation, ok := condition.(*ast.UnaryExpr)
+	return failed && excluded
+}
+
+// comparesWith reports whether expression is failure compared by operator
+// with an operand that other accepts, in either order.
+func comparesWith(
+	info *types.Info,
+	expression ast.Expr,
+	failure types.Object,
+	operator token.Token,
+	other func(*types.Info, ast.Expr) bool,
+) bool {
+	binary, ok := expression.(*ast.BinaryExpr)
+	return ok &&
+		binary.Op == operator &&
+		(namesObject(info, binary.X, failure) && other(info, binary.Y) ||
+			namesObject(info, binary.Y, failure) && other(info, binary.X))
+}
+
+// negatedEndOfFileMatch reports whether expression is
+// !errors.Is(failure, io.EOF).
+func negatedEndOfFileMatch(info *types.Info, expression ast.Expr, failure types.Object) bool {
+	negation, ok := expression.(*ast.UnaryExpr)
 	if !ok || negation.Op != token.NOT {
 		return false
 	}
@@ -409,6 +471,25 @@ func excludesEndOfFile(info *types.Info, condition ast.Expr, failure types.Objec
 		exactPackageFunction(typeutil.Callee(info, call), "errors", "Is") &&
 		namesObject(info, call.Args[0], failure) &&
 		endOfFile(info, call.Args[1])
+}
+
+// nilValue reports whether expression is the predeclared nil.
+func nilValue(info *types.Info, expression ast.Expr) bool {
+	return info.Types[ast.Unparen(expression)].IsNil()
+}
+
+// assigns reports whether statement assigns object directly.
+func assigns(info *types.Info, statement ast.Stmt, object types.Object) bool {
+	assignment, ok := statement.(*ast.AssignStmt)
+	if !ok {
+		return false
+	}
+	for _, target := range assignment.Lhs {
+		if namesObject(info, target, object) {
+			return true
+		}
+	}
+	return false
 }
 
 // namesObject reports whether expression is an identifier for object.
@@ -430,9 +511,10 @@ func endOfFile(info *types.Info, expression ast.Expr) bool {
 		variable.Name() == "EOF"
 }
 
-// leavesBlock reports whether block ends in a return, break, continue,
-// goto, or panic.
-func leavesBlock(block *ast.BlockStmt) bool {
+// leavesFunctionOrIteration reports whether block ends in a return,
+// continue, goto or panic. A break leaves only the loop or switch, and the
+// code after it can still use the bytes.
+func leavesFunctionOrIteration(block *ast.BlockStmt) bool {
 	if len(block.List) == 0 {
 		return false
 	}
@@ -440,7 +522,7 @@ func leavesBlock(block *ast.BlockStmt) bool {
 	case *ast.ReturnStmt:
 		return true
 	case *ast.BranchStmt:
-		return last.Tok != token.FALLTHROUGH
+		return last.Tok == token.CONTINUE || last.Tok == token.GOTO
 	case *ast.ExprStmt:
 		call, ok := last.X.(*ast.CallExpr)
 		if !ok {
@@ -471,13 +553,13 @@ var bufioConstructors = map[string]bool{
 	"NewReader": true,
 	"NewReaderSize": true,
 	"NewScanner": true,
-	"NewReadWriter": true,
 }
 
 // bufioReadersInLoops returns the bufio constructor calls inside a loop
 // body whose reader argument the loop does not change.
 func bufioReadersInLoops(info *types.Info, body *ast.BlockStmt) []ast.Node {
 	found := make([]ast.Node, 0)
+	lazy := lazyInitializations(body)
 	var loops []ast.Node
 	var visit func(ast.Node) bool
 	visit = func(node ast.Node) bool {
@@ -510,7 +592,20 @@ func bufioReadersInLoops(info *types.Info, body *ast.BlockStmt) []ast.Node {
 				!bufioConstructors[function.Name()] {
 				return true
 			}
-			if loopInvariantReader(info, current.Args[0], loops[len(loops) - 1]) {
+			loop := loops[len(loops) - 1]
+			if target := lazy[current]; target != nil {
+				// A variable declared outside the loop is initialized once,
+				// however often the loop runs.
+				if declared := info.Uses[target];
+					declared.Pos() < loop.Pos() ||
+						declared.Pos() >= loop.End() {
+					return true
+				}
+			}
+			if alreadyBuffered(info, function, current.Args[0]) {
+				return true
+			}
+			if loopInvariantReader(info, current, loop) {
 				found = append(found, current)
 			}
 		}
@@ -520,10 +615,67 @@ func bufioReadersInLoops(info *types.Info, body *ast.BlockStmt) []ast.Node {
 	return found
 }
 
-// loopInvariantReader reports whether argument is a variable or field
-// chain whose root the loop neither declares nor assigns.
-func loopInvariantReader(info *types.Info, argument ast.Expr, loop ast.Node) bool {
-	root := chainRoot(argument)
+// lazyInitializations returns the calls assigned to a variable inside
+// if x == nil { x = call }, with the variable they initialize.
+func lazyInitializations(body *ast.BlockStmt) map[*ast.CallExpr]*ast.Ident {
+	lazy := make(map[*ast.CallExpr]*ast.Ident)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			guard, ok := node.(*ast.IfStmt)
+			if !ok {
+				return true
+			}
+			comparison, ok := ast.Unparen(guard.Cond).(*ast.BinaryExpr)
+			if !ok || comparison.Op != token.EQL {
+				return true
+			}
+			guarded, ok := ast.Unparen(comparison.X).(*ast.Ident)
+			if literal, isIdent := ast.Unparen(comparison.Y).(*ast.Ident);
+				!ok || !isIdent || literal.Name != "nil" {
+				return true
+			}
+			for _, statement := range guard.Body.List {
+				assignment, ok := statement.(*ast.AssignStmt)
+				if !ok ||
+					assignment.Tok != token.ASSIGN ||
+					len(assignment.Lhs) != 1 ||
+					len(assignment.Rhs) != 1 {
+					continue
+				}
+				target, ok := ast.Unparen(assignment.Lhs[0]).(*ast.Ident)
+				call, isCall := ast.Unparen(assignment.Rhs[0]).(*ast.CallExpr)
+				if ok && isCall && target.Name == guarded.Name {
+					lazy[call] = target
+				}
+			}
+			return true
+		},
+	)
+	return lazy
+}
+
+// alreadyBuffered reports whether function is bufio.NewReader or
+// NewReaderSize and its argument is statically a *bufio.Reader, which they
+// return unchanged when it is large enough, so no bytes are lost.
+func alreadyBuffered(info *types.Info, function *types.Func, argument ast.Expr) bool {
+	if function.Name() == "NewScanner" {
+		return false
+	}
+	pointer, ok := types.Unalias(info.TypeOf(argument)).(*types.Pointer)
+	if !ok {
+		return false
+	}
+	named, ok := types.Unalias(pointer.Elem()).(*types.Named)
+	return ok && named.Obj().Pkg().Path() == "bufio" && named.Obj().Name() == "Reader"
+}
+
+// loopInvariantReader reports whether the constructor's reader argument is
+// a variable or field chain whose root the loop neither declares, assigns,
+// takes the address of, calls a method on, nor passes to another call, any
+// of which can replace or move the underlying reader.
+func loopInvariantReader(info *types.Info, constructor *ast.CallExpr, loop ast.Node) bool {
+	root := chainRoot(constructor.Args[0])
 	if root == nil {
 		return false
 	}
@@ -555,6 +707,23 @@ func loopInvariantReader(info *types.Info, argument ast.Expr, loop ast.Node) boo
 						base != nil &&
 						info.Uses[base] == object {
 					assigned = true
+				}
+			case *ast.CallExpr:
+				if current == constructor {
+					return true
+				}
+				if selector, ok := ast.Unparen(current.Fun).(*ast.SelectorExpr);
+					ok {
+					if base := chainRoot(selector.X);
+						base != nil && info.Uses[base] == object {
+						assigned = true
+					}
+				}
+				for _, argument := range current.Args {
+					if base := chainRoot(argument);
+						base != nil && info.Uses[base] == object {
+						assigned = true
+					}
 				}
 			}
 			return !assigned

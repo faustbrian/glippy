@@ -1682,10 +1682,16 @@ None.
 
 ### Known limitations
 
-- bufio.NewReader, NewReaderSize, NewScanner, and NewReadWriter are reported inside the body of a
-  for or range loop when the reader argument is a variable or field chain that the loop neither
-  declares nor assigns, or a package-level variable such as os.Stdin. A reader built by a call in
-  the argument, such as strings.NewReader(line), is fresh on every iteration and not reported.
+- bufio.NewReader, NewReaderSize and NewScanner are reported inside the body of a for or range loop
+  when the reader argument is a variable or field chain that the loop neither declares, assigns,
+  takes the address of, calls a method on, nor passes to another call, or a package-level variable
+  such as os.Stdin. A method call or a call argument rooted at the reader, such as a reconnecting
+  c.dial(), file.Seek or strings.Reader.Reset, counts as a possible change even when it changes
+  nothing. A reader built by a call in the argument, such as strings.NewReader(line), is fresh on
+  every iteration and not reported.
+- NewReader and NewReaderSize of an argument whose static type is *bufio.Reader are not reported,
+  because they return a large enough reader unchanged; nor is a constructor assigned under if x ==
+  nil { x = ... } to a variable declared outside the loop, which runs once.
 - A loop that runs once, or that leaves right after the first read, is still reported.
 - Only function declarations and the function literals inside them are checked; a loop inside a
   function literal is checked against that literal.
@@ -14920,9 +14926,9 @@ None.
 - A read is reported when its byte count is discarded or assigned to the blank identifier, and the
   buffer variable is used after the call in the same function. A buffer passed through a field, a
   slice of another slice, or a helper is not followed.
-- A read is a call of a method named Read that takes one []byte and returns (int, error), on any
-  type; the Read method of math/rand and math/rand/v2 generators and of crypto/rand.Reader, which
-  always fill the buffer, is not checked. Only function declarations and the function literals
+- A read is a call of a method named Read that takes one []byte and returns an int and an error, on
+  any type; the Read method of math/rand and math/rand/v2 generators and of crypto/rand.Reader,
+  which always fill the buffer, is not checked. Only function declarations and the function literals
   inside them are checked, within one function.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.
@@ -16262,9 +16268,10 @@ detects a Read whose error is acted on before the bytes it returned are used
 
 io.Reader.Read may return n > 0 bytes together with a non-nil error, such as io.EOF at the end of a
 stream. The io package says callers should always process the n > 0 bytes returned before
-considering the error. Code that returns, breaks, or continues on the error first drops the last
-chunk of every stream whose reader returns data with io.EOF. Use buf[:n] before checking the error,
-or use io.ReadAll or io.ReadFull.
+considering the error. Code that returns or continues on the error first drops the last chunk of
+every stream whose reader returns data with io.EOF. The rule checks reads through an interface or a
+type parameter, which can meet any reader. Use buf[:n] before checking the error, or use io.ReadAll
+or io.ReadFull.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -16288,17 +16295,23 @@ None.
 
 ### Known limitations
 
+- Only a Read whose receiver has an interface or type parameter as its static type is checked; a
+  concrete reader such as *os.File, *bytes.Buffer, *bytes.Reader, *strings.Reader or *net.TCPConn is
+  not, even where it can return data together with an error.
 - After n, err := r.Read(buf) or the = form, the statements that follow in the same list are scanned
-  until one uses n or the buffer. The first if statement whose condition reads err and neither n nor
-  the buffer, and whose body uses neither and ends in a return, break, continue, goto, or panic, is
-  reported. A condition joined by && with err != io.EOF or !errors.Is(err, io.EOF) is taken only on
-  a real read failure, where giving up the bytes is a decision, and is skipped. A switch on the
-  error, and an error checked in another function, are not seen.
-- Many readers never return data together with an error other than io.EOF; a check of err != nil
-  before the data is still reported, because the io contract allows it for any reader.
-- A read is a call of a method named Read that takes one []byte and returns (int, error), on any
-  type; the Read method of math/rand and math/rand/v2 generators and of crypto/rand.Reader, which
-  always fill the buffer, is not checked. Only function declarations and the function literals
+  until one uses n or the buffer, or assigns err again. The first if statement whose condition reads
+  err and neither n nor the buffer, and whose body uses neither and ends in a return, continue,
+  goto, or panic, is reported; a break is not, because code after the loop or switch can still use
+  the bytes. A condition that is an && chain holding both err != nil and err != io.EOF or
+  !errors.Is(err, io.EOF) is taken only on a real read failure, where giving up the bytes is a
+  decision, and is skipped; a bare err != io.EOF is still reported. A switch on the error, and an
+  error checked in another function, are not seen.
+- Many readers behind an interface never return data together with an error other than io.EOF; a
+  check of err != nil before the data is still reported, because the io contract allows it for any
+  reader.
+- A read is a call of a method named Read that takes one []byte and returns an int and an error, on
+  any type; the Read method of math/rand and math/rand/v2 generators and of crypto/rand.Reader,
+  which always fill the buffer, is not checked. Only function declarations and the function literals
   inside them are checked, within one function.
 - Test files are not reported.
 - Generated files and packages with type errors are excluded.

@@ -27,7 +27,7 @@ a dropped `Read` count.
 
 Outside test files, within one function declaration and the function
 literals inside it, the rule reports a call of a method named `Read` that
-takes one `[]byte` and returns `(int, error)`, on any type, whose byte
+takes one `[]byte` and returns an `int` and an `error`, on any type, whose byte
 count is discarded or assigned to the blank identifier, when the buffer
 variable is used after the call. The `Read` methods of `math/rand` and
 `math/rand/v2` generators and of `crypto/rand.Reader`, which always fill
