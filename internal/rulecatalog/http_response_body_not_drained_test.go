@@ -62,6 +62,7 @@ func TestHTTPResponseBodyNotDrainedReportsUnreadBodies(t *testing.T) {
 	input := `package sample
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -148,6 +149,23 @@ func elseReads(client *http.Client, request *http.Request, verbose bool) error {
 	return inverse.Body.Close()
 }
 
+func getDo(client *http.Client, url string, method string) (int, error) {
+	request, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return 0, err
+	}
+	other, _ := http.NewRequest(method, url, nil)
+	_ = other
+	request = request.WithContext(context.Background())
+	fetched, err := client.Do(request)
+	if err != nil {
+		return 0, err
+	}
+	defer io.Discard.Write(nil)
+	defer fetched.Body.Close()
+	return fetched.StatusCode, nil
+}
+
 func rejected(client *http.Client, url string) (int, error) {
 	response, err := client.Get(url)
 	if err != nil {
@@ -172,6 +190,7 @@ func rejected(client *http.Client, url string) (int, error) {
 			"closed.Body.Close()",
 			"partly.Body.Close()",
 			"inverse.Body.Close()",
+			"return fetched.StatusCode, nil",
 			"return response.StatusCode, nil",
 		},
 	)
@@ -185,6 +204,7 @@ func rejected(client *http.Client, url string) (int, error) {
 		explicitMessage,
 		explicitMessage,
 		explicitMessage,
+		deferredMessage,
 		deferredMessage,
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
@@ -207,6 +227,7 @@ func TestHTTPResponseBodyNotDrainedIgnoresReadBodies(t *testing.T) {
 	input := `package sample
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -300,6 +321,73 @@ func replaced(client *http.Client, request *http.Request) error {
 	swapped = nil
 	_ = swapped
 	return nil
+}
+
+func drainClosure(client *http.Client, request *http.Request) error {
+	drainedAndClosed, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, drainedAndClosed.Body)
+		_ = drainedAndClosed.Body.Close()
+	}()
+	if drainedAndClosed.StatusCode != http.StatusOK {
+		return errors.New(drainedAndClosed.Status)
+	}
+	return nil
+}
+
+func closeThenDrainLiteral(client *http.Client, request *http.Request) error {
+	separate, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer separate.Body.Close()
+	defer func() { _, _ = io.Copy(io.Discard, separate.Body) }()
+	if separate.StatusCode != http.StatusOK {
+		return errors.New(separate.Status)
+	}
+	return nil
+}
+
+func drainLiteralThenClose(client *http.Client, request *http.Request) error {
+	reversed, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer func() { _, _ = io.Copy(io.Discard, reversed.Body) }()
+	defer reversed.Body.Close()
+	if reversed.StatusCode != http.StatusOK {
+		return errors.New(reversed.Status)
+	}
+	return nil
+}
+
+func headDo(client *http.Client, ctx context.Context, url string) (int, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
+	if err != nil {
+		return 0, err
+	}
+	headed, err := client.Do(request)
+	if err != nil {
+		return 0, err
+	}
+	defer headed.Body.Close()
+	return headed.StatusCode, nil
+}
+
+func headLiteral(client *http.Client, url string) (int, error) {
+	request, err := http.NewRequest("HEAD", url, nil)
+	if err != nil {
+		return 0, err
+	}
+	literalHead, err := client.Do(request)
+	if err != nil {
+		return 0, err
+	}
+	defer literalHead.Body.Close()
+	return literalHead.StatusCode, nil
 }
 
 func nilBody(client *http.Client, request *http.Request) error {

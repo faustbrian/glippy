@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/types"
 	"sort"
 	"strings"
@@ -44,12 +45,12 @@ func (httpResponseBodyNotDrainedRule) Metadata() Metadata {
 		Requirement: RequireControlFlow,
 		Categories: []Category{CategoryPerformance},
 		KnownLimitations: []string{
-			"Any use of the Body other than Close counts as reading it, including a decoder that stops before the end and a deferred call that drains it, whatever the order of the deferred calls; only a body never touched before it is closed is reported.",
+			"Any use of the Body other than Close counts as reading it, including a decoder that stops before the end and a deferred call or deferred function literal that drains it, whatever the order of the deferred calls; only a body never touched before it is closed is reported.",
 			"Passing the response to another function counts as reading the body, because the function may drain it.",
 			"Paths are joined, so a deferred Close registered on one path and an unread body on another can be reported together at a return they share.",
 			"It is a restriction rule because closing an unread body is correct, only slower, and an error path that runs rarely does not need the connection.",
-			"It runs only when the module's go version is known and before 1.27, because from Go 1.27 Close drains small bodies itself; a module that builds with Go 1.27 or later but declares an older go version is still reported.",
-			"HTTP/2 responses reset only their stream on Close and keep the connection, but the rule cannot tell which protocol a response used. Responses from http.Head and Client.Head have no body and are skipped; a 204 or 304 status, which has no body either, is not recognized.",
+			"It runs only when the module's go version is known and before 1.27, because from Go 1.27 Close drains small bodies itself. The drain follows the toolchain that builds the program, but a rule sees only the go version the module declares, which is also the oldest toolchain the module promises to build with, so a module that builds with Go 1.27 or later but declares an older go version is still reported.",
+			"HTTP/2 responses reset only their stream on Close and keep the connection, but the rule cannot tell which protocol a response used. Responses from http.Head and Client.Head, and from Do with a request the function creates by http.NewRequest or NewRequestWithContext with the constant method HEAD, have no body and are skipped; a HEAD request built any other way, and a 204 or 304 status, which has no body either, are not recognized.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -81,6 +82,23 @@ func (httpResponseBodyNotDrainedRule) RunControlFlow(ctx *ControlFlowContext) ([
 				if responseBodyRead(ctx.Info(), node, response.object) {
 					*state.open = false
 					return
+				}
+				// A deferred function literal that uses the body other than
+				// to close it, such as one that drains and then closes it,
+				// counts as a read whichever deferred call runs first.
+				if deferred, ok := node.(*ast.DeferStmt); ok {
+					if literal, ok := ast.Unparen(
+						deferred.Call.Fun,
+					).(*ast.FuncLit);
+						ok &&
+							responseBodyRead(
+								ctx.Info(),
+								literal,
+								response.object,
+							) {
+						*state.open = false
+						return
+					}
 				}
 				// The arguments of a deferred or spawned call run now, so
 				// every call the node evaluates is immediate.
@@ -183,14 +201,7 @@ func drainResponses(ctx *ControlFlowContext) ([]drainResponse, bool) {
 					continue
 				}
 				// A HEAD response has no body to drain.
-				if callee, _ := typeutil.Callee(
-					info,
-					acquisition.call,
-				).(*types.Func);
-					callee != nil &&
-						callee.Name() == "Head" &&
-						callee.Pkg() != nil &&
-						callee.Pkg().Path() == netHTTPPackagePath {
+				if headRequest(info, ctx.Body(), acquisition.call) {
 					continue
 				}
 				results, _ := info.TypeOf(acquisition.call).(*types.Tuple)
@@ -393,4 +404,58 @@ func deferredBodyClose(info *types.Info, call *ast.CallExpr, response types.Obje
 		},
 	)
 	return closes
+}
+
+// headRequest reports whether call sends a HEAD request: http.Head,
+// Client.Head, or a Do whose request variable is created in body by
+// http.NewRequest or NewRequestWithContext with the constant method HEAD.
+func headRequest(info *types.Info, body *ast.BlockStmt, call *ast.CallExpr) bool {
+	callee, _ := typeutil.Callee(info, call).(*types.Func)
+	if callee == nil || callee.Pkg() == nil || callee.Pkg().Path() != netHTTPPackagePath {
+		return false
+	}
+	if callee.Name() == "Head" {
+		return true
+	}
+	request, ok := ast.Unparen(call.Args[len(call.Args) - 1]).(*ast.Ident)
+	if callee.Name() != "Do" || !ok {
+		return false
+	}
+	object := info.Uses[request]
+	head := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			assignment, ok := node.(*ast.AssignStmt)
+			if head || !ok || len(assignment.Rhs) != 1 {
+				return !head
+			}
+			target, ok := assignment.Lhs[0].(*ast.Ident)
+			creation, isCall := ast.Unparen(assignment.Rhs[0]).(*ast.CallExpr)
+			if !ok || !isCall || info.ObjectOf(target) != object {
+				return true
+			}
+			constructor, _ := typeutil.Callee(info, creation).(*types.Func)
+			method := -1
+			if constructor != nil &&
+				constructor.Pkg() != nil &&
+				constructor.Pkg().Path() == netHTTPPackagePath {
+				switch constructor.Name() {
+				case "NewRequest":
+					method = 0
+				case "NewRequestWithContext":
+					method = 1
+				}
+			}
+			if method < 0 {
+				return true
+			}
+			value := info.Types[creation.Args[method]].Value
+			head = value != nil &&
+				value.Kind() == constant.String &&
+				constant.StringVal(value) == "HEAD"
+			return !head
+		},
+	)
+	return head
 }

@@ -42,17 +42,23 @@ follows an `*http.Response` from a call that returns it with an error,
 checked by a returning `err != nil` guard, and reports an explicit
 `Body.Close`, or a return that runs a deferred `Body.Close` or a deferred
 function literal that calls it, on a path where the body has not been
-read, drained or handed to another function; a nil check of the body
-is not a read. Responses from
-`http.Head` and `Client.Head` have no body and are skipped.
+read, drained or handed to another function, including by a deferred
+call or deferred function literal, in either deferral order; a nil check
+of the body is not a read. A HEAD response has no body, so responses from
+`http.Head` and `Client.Head`, and from `Do` with a request the function
+creates by `http.NewRequest` or `NewRequestWithContext` with the constant
+method `HEAD`, are skipped.
 
 ## Near Misses
 
 Each has a fixture: a body drained with `io.Copy(io.Discard, ...)` before
 an error return, a deferred drain helper, a response handed to a helper,
 a body read with `io.ReadAll` before `Close`, a nil-body check, a switch
-on the response, a reassigned response variable, responses from
-`Client.Head` and `http.Head`, and test files. The same unread body in a
+on the response, a reassigned response variable, a deferred function
+literal that drains and closes the body, a deferred `Close` with a
+separate deferred drain literal in either order, responses from
+`Client.Head` and `http.Head`, `Do` with requests created with
+`http.MethodHead` and `"HEAD"`, and test files. The same unread body in a
 module declaring go 1.27 or later is not reported.
 
 Positives: a deferred `Close` with error returns, an explicit `Close` on
@@ -60,16 +66,21 @@ the 204 path, a deferred function literal that closes the body, a
 deferred `Close` registered on one branch only, a `Close` inside another
 call's arguments with a later read in a function literal, a `Close` after
 a read on one branch only, in a loop and in an `if`, and a deferred
-`Close` before returning only the status, for modules declaring go 1.25
+`Close` before returning only the status, including for a `Do` whose
+request was created with `http.MethodGet`, for modules declaring go 1.25
 and 1.26.
 
 ## False-Positive Boundary
 
 A 204 or 304 response has no body, but the rule does not look at the
-status, so closing it unread is reported. HTTP/2 responses reset only
+status, so closing it unread is reported, and so is a HEAD request built
+any other way than above. HTTP/2 responses reset only
 their stream on `Close`; the rule cannot tell which protocol a response
-used. A module that builds with Go 1.27 or later but still declares an
-older go version is reported although its toolchain drains on `Close`.
+used. The drain follows the toolchain that builds the program, but a rule
+sees only the go version the module declares, which is also the oldest
+toolchain the module promises to build with; a module that builds with Go
+1.27 or later but still declares an older go version is therefore
+reported, although its toolchain drains on `Close`.
 
 ## Frequency And Dogfood
 

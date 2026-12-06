@@ -7918,8 +7918,8 @@ None.
 ### Known limitations
 
 - Any use of the Body other than Close counts as reading it, including a decoder that stops before
-  the end and a deferred call that drains it, whatever the order of the deferred calls; only a body
-  never touched before it is closed is reported.
+  the end and a deferred call or deferred function literal that drains it, whatever the order of the
+  deferred calls; only a body never touched before it is closed is reported.
 - Passing the response to another function counts as reading the body, because the function may
   drain it.
 - Paths are joined, so a deferred Close registered on one path and an unread body on another can be
@@ -7927,11 +7927,15 @@ None.
 - It is a restriction rule because closing an unread body is correct, only slower, and an error path
   that runs rarely does not need the connection.
 - It runs only when the module's go version is known and before 1.27, because from Go 1.27 Close
-  drains small bodies itself; a module that builds with Go 1.27 or later but declares an older go
+  drains small bodies itself. The drain follows the toolchain that builds the program, but a rule
+  sees only the go version the module declares, which is also the oldest toolchain the module
+  promises to build with, so a module that builds with Go 1.27 or later but declares an older go
   version is still reported.
 - HTTP/2 responses reset only their stream on Close and keep the connection, but the rule cannot
-  tell which protocol a response used. Responses from http.Head and Client.Head have no body and are
-  skipped; a 204 or 304 status, which has no body either, is not recognized.
+  tell which protocol a response used. Responses from http.Head and Client.Head, and from Do with a
+  request the function creates by http.NewRequest or NewRequestWithContext with the constant method
+  HEAD, have no body and are skipped; a HEAD request built any other way, and a 204 or 304 status,
+  which has no body either, are not recognized.
 - Test files, generated files and packages with type errors are excluded.
 
 ### Example: Drain the body before returning
