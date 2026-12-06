@@ -368,7 +368,7 @@ var checks = []Check{
 		ID: "ST1000",
 		Status: Partial,
 		Rules: []string{"package-comment"},
-		Note: "Generated files are never reported, though a package comment in one still counts for the package.",
+		Note: "Generated files are never reported, for a missing or a malformed comment, though a package comment in one still counts for the package.",
 	},
 	{
 		ID: "ST1001",

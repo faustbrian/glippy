@@ -53,8 +53,8 @@ other file is generated, and a package documented in a generated file
 
 The rule reports what ST1000 reports on Staticcheck's fixtures. One
 difference is recorded as partial in the parity table: Glippy never
-reports generated files, while Staticcheck also reports a generated file in
-a package with no package comment. A package comment in a generated file
+reports generated files, for either message, while Staticcheck reports
+both a missing and a malformed package comment in generated files. A package comment in a generated file
 still counts for the package.
 
 ## Preset
@@ -86,7 +86,9 @@ A read-only run over the 10 mono applications (mono at ae64a43e27) and the
 - 1 malformed comment, in ship's
   `booking/adapter/gls/combined_nomenclature.go`. Its generator header is
   split over two lines, so Go does not recognise the file as generated and
-  reads the header as the package comment. The report is correct.
+  reads the header as the package comment. The report is correct, because
+  the generated marker is split over two lines. Ship is being reworked, so
+  nothing is filed for it.
 
 None is a defect in program behaviour, which is why the rule is opt-in.
 The cost is one pass over the package's file comments per package, cached

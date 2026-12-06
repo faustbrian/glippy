@@ -15758,9 +15758,8 @@ None.
 
 - Package main and test files are not checked, and a package comment in a test file does not count,
   as in Staticcheck.
-- A package comment in a generated file counts for the package, but generated files themselves are
-  never reported, where Staticcheck also reports a generated file in a package with no package
-  comment.
+- Generated files are never reported, for either a missing or a malformed comment, though a package
+  comment in one still counts for the package; Staticcheck reports both in generated files.
 - The character after the package name must not be an ASCII letter or digit, so a malformed comment
   that continues with a non-ASCII letter is not reported, as in Staticcheck.
 - Only the files built for the analysed target are seen, so a package comment kept in a file for

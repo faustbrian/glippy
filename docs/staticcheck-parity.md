@@ -226,7 +226,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 | Check | Staticcheck | Glippy | Status | Note |
 | --- | --- | --- | --- | --- |
-| ST1000 | Incorrect or missing package comment | `package-comment` | partial | Generated files are never reported, though a package comment in one still counts for the package. |
+| ST1000 | Incorrect or missing package comment | `package-comment` | partial | Generated files are never reported, for a missing or a malformed comment, though a package comment in one still counts for the package. |
 | ST1001 | Dot imports are discouraged |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
 | ST1003 | Poorly chosen identifier |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
 | ST1005 | Incorrectly formatted error string |  | out of scope | Naming and documentation style that adds noise for little value; DEVELOP-6521 left it out. |
